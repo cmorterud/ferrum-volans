@@ -206,8 +206,7 @@ struct Node {
     speed: Vec3,
     /// For petals and radiators: the way out from the engine's middle.
     out: Option<Vec3>,
-    /// How large it is, with all that hangs from it, and then the piece alone.
-    size: f32,
+    /// How much thicker or thinner the piece alone is.
     bulk: Vec3,
     world: Affine3A,
     entity: Entity,
@@ -237,7 +236,6 @@ pub struct Piece {
     pub name: String,
     pub parent: Option<String>,
     pub rest: Vec3,
-    pub size: f32,
     pub bulk: Vec3,
     pub entity: Entity,
 }
@@ -304,7 +302,6 @@ impl Mech {
                         angle: Vec3::ZERO,
                         speed: Vec3::ZERO,
                         out,
-                        size: p.size,
                         bulk: p.bulk,
                         world: Affine3A::IDENTITY,
                         entity: p.entity,
@@ -457,7 +454,7 @@ impl Mech {
             let n = &self.nodes[i];
             let r = self.local(n);
             let up = n.parent.map_or(root, |p| self.nodes[p].world);
-            self.nodes[i].world = up * Affine3A::from_scale_rotation_translation(Vec3::splat(n.size), r, n.rest);
+            self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest);
             if self.nodes[i].base == "engine" {
                 self.aim_engine(i, dt);
             }
@@ -525,7 +522,7 @@ impl Mech {
             let wide = (petal - axis).xz().length() / RING;
             let mouth = Vec3::new(axis.x, petal.y - wide, axis.z);
             let way = engine.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
-            (engine.world.transform_point3(mouth), way, 1.2 * wide * engine.size)
+            (engine.world.transform_point3(mouth), way, 1.2 * wide)
         })
     }
 
@@ -626,7 +623,6 @@ mod tests {
                 name: name.into(),
                 parent: parent.map(Into::into),
                 rest: rest.into(),
-                size: 1.0,
                 bulk: Vec3::ONE,
                 entity: Entity::PLACEHOLDER,
             });

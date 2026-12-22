@@ -7,7 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Weapon};
+use mech_sim::{EventKind, Threat};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -259,21 +259,6 @@ fn around(angle: f32, radius: f32) -> UiTransform {
     }
 }
 
-/// Every missile that is after the player: from which side, and how soon.
-fn incoming(sim: &Sim) -> Vec<(Vec3, f32, bool)> {
-    let me = sim.player();
-    let mut coming: Vec<_> = (sim.world.projectiles.iter())
-        .filter(|shot| shot.weapon == Weapon::Missile && shot.target == Some(PLAYER as u8))
-        .map(|shot| {
-            let way = vec3(shot.position) - vec3(me.middle());
-            let closing = (vec3(me.velocity) - vec3(shot.velocity)).dot(way.normalize_or_zero());
-            (way, way.length() / closing.max(30.0), shot.committed)
-        })
-        .collect();
-    coming.sort_by(|a, b| a.1.total_cmp(&b.1));
-    coming
-}
-
 fn place_warnings(
     sim: Res<Sim>,
     time: Res<Time>,
@@ -281,27 +266,26 @@ fn place_warnings(
     mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
     mut words: Query<(&Mark, &mut Text, &mut TextColor)>,
 ) {
-    let coming = if sim.player().alive() { incoming(&sim) } else { Vec::new() };
+    let coming = sim.world.threats(PLAYER);
     for (mark, mut transform, mut color, mut visibility) in &mut marks {
         let Mark::Missile(index) = mark else { continue };
-        let Some((way, soon, committed)) = coming.get(*index) else {
+        let Some(threat) = coming.get(*index) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
         // They close in on the middle as they come.
-        let near = (1.0 - soon / 2.5).clamp(0.0, 1.0);
-        *transform = around(bearing(*view, *way), RING - 60.0 * near);
+        let near = (1.0 - threat.seconds.to_num::<f32>() / 2.5).clamp(0.0, 1.0);
+        *transform = around(bearing(*view, vec3(threat.way)), RING - 60.0 * near);
         transform.scale = Vec2::new(1.0 + 0.8 * near, 1.0 + near);
-        color.0 = if *committed { RED } else { AMBER.with_alpha(0.45 + 0.5 * near) };
+        color.0 = if threat.committed { RED } else { AMBER.with_alpha(0.45 + 0.5 * near) };
     }
     for (mark, mut text, mut color) in &mut words {
         if *mark != Mark::Warning {
             continue;
         }
         let first = coming.first();
-        // The moment a quick boost shakes them off: once they have committed, and before they land.
-        let now = first.is_some_and(|(_, soon, committed)| *committed && *soon < 0.42);
+        let now = first.is_some_and(Threat::dodge_now);
         let said = if now {
             "DODGE"
         } else if first.is_some() {

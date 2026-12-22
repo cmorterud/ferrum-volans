@@ -1,0 +1,180 @@
+//! Lets the fight be heard: tells the mixer what happens, where the camera is and how loud to be.
+
+use crate::Draw;
+use crate::Options;
+use crate::camera::ChaseCamera;
+use crate::controls::Controls;
+use crate::hud::small;
+use crate::sim::{Happened, PLAYER, Sim};
+use crate::view_tuning::ViewTuning;
+use bevy::prelude::*;
+use mech_sound::{Bank, Director, Ears, Levels};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+
+mod speakers;
+use speakers::Speakers;
+
+/// How much a press of a volume key changes it.
+const STEP: f32 = 0.1;
+
+struct Sound {
+    director: Director,
+    /// None when there is nothing to play on. The game goes on without.
+    speakers: Option<Speakers>,
+    /// The sounds, while a thread of their own is still working them out.
+    making: Option<Receiver<Bank>>,
+    /// Whether the output has been seen to run, for the log.
+    runs: bool,
+}
+
+#[derive(Resource, Default)]
+struct Volume {
+    muted: bool,
+    /// Seconds the readout still shows for.
+    shown: f32,
+}
+
+#[derive(Component)]
+struct Readout;
+
+pub fn plugin(app: &mut App) {
+    // A scripted run is for its frame times and pictures, often on a machine with nothing to play on.
+    let quiet = app.world().resource::<Options>().autotest.is_some();
+    let speakers = if quiet { None } else { Speakers::open().inspect_err(|why| warn!("playing without sound: {why}")).ok() };
+    let making = speakers.is_some().then(|| {
+        let (done, making) = channel();
+        std::thread::spawn(move || done.send(Bank::new()));
+        making
+    });
+    // Not every system's output may move between threads.
+    app.insert_non_send(Sound { director: Director::new(PLAYER), speakers, making, runs: false })
+        .init_resource::<Volume>()
+        .add_systems(Startup, build)
+        .add_systems(Update, (keys, play, readout).chain().in_set(Draw::Hud));
+}
+
+fn build(mut commands: Commands) {
+    commands.spawn((
+        Readout,
+        Text::default(),
+        small(18.0),
+        TextColor(Color::srgba(0.85, 0.9, 0.95, 0.85)),
+        Node { position_type: PositionType::Absolute, right: px(16), bottom: px(16), ..default() },
+        Visibility::Hidden,
+    ));
+}
+
+fn keys(keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<ViewTuning>, mut volume: ResMut<Volume>) {
+    if keys.just_pressed(KeyCode::KeyM) {
+        volume.muted = !volume.muted;
+        volume.shown = 1.5;
+    }
+    let steps = i8::from(keys.just_pressed(KeyCode::Equal)) - i8::from(keys.just_pressed(KeyCode::Minus));
+    if steps != 0 {
+        view.volume = (view.volume + f32::from(steps) * STEP).clamp(0.0, 1.0);
+        volume.muted = false;
+        volume.shown = 1.5;
+    }
+}
+
+fn play(
+    mut sound: NonSendMut<Sound>,
+    mut happened: MessageReader<Happened>,
+    sim: Res<Sim>,
+    time: Res<Time>,
+    controls: Res<Controls>,
+    view: Res<ViewTuning>,
+    volume: Res<Volume>,
+    camera: Single<&Transform, With<ChaseCamera>>,
+) {
+    let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
+        happened.clear();
+        return;
+    };
+    if let Some(bank) = making.as_ref().and_then(|making| making.try_recv().ok()) {
+        speakers.fill(Arc::new(bank));
+        *making = None;
+    }
+    if !*runs && speakers.played() > 0 {
+        *runs = true;
+        info!("sound output is running");
+    }
+    let ears = Ears {
+        at: camera.translation.to_array(),
+        right: camera.right().to_array(),
+        up: camera.up().to_array(),
+        back: camera.back().to_array(),
+    };
+    for Happened(event) in happened.read() {
+        director.hear(&sim.world, event, &ears).into_iter().for_each(|play| speakers.play(play));
+    }
+    director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
+    speakers.set(Levels {
+        volume: loudness(view.volume, volume.muted),
+        engine_volume: view.engine_volume,
+        cue_volume: view.warning_volume,
+        running: controls.playing,
+        ..director.levels(&sim.world, &ears)
+    });
+}
+
+/// Ears hear shares of loudness, so half the volume has to be much less than half the signal.
+fn loudness(volume: f32, muted: bool) -> f32 {
+    if muted { 0.0 } else { volume * volume }
+}
+
+fn readout(
+    time: Res<Time<Real>>,
+    view: Res<ViewTuning>,
+    sound: NonSend<Sound>,
+    mut volume: ResMut<Volume>,
+    readout: Single<(&mut Text, &mut Visibility), With<Readout>>,
+) {
+    let (mut text, mut visibility) = readout.into_inner();
+    // Muted stays up, or it would look like a fault.
+    let show = volume.shown > 0.0 || (volume.muted && sound.speakers.is_some());
+    visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    if show {
+        volume.shown -= time.delta_secs();
+        let said = match (&sound.speakers, volume.muted) {
+            (None, _) => "no sound output found".into(),
+            (_, true) => "sound off (M)".into(),
+            _ => format!("volume {:.0}%", view.volume * 100.0),
+        };
+        text.set_if_neq(Text(said));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_change_the_volume_and_mute() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ViewTuning>()
+            .init_resource::<Volume>()
+            .add_systems(Update, keys);
+        let mut tap = |key: KeyCode| {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.reset_all();
+            input.press(key);
+            app.update();
+            (app.world().resource::<ViewTuning>().volume, app.world().resource::<Volume>().muted)
+        };
+        let before = ViewTuning::default().volume;
+        assert_eq!(tap(KeyCode::KeyM), (before, true));
+        assert_eq!(tap(KeyCode::KeyM), (before, false));
+        assert_eq!(tap(KeyCode::KeyM), (before, true));
+        // Turning it down is also a way of saying that it should be on.
+        let (lower, muted) = tap(KeyCode::Minus);
+        assert!((before - lower - STEP).abs() < 1e-6 && !muted);
+        for _ in 0..12 {
+            tap(KeyCode::Equal);
+        }
+        assert_eq!(tap(KeyCode::Equal), (1.0, false));
+        assert_eq!((loudness(1.0, false), loudness(0.5, false), loudness(1.0, true)), (1.0, 0.25, 0.0));
+    }
+}

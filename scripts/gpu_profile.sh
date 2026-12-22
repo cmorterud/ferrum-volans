@@ -31,6 +31,10 @@ for program in "$main" "$branch"; do
   chmod +x "$program"
 done
 
+# The build brings the sound library along, for a machine that lacks it.
+LD_LIBRARY_PATH="$(dirname "$(realpath "$branch")")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
+
 # Taken in full first: the game answers --help with its usage and a failure, which a pipe would report.
 can_draw_without_a_window() {
   local usage

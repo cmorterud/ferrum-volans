@@ -28,6 +28,7 @@ C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   N next arena   Esc pause
 F11 full screen   V vsync
+M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look";
 
 /// What a kind of weapon is called over its bar and among the keys, and its color.

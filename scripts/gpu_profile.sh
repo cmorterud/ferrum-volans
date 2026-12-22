@@ -93,6 +93,13 @@ for arena in $arenas; do
   done
 done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+# The logs are in the download. This much is worth having where the table is.
+{
+  echo
+  for folder in "$out"/branch-[0-9] "$out"/arena-*-[0-9]; do
+    if slowest=$(grep -m1 -o 'slowest seconds.*' "$folder/log.txt"); then echo "- $(basename "$folder"), $slowest"; fi
+  done
+} >> "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
 # Pictures last and apart: taking one holds up the frame it is of. They step one tick a frame, so

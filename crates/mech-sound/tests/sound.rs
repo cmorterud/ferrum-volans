@@ -1,6 +1,6 @@
 //! Measures what the mixer makes. Nothing here can tell whether it sounds good.
 
-use mech_sim::{Arena, Bot, Buttons, Input, TICKS_PER_SECOND, Tuning, World};
+use mech_sim::{Arena, Bot, Buttons, Input, Loadout, Slot, TICKS_PER_SECOND, Tuning, World};
 use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, Sound};
 use std::sync::{Arc, LazyLock};
 
@@ -43,7 +43,8 @@ fn with_engine(engine: EngineLevel) -> Levels {
 
 #[test]
 fn every_sound_is_heard_and_ends_in_silence() {
-    for sound in Sound::ALL {
+    for (index, sound) in Sound::ALL.into_iter().enumerate() {
+        assert_eq!(sound as usize, index, "the list is in order");
         for clip in BANK.versions(sound) {
             let peak = clip.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
             assert!(clip.iter().all(|sample| sample.is_finite()) && (0.1..=1.0).contains(&peak), "{sound:?}: {peak}");
@@ -64,6 +65,7 @@ fn heavy_things_are_heavier_than_light_ones() {
     let loud = |sound| loudness(&heard(Play::here(sound), 1.0));
     assert!(loud(Sound::Launch) > 1.5 * loud(Sound::QuickBoost));
     assert!(loud(Sound::Cannon) > 1.5 * loud(Sound::Plasma));
+    assert!(loud(Sound::Shell) > 1.5 * loud(Sound::Gun));
     assert!(loud(Sound::BigBlast) > 1.3 * loud(Sound::Blast));
     assert!(loud(Sound::Destroyed) > 1.3 * loud(Sound::BigBlast));
     assert!(loud(Sound::Blast) > 3.0 * loud(Sound::Incoming));
@@ -205,7 +207,11 @@ fn nothing_breaks_before_the_sounds_are_ready() {
 
 #[test]
 fn a_fight_asks_for_every_kind_of_sound_it_should() {
-    let mut world = World::new(Arena::colony(), Tuning::default(), 2);
+    // Between them they carry every kind of weapon.
+    let mut guns = Loadout::default();
+    guns.set(Slot::RightHand, "millstone").unwrap();
+    guns.set(Slot::LeftHand, "bellringer").unwrap();
+    let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[Loadout::default(), guns]);
     let mut bots: Vec<_> = (0..2).map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw)).collect();
     let mut director = Director::new(0);
     let mut counts = [0; Sound::ALL.len()];
@@ -233,6 +239,10 @@ fn a_fight_asks_for_every_kind_of_sound_it_should() {
         Sound::Cannon,
         Sound::Missile,
         Sound::Plasma,
+        Sound::Gun,
+        Sound::Round,
+        Sound::SpinUp,
+        Sound::Shell,
         Sound::Armor,
         Sound::Blast,
         Sound::BigBlast,

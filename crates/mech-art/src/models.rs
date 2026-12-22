@@ -21,6 +21,7 @@ pub struct Models {
     mech: Handle<Gltf>,
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
+    props: Handle<Gltf>,
     pub textures: Textures,
     work: Option<Work>,
     /// Made as they are first needed, and then shared, so that things of one kind draw together.
@@ -47,6 +48,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer) {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
+        props: assets.load(format!("{ROOT}/models/props.glb")),
         textures: Textures::new(assets),
         work: None,
         paints: HashMap::default(),
@@ -70,7 +72,7 @@ pub fn prepare(
     }
     let Some(work) = &mut models.work else {
         let textures = models.textures.all();
-        let files = [&models.mech, &models.colony, &models.arena].map(|h| gltfs.get(h));
+        let files = [&models.mech, &models.colony, &models.arena, &models.props].map(|h| gltfs.get(h));
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
             return;
         }
@@ -206,6 +208,34 @@ impl Workshop<'_> {
         let models = &mut *self.models;
         let textures = &models.textures;
         models.paints.entry(slot.to_string()).or_insert_with(|| self.standard.add(surfaces::colony(slot, textures))).clone()
+    }
+
+    /// The same paint after a fire.
+    pub fn scorched(&mut self, paint: &Handle<StandardMaterial>) -> Handle<StandardMaterial> {
+        let name = format!("scorched {:?}", paint.id());
+        if let Some(made) = self.models.paints.get(&name) {
+            return made.clone();
+        }
+        let mut material = self.standard.get(paint).expect("a paint of ours").clone();
+        let color = material.base_color.to_linear();
+        material.base_color = Color::linear_rgb(color.red * 0.22, color.green * 0.2, color.blue * 0.19);
+        material.emissive = LinearRgba::BLACK;
+        let made = self.standard.add(material);
+        self.models.paints.insert(name, made.clone());
+        made
+    }
+
+    /// The meshes and materials of something breakable, or of a scrap of it.
+    pub fn prop(&mut self, name: &str) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
+        let file = self.gltfs.get(&self.models.props).expect("loaded");
+        let mesh = file.named_meshes.get(name).and_then(|m| self.gmeshes.get(m));
+        let Some(mesh) = mesh else {
+            warn!("no model for {name}. art/blender/props.py makes them.");
+            return Vec::new();
+        };
+        let known = names(file);
+        let slots: Vec<_> = mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect();
+        slots.into_iter().map(|(mesh, slot)| (mesh, self.paint(&slot))).collect()
     }
 
     fn building(&mut self, commands: &mut Commands, parent: Entity, file: &Handle<Gltf>, name: &str, place: Transform) -> bool {

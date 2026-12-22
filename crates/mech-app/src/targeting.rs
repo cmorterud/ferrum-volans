@@ -142,7 +142,7 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     feedback.hit = (feedback.hit - seconds).max(0.0);
     feedback.killed = (feedback.killed - seconds).max(0.0);
     feedback.hurt = (feedback.hurt - seconds * 2.2).max(0.0);
-    let full: f32 = sim.world.tuning.armor_max.to_num();
+    let full: f32 = sim.world.tuning_of(PLAYER).armor_max.to_num();
     for Happened(event) in happened.read() {
         match event.kind {
             EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } if event.mech == PLAYER => {
@@ -222,7 +222,7 @@ fn place_lock(
                             text.0 = words;
                         }
                     }
-                    let left = enemy.armor.to_num::<f32>() / sim.world.tuning.armor_max.to_num::<f32>();
+                    let left = enemy.armor.to_num::<f32>() / sim.world.tuning_of(target).armor_max.to_num::<f32>();
                     for fill in children.into_iter().flatten() {
                         if let Ok(mut fill) = fills.get_mut(*fill) {
                             fill.width = percent(left * 100.0);

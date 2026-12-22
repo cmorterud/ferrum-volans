@@ -3,7 +3,7 @@
 //!
 //!     cargo run --release -p mech-sound --example render -- out
 
-use mech_sim::{Arena, Bot, TICKS_PER_SECOND, Tuning, World};
+use mech_sim::{Arena, Bot, Loadout, Slot, TICKS_PER_SECOND, Tuning, World};
 use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, Mixer, Play, Sound};
 use std::path::Path;
 use std::sync::Arc;
@@ -59,7 +59,7 @@ fn main() -> std::io::Result<()> {
 /// Two bots, heard from behind the first.
 fn fight(folder: &Path, bank: &Arc<Bank>) -> std::io::Result<()> {
     const SECONDS: i32 = 60;
-    let mut world = World::new(Arena::colony(), Tuning::default(), 2);
+    let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[Loadout::default(), guns()]);
     let mut bots: Vec<_> = (0..2).map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw)).collect();
     let (mut mixer, mut director) = (ready(bank), Director::new(0));
     let (mut samples, mut most) = (Vec::new(), 0);
@@ -85,6 +85,15 @@ fn fight(folder: &Path, bank: &Arc<Bank>) -> std::io::Result<()> {
         println!("  {:<14}{played:>5} of {asked}", format!("{sound:?}"));
     }
     write(folder, "fight", &samples)
+}
+
+/// A mech with both of the guns, so that the fight has every weapon in it.
+fn guns() -> Loadout {
+    let mut loadout = Loadout::default();
+    for (slot, id) in [(Slot::RightHand, "millstone"), (Slot::LeftHand, "bellringer")] {
+        loadout.set(slot, id).expect("it is on the list");
+    }
+    loadout
 }
 
 /// Where the game's camera would be.

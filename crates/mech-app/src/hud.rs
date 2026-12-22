@@ -6,16 +6,17 @@ use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
-use crate::sim::{Shown, Sim};
+use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
-use mech_sim::TICKS_PER_SECOND;
+use mech_sim::{Slot, TICKS_PER_SECOND, Weapon};
 
+/// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
 const HELP: &str = "\
 WASD / left stick      move
 Mouse / right stick    look and aim
-Left click / RT        laser cannon
-Right click / X        missile barrage
-Q / Y                  plasma volley
+Left click / RT        {}
+Right click / X        {}
+Q / Y                  {}
 F / R3                 view follows the target
 Space / LB or A        jump, hold to climb
 Shift / LT             quick boost
@@ -28,17 +29,23 @@ R restart   Esc pause   F11 full screen   V vsync
 M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look";
 
-const CANNON: Color = Color::srgb(0.45, 0.8, 1.0);
-const MISSILES: Color = Color::srgb(1.0, 0.75, 0.35);
-const PLASMA: Color = Color::srgb(0.35, 1.0, 0.75);
+/// What a kind of weapon is called over its bar and among the keys, and its color.
+fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
+    match weapon {
+        Weapon::Cannon => ("CANNON", "laser cannon", Color::srgb(0.45, 0.8, 1.0)),
+        Weapon::Missile => ("MISSILES", "missile barrage", Color::srgb(1.0, 0.75, 0.35)),
+        Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
+        Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
+        Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
+    }
+}
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
     Armor,
     ArmorNumber,
-    Cannon,
-    Missiles,
-    Plasma,
+    /// How near a weapon is to ready.
+    Loaded(Slot),
     Score,
     Energy,
     Charge,
@@ -60,7 +67,8 @@ pub fn small(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Px(size), ..default() }
 }
 
-fn build(mut commands: Commands, options: Res<Options>) {
+fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
+    let loadout = &sim.player().loadout;
     let grey = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.85));
     // Everything around the middle of the screen hangs from one centred column.
     let middle = Node {
@@ -94,11 +102,16 @@ fn build(mut commands: Commands, options: Res<Options>) {
         ..default()
     };
     // How near each weapon is to ready, over the bars.
-    let weapon = |piece: Piece, name: &str, color: Color| {
+    let weapon = |slot: Slot| {
+        let (name, _, color) = label(loadout.weapon(slot));
         let column = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() };
         let frame = Node { width: px(114), height: px(6), ..default() };
         let fill = Node { width: percent(100), height: percent(100), ..default() };
-        let bar = (frame, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![(piece, fill, BackgroundColor(color))]);
+        let bar = (
+            frame,
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+            children![(Piece::Loaded(slot), fill, BackgroundColor(color))],
+        );
         (column, children![(Text::new(name), small(13.0), grey), bar])
     };
     let weapons = Node {
@@ -109,14 +122,7 @@ fn build(mut commands: Commands, options: Res<Options>) {
         column_gap: px(9),
         ..default()
     };
-    commands.spawn((
-        weapons,
-        children![
-            weapon(Piece::Cannon, "CANNON", CANNON),
-            weapon(Piece::Missiles, "MISSILES", MISSILES),
-            weapon(Piece::Plasma, "PLASMA", PLASMA),
-        ],
-    ));
+    commands.spawn((weapons, children![weapon(Slot::RightHand), weapon(Slot::Shoulders), weapon(Slot::LeftHand),]));
     let top = Node {
         position_type: PositionType::Absolute,
         top: px(34),
@@ -144,7 +150,8 @@ fn build(mut commands: Commands, options: Res<Options>) {
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
     let keys = if options.autotest.is_some() { Visibility::Hidden } else { Visibility::Inherited };
-    commands.spawn((keys, Piece::Help, Text::new(HELP), small(14.0), grey, corner(auto(), px(14))));
+    let help = Slot::MOUNTS.iter().fold(HELP.to_string(), |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1));
+    commands.spawn((keys, Piece::Help, Text::new(help), small(14.0), grey, corner(auto(), px(14))));
     commands.spawn((
         Piece::Waiting,
         middle,
@@ -167,7 +174,8 @@ fn above_middle() -> Node {
 
 fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>) {
     let mech = sim.player();
-    let tuning = &sim.world.tuning;
+    let rig = sim.world.rig(PLAYER);
+    let tuning = &rig.body;
     let full: f32 = tuning.energy_max.to_num();
     // Dim while it loads and bright when it is ready.
     let load = |wait: u16, reload: mech_sim::Fp, color: Color| {
@@ -175,7 +183,7 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
         (percent((1.0 - left).clamp(0.0, 1.0) * 100.0), if wait == 0 { color } else { color.with_alpha(0.4) })
     };
     for (piece, mut node, mut color) in &mut bars {
-        match piece {
+        match *piece {
             Piece::Energy => {
                 node.width = percent(mech.energy.to_num::<f32>() / full * 100.0);
                 color.0 = if mech.burnout { Color::srgb(1.0, 0.2, 0.12) } else { Color::srgb(0.35, 0.85, 1.0) };
@@ -190,9 +198,21 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                 node.width = percent(left * 100.0);
                 color.0 = if left < 0.3 { Color::srgb(1.0, 0.25, 0.15) } else { Color::srgb(0.85, 0.9, 0.8) };
             }
-            Piece::Cannon => (node.width, color.0) = load(mech.weapons.cannon_wait, tuning.cannon_reload, CANNON),
-            Piece::Missiles => (node.width, color.0) = load(mech.weapons.missile_wait, tuning.missile_reload, MISSILES),
-            Piece::Plasma => (node.width, color.0) = load(mech.weapons.plasma_wait, tuning.plasma_reload, PLASMA),
+            Piece::Loaded(slot) => {
+                let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
+                let (own, (_, _, bright)) = (&rig.weapons[slot.mount()], label(weapon));
+                (node.width, color.0) = match weapon {
+                    Weapon::Cannon => load(state.wait, own.cannon_reload, bright),
+                    Weapon::Missile => load(state.wait, own.missile_reload, bright),
+                    Weapon::Plasma => load(state.wait, own.plasma_reload, bright),
+                    Weapon::Shell => load(state.wait, own.shell_reload, bright),
+                    // While it fires, what is left in the drum.
+                    Weapon::Rotary if state.left > 0 => {
+                        (percent(f32::from(state.left) / own.rotary_rounds.to_num::<f32>() * 100.0), bright)
+                    }
+                    Weapon::Rotary => load(state.wait, own.rotary_reload, bright),
+                };
+            }
             _ => {}
         }
     }

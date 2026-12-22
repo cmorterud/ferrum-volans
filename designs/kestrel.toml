@@ -1,0 +1,15 @@
+# Light and restless: quick boosts one after another, and a drum of rounds on the way past.
+name = "Kestrel"
+
+[parts]
+torso = "crucible"
+legs = "heron"
+engines = "dragonfly"
+left_hand = "millstone"
+
+[paint]
+armor = "#d8dde2"
+accent = "#1f5fa8"
+bone = "#e8a33a"
+sensor = "#50ff9a"
+wear = 0.25

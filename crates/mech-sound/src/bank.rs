@@ -32,8 +32,12 @@ pub enum Sound {
     Cannon,
     Missile,
     Plasma,
-    /// One heavy round from a gun.
+    /// One heavy round of a stream, one landing on something hard, and the barrels spinning up.
     Gun,
+    Round,
+    SpinUp,
+    /// One great shell being fired, and its casing coming down.
+    Shell,
     /// Armor being struck.
     Armor,
     /// A missile, a bolt or an orb going off.
@@ -81,7 +85,7 @@ const fn great(level: f32, most: usize, dips: (f32, f32)) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -99,6 +103,9 @@ impl Sound {
         Self::Missile,
         Self::Plasma,
         Self::Gun,
+        Self::Round,
+        Self::SpinUp,
+        Self::Shell,
         Self::Armor,
         Self::Blast,
         Self::BigBlast,
@@ -129,7 +136,10 @@ impl Sound {
             Self::Cannon => Manner { dips: Some((0.6, 0.2)), ..manner(1.1, 0.05, 4, 4.0) },
             Self::Missile => manner(0.42, 0.028, 9, 1.0),
             Self::Plasma => manner(0.62, 0.05, 5, 1.5),
-            Self::Gun => manner(0.6, 0.03, 8, 1.2),
+            Self::Gun => manner(0.72, 0.03, 8, 1.6),
+            Self::Round => manner(0.42, 0.03, 6, 0.8),
+            Self::SpinUp => manner(0.4, 0.1, 2, 1.5),
+            Self::Shell => Manner { dips: Some((0.5, 0.25)), ..manner(1.2, 0.05, 3, 4.5) },
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -147,8 +157,8 @@ impl Sound {
     /// How many versions of it there are.
     fn versions(self) -> u32 {
         match self {
-            Self::Missile | Self::Gun | Self::Armor | Self::Blast | Self::Crumple | Self::Step => 5,
-            Self::Cannon | Self::QuickBoost | Self::PlasmaBlast | Self::BigBlast | Self::FuelTank => 3,
+            Self::Missile | Self::Gun | Self::Round | Self::Armor | Self::Blast | Self::Crumple | Self::Step => 5,
+            Self::Cannon | Self::Shell | Self::QuickBoost | Self::PlasmaBlast | Self::BigBlast | Self::FuelTank => 3,
             Self::Landing | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
         }
@@ -173,6 +183,9 @@ impl Sound {
             Self::Missile => 1.0,
             Self::Plasma => 0.9,
             Self::Gun => 0.7,
+            Self::Round => 0.6,
+            Self::SpinUp => 0.5,
+            Self::Shell => 2.4,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -296,6 +309,35 @@ impl Sound {
                 sheet.ring(0.12, 420.0 * tone, 5, 0.05);
                 sheet.rumble(0.4, 0.2);
                 sheet.drive(2.6);
+            }
+            Self::Round => {
+                sheet.crack(0.9, 0.004);
+                sheet.drop(0.9, (150.0 * tone, 55.0, 0.025), (0.0015, 0.06));
+                sheet.rush(1.4, (3_000.0 * tone, 350.0, 0.05), (0.0015, 0.08));
+                sheet.crackle(0.9, 90.0, 0.15);
+                sheet.drive(1.8);
+            }
+            Self::SpinUp => {
+                // The barrels, faster and faster past the same point.
+                sheet.tone(0.7, |age| 45.0 + 190.0 * (age / 0.35).min(1.2), (0.12, 0.6), 1.7);
+                sheet.rise(0.5, (300.0, 1_800.0, 0.2), (0.15, 0.4));
+            }
+            Self::Shell => {
+                sheet.crack(1.2, 0.01);
+                sheet.drop(1.9, (140.0 * tone, 25.0, 0.07), (0.0015, 0.38));
+                sheet.rush(2.1, (4_600.0 * tone, 380.0, 0.13), (0.0015, 0.24));
+                sheet.rush(1.8, (600.0, 230.0, 0.3), (0.003, 0.32));
+                sheet.rumble(1.0, 0.7);
+                sheet.drive(3.2);
+                sheet.echo(0.23, 0.32);
+                // A casing as big as a barrel, landing and rolling.
+                for (after, level) in [(0.62, 0.26), (0.86, 0.13), (0.99, 0.07)] {
+                    let mut casing = Sheet::new(0.7, 900 + version);
+                    casing.ring(1.0, 410.0 * tone, 9, 0.22);
+                    casing.crack(0.5, 0.003);
+                    casing.drive(1.0);
+                    sheet.lay(&casing, after, level);
+                }
             }
             Self::Armor => {
                 sheet.crack(0.6, 0.004);

@@ -13,6 +13,7 @@ mod combat;
 mod controls;
 mod effects;
 mod frame_stats;
+mod gpu_times;
 mod hud;
 mod loading;
 mod look;
@@ -126,7 +127,7 @@ fn main() {
             hud::plugin,
             panel::plugin,
             frame_stats::plugin,
-            autotest::plugin,
+            (autotest::plugin, gpu_times::plugin),
         ))
         .run();
 }

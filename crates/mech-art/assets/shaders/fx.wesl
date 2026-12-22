@@ -9,8 +9,13 @@ struct Fx {
 
 @group(3) @binding(0) var<uniform> fx: Fx;
 
+// In whole numbers, because neighboring cells have to agree on the corner they share. With fractions
+// some graphics cards round the two differently, and the edges of the cells show.
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    var h = u32(i32(p.x)) * 0x8da6b343u + u32(i32(p.y)) * 0xd8163841u;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
 }
 
 fn noise(p: vec2<f32>) -> f32 {

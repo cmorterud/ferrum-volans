@@ -45,10 +45,13 @@ fn unmarked() -> Marks {
     return Marks(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), vec3(0.0));
 }
 
+// In whole numbers, so that every graphics card gets the same for a corner that cells share.
 fn hash2(p: vec2<f32>) -> vec2<f32> {
-    var q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.xx + q.yz) * q.zy);
+    var h = u32(i32(p.x)) * 0x8da6b343u + u32(i32(p.y)) * 0xd8163841u;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    h = h ^ (h >> 15u);
+    return vec2(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
 }
 
 fn noise2(p: vec2<f32>) -> f32 {

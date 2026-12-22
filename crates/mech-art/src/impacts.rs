@@ -260,7 +260,7 @@ impl Impacts {
             Weapon::Beam => {
                 let (drops, sparks, steam) = (near(26.0), near(26.0), near(5.0));
                 let white = Vec3::splat(2.6) + i.tint * 1.3;
-                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.2, Vec2::new(15.0, 6.0), white) });
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.18, Vec2::new(12.5, 6.0), white) });
                 fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out * 0.6, 0.9, Vec2::new(5.0, 2.0), Vec3::new(5.0, 2.4, 0.9)) });
                 fx.puff(Puff {
                     velocity: i.carried,
@@ -292,7 +292,7 @@ impl Impacts {
                 self.smoke(fx, i, soot, Vec2::new(8.0, 34.0), Vec2::new(2.0, 7.5), 2.2, if deck { DUST * 0.75 } else { Vec3::splat(0.14) }, 0.6);
                 if i.surface != Surface::Air {
                     self.debris(fx, loose, i, bits, Vec2::new(16.0, 60.0), Vec2::new(0.2, 0.75), true);
-                    self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.7), 0.38, Vec3::splat(0.95), 0.3);
+                    self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.4), 0.32, Vec3::splat(0.5), 0.16);
                     self.keep_burning(now, i, mechs, 2.6);
                 }
                 self.flash(now, i.at + i.out * 3.0, Vec3::new(1.0, 0.6, 0.28), 9.0e7, 0.3);

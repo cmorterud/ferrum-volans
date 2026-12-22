@@ -153,6 +153,7 @@ fn furnish(
     camera: Single<Entity, With<Camera3d>>,
     mut earth: ResMut<Assets<sky::EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
     job: Option<Res<Job>>,
@@ -160,7 +161,7 @@ fn furnish(
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.entity(*camera).insert(sky.camera());
     sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     workshop.colony(&mut commands, root, colony::surroundings(1000.0));

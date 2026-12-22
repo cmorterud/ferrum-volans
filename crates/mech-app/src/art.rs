@@ -92,13 +92,14 @@ fn build(
     sky: Res<SkyImages>,
     mut earth: ResMut<Assets<EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.insert_resource(Root(root));
     sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     let arena = &sim.world.arena;

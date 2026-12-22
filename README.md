@@ -77,3 +77,10 @@ cargo run -p mech-sim --example movement_report     # what the tuning adds up to
 
 Fixed-point math is adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
 the same author and under the same license.
+
+## Checks on a pull request
+
+`.github/workflows/ci.yml` tests the simulation and the app on Linux, macOS and Windows, lints both
+the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
+the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
+starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.

@@ -9,6 +9,8 @@
 # both, and the table can say how much one build differs from itself.
 #
 # The branch's other arenas are timed after that, twice each, to compare with its first one.
+# Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments,
+# at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
 # "run" line that `--autotest` adds to logs/frame-times.csv.
@@ -94,6 +96,18 @@ for arena in $arenas; do
 done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
+
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
+  for size in 1920x1080 3024x1890; do
+    echo "Profile at $size"
+    folder="$out/profile-$size"
+    mkdir -p "$folder/pictures"
+    play branch "$folder" --profile --shots pictures || true
+    if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile at $size is not complete."; tail -20 "$folder/log.txt"; fi
+    { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
+  done
+  size="${GPU_PROFILE_SIZE:-1920x1080}"
+fi
 
 # Pictures last and apart: taking one holds up the frame it is of. They step one tick a frame, so
 # both builds show the same moments. The times above stand without them.

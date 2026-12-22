@@ -30,6 +30,11 @@ impl Loading {
     pub fn again(&mut self) {
         self.prepared = [false; 2];
     }
+
+    /// How many things the graphics card still has to prepare.
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
 }
 
 pub fn plugin(app: &mut App) {

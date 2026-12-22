@@ -21,8 +21,10 @@ mod loading;
 mod look;
 mod offscreen;
 mod panel;
+mod profile;
 mod props;
 mod props_art;
+mod resolution;
 mod scene;
 mod sim;
 mod sound;
@@ -50,13 +52,21 @@ pub struct Options {
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
+    /// Times a few heavy moments with one thing at a time left out, and quits.
+    pub profile: bool,
 }
 
 const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
     [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
-    [--no-window WIDTHxHEIGHT]]";
+    [--no-window WIDTHxHEIGHT]]
+       mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
 
 impl Options {
+    /// Whether it plays by itself.
+    pub fn scripted(&self) -> bool {
+        self.autotest.is_some() || self.profile
+    }
+
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         while let Some(arg) = args.next() {
@@ -80,12 +90,19 @@ impl Options {
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
+                "--profile" => options.profile = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
                 }
                 _ => return Err(format!("unknown option {arg}")),
             }
+        }
+        if options.profile {
+            if options.autotest.is_some() || options.only_shots || options.plain {
+                return Err("--profile goes with --no-window and --shots only".into());
+            }
+            return Ok(options);
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
@@ -111,7 +128,7 @@ enum Draw {
 }
 
 fn main() {
-    let options = match Options::read(std::env::args().skip(1)) {
+    let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
             eprintln!("{why}\n{USAGE}");
@@ -123,6 +140,9 @@ fn main() {
     {
         eprintln!("could not make {}: {why}", folder.display());
         std::process::exit(2);
+    }
+    if options.profile && options.no_window.is_none() {
+        options.no_window = Some(profile::size_last_played(std::fs::read_to_string(frame_stats::FILE).ok().as_deref()));
     }
     let window = Window {
         title: "ferrum volans".into(),
@@ -141,7 +161,7 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, art::plugin),
-            camera::plugin,
+            (camera::plugin, resolution::plugin),
             effects::plugin,
             combat::plugin,
             (props::plugin, props_art::plugin),
@@ -149,7 +169,7 @@ fn main() {
             hud::plugin,
             (panel::plugin, editor::plugin),
             frame_stats::plugin,
-            (autotest::plugin, gpu_times::plugin),
+            (autotest::plugin, gpu_times::plugin, profile::plugin),
         ))
         .add_plugins(sound::plugin)
         .run();
@@ -171,6 +191,7 @@ mod tests {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
+        assert!(read("--profile").unwrap().profile);
         for wrong in [
             "--mech",
             "--rival no-such-design",
@@ -182,6 +203,7 @@ mod tests {
             "--autotest 1 --only-shots",
             "--no-window 1920x1080",
             "--fly",
+            "--profile --autotest 30",
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }

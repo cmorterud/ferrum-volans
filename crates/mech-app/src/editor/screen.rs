@@ -6,6 +6,7 @@ use super::{Choice, Editor, Pane, Press, ROWS, Row};
 use crate::Draw;
 use crate::design::Designs;
 use crate::hud::small;
+use crate::resolution::Backdrop;
 use crate::sim::Sim;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -50,7 +51,7 @@ pub fn plugin(app: &mut App) {
 fn put_away(
     mut commands: Commands,
     editor: Res<Editor>,
-    mut others: Query<(Entity, &mut Node, Option<&PutAway>), (Without<ChildOf>, Without<Screen>)>,
+    mut others: Query<(Entity, &mut Node, Option<&PutAway>), (Without<ChildOf>, Without<Screen>, Without<Backdrop>)>,
 ) {
     for (entity, mut node, away) in &mut others {
         match away {
@@ -293,4 +294,24 @@ fn bar(pane: &mut ChildSpawnerCommands, figure: &Figure) {
         row.spawn((Text::new(value.trim_end()), small(12.5), TextColor(text), right, column(86.0)));
         row.spawn((Text::new(change.unwrap_or_default()), small(12.5), TextColor(color), right, column(58.0)));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 3D picture is a node as well, and the mech on show is in it.
+    #[test]
+    fn the_editor_hides_the_readouts_but_not_the_picture() {
+        let mut app = App::new();
+        app.insert_resource(Editor { open: true, ..Editor::new() }).add_systems(Update, put_away);
+        let picture = app.world_mut().spawn((Backdrop, Node::default())).id();
+        let readout = app.world_mut().spawn(Node::default()).id();
+        let display = |app: &App, node| app.world().get::<Node>(node).unwrap().display;
+        app.update();
+        assert_eq!((display(&app, picture), display(&app, readout)), (Display::Flex, Display::None));
+        app.world_mut().resource_mut::<Editor>().open = false;
+        app.update();
+        assert_eq!((display(&app, picture), display(&app, readout)), (Display::Flex, Display::Flex));
+    }
 }

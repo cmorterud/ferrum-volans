@@ -93,7 +93,7 @@ pub fn plugin(app: &mut App) {
     // Pictures take one tick a frame, however long the frame took, so that they repeat.
     let most =
         if options.shots.is_some() { Duration::from_secs(1) / TICKS_PER_SECOND as u32 } else { Duration::from_millis(100) };
-    let scripted = options.autotest.is_some();
+    let scripted = options.scripted();
     let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(Sim::new(options.arena, Tuning::default(), &designs.loadouts()))
         .insert_resource(designs)

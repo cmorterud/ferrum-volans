@@ -1,0 +1,15 @@
+# Nothing but shells and casings.
+name = "Gunsmith"
+
+[parts]
+arms = "stonemason"
+right_hand = "bellringer"
+shoulders = "hammerfall"
+left_hand = "millstone"
+
+[paint]
+armor = "#3d4a3a"
+accent = "#c25a1e"
+bone = "#8f8a78"
+sensor = "#ff5a30"
+wear = 0.6

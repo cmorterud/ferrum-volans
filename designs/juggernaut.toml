@@ -1,0 +1,18 @@
+# As heavy as it gets: slow to start, hard to stop, and every weapon the biggest of its kind.
+name = "Juggernaut"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "buttress"
+engines = "thunderhead"
+right_hand = "daybreaker"
+shoulders = "monsoon"
+left_hand = "landslide"
+
+[paint]
+armor = "#6b6a4e"
+accent = "#23262b"
+bone = "#c8b98a"
+sensor = "#ffb020"
+wear = 0.75

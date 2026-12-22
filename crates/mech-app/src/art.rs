@@ -4,12 +4,12 @@
 //! Nothing here reaches back. Where a mech is, how it moves and how the camera follows are the
 //! same as in the plain look.
 
-use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::{Draw, Options};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
 use bevy::mesh::MeshTag;
@@ -87,6 +87,7 @@ fn bring_in(
 
 fn build(
     mut commands: Commands,
+    options: Res<Options>,
     sim: Res<Sim>,
     mut workshop: Workshop,
     sky: Res<SkyImages>,
@@ -106,7 +107,9 @@ fn build(
     workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
     for mech in 0..sim.world.mechs.len() {
-        let body = workshop.mech(&mut commands, root, if mech == PLAYER { &LIONFISH } else { &RIVAL });
+        let base = if mech == PLAYER { &LIONFISH } else { &RIVAL };
+        let livery = options.designs.get(mech).map_or(*base, |design| design.paint.over(base));
+        let body = workshop.mech(&mut commands, root, &livery);
         commands.entity(body).insert(Drawn {
             mech,
             act: Act::default(),
@@ -304,8 +307,6 @@ fn pose(
     owed.0 = (owed.0 + seconds).min(0.1);
     let steps = (owed.0 / STEP) as u32;
     owed.0 -= steps as f32 * STEP;
-    let tuning = &sim.world.tuning;
-    let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
     for (mut drawn, mut body) in &mut bodies {
         // A pause holds everything still, but there has to be something to hold.
         if seconds == 0.0 && drawn.posed {
@@ -335,8 +336,10 @@ fn pose(
             body.hurt = [0.0; PLACES];
             continue;
         }
+        let tuning = sim.world.tuning_of(*index);
+        let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
         act.read(mech, pace, shown, engines, seconds);
-        let armor = sim.world.tuning.armor_max.to_num::<f32>().max(1.0);
+        let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
         for (hurt, taken) in body.hurt.iter_mut().zip(mech.part_damage) {

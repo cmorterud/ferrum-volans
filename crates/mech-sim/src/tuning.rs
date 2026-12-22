@@ -4,6 +4,7 @@
 use crate::math::Fp;
 
 /// One tunable number: what it is, how far it may go, and how to reach it in a [`Tuning`].
+#[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: movement, weapons, props or bot.
@@ -43,7 +44,15 @@ macro_rules! tuning {
         }
 
         impl Tuning {
-            pub const PARAMS: &'static [Param] = &[$($(Param {
+            pub const PARAMS: &'static [Param] = &[$($(param::$name,)*)*];
+        }
+
+        /// Every parameter under its own name, for code that picks one out: a part that changes it.
+        #[allow(non_upper_case_globals)]
+        pub mod param {
+            use super::{Fp, Param};
+
+            $($(pub const $name: Param = Param {
                 name: stringify!($name),
                 group: stringify!($group),
                 unit: $unit,
@@ -53,7 +62,7 @@ macro_rules! tuning {
                 step: Fp::lit($step),
                 get: |tuning| tuning.$name,
                 set: |tuning, value| tuning.$name = value,
-            },)*)*];
+            };)*)*
         }
     };
 }
@@ -144,6 +153,23 @@ tuning! {
         plasma_impact = "20", "0" ..= "500" by "1" "impact", "PLASMA: how far each goes toward a stagger";
         plasma_push = "9", "0" ..= "200" by "1" "m/s", "PLASMA: how hard each shoves the target";
         plasma_blast = "9", "0" ..= "60" by "1" "m", "PLASMA: reach of a blast on a wall or the ground";
+        rotary_rounds = "26", "1" ..= "200" by "1" "", "ROTARY CANNON: rounds in a drum";
+        rotary_gap = "0.0834", "0.0167" ..= "1" by "0.0167" "s", "ROTARY CANNON: from one round to the next";
+        rotary_windup = "0.3", "0" ..= "3" by "0.05" "s", "ROTARY CANNON: how long it spins up before the first round";
+        rotary_reload = "4", "0.1" ..= "30" by "0.1" "s", "ROTARY CANNON: from starting on one drum to the next one being in";
+        rotary_speed = "950", "50" ..= "3000" by "50" "m/s", "ROTARY CANNON: speed of a round";
+        rotary_spread = "0.7", "0" ..= "15" by "0.1" "deg", "ROTARY CANNON: how far off its line a round can go";
+        rotary_damage = "44", "0" ..= "1000" by "2" "armor", "ROTARY CANNON: damage of each round";
+        rotary_impact = "6", "0" ..= "500" by "1" "impact", "ROTARY CANNON: how far each goes toward a stagger";
+        rotary_push = "4", "0" ..= "200" by "1" "m/s", "ROTARY CANNON: how hard each shoves the target";
+        rotary_recoil = "1.5", "0" ..= "200" by "0.5" "m/s", "ROTARY CANNON: how hard each shoves the shooter";
+        shell_reload = "2.4", "0.05" ..= "30" by "0.05" "s", "SHELL CANNON: from one shell to the next";
+        shell_speed = "640", "50" ..= "3000" by "20" "m/s", "SHELL CANNON: speed of the shell";
+        shell_damage = "300", "0" ..= "2000" by "10" "armor", "SHELL CANNON: damage";
+        shell_impact = "62", "0" ..= "500" by "2" "impact", "SHELL CANNON: how far one hit goes toward a stagger";
+        shell_push = "60", "0" ..= "200" by "2" "m/s", "SHELL CANNON: how hard a hit shoves the target";
+        shell_recoil = "38", "0" ..= "200" by "2" "m/s", "SHELL CANNON: how hard a shot shoves the shooter";
+        shell_blast = "18", "0" ..= "60" by "1" "m", "SHELL CANNON: reach of a blast on a wall or the ground";
         armor_max = "2400", "50" ..= "20000" by "50" "armor", "What a mech takes before it is destroyed";
         stagger_limit = "100", "10" ..= "2000" by "5" "impact", "Impact that staggers a mech";
         stagger_fade = "24", "0" ..= "500" by "2" "impact/s", "How fast impact wears off";

@@ -1,8 +1,9 @@
 //! Locking on, shooting, what is in flight, and what it does when it arrives.
 
 use crate::body;
+use crate::loadout::{Rig, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul};
-use crate::mech::{self, Buttons, Input, Mech, Part, look};
+use crate::mech::{self, Input, Mech, Part, look};
 use crate::props::Ground;
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
@@ -15,6 +16,10 @@ pub enum Weapon {
     Missile,
     /// Slow and wide, in waves.
     Plasma,
+    /// A stream of heavy rounds for as long as it is held and the drum lasts. Each leaves a casing.
+    Rotary,
+    /// One great shell, which bursts. It leaves a casing.
+    Shell,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +27,8 @@ pub struct Projectile {
     /// Never used twice in one game.
     pub id: u32,
     pub weapon: Weapon,
+    /// Which of its owner's weapons it came from, by [`Slot::mount`].
+    pub mount: u8,
     /// Whose it is, by place in [`World::mechs`].
     pub owner: u8,
     /// What it still homes on.
@@ -38,7 +45,7 @@ impl Weapon {
     /// Half its width, which counts toward touching a mech.
     pub fn radius(self) -> Fp {
         match self {
-            Self::Cannon | Self::Missile => Fp::ONE,
+            Self::Cannon | Self::Missile | Self::Rotary | Self::Shell => Fp::ONE,
             Self::Plasma => fp_int(3),
         }
     }
@@ -48,6 +55,8 @@ impl Weapon {
             Self::Cannon => 90,
             Self::Missile => ticks(tuning.missile_life),
             Self::Plasma => 300,
+            Self::Rotary => 120,
+            Self::Shell => 180,
         }
     }
 
@@ -56,6 +65,8 @@ impl Weapon {
             Self::Cannon => (tuning.cannon_damage, tuning.cannon_impact, tuning.cannon_push, Fp::ZERO),
             Self::Missile => (tuning.missile_damage, tuning.missile_impact, tuning.missile_push, tuning.missile_blast),
             Self::Plasma => (tuning.plasma_damage, tuning.plasma_impact, tuning.plasma_push, tuning.plasma_blast),
+            Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
+            Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
         };
         Blow { damage, impact, push, blast }
     }
@@ -96,13 +107,19 @@ impl World {
         self.fly(before);
     }
 
-    /// Two mechs can't stand in the same place.
+    /// The numbers of the weapon this came from.
+    fn maker(&self, projectile: &Projectile) -> &Tuning {
+        &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)]
+    }
+
+    /// Two mechs can't stand in the same place. The lighter one gives way more.
     fn push_apart(&mut self) {
         let mut smashed = Vec::new();
         for second in 1..self.mechs.len() {
             let (front, back) = self.mechs.split_at_mut(second);
             let b = &mut back[0];
             for (first, a) in front.iter_mut().enumerate() {
+                let (rig_a, rig_b) = (&self.rigs[first], &self.rigs[second]);
                 let gap = b.position.flat() - a.position.flat();
                 let reach = mech::RADIUS * 2;
                 let level = (a.position.y - b.position.y).abs() < mech::HEIGHT;
@@ -110,19 +127,21 @@ impl World {
                     continue;
                 }
                 let apart = if gap == Vec2Fp::ZERO { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { gap.normalized() };
-                let shove = apart.scaled((reach - gap.length()) / 2);
-                a.position = a.position.with_flat(a.position.flat() - shove);
-                b.position = b.position.with_flat(b.position.flat() + shove);
+                let weight = rig_a.weight + rig_b.weight;
+                let (gives_a, gives_b) = (rig_b.weight / weight, rig_a.weight / weight);
+                let inside = reach - gap.length();
+                a.position = a.position.with_flat(a.position.flat() - apart.scaled(mul(inside, gives_a)));
+                b.position = b.position.with_flat(b.position.flat() + apart.scaled(mul(inside, gives_b)));
                 // They share the speed they met with.
                 let closing = (a.velocity.flat() - b.velocity.flat()).dot(apart);
                 if closing > 0 {
-                    let share = apart.scaled(closing / 2);
-                    a.velocity = a.velocity.with_flat(a.velocity.flat() - share);
-                    b.velocity = b.velocity.with_flat(b.velocity.flat() + share);
+                    a.velocity = a.velocity.with_flat(a.velocity.flat() - apart.scaled(mul(closing, gives_a)));
+                    b.velocity = b.velocity.with_flat(b.velocity.flat() + apart.scaled(mul(closing, gives_b)));
                 }
                 for (index, mech) in [(first, a), (second, &mut *b)] {
                     let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
-                    body::settle(&mut ground, &mut mech.position, &mut mech.velocity, self.tuning.step_height);
+                    let step_height = self.rigs[index].body.step_height;
+                    body::settle(&mut ground, &mut mech.position, &mut mech.velocity, step_height);
                     smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
                 }
             }
@@ -134,29 +153,24 @@ impl World {
 
     fn wear_off(&mut self, index: usize) {
         let mech = &mut self.mechs[index];
+        let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
             mech.down_ticks -= 1;
             if mech.down_ticks == 0 {
                 let (at, yaw) = self.arena.spawns[index % 2];
-                *mech = Mech { kills: mech.kills, held: mech.held, ..Mech::new(at, yaw, &self.tuning) };
+                *mech = Mech { kills: mech.kills, held: mech.held, ..Mech::with_loadout(at, yaw, &self.tuning, mech.loadout) };
                 self.tell(index, EventKind::Respawned);
             }
             return;
         }
-        let weapons = &mut mech.weapons;
-        for timer in [
-            &mut mech.stagger_ticks,
-            &mut weapons.cannon_wait,
-            &mut weapons.missile_wait,
-            &mut weapons.missile_next,
-            &mut weapons.plasma_wait,
-            &mut weapons.wave_next,
-        ] {
-            *timer = timer.saturating_sub(1);
+        mech.stagger_ticks = mech.stagger_ticks.saturating_sub(1);
+        for mount in &mut mech.weapons {
+            mount.wait = mount.wait.saturating_sub(1);
+            mount.next = mount.next.saturating_sub(1);
         }
-        mech.impact = (mech.impact - per_tick(self.tuning.stagger_fade)).max(Fp::ZERO);
+        mech.impact = (mech.impact - per_tick(tuning.stagger_fade)).max(Fp::ZERO);
         // Also when the most was just made smaller.
-        mech.armor = mech.armor.min(self.tuning.armor_max);
+        mech.armor = mech.armor.min(tuning.armor_max);
     }
 
     /// How well `index` can lock on to `target`: the cosine of its angle off the view. Nothing if it can't.
@@ -165,9 +179,10 @@ impl World {
         if index == target || !other.alive() {
             return None;
         }
+        let range = self.rigs[index].body.lock_range;
         let eye = mech.position + Vec3Fp::up(EYE);
         let way = other.middle() - eye;
-        if way.length_squared() > wide_mul(self.tuning.lock_range, self.tuning.lock_range) {
+        if way.length_squared() > wide_mul(range, range) {
             return None;
         }
         let (edge, _) = cos_sin(degrees(cone.min(fp_int(90))) as u16);
@@ -178,7 +193,7 @@ impl World {
     /// Builds a lock on what is nearest the middle of the view. One that was made is held a
     /// little outside the cone and through a moment out of sight.
     fn lock_on(&mut self, index: usize) {
-        let tuning = self.tuning;
+        let tuning = self.rigs[index].body;
         let step = Fp::ONE / i32::from(ticks(tuning.lock_time).max(1));
         let current = self.mechs[index].lock_target;
         let held = current.filter(|&target| self.sees(index, usize::from(target), tuning.lock_cone * 2).is_some());
@@ -211,58 +226,125 @@ impl World {
         if self.mechs[index].stagger_ticks > 0 {
             return;
         }
-        let tuning = self.tuning;
-        let held = |button| input.buttons.has(button);
-        if held(Buttons::CANNON) && self.mechs[index].weapons.cannon_wait == 0 {
-            let weapons = &mut self.mechs[index].weapons;
-            weapons.cannon_wait = ticks(tuning.cannon_reload).max(1);
+        for slot in Slot::MOUNTS {
+            let pulled = input.buttons.has(slot.button());
+            match self.mechs[index].loadout.weapon(slot) {
+                Weapon::Cannon => self.fire_cannon(index, slot, pulled),
+                Weapon::Missile => {
+                    let count = self.rigs[index].weapons[slot.mount()].missile_count;
+                    let reload = self.rigs[index].weapons[slot.mount()].missile_reload;
+                    self.burst_of(index, slot, pulled, count, reload, Self::launch_missile);
+                }
+                Weapon::Plasma => {
+                    let count = self.rigs[index].weapons[slot.mount()].plasma_waves;
+                    let reload = self.rigs[index].weapons[slot.mount()].plasma_reload;
+                    self.burst_of(index, slot, pulled, count, reload, Self::launch_wave);
+                }
+                Weapon::Rotary => self.fire_rotary(index, slot, pulled),
+                Weapon::Shell => {
+                    let reload = self.rigs[index].weapons[slot.mount()].shell_reload;
+                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_shell);
+                }
+            }
+        }
+    }
+
+    /// Glows, and then fires once.
+    fn fire_cannon(&mut self, index: usize, slot: Slot, pulled: bool) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        if pulled && mount.wait == 0 {
+            mount.wait = ticks(tuning.cannon_reload).max(1);
             // One more, since this tick counts it down too.
-            weapons.cannon_windup = ticks(tuning.cannon_windup) + 1;
+            mount.windup = ticks(tuning.cannon_windup) + 1;
             self.tell(index, EventKind::CannonWindup);
         }
-        let weapons = &mut self.mechs[index].weapons;
-        let winding = weapons.cannon_windup > 0;
-        weapons.cannon_windup = weapons.cannon_windup.saturating_sub(1);
-        if winding && weapons.cannon_windup == 0 {
-            let from = self.muzzle(index, Fp::lit("3.7"), Fp::lit("9"), fp_int(-6));
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        let winding = mount.windup > 0;
+        mount.windup = mount.windup.saturating_sub(1);
+        if winding && mount.windup == 0 {
+            let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
             let way = self.aim(index, from, tuning.cannon_speed);
-            self.launch(index, Weapon::Cannon, from, way.scaled(tuning.cannon_speed));
-            let mech = &mut self.mechs[index];
-            mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(tuning.cannon_recoil));
+            self.fire_round(index, slot, from, way, tuning.cannon_speed, tuning.cannon_recoil);
         }
+    }
 
-        let weapons = &mut self.mechs[index].weapons;
-        if held(Buttons::MISSILES) && weapons.missile_wait == 0 {
-            weapons.missile_wait = ticks(tuning.missile_reload).max(1);
-            weapons.missiles_left = tuning.missile_count.to_num();
-            weapons.missile_next = 0;
+    /// Spins up, and then fires for as long as it is held. Let go early, and what is left in the
+    /// drum is lost.
+    fn fire_rotary(&mut self, index: usize, slot: Slot, held: bool) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        if held && mount.wait == 0 {
+            mount.wait = ticks(tuning.rotary_reload).max(1);
+            mount.windup = ticks(tuning.rotary_windup);
+            mount.left = tuning.rotary_rounds.to_num();
+            mount.next = 0;
         }
-        while self.mechs[index].weapons.missiles_left > 0 && self.mechs[index].weapons.missile_next == 0 {
-            self.launch_missile(index);
+        if !held {
+            (mount.windup, mount.left) = (0, 0);
         }
+        if mount.windup > 0 {
+            mount.windup -= 1;
+            return;
+        }
+        if mount.left == 0 || mount.next > 0 {
+            return;
+        }
+        mount.left -= 1;
+        mount.next = ticks(tuning.rotary_gap).max(1);
+        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+        // Off its line by its number, so that it is the same every time and still looks like chance.
+        let mut dice = self.next_id.wrapping_mul(2_654_435_769);
+        let mut off = || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // -1 to 1.
+            Fp::from_bits((dice >> 15) as i32 - 65_536)
+        };
+        let wide = mul(tuning.rotary_spread, Fp::lit("0.01745"));
+        let way = self.aim(index, from, tuning.rotary_speed) + Vec3Fp::new(off(), off(), off()).scaled(wide);
+        self.fire_round(index, slot, from, way.normalized(), tuning.rotary_speed, tuning.rotary_recoil);
+    }
 
-        let weapons = &mut self.mechs[index].weapons;
-        if held(Buttons::PLASMA) && weapons.plasma_wait == 0 {
-            weapons.plasma_wait = ticks(tuning.plasma_reload).max(1);
-            weapons.waves_left = tuning.plasma_waves.to_num();
-            weapons.wave_next = 0;
+    fn launch_shell(&mut self, index: usize, slot: Slot) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        self.mechs[index].weapons[slot.mount()].left -= 1;
+        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+        let way = self.aim(index, from, tuning.shell_speed);
+        self.fire_round(index, slot, from, way, tuning.shell_speed, tuning.shell_recoil);
+    }
+
+    /// Fires straight along `way`, and is shoved the other way for it.
+    fn fire_round(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp, speed: Fp, recoil: Fp) {
+        self.launch(index, slot, from, way.scaled(speed));
+        let mech = &mut self.mechs[index];
+        mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(recoil));
+    }
+
+    /// Fires `count` times on one pull, `launch` by `launch`.
+    fn burst_of(&mut self, index: usize, slot: Slot, pulled: bool, count: Fp, reload: Fp, launch: fn(&mut Self, usize, Slot)) {
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        if pulled && mount.wait == 0 {
+            mount.wait = ticks(reload).max(1);
+            mount.left = count.to_num();
+            mount.next = 0;
         }
-        while self.mechs[index].weapons.waves_left > 0 && self.mechs[index].weapons.wave_next == 0 {
-            self.launch_wave(index);
+        while self.mechs[index].weapons[slot.mount()].left > 0 && self.mechs[index].weapons[slot.mount()].next == 0 {
+            launch(self, index, slot);
         }
     }
 
     /// One of a barrage, up and out of its side's rack. Later ones go wider and flatter, so that
     /// the barrage opens like a hand and comes in from all round.
-    fn launch_missile(&mut self, index: usize) {
+    fn launch_missile(&mut self, index: usize, slot: Slot) {
         /// Speed out of the rack.
         const EJECT: Fp = fp_int(75);
-        let tuning = self.tuning;
+        let tuning = self.rigs[index].weapons[slot.mount()];
         let most: i32 = tuning.missile_count.to_num();
         let mech = &mut self.mechs[index];
-        mech.weapons.missiles_left -= 1;
-        mech.weapons.missile_next = ticks(tuning.missile_gap);
-        let number = (most - 1 - i32::from(mech.weapons.missiles_left)).max(0);
+        let mount = &mut mech.weapons[slot.mount()];
+        mount.left -= 1;
+        mount.next = ticks(tuning.missile_gap);
+        let number = (most - 1 - i32::from(mount.left)).max(0);
         let side = if number % 2 == 0 { Fp::NEG_ONE } else { Fp::ONE };
         // 0 for the first pair, 1 for the last.
         let wide = Fp::from_num(number / 2) / (most / 2 - 1).max(1);
@@ -272,18 +354,19 @@ impl World {
         let way = (mech.place(out, up, back) - mech.position).normalized();
         let carried = mech.velocity;
         let target = if mech.locked { mech.lock_target } else { None };
-        let from = self.muzzle(index, side * 3, fp_int(15), fp_int(2));
-        self.launch(index, Weapon::Missile, from, way.scaled(EJECT) + carried);
+        let rack = mech.place(side * 3, fp_int(15), fp_int(2));
+        let from = self.clear_of_walls(index, rack);
+        self.launch(index, slot, from, way.scaled(EJECT) + carried);
         self.projectiles.last_mut().expect("just launched").target = target;
     }
 
-    fn launch_wave(&mut self, index: usize) {
-        let tuning = self.tuning;
-        let weapons = &mut self.mechs[index].weapons;
-        weapons.waves_left -= 1;
-        weapons.wave_next = ticks(tuning.plasma_gap);
-        let odd = weapons.waves_left % 2 == 1;
-        let from = self.muzzle(index, Fp::lit("-3.7"), Fp::lit("9"), fp_int(-6));
+    fn launch_wave(&mut self, index: usize, slot: Slot) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        mount.left -= 1;
+        mount.next = ticks(tuning.plasma_gap);
+        let odd = mount.left % 2 == 1;
+        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.aim(index, from, tuning.plasma_speed);
         let orbs: i32 = tuning.plasma_orbs.to_num();
         for orb in 0..orbs {
@@ -291,14 +374,13 @@ impl World {
             let halves = orb * 2 - (orbs - 1) + i32::from(odd);
             let (cos, sin) = cos_sin((degrees(tuning.plasma_spread) * halves / 2) as u16);
             let turned = Vec2Fp::new(mul(way.x, cos) + mul(way.z, sin), mul(way.z, cos) - mul(way.x, sin));
-            self.launch(index, Weapon::Plasma, from, way.with_flat(turned).scaled(tuning.plasma_speed));
+            self.launch(index, slot, from, way.with_flat(turned).scaled(tuning.plasma_speed));
         }
     }
 
-    /// Where a shot leaves the body, held back to the middle if that place is inside a wall.
-    fn muzzle(&self, index: usize, right: Fp, up: Fp, back: Fp) -> Vec3Fp {
-        let mech = &self.mechs[index];
-        let (middle, at) = (mech.middle(), mech.place(right, up, back));
+    /// Where a shot leaves the body: `at`, or held back to the middle if that is inside a wall.
+    fn clear_of_walls(&self, index: usize, at: Vec3Fp) -> Vec3Fp {
+        let middle = self.mechs[index].middle();
         if self.arena.first_touch_nearby(&self.props, middle, at - middle).is_some() { middle } else { at }
     }
 
@@ -321,12 +403,14 @@ impl World {
         (point - from).normalized()
     }
 
-    fn launch(&mut self, index: usize, weapon: Weapon, position: Vec3Fp, velocity: Vec3Fp) {
+    fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
+        let weapon = self.mechs[index].loadout.weapon(slot);
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         self.projectiles.push(Projectile {
             id,
             weapon,
+            mount: slot.mount() as u8,
             owner: index as u8,
             target: None,
             committed: false,
@@ -334,7 +418,10 @@ impl World {
             velocity,
             age: 0,
         });
-        self.tell(index, EventKind::Launched { id, weapon, at: position, direction: velocity.normalized() });
+        self.tell(
+            index,
+            EventKind::Launched { id, weapon, mount: slot.mount() as u8, at: position, direction: velocity.normalized() },
+        );
     }
 
     /// Moves everything in flight and works out what it runs into on the way.
@@ -358,7 +445,7 @@ impl World {
                     break;
                 };
                 let at = from + way.scaled(share);
-                let damage = projectile.weapon.blow(&self.tuning).damage;
+                let damage = projectile.weapon.blow(self.maker(projectile)).damage;
                 let by = usize::from(projectile.owner);
                 let broke = prop.is_some_and(|prop| self.hit_prop(prop, damage, at, projectile.velocity, by));
                 // A bolt goes on through what it breaks.
@@ -370,7 +457,7 @@ impl World {
             projectile.position = from + way;
             let at = projectile.position;
             let out = at.x.abs().max(at.z.abs()) > self.arena.half + fp_int(400) || at.y > TOO_HIGH;
-            if projectile.age >= projectile.weapon.life(&self.tuning) || out {
+            if projectile.age >= projectile.weapon.life(self.maker(projectile)) || out {
                 self.burst(projectile, projectile.position, None);
                 return false;
             }
@@ -396,7 +483,7 @@ impl World {
     /// others have to go: one that is behind hurries and one that is ahead waits, so that they
     /// arrive together. That is what makes a barrage frightening, and one good dodge enough.
     fn guide(&self, missile: &mut Projectile, barrage: Option<Fp>) {
-        let tuning = &self.tuning;
+        let tuning = self.maker(missile);
         let speed = missile.velocity.length();
         let mut way = missile.velocity.normalized();
         // Not all in one tick, though: a few metres apart, so that they land as a drum roll.
@@ -460,7 +547,7 @@ impl World {
     }
 
     fn strike(&mut self, projectile: &Projectile, at: Vec3Fp, victim: usize) {
-        let Blow { damage, impact, push, .. } = projectile.weapon.blow(&self.tuning);
+        let Blow { damage, impact, push, .. } = projectile.weapon.blow(self.maker(projectile));
         let by = usize::from(projectile.owner);
         let part = part_at(&self.mechs[victim], at);
         self.mechs[victim].part_damage[part as usize] += damage;
@@ -472,7 +559,7 @@ impl World {
     /// Ends a projectile somewhere other than on a mech. `struck` is the prop it ended on.
     fn burst(&mut self, projectile: &Projectile, at: Vec3Fp, struck: Option<usize>) {
         self.tell(usize::from(projectile.owner), EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at });
-        let Blow { damage, impact, push, blast } = projectile.weapon.blow(&self.tuning);
+        let Blow { damage, impact, push, blast } = projectile.weapon.blow(self.maker(projectile));
         if blast == 0 {
             return;
         }
@@ -515,21 +602,21 @@ impl World {
     }
 
     fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
-        let tuning = self.tuning;
+        let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
             return;
         }
         mech.armor = (mech.armor - damage).max(Fp::ZERO);
         // However much lands at once, it is still thrown and not teleported.
-        let thrown = mech.velocity.flat() + push;
+        let thrown = mech.velocity.flat() + push.scaled(lightness);
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
         if mech.armor == 0 {
             mech.down_ticks = ticks(tuning.respawn_time).max(1);
             mech.velocity = Vec3Fp::ZERO;
-            mech.weapons = mech::Weapons::default();
+            mech.weapons = Default::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             // Blowing itself up is nobody's kill.
             if by != victim {

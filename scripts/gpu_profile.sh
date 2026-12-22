@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Times the game's scripted run with two builds on this machine's graphics card, with no window,
+# takes pictures, and writes a table that compares the two (scripts/gpu_compare.py):
+#
+#     scripts/gpu_profile.sh <main's program> <the branch's program> <out dir> [seconds]
+#
+# The GPU profile workflow runs it on the rented T4 (tools/gpu-runner/README.md). The two builds
+# take turns, twice each, so that a machine that slows down or speeds up as it warms does so for
+# both, and the table can say how much one build differs from itself.
+#
+# It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
+# "run" line that `--autotest` adds to logs/frame-times.csv.
+set -euo pipefail
+main="$1"
+branch="$2"
+out="$3"
+seconds="${4:-30}"
+size="${GPU_PROFILE_SIZE:-1920x1080}"
+here=$(cd "$(dirname "$0")" && pwd)
+if ! [[ "$seconds" =~ ^[0-9]{2,3}$ ]] || [ "$((10#$seconds))" -lt 15 ] || [ "$((10#$seconds))" -gt 120 ]; then
+  echo "::error::Seconds must be a whole number from 15 to 120, not: $seconds"
+  exit 1
+fi
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
+# Taken in full first: the game answers --help with its usage and a failure, which a pipe would report.
+can_draw_without_a_window() {
+  local usage
+  [ -f "$1" ] || return 1
+  chmod +x "$1"
+  usage=$("$1" --help 2>&1 || true)
+  [[ "$usage" == *--no-window* ]]
+}
+if ! can_draw_without_a_window "$branch"; then
+  echo "::error::This branch's game has no --no-window option, so it cannot draw on a machine with no screen."
+  exit 1
+fi
+builds=(branch)
+if can_draw_without_a_window "$main"; then
+  builds=(main branch)
+else
+  echo "::notice::Main has no game that can draw without a window yet, so only the branch is timed."
+fi
+
+# Runs one build in a folder of its own, where it leaves logs/ and its output, log.txt.
+play() { # <build> <folder> <option>...
+  local program folder="$2" status=0 adapter
+  program=$(realpath "${!1}")
+  shift 2
+  mkdir -p "$folder"
+  (cd "$folder" && RUST_LOG=info timeout 300 "$program" --no-window "$size" "$@" > log.txt 2>&1) || status=$?
+  # Drawing in software would time the processor, and pass for a very slow card.
+  adapter=$(grep -m1 "AdapterInfo" "$folder/log.txt" || true)
+  if ! [[ "$adapter" =~ device_type:\ [A-Za-z]*Gpu ]]; then
+    tail -40 "$folder/log.txt"
+    echo "::error::It did not draw on a graphics card, or did not say what it drew on."
+    exit 1
+  fi
+  return "$status"
+}
+
+for round in 1 2; do
+  for build in "${builds[@]}"; do
+    echo "Round $round: $build"
+    folder="$out/$build-$round"
+    # The "run" line is the last thing written, so with it nothing is missing, even if the
+    # graphics driver then crashes the game as it exits (Calculus Belli's does on the T4).
+    if ! play "$build" "$folder" --no-vsync --autotest "$seconds"; then
+      if ! grep -q '^[0-9]*,[^,]*,run,' "$folder/logs/frame-times.csv" 2> /dev/null; then tail -40 "$folder/log.txt"; exit 1; fi
+      echo "::warning::The game failed as it exited, after its last time was taken. The times are complete."
+    fi
+  done
+done
+python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
+
+# Pictures last and apart: taking one holds up the frame it is of. They step one tick a frame, so
+# both builds show the same moments. The times above stand without them.
+for build in "${builds[@]}"; do
+  pictures="$out/pictures/$build"
+  mkdir -p "$pictures"
+  play "$build" "$out/$build-pictures" --autotest 15 --shots "$pictures" || true
+  if ! compgen -G "$pictures/*.png" > /dev/null; then echo "::warning::No pictures of $build; see $build-pictures/log.txt."; fi
+  if command -v ffmpeg > /dev/null; then
+    for picture in "$pictures"/*.png; do
+      [ -f "$picture" ] || continue
+      ffmpeg -loglevel error -y -i "$picture" -q:v 3 "${picture%.png}.jpg" < /dev/null && rm "$picture"
+    done
+  fi
+done

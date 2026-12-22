@@ -1,0 +1,296 @@
+name: GPU profile
+
+# Times how the game draws on a real graphics card (NVIDIA T4), this branch against main, on a
+# throwaway Azure machine that is rented for the one job and then deleted. How it works, what it
+# costs and how it is set up: tools/gpu-runner/README.md.
+#
+# It runs only for a pull request from this repository that has the `gpu-profile` label, or by
+# hand on any branch. A pull request from a fork never starts a machine, whatever its label
+# (tools/gpu-runner/guard.mjs). The repository variable GPU_RUNNER=off switches it all off.
+#
+# guard and build (GitHub's machines, no secrets), launch (GitHub's, signs in to Azure), profile
+# (the rented machine, no secrets), teardown (GitHub's, always). Every hour, sweep deletes
+# anything a teardown missed.
+#
+# Kept out of ci.yml, which has no job that can sign in to anything.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds of the scripted run to time, for each build, twice (15 to 120; 15 is one pass of the script)
+        default: "30"
+  schedule:
+    - cron: "7 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: May this run rent a machine?
+    if: >-
+      ${{ vars.GPU_RUNNER != 'off' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+          && contains(github.event.pull_request.labels.*.name, 'gpu-profile') && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: gpu
+      deployment: false
+    outputs:
+      allowed: ${{ steps.guard.outputs.allowed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      - name: The rules hold
+        run: node --test tools/gpu-runner/*.test.mjs
+      - name: Decide
+        id: guard
+        env:
+          GPU_RUNNER: ${{ vars.GPU_RUNNER }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          GPU_APP_CLIENT_ID: ${{ vars.GPU_APP_CLIENT_ID }}
+          # Only whether it is set: the key itself stays out of this job.
+          GPU_APP_KEY: ${{ secrets.GPU_APP_KEY != '' && 'set' || '' }}
+        run: node tools/gpu-runner/guard.mjs gpu-profile
+
+  # Built here rather than on the rented machine, which is paid for by the minute.
+  build:
+    name: Build ${{ matrix.which }}
+    needs: guard
+    if: ${{ needs.guard.outputs.allowed == 'true' }}
+    # The GPU machine's Ubuntu: a program linked on a newer one will not start there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        which: [branch, main]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # A pull request is checked out merged into main, so main itself is what it is against.
+          ref: ${{ matrix.which == 'main' && 'main' || '' }}
+      # Until the game is on main there is nothing to compare with, and only the branch is timed.
+      - name: Is there a game here?
+        id: game
+        env:
+          WHICH: ${{ matrix.which }}
+        run: |
+          if [ -f Cargo.toml ]; then echo "here=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$WHICH" = main ]; then echo "::notice::Main has no game to build yet."; exit 0; fi
+          echo "::error::There is no game to build on this branch."
+          exit 1
+      - name: Install what Bevy needs
+        if: steps.game.outputs.here == 'true'
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libudev-dev libwayland-dev libxkbcommon-dev && exit 0
+            echo "Install attempt $attempt failed; trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+      # The version comes from rust-toolchain.toml.
+      - name: Install Rust
+        if: steps.game.outputs.here == 'true'
+        run: rustup show
+      # Mostly Bevy. CI's own cache holds an unoptimized build, so this one is kept apart.
+      - uses: actions/cache@v6
+        if: steps.game.outputs.here == 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: gpu-ubuntu-24.04-release-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+      - name: Build
+        if: steps.game.outputs.here == 'true'
+        run: cargo build --locked --release -p mech-app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpu-${{ matrix.which }}
+          path: target/release/mech-app
+          retention-days: 3
+          if-no-files-found: ignore
+
+  launch:
+    name: Rent the machine
+    needs: [guard, build]
+    if: ${{ needs.guard.outputs.allowed == 'true' }}
+    runs-on: ubuntu-latest
+    # Bellum Magnum and Calculus Belli use the same machine quota, one machine at a time: wait
+    # for theirs.
+    timeout-minutes: 75
+    # One of this repository's runs at a time; only the newest one waiting is kept.
+    concurrency:
+      group: gpu-runner
+      cancel-in-progress: false
+    environment:
+      name: gpu
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      runner-id: ${{ steps.launch.outputs.runner_id }}
+      ready: ${{ steps.launch.outputs.ready }}
+    steps:
+      # Set first, so that teardown knows what to delete even if launch fails half way.
+      - name: Name this run's machine
+        id: name
+        run: echo "name=gpu-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      # The two actions that handle credentials are pinned to a commit, as a tag can be moved.
+      - name: GitHub App token for runner registration
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GPU_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GPU_APP_KEY }}
+          permission-administration: write
+      - name: Sign in to Azure (no stored password)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Start the machine
+        id: launch
+        env:
+          NAME: ${{ steps.name.outputs.name }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'japanwest' }}
+          GPU_MONTHLY_CAP: ${{ vars.GPU_MONTHLY_CAP || '120' }}
+          QUOTA_WAIT_MINUTES: "50"
+        run: bash tools/gpu-runner/launch.sh
+
+  profile:
+    name: Time both on the T4
+    needs: launch
+    if: ${{ needs.launch.outputs.ready == 'true' }}
+    runs-on: ${{ needs.launch.outputs.name }}
+    timeout-minutes: 30
+    # No secrets, no sign-in to Azure, and a token that can only read this public repository.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gpu-*
+          path: builds
+      - name: Graphics card
+        run: nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+      - name: Time the scripted run
+        env:
+          SECONDS_TO_TIME: ${{ inputs.seconds || '30' }}
+        run: scripts/gpu_profile.sh builds/gpu-main/mech-app builds/gpu-branch/mech-app gpu-profile "$SECONDS_TO_TIME"
+      - name: Show the table
+        run: |
+          cat gpu-profile/summary.md
+          cat gpu-profile/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gpu-profile
+          path: gpu-profile
+          retention-days: 14
+          if-no-files-found: ignore
+
+  teardown:
+    name: Delete the machine
+    needs: [launch, profile]
+    if: ${{ always() && needs.launch.outputs.name != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: gpu
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      - name: Sign in to Azure (no stored password)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: GitHub App token for runner removal
+        id: app
+        # Without it only the runner's registration stays; the machine still goes.
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GPU_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GPU_APP_KEY }}
+          permission-administration: write
+      - name: Delete the machine
+        env:
+          NAME: ${{ needs.launch.outputs.name }}
+          RUNNER_ID: ${{ needs.launch.outputs.runner-id }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash tools/gpu-runner/teardown.sh
+
+  # Runs whether or not GPU_RUNNER is off, so that switching off still cleans up.
+  sweep:
+    name: Delete anything left over
+    # The repository's fixed number, so that a fork never runs it.
+    if: ${{ github.event_name == 'schedule' && github.repository_id == 1507587885 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: gpu
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Is it set up?
+        id: setup
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+        run: |
+          if [ -n "$AZURE_CLIENT_ID" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "Not set up yet; nothing to sweep."; fi
+      - uses: actions/checkout@v7
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      - name: Sign in to Azure (no stored password)
+        if: steps.setup.outputs.ready == 'true'
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: GitHub App token for runner removal
+        id: app
+        if: ${{ steps.setup.outputs.ready == 'true' && vars.GPU_APP_CLIENT_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GPU_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GPU_APP_KEY }}
+          permission-administration: write
+      - name: Delete leftovers
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash tools/gpu-runner/reap.sh

@@ -212,6 +212,147 @@ def hammerfall(p):
     p.box((4.15, -0.3, 14.85), (1.8, 2.0, 0.4), "frame", 0.1)
 
 
+# Legs ------------------------------------------------------------------------------------------
+def buttress_thigh(p):
+    """A leg like a bridge pier. Everything about it is a slab."""
+    cx = 1.95
+    p.beam(mech.HIP, mech.KNEE, 1.15, 1.15, "frame", 0.12)
+    p.joint((1.7, 0, 8.7), (2.6, 0, 8.7), 0.85)
+    p.armor([rect_ring(1.7, 1.6, 1.05, -1.0, 0.35, 5.6, cx + 0.05), rect_ring(2.15, 2.0, 1.45, -1.25, 0.42, 6.5, cx + 0.1),
+             rect_ring(2.2, 2.0, 1.45, -1.3, 0.42, 7.6, cx + 0.1), rect_ring(1.7, 1.6, 1.0, -1.0, 0.35, 8.45, cx)],
+            "armor", 2.0, 0.1, calm=0.85, mats={(0, i): "dark" for i in range(8)})
+    # A second slab stands off the front and one off the side.
+    p.armor([rect_ring(1.1, 1.3, 1.75, 1.35, 0.14, 6.1, cx + 0.1), rect_ring(1.45, 1.6, 1.98, 1.4, 0.16, 7.1, cx + 0.1),
+             rect_ring(1.2, 1.4, 1.8, 1.35, 0.14, 8.1, cx + 0.1)], "bone", 2.0, 0.08, calm=0.95, mats={(1, i): "accent" for i in (0, 1, 7)})
+    p.armor([rect_ring(0.3, 0.3, 0.75, -0.9, 0.09, 6.0, 3.22), rect_ring(0.42, 0.42, 1.1, -1.2, 0.12, 7.2, 3.35),
+             rect_ring(0.3, 0.3, 0.8, -0.9, 0.09, 8.3, 3.15)], "armor", 1.8, 0.07, calm=0.8, mats={(1, 6): "accent"})
+    for x in (-0.55, 0.55):
+        p.piston((cx + x, -1.3, 7.4), (cx + x, -0.95, 5.0), 0.2)
+    p.joint((0.95, 0.15, 5.0), (3.0, 0.15, 5.0), 0.82)
+    p.mark((cx + 0.1, 5, 6.55), (0, -1, 0), (0, 0, 1), 0.9, 0.22, "small")
+
+
+def buttress_shin(p):
+    cx = 2.05
+    p.beam(mech.KNEE, mech.ANKLE, 1.2, 1.2, "frame", 0.12)
+    p.armor([rect_ring(2.1, 1.9, 1.2, -1.3, 0.4, 1.35, cx), rect_ring(2.7, 2.3, 1.45, -1.7, 0.5, 2.1, cx),
+             rect_ring(2.75, 2.4, 1.55, -1.85, 0.52, 3.3, cx), rect_ring(2.3, 2.1, 1.4, -1.5, 0.45, 4.25, cx),
+             rect_ring(1.7, 1.6, 1.05, -0.95, 0.35, 4.75, cx - 0.05)],
+            "armor", 2.1, 0.11, 0.036, calm=0.85, vents=((1, 4), (2, 4)), mats={(0, i): "dark" for i in range(8)})
+    # The knee: a wedge like a snowplough.
+    p.armor([rect_ring(0.9, 1.5, 1.95, 1.1, 0.18, 3.3, cx - 0.05), rect_ring(1.5, 1.8, 2.4, 1.1, 0.28, 4.4, cx - 0.05),
+             rect_ring(1.55, 1.8, 2.25, 1.1, 0.28, 5.3, cx - 0.05), rect_ring(1.0, 1.3, 1.65, 1.0, 0.2, 6.05, cx - 0.05)],
+            "bone", 2.0, 0.09, calm=0.95, extra=0.1, mats={(1, i): "accent" for i in (0, 1, 7)})
+    # A front slab low down, striped, for whatever it kneels on.
+    p.armor([rect_ring(1.3, 1.6, 1.75, 1.2, 0.16, 1.2, cx), rect_ring(1.5, 1.8, 1.95, 1.3, 0.18, 2.1, cx),
+             rect_ring(1.2, 1.5, 1.85, 1.3, 0.16, 3.05, cx)], "dark", 1.8, 0.08, calm=0.9, extra=0.1)
+    p.mark((cx, 5, 2.05), (0, -1, 0), (0, 0, 1), 1.1, 0.28, "stripes")
+    # Outriggers fold out from here to brace a landing.
+    p.box((cx + 1.5, -0.15, 2.7), (0.5, 1.5, 2.3), "dark", 0.12, taper=(0.8, 0.8))
+    p.piston((cx + 1.82, 0.25, 3.7), (cx + 1.7, 0.25, 1.4), 0.2)
+    p.piston((cx + 1.82, -0.55, 3.7), (cx + 1.7, -0.55, 1.4), 0.2)
+    p.armor([rect_ring(0.26, 0.26, 0.75, -1.05, 0.08, 1.1, cx + 2.1), rect_ring(0.32, 0.32, 0.95, -1.25, 0.1, 2.1, cx + 2.18),
+             rect_ring(0.24, 0.24, 0.6, -0.9, 0.08, 3.3, cx + 2.08)], "armor", 1.7, 0.06, calm=0.8, mats={(1, 6): "accent"})
+    p.box((cx, -1.7, 3.85), (1.9, 0.8, 0.8), "frame", 0.14)
+    for x in (-0.55, 0.55):
+        p.nozzle((cx + x, -1.9, 3.6), (0, -0.4, -1), 0.5, 1.15, 12)
+    for x in (-0.95, 0.95):
+        p.pipe([(cx + x, -0.6, 4.7), (cx + x * 1.15, -1.2, 4.3), (cx + x * 0.9, -1.8, 4.0)], 0.13, "recess", ribs=1)
+    p.mark((7, -0.2, 2.2), (-1, 0, 0), (0, 0, 1), 0.9, 0.68, "number")
+
+
+def buttress_foot(p):
+    cx = 2.05
+    p.joint((cx - 0.8, -0.1, 1.15), (cx + 0.8, -0.1, 1.15), 0.62)
+    p.armor([rect_ring(2.9, 2.6, 1.35, -1.6, 0.4, 0.12, cx), rect_ring(2.8, 2.5, 1.35, -1.55, 0.4, 0.62, cx),
+             rect_ring(1.8, 1.6, 0.95, -1.1, 0.3, 1.2, cx)], "dark", 1.6, 0.08)
+    p.box((cx, -0.1, 0.09), (2.4, 2.7, 0.18), "recess", 0.05)
+    p.armor([rect_ring(1.9, 1.8, 1.55, 0.7, 0.3, 0.8, cx), rect_ring(1.7, 1.6, 1.3, 0.6, 0.3, 1.4, cx),
+             rect_ring(1.2, 1.2, 1.1, 0.6, 0.2, 2.0, cx)], "armor", 1.6, 0.08, calm=0.9, mats={(1, 0): "accent"})
+    # Two heels, set wide.
+    for s in (1, -1):
+        x = cx + s * 0.85
+        p.armor([rect_ring(0.95, 0.75, -1.2, -2.7, 0.16, 0.08, x), rect_ring(1.0, 0.8, -1.1, -2.65, 0.16, 0.6, x),
+                 rect_ring(0.7, 0.6, -0.9, -1.8, 0.12, 1.25, x)], "armor", 1.6, 0.07, calm=0.9)
+        p.piston((x, -1.75, 0.95), (cx + s * 0.5, -0.8, 1.9), 0.14)
+
+
+def buttress_toe(p):
+    cx = 2.05
+    p.joint((cx - 1.25, 1.2, 0.46), (cx + 1.25, 1.2, 0.46), 0.42)
+    for k in (-1, 0, 1):
+        x, far = cx + k * 0.95, 3.1 if k == 0 else 2.8
+        p.armor([rect_ring(0.72, 0.88, far, 1.3, 0.18, 0.08, x), rect_ring(0.7, 0.86, far - 0.05, 1.3, 0.18, 0.55, x),
+                 rect_ring(0.5, 0.72, far - 0.9, 1.3, 0.14, 1.12, x)], "armor", 1.6, 0.07, calm=0.9, mats={(0, 0): "dark"})
+        p.box((x, 2.1, 0.08), (0.62, 1.4, 0.14), "recess", 0.04)
+
+
+def heron_thigh(p):
+    """Bone and tendon: a slim strut with its machinery in the open."""
+    p.beam(mech.HIP, mech.KNEE, 0.62, 0.72, "frame", 0.1)
+    p.joint((1.4, 0, 8.7), (2.2, 0, 8.7), 0.6)
+    p.armor([rect_ring(0.8, 0.7, 0.75, -0.1, 0.2, 5.9, 1.85), rect_ring(1.1, 0.95, 1.0, -0.35, 0.26, 7.3, 1.82),
+             rect_ring(1.15, 1.0, 0.9, -0.55, 0.28, 8.0, 1.8), rect_ring(0.85, 0.8, 0.6, -0.5, 0.22, 8.6, 1.75)],
+            "armor", 1.7, 0.06, calm=0.85, mats={(1, i): "bone" for i in range(8)} | {(0, i): "dark" for i in range(8)})
+    for x in (-0.28, 0.28):
+        p.piston((1.82 + x, -0.7, 8.1), (1.85 + x, -0.45, 5.2), 0.15, 0.6)
+    p.pipe([(2.2, -0.3, 8.0), (2.5, -0.5, 7.0), (2.3, -0.3, 5.6)], 0.08, "accent")
+    p.lathe((1.86, 0.1, 5.5), (1.86, 0.1, 6.0), [(0, 0.42), (0.08, 0.52), (0.4, 0.52), (0.5, 0.42)], "steel", 18)
+    p.joint((1.35, 0.15, 5.0), (2.35, 0.15, 5.0), 0.56)
+
+
+def heron_shin(p):
+    cx = 1.92
+    p.beam(mech.KNEE, mech.ANKLE, 0.55, 0.6, "frame", 0.1)
+    p.armor([rect_ring(0.55, 0.6, 0.5, -0.2, 0.14, 1.5, cx), rect_ring(0.8, 0.8, 0.85, -0.35, 0.2, 2.9, cx),
+             rect_ring(0.95, 0.9, 1.0, -0.4, 0.24, 4.2, cx), rect_ring(0.8, 0.75, 0.75, -0.35, 0.2, 4.7, cx)],
+            "armor", 1.9, 0.06, 0.026, calm=0.85, mats={(0, i): "dark" for i in range(8)} | {(2, i): "bone" for i in range(8)})
+    # A knee drawn up to a point.
+    p.armor([rect_ring(0.4, 0.6, 1.15, 0.6, 0.1, 3.7, cx), rect_ring(0.72, 0.8, 1.45, 0.6, 0.16, 4.7, cx),
+             rect_ring(0.6, 0.7, 1.35, 0.6, 0.14, 5.5, cx), rect_ring(0.16, 0.24, 1.0, 0.7, 0.04, 6.7, cx)],
+            "accent", 1.7, 0.06, calm=0.95, extra=0.05)
+    # The spring behind it: a long blade that takes the landing, and what loads it.
+    p.armor([rect_ring(0.2, 0.2, -0.7, -1.0, 0.05, 0.9, cx), rect_ring(0.34, 0.3, -1.05, -1.65, 0.08, 2.4, cx),
+             rect_ring(0.36, 0.3, -1.05, -1.9, 0.08, 3.6, cx), rect_ring(0.2, 0.18, -0.55, -1.6, 0.05, 5.3, cx)],
+            "dark", 1.8, 0.05, calm=0.8, mats={(1, 4): "accent", (2, 4): "accent"})
+    for s in (1, -1):
+        p.piston((cx + s * 0.3, -1.3, 3.9), (cx + s * 0.3, -0.3, 1.5), 0.12, 0.6)
+        p.nozzle((cx + s * 0.42, -1.0, 3.3), (s * 0.12, -0.45, -1), 0.3, 1.05, 10)
+        p.box((cx + s * 0.36, -0.75, 3.55), (0.34, 0.7, 0.5), "frame", 0.07)
+    p.pipe([(cx + 0.45, 0.2, 4.6), (cx + 0.6, -0.1, 3.4), (cx + 0.4, 0.0, 1.8)], 0.07, "steel")
+    p.mark((5, 0.35, 3.4), (-1, 0, 0), (0, 0, 1), 0.8, 0.2, "code")
+
+
+def heron_foot(p):
+    cx = 1.98
+    p.joint((cx - 0.42, -0.1, 1.15), (cx + 0.42, -0.1, 1.15), 0.42)
+    p.armor([rect_ring(1.0, 0.7, 1.15, -0.8, 0.2, 0.15, cx), rect_ring(0.95, 0.65, 1.1, -0.75, 0.2, 0.5, cx),
+             rect_ring(0.6, 0.55, 0.6, -0.5, 0.15, 1.05, cx)], "dark", 1.2, 0.05)
+    p.armor([rect_ring(0.75, 0.7, 1.1, 0.5, 0.15, 0.7, cx), rect_ring(0.6, 0.55, 0.9, 0.4, 0.14, 1.3, cx),
+             rect_ring(0.3, 0.3, 0.75, 0.45, 0.08, 2.1, cx)], "bone", 1.4, 0.05, calm=0.95)
+    # One long heel, like a spur.
+    p.armor([rect_ring(0.4, 0.2, -0.6, -2.7, 0.07, 0.06, cx), rect_ring(0.42, 0.22, -0.55, -2.5, 0.07, 0.34, cx),
+             rect_ring(0.32, 0.25, -0.45, -1.1, 0.07, 0.95, cx)], "armor", 1.6, 0.04, calm=0.95)
+    p.piston((cx, -1.2, 0.7), (cx, -0.45, 1.75), 0.1)
+
+
+def heron_toe(p):
+    cx = 1.98
+    p.joint((cx - 0.55, 1.1, 0.42), (cx + 0.55, 1.1, 0.42), 0.28)
+    for s in (1, -1):
+        with p.at((cx + s * 0.24, 1.1, 0), (0, 0, -s * 9)):
+            p.armor([rect_ring(0.2, 0.46, 2.45, 0.05, 0.06, 0.08), rect_ring(0.18, 0.44, 2.35, 0.05, 0.06, 0.32),
+                     rect_ring(0.14, 0.34, 1.0, 0.05, 0.05, 0.82)], "armor", 1.6, 0.045, calm=0.95, mats={(1, 0): "accent"})
+
+
+def legs(kind):
+    joints = (("thigh", mech.HIP, "pelvis"), ("shin", mech.KNEE, "thigh"), ("foot", mech.ANKLE, "shin"), ("toe", mech.TOE, "foot"))
+    return [(name, globals()[f"{kind}_{name}"], pivot, parent) for name, pivot, parent in joints]
+
+
+# The pieces of the mech that there is one of.
+CENTRAL = ("pelvis", "torso", "head")
+
 # By item: the piece's name, what builds it, its pivot and what it hangs from.
 PIECES = {
     "sunspear": [("gun", mech.lance, GRIP, "hand")],
@@ -220,6 +361,8 @@ PIECES = {
     "bellringer": [("gun", bellringer, GRIP, "hand")],
     "monsoon": [("rack", monsoon, RACK, "shoulder")],
     "hammerfall": [("rack", hammerfall, RACK, "shoulder")],
+    "buttress": legs("buttress"),
+    "heron": legs("heron"),
 }
 
 
@@ -229,5 +372,6 @@ def build_parts():
         for item, pieces in PIECES.items():
             for name, build, pivot, parent in pieces:
                 own = f"{item}/" if any(parent == other[0] for other in pieces) else ""
-                parts.append(mirrored(build, f"{item}/{name}_{letter}", pivot, f"{own}{parent}_{letter}", side))
+                hangs = parent if parent in CENTRAL else f"{own}{parent}_{letter}"
+                parts.append(mirrored(build, f"{item}/{name}_{letter}", pivot, hangs, side))
     return parts

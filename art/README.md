@@ -35,11 +35,11 @@ Shots: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, 
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py` and `blender/arena.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py` and `blender/props.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena
+    python export.py ../../crates/mech-art/assets/models mech colony arena props
     python textures.py ../../crates/mech-art/assets/textures
 
 The arena's blocks are read from `crates/mech-sim/src/arena.rs`, and a test fails when one of them has no

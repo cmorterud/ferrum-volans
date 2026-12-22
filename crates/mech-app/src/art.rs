@@ -8,6 +8,7 @@ use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
+use crate::props_art;
 use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -106,6 +107,7 @@ fn build(
     let arena = &sim.world.arena;
     workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
+    commands.run_system_cached(props_art::dress);
     for mech in 0..sim.world.mechs.len() {
         let base = if mech == PLAYER { &LIONFISH } else { &RIVAL };
         let livery = options.designs.get(mech).map_or(*base, |design| design.paint.over(base));

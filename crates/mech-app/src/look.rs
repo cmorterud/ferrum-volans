@@ -19,16 +19,33 @@ pub struct Look {
     pub shown: Style,
 }
 
+/// A mark on what only one look shows.
+trait OnlyIn: Component {
+    const STYLE: Style;
+}
+
 /// On everything that only the plain look shows.
 #[derive(Component)]
 pub struct Plain;
+
+impl OnlyIn for Plain {
+    const STYLE: Style = Style::Plain;
+}
+
+/// On everything outside the art's own root that only the detailed look shows.
+#[derive(Component)]
+pub struct Detailed;
+
+impl OnlyIn for Detailed {
+    const STYLE: Style = Style::Art;
+}
 
 pub fn plugin(app: &mut App) {
     let plain = app.world().resource::<Options>().plain;
     let wanted = if plain { Style::Plain } else { Style::Art };
     app.insert_resource(Look { wanted, shown: Style::Plain })
         .add_systems(PreUpdate, switch.after(InputSystems))
-        .add_systems(PostUpdate, hide_plain.before(VisibilitySystems::VisibilityPropagate));
+        .add_systems(PostUpdate, (hide::<Plain>, hide::<Detailed>).before(VisibilitySystems::VisibilityPropagate));
 }
 
 /// A run condition for whatever only draws the plain look.
@@ -50,10 +67,11 @@ fn switch(keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<Look>) {
     }
 }
 
-fn hide_plain(look: Res<Look>, mut all: Query<(&mut Visibility, Ref<Plain>)>) {
-    for (mut visibility, plain) in &mut all {
-        if look.is_changed() || plain.is_added() {
-            *visibility = if look.shown == Style::Plain { Visibility::Inherited } else { Visibility::Hidden };
+fn hide<Mark: OnlyIn>(look: Res<Look>, mut all: Query<(&mut Visibility, Ref<Mark>)>) {
+    let shows = look.shown == Mark::STYLE;
+    for (mut visibility, mark) in &mut all {
+        if look.is_changed() || mark.is_added() {
+            *visibility = if shows { Visibility::Inherited } else { Visibility::Hidden };
         }
     }
 }

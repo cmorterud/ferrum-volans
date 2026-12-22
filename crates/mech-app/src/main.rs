@@ -21,6 +21,7 @@ mod look;
 mod offscreen;
 mod panel;
 mod props;
+mod props_art;
 mod scene;
 mod sim;
 mod strikes;
@@ -132,7 +133,7 @@ fn main() {
             camera::plugin,
             effects::plugin,
             (combat::plugin, strikes::plugin),
-            props::plugin,
+            (props::plugin, props_art::plugin),
             targeting::plugin,
             hud::plugin,
             panel::plugin,

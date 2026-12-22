@@ -38,6 +38,35 @@ impl MaterialExtension for Battle {
     }
 }
 
+/// Ice, and metal with ice on it.
+pub type FrostMaterial = ExtendedMaterial<StandardMaterial, Frost>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Frost {
+    #[uniform(100)]
+    pub settings: FrostSettings,
+    #[texture(101)]
+    #[sampler(102)]
+    pub maps: Handle<Image>,
+    #[texture(103)]
+    pub bumps: Handle<Image>,
+}
+
+/// Matches `Frost` in frost.wesl.
+#[derive(ShaderType, Reflect, Debug, Clone, Default)]
+pub struct FrostSettings {
+    /// Clear ice where it is deep. w is 1 for ice and 0 for metal.
+    pub deep: Vec4,
+    /// And where it is shallow. w is how much frost lies on what faces up.
+    pub shallow: Vec4,
+}
+
+impl MaterialExtension for Frost {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/frost.wesl".into()
+    }
+}
+
 /// The three paints a mech is recognized by. Change these to recolor it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Livery {
@@ -73,6 +102,12 @@ pub struct Textures {
     inner: [Handle<Image>; 3],
     windows: Handle<Image>,
     decals: Handle<Image>,
+    pub ice: [Handle<Image>; 2],
+    pub giant: Handle<Image>,
+    pub steam: Handle<Image>,
+    /// The mouth of a vent, and what glows in it.
+    pub vent: [Handle<Image>; 2],
+    pub rings: Handle<Image>,
 }
 
 fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Image> {
@@ -106,12 +141,20 @@ impl Textures {
             inner: set("inner"),
             windows: load(assets, "windows.png", true, true),
             decals: load(assets, "decals.png", true, false),
+            ice: [load(assets, "ice_maps.png", false, true), load(assets, "ice_normal.png", false, true)],
+            giant: load(assets, "giant.jpg", true, true),
+            rings: load(assets, "rings.png", true, false),
+            steam: load(assets, "steam.png", false, true),
+            vent: [load(assets, "vent.png", true, false), load(assets, "vent_glow.png", true, false)],
         }
     }
 
     pub fn all(&self) -> Vec<Handle<Image>> {
         let mut v: Vec<_> = self.armor.iter().chain(&self.hull).chain(&self.inner).cloned().collect();
-        v.extend([self.windows.clone(), self.decals.clone()]);
+        v.extend([self.windows.clone(), self.decals.clone(), self.giant.clone()]);
+        v.extend(self.ice.iter().cloned());
+        v.extend([self.rings.clone(), self.steam.clone()]);
+        v.extend(self.vent.iter().cloned());
         v
     }
 }
@@ -178,6 +221,19 @@ pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
     ExtendedMaterial { base, extension: Battle { settings: BattleSettings { kind, wear: l.wear, glow, pad: 0.0 } } }
 }
 
+/// Bare ice, for the ground and for blocks of it.
+pub fn ice(t: &Textures) -> FrostMaterial {
+    let base = StandardMaterial { emissive_exposure_weight: 0.0, reflectance: 0.42, ..default() };
+    let settings = FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34) };
+    ExtendedMaterial { base, extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() } }
+}
+
+/// A material of the wreck for one of the names in its model, with frost settled on it.
+pub fn frosted(name: &str, t: &Textures) -> FrostMaterial {
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62) };
+    ExtendedMaterial { base: colony(name, t), extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() } }
+}
+
 /// A colony material for one of the names in the model.
 pub fn colony(name: &str, t: &Textures) -> StandardMaterial {
     let grey = |g: f32| Vec3::splat(g);
@@ -197,6 +253,26 @@ pub fn colony(name: &str, t: &Textures) -> StandardMaterial {
         "heat" => lit(Vec3::new(6.0, 0.5, 0.12)),
         "sensor" => lit(Vec3::new(0.5, 3.0, 4.0)),
         "decal" => StandardMaterial { base_color: Color::linear_rgb(0.8, 0.8, 0.8), ..marking(t) },
+        "ship" => surface(&t.hull, Vec3::new(0.2, 0.225, 0.26), 0.7, 0.5),
+        "ship_dark" => surface(&t.hull, Vec3::new(0.075, 0.08, 0.09), 0.75, 0.6),
+        "ship_trim" => surface(&t.hull, Vec3::new(0.42, 0.045, 0.03), 0.75, 0.2),
+        "ship_lit" => StandardMaterial {
+            emissive: LinearRgba::rgb(2.6, 2.6, 2.6),
+            emissive_texture: Some(t.windows.clone()),
+            emissive_exposure_weight: 0.0,
+            ..surface(&t.hull, Vec3::new(0.12, 0.13, 0.145), 0.7, 0.5)
+        },
+        "ice" => StandardMaterial { reflectance: 0.42, ..surface(&t.inner, Vec3::new(0.34, 0.56, 0.66), 0.35, 0.4) },
+        "vent" => StandardMaterial {
+            base_color_texture: Some(t.vent[0].clone()),
+            emissive: LinearRgba::rgb(2.4, 2.4, 2.4),
+            emissive_texture: Some(t.vent[1].clone()),
+            emissive_exposure_weight: 0.0,
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.35,
+            depth_bias: 40.0,
+            ..default()
+        },
         "recess" => surface(&t.inner, grey(0.3), 0.8, 1.0),
         "steel" => surface(&t.hull, grey(0.5), 0.55, 1.5),
         _ => StandardMaterial { uv_transform: Affine2::IDENTITY, ..surface(&t.hull, grey(0.25), 0.7, 0.6) },

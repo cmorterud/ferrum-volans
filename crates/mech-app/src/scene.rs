@@ -1,5 +1,6 @@
 //! The graybox arena and what hangs in the sky behind it. No art: flat greys and lines for scale.
 
+use crate::Draw;
 use crate::look::Plain;
 use crate::sim::{Sim, vec3};
 use bevy::asset::RenderAssetUsages;
@@ -7,6 +8,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use mech_sim::{Place, Stuff};
 
 /// Moves with the camera, so it is always infinitely far off.
 #[derive(Component)]
@@ -15,7 +17,9 @@ pub struct Sky;
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(0.004, 0.005, 0.012)))
         .insert_resource(GlobalAmbientLight { color: Color::srgb(0.6, 0.72, 1.0), brightness: 420.0, ..default() })
-        .add_systems(Startup, (build_arena, build_sky));
+        .add_systems(Startup, build_sky)
+        .add_systems(PreUpdate, build_arena)
+        .add_systems(Update, blow.in_set(Draw::Mech));
 }
 
 /// Flat rectangles gathered into one mesh, so that thousands of lines cost one draw.
@@ -48,12 +52,28 @@ impl Quads {
     }
 }
 
+/// The steam of a vent, by its place in the simulation's list.
+#[derive(Component)]
+struct Steam(usize);
+
+/// Builds the arena when the game starts, and again when the fight goes to another place.
 fn build_arena(
     mut commands: Commands,
     sim: Res<Sim>,
+    mut built: Local<Option<(Place, Entity)>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let place = sim.place();
+    if let Some((of, old)) = *built {
+        if of == place {
+            return;
+        }
+        commands.entity(old).despawn();
+    }
+    // One switch hides it all.
+    let root = commands.spawn((Plain, Transform::default(), Visibility::default())).id();
+    *built = Some((place, root));
     let arena = &sim.world.arena;
     let half: f32 = arena.half.to_num();
     let matte = |color| StandardMaterial { base_color: color, perceptual_roughness: 0.9, ..default() };
@@ -61,24 +81,27 @@ fn build_arena(
 
     // The deck runs on well past the edge of play.
     let deck = meshes.add(Plane3d::default().mesh().size(half * 8.0, half * 8.0));
-    commands.spawn((Plain, Mesh3d(deck), MeshMaterial3d(materials.add(matte(Color::srgb(0.19, 0.2, 0.22)))), NotShadowCaster));
+    let ground = if arena.ground == Stuff::Ice { Color::srgb(0.27, 0.32, 0.38) } else { Color::srgb(0.19, 0.2, 0.22) };
+    commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), NotShadowCaster, ChildOf(root)));
 
     // One unit cube for every block, so that they draw together.
     let cube = meshes.add(Cuboid::default());
     let greys = [0.36, 0.44, 0.52].map(|grey| materials.add(matte(Color::srgb(grey, grey, grey * 1.04))));
+    let ices = [0.42, 0.5, 0.58].map(|grey| materials.add(matte(Color::srgb(grey * 0.8, grey * 0.97, grey * 1.15))));
     let mut lines = Quads::default();
     for (index, solid) in arena.solids.iter().enumerate() {
         let (min, max) = (vec3(solid.min), vec3(solid.max));
+        let paints = if arena.stuff(index) == Stuff::Ice { &ices } else { &greys };
         commands.spawn((
-            Plain,
             Mesh3d(cube.clone()),
-            MeshMaterial3d(greys[index / 2 % greys.len()].clone()),
+            MeshMaterial3d(paints[index / 2 % paints.len()].clone()),
             Transform::from_translation((min + max) / 2.0).with_scale(max - min),
+            ChildOf(root),
         ));
         block_lines(&mut lines, min, max);
     }
     let paint = materials.add(matte(Color::srgb(0.1, 0.11, 0.13)));
-    commands.spawn((Plain, Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster));
+    commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster, ChildOf(root)));
 
     // A 40 m grid, with every fifth line heavier: speed and distance read off it.
     let mut grid = Quads::default();
@@ -91,7 +114,8 @@ fn build_arena(
         lines.add(Vec3::new(0.0, 0.06, at), Vec3::Z * width, Vec3::X * half);
     }
     for (lines, color) in [(grid, Color::srgb(0.3, 0.32, 0.36)), (heavy, Color::srgb(0.42, 0.45, 0.5))] {
-        commands.spawn((Plain, Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(materials.add(matte(color))), NotShadowCaster));
+        let paint = materials.add(matte(color));
+        commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster, ChildOf(root)));
     }
 
     // The edge of play: a lit strip and posts.
@@ -107,7 +131,37 @@ fn build_arena(
         }
     }
     let warning = materials.add(glow(LinearRgba::rgb(1.6, 0.45, 0.08)));
-    commands.spawn((Plain, Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning), NotShadowCaster));
+    commands.spawn((Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning.clone()), NotShadowCaster, ChildOf(root)));
+
+    // Vents: a ring to find each by, and a pale column while it blows.
+    let steam = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.8, 0.9, 1.0, 0.35),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    });
+    for (index, vent) in arena.vents.iter().enumerate() {
+        let at = Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num());
+        let (radius, height): (f32, f32) = (vent.radius.to_num(), vent.height.to_num());
+        let ring = meshes.add(Annulus::new(radius - 1.5, radius));
+        let flat =
+            Transform::from_translation(at + Vec3::Y * 0.12).with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        commands.spawn((Mesh3d(ring), MeshMaterial3d(warning.clone()), flat, NotShadowCaster, ChildOf(root)));
+        let column =
+            meshes.add(Cylinder::new(radius, height).mesh().without_caps().build().translated_by(Vec3::Y * height / 2.0));
+        let gone = Transform::from_translation(at).with_scale(Vec3::ZERO);
+        commands.spawn((Steam(index), Mesh3d(column), MeshMaterial3d(steam.clone()), gone, NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// Lets the plain columns of steam rise.
+fn blow(sim: Res<Sim>, mut columns: Query<(&Steam, &mut Transform)>) {
+    for (Steam(vent), mut place) in &mut columns {
+        // The fight may have gone somewhere else since these were built.
+        let force = if *vent < sim.world.arena.vents.len() { sim.force(*vent) } else { 0.0 };
+        place.set_if_neq(place.with_scale(if force > 0.0 { Vec3::new(1.0, force, 1.0) } else { Vec3::ZERO }));
+    }
 }
 
 /// A line round a block every 12 m up, about two thirds of a mech, and round the edge of its roof.

@@ -25,6 +25,13 @@ pub struct Loading {
     quiet: u32,
 }
 
+impl Loading {
+    /// Waits all over again: what there is to draw has changed.
+    pub fn again(&mut self) {
+        self.prepared = [false; 2];
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Loading>().add_systems(First, judge);
     app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, count);

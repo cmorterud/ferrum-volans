@@ -566,7 +566,7 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(Editor::new())
                 .insert_resource(Designs::kept_in(folder.clone(), &[None, None]))
-                .insert_resource(Sim::new(default(), &[default(); 2]))
+                .insert_resource(Sim::new(default(), default(), &[default(); 2]))
                 .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
                 .init_resource::<Options>()
                 .init_resource::<Loading>()

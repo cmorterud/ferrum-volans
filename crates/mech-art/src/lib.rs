@@ -6,10 +6,13 @@
 
 pub mod colony;
 pub mod fx;
+pub mod heavens;
+pub mod ice;
 pub mod kit;
 pub mod mech;
 pub mod models;
 pub mod moves;
+pub mod places;
 pub mod sky;
 pub mod surfaces;
 
@@ -31,12 +34,16 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/shipfall.glb"
             "shaders/battle.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
+            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
             "textures/windows.png" "textures/decals.png" "textures/sky.png" "textures/probe.png"
             "textures/earth_day.jpg" "textures/earth_clouds.jpg"
+            "textures/ice_maps.png" "textures/ice_normal.png" "textures/giant.jpg" "textures/rings.png"
+            "textures/steam.png" "textures/vent.png" "textures/vent_glow.png"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -44,8 +51,11 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::BattleMaterial>::default(),
             MaterialPlugin::<sky::EarthMaterial>::default(),
             MaterialPlugin::<fx::FxMaterial>::default(),
+            MaterialPlugin::<surfaces::FrostMaterial>::default(),
+            MaterialPlugin::<heavens::HeavensMaterial>::default(),
+            MaterialPlugin::<places::SteamMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
-        .add_systems(Update, models::prepare);
+        .add_systems(Update, (models::prepare, places::blow));
     }
 }

@@ -176,24 +176,24 @@ impl World {
 }
 
 /// A box by its middle on the ground, its size, and the height of its underside, in metres.
-const fn boxed(kind: PropKind, x: i32, z: i32, wide: i32, deep: i32, bottom: i32, tall: i32) -> Prop {
+pub(crate) const fn boxed(kind: PropKind, x: i32, z: i32, wide: i32, deep: i32, bottom: i32, tall: i32) -> Prop {
     let min = Vec3Fp::ints(x - wide / 2, bottom, z - deep / 2);
     Prop { kind, solid: Solid { min, max: Vec3Fp::ints(x + wide / 2, bottom + tall, z + deep / 2) } }
 }
 
 /// Containers side by side and on top of each other, with the top layer half empty.
-struct Stack {
-    x: i32,
-    z: i32,
+pub(crate) struct Stack {
+    pub x: i32,
+    pub z: i32,
     /// The height of what it stands on.
-    on: i32,
+    pub on: i32,
     /// Whether the long side of a container runs along x.
-    across: bool,
+    pub across: bool,
     /// How many next to each other, end to end, and high.
-    size: (i32, i32, i32),
+    pub size: (i32, i32, i32),
 }
 
-const fn stack(x: i32, z: i32, across: bool, size: (i32, i32, i32)) -> Stack {
+pub(crate) const fn stack(x: i32, z: i32, across: bool, size: (i32, i32, i32)) -> Stack {
     Stack { x, z, on: 0, across, size }
 }
 
@@ -266,13 +266,18 @@ const LOOSE: &[Prop] = &[
     boxed(PropKind::Barrier, 420, 30, 4, 24, 0, 9),
 ];
 
-/// Everything breakable on both sides of the colony arena.
+/// Everything breakable in the colony arena.
 pub(crate) fn colony() -> Vec<Prop> {
+    both_sides(STACKS, LOOSE)
+}
+
+/// The near side's props, and their twins on the far side.
+pub(crate) fn both_sides(stacks: &[Stack], loose: &[Prop]) -> Vec<Prop> {
     /// A container's width and height, and its length.
     const SIDE: i32 = 8;
     const LONG: i32 = 16;
     let mut near = Vec::new();
-    for Stack { x, z, on, across, size: (beside, along, high) } in STACKS {
+    for Stack { x, z, on, across, size: (beside, along, high) } in stacks {
         let (wide, deep) = if *across { (LONG, SIDE) } else { (SIDE, LONG) };
         let (columns, rows) = if *across { (*along, *beside) } else { (*beside, *along) };
         for layer in 0..*high {
@@ -287,7 +292,7 @@ pub(crate) fn colony() -> Vec<Prop> {
             }
         }
     }
-    near.extend(LOOSE);
+    near.extend(loose);
     let far: Vec<Prop> = near.iter().map(|prop| Prop { solid: prop.solid.across_the_middle(), ..*prop }).collect();
     near.extend(far);
     near
@@ -296,13 +301,19 @@ pub(crate) fn colony() -> Vec<Prop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::Place;
     use crate::mech;
 
     #[test]
     fn every_prop_stands_on_something_and_in_nothing() {
-        let arena = Arena::colony();
+        for place in Place::ALL {
+            check(&place.arena());
+        }
+    }
+
+    fn check(arena: &Arena) {
         let props = arena.props();
-        println!("{} props", props.len());
+        println!("{} props in the {}", props.len(), arena.place.name());
         let meet = |a: &Solid, b: &Solid| a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y;
         let mut wrong = Vec::new();
         for (index, prop) in props.iter().enumerate() {

@@ -7,8 +7,12 @@ use crate::props::{Piece, Standing, lying};
 use crate::sim::{Sim, vec3};
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use mech_art::models::Workshop;
-use mech_sim::PropKind;
+use mech_art::{
+    ice,
+    models::Workshop,
+    surfaces::{self, FrostMaterial},
+};
+use mech_sim::{Prop, PropKind, Stuff};
 use std::f32::consts::FRAC_PI_2;
 
 /// Models of scraps for each kind of thing.
@@ -30,11 +34,16 @@ struct Paints {
 
 /// Covers one piece: which of its uses it was last dressed for.
 #[derive(Component, Default)]
-struct Cover(u32);
+pub struct Cover(u32);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, uncover.run_if(resource_changed::<Look>))
         .add_systems(Update, (cover, scorch).after(Draw::Effects).run_if(art_shows).run_if(resource_exists::<Scraps>));
+}
+
+/// On a moon of ice, needles and sheets of it stand where the colony has masts and low walls.
+fn is_ice(sim: &Sim, kind: PropKind) -> bool {
+    sim.world.arena.ground == Stuff::Ice && matches!(kind, PropKind::Mast | PropKind::Barrier)
 }
 
 /// Containers come in three colors.
@@ -52,9 +61,14 @@ pub fn dress(
     mut commands: Commands,
     sim: Res<Sim>,
     mut workshop: Workshop,
+    mut frost: ResMut<Assets<FrostMaterial>>,
     standing: Query<(Entity, &Standing)>,
     pieces: Query<Entity, With<Piece>>,
+    old: Query<Entity, With<Cover>>,
 ) {
+    // The pieces stay when the fight goes to another place, and are covered anew there.
+    old.iter().for_each(|cover| commands.entity(cover).despawn());
+    let ice = frost.add(surfaces::ice(&workshop.models.textures));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
@@ -67,6 +81,12 @@ pub fn dress(
             scale: shrink,
         };
         let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
+        if is_ice(&sim, prop.kind) {
+            let flat = if prop.kind == PropKind::Mast { 0.0 } else { 0.9 };
+            let mesh = workshop.meshes.add(ice::berg(shrink.recip(), 300 + index as u32, flat));
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), ChildOf(cover)));
+            continue;
+        }
         for (mesh, material) in workshop.prop(model(prop.kind, index)) {
             let both = [material.clone(), workshop.scorched(&material)];
             let paints = Paints { prop: index, both, scorched: false };
@@ -77,6 +97,11 @@ pub fn dress(
     for name in ["cargo_a", "cargo_b", "cargo_c", "tank", "mast", "barrier"] {
         scraps.push((name, (0..SCRAPS).map(|i| workshop.prop(&format!("{name}_scrap{i}"))).collect()));
     }
+    let lumps = (0..SCRAPS).map(|i| {
+        let lump = ice::berg(Vec3::ONE, 700 + i as u32, 1.0).translated_by(Vec3::NEG_Y * 0.5);
+        vec![(workshop.meshes.add(lump), workshop.paint("ice"))]
+    });
+    scraps.push(("ice", lumps.collect()));
     let most = scraps.iter().flat_map(|(_, all): &(_, Vec<Parts>)| all).map(Vec::len).max().unwrap_or(0);
     let nothing = (Mesh3d::default(), MeshMaterial3d::<StandardMaterial>::default());
     for entity in &pieces {
@@ -102,7 +127,8 @@ fn uncover(mut commands: Commands, look: Res<Look>, boxes: Query<Entity, Or<(Wit
 /// Something that has taken half of what it can looks it.
 fn scorch(sim: Res<Sim>, mut parts: Query<(&mut Paints, &mut MeshMaterial3d<StandardMaterial>)>) {
     for (mut paints, mut material) in &mut parts {
-        let armor = sim.world.arena.props()[paints.prop].kind.armor(&sim.world.tuning);
+        let Some(prop) = sim.world.arena.props().get(paints.prop) else { continue };
+        let armor = prop.kind.armor(&sim.world.tuning);
         let scorched = sim.world.props[paints.prop].damage * 2 > armor;
         if scorched != paints.scorched {
             paints.scorched = scorched;
@@ -125,7 +151,9 @@ fn cover(
             continue;
         }
         cover.0 = piece.uses;
-        let name = model(sim.world.arena.props()[piece.of].kind, piece.of);
+        // What it broke off may have stood in another place.
+        let Some(&Prop { kind, .. }) = sim.world.arena.props().get(piece.of) else { continue };
+        let name = if is_ice(&sim, kind) { "ice" } else { model(kind, piece.of) };
         let Some((_, all)) = scraps.0.iter().find(|(of, _)| *of == name) else { continue };
         // A scrap is thin from top to bottom, and has to be thin where the piece is.
         transform.rotation = lying(piece.half).inverse();
@@ -148,7 +176,8 @@ mod tests {
         let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/props.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
-        for (index, prop) in mech_sim::Arena::colony().props().iter().enumerate() {
+        let places = mech_sim::Place::ALL.map(mech_sim::Place::arena);
+        for (index, prop) in places.iter().flat_map(|arena| arena.props().iter().enumerate()) {
             let name = model(prop.kind, index);
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/props.py has to make {name}");
             for scrap in 0..SCRAPS {

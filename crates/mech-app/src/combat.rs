@@ -805,7 +805,9 @@ mod tests {
     #[test]
     fn trails_follow_the_shots_and_fade_after_them() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(Tuning::default(), &[default(); 2])).init_resource::<Combat>().add_systems(Update, record);
+        app.insert_resource(Sim::new(default(), Tuning::default(), &[default(); 2]))
+            .init_resource::<Combat>()
+            .add_systems(Update, record);
         let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
         let mut most = 0;
         for _ in 0..1_800 {

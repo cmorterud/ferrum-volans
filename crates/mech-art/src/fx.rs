@@ -135,6 +135,8 @@ pub struct Fx {
     ribbons: Vec<Ribbon>,
     sprites: Vec<Sprite>,
     puffs: Vec<Puff>,
+    /// Toward the sun, which is drawn along with everything else that glows.
+    pub sun: Vec3,
 }
 
 impl Fx {
@@ -370,11 +372,12 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
 }
 
 /// The one mesh that every effect is drawn with, under `parent`.
-pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<FxMaterial>) {
+/// `sun` is toward it, for the side that smoke is lit from.
+pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<FxMaterial>, sun: Vec3) {
     commands.spawn((
         FxMesh,
         Mesh3d(meshes.add(mesh_of(&[]))),
-        MeshMaterial3d(materials.add(FxMaterial { sun: crate::sky::sun().extend(0.0) })),
+        MeshMaterial3d(materials.add(FxMaterial { sun: sun.extend(0.0) })),
         NoFrustumCulling,
         NotShadowCaster,
         NotShadowReceiver,
@@ -393,7 +396,7 @@ pub fn draw(
     let eye = camera.translation;
     let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
     // The sun itself.
-    let far = eye + crate::sky::sun() * 30_000.0;
+    let far = eye + fx.sun * 30_000.0;
     fx.glow(far, 620.0, Vec3::new(60.0, 54.0, 44.0));
     fx.glow(far, 3600.0, Vec3::new(1.1, 0.85, 0.6));
     let mut quads: Vec<([Vec3; 4], Sprite)> = Vec::with_capacity(fx.sprites.len());

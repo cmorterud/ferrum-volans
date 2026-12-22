@@ -8,6 +8,8 @@
 # take turns, twice each, so that a machine that slows down or speeds up as it warms does so for
 # both, and the table can say how much one build differs from itself.
 #
+# The branch's other arenas are timed after that, twice each, to compare with its first one.
+#
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
 # "run" line that `--autotest` adds to logs/frame-times.csv.
 set -euo pipefail
@@ -75,6 +77,17 @@ for round in 1 2; do
     fi
   done
 done
+# Every arena after the first, which is the one timed above.
+arenas=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--arena [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' | tail -n +2 || true)
+for arena in $arenas; do
+  for round in 1 2; do
+    echo "Round $round: branch, $arena"
+    folder="$out/arena-$arena-$round"
+    if ! play branch "$folder" --no-vsync --autotest "$seconds" --arena "$arena"; then
+      echo "::warning::The run in $arena ended with a failure; see $(basename "$folder")/log.txt."
+    fi
+  done
+done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
@@ -85,10 +98,14 @@ for build in "${builds[@]}"; do
   mkdir -p "$pictures"
   play "$build" "$out/$build-pictures" --autotest 15 --shots "$pictures" || true
   if ! compgen -G "$pictures/*.png" > /dev/null; then echo "::warning::No pictures of $build; see $build-pictures/log.txt."; fi
-  if command -v ffmpeg > /dev/null; then
-    for picture in "$pictures"/*.png; do
-      [ -f "$picture" ] || continue
-      ffmpeg -loglevel error -y -i "$picture" -q:v 3 "${picture%.png}.jpg" < /dev/null && rm "$picture"
-    done
-  fi
 done
+for arena in $arenas; do
+  mkdir -p "$out/pictures/$arena"
+  play branch "$out/$arena-pictures" --autotest 15 --shots "$out/pictures/$arena" --arena "$arena" || true
+done
+if command -v ffmpeg > /dev/null; then
+  for picture in "$out"/pictures/*/*.png; do
+    [ -f "$picture" ] || continue
+    ffmpeg -loglevel error -y -i "$picture" -q:v 3 "${picture%.png}.jpg" < /dev/null && rm "$picture"
+  done
+fi

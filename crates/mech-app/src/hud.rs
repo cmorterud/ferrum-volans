@@ -26,7 +26,8 @@ E / RB (hold)          charge the afterburner, let go to launch
                        quick boost or pull back to break off
 C / B                  hover on and off, in the air
 X / L3                 boost on and off
-R restart   Esc pause   F11 full screen   V vsync
+R restart   N next arena   Esc pause
+F11 full screen   V vsync
 F1 hide this   F2 tuning   F4 plain look";
 
 /// What a kind of weapon is called over its bar and among the keys, and its color.
@@ -64,8 +65,10 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, (bars, words, shown_or_not).in_set(Draw::Hud));
 }
 
-pub fn small(size: f32) -> TextFont {
-    TextFont { font_size: FontSize::Px(size), ..default() }
+/// Letters of this size, with a shadow that keeps them readable over snow and fire.
+pub fn small(size: f32) -> (TextFont, TextShadow) {
+    let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::linear_rgba(0.0, 0.0, 0.0, 0.8) };
+    (TextFont { font_size: FontSize::Px(size), ..default() }, shadow)
 }
 
 fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
@@ -277,7 +280,10 @@ fn words(
             }
             Piece::Invitation if loading.ready => {
                 let [own, rival] = designs.chosen.each_ref().map(|design| &design.name);
-                format!("Click to play, or press A on a pad\nTab or Y: build your mech\n\nYou: {own}     Bot: {rival}")
+                format!(
+                    "Click to play, or press A on a pad\nTab or Y: build your mech\nN: another arena\n\nYou: {own}     Bot: {rival}\nArena: {}",
+                    sim.place().name()
+                )
             }
             Piece::WeaponName(slot) => label(mech.loadout.weapon(*slot)).0.into(),
             Piece::Help => help(&mech.loadout),

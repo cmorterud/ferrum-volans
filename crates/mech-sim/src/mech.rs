@@ -1,8 +1,8 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
-use crate::arena::Arena;
 use crate::body;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
+use crate::props::Ground;
 use crate::tuning::Tuning;
 use crate::world::EventKind;
 
@@ -234,7 +234,7 @@ impl Mech {
         self.weapons.waves_left = 0;
     }
 
-    pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, arena: &Arena, mut event: impl FnMut(EventKind)) {
+    pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {
         self.read_buttons(input);
         self.turn(input, tuning);
         let stick = stick_direction(input);
@@ -250,7 +250,7 @@ impl Mech {
 
         let was_grounded = self.grounded;
         let speed_before = self.velocity.flat().length();
-        let contact = body::advance(arena, &mut self.position, &mut self.velocity, was_grounded, tuning.step_height);
+        let contact = body::advance(ground, &mut self.position, &mut self.velocity, was_grounded, tuning.step_height);
         self.grounded = contact.grounded;
         if self.grounded {
             self.hovering = false;

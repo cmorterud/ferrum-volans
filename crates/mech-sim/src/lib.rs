@@ -11,6 +11,7 @@ mod bot;
 mod combat;
 pub mod math;
 pub mod mech;
+mod props;
 pub mod tuning;
 mod world;
 
@@ -19,6 +20,7 @@ pub use bot::Bot;
 pub use combat::{Projectile, Weapon};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Part};
+pub use props::{Prop, PropKind, PropState};
 pub use tuning::{Param, Tuning};
 pub use world::{Event, EventKind, World};
 

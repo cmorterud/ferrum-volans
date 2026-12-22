@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons or bot.
+    /// What it belongs to: movement, weapons, props or bot.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -175,6 +175,19 @@ tuning! {
         stagger_fade = "24", "0" ..= "500" by "2" "impact/s", "How fast impact wears off";
         stagger_time = "1.1", "0" ..= "5" by "0.05" "s", "How long a stagger lasts. A quick boost still works";
         respawn_time = "3.5", "0.5" ..= "30" by "0.5" "s", "From being destroyed to starting again";
+    }
+    props {
+        smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
+        smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";
+        smash_slows = "5", "0" ..= "100" by "1" "% of speed", "What going through something costs";
+        cargo_armor = "60", "1" ..= "5000" by "5" "armor", "What breaks a container";
+        mast_armor = "40", "1" ..= "5000" by "5" "armor", "What breaks a mast";
+        barrier_armor = "360", "1" ..= "5000" by "10" "armor", "What breaks a low wall";
+        tank_armor = "60", "1" ..= "5000" by "5" "armor", "What sets off a fuel tank";
+        tank_blast = "42", "0" ..= "120" by "1" "m", "FUEL TANK: reach of the explosion. It hurts everybody, whoever set it off";
+        tank_damage = "420", "0" ..= "5000" by "10" "armor", "FUEL TANK: damage at the middle of it";
+        tank_impact = "70", "0" ..= "500" by "5" "impact", "FUEL TANK: how far it goes toward a stagger";
+        tank_push = "90", "0" ..= "200" by "5" "m/s", "FUEL TANK: how hard it throws a mech";
     }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";

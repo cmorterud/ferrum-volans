@@ -4,6 +4,7 @@ use crate::body;
 use crate::loadout::{Rig, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul};
 use crate::mech::{self, Input, Mech, Part, look};
+use crate::props::Ground;
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
@@ -113,6 +114,7 @@ impl World {
 
     /// Two mechs can't stand in the same place. The lighter one gives way more.
     fn push_apart(&mut self) {
+        let mut smashed = Vec::new();
         for second in 1..self.mechs.len() {
             let (front, back) = self.mechs.split_at_mut(second);
             let b = &mut back[0];
@@ -136,10 +138,16 @@ impl World {
                     a.velocity = a.velocity.with_flat(a.velocity.flat() - apart.scaled(mul(closing, gives_a)));
                     b.velocity = b.velocity.with_flat(b.velocity.flat() + apart.scaled(mul(closing, gives_b)));
                 }
-                for (mech, rig) in [(a, rig_a), (&mut *b, rig_b)] {
-                    body::settle(&self.arena, &mut mech.position, &mut mech.velocity, rig.body.step_height);
+                for (index, mech) in [(first, a), (second, &mut *b)] {
+                    let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
+                    let step_height = self.rigs[index].body.step_height;
+                    body::settle(&mut ground, &mut mech.position, &mut mech.velocity, step_height);
+                    smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
                 }
             }
+        }
+        for (prop, way, by) in smashed {
+            self.break_prop(prop, way, by);
         }
     }
 
@@ -179,7 +187,7 @@ impl World {
         }
         let (edge, _) = cos_sin(degrees(cone.min(fp_int(90))) as u16);
         let on = way.normalized().dot(look(mech.aim_yaw, mech.aim_pitch));
-        (on >= edge && self.arena.in_sight(mech.middle(), other.middle())).then_some(on)
+        (on >= edge && self.arena.in_sight(&self.props, mech.middle(), other.middle())).then_some(on)
     }
 
     /// Builds a lock on what is nearest the middle of the view. One that was made is held a
@@ -373,7 +381,7 @@ impl World {
     /// Where a shot leaves the body: `at`, or held back to the middle if that is inside a wall.
     fn clear_of_walls(&self, index: usize, at: Vec3Fp) -> Vec3Fp {
         let middle = self.mechs[index].middle();
-        if self.arena.first_touch_nearby(middle, at - middle).is_some() { middle } else { at }
+        if self.arena.first_touch_nearby(&self.props, middle, at - middle).is_some() { middle } else { at }
     }
 
     /// The way to shoot from `from`: ahead of a locked target by as far as it will move, or else
@@ -389,7 +397,7 @@ impl World {
         let way = ahead.scaled(SIGHT);
         let mechs = self.mechs.iter().enumerate().filter(|(other, mech)| *other != index && mech.alive());
         let mechs = mechs.filter_map(|(_, mech)| touch(eye - mech.position, way, Fp::ONE));
-        let share = mechs.chain(self.arena.first_touch(eye, way)).min().unwrap_or(Fp::ONE);
+        let share = mechs.chain(self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share)).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         let point = eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)));
         (point - from).normalized()
@@ -426,21 +434,31 @@ impl World {
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
-            let wall = self.arena.first_touch_nearby(from, way);
-            let struck = self.struck(projectile, way, before).filter(|(share, _)| wall.is_none_or(|wall| *share <= wall));
-            if let Some((share, victim)) = struck {
-                self.strike(projectile, from + way.scaled(share), victim);
-                return false;
-            }
-            if let Some(share) = wall {
-                self.burst(projectile, from + way.scaled(share));
-                return false;
+            let struck = self.struck(projectile, way, before);
+            loop {
+                let wall = self.arena.first_touch_nearby(&self.props, from, way);
+                if let Some((share, victim)) = struck.filter(|(share, _)| wall.is_none_or(|(wall, _)| *share <= wall)) {
+                    self.strike(projectile, from + way.scaled(share), victim);
+                    return false;
+                }
+                let Some((share, prop)) = wall else {
+                    break;
+                };
+                let at = from + way.scaled(share);
+                let damage = projectile.weapon.blow(self.maker(projectile)).damage;
+                let by = usize::from(projectile.owner);
+                let broke = prop.is_some_and(|prop| self.hit_prop(prop, damage, at, projectile.velocity, by));
+                // A bolt goes on through what it breaks.
+                if !(broke && projectile.weapon == Weapon::Cannon) {
+                    self.burst(projectile, at, prop);
+                    return false;
+                }
             }
             projectile.position = from + way;
             let at = projectile.position;
             let out = at.x.abs().max(at.z.abs()) > self.arena.half + fp_int(400) || at.y > TOO_HIGH;
             if projectile.age >= projectile.weapon.life(self.maker(projectile)) || out {
-                self.burst(projectile, projectile.position);
+                self.burst(projectile, projectile.position, None);
                 return false;
             }
             true
@@ -533,33 +551,38 @@ impl World {
         let by = usize::from(projectile.owner);
         let part = part_at(&self.mechs[victim], at);
         self.mechs[victim].part_damage[part as usize] += damage;
-        self.tell(
-            victim,
-            EventKind::Hit {
-                id: projectile.id,
-                weapon: projectile.weapon,
-                at,
-                direction: projectile.velocity.normalized(),
-                part,
-                damage,
-                by,
-            },
-        );
+        self.tell(victim, EventKind::Hit { id: projectile.id, weapon: projectile.weapon, at, part, damage, by });
         self.hurt(victim, by, damage, impact, projectile.velocity.flat().normalized().scaled(push));
     }
 
     /// Ends a projectile where it is, and hurts what is near.
-    fn burst(&mut self, projectile: &Projectile, at: Vec3Fp) {
-        let (direction, normal) = (projectile.velocity.normalized(), self.arena.facing(at));
-        let kind = EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at, direction, normal };
-        self.tell(usize::from(projectile.owner), kind);
+    /// Ends a projectile somewhere other than on a mech. `struck` is the prop it ended on.
+    fn burst(&mut self, projectile: &Projectile, at: Vec3Fp, struck: Option<usize>) {
+        self.tell(usize::from(projectile.owner), EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at });
         let Blow { damage, impact, push, blast } = projectile.weapon.blow(self.maker(projectile));
         if blast == 0 {
             return;
         }
+        let owner = usize::from(projectile.owner);
+        self.blast_mechs(at, blast, damage, impact, push, owner, Some(owner));
+        self.blast_props(at, blast, damage, owner, struck);
+    }
+
+    /// Hurts and throws every mech within `reach` but `spared`, less the further off it is.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn blast_mechs(
+        &mut self,
+        at: Vec3Fp,
+        reach: Fp,
+        damage: Fp,
+        impact: Fp,
+        push: Fp,
+        by: usize,
+        spared: Option<usize>,
+    ) {
         for victim in 0..self.mechs.len() {
             let mech = &self.mechs[victim];
-            if victim == usize::from(projectile.owner) || !mech.alive() {
+            if Some(victim) == spared || !mech.alive() {
                 continue;
             }
             // From the burst to the outside of the body.
@@ -567,13 +590,12 @@ impl World {
             let flat = (away.flat().length() - mech::RADIUS).max(Fp::ZERO);
             let height = away.y.max(-away.y - mech::HEIGHT).max(Fp::ZERO);
             let gap = Vec2Fp::new(flat, height);
-            if gap.length_squared() >= wide_mul(blast, blast) {
+            if gap.length_squared() >= wide_mul(reach, reach) {
                 continue;
             }
             // Full at the middle of it and nothing at the edge.
-            let share = Fp::ONE - gap.length() / blast;
+            let share = Fp::ONE - gap.length() / reach;
             let damage = mul(damage, share);
-            let by = usize::from(projectile.owner);
             self.tell(victim, EventKind::Blasted { damage, by });
             self.hurt(victim, by, damage, mul(impact, share), away.flat().normalized().scaled(mul(push, share)));
         }
@@ -596,7 +618,10 @@ impl World {
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
-            self.mechs[by].kills = self.mechs[by].kills.saturating_add(1);
+            // Blowing itself up is nobody's kill.
+            if by != victim {
+                self.mechs[by].kills = self.mechs[by].kills.saturating_add(1);
+            }
             self.tell(victim, EventKind::Destroyed { by });
             return;
         }

@@ -5,6 +5,7 @@ use crate::combat::{Projectile, Weapon};
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
+use crate::props::{Ground, PropState};
 use crate::tuning::Tuning;
 use std::sync::Arc;
 
@@ -56,8 +57,6 @@ pub enum EventKind {
         id: u32,
         weapon: Weapon,
         at: Vec3Fp,
-        /// The way it was going.
-        direction: Vec3Fp,
         part: Part,
         damage: Fp,
         by: usize,
@@ -67,10 +66,6 @@ pub enum EventKind {
         id: u32,
         weapon: Weapon,
         at: Vec3Fp,
-        /// The way it was going.
-        direction: Vec3Fp,
-        /// The way the surface it struck faces. Nothing if it ended in the air.
-        normal: Option<Vec3Fp>,
     },
     /// This mech was caught by a burst that didn't strike it.
     Blasted {
@@ -82,6 +77,18 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
+    /// This mech damaged a prop without breaking it.
+    PropHit {
+        prop: usize,
+        at: Vec3Fp,
+    },
+    /// This mech broke a prop, by shooting it, running into it or setting off something near it.
+    /// `at` is the middle of the prop and `way` the velocity of what broke it.
+    PropBroken {
+        prop: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
 }
 
 /// Cloning copies everything that changes; the arena is shared.
@@ -93,6 +100,8 @@ pub struct World {
     pub tuning: Tuning,
     pub arena: Arc<Arena>,
     pub mechs: Vec<Mech>,
+    /// How each of the arena's props is doing, in the arena's order.
+    pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
     pub(crate) next_id: u32,
@@ -111,12 +120,14 @@ impl World {
     /// One mech for each loadout, at the arena's spawns in order.
     pub fn with_loadouts(arena: Arena, tuning: Tuning, loadouts: &[Loadout]) -> Self {
         let spawns = arena.spawns.iter().zip(loadouts);
+        let props = vec![PropState::default(); arena.props().len()];
         let mechs = spawns.map(|(&(at, yaw), &loadout)| Mech::with_loadout(at, yaw, &tuning, loadout)).collect();
         Self {
             tick: 0,
             tuning,
             arena: Arc::new(arena),
             mechs,
+            props,
             projectiles: Vec::new(),
             next_id: 0,
             rigs: Vec::new(),
@@ -141,12 +152,20 @@ impl World {
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
+        let mut smashed = Vec::new();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
-                mech.step(input, &self.rigs[index].body, &self.arena, |kind| self.events.push(Event { mech: index, kind }));
+                let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
+                let tuning = &self.rigs[index].body;
+                mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
+                smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
+        for (prop, way, by) in smashed {
+            self.break_prop(prop, way, by);
+        }
+        self.burn_fuses();
         self.fight(inputs, &before);
         self.tick += 1;
     }
@@ -175,6 +194,10 @@ impl World {
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.add(i64::from(*age));
+        }
+        for PropState { damage, broken, fuse, lit_by } in &self.props {
+            sum.fp(*damage);
+            sum.add(i64::from(*broken) << 32 | i64::from(*fuse) << 8 | i64::from(*lit_by));
         }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.

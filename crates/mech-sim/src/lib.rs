@@ -13,6 +13,7 @@ pub mod loadout;
 pub mod math;
 pub mod mech;
 pub mod parts;
+mod props;
 pub mod tuning;
 mod world;
 
@@ -22,6 +23,7 @@ pub use combat::{Projectile, Weapon};
 pub use loadout::{Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Mount, Part};
+pub use props::{Prop, PropKind, PropState};
 pub use tuning::{Param, Tuning};
 pub use world::{Event, EventKind, World};
 

@@ -365,7 +365,7 @@ fn light_and_marker(
 
     // Straight down onto whatever is there.
     let (feet, mut under) = (sim.player().position, 0.0_f32);
-    for solid in &sim.world.arena.solids {
+    for solid in sim.world.solids() {
         if solid.max.y <= feet.y + mech::RADIUS && solid.under(feet.flat(), mech::RADIUS) {
             under = under.max(solid.max.y.to_num());
         }
@@ -383,7 +383,9 @@ fn rumble(
     view: Res<ViewTuning>,
     pads: Query<Entity, With<Gamepad>>,
     mut requests: MessageWriter<GamepadRumbleRequest>,
+    shown: Res<Shown>,
 ) {
+    let feet = shown.0.first().map_or(Vec3::ZERO, |player| player.position);
     for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         let (strong, weak, seconds) = match event.kind {
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
@@ -393,6 +395,7 @@ fn rumble(
             EventKind::Launched { weapon: Weapon::Cannon, .. } => (0.7, 0.5, 0.12),
             EventKind::Launched { weapon: Weapon::Missile, .. } => (0.1, 0.5, 0.05),
             EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),
+            EventKind::PropBroken { at, .. } if vec3(at).distance(feet) < 24.0 => (0.8, 0.7, 0.16),
             EventKind::Staggered => (1.0, 1.0, 0.5),
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
             _ => continue,

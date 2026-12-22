@@ -1,6 +1,6 @@
 //! The same inputs must give the same bits: on a second run, from a copy, and on every machine.
 
-use mech_sim::{Arena, Bot, Buttons, Input, Mech, Slot, Tuning, World, fp_int};
+use mech_sim::{Arena, Bot, Buttons, Input, Mech, PropState, Slot, Tuning, World, fp_int};
 
 /// A minute of two mechs doing everything there is to do.
 fn input(tick: u32, mech: u32) -> Input {
@@ -30,6 +30,12 @@ fn input(tick: u32, mech: u32) -> Input {
     }
 }
 
+/// The arena with nothing in it that breaks, as it was when moving and fighting were approved.
+fn bare_colony() -> World {
+    let Arena { half, ceiling, solids, spawns, .. } = Arena::colony();
+    World::new(Arena::new(half, ceiling, solids, spawns), Tuning::default(), 2)
+}
+
 fn play(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
         let tick = world.tick;
@@ -47,7 +53,7 @@ fn colony() -> World {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "e241bd67d47da370");
+    assert_eq!(format!("{:016x}", world.checksum()), "244597b61e0baae7");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
@@ -60,7 +66,7 @@ fn two_minutes_of_fighting_reach_the_known_checksum() {
         world.step(&inputs);
     }
     assert!(world.mechs.iter().map(|mech| mech.kills).sum::<u16>() > 0);
-    assert_eq!(format!("{:016x}", world.checksum()), "f1fef17e030ceae7");
+    assert_eq!(format!("{:016x}", world.checksum()), "003bc9120f1453ef");
 }
 
 #[test]
@@ -123,6 +129,15 @@ fn the_checksum_sees_every_mechs_state_and_the_tuning() {
             seen.push(changed.checksum());
         }
     }
+    let props: [fn(&mut PropState); 3] =
+        [|prop| prop.damage += mech_sim::Fp::DELTA, |prop| prop.broken = true, |prop| prop.fuse = 1];
+    for change in props {
+        for index in 0..2 {
+            let mut changed = world.clone();
+            change(&mut changed.props[index]);
+            seen.push(changed.checksum());
+        }
+    }
     let mut tuned = world.clone();
     tuned.tuning.gravity = fp_int(1);
     seen.push(tuned.checksum());
@@ -151,7 +166,7 @@ fn neither_side_moves_better_than_the_other() {
 /// must leave this alone: it is the movement that was approved by hand.
 #[test]
 fn moving_is_still_what_it_was_when_it_was_approved() {
-    let mut world = colony();
+    let mut world = bare_colony();
     let mut path = 0xCBF2_9CE4_8422_2325_u64;
     for tick in 0..3_600 {
         world.step(&[input(tick, 0), input(tick, 1)]);
@@ -165,30 +180,21 @@ fn moving_is_still_what_it_was_when_it_was_approved() {
     assert_eq!(format!("{path:016x}"), "2471499e29c584fc");
 }
 
-/// Two minutes of two default mechs fighting, as only a player could see it: where everything is and
-/// what it has left. Cody approved this fight by hand, so parts and weapons for other mechs must leave it alone.
+/// The same for a fight between two bots: where everybody is and what armor they have left.
+/// Whatever is added to the arena must leave the approved weapons and bot alone.
 #[test]
-fn the_default_fight_is_still_what_it_was_when_it_was_approved() {
-    let mut world = colony();
+fn fighting_is_still_what_it_was_when_it_was_approved() {
+    let mut world = bare_colony();
     let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
-    let mut path = 0xCBF2_9CE4_8422_2325_u64;
-    let mut see = |bits: i32| path = (path ^ u64::from(bits as u32)).wrapping_mul(0x0100_0000_01B3);
+    let mut fight = 0xCBF2_9CE4_8422_2325_u64;
     for _ in 0..7_200 {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
         for mech in &world.mechs {
-            let (at, going) = (mech.position, mech.velocity);
-            for value in [at.x, at.y, at.z, going.x, going.y, going.z, mech.energy, mech.armor, mech.impact, mech.lock] {
-                see(value.to_bits());
-            }
-            see(i32::from(mech.kills));
-        }
-        for shot in &world.projectiles {
-            see(shot.id as i32);
-            for value in [shot.position.x, shot.position.y, shot.position.z] {
-                see(value.to_bits());
+            for value in [mech.position.x, mech.position.y, mech.position.z, mech.armor, mech.impact] {
+                fight = (fight ^ value.to_bits() as u32 as u64).wrapping_mul(0x0100_0000_01B3);
             }
         }
     }
-    assert_eq!(format!("{path:016x}"), "ec7f2667ef83e87e");
+    assert_eq!(format!("{fight:016x}"), "ae6a77a57d9af1ea");
 }

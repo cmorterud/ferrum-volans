@@ -16,6 +16,7 @@ mod hud;
 mod loading;
 mod offscreen;
 mod panel;
+mod props;
 mod scene;
 mod sim;
 mod targeting;
@@ -109,6 +110,7 @@ fn main() {
             camera::plugin,
             effects::plugin,
             combat::plugin,
+            props::plugin,
             targeting::plugin,
             hud::plugin,
             panel::plugin,

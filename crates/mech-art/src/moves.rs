@@ -1,0 +1,334 @@
+//! What a moving mech throws off: jets, dust, sparks and shock rings. Whoever moves the mech says
+//! what it is doing; this says what that looks like.
+
+use crate::fx::{Dice, Fx, Kind, Puff};
+use crate::mech::Mech;
+use bevy::prelude::*;
+use std::f32::consts::TAU;
+
+/// The step that [`Spray`]'s steady effects count in.
+pub const STEP: f32 = 1.0 / 60.0;
+
+const DUST: Vec3 = Vec3::new(0.64, 0.62, 0.6);
+
+/// One mech's effects, with where and when it is.
+pub struct Spray {
+    pub dice: Dice,
+    pub now: f32,
+    pub velocity: Vec3,
+    /// The height of whatever is under its feet.
+    pub floor: f32,
+    owed: f32,
+}
+
+impl Spray {
+    pub fn new(seed: u32) -> Self {
+        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, owed: 0.0 }
+    }
+
+    fn puff(&self, kind: Kind, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
+        Puff { kind, born: self.now, life, at, velocity: Vec3::ZERO, drag: 0.0, size, color, hide: 0.0, seed: 0.0, weight: 0.0 }
+    }
+
+    fn near_floor(&self, m: &Mech, within: f32) -> bool {
+        m.at.y - self.floor < within
+    }
+
+    fn round(&mut self, rise: f32) -> Vec3 {
+        let a = self.dice.range(0.0, TAU);
+        Vec3::new(a.cos(), rise, a.sin())
+    }
+
+    /// One step of the build-up to a launch: light drawn in to the exhausts, dust driven out.
+    pub fn charge(&mut self, m: &Mech, fx: &mut Fx, pull: f32) {
+        if pull < 0.05 {
+            return;
+        }
+        for (p, _) in m.exhausts() {
+            for _ in 0..(1.0 + 4.0 * pull) as usize {
+                let o = self.dice.ball().normalize_or(Vec3::Y) * self.dice.range(4.0, 11.0);
+                let life = 0.45 - 0.2 * pull;
+                let light = Vec3::new(2.0, 3.2, 6.0) * pull * 1.6;
+                fx.puff(Puff {
+                    velocity: -o / life * 0.95 + self.velocity,
+                    ..self.puff(Kind::Streak, p + o, life, Vec2::new(0.1, 0.05), light)
+                });
+            }
+            if self.dice.unit() < pull * 0.9 && self.near_floor(m, 12.0) {
+                let out = self.round(0.06);
+                let life = self.dice.range(0.8, 1.6);
+                fx.puff(Puff {
+                    velocity: out * self.dice.range(18.0, 40.0) * pull,
+                    drag: 2.2,
+                    hide: 0.34 * pull,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
+                });
+            }
+        }
+    }
+
+    /// The moment it launches: a flash, shock rings, and near the deck a wall of dust and fire.
+    /// `away` is the way the exhaust goes.
+    pub fn blast(&mut self, m: &Mech, fx: &mut Fx, away: Vec3, power: f32) {
+        let low = self.near_floor(m, 25.0);
+        let middle = m.at + Vec3::Y * 9.0 + away * 4.0;
+        let c = if low { Vec3::new(m.at.x, self.floor + 0.6, m.at.z) + away * Vec3::new(5.0, 0.0, 5.0) } else { middle };
+        let across = if low { Vec3::Y } else { away };
+        let white = Vec3::new(1.5, 1.35, 1.2);
+        fx.puff(Puff {
+            velocity: across,
+            hide: if low { 0.55 } else { 0.1 },
+            seed: 0.2,
+            ..self.puff(Kind::Ring, c, 0.75, Vec2::new(6.0, 85.0) * power, white)
+        });
+        let orange = Vec3::new(5.0, 3.0, 1.4);
+        fx.puff(Puff {
+            velocity: across,
+            hide: 0.1,
+            seed: 0.7,
+            ..self.puff(Kind::Ring, c, 0.4, Vec2::new(3.0, 46.0) * power, orange)
+        });
+        let behind = Vec2::new(5.0, 34.0) * power;
+        fx.puff(Puff { velocity: -away, hide: 0.07, seed: 0.4, ..self.puff(Kind::Ring, middle, 0.5, behind, Vec3::splat(0.8)) });
+        fx.puff(self.puff(
+            Kind::Glow,
+            if low { c + Vec3::Y * 4.0 } else { middle },
+            0.26,
+            Vec2::new(46.0, 20.0) * power,
+            Vec3::new(5.0, 2.9, 1.4),
+        ));
+        for _ in 0..46 {
+            let way = away + self.dice.ball() * 0.8 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
+            let life = self.dice.range(0.35, 0.95);
+            let at = if low { c + Vec3::Y * 2.0 } else { middle } + self.dice.ball() * 2.5;
+            let size = Vec2::new(1.4, self.dice.range(2.8, 5.8));
+            fx.puff(Puff {
+                velocity: way * self.dice.range(20.0, 85.0) * power,
+                drag: 2.6,
+                hide: 0.85,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Fire, at, life, size, Vec3::ONE)
+            });
+        }
+        for _ in 0..140 {
+            let way = if low {
+                self.round(0.0) + away * 0.35 + Vec3::Y * self.dice.range(0.02, 0.7)
+            } else {
+                away + self.dice.ball() * 0.9
+            };
+            let life = self.dice.range(0.5, 1.7);
+            fx.puff(Puff {
+                velocity: way.normalize_or(away) * self.dice.range(30.0, 150.0) * power,
+                drag: 1.0,
+                weight: 22.0,
+                ..self.puff(Kind::Streak, c, life, Vec2::new(0.17, 0.05), Vec3::new(8.0, 3.6, 1.0))
+            });
+        }
+        if !low {
+            return;
+        }
+        for i in 0..(150.0 * power) as usize {
+            let a = i as f32 * 2.399;
+            let out = Vec3::new(a.cos(), 0.0, a.sin()) + away * Vec3::new(0.45, 0.0, 0.45);
+            let at = c + out * self.dice.range(1.0, 6.0) + Vec3::Y * self.dice.range(0.0, 2.0);
+            let (life, grey) = (self.dice.range(1.6, 4.2), self.dice.range(0.75, 1.0));
+            let size = Vec2::new(2.0, self.dice.range(5.0, 10.0));
+            fx.puff(Puff {
+                velocity: out * self.dice.range(14.0, 80.0) * power + Vec3::Y * self.dice.range(0.0, 9.0),
+                drag: 2.3,
+                hide: 0.62,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
+            });
+        }
+    }
+
+    /// A quick boost: a burst from the main engines and from the shoulder it leaves behind.
+    pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3) {
+        let away = -way;
+        let side = m.turn.inverse() * way;
+        let mut from: Vec<Vec3> = m.exhausts().iter().map(|(at, _)| *at).collect();
+        if side.x.abs() > 0.5 {
+            // Moving right, the left shoulder pushes.
+            let (part, s) = if side.x > 0.0 { ("shoulder_L", -1.0) } else { ("shoulder_R", 1.0) };
+            from.extend([-0.5, 0.62].map(|z| m.point(part, Vec3::new(5.8 * s, 12.0, z))));
+        }
+        for p in from {
+            for i in 0..12 {
+                let life = self.dice.range(0.16, 0.34);
+                let out = away + self.dice.ball() * 0.35;
+                fx.puff(Puff {
+                    born: self.now + i as f32 * 0.008,
+                    velocity: out * self.dice.range(40.0, 110.0) + self.velocity * 0.5,
+                    drag: 3.0,
+                    hide: 0.5,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6), Vec3::splat(1.8))
+                });
+            }
+            let ring = Vec3::new(2.0, 2.2, 2.8);
+            fx.puff(Puff {
+                velocity: away,
+                seed: 0.3,
+                ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0), ring)
+            });
+            fx.puff(Puff {
+                velocity: self.velocity,
+                ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), Vec3::new(3.0, 2.4, 2.2))
+            });
+        }
+        if self.near_floor(m, 6.0) {
+            self.dust(m, fx, 14, 34.0, 0.3);
+        }
+    }
+
+    /// Dust thrown out round the feet.
+    pub fn dust(&mut self, m: &Mech, fx: &mut Fx, count: usize, speed: f32, hide: f32) {
+        let c = Vec3::new(m.at.x, self.floor + 0.5, m.at.z);
+        for i in 0..count {
+            let a = i as f32 * 2.399;
+            let out = Vec3::new(a.cos(), 0.05, a.sin());
+            let (life, size) = (self.dice.range(1.2, 2.8), Vec2::new(1.6, self.dice.range(4.0, 8.0)));
+            fx.puff(Puff {
+                velocity: out * self.dice.range(0.25, 1.0) * speed + self.velocity * Vec3::new(0.5, 0.0, 0.5),
+                drag: 2.4,
+                hide,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
+            });
+        }
+    }
+
+    /// Feet meeting the deck. `hard` is 0 for a step down and 1 for a fall from the ceiling.
+    pub fn touch_down(&mut self, m: &Mech, fx: &mut Fx, hard: f32) {
+        let c = Vec3::new(m.at.x, self.floor + 0.5, m.at.z);
+        if hard > 0.35 {
+            fx.puff(Puff {
+                velocity: Vec3::Y,
+                hide: 0.45 * hard,
+                seed: 0.5,
+                ..self.puff(Kind::Ring, c, 0.6, Vec2::new(4.0, 18.0 + 24.0 * hard), Vec3::splat(0.85))
+            });
+        }
+        self.dust(m, fx, (70.0 * hard) as usize, 44.0 * hard, 0.36);
+    }
+
+    /// One step of feet dragging on the deck: sparks and dust.
+    pub fn skid(&mut self, m: &Mech, fx: &mut Fx, k: f32) {
+        for (part, s) in [("foot_R", 1.0), ("foot_L", -1.0)] {
+            let p = m.point(part, Vec3::new(1.98 * s, 0.1, 0.0));
+            for _ in 0..(9.0 * k) as usize {
+                let v = Vec3::new(self.dice.spread(16.0), self.dice.range(2.0, 17.0), self.dice.spread(10.0));
+                let life = self.dice.range(0.2, 0.7);
+                fx.puff(Puff {
+                    velocity: self.velocity * 0.9 + v,
+                    drag: 0.8,
+                    weight: 30.0,
+                    ..self.puff(Kind::Streak, p, life, Vec2::new(0.08, 0.03), Vec3::new(9.0, 4.5, 1.4))
+                });
+            }
+            fx.puff(Puff {
+                velocity: self.velocity * 0.4 + self.dice.ball() * 5.0,
+                drag: 2.0,
+                hide: 0.3 * k,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Smoke, p + Vec3::Y * 0.5, 1.3, Vec2::new(1.0, 4.0), Vec3::splat(0.6))
+            });
+        }
+    }
+
+    /// One step of what the engines leave hanging behind a moving mech.
+    pub fn wake(&mut self, m: &Mech, fx: &mut Fx) {
+        let p = m.drive.thrust;
+        if p < 0.5 {
+            return;
+        }
+        for (at, way) in m.exhausts() {
+            let height = at.y - self.floor;
+            if height < 14.0 && way.y < -0.2 {
+                // Close to the deck, the jet splashes.
+                let hit = at + way * (height / -way.y);
+                let out = self.round(0.08);
+                fx.puff(Puff {
+                    velocity: out * self.dice.range(20.0, 50.0),
+                    drag: 2.4,
+                    hide: 0.4 * p.min(1.0),
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
+                });
+            }
+            if p > 1.0 {
+                let behind = at + way * 9.0 + self.dice.ball();
+                fx.puff(Puff {
+                    velocity: self.velocity * 0.35 + way * 40.0,
+                    drag: 1.0,
+                    hide: 0.25,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6), Vec3::ONE)
+                });
+            }
+        }
+    }
+
+    /// One step of a damaged machine spitting sparks and trailing smoke.
+    pub fn sparks(&mut self, m: &Mech, fx: &mut Fx, damage: f32) {
+        if damage < 0.3 {
+            return;
+        }
+        self.owed += STEP * damage * 5.0;
+        let places = [
+            ("torso", Vec3::new(1.6, 12.2, -1.3)),
+            ("shoulder_L", Vec3::new(-4.8, 13.0, -1.6)),
+            ("thigh_R", Vec3::new(2.4, 7.0, -0.8)),
+            ("torso", Vec3::new(-1.2, 11.2, 1.0)),
+            ("shin_L", Vec3::new(-2.3, 3.0, -1.0)),
+        ];
+        while self.owed > 1.0 {
+            self.owed -= 1.0;
+            let (part, q) = places[(self.dice.unit() * 4.99) as usize];
+            let p = m.point(part, q);
+            fx.puff(self.puff(Kind::Glow, p, 0.12, Vec2::new(1.4, 0.6), Vec3::new(5.0, 6.0, 9.0)));
+            for _ in 0..14 {
+                let v = (self.dice.ball() + Vec3::new(0.0, 0.3, -0.3)) * 11.0;
+                let life = self.dice.range(0.25, 0.8);
+                fx.puff(Puff {
+                    velocity: v + self.velocity * 0.6,
+                    drag: 0.6,
+                    weight: 14.0,
+                    ..self.puff(Kind::Streak, p, life, Vec2::new(0.045, 0.02), Vec3::new(8.0, 5.5, 3.0))
+                });
+            }
+        }
+        for (part, q) in &places[..2] {
+            if self.dice.unit() < damage * 0.45 {
+                let p = m.point(part, *q) + self.dice.ball() * 0.3;
+                fx.puff(Puff {
+                    velocity: Vec3::new(0.8, 3.4, 1.6) + self.dice.ball() * 0.7,
+                    drag: 0.4,
+                    hide: 0.5 * damage,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, p, 2.6, Vec2::new(0.5, 3.4), Vec3::splat(0.09))
+                });
+            }
+        }
+    }
+
+    /// The flames themselves, drawn from where the engines are this frame.
+    pub fn engines(&self, m: &Mech, fx: &mut Fx) {
+        let (p, c) = (m.drive.thrust, m.drive.charge);
+        for (at, way) in m.exhausts() {
+            fx.flame(at, way, 1.2, p.min(1.5), self.now);
+            if c > 0.02 {
+                let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
+                fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, Vec3::new(2.4, 3.6, 7.0) * c);
+                fx.glow(at, 6.5 * c * throb, Vec3::new(0.5, 0.7, 1.6) * c * c);
+            }
+        }
+        if p > 0.1 {
+            for (at, way, bore) in m.jets() {
+                fx.flame(at, way, bore, (p * 0.62).min(0.8), self.now + at.x);
+            }
+        }
+    }
+}

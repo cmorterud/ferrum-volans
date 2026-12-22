@@ -7,6 +7,11 @@ use bevy::{math::Affine3A, prelude::*};
 pub struct Drive {
     pub charge: f32,
     pub boost: f32,
+    /// Boosting along the deck, feet down and one ahead of the other.
+    pub skate: f32,
+    pub walk: f32,
+    /// How far through a pair of steps it is, in radians.
+    pub stride: f32,
     pub launch: f32,
     pub hover: f32,
     pub brake: f32,
@@ -21,6 +26,10 @@ pub struct Drive {
     /// How far the exhausts are open: -1 pinched to 1 wide.
     pub petals: f32,
     pub shake: f32,
+    /// How far the body leans forward and to its right, in degrees, on top of the stance.
+    pub lean: Vec2,
+    /// The way the main engines should blow, in the world. They swing as far toward it as they can.
+    pub exhaust: Option<Vec3>,
 }
 
 type Joint = (&'static str, [f32; 3]);
@@ -101,6 +110,25 @@ const BOOST: &[Joint] = &[
     ("skirt_side", [0.0, 0.0, 9.0]),
     ("skirt_rear", [0.0, 0.0, 0.0]),
     ("engine", [-42.0, 0.0, 9.0]),
+];
+const SKATE: &[Joint] = &[
+    ("pelvis", [-20.0, 0.0, 0.0]),
+    ("torso", [-4.0, 0.0, 0.0]),
+    ("head", [20.0, 0.0, 0.0]),
+    ("thigh_R", [64.0, -12.0, 11.0]),
+    ("shin_R", [-70.0, 0.0, 0.0]),
+    ("foot_R", [26.0, 0.0, -11.0]),
+    ("thigh_L", [16.0, 12.0, -13.0]),
+    ("shin_L", [-60.0, 0.0, 0.0]),
+    ("foot_L", [64.0, 0.0, 13.0]),
+    ("toe_L", [-22.0, 0.0, 0.0]),
+    ("upper_arm", [-22.0, 0.0, 22.0]),
+    ("forearm", [68.0, 8.0, 0.0]),
+    ("hand", [-26.0, 0.0, -14.0]),
+    ("skirt_front", [46.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 16.0]),
+    ("skirt_rear", [-14.0, 0.0, 0.0]),
+    ("engine", [-40.0, 0.0, 9.0]),
 ];
 const HOVER: &[Joint] = &[
     ("pelvis", [4.0, 0.0, 0.0]),
@@ -187,6 +215,10 @@ pub struct Mech {
     pub flash: f32,
     spin: f32,
     time: f32,
+    /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
+    planted: f32,
+    /// How the engines are swung from where the stance has them, right and left.
+    swing: [Quat; 2],
 }
 
 /// The parts of a model: name, parent, place relative to the parent, and entity.
@@ -204,6 +236,25 @@ fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
     let (_, a) = pose.iter().find(|(n, _)| *n == base)?;
     let a = Vec3::from(*a);
     Some(if left { Vec3::new(a.x, -a.y, -a.z) } else { a })
+}
+
+/// The legs and arms at one moment of a walk. `stride` is 0 as the right foot passes under it going
+/// forward.
+fn walking(base: &str, left: bool, stride: f32) -> Option<Vec3> {
+    let (sin, cos) = (stride + if left { std::f32::consts::PI } else { 0.0 }).sin_cos();
+    let out = if left { -1.0 } else { 1.0 };
+    let thigh = 12.0 + 23.0 * sin;
+    let shin = -(18.0 + 34.0 * cos.max(0.0));
+    Some(match base {
+        "pelvis" => Vec3::new(-5.0, 6.0 * stride.sin(), 2.0 * stride.cos()),
+        "torso" => Vec3::new(-2.0, -10.0 * stride.sin(), 0.0),
+        "thigh" => Vec3::new(thigh, -4.0 * out, 6.0 * out),
+        "shin" => Vec3::new(shin, 0.0, 0.0),
+        // Flat on the deck, and toes up a little as it swings through.
+        "foot" => Vec3::new(5.0 - thigh - shin + 8.0 * cos.max(0.0), 0.0, -6.0 * out),
+        "upper_arm" => Vec3::new(-14.0 - 9.0 * sin, 0.0, 13.0 * out),
+        _ => return None,
+    })
 }
 
 fn quat(a: Vec3) -> Quat {
@@ -255,6 +306,8 @@ impl Mech {
             flash: 0.0,
             spin: 0.0,
             time: 0.0,
+            planted: 1.0,
+            swing: [Quat::IDENTITY; 2],
         };
         for _ in 0..240 {
             m.step(1.0 / 60.0);
@@ -275,11 +328,25 @@ impl Mech {
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
         for (pose, w) in
-            [(HOVER, d.hover), (BOOST, d.boost), (LAUNCH, d.launch), (BRAKE, d.brake), (CHARGE, d.charge), (LAND, d.land)]
+            [(HOVER, d.hover), (SKATE, d.skate), (BOOST, d.boost), (LAUNCH, d.launch), (BRAKE, d.brake), (CHARGE, d.charge), (LAND, d.land)]
         {
             if w > 0.0 {
                 a = a.lerp(look_up(pose, &n.name, &n.base, n.left).unwrap_or_default(), w.min(1.0));
             }
+        }
+        if d.walk > 0.0
+            && let Some(b) = walking(&n.base, n.left, d.stride)
+        {
+            a = a.lerp(b, d.walk.min(1.0));
+        }
+        // The hips and chest share the lean. Planted legs stay where they are and let the hips move.
+        let lean = Vec3::new(-d.lean.x, 0.0, -d.lean.y);
+        match n.base.as_str() {
+            "pelvis" => a += lean * 0.55,
+            "torso" => a += lean * 0.45,
+            "thigh" => a -= lean * 0.55 * self.planted,
+            "head" => a -= lean * 0.7,
+            _ => {}
         }
         if d.aim > 0.0
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
@@ -310,6 +377,8 @@ impl Mech {
             let n = &mut self.nodes[i];
             let (stiff, damp) = match n.base.as_str() {
                 "pelvis" | "torso" => (62.0, 0.72),
+                // Legs that walk have to keep up with the ground.
+                "thigh" | "shin" | "foot" if self.drive.walk > 0.5 => (900.0, 0.9),
                 "thigh" | "shin" => (105.0, 0.76),
                 "foot" | "toe" => (170.0, 0.8),
                 "engine" => (150.0, 0.6),
@@ -323,18 +392,38 @@ impl Mech {
             n.speed += a * dt;
             n.angle += n.speed * dt;
         }
-        self.settle();
+        let change = if self.grounded { dt / 0.07 } else { -dt / 0.3 };
+        self.planted = (self.planted + change).clamp(0.0, 1.0);
+        self.settle(dt);
     }
 
-    fn settle(&mut self) {
+    /// Turns an engine from where the stance has it toward the way it should blow.
+    fn aim_engine(&mut self, i: usize, dt: f32) {
+        /// It can't swing through the mech's own back.
+        const MOST: f32 = 0.75;
+        let world = self.nodes[i].world;
+        let way = world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
+        let want = self.drive.exhaust.map_or(Quat::IDENTITY, |to| {
+            let (axis, angle) = Quat::from_rotation_arc(way, to.normalize_or(way)).to_axis_angle();
+            Quat::from_axis_angle(axis, angle.min(MOST))
+        });
+        let swing = &mut self.swing[usize::from(self.nodes[i].left)];
+        *swing = swing.slerp(want, 1.0 - (-14.0 * dt).exp());
+        self.nodes[i].world.matrix3 = bevy::math::Mat3A::from_quat(*swing) * world.matrix3;
+    }
+
+    fn settle(&mut self, dt: f32) {
         let root = Affine3A::from_rotation_translation(self.turn, self.at);
         for i in 0..self.nodes.len() {
             let n = &self.nodes[i];
             let r = self.local(n);
             let up = n.parent.map_or(root, |p| self.nodes[p].world);
             self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest);
+            if self.nodes[i].base == "engine" {
+                self.aim_engine(i, dt);
+            }
         }
-        if self.grounded {
+        if self.planted > 0.0 {
             // The lowest corner of either sole sits on the deck.
             let mut low = f32::MAX;
             for n in &self.nodes {
@@ -352,8 +441,9 @@ impl Mech {
                     low = low.min(n.world.transform_point3(*c).y);
                 }
             }
+            let planted = self.planted * self.planted * (3.0 - 2.0 * self.planted);
             for n in &mut self.nodes {
-                n.world.translation.y -= low;
+                n.world.translation.y -= (low - self.at.y) * planted;
             }
         }
     }
@@ -429,5 +519,91 @@ impl Mech {
         let share = 0.55 + 0.75 * (part.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 97) as f32 / 97.0;
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
         byte(d.damage * share) | (byte(heat) << 8) | (byte(self.flash) << 16)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Legs and engines of the real model, near enough.
+    fn figure() -> Mech {
+        let mut pieces = Vec::new();
+        let mut add = |name: &str, parent: Option<&str>, rest: [f32; 3]| {
+            pieces.push(Piece {
+                name: name.into(),
+                parent: parent.map(Into::into),
+                rest: rest.into(),
+                entity: Entity::PLACEHOLDER,
+            });
+        };
+        add("pelvis", None, [0.0, 8.2, 0.0]);
+        for (side, s) in [("R", 1.0), ("L", -1.0)] {
+            let part = |of: &str| format!("{of}_{side}");
+            add(&part("thigh"), Some("pelvis"), [1.7 * s, -0.4, 0.0]);
+            add(&part("shin"), Some(&part("thigh")), [0.1 * s, -3.4, 0.0]);
+            add(&part("foot"), Some(&part("shin")), [0.1 * s, -3.2, 0.0]);
+            add(&part("engine"), Some("pelvis"), [2.0 * s, 4.0, 3.0]);
+        }
+        Mech::new(pieces)
+    }
+
+    fn sole(m: &Mech) -> f32 {
+        ["foot_R", "foot_L"]
+            .iter()
+            .flat_map(|part| {
+                let foot = m.nodes.iter().find(|n| n.name == *part).unwrap().world;
+                [-1.0, 1.9].map(|z| foot.transform_point3(Vec3::new(0.0, -1.15, z)).y)
+            })
+            .fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn planted_feet_stand_on_whatever_height_it_is_at() {
+        let mut m = figure();
+        for height in [0.0, 95.0] {
+            m.at.y = height;
+            for (walk, charge, lean) in [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 20.0)] {
+                m.drive = Drive { walk, charge, lean: Vec2::splat(lean), ..default() };
+                for step in 0..90 {
+                    m.drive.stride = step as f32 * 0.1;
+                    m.step(1.0 / 60.0);
+                }
+                assert!((sole(&m) - height).abs() < 0.35, "{:?} stands at {}, not {height}", m.drive, sole(&m));
+            }
+        }
+    }
+
+    #[test]
+    fn leaving_and_meeting_the_deck_never_jumps() {
+        let mut m = figure();
+        m.drive.charge = 1.0;
+        for _ in 0..120 {
+            m.step(1.0 / 60.0);
+        }
+        for grounded in [false, true] {
+            m.grounded = grounded;
+            for _ in 0..40 {
+                let before = m.nodes[0].world.translation.y;
+                m.step(1.0 / 60.0);
+                let moved = (m.nodes[0].world.translation.y - before).abs();
+                assert!(moved < 1.6, "the hips moved {moved} m in one step");
+            }
+        }
+    }
+
+    #[test]
+    fn engines_swing_toward_the_way_they_are_asked_to_blow_and_no_further() {
+        let mut m = figure();
+        let at_rest = m.exhausts()[0].1;
+        let to = Quat::from_rotation_y(0.4) * at_rest;
+        for (ask, reached) in [(to, true), (-at_rest, false)] {
+            m.drive.exhaust = Some(ask);
+            for _ in 0..120 {
+                m.step(1.0 / 60.0);
+            }
+            assert_eq!(m.exhausts()[0].1.angle_between(ask) < 0.05, reached);
+            assert!(m.exhausts()[0].1.is_finite());
+        }
     }
 }

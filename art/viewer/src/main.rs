@@ -1,15 +1,10 @@
 //! Shows the mech and the colony in Bevy.
 //!
-//!     cargo run --release                          look round it yourself
-//!     cargo run --release -- shot <name> <file>    draw one still without a window
-//!     cargo run --release -- clip <folder>         draw the charged launch, frame by frame
+//!     cargo run --release -p art-viewer                          look round it yourself
+//!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
+//!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 
-mod colony;
-mod fx;
-mod mech;
 mod show;
-mod sky;
-mod surfaces;
 
 use bevy::{
     anti_alias::smaa::Smaa,
@@ -18,10 +13,7 @@ use bevy::{
     camera_controller::pan_orbit_camera::prelude::*,
     core_pipeline::tonemapping::Tonemapping,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
-    gltf::{Gltf, GltfMesh, GltfNode},
-    light::{NotShadowCaster, NotShadowReceiver},
     mesh::MeshTag,
-    platform::collections::HashMap,
     post_process::bloom::Bloom,
     prelude::*,
     render::{
@@ -34,10 +26,16 @@ use bevy::{
 };
 use std::time::Duration;
 
-use fx::{Fx, FxMaterial};
-use mech::{Mech, Piece};
-use show::{LENGTH, STEP, Scene, Stage};
-use surfaces::{BattleMaterial, LIONFISH, Livery, RIVAL, Textures};
+use mech_art::{
+    ArtPlugin, colony,
+    fx::{self, Fx, FxMaterial},
+    mech::Mech,
+    models::{self, Models, Workshop},
+    moves::STEP,
+    sky::{self, SkyImages},
+    surfaces::{LIONFISH, RIVAL},
+};
+use show::{LENGTH, Scene, Stage};
 
 /// What to draw when there is no window.
 #[derive(Resource, Clone)]
@@ -48,14 +46,6 @@ struct Job {
     warm: u32,
     frame: u32,
     asked: u32,
-}
-
-#[derive(Resource)]
-struct Models {
-    mech: Handle<Gltf>,
-    colony: Handle<Gltf>,
-    textures: Textures,
-    built: bool,
 }
 
 /// A mech that only stands there, for scenes with two of them.
@@ -89,26 +79,16 @@ fn main() {
         )
         .add_plugins((MeshPickingPlugin, DefaultPanOrbitCameraPlugins, FrameTimeDiagnosticsPlugin::default()));
     }
-    app.add_plugins((
-        MaterialPlugin::<BattleMaterial>::default(),
-        MaterialPlugin::<sky::EarthMaterial>::default(),
-        MaterialPlugin::<FxMaterial>::default(),
-    ))
+    app.add_plugins(ArtPlugin)
     .insert_resource(ClearColor(Color::BLACK))
-    .init_resource::<Fx>()
     .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
-    .add_systems(Startup, (setup, sky::setup, fx::setup))
-    .add_systems(Update, (sky::finish, build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
+    .add_systems(Startup, setup)
+    .add_systems(Update, (build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
     .run();
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>, job: Option<ResMut<Job>>) {
-    commands.insert_resource(Models {
-        mech: assets.load("models/mech.glb"),
-        colony: assets.load("models/colony.glb"),
-        textures: Textures::new(&assets),
-        built: false,
-    });
+    models::load(&mut commands, &assets);
     let camera = commands
         .spawn((
             Camera3d::default(),
@@ -135,107 +115,49 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
     }
 }
 
-/// Puts the scene together once both models are in.
-#[allow(clippy::too_many_arguments)]
+/// Puts the scene together once everything is in.
 fn build(
     mut commands: Commands,
-    models: Option<ResMut<Models>>,
-    gltfs: Res<Assets<Gltf>>,
-    nodes: Res<Assets<GltfNode>>,
-    gmeshes: Res<Assets<GltfMesh>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut standard: ResMut<Assets<StandardMaterial>>,
-    mut battle: ResMut<Assets<BattleMaterial>>,
+    models: Option<Res<Models>>,
+    built: Option<Res<Built>>,
     mut stage: ResMut<Stage>,
-    mut images: ResMut<Assets<Image>>,
     job: Option<Res<Job>>,
 ) {
-    let Some(mut models) = models else { return };
-    if models.built {
+    if built.is_some() || !models.is_some_and(|m| m.is_ready()) {
         return;
     }
-    let (Some(mech), Some(colony)) = (gltfs.get(&models.mech), gltfs.get(&models.colony)) else { return };
-    let textures = models.textures.all();
-    if textures.iter().any(|h| images.get(h).is_none()) {
-        return;
+    commands.insert_resource(Built);
+    commands.run_system_cached(furnish);
+    let name = job.as_ref().map_or("", |j| j.name.as_str());
+    if name == "clip" || name.starts_with("launch") {
+        *stage = Stage::new(Scene::Launch, Vec3::new(0.0, 0.0, 330.0));
     }
-    for h in &textures {
-        sky::add_mips(&mut images.get_mut(h).expect("a loaded picture"));
-    }
-    models.built = true;
+}
 
-    let names = |g: &Gltf| -> HashMap<_, String> { g.named_materials.iter().map(|(n, h)| (h.id(), n.to_string())).collect() };
-    // The normal maps need tangents, which the files leave out to stay small.
-    for g in [mech, colony] {
-        for h in g.meshes.iter().filter_map(|m| gmeshes.get(m)).flat_map(|m| &m.primitives) {
-            if let Some(mut mesh) = meshes.get_mut(&h.mesh) {
-                let _ = mesh.generate_tangents();
-            }
-        }
-    }
+/// The scene stands.
+#[derive(Resource)]
+struct Built;
 
-    // The colony.
-    let known = names(colony);
-    let mut paints: HashMap<String, Handle<StandardMaterial>> = HashMap::default();
-    for (name, place) in colony::layout() {
-        let mesh = &gmeshes.get(&colony.named_meshes[name]).expect("a colony piece").primitives;
-        for p in mesh {
-            let slot = &known[&p.material.as_ref().expect("a named material").id()];
-            let paint =
-                paints.entry(slot.clone()).or_insert_with(|| standard.add(surfaces::colony(slot, &models.textures))).clone();
-            let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), place));
-            if slot == "decal" || slot == "lamp" || name.starts_with("ring") || name.starts_with("deck") || name == "hub" {
-                e.insert(NotShadowCaster);
-            }
-            if name.starts_with("ring") || name == "hub" || (name == "spoke" && place.translation.y > 700.0) {
-                e.insert(NotShadowReceiver);
-            }
-        }
-    }
-
-    // The mechs.
-    let known = names(mech);
-    let mut spawn = |livery: &Livery, commands: &mut Commands| {
-        let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
-        let owner = commands.spawn_empty().id();
-        let mut parent: HashMap<String, String> = HashMap::default();
-        for (name, h) in &mech.named_nodes {
-            for c in &nodes.get(h).expect("a node").children {
-                parent.insert(nodes.get(c).expect("a node").name.clone(), name.to_string());
-            }
-        }
-        let mut pieces = Vec::new();
-        for (name, h) in &mech.named_nodes {
-            let node = nodes.get(h).expect("a node");
-            let part = commands.spawn((Transform::default(), Visibility::default())).id();
-            if let Some(mesh) = node.mesh.as_ref().and_then(|m| gmeshes.get(m)) {
-                for p in &mesh.primitives {
-                    let slot = &known[&p.material.as_ref().expect("a named material").id()];
-                    let paint = paints
-                        .entry(slot.clone())
-                        .or_insert_with(|| battle.add(surfaces::mech(slot, livery, &models.textures)))
-                        .clone();
-                    let mut e =
-                        commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag { value: 0 }, ChildOf(part)));
-                    if slot == "decal" {
-                        e.insert(NotShadowCaster);
-                    }
-                }
-            }
-            pieces.push(Piece {
-                name: name.to_string(),
-                parent: parent.get(&**name).cloned(),
-                rest: node.transform.translation,
-                entity: part,
-            });
-        }
-        commands.entity(owner).insert(Mech::new(pieces));
-        owner
-    };
-    spawn(&LIONFISH, &mut commands);
+fn furnish(
+    mut commands: Commands,
+    mut workshop: Workshop,
+    sky: Res<SkyImages>,
+    camera: Single<Entity, With<Camera3d>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut earth: ResMut<Assets<sky::EarthMaterial>>,
+    mut effects: ResMut<Assets<FxMaterial>>,
+    job: Option<Res<Job>>,
+) {
+    let root = commands.spawn((Transform::default(), Visibility::default())).id();
+    commands.entity(*camera).insert(sky.camera());
+    sky::spawn(&mut commands, root, &sky, &mut meshes, &mut earth);
+    fx::spawn(&mut commands, root, &mut meshes, &mut effects);
+    workshop.colony(&mut commands, root, colony::surroundings(1000.0));
+    workshop.colony(&mut commands, root, colony::landmarks());
+    workshop.mech(&mut commands, root, &LIONFISH);
     let name = job.as_ref().map_or("", |j| j.name.as_str());
     if matches!(name, "" | "duel" | "wear" | "barrage") {
-        let other = spawn(if name == "wear" { &LIONFISH } else { &RIVAL }, &mut commands);
+        let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL });
         commands.entity(other).insert(Extra);
     }
     commands.spawn((
@@ -243,9 +165,6 @@ fn build(
         EngineLight,
     ));
 
-    if name == "clip" || name.starts_with("launch") {
-        *stage = Stage::new(Scene::Launch, Vec3::new(0.0, 0.0, 330.0));
-    }
 }
 
 #[derive(Component)]
@@ -278,7 +197,6 @@ fn keys(input: Option<Res<ButtonInput<KeyCode>>>, mut stage: ResMut<Stage>, job:
 }
 
 /// With a window, time runs on its own. The launch flies the camera; everything else leaves it to you.
-#[allow(clippy::too_many_arguments)]
 fn play(
     time: Res<Time>,
     job: Option<Res<Job>>,
@@ -317,12 +235,10 @@ fn play(
 }
 
 /// Without a window: wait until everything is loaded, run to the moment wanted, draw, save, leave.
-#[allow(clippy::too_many_arguments)]
 fn record(
     mut commands: Commands,
     job: Option<ResMut<Job>>,
-    models: Option<Res<Models>>,
-    sky: Option<Res<sky::SkyImages>>,
+    built: Option<Res<Built>>,
     mut stage: ResMut<Stage>,
     mut fx: ResMut<Fx>,
     mut mech: Query<&mut Mech, Without<Extra>>,
@@ -330,12 +246,8 @@ fn record(
     mut camera: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (Some(mut job), Some(models), Some(sky)) = (job, models, sky) else { return };
+    let (Some(mut job), Some(_)) = (job, built) else { return };
     let Ok(mut m) = mech.single_mut() else { return };
-    let ready = models.built && sky.is_ready();
-    if !ready {
-        return;
-    }
     let mut look = |eye: Vec3, at: Vec3, lens: f32| {
         *camera.0 = Transform::from_translation(eye).looking_at(at, Vec3::Y);
         if let Projection::Perspective(p) = &mut *camera.1 {
@@ -466,7 +378,6 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
 }
 
 /// Moves the drawn parts to their joints and tells their shaders how they are doing.
-#[allow(clippy::type_complexity)]
 fn place(
     mechs: Query<(&Mech, Has<Extra>)>,
     mut parts: Query<&mut Transform, (Without<Camera3d>, Without<EngineLight>)>,

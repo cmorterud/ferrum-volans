@@ -1,0 +1,238 @@
+//! Loads the models and pictures, and puts mechs and buildings together from them.
+
+use crate::ROOT;
+use crate::mech::{Mech, Piece};
+use crate::sky::{self, SkyImages};
+use crate::surfaces::{self, BattleMaterial, Livery, Textures};
+use bevy::{
+    asset::AssetId,
+    ecs::system::SystemParam,
+    gltf::{Gltf, GltfMesh, GltfNode},
+    light::{NotShadowCaster, NotShadowReceiver},
+    mesh::MeshTag,
+    platform::collections::HashMap,
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+};
+
+/// Everything that is loaded, and how far along it is.
+#[derive(Resource)]
+pub struct Models {
+    mech: Handle<Gltf>,
+    colony: Handle<Gltf>,
+    arena: Handle<Gltf>,
+    pub textures: Textures,
+    work: Option<Work>,
+    /// Made as they are first needed, and then shared, so that things of one kind draw together.
+    paints: HashMap<String, Handle<StandardMaterial>>,
+    ready: bool,
+}
+
+/// Slow preparation, done beside the game rather than in the middle of a frame.
+struct Work {
+    meshes: Vec<(AssetId<Mesh>, Task<Mesh>)>,
+    images: Vec<(AssetId<Image>, Task<Image>)>,
+}
+
+impl Models {
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+}
+
+/// Starts loading. [`Models::is_ready`] says when mechs and buildings can be made.
+pub fn load(commands: &mut Commands, assets: &AssetServer) {
+    commands.insert_resource(SkyImages::load(assets));
+    commands.insert_resource(Models {
+        mech: assets.load(format!("{ROOT}/models/mech.glb")),
+        colony: assets.load(format!("{ROOT}/models/colony.glb")),
+        arena: assets.load(format!("{ROOT}/models/arena.glb")),
+        textures: Textures::new(assets),
+        work: None,
+        paints: HashMap::default(),
+        ready: false,
+    });
+}
+
+/// Gives the meshes the tangents that normal maps need, and the pictures their smaller copies.
+/// The files leave both out to stay small.
+pub fn prepare(
+    models: Option<ResMut<Models>>,
+    sky: Option<ResMut<SkyImages>>,
+    gltfs: Res<Assets<Gltf>>,
+    gmeshes: Res<Assets<GltfMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let (Some(mut models), Some(mut sky)) = (models, sky) else { return };
+    if models.ready {
+        return;
+    }
+    let Some(work) = &mut models.work else {
+        let textures = models.textures.all();
+        let files = [&models.mech, &models.colony, &models.arena].map(|h| gltfs.get(h));
+        if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
+            return;
+        }
+        let pool = AsyncComputeTaskPool::get();
+        let primitives = files.into_iter().flatten().flat_map(|g| &g.meshes).filter_map(|m| gmeshes.get(m));
+        let meshes = primitives.flat_map(|m| &m.primitives).filter_map(|p| {
+            let mut mesh = meshes.get(&p.mesh)?.clone();
+            let task = pool.spawn(async move {
+                if let Err(why) = mesh.generate_tangents() {
+                    warn!("a model is left without a normal map: {why}");
+                }
+                mesh
+            });
+            Some((p.mesh.id(), task))
+        });
+        let meshes = meshes.collect();
+        let images = textures.iter().filter_map(|h| {
+            let mut image = images.get(h)?.clone();
+            let task = pool.spawn(async move {
+                sky::add_mips(&mut image);
+                image
+            });
+            Some((h.id(), task))
+        });
+        let images = images.collect();
+        models.work = Some(Work { meshes, images });
+        return;
+    };
+    take_finished(&mut work.meshes, &mut meshes);
+    take_finished(&mut work.images, &mut images);
+    if work.meshes.is_empty() && work.images.is_empty() {
+        models.work = None;
+        models.ready = true;
+    }
+}
+
+fn take_finished<A: Asset>(waiting: &mut Vec<(AssetId<A>, Task<A>)>, assets: &mut Assets<A>) {
+    waiting.retain_mut(|(id, task)| {
+        let Some(done) = block_on(poll_once(task)) else { return true };
+        let _ = assets.insert(*id, done);
+        false
+    });
+}
+
+/// Builds things out of the loaded models. Only once [`Models::is_ready`].
+#[derive(SystemParam)]
+pub struct Workshop<'w> {
+    pub models: ResMut<'w, Models>,
+    gltfs: Res<'w, Assets<Gltf>>,
+    nodes: Res<'w, Assets<GltfNode>>,
+    gmeshes: Res<'w, Assets<GltfMesh>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    standard: ResMut<'w, Assets<StandardMaterial>>,
+    battle: ResMut<'w, Assets<BattleMaterial>>,
+}
+
+/// The names of a file's materials, which is all it says about them.
+fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
+    file.named_materials.iter().map(|(name, h)| (h.id(), name.to_string())).collect()
+}
+
+fn slot<'a>(
+    known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>,
+    primitive: &bevy::gltf::GltfPrimitive,
+) -> &'a str {
+    &known[&primitive.material.as_ref().expect("every material in our files has a name").id()]
+}
+
+impl Workshop<'_> {
+    /// A mech, under `parent`. Its [`Mech`] is on the entity that comes back.
+    pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery) -> Entity {
+        let file = self.gltfs.get(&self.models.mech).expect("loaded");
+        let known = names(file);
+        let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
+        let mut parents: HashMap<String, String> = HashMap::default();
+        for (name, h) in &file.named_nodes {
+            for child in &self.nodes.get(h).expect("loaded").children {
+                parents.insert(self.nodes.get(child).expect("loaded").name.clone(), name.to_string());
+            }
+        }
+        let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
+        let mut pieces = Vec::new();
+        for (name, h) in &file.named_nodes {
+            let node = self.nodes.get(h).expect("loaded");
+            let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+            for p in node.mesh.as_ref().and_then(|m| self.gmeshes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                let slot = slot(&known, p);
+                let paint = paints
+                    .entry(slot.to_string())
+                    .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures)))
+                    .clone();
+                let mut e =
+                    commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
+                if slot == "decal" {
+                    e.insert(NotShadowCaster);
+                }
+            }
+            pieces.push(Piece {
+                name: name.to_string(),
+                parent: parents.get(&**name).cloned(),
+                rest: node.transform.translation,
+                entity: part,
+            });
+        }
+        commands.entity(owner).insert(Mech::new(pieces));
+        owner
+    }
+
+    /// Colony pieces at the places given, under `parent`.
+    pub fn colony(&mut self, commands: &mut Commands, parent: Entity, places: Vec<(&'static str, Transform)>) {
+        let file = self.models.colony.clone();
+        for (name, place) in places {
+            self.building(commands, parent, &file, name, place);
+        }
+    }
+
+    /// The arena's blocks, dressed to fill each box from `min` to `max` exactly.
+    pub fn arena(&mut self, commands: &mut Commands, parent: Entity, boxes: impl Iterator<Item = (Vec3, Vec3)>) {
+        let file = self.models.arena.clone();
+        for (min, max) in boxes {
+            let size = max - min;
+            let foot = ((min + max) / 2.0).with_y(min.y);
+            // The far half of the arena is the near half turned half way round.
+            let turn = Quat::from_rotation_y(if foot.z < 0.0 { std::f32::consts::PI } else { 0.0 });
+            let place = Transform::from_translation(foot).with_rotation(turn);
+            if !self.building(commands, parent, &file, &block_name(size), place) {
+                warn!("no model for a block {size} in size, so it is drawn plain. art/blender/arena.py makes them.");
+                let paint = self.paint("hull");
+                let cube = self.meshes.add(Cuboid::from_size(size));
+                let middle = Transform::from_translation((min + max) / 2.0);
+                commands.spawn((Mesh3d(cube), MeshMaterial3d(paint), middle, ChildOf(parent)));
+            }
+        }
+    }
+
+    fn paint(&mut self, slot: &str) -> Handle<StandardMaterial> {
+        let models = &mut *self.models;
+        let textures = &models.textures;
+        models.paints.entry(slot.to_string()).or_insert_with(|| self.standard.add(surfaces::colony(slot, textures))).clone()
+    }
+
+    fn building(&mut self, commands: &mut Commands, parent: Entity, file: &Handle<Gltf>, name: &str, place: Transform) -> bool {
+        let file = self.gltfs.get(file).expect("loaded");
+        let Some(mesh) = file.named_meshes.get(name).and_then(|m| self.gmeshes.get(m)) else { return false };
+        let known = names(file);
+        let slots: Vec<_> = mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect();
+        let far = name.starts_with("ring") || name == "hub" || (name == "spoke" && place.translation.y > 700.0);
+        for (mesh, slot) in slots {
+            let paint = self.paint(&slot);
+            let mut e = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(parent)));
+            if far || slot == "decal" || slot == "lamp" || name.starts_with("deck") {
+                e.insert(NotShadowCaster);
+            }
+            if far {
+                e.insert(NotShadowReceiver);
+            }
+        }
+        true
+    }
+}
+
+/// What art/blender/arena.py calls the model for a block of this size.
+pub fn block_name(size: Vec3) -> String {
+    format!("block_{}x{}x{}", size.x.round(), size.z.round(), size.y.round())
+}

@@ -1,0 +1,16 @@
+# The look of the game: models, materials, sky and effects. It draws what it is told and decides nothing.
+[package]
+name = "mech-art"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "jpeg"] }
+
+[lints.clippy]
+# A Bevy system asks for what it needs in its arguments, so both of these are ordinary here.
+too_many_arguments = "allow"
+type_complexity = "allow"

@@ -438,7 +438,7 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
             if !mech.alive() {
                 continue;
             }
-            let full: f32 = sim.world.tuning.armor_max.to_num();
+            let full: f32 = sim.world.tuning_of(index).armor_max.to_num();
             let turn = Quat::from_rotation_y(shown.body_yaw);
             let worn = 1.0 - mech.armor.to_num::<f32>() / full;
             for (place, damage) in PLACES.into_iter().zip(mech.part_damage) {

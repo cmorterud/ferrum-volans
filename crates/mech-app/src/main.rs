@@ -14,6 +14,7 @@ mod controls;
 mod design;
 mod effects;
 mod frame_stats;
+mod gpu_times;
 mod hud;
 mod loading;
 mod look;
@@ -46,7 +47,8 @@ pub struct Options {
     pub no_window: Option<UVec2>,
 }
 
-const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
+const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] [--no-vsync]
+    [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
 
 impl Options {
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
@@ -134,7 +136,7 @@ fn main() {
             hud::plugin,
             panel::plugin,
             frame_stats::plugin,
-            autotest::plugin,
+            (autotest::plugin, gpu_times::plugin),
         ))
         .run();
 }
@@ -149,8 +151,7 @@ mod tests {
 
     #[test]
     fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
-        let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
-        assert_eq!(options.designs, <[design::Design; 2]>::default());
+        assert_eq!(read("").unwrap().designs, <[design::Design; 2]>::default());
         let options = read("--rival juggernaut --mech kestrel").unwrap();
         assert_eq!(options.designs.map(|design| design.name), ["Kestrel", "Juggernaut"]);
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();

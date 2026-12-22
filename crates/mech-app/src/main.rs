@@ -12,6 +12,7 @@ mod camera;
 mod combat;
 mod controls;
 mod design;
+mod editor;
 mod effects;
 mod frame_stats;
 mod gpu_times;
@@ -40,7 +41,7 @@ pub struct Options {
     pub only_shots: bool,
     pub no_vsync: bool,
     /// The player's mech and the bot's.
-    pub designs: [design::Design; 2],
+    pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -57,7 +58,7 @@ impl Options {
             match arg.as_str() {
                 "--mech" | "--rival" => {
                     let name = args.next().ok_or_else(|| format!("{arg} needs the name of a design, or a file"))?;
-                    options.designs[usize::from(arg == "--rival")] = design::Design::find(&name)?;
+                    options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
                 }
                 "--plain" => options.plain = true,
                 "--no-vsync" => options.no_vsync = true,
@@ -134,7 +135,7 @@ fn main() {
             props::plugin,
             targeting::plugin,
             hud::plugin,
-            panel::plugin,
+            (panel::plugin, editor::plugin),
             frame_stats::plugin,
             (autotest::plugin, gpu_times::plugin),
         ))
@@ -151,9 +152,9 @@ mod tests {
 
     #[test]
     fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
-        assert_eq!(read("").unwrap().designs, <[design::Design; 2]>::default());
+        assert_eq!(read("").unwrap().designs, [None, None]);
         let options = read("--rival juggernaut --mech kestrel").unwrap();
-        assert_eq!(options.designs.map(|design| design.name), ["Kestrel", "Juggernaut"]);
+        assert_eq!(options.designs.map(|design| design.unwrap().name), ["Kestrel", "Juggernaut"]);
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         for wrong in [

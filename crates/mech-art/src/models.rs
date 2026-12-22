@@ -1,6 +1,7 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
+use crate::kit::{Kit, Wanted};
 use crate::mech::{Mech, Piece};
 use crate::sky::{self, SkyImages};
 use crate::surfaces::{self, BattleMaterial, Livery, Textures};
@@ -19,6 +20,7 @@ use bevy::{
 #[derive(Resource)]
 pub struct Models {
     mech: Handle<Gltf>,
+    parts: Handle<Gltf>,
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     pub textures: Textures,
@@ -45,6 +47,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer) {
     commands.insert_resource(SkyImages::load(assets));
     commands.insert_resource(Models {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
+        parts: assets.load(format!("{ROOT}/models/parts.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         textures: Textures::new(assets),
@@ -70,7 +73,7 @@ pub fn prepare(
     }
     let Some(work) = &mut models.work else {
         let textures = models.textures.all();
-        let files = [&models.mech, &models.colony, &models.arena].map(|h| gltfs.get(h));
+        let files = [&models.mech, &models.parts, &models.colony, &models.arena].map(|h| gltfs.get(h));
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
             return;
         }
@@ -136,25 +139,45 @@ fn slot<'a>(known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>, primi
     &known[&primitive.material.as_ref().expect("every material in our files has a name").id()]
 }
 
+/// `millstone/gun_L` as `gun_L`.
+fn plain(name: &str) -> &str {
+    name.split_once('/').map_or(name, |(_, name)| name)
+}
+
+/// `parent`, but on the side that `name` is on.
+fn on_the_side_of(name: &str, parent: &str) -> String {
+    let base = parent.strip_suffix("_L").or(parent.strip_suffix("_R"));
+    let side = name.get(name.len().saturating_sub(2)..);
+    match (base, side) {
+        (Some(base), Some(side @ ("_L" | "_R"))) => format!("{base}{side}"),
+        _ => parent.to_string(),
+    }
+}
+
 impl Workshop<'_> {
-    /// A mech, under `parent`. Its [`Mech`] is on the entity that comes back.
-    pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery) -> Entity {
-        let file = self.gltfs.get(&self.models.mech).expect("loaded");
-        let known = names(file);
+    /// A mech, under `parent`, made of these parts. Its [`Mech`] is on the entity that comes back.
+    pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery, kit: &Kit) -> Entity {
+        let files = [&self.models.mech, &self.models.parts].map(|file| self.gltfs.get(file).expect("loaded"));
+        let known = files.map(names);
         let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
-        let mut parents: HashMap<String, String> = HashMap::default();
-        for (name, h) in &file.named_nodes {
-            for child in &self.nodes.get(h).expect("loaded").children {
-                parents.insert(self.nodes.get(child).expect("loaded").name.clone(), name.to_string());
+        // What each piece hangs from, by the names they have on a mech.
+        let mut parents: [HashMap<String, String>; 2] = default();
+        for (file, parents) in files.iter().zip(&mut parents) {
+            for (name, h) in &file.named_nodes {
+                for child in &self.nodes.get(h).expect("loaded").children {
+                    parents.insert(self.nodes.get(child).expect("loaded").name.clone(), plain(name).to_string());
+                }
             }
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
-        for (name, h) in &file.named_nodes {
-            let node = self.nodes.get(h).expect("loaded");
+        let [default, own] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        for Wanted { own, model, name, build } in kit.pieces(default, own) {
+            let from = usize::from(own);
+            let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
             for p in node.mesh.as_ref().and_then(|m| self.gmeshes.get(m)).into_iter().flat_map(|m| &m.primitives) {
-                let slot = slot(&known, p);
+                let slot = slot(&known[from], p);
                 let paint = paints
                     .entry(slot.to_string())
                     .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures)))
@@ -165,9 +188,12 @@ impl Workshop<'_> {
                 }
             }
             pieces.push(Piece {
-                name: name.to_string(),
-                parent: parents.get(&**name).cloned(),
+                // A model made for one hand hangs from the other when it is held there.
+                parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),
+                name,
                 rest: node.transform.translation,
+                size: build.size,
+                bulk: build.bulk,
                 entity: part,
             });
         }

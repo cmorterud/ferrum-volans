@@ -13,7 +13,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Mech, TICKS_PER_SECOND, Weapon};
+use mech_sim::{EventKind, Mech, PropKind, TICKS_PER_SECOND, Weapon};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -254,6 +254,58 @@ impl Combat {
             });
         }
         self.flash(at, tint, 1.6e7 * size, 0.12);
+    }
+
+    /// A prop coming apart: dust and sparks, or a fireball if it was full of fuel. `half` is half
+    /// its size and `way` the velocity of what broke it.
+    pub fn crumble(&mut self, at: Vec3, half: Vec3, way: Vec3, kind: PropKind) {
+        if kind == PropKind::Tank {
+            let tint = Vec3::new(3.2, 1.5, 0.5);
+            self.explode(at, 4.2, tint);
+            for _ in 0..4 {
+                let away = self.scatter() * 13.0 + Vec3::Y * 5.0;
+                let power = 1.6 + 0.6 * self.dice();
+                self.explode(at + away, power, tint * 0.8);
+            }
+            self.flash(at, Vec3::new(1.0, 0.6, 0.3), 6.0e8, 0.7);
+            return;
+        }
+        let carried = way.clamp_length_max(110.0) * 0.45;
+        let speck = Particle {
+            at,
+            velocity: carried,
+            drag: 1.8,
+            fall: 0.0,
+            age: 0.0,
+            life: 1.0,
+            from: 2.0,
+            to: 8.5,
+            color: Vec3::splat(0.3),
+            solid: 0.55,
+            kind: Look::Smoke,
+        };
+        for _ in 0..(half.element_product() / 60.0).clamp(4.0, 8.0) as u32 {
+            let (place, life) = (self.scatter() * half, 0.9 + 0.4 * self.dice());
+            let velocity = carried * (0.7 + 0.3 * self.dice()) + self.scatter() * 14.0 + Vec3::Y * 4.0;
+            self.add(Particle { at: at + place, velocity, life, ..speck });
+        }
+        for _ in 0..12 {
+            let place = self.scatter() * half;
+            let velocity = carried * 1.6 + self.scatter() * 60.0 + Vec3::Y * 14.0;
+            let life = 0.4 + 0.2 * self.dice();
+            self.add(Particle {
+                at: at + place,
+                velocity,
+                fall: 50.0,
+                life,
+                from: 0.3,
+                to: 0.08,
+                color: Vec3::new(5.0, 2.8, 1.0),
+                solid: 1.0,
+                kind: Look::Spark,
+                ..speck
+            });
+        }
     }
 
     fn flash(&mut self, at: Vec3, color: Vec3, strength: f32, life: f32) {

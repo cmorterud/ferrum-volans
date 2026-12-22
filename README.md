@@ -50,9 +50,16 @@ lead it by themselves, and missiles home on it. With no lock, shots go to the mi
 - **Plasma** comes in waves with gaps between the orbs.
 - Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can quick boost.
 
+What is coloured breaks, and stays broken until a restart:
+
+- **Containers** (tan) and **masts** (pale and thin): boost straight through them, land on them hard, or
+  shoot them. Take out the bottom of a stack and the rest comes down. A laser bolt goes on through.
+- **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
+- **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
+
 ## Tune it
 
-F2 opens every number that shapes movement, weapons, the bot, camera and body motion, live while you
+F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
 play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
@@ -87,7 +94,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and the tests over extreme values pick it up from there.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
-  The one for `moving_is_still_what_it_was_when_it_was_approved` only moves if movement itself does.
+  The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
+  move if movement, the weapons or the bot do.
+- What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
+  gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.

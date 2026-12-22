@@ -66,7 +66,7 @@ impl Bot {
         };
         let gap = target.middle() - mech.middle();
         let far = gap.length();
-        let sight = world.arena.in_sight(mech.middle(), target.middle());
+        let sight = world.arena.in_sight(&world.props, mech.middle(), target.middle());
         self.lost_ticks = if sight { 0 } else { self.lost_ticks.saturating_add(1) };
 
         self.look_at(target, mech, turn_per_tick(tuning.bot_aim));

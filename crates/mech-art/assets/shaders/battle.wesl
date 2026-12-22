@@ -73,10 +73,12 @@ fn vertex(v: Vertex) -> VertexOutput {
     return out;
 }
 
+// In whole numbers, so that every graphics card gives neighboring cells the same shared corner.
 fn hash(p: vec3<f32>) -> f32 {
-    var q = fract(p * 0.3183099 + 0.1);
-    q *= 17.0;
-    return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
+    var h = u32(i32(p.x)) * 0x8da6b343u + u32(i32(p.y)) * 0xd8163841u + u32(i32(p.z)) * 0xcb1ab31fu;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
 }
 
 fn noise(x: vec3<f32>) -> f32 {

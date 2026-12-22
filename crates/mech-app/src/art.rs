@@ -7,6 +7,7 @@
 use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
+use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -49,8 +50,10 @@ struct EngineLight(usize);
 pub fn plugin(app: &mut App) {
     app.add_plugins(ArtPlugin)
         .init_resource::<Owed>()
+        .init_resource::<SkyLight>()
         .add_systems(PreUpdate, bring_in.after(bevy::input::InputSystems))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
+        .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(Update, (pose, place).chain().in_set(Draw::Art).run_if(resource_exists::<Root>))
         .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
 }
@@ -115,11 +118,32 @@ fn build(
     }
 }
 
+/// The light of the sky, worked out from its picture.
+#[derive(Resource, Default)]
+struct SkyLight(Option<EnvironmentMapLight>);
+
+/// Bevy works the light of the sky out anew in every frame. This sky never changes, so once is enough.
+fn keep_sky_light(
+    mut commands: Commands,
+    loading: Res<Loading>,
+    mut kept: ResMut<SkyLight>,
+    camera: Single<(Entity, &EnvironmentMapLight), (With<ChaseCamera>, With<GeneratedEnvironmentMapLight>)>,
+    mut frames: Local<u32>,
+) {
+    *frames = if loading.ready { *frames + 1 } else { 0 };
+    if *frames > 5 {
+        let (camera, light) = *camera;
+        kept.0 = Some(light.clone());
+        commands.entity(camera).remove::<GeneratedEnvironmentMapLight>();
+    }
+}
+
 /// The two looks expose and light the picture differently.
 fn dress_camera(
     mut commands: Commands,
     look: Res<Look>,
     sky: Option<Res<SkyImages>>,
+    light: Res<SkyLight>,
     mut ambient: ResMut<GlobalAmbientLight>,
     camera: Single<(Entity, &mut Projection), With<ChaseCamera>>,
     mut plain: Local<Option<(GlobalAmbientLight, f32)>>,
@@ -130,7 +154,12 @@ fn dress_camera(
     let mut camera = commands.entity(camera);
     match (look.shown, sky) {
         (Style::Art, Some(sky)) => {
-            camera.insert((sky.camera(), Tonemapping::AcesFitted, Bloom { intensity: 0.2, ..Bloom::NATURAL }));
+            let (stars, source) = sky.camera();
+            camera.insert((stars, Tonemapping::AcesFitted, Bloom { intensity: 0.2, ..Bloom::NATURAL }));
+            match &light.0 {
+                Some(light) => camera.insert(light.clone()),
+                None => camera.insert(source),
+            };
             *ambient = GlobalAmbientLight::default();
             // Earth is that far off.
             lens.far = 90_000.0;
@@ -249,7 +278,7 @@ struct Owed(f32);
 
 /// The height of whatever is straight under `at`.
 pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
-    let boxes = sim.world.arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
     let under = boxes.filter(|(min, max)| {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
     });
@@ -287,7 +316,7 @@ fn pose(
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
                 EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
-                EventKind::Hit { damage, .. } => body.flash = (0.25 + damage.to_num::<f32>() / 200.0).min(1.0),
+                EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {

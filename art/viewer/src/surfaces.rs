@@ -1,0 +1,204 @@
+//! What every surface is made of. The models only name their materials, so all the colors are here.
+
+use bevy::{
+    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
+    math::Affine2,
+    pbr::{ExtendedMaterial, MaterialExtension},
+    prelude::*,
+    render::render_resource::{AsBindGroup, ShaderType},
+    shader::ShaderRef,
+};
+
+pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Battle {
+    #[uniform(100)]
+    pub settings: BattleSettings,
+}
+
+/// Matches `Battle` in battle.wesl.
+#[derive(ShaderType, Reflect, Debug, Clone, Default)]
+pub struct BattleSettings {
+    pub kind: u32,
+    pub wear: f32,
+    pub glow: f32,
+    pub pad: f32,
+}
+
+impl MaterialExtension for Battle {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/battle.wesl".into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        "shaders/battle.wesl".into()
+    }
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/battle.wesl".into()
+    }
+}
+
+/// The three paints a mech is recognized by. Change these to recolor it.
+#[derive(Clone, Copy)]
+pub struct Livery {
+    pub armor: Vec3,
+    pub accent: Vec3,
+    pub bone: Vec3,
+    pub sensor: Vec3,
+    pub wear: f32,
+}
+
+pub const LIONFISH: Livery = Livery {
+    armor: Vec3::new(0.19, 0.205, 0.225),
+    accent: Vec3::new(0.36, 0.035, 0.016),
+    bone: Vec3::new(0.62, 0.56, 0.45),
+    sensor: Vec3::new(0.5, 4.5, 6.5),
+    wear: 0.45,
+};
+
+pub const RIVAL: Livery = Livery {
+    armor: Vec3::new(0.05, 0.075, 0.07),
+    accent: Vec3::new(0.55, 0.27, 0.02),
+    bone: Vec3::new(0.2, 0.24, 0.22),
+    sensor: Vec3::new(8.0, 1.1, 0.25),
+    wear: 0.7,
+};
+
+/// The brightness the exporter gives a clean plate; paint is divided by it to come out right.
+const PLATE: f32 = 0.62;
+
+pub struct Textures {
+    armor: [Handle<Image>; 3],
+    hull: [Handle<Image>; 3],
+    inner: [Handle<Image>; 3],
+    windows: Handle<Image>,
+    decals: Handle<Image>,
+}
+
+fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Image> {
+    assets
+        .load_builder()
+        .with_settings(move |s: &mut ImageLoaderSettings| {
+            s.is_srgb = srgb;
+            let mode = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
+            s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: mode,
+                address_mode_v: mode,
+                anisotropy_clamp: 16,
+                ..ImageSamplerDescriptor::linear()
+            });
+        })
+        .load(format!("textures/{name}"))
+}
+
+impl Textures {
+    pub fn new(assets: &AssetServer) -> Self {
+        let set = |n: &str| {
+            [
+                load(assets, &format!("{n}_color.png"), true, true),
+                load(assets, &format!("{n}_orm.png"), false, true),
+                load(assets, &format!("{n}_normal.png"), false, true),
+            ]
+        };
+        Self {
+            armor: set("armor"),
+            hull: set("hull"),
+            inner: set("inner"),
+            windows: load(assets, "windows.png", true, true),
+            decals: load(assets, "decals.png", true, false),
+        }
+    }
+
+    pub fn all(&self) -> Vec<Handle<Image>> {
+        let mut v: Vec<_> = self.armor.iter().chain(&self.hull).chain(&self.inner).cloned().collect();
+        v.extend([self.windows.clone(), self.decals.clone()]);
+        v
+    }
+}
+
+fn paint(c: Vec3) -> Color {
+    let c = c / PLATE;
+    Color::linear_rgb(c.x, c.y, c.z)
+}
+
+fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: paint(color),
+        base_color_texture: Some(maps[0].clone()),
+        perceptual_roughness: rough,
+        metallic: metal,
+        metallic_roughness_texture: Some(maps[1].clone()),
+        normal_map_texture: Some(maps[2].clone()),
+        ..default()
+    }
+}
+
+/// Light that a surface gives off, set directly in screen brightness.
+fn lit(color: Vec3) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::BLACK,
+        emissive: LinearRgba::rgb(color.x, color.y, color.z),
+        emissive_exposure_weight: 0.0,
+        perceptual_roughness: 0.4,
+        ..default()
+    }
+}
+
+fn marking(t: &Textures) -> StandardMaterial {
+    StandardMaterial {
+        base_color_texture: Some(t.decals.clone()),
+        alpha_mode: AlphaMode::Mask(0.5),
+        depth_bias: 40.0,
+        perceptual_roughness: 0.6,
+        ..default()
+    }
+}
+
+/// A mech's material for one of the names in the model.
+pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
+    let grey = |g: f32| Vec3::splat(g);
+    let (base, kind, glow) = match name {
+        "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
+        "accent" => (surface(&t.armor, l.accent, 0.58, 0.2), 0, 0.0),
+        "bone" => (surface(&t.armor, l.bone, 0.6, 0.1), 0, 0.0),
+        "dark" => (surface(&t.armor, Vec3::new(0.04, 0.045, 0.052), 0.62, 0.4), 0, 0.0),
+        "recess" => (surface(&t.inner, grey(0.35), 0.8, 1.0), 1, 0.0),
+        "frame" => (surface(&t.armor, Vec3::new(0.1, 0.105, 0.11), 0.62, 1.1), 3, 0.0),
+        "steel" => (surface(&t.armor, grey(0.36), 0.46, 1.8), 3, 0.35),
+        "chrome" => (surface(&t.armor, grey(0.6), 0.16, 1.8), 3, 0.0),
+        "burnt" => (surface(&t.armor, Vec3::new(0.21, 0.14, 0.11), 0.5, 1.8), 3, 1.0),
+        "hazard" => (surface(&t.armor, Vec3::new(0.7, 0.4, 0.03), 0.6, 0.1), 0, 0.0),
+        "heat" => (lit(Vec3::ZERO), 2, 1.0),
+        "decal" => (marking(t), 4, 0.0),
+        "sensor" => (lit(l.sensor), 5, 0.0),
+        _ => (surface(&t.armor, grey(0.3), 0.6, 0.5), 0, 0.0),
+    };
+    let mut base = base;
+    base.emissive_exposure_weight = 0.0;
+    ExtendedMaterial { base, extension: Battle { settings: BattleSettings { kind, wear: l.wear, glow, pad: 0.0 } } }
+}
+
+/// A colony material for one of the names in the model.
+pub fn colony(name: &str, t: &Textures) -> StandardMaterial {
+    let grey = |g: f32| Vec3::splat(g);
+    match name {
+        "hull" => surface(&t.hull, Vec3::new(0.46, 0.465, 0.47), 0.8, 0.25),
+        "hull_dark" => surface(&t.hull, Vec3::new(0.2, 0.21, 0.225), 0.75, 0.5),
+        "trim" => surface(&t.hull, Vec3::new(0.62, 0.22, 0.05), 0.8, 0.15),
+        "accent" => surface(&t.hull, Vec3::new(0.5, 0.06, 0.03), 0.8, 0.15),
+        "bone" => surface(&t.hull, Vec3::new(0.7, 0.66, 0.56), 0.8, 0.1),
+        "lit" => StandardMaterial {
+            emissive: LinearRgba::rgb(3.2, 3.2, 3.2),
+            emissive_texture: Some(t.windows.clone()),
+            emissive_exposure_weight: 0.0,
+            ..surface(&t.hull, Vec3::new(0.26, 0.275, 0.29), 0.7, 0.5)
+        },
+        "lamp" => lit(Vec3::new(4.5, 3.4, 2.1)),
+        "heat" => lit(Vec3::new(6.0, 0.5, 0.12)),
+        "sensor" => lit(Vec3::new(0.5, 3.0, 4.0)),
+        "decal" => StandardMaterial { base_color: Color::linear_rgb(0.8, 0.8, 0.8), ..marking(t) },
+        "recess" => surface(&t.inner, grey(0.3), 0.8, 1.0),
+        "steel" => surface(&t.hull, grey(0.5), 0.55, 1.5),
+        _ => StandardMaterial { uv_transform: Affine2::IDENTITY, ..surface(&t.hull, grey(0.25), 0.7, 0.6) },
+    }
+}

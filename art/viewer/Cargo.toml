@@ -1,0 +1,15 @@
+[package]
+name = "art-viewer"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Shows the mech and colony models in Bevy, so their look can be judged in the engine."
+
+# Kept out of the game's workspace: this is a tool for looking at art.
+[workspace]
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["pan_orbit_camera", "jpeg"] }
+
+[profile.dev.package."*"]
+opt-level = 2

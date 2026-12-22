@@ -1,0 +1,89 @@
+// Every flame, trail, spark and puff of smoke, in one draw. Each quad says what it is.
+
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::view;
+
+struct Fx {
+    sun: vec4<f32>,
+}
+
+@group(3) @binding(0) var<uniform> fx: Fx;
+
+fn hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), u.x), u.y);
+}
+
+fn cloud(p: vec2<f32>) -> f32 {
+    return noise(p) * 0.5 + noise(p * 2.1 + 3.7) * 0.27 + noise(p * 4.3 + 8.1) * 0.15 + noise(p * 8.7 + 1.3) * 0.1 + noise(p * 17.3 + 5.9) * 0.06;
+}
+
+// in.color is the light it gives (rgb) and how much it hides (a).
+// in.uv_b is the kind, with a seed in its fraction, and the age from 0 to 1.
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let kind = u32(floor(in.uv_b.x));
+    let seed = fract(in.uv_b.x) * 97.0;
+    let age = in.uv_b.y;
+    let q = in.uv * 2.0 - 1.0;
+    let r = length(q);
+    if kind == 0u {
+        // Glow.
+        let g = max(0.0, (exp(-r * r * 9.0) + 0.22 * exp(-r * 4.0)) * (1.0 - r * r));
+        return vec4(in.color.rgb * g, in.color.a * g);
+    }
+    if kind == 1u || kind == 2u {
+        // Smoke, and fire that cools into it.
+        let swirl = vec2(noise(q * 1.3 + seed + 4.0), noise(q * 1.3 + seed + 9.0)) - 0.5;
+        let p = q * 2.1 + swirl * 0.9 + seed;
+        let n = cloud(p);
+        let body = 1.0 - r * r;
+        let d = body * 1.15 + (n - 0.5) * 2.4 - 0.2 - age * 0.35;
+        let a = smoothstep(0.0, 0.42, d) * smoothstep(1.0, 0.8, r);
+        let z = sqrt(max(0.0, 1.0 - r * r));
+        let bump = vec2(cloud(p + vec2(0.09, 0.0)) - n, cloud(p + vec2(0.0, 0.09)) - n) * 6.0;
+        let nv = normalize(vec3(q.x - bump.x, -q.y + bump.y, z + 0.35));
+        let nw = (view.world_from_view * vec4(nv, 0.0)).xyz;
+        let lit = clamp(dot(nw, fx.sun.xyz) * 0.55 + 0.55, 0.0, 1.1);
+        if kind == 1u {
+            return vec4(in.color.rgb * (0.12 + 1.05 * lit) * a * in.color.a, a * in.color.a);
+        }
+        let hot = clamp(d * 0.95 + (n - 0.5) * 1.3 + 0.32 - age * 1.25, 0.0, 1.0);
+        let flame = vec3(1.0, 0.16, 0.02) * smoothstep(0.0, 0.3, hot) + vec3(3.0, 1.25, 0.2) * smoothstep(0.2, 0.65, hot) + vec3(4.0, 3.6, 2.6) * smoothstep(0.55, 1.0, hot);
+        let soot = vec3(0.05, 0.045, 0.045) * (0.3 + lit);
+        let hide = a * in.color.a;
+        return vec4((flame * in.color.rgb + soot) * hide, hide * mix(1.0, 0.55, hot));
+    }
+    if kind == 3u {
+        // Streak: bright down the middle, tapering to the tail.
+        let across = exp(-q.x * q.x * 7.0) - 0.0009;
+        let along = smoothstep(0.0, 0.7, in.uv.y) * smoothstep(1.0, 0.94, in.uv.y);
+        let g = max(across, 0.0) * along;
+        return vec4(in.color.rgb * g, in.color.a * g);
+    }
+    if kind == 4u {
+        // Shock ring, thin at the front and dragging dust behind it.
+        let a = atan2(q.y, q.x);
+        let ragged = (cloud(vec2(a * 5.0, seed + r * 3.0)) - 0.5) * 0.2;
+        let front = smoothstep(0.98, 0.9, r + ragged * 0.3) * smoothstep(0.45, 0.9, r + ragged);
+        let k = front * (0.4 + 0.6 * cloud(vec2(a * 14.0, r * 9.0 + seed)));
+        return vec4(in.color.rgb * k, in.color.a * k);
+    }
+    if kind == 5u {
+        // Beam: a white core in a colored sheath, with ripples running along it.
+        let ripple = 0.85 + 0.3 * noise(vec2(in.uv.y * 60.0 - age * 40.0, seed));
+        let core = exp(-q.x * q.x * 90.0) * 3.0;
+        let sheath = exp(-q.x * q.x * 9.0) - 0.0002;
+        return vec4((vec3(core) + in.color.rgb * max(sheath, 0.0)) * ripple, 0.0);
+    }
+    // Trail: a ribbon of smoke, thinning at the sides.
+    let n = cloud(vec2(q.x * 1.4 + seed, in.uv.y * 0.6 + seed));
+    let a = smoothstep(1.0, 0.25, abs(q.x) + (n - 0.5) * 0.9) * in.color.a;
+    return vec4(in.color.rgb * a * (0.55 + 0.6 * n), a);
+}

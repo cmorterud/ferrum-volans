@@ -3,14 +3,12 @@
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Arena, Bot, Input, Mech, TICKS_PER_SECOND, Tuning, World as SimWorld};
+use mech_sim::{Arena, Bot, Input, Loadout, Mech, TICKS_PER_SECOND, Tuning, World as SimWorld};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
 /// Which mech the person at the screen drives. Bots have the ones after it.
 pub const PLAYER: usize = 0;
-/// How many are in the arena.
-const MECHS: usize = 2;
 
 #[derive(Resource)]
 pub struct Sim {
@@ -22,9 +20,10 @@ pub struct Sim {
 }
 
 impl Sim {
-    pub fn new(tuning: Tuning) -> Self {
-        let world = SimWorld::new(Arena::colony(), tuning, MECHS);
-        let bots = (1..MECHS).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
+    /// The player's mech is made of the first loadout, and bots drive the others.
+    pub fn new(tuning: Tuning, loadouts: &[Loadout]) -> Self {
+        let world = SimWorld::with_loadouts(Arena::colony(), tuning, loadouts);
+        let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
         Self { before: world.mechs.clone(), world, bots }
     }
 
@@ -34,7 +33,8 @@ impl Sim {
 
     /// Back to the start, with the tuning as it stands.
     pub fn restart(&mut self) {
-        *self = Self::new(self.world.tuning);
+        let loadouts: Vec<Loadout> = self.world.mechs.iter().map(|mech| mech.loadout).collect();
+        *self = Self::new(self.world.tuning, &loadouts);
     }
 }
 
@@ -65,7 +65,8 @@ pub fn plugin(app: &mut App) {
     // Pictures take one tick a frame, however long the frame took, so that they repeat.
     let most =
         if options.shots.is_some() { Duration::from_secs(1) / TICKS_PER_SECOND as u32 } else { Duration::from_millis(100) };
-    app.insert_resource(Sim::new(Tuning::default()))
+    let loadouts = options.designs.each_ref().map(|design| design.loadout);
+    app.insert_resource(Sim::new(Tuning::default(), &loadouts))
         .init_resource::<Shown>()
         .add_message::<Happened>()
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))

@@ -11,6 +11,7 @@ mod autotest;
 mod camera;
 mod combat;
 mod controls;
+mod design;
 mod effects;
 mod frame_stats;
 mod hud;
@@ -37,20 +38,25 @@ pub struct Options {
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
+    /// The player's mech and the bot's.
+    pub designs: [design::Design; 2],
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
 }
 
-const USAGE: &str =
-    "usage: mech-app [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
+const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
 
 impl Options {
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--mech" | "--rival" => {
+                    let name = args.next().ok_or_else(|| format!("{arg} needs the name of a design, or a file"))?;
+                    options.designs[usize::from(arg == "--rival")] = design::Design::find(&name)?;
+                }
                 "--plain" => options.plain = true,
                 "--no-vsync" => options.no_vsync = true,
                 "--autotest" => {
@@ -144,9 +150,21 @@ mod tests {
     #[test]
     fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
+        assert_eq!(options.designs, <[design::Design; 2]>::default());
+        let options = read("--rival juggernaut --mech kestrel").unwrap();
+        assert_eq!(options.designs.map(|design| design.name), ["Kestrel", "Juggernaut"]);
+        let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
-        for wrong in ["--autotest", "--autotest x", "--shots out", "--autotest 1 --only-shots", "--no-window 1920x1080", "--fly"]
-        {
+        for wrong in [
+            "--mech",
+            "--rival no-such-design",
+            "--autotest",
+            "--autotest x",
+            "--shots out",
+            "--autotest 1 --only-shots",
+            "--no-window 1920x1080",
+            "--fly",
+        ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
         for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {

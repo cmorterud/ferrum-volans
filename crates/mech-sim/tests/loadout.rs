@@ -349,15 +349,15 @@ fn any_mech_survives_any_tuning() {
 /// No choice may be the only good one, or a wasted one. `balance_table` has the closer look.
 #[test]
 fn every_item_wins_fights_and_loses_some() {
-    for (item, made) in each_change() {
-        let (mut won, mut lost) = (0, 0);
-        for seed in 1..5 {
-            let (kills, _) = duel([made, Loadout::default()], seed * 13, 120);
-            won += kills[0];
-            lost += kills[1];
+    std::thread::scope(|scope| {
+        for (item, made) in each_change() {
+            scope.spawn(move || {
+                let fights = [13, 26, 39, 52].map(|seed| duel([made, Loadout::default()], seed, 120).0);
+                let [won, lost] = [0, 1].map(|side| fights.iter().map(|kills| kills[side]).sum::<u32>());
+                assert!(won * 4 > lost && lost * 4 > won, "{}: {won} to {lost}", item.id);
+            });
         }
-        assert!(won * 4 > lost && lost * 4 > won, "{}: {won} to {lost}", item.id);
-    }
+    });
 }
 
 #[test]

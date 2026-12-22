@@ -367,7 +367,7 @@ fn hold(
 ) -> Joints {
     let seconds = time.delta_secs();
     let mech = &sim.world.mechs[index];
-    let tuning = &sim.world.tuning;
+    let tuning = sim.world.tuning_of(index);
     let boost_speed = tuning.boost_speed.to_num::<f32>().max(1.0);
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
     let facing = Quat::from_rotation_y(shown.body_yaw);
@@ -399,6 +399,8 @@ fn hold(
             EventKind::HitWall { .. } => pose.lean_forward.speed += 9.0 * view.lean,
             // The cannon kicks its shoulder back.
             EventKind::Launched { weapon: Weapon::Cannon, .. } => pose.lean_forward.speed -= 3.2 * view.lean,
+            EventKind::Launched { weapon: Weapon::Rotary, .. } => pose.lean_forward.speed -= 0.4 * view.lean,
+            EventKind::Launched { weapon: Weapon::Shell, .. } => pose.lean_forward.speed -= 5.5 * view.lean,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
             EventKind::Hit { damage, .. } => {
                 pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;

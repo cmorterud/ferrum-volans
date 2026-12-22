@@ -155,7 +155,7 @@ tuning! {
         bot_moves = "1", "0" ..= "1" by "1" "", "0 makes the bot stand still";
         bot_aim = "150", "10" ..= "1000" by "10" "deg/s", "How fast the bot turns its aim";
         bot_dodge = "55", "0" ..= "100" by "5" "%", "How often the bot tries to dodge what is about to hit it";
-        bot_range = "260", "50" ..= "900" by "10" "m", "How far off the bot likes to fight";
+        bot_range = "190", "50" ..= "900" by "10" "m", "How far off the bot likes to fight";
         bot_wait = "0.7", "0" ..= "10" by "0.1" "s", "How long, on average, the bot waits with a weapon ready";
     }
 }

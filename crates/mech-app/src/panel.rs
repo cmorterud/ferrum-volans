@@ -178,7 +178,8 @@ fn draw(panel: Res<Panel>, sim: Res<Sim>, view: Res<ViewTuning>, text: Single<(&
     }
     let all: Vec<Row> = rows().collect();
     let first = panel.row.saturating_sub(ROWS / 2).min(all.len() - ROWS);
-    let mut words = String::from("up/down choose, left/right change, PgUp/PgDn section\nBackspace default, F5 save, F2 close\n\n");
+    let mut words =
+        String::from("up/down choose, left/right change, PgUp/PgDn section\nBackspace default, F5 save, F2 close\n\n");
     for (index, row) in all.iter().enumerate().skip(first).take(ROWS) {
         if index == first || all[index - 1].section() != row.section() {
             let _ = writeln!(words, "[{}]", row.section());

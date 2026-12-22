@@ -47,7 +47,7 @@ fn colony() -> World {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "9710c0e8ddd172b0");
+    assert_eq!(format!("{:016x}", world.checksum()), "0eb2757734c14c09");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
@@ -60,7 +60,7 @@ fn two_minutes_of_fighting_reach_the_known_checksum() {
         world.step(&inputs);
     }
     assert!(world.mechs.iter().map(|mech| mech.kills).sum::<u16>() > 0);
-    assert_eq!(format!("{:016x}", world.checksum()), "3c6bec5382614ac1");
+    assert_eq!(format!("{:016x}", world.checksum()), "80e3150348a8c051");
 }
 
 #[test]

@@ -1,0 +1,372 @@
+//! What a pilot has to see to fight: the lock, where the enemy is, what is coming and from where,
+//! and whether a shot told.
+
+use crate::Draw;
+use crate::camera::ChaseCamera;
+use crate::controls::Controls;
+use crate::hud::small;
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
+use bevy::prelude::*;
+use mech_sim::{EventKind, Weapon};
+use std::f32::consts::{FRAC_PI_4, PI};
+
+/// Missiles shown round the middle at once.
+const WARNINGS: usize = 24;
+/// How far from the middle they are shown, in pixels.
+const RING: f32 = 150.0;
+/// The lock marker's size once the lock is made, in pixels.
+const BOX: f32 = 62.0;
+
+const AMBER: Color = Color::srgb(1.0, 0.72, 0.25);
+const RED: Color = Color::srgb(1.0, 0.16, 0.08);
+const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
+
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Mark {
+    /// Four corners round what is being locked.
+    Lock,
+    /// Under it: how far off, and how much armor it has left.
+    Range,
+    TargetArmor,
+    /// Where the enemy is when it is out of view.
+    Bearing,
+    /// One missile on its way, by the direction it comes from. Up is ahead.
+    Missile(usize),
+    Warning,
+    /// Two strokes across the middle when a shot lands.
+    Hit(f32),
+    /// Red at the edges of the screen when hurt.
+    Hurt,
+}
+
+#[derive(Resource, Default)]
+struct Feedback {
+    /// Seconds left to show each.
+    hit: f32,
+    killed: f32,
+    /// 0 to 1.
+    hurt: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Feedback>()
+        .add_systems(Startup, build)
+        .add_systems(Update, (listen, place_lock, place_warnings, flash).chain().in_set(Draw::Hud));
+}
+
+/// Something `wide` by `high` in the middle of the screen, moved from there by its transform.
+fn centred(wide: f32, high: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: percent(50),
+        top: percent(50),
+        width: px(wide),
+        height: px(high),
+        margin: UiRect { left: px(-wide / 2.0), top: px(-high / 2.0), ..default() },
+        ..default()
+    }
+}
+
+fn build(mut commands: Commands) {
+    commands
+        .spawn((
+            Mark::Lock,
+            Node { position_type: PositionType::Absolute, width: px(BOX), height: px(BOX), ..default() },
+            UiTransform::IDENTITY,
+            Visibility::Hidden,
+        ))
+        .with_children(|lock| {
+            for (left, top) in [(true, true), (false, true), (false, false), (true, false)] {
+                let side = |on: bool| if on { px(3) } else { px(0) };
+                let node = Node {
+                    position_type: PositionType::Absolute,
+                    left: if left { px(0) } else { auto() },
+                    right: if left { auto() } else { px(0) },
+                    top: if top { px(0) } else { auto() },
+                    bottom: if top { auto() } else { px(0) },
+                    width: percent(28),
+                    height: percent(28),
+                    border: UiRect { left: side(left), right: side(!left), top: side(top), bottom: side(!top) },
+                    ..default()
+                };
+                lock.spawn((node, BorderColor::all(PALE)));
+            }
+        });
+    let under = Node { position_type: PositionType::Absolute, width: px(120), ..default() };
+    commands.spawn((
+        Mark::Range,
+        Text::default(),
+        small(15.0),
+        TextColor(PALE),
+        TextLayout::justify(Justify::Center),
+        under,
+        Visibility::Hidden,
+    ));
+    let frame = Node { position_type: PositionType::Absolute, width: px(90), height: px(5), ..default() };
+    commands.spawn((
+        Mark::TargetArmor,
+        frame,
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+        Visibility::Hidden,
+        children![(Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(AMBER))],
+    ));
+    commands.spawn((Mark::Bearing, centred(26.0, 9.0), BackgroundColor(PALE), UiTransform::IDENTITY, Visibility::Hidden));
+    for index in 0..WARNINGS {
+        let node = centred(4.0, 16.0);
+        commands.spawn((Mark::Missile(index), node, BackgroundColor(AMBER), UiTransform::IDENTITY, Visibility::Hidden));
+    }
+    let words = Node {
+        position_type: PositionType::Absolute,
+        top: percent(63),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    commands.spawn((words, children![(Mark::Warning, Text::default(), small(26.0), TextColor(RED))]));
+    for turn in [-FRAC_PI_4, FRAC_PI_4] {
+        let transform = UiTransform::from_rotation(Rot2::radians(turn));
+        commands.spawn((Mark::Hit(turn), centred(3.0, 34.0), BackgroundColor(Color::WHITE), transform, Visibility::Hidden));
+    }
+    let all = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    let clear = RED.with_alpha(0.0);
+    let gradient = RadialGradient {
+        shape: RadialGradientShape::FarthestCorner,
+        stops: vec![ColorStop::new(clear, percent(72)), ColorStop::new(clear, percent(100))],
+        ..default()
+    };
+    commands.spawn((Mark::Hurt, all, BackgroundGradient(vec![gradient.into()]), Visibility::Hidden));
+}
+
+fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>, mut feedback: ResMut<Feedback>) {
+    let seconds = time.delta_secs();
+    feedback.hit = (feedback.hit - seconds).max(0.0);
+    feedback.killed = (feedback.killed - seconds).max(0.0);
+    feedback.hurt = (feedback.hurt - seconds * 2.2).max(0.0);
+    let full: f32 = sim.world.tuning.armor_max.to_num();
+    for Happened(event) in happened.read() {
+        match event.kind {
+            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } if event.mech == PLAYER => {
+                feedback.hurt = (feedback.hurt + 0.2 + damage.to_num::<f32>() / full * 5.0).min(1.0);
+            }
+            EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,
+            EventKind::Destroyed { by: PLAYER } => feedback.killed = 0.9,
+            _ => {}
+        }
+    }
+}
+
+/// The enemy the player is dealing with: the one being locked, or else the nearest.
+fn enemy(sim: &Sim) -> Option<usize> {
+    let me = sim.player();
+    let others = sim.world.mechs.iter().enumerate().skip(PLAYER + 1).filter(|(_, mech)| mech.alive());
+    let nearest = others.min_by_key(|(_, mech)| (mech.position - me.position).length_squared()).map(|(index, _)| index);
+    me.lock_target.map(usize::from).or(nearest)
+}
+
+fn place_lock(
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    controls: Res<Controls>,
+    camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
+    mut marks: Query<(&Mark, &mut Node, &mut Visibility, Option<&mut Text>, Option<&mut UiTransform>, Option<&Children>)>,
+    mut corners: Query<&mut BorderColor>,
+    mut fills: Query<&mut Node, Without<Mark>>,
+) {
+    let (camera, view) = camera.into_inner();
+    let mech = sim.player();
+    let target = enemy(&sim).filter(|_| mech.alive());
+    // Where it is on the screen, unless it is off it.
+    let spot = target.and_then(|target| {
+        let middle = shown.0[target].position + Vec3::Y * 9.0;
+        // The camera has no parent, and moved after its global transform was last worked out.
+        let at = camera.world_to_viewport(&GlobalTransform::from(*view), middle).ok()?;
+        let size = camera.logical_viewport_size()?;
+        (at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all()).then_some(at)
+    });
+    let lock: f32 = mech.lock.to_num();
+    for (mark, mut node, mut visibility, text, transform, children) in &mut marks {
+        let mut show = false;
+        match mark {
+            Mark::Lock => {
+                if let (Some(at), Some(mut transform), true) = (spot, transform, mech.lock_target.is_some()) {
+                    show = true;
+                    (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
+                    // Closes in as the lock builds, then holds still.
+                    transform.scale = Vec2::splat(if mech.locked { 1.0 } else { 2.6 - 1.6 * lock });
+                    let turned = if mech.locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
+                    transform.rotation = Rot2::radians(turned);
+                    let color = match (mech.locked, controls.tracking) {
+                        (false, _) => PALE,
+                        (true, false) => AMBER,
+                        (true, true) => RED,
+                    };
+                    for corner in children.into_iter().flatten() {
+                        if let Ok(mut border) = corners.get_mut(*corner) {
+                            border.set_if_neq(BorderColor::all(color));
+                        }
+                    }
+                }
+            }
+            Mark::Range | Mark::TargetArmor => {
+                if let (Some(at), Some(target)) = (spot, target) {
+                    show = true;
+                    let enemy = &sim.world.mechs[target];
+                    let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
+                    let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };
+                    (node.left, node.top) = (px(at.x - wide / 2.0), px(at.y + below));
+                    if let Some(mut text) = text {
+                        let far = shown.0[target].position.distance(shown.player().position);
+                        // Every 5 m, so that it can be read and isn't laid out again each frame.
+                        let words = format!("{:.0} m", (far / 5.0).round() * 5.0);
+                        if text.0 != words {
+                            text.0 = words;
+                        }
+                    }
+                    let left = enemy.armor.to_num::<f32>() / sim.world.tuning.armor_max.to_num::<f32>();
+                    for fill in children.into_iter().flatten() {
+                        if let Ok(mut fill) = fills.get_mut(*fill) {
+                            fill.width = percent(left * 100.0);
+                        }
+                    }
+                }
+            }
+            Mark::Bearing => {
+                if let (None, Some(target), Some(mut transform)) = (spot, target, transform) {
+                    show = true;
+                    let way = shown.0[target].position - shown.player().position;
+                    *transform = around(bearing(view, way), RING + 46.0);
+                }
+            }
+            _ => continue,
+        }
+        visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// The angle from straight ahead to `way`, clockwise as seen from above.
+fn bearing(view: &Transform, way: Vec3) -> f32 {
+    let ahead = view.forward().xz().normalize_or(Vec2::NEG_Y);
+    let right = Vec2::new(-ahead.y, ahead.x);
+    way.xz().dot(right).atan2(way.xz().dot(ahead))
+}
+
+/// A place on a circle round the middle, turned to face it. 0 is the top, and more goes clockwise.
+fn around(angle: f32, radius: f32) -> UiTransform {
+    UiTransform {
+        translation: Val2::px(angle.sin() * radius, -angle.cos() * radius),
+        rotation: Rot2::radians(angle),
+        ..UiTransform::IDENTITY
+    }
+}
+
+/// Every missile that is after the player: from which side, and how soon.
+fn incoming(sim: &Sim) -> Vec<(Vec3, f32, bool)> {
+    let me = sim.player();
+    let mut coming: Vec<_> = (sim.world.projectiles.iter())
+        .filter(|shot| shot.weapon == Weapon::Missile && shot.target == Some(PLAYER as u8))
+        .map(|shot| {
+            let way = vec3(shot.position) - vec3(me.middle());
+            let closing = (vec3(me.velocity) - vec3(shot.velocity)).dot(way.normalize_or_zero());
+            (way, way.length() / closing.max(30.0), shot.committed)
+        })
+        .collect();
+    coming.sort_by(|a, b| a.1.total_cmp(&b.1));
+    coming
+}
+
+fn place_warnings(
+    sim: Res<Sim>,
+    time: Res<Time>,
+    view: Single<&Transform, With<ChaseCamera>>,
+    mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
+    mut words: Query<(&Mark, &mut Text, &mut TextColor)>,
+) {
+    let coming = if sim.player().alive() { incoming(&sim) } else { Vec::new() };
+    for (mark, mut transform, mut color, mut visibility) in &mut marks {
+        let Mark::Missile(index) = mark else { continue };
+        let Some((way, soon, committed)) = coming.get(*index) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        // They close in on the middle as they come.
+        let near = (1.0 - soon / 2.5).clamp(0.0, 1.0);
+        *transform = around(bearing(*view, *way), RING - 60.0 * near);
+        transform.scale = Vec2::new(1.0 + 0.8 * near, 1.0 + near);
+        color.0 = if *committed { RED } else { AMBER.with_alpha(0.45 + 0.5 * near) };
+    }
+    for (mark, mut text, mut color) in &mut words {
+        if *mark != Mark::Warning {
+            continue;
+        }
+        let first = coming.first();
+        // The moment a quick boost shakes them off: once they have committed, and before they land.
+        let now = first.is_some_and(|(_, soon, committed)| *committed && *soon < 0.42);
+        let said = if now {
+            "DODGE"
+        } else if first.is_some() {
+            "MISSILES"
+        } else {
+            ""
+        };
+        if text.0 != said {
+            text.0 = said.into();
+        }
+        let blink = (time.elapsed_secs() * 14.0).sin() > -0.3;
+        color.0 = if now { RED } else { AMBER.with_alpha(if blink { 0.9 } else { 0.35 }) };
+    }
+}
+
+fn flash(
+    feedback: Res<Feedback>,
+    mut marks: Query<(
+        &Mark,
+        &mut Visibility,
+        Option<&mut BackgroundColor>,
+        Option<&mut UiTransform>,
+        Option<&mut BackgroundGradient>,
+    )>,
+) {
+    for (mark, mut visibility, color, transform, gradient) in &mut marks {
+        let show = match mark {
+            Mark::Hit(turn) => {
+                let killed = feedback.killed > 0.0;
+                if let (Some(mut color), Some(mut transform)) = (color, transform) {
+                    color.0 = if killed { RED } else { Color::WHITE };
+                    let size = if killed { 1.7 } else { 0.8 + feedback.hit * 3.0 };
+                    *transform =
+                        UiTransform { scale: Vec2::splat(size), rotation: Rot2::radians(*turn), ..UiTransform::IDENTITY };
+                }
+                killed || feedback.hit > 0.0
+            }
+            Mark::Hurt => {
+                if let Some(mut gradient) = gradient
+                    && feedback.hurt > 0.0
+                    && let Some(Gradient::Radial(gradient)) = gradient.0.first_mut()
+                {
+                    gradient.stops[1].color = RED.with_alpha(0.3 * feedback.hurt);
+                }
+                feedback.hurt > 0.0
+            }
+            _ => continue,
+        };
+        visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bearing_is_clockwise_from_where_the_camera_looks() {
+        let view = Transform::default();
+        for (way, want) in [(Vec3::NEG_Z, 0.0), (Vec3::X, PI / 2.0), (Vec3::NEG_X, -PI / 2.0), (Vec3::Y - Vec3::Z, 0.0)] {
+            assert!((bearing(&view, way) - want).abs() < 1e-5, "{way}");
+        }
+        assert!((bearing(&view, Vec3::Z).abs() - PI).abs() < 1e-5);
+        let turned = Transform::default().looking_to(Vec3::X, Vec3::Y);
+        assert!(bearing(&turned, Vec3::X).abs() < 1e-5);
+        assert!((bearing(&turned, Vec3::Z) - PI / 2.0).abs() < 1e-5);
+    }
+}

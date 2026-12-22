@@ -1,14 +1,15 @@
 //! Keyboard, mouse and gamepad, gathered each frame and handed to the simulation each tick.
 //! The stick handling is adapted from `bellum-magnum` (`src/engine/gamepad.ts`).
 
-use crate::{Options, autotest, sim::Sim, view_tuning::ViewTuning};
+use crate::sim::{PLAYER, Sim, vec3};
+use crate::{Options, autotest, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Buttons, Input};
-use std::f32::consts::TAU;
+use mech_sim::{Bot, Buttons, Input, World};
+use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
 const STEEPEST: f32 = 1.35;
@@ -25,9 +26,11 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyE, Buttons::AFTERBURNER),
     (KeyCode::KeyC, Buttons::HOVER),
     (KeyCode::KeyX, Buttons::BOOST),
+    (KeyCode::KeyQ, Buttons::PLASMA),
 ];
 
-/// The right trigger stays free for weapons.
+const MOUSE: &[(MouseButton, Buttons)] = &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES)];
+
 const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::South, Buttons::JUMP),
     (GamepadButton::LeftTrigger, Buttons::JUMP),
@@ -35,6 +38,9 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
     (GamepadButton::East, Buttons::HOVER),
     (GamepadButton::LeftThumb, Buttons::BOOST),
+    (GamepadButton::RightTrigger2, Buttons::CANNON),
+    (GamepadButton::West, Buttons::MISSILES),
+    (GamepadButton::North, Buttons::PLASMA),
 ];
 
 #[derive(Resource, Default)]
@@ -49,14 +55,25 @@ pub struct Controls {
     tapped: Buttons,
     /// Whether the game is running, as opposed to waiting for a click.
     pub playing: bool,
+    /// Whether the view turns to follow what is locked.
+    pub tracking: bool,
+    /// The click that started play is still down, and isn't a shot.
+    click_held: bool,
     scripted: bool,
+    /// Plays for the player once a scripted run is through its script.
+    stand_in: Option<Bot>,
 }
 
 impl Controls {
     /// The input for one tick.
-    pub fn take(&mut self, tick: u32) -> Input {
+    pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
-            let input = autotest::script(tick);
+            let input = if world.tick < autotest::SCRIPT {
+                autotest::script(world.tick)
+            } else {
+                let yaw = world.mechs[PLAYER].aim_yaw;
+                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw)).think(world, PLAYER)
+            };
             self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
             self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
             return input;
@@ -77,7 +94,7 @@ pub fn plugin(app: &mut App) {
     let scripted = app.world().resource::<Options>().autotest.is_some();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
-        (start_or_pause, window_keys, read).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        (start_or_pause, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
     );
 }
 
@@ -112,6 +129,7 @@ fn start_or_pause(
         controls.playing = mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
     }
     if controls.playing && !was {
+        controls.click_held = true;
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
     } else if was && !controls.playing {
@@ -148,6 +166,7 @@ fn read(
     view: Res<ViewTuning>,
     time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     pads: Query<&Gamepad>,
 ) {
@@ -173,6 +192,22 @@ fn read(
             tapped = tapped.with(button);
         }
     }
+    controls.click_held &= mouse.pressed(MouseButton::Left);
+    for &(key, button) in MOUSE {
+        if key == MouseButton::Left && controls.click_held {
+            continue;
+        }
+        if mouse.pressed(key) {
+            held = held.with(button);
+        }
+        if mouse.just_pressed(key) {
+            tapped = tapped.with(button);
+        }
+    }
+    let pad_tapped = |button| pads.iter().any(|pad| pad.just_pressed(button));
+    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || pad_tapped(GamepadButton::RightThumb) {
+        controls.tracking = !controls.tracking;
+    }
     for pad in &pads {
         stick += dead_zone(pad.left_stick(), view.pad_dead_zone);
         let push = eased(dead_zone(pad.right_stick(), view.pad_dead_zone), 2.0);
@@ -194,6 +229,23 @@ fn read(
     controls.tapped = tapped;
     controls.yaw = (controls.yaw + look.x).rem_euclid(TAU);
     controls.pitch = (controls.pitch + look.y).clamp(-STEEPEST, STEEPEST);
+}
+
+/// Turns the view toward the locked target, a little behind it, so that the player can still look about.
+fn track(mut controls: ResMut<Controls>, view: Res<ViewTuning>, sim: Res<Sim>, time: Res<Time<Real>>) {
+    let mech = sim.player();
+    let target = mech.lock_target.filter(|_| controls.tracking && controls.playing && !controls.scripted);
+    let Some(target) = target.filter(|_| mech.locked && mech.alive()) else {
+        return;
+    };
+    let eye = vec3(mech.position) + Vec3::Y * view.camera_up;
+    let way = vec3(sim.world.mechs[usize::from(target)].middle()) - eye;
+    let (yaw, pitch) = ((-way.x).atan2(-way.z), way.y.atan2(way.xz().length()));
+    let share = 1.0 - (-view.track_rate * time.delta_secs()).exp();
+    // The short way round.
+    let turn = (yaw - controls.yaw + PI).rem_euclid(TAU) - PI;
+    controls.yaw = (controls.yaw + turn * share).rem_euclid(TAU);
+    controls.pitch = (controls.pitch + (pitch - controls.pitch) * share).clamp(-STEEPEST, STEEPEST);
 }
 
 /// A stick with the middle `dead` of its travel ignored: 0 at the edge of that, 1 at the rim, in any direction.
@@ -226,14 +278,15 @@ mod tests {
     #[test]
     fn a_tap_between_ticks_reaches_the_next_tick_once() {
         let mut controls = Controls { tapped: Buttons::QUICK_BOOST, ..default() };
-        assert!(controls.take(0).buttons.has(Buttons::QUICK_BOOST));
-        assert!(!controls.take(1).buttons.has(Buttons::QUICK_BOOST));
+        let world = Sim::new(default()).world;
+        assert!(controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
+        assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
     }
 
     #[test]
     fn angles_reach_the_simulation_the_same_way_round() {
         let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
-        let input = controls.take(0);
+        let input = controls.take(&Sim::new(default()).world);
         assert_eq!((input.yaw, input.pitch), (0xC000, -0x2000));
     }
 }

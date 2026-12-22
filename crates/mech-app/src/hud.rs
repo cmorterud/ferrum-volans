@@ -1,4 +1,4 @@
-//! Energy, charge, speed and height near the middle; frame times and the keys at the edges.
+//! Armor, energy, charge, weapons, speed and height near the middle; frame times and the keys at the edges.
 
 use crate::Draw;
 use crate::Options;
@@ -6,10 +6,15 @@ use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
 use crate::sim::{Shown, Sim};
 use bevy::prelude::*;
+use mech_sim::TICKS_PER_SECOND;
 
 const HELP: &str = "\
 WASD / left stick      move
 Mouse / right stick    look and aim
+Left click / RT        laser cannon
+Right click / X        missile barrage
+Q / Y                  plasma volley
+F / R3                 view follows the target
 Space / LB or A        jump, hold to climb
 Shift / LT             quick boost
 E / RB (hold)          charge the afterburner, let go to launch
@@ -20,8 +25,18 @@ X / L3                 boost on and off
 R restart   Esc pause   F11 full screen   V vsync
 F1 hide this   F2 tuning";
 
+const CANNON: Color = Color::srgb(0.45, 0.8, 1.0);
+const MISSILES: Color = Color::srgb(1.0, 0.75, 0.35);
+const PLASMA: Color = Color::srgb(0.35, 1.0, 0.75);
+
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
+    Armor,
+    ArmorNumber,
+    Cannon,
+    Missiles,
+    Plasma,
+    Score,
     Energy,
     Charge,
     Speed,
@@ -73,13 +88,49 @@ fn build(mut commands: Commands, options: Res<Options>) {
         column_gap: px(16),
         ..default()
     };
+    // How near each weapon is to ready, over the bars.
+    let weapon = |piece: Piece, name: &str, color: Color| {
+        let column = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() };
+        let frame = Node { width: px(114), height: px(6), ..default() };
+        let fill = Node { width: percent(100), height: percent(100), ..default() };
+        let bar = (frame, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![(piece, fill, BackgroundColor(color))]);
+        (column, children![(Text::new(name), small(13.0), grey), bar])
+    };
+    let weapons = Node {
+        position_type: PositionType::Absolute,
+        bottom: px(84),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        column_gap: px(9),
+        ..default()
+    };
+    commands.spawn((
+        weapons,
+        children![
+            weapon(Piece::Cannon, "CANNON", CANNON),
+            weapon(Piece::Missiles, "MISSILES", MISSILES),
+            weapon(Piece::Plasma, "PLASMA", PLASMA),
+        ],
+    ));
+    let top = Node {
+        position_type: PositionType::Absolute,
+        top: px(34),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    commands.spawn((top, children![(Piece::Score, Text::default(), small(20.0), grey)]));
     commands.spawn(row).with_children(|row| {
         row.spawn(reading(Piece::Speed, Justify::Right));
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|bars| {
             bars.spawn(bar(Piece::Charge, 8.0, Color::srgb(1.0, 0.55, 0.15)));
             bars.spawn(bar(Piece::Energy, 12.0, Color::WHITE));
+            bars.spawn(bar(Piece::Armor, 12.0, Color::WHITE));
         });
-        row.spawn(reading(Piece::Height, Justify::Left));
+        row.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|column| {
+            column.spawn(reading(Piece::Height, Justify::Left));
+            column.spawn(reading(Piece::ArmorNumber, Justify::Left));
+        });
     });
     // What it is doing, above the middle, where the mech never covers it.
     let above = Node {
@@ -105,7 +156,13 @@ fn build(mut commands: Commands, options: Res<Options>) {
 
 fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>) {
     let mech = sim.player();
-    let full: f32 = sim.world.tuning.energy_max.to_num();
+    let tuning = &sim.world.tuning;
+    let full: f32 = tuning.energy_max.to_num();
+    // Dim while it loads and bright when it is ready.
+    let load = |wait: u16, reload: mech_sim::Fp, color: Color| {
+        let left = f32::from(wait) / (reload.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
+        (percent((1.0 - left).clamp(0.0, 1.0) * 100.0), if wait == 0 { color } else { color.with_alpha(0.4) })
+    };
     for (piece, mut node, mut color) in &mut bars {
         match piece {
             Piece::Energy => {
@@ -117,6 +174,14 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                 node.width = percent(charge * 100.0);
                 color.0 = if charge >= 1.0 { Color::WHITE } else { Color::srgb(1.0, 0.55, 0.15) };
             }
+            Piece::Armor => {
+                let left = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
+                node.width = percent(left * 100.0);
+                color.0 = if left < 0.3 { Color::srgb(1.0, 0.25, 0.15) } else { Color::srgb(0.85, 0.9, 0.8) };
+            }
+            Piece::Cannon => (node.width, color.0) = load(mech.weapons.cannon_wait, tuning.cannon_reload, CANNON),
+            Piece::Missiles => (node.width, color.0) = load(mech.weapons.missile_wait, tuning.missile_reload, MISSILES),
+            Piece::Plasma => (node.width, color.0) = load(mech.weapons.plasma_wait, tuning.plasma_reload, PLASMA),
             _ => {}
         }
     }
@@ -142,7 +207,11 @@ fn words(
             Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
             Piece::Height => format!("{:.0} m up", shown.player().position.y),
             Piece::State => {
-                let state = if mech.burnout {
+                let state = if !mech.alive() {
+                    "DESTROYED"
+                } else if mech.stagger_ticks > 0 {
+                    "STAGGERED: QUICK BOOST OUT"
+                } else if mech.burnout {
                     "BURNOUT"
                 } else if mech.burn_ticks > 0 {
                     "AFTERBURNER"
@@ -158,6 +227,11 @@ fn words(
                     ""
                 };
                 state.to_string()
+            }
+            Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
+            Piece::Score => {
+                let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
+                format!("you {} : {lost} bot", mech.kills)
             }
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,

@@ -78,7 +78,7 @@ pub fn plugin(app: &mut App) {
     let scripted = app.world().resource::<Options>().autotest.is_some();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
-        (start_or_pause, window_keys, read).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        (start_or_pause, hold, window_keys, read).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
     );
 }
 
@@ -95,21 +95,13 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
 fn start_or_pause(
     mut controls: ResMut<Controls>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
-    mut time: ResMut<Time<Virtual>>,
     mut focus: MessageReader<WindowFocused>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
-    look: Res<Look>,
 ) {
     let lost_focus = focus.read().any(|event| !event.focused);
-    // Nothing moves until there is something to see. After that, only a pause stops the clock.
-    let hold = |time: &mut Time<Virtual>, held: bool| match held {
-        true => time.pause(),
-        false => time.unpause(),
-    };
     if controls.scripted {
-        hold(&mut time, look.is_loading);
         return;
     }
     let pad = |button| pads.iter().any(|pad| pad.just_pressed(button));
@@ -126,7 +118,14 @@ fn start_or_pause(
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    hold(&mut time, look.is_loading || !controls.playing);
+}
+
+/// Nothing moves while the game is paused, or before there is something to see.
+fn hold(controls: Res<Controls>, look: Res<Look>, mut time: ResMut<Time<Virtual>>) {
+    match controls.playing && !look.is_loading {
+        true => time.unpause(),
+        false => time.pause(),
+    }
 }
 
 fn window_keys(

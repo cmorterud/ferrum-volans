@@ -14,7 +14,6 @@ use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
 use bevy::mesh::MeshTag;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::{Render, RenderApp, RenderSystems, render_resource::PipelineCache};
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
@@ -25,24 +24,10 @@ use mech_art::{
     surfaces::{LIONFISH, RIVAL},
 };
 use mech_sim::EventKind;
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
 struct Root(Entity);
-
-/// How many shaders the graphics driver is still building. Until they are done, what needs them is
-/// missing from the picture, or the whole picture is black. The renderer counts them.
-#[derive(Resource, Clone, Default)]
-struct Building(Arc<AtomicUsize>);
-
-/// Frames in a row with nothing left to build. New ones can still turn up in the first few.
-#[derive(Resource, Default)]
-struct Warmth(u32);
-const WARM: u32 = 10;
 
 /// A drawn mech, and which of the simulation's it is.
 #[derive(Component)]
@@ -58,22 +43,12 @@ struct Drawn {
 struct EngineLight(usize);
 
 pub fn plugin(app: &mut App) {
-    let building = Building::default();
-    if let Some(renderer) = app.get_sub_app_mut(RenderApp) {
-        renderer.insert_resource(building.clone()).add_systems(Render, count_building.in_set(RenderSystems::Cleanup));
-    }
     app.add_plugins(ArtPlugin)
-        .insert_resource(building)
-        .init_resource::<Warmth>()
         .init_resource::<Owed>()
         .add_systems(PreUpdate, bring_in.after(bevy::input::InputSystems))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
         .add_systems(Update, (pose, place).chain().in_set(Draw::Art).run_if(resource_exists::<Root>))
         .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
-}
-
-fn count_building(shaders: Res<PipelineCache>, building: Res<Building>) {
-    building.0.store(shaders.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
 /// Loads the art when it is first wanted, puts it together, and shows it once it is ready.
@@ -82,8 +57,6 @@ fn bring_in(
     assets: Res<AssetServer>,
     models: Option<Res<Models>>,
     root: Option<Res<Root>>,
-    building: Res<Building>,
-    mut warmth: ResMut<Warmth>,
     mut look: ResMut<Look>,
     mut visibility: Query<&mut Visibility>,
 ) {
@@ -94,23 +67,13 @@ fn bring_in(
         let now = if wanted { Visibility::Inherited } else { Visibility::Hidden };
         visibility.set_if_neq(now);
     }
-    if !wanted {
-        return;
-    }
-    if look.shown == Style::Art {
-        if look.is_loading {
-            warmth.0 = if building.0.load(Ordering::Relaxed) == 0 { warmth.0 + 1 } else { 0 };
-            look.is_loading = warmth.0 < WARM;
-        }
+    if !wanted || look.shown == Style::Art {
         return;
     }
     match (models, root) {
         (None, _) => models::load(&mut commands, &assets),
         (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
-        (_, Some(_)) => {
-            look.shown = Style::Art;
-            look.is_loading |= warmth.0 < WARM;
-        }
+        (_, Some(_)) => look.show(Style::Art),
         _ => {}
     }
 }
@@ -188,6 +151,13 @@ fn smooth(from: f32, to: f32, at: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// How fast a mech walks and boosts, in meters a second.
+#[derive(Clone, Copy)]
+struct Pace {
+    walk: f32,
+    boost: f32,
+}
+
 impl Act {
     fn land(&mut self, speed: f32) {
         let hard = speed / 95.0;
@@ -196,8 +166,9 @@ impl Act {
     }
 
     /// Reads one mech's state as a stance and what its engines are doing.
-    fn read(&mut self, mech: &mech_sim::Mech, top: f32, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
+    fn read(&mut self, mech: &mech_sim::Mech, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
         let d = &mut self.drive;
+        let top = pace.boost;
         let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity / top;
         let (ahead, back) = ((-going.z).clamp(0.0, 1.0), going.z.clamp(0.0, 1.0));
         let speed = shown.velocity.xz().length();
@@ -207,9 +178,10 @@ impl Act {
         let quick = mech.quick_ticks > 0;
         let free = !burning && !mech.charging;
         let on_deck = mech.grounded && free;
-        let boosting = thrust > 0.1 || speed > top * 0.4;
+        let stroll = pace.walk;
+        let boosting = thrust > 0.1 || speed > stroll * 2.0;
 
-        let slowing = if on_deck && speed > 14.0 && thrust < 0.1 { smooth(14.0, 55.0, speed) } else { 0.0 };
+        let slowing = if on_deck && thrust < 0.1 { smooth(stroll * 1.2, stroll * 2.5, speed) } else { 0.0 };
         let hover = !mech.grounded && !burning;
         let flying = if hover || quick { ahead * smooth(0.25, 0.8, speed / top) } else { 0.0 };
         let reversing = back * smooth(0.2, 0.8, speed / top) * 0.75;
@@ -283,7 +255,8 @@ fn pose(
     owed.0 = (owed.0 + seconds).min(0.1);
     let steps = (owed.0 / STEP) as u32;
     owed.0 -= steps as f32 * STEP;
-    let top = sim.world.tuning.boost_speed.to_num::<f32>().max(1.0);
+    let tuning = &sim.world.tuning;
+    let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
     for (mut drawn, mut body) in &mut bodies {
         // A pause holds everything still, but there has to be something to hold.
         if seconds == 0.0 && drawn.posed {
@@ -296,7 +269,7 @@ fn pose(
                 act.land(speed.to_num());
             }
         }
-        act.read(mech, top, shown, engines, seconds);
+        act.read(mech, pace, shown, engines, seconds);
         body.drive = act.drive;
         body.grounded = mech.grounded;
         body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
@@ -374,9 +347,9 @@ fn place(
     for (light, mut lamp, mut at) in &mut lights {
         let Some((_, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
         let [(right, way), (left, _)] = body.exhausts();
-        at.translation = (right + left) / 2.0 + way * 2.5;
+        at.translation = (right + left) / 2.0 + way * 5.0;
         let (thrust, charge) = (body.drive.thrust, body.drive.charge);
-        lamp.intensity = 2.6e7 * thrust.max(charge * 0.6).powi(2);
+        lamp.intensity = 2.4e7 * thrust.max(charge * 0.6).powi(3);
         // Charging burns blue white; the flame itself is orange.
         let blue = charge * (1.0 - thrust).max(0.0);
         lamp.color = Color::srgb(1.0 - 0.35 * blue, 0.6 + 0.2 * blue, 0.32 + 0.68 * blue);

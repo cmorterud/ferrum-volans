@@ -28,6 +28,8 @@ pub struct Drive {
     pub shake: f32,
     /// How far the body leans forward and to its right, in degrees, on top of the stance.
     pub lean: Vec2,
+    /// How far up the pilot looks, in degrees. The head follows some of the way.
+    pub look: f32,
     /// The way the main engines should blow, in the world. They swing as far toward it as they can.
     pub exhaust: Option<Vec3>,
 }
@@ -327,9 +329,15 @@ impl Mech {
             return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
-        for (pose, w) in
-            [(HOVER, d.hover), (SKATE, d.skate), (BOOST, d.boost), (LAUNCH, d.launch), (BRAKE, d.brake), (CHARGE, d.charge), (LAND, d.land)]
-        {
+        for (pose, w) in [
+            (HOVER, d.hover),
+            (SKATE, d.skate),
+            (BOOST, d.boost),
+            (LAUNCH, d.launch),
+            (BRAKE, d.brake),
+            (CHARGE, d.charge),
+            (LAND, d.land),
+        ] {
             if w > 0.0 {
                 a = a.lerp(look_up(pose, &n.name, &n.base, n.left).unwrap_or_default(), w.min(1.0));
             }
@@ -345,7 +353,7 @@ impl Mech {
             "pelvis" => a += lean * 0.55,
             "torso" => a += lean * 0.45,
             "thigh" => a -= lean * 0.55 * self.planted,
-            "head" => a -= lean * 0.7,
+            "head" => a += Vec3::X * (d.look * 0.6).clamp(-14.0, 26.0) - lean * 0.7,
             _ => {}
         }
         if d.aim > 0.0

@@ -122,7 +122,7 @@ pub struct Workshop<'w> {
     gltfs: Res<'w, Assets<Gltf>>,
     nodes: Res<'w, Assets<GltfNode>>,
     gmeshes: Res<'w, Assets<GltfMesh>>,
-    meshes: ResMut<'w, Assets<Mesh>>,
+    pub meshes: ResMut<'w, Assets<Mesh>>,
     standard: ResMut<'w, Assets<StandardMaterial>>,
     battle: ResMut<'w, Assets<BattleMaterial>>,
 }
@@ -132,10 +132,7 @@ fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
     file.named_materials.iter().map(|(name, h)| (h.id(), name.to_string())).collect()
 }
 
-fn slot<'a>(
-    known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>,
-    primitive: &bevy::gltf::GltfPrimitive,
-) -> &'a str {
+fn slot<'a>(known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>, primitive: &bevy::gltf::GltfPrimitive) -> &'a str {
     &known[&primitive.material.as_ref().expect("every material in our files has a name").id()]
 }
 
@@ -162,8 +159,7 @@ impl Workshop<'_> {
                     .entry(slot.to_string())
                     .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures)))
                     .clone();
-                let mut e =
-                    commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
+                let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
                 if slot == "decal" {
                     e.insert(NotShadowCaster);
                 }

@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
+use crate::look::{Plain, plain_shows};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::asset::RenderAssetUsages;
@@ -82,9 +83,10 @@ struct EngineLight(usize);
 struct Marker;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Pools>()
-        .add_systems(Startup, build)
-        .add_systems(Update, (react, trails, puffs, specks, light_and_marker, rumble).chain().in_set(Draw::Effects));
+    app.init_resource::<Pools>().add_systems(Startup, build).add_systems(
+        Update,
+        ((react, trails, puffs).chain().run_if(plain_shows), specks, light_and_marker, rumble).chain().in_set(Draw::Effects),
+    );
 }
 
 /// A round spot that fades to nothing at its edge.
@@ -147,7 +149,7 @@ fn build(
         };
         let mut piece = || {
             (
-                puff,
+                (puff, Plain),
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material()),
                 Transform::from_translation(puff.at).with_scale(Vec3::splat(0.01)),
@@ -177,7 +179,7 @@ fn build(
     commands.spawn((Marker, Mesh3d(disc), MeshMaterial3d(mark), Transform::default(), NotShadowCaster, NotShadowReceiver));
     for mech in 0..sim.world.mechs.len() {
         let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
-        commands.spawn((EngineLight(mech), light, Transform::default()));
+        commands.spawn((EngineLight(mech), light, Transform::default(), Plain));
     }
 }
 

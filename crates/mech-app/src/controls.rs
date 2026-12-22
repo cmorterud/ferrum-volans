@@ -1,6 +1,7 @@
 //! Keyboard, mouse and gamepad, gathered each frame and handed to the simulation each tick.
 //! The stick handling is adapted from `bellum-magnum` (`src/engine/gamepad.ts`).
 
+use crate::look::Look;
 use crate::{Options, autotest, sim::Sim, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
@@ -99,9 +100,16 @@ fn start_or_pause(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
+    look: Res<Look>,
 ) {
     let lost_focus = focus.read().any(|event| !event.focused);
+    // Nothing moves until there is something to see. After that, only a pause stops the clock.
+    let hold = |time: &mut Time<Virtual>, held: bool| match held {
+        true => time.pause(),
+        false => time.unpause(),
+    };
     if controls.scripted {
+        hold(&mut time, look.is_loading);
         return;
     }
     let pad = |button| pads.iter().any(|pad| pad.just_pressed(button));
@@ -118,9 +126,7 @@ fn start_or_pause(
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    if controls.playing == time.is_paused() {
-        if controls.playing { time.unpause() } else { time.pause() }
-    }
+    hold(&mut time, look.is_loading || !controls.playing);
 }
 
 fn window_keys(

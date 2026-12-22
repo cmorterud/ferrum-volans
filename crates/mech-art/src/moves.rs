@@ -168,11 +168,7 @@ impl Spray {
                 });
             }
             let ring = Vec3::new(2.0, 2.2, 2.8);
-            fx.puff(Puff {
-                velocity: away,
-                seed: 0.3,
-                ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0), ring)
-            });
+            fx.puff(Puff { velocity: away, seed: 0.3, ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0), ring) });
             fx.puff(Puff {
                 velocity: self.velocity,
                 ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), Vec3::new(3.0, 2.4, 2.2))

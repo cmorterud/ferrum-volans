@@ -226,9 +226,21 @@ impl Stage {
                 let (ix, iz) = (((i / 2) % 4) as f32 - 1.5, ((i / 8) % 3) as f32 - 1.0);
                 let from = m.point(side, Vec3::new((4.05 + ix * 0.5) * s, 15.7 + iz * 0.42, -1.2));
                 let way = m.direction(side, Vec3::new(s * 0.18, 0.24, -1.0));
-                let swirl = Vec3::new(s * self.spray.dice.range(8.0, 75.0), self.spray.dice.range(-14.0, 60.0), self.spray.dice.spread(26.0));
+                let swirl = Vec3::new(
+                    s * self.spray.dice.range(8.0, 75.0),
+                    self.spray.dice.range(-14.0, 60.0),
+                    self.spray.dice.spread(26.0),
+                );
                 let to = self.target + self.spray.dice.ball() * Vec3::new(44.0, 26.0, 24.0);
-                self.missiles.push(Missile { from, way, to, swirl, start: self.t, time: self.spray.dice.range(2.0, 2.7), done: false });
+                self.missiles.push(Missile {
+                    from,
+                    way,
+                    to,
+                    swirl,
+                    start: self.t,
+                    time: self.spray.dice.range(2.0, 2.7),
+                    done: false,
+                });
             }
         }
     }

@@ -1,6 +1,6 @@
 //! `--autotest SECONDS`: the same scripted run every time, for comparing frame times and pictures.
 
-use crate::{Options, frame_stats::FrameStats, offscreen::Offscreen, sim::Sim};
+use crate::{Options, frame_stats::FrameStats, look::Look, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use mech_sim::{Buttons, Input};
@@ -44,8 +44,21 @@ pub fn script(tick: u32) -> Input {
 const SHOTS: &[u32] = &[30, 75, 125, 139, 178, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 800, 830];
 
 pub fn plugin(app: &mut App) {
-    if app.world().resource::<Options>().autotest.is_some() {
+    let options = app.world().resource::<Options>();
+    let only_shots = options.only_shots;
+    if options.autotest.is_some() {
         app.add_systems(PostUpdate, watch);
+    }
+    if only_shots {
+        app.add_systems(Update, rest_between_shots);
+    }
+}
+
+/// With `--shots` each frame is one tick, so the frames to draw are known.
+fn rest_between_shots(sim: Res<Sim>, look: Res<Look>, mut cameras: Query<&mut Camera>) {
+    let draw = look.is_loading || SHOTS.contains(&sim.world.tick);
+    for mut camera in &mut cameras {
+        camera.is_active = draw;
     }
 }
 

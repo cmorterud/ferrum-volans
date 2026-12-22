@@ -80,11 +80,11 @@ fn main() {
         .add_plugins((MeshPickingPlugin, DefaultPanOrbitCameraPlugins, FrameTimeDiagnosticsPlugin::default()));
     }
     app.add_plugins(ArtPlugin)
-    .insert_resource(ClearColor(Color::BLACK))
-    .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
-    .add_systems(Startup, setup)
-    .add_systems(Update, (build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
-    .run();
+        .insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
+        .add_systems(Startup, setup)
+        .add_systems(Update, (build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
+        .run();
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>, job: Option<ResMut<Job>>) {
@@ -143,15 +143,14 @@ fn furnish(
     mut workshop: Workshop,
     sky: Res<SkyImages>,
     camera: Single<Entity, With<Camera3d>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut earth: ResMut<Assets<sky::EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
     job: Option<Res<Job>>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.entity(*camera).insert(sky.camera());
-    sky::spawn(&mut commands, root, &sky, &mut meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut meshes, &mut effects);
+    sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
     workshop.colony(&mut commands, root, colony::surroundings(1000.0));
     workshop.colony(&mut commands, root, colony::landmarks());
     workshop.mech(&mut commands, root, &LIONFISH);
@@ -164,7 +163,6 @@ fn furnish(
         PointLight { intensity: 0.0, range: 160.0, color: Color::srgb(1.0, 0.6, 0.32), radius: 1.0, ..default() },
         EngineLight,
     ));
-
 }
 
 #[derive(Component)]

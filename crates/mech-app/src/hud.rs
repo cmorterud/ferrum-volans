@@ -4,6 +4,7 @@ use crate::Draw;
 use crate::Options;
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
+use crate::look::{Look, Style};
 use crate::sim::{Shown, Sim};
 use bevy::prelude::*;
 
@@ -18,7 +19,7 @@ E / RB (hold)          charge the afterburner, let go to launch
 C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   Esc pause   F11 full screen   V vsync
-F1 hide this   F2 tuning";
+F1 hide this   F2 tuning   F4 plain look";
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -30,6 +31,7 @@ enum Piece {
     Frames,
     Help,
     Waiting,
+    Loading,
 }
 
 pub fn plugin(app: &mut App) {
@@ -82,14 +84,8 @@ fn build(mut commands: Commands, options: Res<Options>) {
         row.spawn(reading(Piece::Height, Justify::Left));
     });
     // What it is doing, above the middle, where the mech never covers it.
-    let above = Node {
-        position_type: PositionType::Absolute,
-        top: percent(24),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    commands.spawn((above, children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
+    commands
+        .spawn((above_middle(), children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
@@ -101,6 +97,18 @@ fn build(mut commands: Commands, options: Res<Options>) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
         children![(Text::new("Click to play, or press A on a pad"), small(34.0))],
     ));
+    let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
+    commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
+}
+
+fn above_middle() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        top: percent(24),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    }
 }
 
 fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>) {
@@ -127,6 +135,7 @@ fn words(
     sim: Res<Sim>,
     shown: Res<Shown>,
     stats: Res<FrameStats>,
+    look: Res<Look>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -159,6 +168,9 @@ fn words(
                 };
                 state.to_string()
             }
+            Piece::Loading if look.is_loading || look.wanted != look.shown => "Loading the detailed look".to_string(),
+            Piece::Loading => String::new(),
+            Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };
@@ -168,13 +180,18 @@ fn words(
     }
 }
 
-fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, controls: Res<Controls>, mut pieces: Query<(&Piece, &mut Visibility)>) {
+fn shown_or_not(
+    keys: Res<ButtonInput<KeyCode>>,
+    controls: Res<Controls>,
+    look: Res<Look>,
+    mut pieces: Query<(&Piece, &mut Visibility)>,
+) {
     for (piece, mut visibility) in &mut pieces {
         if *piece == Piece::Help && keys.just_pressed(KeyCode::F1) {
             *visibility = if *visibility == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
         }
         if *piece == Piece::Waiting {
-            let wanted = if controls.playing { Visibility::Hidden } else { Visibility::Inherited };
+            let wanted = if controls.playing || look.is_loading { Visibility::Hidden } else { Visibility::Inherited };
             visibility.set_if_neq(wanted);
         }
     }

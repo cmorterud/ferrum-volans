@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
-    mech::{Drive, Mech as Body},
+    mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
     sky::{self, EarthMaterial, SkyImages},
@@ -37,6 +37,8 @@ struct Drawn {
     spray: Spray,
     /// It has stood in its place at least once.
     posed: bool,
+    /// It has not been destroyed.
+    present: bool,
 }
 
 #[derive(Component)]
@@ -73,7 +75,7 @@ fn bring_in(
     match (models, root) {
         (None, _) => models::load(&mut commands, &assets),
         (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
-        (_, Some(_)) => look.show(Style::Art),
+        (_, Some(_)) => look.shown = Style::Art,
         _ => {}
     }
 }
@@ -95,7 +97,13 @@ fn build(
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
     for mech in 0..sim.world.mechs.len() {
         let body = workshop.mech(&mut commands, root, if mech == PLAYER { &LIONFISH } else { &RIVAL });
-        commands.entity(body).insert(Drawn { mech, act: Act::default(), spray: Spray::new(7 + mech as u32), posed: false });
+        commands.entity(body).insert(Drawn {
+            mech,
+            act: Act::default(),
+            spray: Spray::new(7 + mech as u32),
+            posed: false,
+            present: true,
+        });
         let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
         commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
     }
@@ -137,6 +145,8 @@ struct Act {
     /// How deep the last landing goes, and how long it still holds.
     landing: f32,
     landing_left: f32,
+    /// Seconds for which the guns stay raised.
+    aiming: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
 }
@@ -208,6 +218,9 @@ impl Act {
         let landing = if self.landing_left > 0.0 && on_deck { self.landing } else { 0.0 };
         toward(&mut d.land, landing, 24.0, 4.0, seconds);
 
+        self.aiming -= seconds;
+        toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
+
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
@@ -262,14 +275,38 @@ fn pose(
         if seconds == 0.0 && drawn.posed {
             continue;
         }
-        let Drawn { mech: index, act, spray, posed } = &mut *drawn;
+        let Drawn { mech: index, act, spray, posed, present } = &mut *drawn;
         let (mech, shown, engines) = (&sim.world.mechs[*index], &shown.0[*index], &engines.0[*index]);
         for event in happened.iter().filter(|event| event.mech == *index) {
-            if let EventKind::Landed { speed } = event.kind {
-                act.land(speed.to_num());
+            match event.kind {
+                EventKind::Landed { speed } => act.land(speed.to_num()),
+                EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
+                EventKind::Hit { damage, .. } => body.flash = (0.25 + damage.to_num::<f32>() / 200.0).min(1.0),
+                EventKind::Destroyed { .. } => {
+                    fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
+                    for _ in 0..4 {
+                        let away = spray.dice.ball() * Vec3::new(14.0, 9.0, 14.0);
+                        fx.explosion(shown.position + Vec3::Y * 10.0 + away, 12.0, &mut spray.dice);
+                    }
+                }
+                _ => {}
             }
         }
+        *present = mech.alive();
+        if !*present {
+            // Whatever comes back is a new machine.
+            *act = Act::default();
+            body.hurt = [0.0; PLACES];
+            continue;
+        }
         act.read(mech, pace, shown, engines, seconds);
+        let armor = sim.world.tuning.armor_max.to_num::<f32>().max(1.0);
+        let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
+        act.drive.damage = worn * 0.6;
+        for (hurt, taken) in body.hurt.iter_mut().zip(mech.part_damage) {
+            // A quarter of all it can take, in one place, wrecks that place.
+            *hurt = (taken.to_num::<f32>() / armor * 4.0).min(1.0);
+        }
         body.drive = act.drive;
         body.grounded = mech.grounded;
         body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
@@ -303,7 +340,7 @@ fn pose(
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
-                EventKind::Burnout | EventKind::Recovered => {}
+                _ => {}
             }
         }
         for _ in 0..steps {
@@ -329,10 +366,10 @@ fn place(
     mut tags: Query<&mut MeshTag>,
     mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>,
 ) {
-    for (_, body) in &bodies {
+    for (drawn, body) in &bodies {
         for (name, part, at) in body.placed() {
             if let Ok(mut transform) = parts.get_mut(part) {
-                *transform = at;
+                *transform = if drawn.present { at } else { at.with_scale(Vec3::ZERO) };
             }
             let tag = body.tag(name);
             for child in children.get(part).into_iter().flatten() {
@@ -345,11 +382,11 @@ fn place(
         }
     }
     for (light, mut lamp, mut at) in &mut lights {
-        let Some((_, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
+        let Some((drawn, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
         let [(right, way), (left, _)] = body.exhausts();
         at.translation = (right + left) / 2.0 + way * 5.0;
-        let (thrust, charge) = (body.drive.thrust, body.drive.charge);
-        lamp.intensity = 2.4e7 * thrust.max(charge * 0.6).powi(3);
+        let (thrust, charge) = if drawn.present { (body.drive.thrust, body.drive.charge) } else { (0.0, 0.0) };
+        lamp.intensity = 1.5e7 * thrust.max(charge * 0.6).powi(3);
         // Charging burns blue white; the flame itself is orange.
         let blue = charge * (1.0 - thrust).max(0.0);
         lamp.color = Color::srgb(1.0 - 0.35 * blue, 0.6 + 0.2 * blue, 0.32 + 0.68 * blue);
@@ -358,7 +395,7 @@ fn place(
 
 /// The flames themselves. Everything else that burns was let loose earlier.
 fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
-    for (drawn, body) in &bodies {
+    for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
         drawn.spray.engines(body, &mut effects);
     }
 }

@@ -22,17 +22,8 @@ pub fn advance(arena: &Arena, position: &mut Vec3Fp, velocity: &mut Vec3Fp, was_
     let pieces = (speed / LONGEST_MOVE).to_num::<i32>() + 1;
     for _ in 0..pieces {
         let step = Vec2Fp::new(per_tick(velocity.x) / pieces, per_tick(velocity.z) / pieces);
-        let mut at = position.flat() + step;
-        let mut heading = velocity.flat();
-        // Twice, so that being pushed off one wall into another in a corner settles.
-        for _ in 0..2 {
-            for solid in &arena.solids {
-                push_out(solid, position.y, step_height, &mut at, &mut heading);
-            }
-        }
-        keep_inside(arena, &mut at, &mut heading);
-        *position = position.with_flat(at);
-        *velocity = velocity.with_flat(heading);
+        *position = position.with_flat(position.flat() + step);
+        settle(arena, position, velocity, step_height);
     }
 
     // Then up or down.
@@ -65,6 +56,21 @@ pub fn advance(arena: &Arena, position: &mut Vec3Fp, velocity: &mut Vec3Fp, was_
     }
     position.y = next;
     Contact { grounded: false, landed: None }
+}
+
+/// Pushes a body out of whatever walls it is in, and takes out its speed into them.
+pub fn settle(arena: &Arena, position: &mut Vec3Fp, velocity: &mut Vec3Fp, step_height: Fp) {
+    let mut at = position.flat();
+    let mut heading = velocity.flat();
+    // Twice, so that being pushed off one wall into another in a corner settles.
+    for _ in 0..2 {
+        for solid in &arena.solids {
+            push_out(solid, position.y, step_height, &mut at, &mut heading);
+        }
+    }
+    keep_inside(arena, &mut at, &mut heading);
+    *position = position.with_flat(at);
+    *velocity = velocity.with_flat(heading);
 }
 
 /// The highest top no higher than `reach` under a mech standing at `at`.

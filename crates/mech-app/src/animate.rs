@@ -10,7 +10,7 @@ use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use mech_sim::EventKind;
+use mech_sim::{EventKind, Weapon};
 use std::f32::consts::{PI, TAU};
 
 /// Hip joint to knee, and knee to ankle.
@@ -282,6 +282,8 @@ fn leg(foot: Vec2) -> (f32, f32) {
 /// Where every joint of one body goes this frame.
 struct Joints {
     at: Vec3,
+    /// 1, or nearly nothing while it is destroyed.
+    size: f32,
     root: Quat,
     hips: Quat,
     chest: Quat,
@@ -329,7 +331,7 @@ impl Joints {
         let side = |side: f32| usize::from(side > 0.0);
         let x = Quat::from_rotation_x;
         match part {
-            Part::Root => *transform = Transform::from_translation(self.at).with_rotation(self.root),
+            Part::Root => *transform = Transform { translation: self.at, rotation: self.root, scale: Vec3::splat(self.size) },
             Part::Hips => {
                 transform.translation.y = HIPS - self.squat;
                 transform.rotation = self.hips;
@@ -395,7 +397,18 @@ fn hold(
                 pose.lean_right.speed -= quick.x * 3.0 * view.lean;
             }
             EventKind::HitWall { .. } => pose.lean_forward.speed += 9.0 * view.lean,
-            EventKind::Burnout | EventKind::Recovered => {}
+            // The cannon kicks its shoulder back.
+            EventKind::Launched { weapon: Weapon::Cannon, .. } => pose.lean_forward.speed -= 3.2 * view.lean,
+            EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
+            EventKind::Hit { damage, .. } => {
+                pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;
+                pose.squat.speed += (damage.to_num::<f32>() * 0.05).min(6.0) * view.squat;
+            }
+            EventKind::Staggered => {
+                pose.lean_forward.speed -= 6.0 * view.lean;
+                pose.squat.speed += 16.0 * view.squat;
+            }
+            _ => {}
         }
     }
 
@@ -492,6 +505,7 @@ fn hold(
 
     Joints {
         at: shown.position,
+        size: if mech.alive() { 1.0 } else { 0.0001 },
         root,
         hips,
         chest,

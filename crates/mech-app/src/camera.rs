@@ -11,7 +11,7 @@ use bevy::camera::{RenderTarget, ShadowLodOrigin};
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use mech_sim::EventKind;
+use mech_sim::{EventKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -85,7 +85,12 @@ fn follow(
             EventKind::QuickBoost { .. } => chase.trauma += 0.35,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::HitWall { .. } => chase.trauma += 0.9,
-            EventKind::Jumped | EventKind::Burnout | EventKind::Recovered => {}
+            EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
+            EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
+            EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
+            EventKind::Staggered => chase.trauma += 0.6,
+            EventKind::Destroyed { .. } => chase.trauma += 1.0,
+            _ => {}
         }
     }
 

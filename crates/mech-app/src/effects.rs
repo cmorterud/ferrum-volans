@@ -15,7 +15,7 @@ use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use mech_sim::{EventKind, mech};
+use mech_sim::{EventKind, Weapon, mech};
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -90,7 +90,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A round spot that fades to nothing at its edge.
-fn soft_spot() -> Image {
+pub fn soft_spot() -> Image {
     const SIZE: u32 = 64;
     let mut pixels = Vec::new();
     for y in 0..SIZE {
@@ -231,7 +231,7 @@ fn react(mut happened: MessageReader<Happened>, mut pools: ResMut<Pools>, shown:
                 }
             }
             EventKind::Jumped => kick_up_dust(&mut pools, feet, 14, 24.0),
-            EventKind::Burnout | EventKind::Recovered => {}
+            _ => {}
         }
     }
 }
@@ -392,7 +392,12 @@ fn rumble(
             EventKind::Afterburner { .. } => (1.0, 1.0, 0.6),
             EventKind::HitWall { .. } => (1.0, 0.6, 0.35),
             EventKind::Landed { speed } => ((speed.to_num::<f32>() / 95.0).min(1.0), 0.1, 0.18),
-            EventKind::Jumped | EventKind::Burnout | EventKind::Recovered => continue,
+            EventKind::Launched { weapon: Weapon::Cannon, .. } => (0.7, 0.5, 0.12),
+            EventKind::Launched { weapon: Weapon::Missile, .. } => (0.1, 0.5, 0.05),
+            EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),
+            EventKind::Staggered => (1.0, 1.0, 0.5),
+            EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
+            _ => continue,
         };
         if view.rumble == 0.0 {
             continue;

@@ -3,11 +3,11 @@
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Arena, Input, Mech, TICKS_PER_SECOND, Tuning, World as SimWorld};
+use mech_sim::{Arena, Bot, Input, Mech, TICKS_PER_SECOND, Tuning, World as SimWorld};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-/// Which mech the person at the screen drives.
+/// Which mech the person at the screen drives. Bots have the ones after it.
 pub const PLAYER: usize = 0;
 /// How many are in the arena.
 const MECHS: usize = 2;
@@ -17,12 +17,15 @@ pub struct Sim {
     pub world: SimWorld,
     /// The mechs one tick earlier, to draw between.
     before: Vec<Mech>,
+    /// Who drives every mech but the player's, in order.
+    bots: Vec<Bot>,
 }
 
 impl Sim {
     pub fn new(tuning: Tuning) -> Self {
         let world = SimWorld::new(Arena::colony(), tuning, MECHS);
-        Self { before: world.mechs.clone(), world }
+        let bots = (1..MECHS).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
+        Self { before: world.mechs.clone(), world, bots }
     }
 
     pub fn player(&self) -> &Mech {
@@ -71,11 +74,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
 }
 
-fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: MessageWriter<Happened>) {
+pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: MessageWriter<Happened>) {
     let sim = &mut *sim;
     sim.before.clone_from(&sim.world.mechs);
-    let mut inputs = vec![Input::default(); sim.world.mechs.len()];
-    inputs[PLAYER] = controls.take(sim.world.tick);
+    let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
+    inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     sim.world.step(&inputs);
     happened.write_batch(sim.world.events.iter().copied().map(Happened));
 }
@@ -86,8 +89,11 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     shown.0.extend(sim.before.iter().zip(&sim.world.mechs).map(|(from, to)| {
         // The short way round.
         let turned = f32::from(to.body_yaw.wrapping_sub(from.body_yaw) as i16);
+        let (was, is) = (vec3(from.position), vec3(to.position));
+        // One that was put back at its start didn't fly there.
+        let put = was.distance(is) > 60.0;
         ShownMech {
-            position: vec3(from.position).lerp(vec3(to.position), part),
+            position: if put { is } else { was.lerp(is, part) },
             velocity: vec3(from.velocity).lerp(vec3(to.velocity), part),
             body_yaw: (f32::from(from.body_yaw) + turned * part) / 65_536.0 * TAU,
         }

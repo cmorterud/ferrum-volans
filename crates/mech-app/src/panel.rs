@@ -1,4 +1,4 @@
-//! The tuning panel: every number that shapes how the mech moves and feels, changed while playing.
+//! The tuning panel: every number that shapes how the mechs move, fight and feel, changed while playing.
 //! F5 saves the ones that were changed to `tuning.toml`, which is read at the start.
 
 use crate::hud::small;
@@ -15,39 +15,47 @@ const ROWS: usize = 17;
 /// One line of the panel: a number of the simulation's or of the view's.
 #[derive(Clone, Copy)]
 enum Row {
-    Movement(&'static Param),
+    Sim(&'static Param),
     View(&'static ViewParam),
 }
 
 fn rows() -> impl Iterator<Item = Row> {
-    Tuning::PARAMS.iter().map(Row::Movement).chain(ViewTuning::PARAMS.iter().map(Row::View))
+    Tuning::PARAMS.iter().map(Row::Sim).chain(ViewTuning::PARAMS.iter().map(Row::View))
 }
 
 impl Row {
     fn name(self) -> &'static str {
         match self {
-            Self::Movement(param) => param.name,
+            Self::Sim(param) => param.name,
             Self::View(param) => param.name,
+        }
+    }
+
+    /// Its section in the panel and the saved file.
+    fn section(self) -> &'static str {
+        match self {
+            Self::Sim(param) => param.group,
+            Self::View(_) => "view",
         }
     }
 
     fn about(self) -> (&'static str, &'static str) {
         match self {
-            Self::Movement(param) => (param.unit, param.help),
+            Self::Sim(param) => (param.unit, param.help),
             Self::View(param) => (param.unit, param.help),
         }
     }
 
     fn get(self, movement: &Tuning, view: &ViewTuning) -> f64 {
         match self {
-            Self::Movement(param) => param.get(movement).to_num(),
+            Self::Sim(param) => param.get(movement).to_num(),
             Self::View(param) => f64::from(param.get(view)),
         }
     }
 
     fn change(self, steps: f32, movement: &mut Tuning, view: &mut ViewTuning) {
         match self {
-            Self::Movement(param) => {
+            Self::Sim(param) => {
                 param.set(movement, param.get(movement).saturating_add(param.step.saturating_mul(Fp::from_num(steps))))
             }
             Self::View(param) => param.set(view, param.get(view) + param.step * steps),
@@ -56,7 +64,7 @@ impl Row {
 
     fn reset(self, movement: &mut Tuning, view: &mut ViewTuning) {
         match self {
-            Self::Movement(param) => param.set(movement, param.get(&Tuning::default())),
+            Self::Sim(param) => param.set(movement, param.get(&Tuning::default())),
             Self::View(param) => param.set(view, param.get(&ViewTuning::default())),
         }
     }
@@ -140,6 +148,11 @@ fn drive(
     let direction = |plus: (bool, bool), minus: (bool, bool)| i32::from(plus.0 || plus.1) - i32::from(minus.0 || minus.1);
     let rows_down = direction(down, up) * times as i32;
     panel.row = (panel.row as i32 + rows_down).rem_euclid(count as i32) as usize;
+    // From one section to the next.
+    if keys.just_pressed(KeyCode::PageDown) || keys.just_pressed(KeyCode::PageUp) {
+        let down = keys.just_pressed(KeyCode::PageDown);
+        panel.row = section_from(panel.row, down);
+    }
     let steps = direction(more, less) * times as i32;
     let row = rows().nth(panel.row).expect("the row is in range");
     if steps != 0 {
@@ -165,8 +178,12 @@ fn draw(panel: Res<Panel>, sim: Res<Sim>, view: Res<ViewTuning>, text: Single<(&
     }
     let all: Vec<Row> = rows().collect();
     let first = panel.row.saturating_sub(ROWS / 2).min(all.len() - ROWS);
-    let mut words = String::from("up/down choose, left/right change\nBackspace default, F5 save, F2 close\n\n");
+    let mut words =
+        String::from("up/down choose, left/right change, PgUp/PgDn section\nBackspace default, F5 save, F2 close\n\n");
     for (index, row) in all.iter().enumerate().skip(first).take(ROWS) {
+        if index == first || all[index - 1].section() != row.section() {
+            let _ = writeln!(words, "[{}]", row.section());
+        }
         let chosen = if index == panel.row { ">" } else { " " };
         let changed = if row.is_changed(&sim.world.tuning, &view) { " *" } else { "" };
         let value = row.get(&sim.world.tuning, &view);
@@ -176,6 +193,14 @@ fn draw(panel: Res<Panel>, sim: Res<Sim>, view: Res<ViewTuning>, text: Single<(&
     if text.0 != words {
         text.0 = words;
     }
+}
+
+/// The first row of the section after or before the one this row is in.
+fn section_from(row: usize, down: bool) -> usize {
+    let sections: Vec<&str> = rows().map(Row::section).collect();
+    let starts: Vec<usize> = (0..sections.len()).filter(|&at| at == 0 || sections[at] != sections[at - 1]).collect();
+    let now = starts.iter().rposition(|&start| start <= row).unwrap_or(0);
+    starts[(now + if down { 1 } else { starts.len() - 1 }) % starts.len()]
 }
 
 /// Up to three decimals, with no zeros left hanging.
@@ -189,7 +214,7 @@ fn to_file(movement: &Tuning, view: &ViewTuning) -> String {
     let mut out = String::from("# Saved by the tuning panel (F5). Only what differs from the defaults is here.\n");
     let mut section = "";
     for row in rows().filter(|row| row.is_changed(movement, view)) {
-        let its = if matches!(row, Row::Movement(_)) { "movement" } else { "view" };
+        let its = row.section();
         if its != section {
             let _ = write!(out, "\n[{its}]\n");
             section = its;
@@ -214,10 +239,9 @@ fn from_file(text: &str, movement: &mut Tuning, view: &mut ViewTuning) -> Vec<St
         };
         for (name, value) in values {
             let number = value.as_float().or(value.as_integer().map(|whole| whole as f64)).filter(|number| number.is_finite());
-            let row = rows()
-                .find(|row| row.name() == name && section == if matches!(row, Row::Movement(_)) { "movement" } else { "view" });
+            let row = rows().find(|row| row.name() == name && row.section() == section);
             match (row, number) {
-                (Some(Row::Movement(param)), Some(number)) => param.set(movement, Fp::saturating_from_num(number)),
+                (Some(Row::Sim(param)), Some(number)) => param.set(movement, Fp::saturating_from_num(number)),
                 (Some(Row::View(param)), Some(number)) => param.set(view, number as f32),
                 (None, _) => trouble.push(format!("nothing is called {name} in [{section}]")),
                 (_, None) => trouble.push(format!("{name} is not a number")),

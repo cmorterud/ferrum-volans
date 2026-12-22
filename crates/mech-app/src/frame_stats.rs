@@ -2,7 +2,7 @@
 //! freeze every second, and freezes are what a player feels.
 
 use crate::look::{Look, Style};
-use crate::{controls::Controls, offscreen::Offscreen, sim::Sim};
+use crate::{controls::Controls, loading::Loading, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow};
 use std::fs::{self, File, OpenOptions};
@@ -110,6 +110,7 @@ fn write_line(file: &mut Option<File>, part: &str, summary: Summary, window: Opt
 fn measure(
     time: Res<Time<Real>>,
     controls: Res<Controls>,
+    loading: Res<Loading>,
     sim: Res<Sim>,
     look: Res<Look>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -119,7 +120,7 @@ fn measure(
     let stats = &mut *stats;
     let frame = time.delta();
     // The frame that pausing or resuming fell in says nothing about play.
-    let playing = controls.playing && !look.is_loading;
+    let playing = controls.playing && loading.ready;
     let counts = playing && stats.was_playing;
     stats.was_playing = playing;
     // Each look is measured by itself.

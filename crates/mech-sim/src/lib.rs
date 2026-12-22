@@ -7,14 +7,18 @@
 
 pub mod arena;
 mod body;
+mod bot;
+mod combat;
 pub mod math;
 pub mod mech;
 pub mod tuning;
 mod world;
 
 pub use arena::{Arena, Solid};
+pub use bot::Bot;
+pub use combat::{Projectile, Weapon};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
-pub use mech::{Buttons, Input, Mech};
+pub use mech::{Buttons, Input, Mech, Part};
 pub use tuning::{Param, Tuning};
 pub use world::{Event, EventKind, World};
 

@@ -215,6 +215,8 @@ pub struct Mech {
     /// Whether the feet are on the deck, in which case the hips ride at whatever height that takes.
     pub grounded: bool,
     pub flash: f32,
+    /// Damage on top of the drive's, by the place that was hit.
+    pub hurt: [f32; PLACES],
     spin: f32,
     time: f32,
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
@@ -306,6 +308,7 @@ impl Mech {
             turn: Quat::IDENTITY,
             grounded: true,
             flash: 0.0,
+            hurt: [0.0; PLACES],
             spin: 0.0,
             time: 0.0,
             planted: 1.0,
@@ -526,7 +529,31 @@ impl Mech {
         // Hits land unevenly: some parts of a beaten machine are nearly whole and some are wrecks.
         let share = 0.55 + 0.75 * (part.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 97) as f32 / 97.0;
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-        byte(d.damage * share) | (byte(heat) << 8) | (byte(self.flash) << 16)
+        let damage = (d.damage * share).max(self.hurt[place(part)]);
+        byte(damage) | (byte(heat) << 8) | (byte(self.flash) << 16)
+    }
+}
+
+/// Head, torso, hips, then arm, leg and engine, each left before right.
+pub const PLACES: usize = 9;
+
+/// Which of the places above a drawn part belongs to.
+fn place(part: &str) -> usize {
+    let side = usize::from(part.ends_with("_R"));
+    let is = |names: &[&str]| names.iter().any(|name| part.starts_with(name));
+    if is(&["head"]) {
+        0
+    } else if is(&["torso"]) {
+        1
+    } else if is(&["pelvis", "skirt"]) {
+        2
+    } else if is(&["thigh", "shin", "foot", "toe"]) {
+        5 + side
+    } else if is(&["engine", "vane", "petal", "fan"]) {
+        7 + side
+    } else {
+        // Everything else hangs from a shoulder.
+        3 + side
     }
 }
 

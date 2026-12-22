@@ -29,6 +29,10 @@ impl Buttons {
     pub const HOVER: Self = Self(1 << 3);
     /// Hold to charge the afterburner, let go to launch.
     pub const AFTERBURNER: Self = Self(1 << 4);
+    /// The weapons fire for as long as they are held and loaded.
+    pub const CANNON: Self = Self(1 << 5);
+    pub const MISSILES: Self = Self(1 << 6);
+    pub const PLASMA: Self = Self(1 << 7);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -36,6 +40,10 @@ impl Buttons {
 
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
     }
 }
 
@@ -51,6 +59,37 @@ pub struct Input {
     /// Up is positive, in the same units.
     pub pitch: i16,
     pub buttons: Buttons,
+}
+
+/// A part of the body that can be hit.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    Head,
+    Torso,
+    Hips,
+    LeftArm,
+    RightArm,
+    LeftLeg,
+    RightLeg,
+    LeftEngine,
+    RightEngine,
+}
+
+pub const PARTS: usize = 9;
+
+/// What is loaded and what is being fired. All in ticks, and all 0 when ready.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Weapons {
+    pub cannon_wait: u16,
+    /// Ticks until a shot that was asked for leaves. 0 is none.
+    pub cannon_windup: u16,
+    pub missile_wait: u16,
+    /// Still to launch in this barrage, and ticks until the next one goes.
+    pub missiles_left: u16,
+    pub missile_next: u16,
+    pub plasma_wait: u16,
+    pub waves_left: u16,
+    pub wave_next: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +133,23 @@ pub struct Mech {
     pub coasting: bool,
     /// Ticks left of recovering from a heavy landing.
     pub landing_ticks: u16,
+    pub armor: Fp,
+    /// The damage each part has taken, for showing it. By [`Part`].
+    pub part_damage: [Fp; PARTS],
+    /// Hits taken lately. At the limit the mech staggers.
+    pub impact: Fp,
+    /// Ticks left of a stagger, when it moves badly and can't shoot.
+    pub stagger_ticks: u16,
+    /// Destroyed, with this many ticks until it starts again. 0 is alive.
+    pub down_ticks: u16,
+    /// How many times it has destroyed another.
+    pub kills: u16,
+    /// Which mech it is locking on to, and how far along that is, 0 to 1.
+    pub lock_target: Option<u8>,
+    pub lock: Fp,
+    /// The lock was completed and has not been lost since.
+    pub locked: bool,
+    pub weapons: Weapons,
     pub(crate) quick_pressed: u16,
     pub(crate) jump_pressed: u16,
     pub(crate) ledge_grace: u16,
@@ -128,6 +184,16 @@ impl Mech {
             burn_pitch: 0,
             coasting: false,
             landing_ticks: 0,
+            armor: tuning.armor_max,
+            part_damage: [Fp::ZERO; PARTS],
+            impact: Fp::ZERO,
+            stagger_ticks: 0,
+            down_ticks: 0,
+            kills: 0,
+            lock_target: None,
+            lock: Fp::ZERO,
+            locked: false,
+            weapons: Weapons::default(),
             quick_pressed: 0,
             jump_pressed: 0,
             ledge_grace: 0,
@@ -135,6 +201,37 @@ impl Mech {
             regen_wait: 0,
             held: Buttons::default(),
         }
+    }
+
+    pub fn alive(&self) -> bool {
+        self.down_ticks == 0
+    }
+
+    /// The middle of its body, which is what gets aimed at.
+    pub fn middle(&self) -> Vec3Fp {
+        self.position + Vec3Fp::up(fp_int(10))
+    }
+
+    /// A place on the body, from metres right of, above and behind the middle of its feet.
+    pub fn place(&self, right: Fp, up: Fp, back: Fp) -> Vec3Fp {
+        let ahead = forward(self.body_yaw);
+        let side = Vec2Fp::new(-ahead.z, ahead.x);
+        let flat = side.scaled(right) - ahead.scaled(back);
+        self.position + Vec3Fp::up(up).with_flat(flat)
+    }
+
+    /// Knocks it out of whatever it was doing.
+    pub(crate) fn stagger(&mut self, tuning: &Tuning) {
+        self.stagger_ticks = ticks(tuning.stagger_time).max(1);
+        self.impact = Fp::ZERO;
+        self.charging = false;
+        self.charge = Fp::ZERO;
+        self.burn_ticks = 0;
+        self.coasting = false;
+        self.thrust = Fp::ZERO;
+        self.weapons.cannon_windup = 0;
+        self.weapons.missiles_left = 0;
+        self.weapons.waves_left = 0;
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, arena: &Arena, mut event: impl FnMut(EventKind)) {
@@ -315,7 +412,7 @@ impl Mech {
     fn build_thrust(&mut self, stick: Vec2Fp, tuning: &Tuning) {
         /// How long thrust takes to die away.
         const FADE: Fp = Fp::lit("0.25");
-        let pushing = self.boosting && !self.burnout && stick != Vec2Fp::ZERO;
+        let pushing = self.boosting && !self.burnout && self.stagger_ticks == 0 && stick != Vec2Fp::ZERO;
         let (target, seconds) = if pushing { (Fp::ONE, tuning.boost_spool) } else { (Fp::ZERO, FADE) };
         self.thrust = approach(self.thrust, target, Fp::ONE / i32::from(ticks(seconds).max(1)));
     }
@@ -354,7 +451,7 @@ impl Mech {
         } else {
             tuning.air_accel
         };
-        if self.landing_ticks > 0 {
+        if self.landing_ticks > 0 || self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }
         if boosting && !self.grounded && stick != Vec2Fp::ZERO {
@@ -436,6 +533,12 @@ impl Mech {
 pub fn forward(yaw: u16) -> Vec2Fp {
     let (cos, sin) = cos_sin(yaw);
     Vec2Fp::new(-sin, -cos)
+}
+
+/// The way a yaw and pitch look.
+pub fn look(yaw: u16, pitch: i16) -> Vec3Fp {
+    let (level, rise) = cos_sin(pitch as u16);
+    Vec3Fp::up(rise).with_flat(forward(yaw).scaled(level))
 }
 
 /// The stick turned to the world, no longer than 1.

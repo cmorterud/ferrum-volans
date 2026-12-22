@@ -1,4 +1,4 @@
-//! Every number that decides how a mech moves, in one table, so that the game can list them,
+//! Every number that decides how a mech moves and fights, in one table, so that the game can list them,
 //! change them while it runs and save them without naming each one again.
 
 use crate::math::Fp;
@@ -6,6 +6,8 @@ use crate::math::Fp;
 /// One tunable number: what it is, how far it may go, and how to reach it in a [`Tuning`].
 pub struct Param {
     pub name: &'static str,
+    /// What it belongs to: movement, weapons or bot.
+    pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
     pub min: Fp,
@@ -28,21 +30,22 @@ impl Param {
 }
 
 macro_rules! tuning {
-    ($($name:ident = $default:literal, $min:literal ..= $max:literal by $step:literal $unit:literal, $help:literal;)*) => {
+    ($($group:ident { $($name:ident = $default:literal, $min:literal ..= $max:literal by $step:literal $unit:literal, $help:literal;)* })*) => {
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
         pub struct Tuning {
-            $(#[doc = $help] pub $name: Fp,)*
+            $($(#[doc = $help] pub $name: Fp,)*)*
         }
 
         impl Default for Tuning {
             fn default() -> Self {
-                Self { $($name: Fp::lit($default),)* }
+                Self { $($($name: Fp::lit($default),)*)* }
             }
         }
 
         impl Tuning {
-            pub const PARAMS: &'static [Param] = &[$(Param {
+            pub const PARAMS: &'static [Param] = &[$($(Param {
                 name: stringify!($name),
+                group: stringify!($group),
                 unit: $unit,
                 help: $help,
                 min: Fp::lit($min),
@@ -50,60 +53,111 @@ macro_rules! tuning {
                 step: Fp::lit($step),
                 get: |tuning| tuning.$name,
                 set: |tuning, value| tuning.$name = value,
-            },)*];
+            },)*)*];
         }
     };
 }
 
 tuning! {
-    walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
-    walk_accel = "140", "10" ..= "2000" by "10" "m/s2", "How fast walking reaches top speed";
-    boost_speed = "78", "10" ..= "250" by "2" "m/s", "Top speed with boost on";
-    boost_accel = "185", "10" ..= "2000" by "10" "m/s2", "Boost pickup on the ground, and how hard it turns";
-    boost_spool = "0.5", "0" ..= "2" by "0.05" "s", "WEIGHT: how long boost takes to build to full thrust";
-    boost_kick = "35", "5" ..= "100" by "5" "% of thrust", "WEIGHT: how much thrust boost starts with";
-    air_accel = "150", "10" ..= "2000" by "10" "m/s2", "The same in the air";
-    ground_brake = "125", "10" ..= "2000" by "10" "m/s2", "Slowing on the ground with the stick let go";
-    air_brake = "45", "0" ..= "2000" by "5" "m/s2", "Slowing in the air with the stick let go";
-    quick_speed = "210", "10" ..= "400" by "5" "m/s", "Speed of a quick boost";
-    quick_windup = "0.05", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: from the press to the quick boost firing";
-    quick_time = "0.2", "0.02" ..= "1" by "0.0167" "s", "How long a quick boost holds that speed";
-    quick_accel = "4000", "100" ..= "20000" by "250" "m/s2", "How fast a quick boost gets to speed";
-    quick_brake = "520", "10" ..= "5000" by "20" "m/s2", "How fast its extra speed bleeds off after";
-    quick_cooldown = "0.5", "0" ..= "3" by "0.05" "s", "From one quick boost to the next";
-    quick_cost = "17", "0" ..= "100" by "1" "energy", "What one quick boost costs";
-    burn_charge_time = "0.9", "0.05" ..= "5" by "0.05" "s", "AFTERBURNER: holding it this long is a full charge";
-    burn_least_charge = "35", "0" ..= "100" by "5" "% of full", "AFTERBURNER: let go sooner and it waits for this much";
-    burn_brace_speed = "14", "0" ..= "100" by "2" "m/s", "AFTERBURNER: top speed while charging";
-    burn_brace_brake = "130", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how hard charging digs in";
-    burn_speed = "340", "50" ..= "600" by "10" "m/s", "AFTERBURNER: speed on a full charge";
-    burn_accel = "1500", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
-    burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
-    burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
-    burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
-    burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after";
-    burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
-    jump_speed = "38", "0" ..= "150" by "1" "m/s", "Upward speed of a jump";
-    climb_delay = "0.18", "0" ..= "1" by "0.02" "s", "From a jump to the thrusters lifting, with jump held";
-    climb_speed = "46", "0" ..= "150" by "2" "m/s", "Top speed going up on thrusters";
-    climb_accel = "130", "10" ..= "1000" by "10" "m/s2", "How hard the thrusters lift";
-    climb_drain = "19", "0" ..= "200" by "1" "energy/s", "Cost of going up";
-    hover_accel = "190", "10" ..= "1000" by "10" "m/s2", "How fast a hover stops a fall";
-    hover_drain = "7", "0" ..= "200" by "1" "energy/s", "Cost of hovering";
-    air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "Cost of boosting in the air";
-    gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
-    fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
-    heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
-    landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a quick boost cuts it short)";
-    landing_grip = "30", "0" ..= "100" by "5" "% of normal", "WEIGHT: how well it moves off while recovering";
-    energy_max = "100", "10" ..= "500" by "10" "energy", "A full tank";
-    regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
-    regen_ground = "62", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
-    regen_boost = "34", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
-    regen_air = "10", "0" ..= "500" by "1" "energy/s", "Refill in the air";
-    burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
-    turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
-    step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
+    movement {
+        walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
+        walk_accel = "140", "10" ..= "2000" by "10" "m/s2", "How fast walking reaches top speed";
+        boost_speed = "78", "10" ..= "250" by "2" "m/s", "Top speed with boost on";
+        boost_accel = "185", "10" ..= "2000" by "10" "m/s2", "Boost pickup on the ground, and how hard it turns";
+        boost_spool = "0.5", "0" ..= "2" by "0.05" "s", "WEIGHT: how long boost takes to build to full thrust";
+        boost_kick = "35", "5" ..= "100" by "5" "% of thrust", "WEIGHT: how much thrust boost starts with";
+        air_accel = "150", "10" ..= "2000" by "10" "m/s2", "The same in the air";
+        ground_brake = "125", "10" ..= "2000" by "10" "m/s2", "Slowing on the ground with the stick let go";
+        air_brake = "45", "0" ..= "2000" by "5" "m/s2", "Slowing in the air with the stick let go";
+        quick_speed = "210", "10" ..= "400" by "5" "m/s", "Speed of a quick boost";
+        quick_windup = "0.05", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: from the press to the quick boost firing";
+        quick_time = "0.2", "0.02" ..= "1" by "0.0167" "s", "How long a quick boost holds that speed";
+        quick_accel = "4000", "100" ..= "20000" by "250" "m/s2", "How fast a quick boost gets to speed";
+        quick_brake = "520", "10" ..= "5000" by "20" "m/s2", "How fast its extra speed bleeds off after";
+        quick_cooldown = "0.5", "0" ..= "3" by "0.05" "s", "From one quick boost to the next";
+        quick_cost = "17", "0" ..= "100" by "1" "energy", "What one quick boost costs";
+        burn_charge_time = "0.9", "0.05" ..= "5" by "0.05" "s", "AFTERBURNER: holding it this long is a full charge";
+        burn_least_charge = "35", "0" ..= "100" by "5" "% of full", "AFTERBURNER: let go sooner and it waits for this much";
+        burn_brace_speed = "14", "0" ..= "100" by "2" "m/s", "AFTERBURNER: top speed while charging";
+        burn_brace_brake = "130", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how hard charging digs in";
+        burn_speed = "340", "50" ..= "600" by "10" "m/s", "AFTERBURNER: speed on a full charge";
+        burn_accel = "1500", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
+        burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
+        burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
+        burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
+        burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after";
+        burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
+        jump_speed = "38", "0" ..= "150" by "1" "m/s", "Upward speed of a jump";
+        climb_delay = "0.18", "0" ..= "1" by "0.02" "s", "From a jump to the thrusters lifting, with jump held";
+        climb_speed = "46", "0" ..= "150" by "2" "m/s", "Top speed going up on thrusters";
+        climb_accel = "130", "10" ..= "1000" by "10" "m/s2", "How hard the thrusters lift";
+        climb_drain = "19", "0" ..= "200" by "1" "energy/s", "Cost of going up";
+        hover_accel = "190", "10" ..= "1000" by "10" "m/s2", "How fast a hover stops a fall";
+        hover_drain = "7", "0" ..= "200" by "1" "energy/s", "Cost of hovering";
+        air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "Cost of boosting in the air";
+        gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
+        fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
+        heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
+        landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a quick boost cuts it short)";
+        landing_grip = "30", "0" ..= "100" by "5" "% of normal", "WEIGHT: how well it moves off while recovering";
+        energy_max = "100", "10" ..= "500" by "10" "energy", "A full tank";
+        regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
+        regen_ground = "62", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
+        regen_boost = "34", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
+        regen_air = "10", "0" ..= "500" by "1" "energy/s", "Refill in the air";
+        burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
+        turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
+        step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
+    }
+    weapons {
+        lock_range = "900", "50" ..= "2000" by "50" "m", "How far off a target can be locked";
+        lock_cone = "16", "2" ..= "60" by "1" "deg", "How far from the middle of the view it can be";
+        lock_time = "0.5", "0" ..= "5" by "0.05" "s", "How long a lock takes";
+        cannon_damage = "190", "0" ..= "2000" by "10" "armor", "LASER CANNON: damage";
+        cannon_speed = "1400", "50" ..= "3000" by "50" "m/s", "LASER CANNON: speed of the bolt";
+        cannon_reload = "1.5", "0.05" ..= "10" by "0.05" "s", "LASER CANNON: from one shot to the next";
+        cannon_windup = "0.25", "0" ..= "3" by "0.05" "s", "LASER CANNON: it glows this long before it fires, which is the warning";
+        cannon_impact = "40", "0" ..= "500" by "2" "impact", "LASER CANNON: how far one hit goes toward a stagger";
+        cannon_push = "34", "0" ..= "200" by "2" "m/s", "LASER CANNON: how hard a hit shoves the target";
+        cannon_recoil = "16", "0" ..= "200" by "2" "m/s", "LASER CANNON: how hard a shot shoves the shooter";
+        missile_count = "16", "1" ..= "64" by "1" "", "MISSILES: how many in a barrage";
+        missile_gap = "0.0334", "0" ..= "0.5" by "0.0167" "s", "MISSILES: from one to the next in a barrage";
+        missile_reload = "4.5", "0.1" ..= "30" by "0.1" "s", "MISSILES: from one barrage to the next";
+        missile_damage = "34", "0" ..= "1000" by "2" "armor", "MISSILES: damage of each";
+        missile_impact = "9", "0" ..= "500" by "1" "impact", "MISSILES: how far each goes toward a stagger";
+        missile_push = "5", "0" ..= "200" by "1" "m/s", "MISSILES: how hard each shoves the target";
+        missile_speed = "250", "20" ..= "1000" by "10" "m/s", "MISSILES: top speed";
+        missile_accel = "420", "10" ..= "5000" by "20" "m/s2", "MISSILES: how fast they get there";
+        missile_fan = "0.3", "0" ..= "3" by "0.05" "s", "MISSILES: how long they fan out before they home";
+        missile_turn = "190", "0" ..= "720" by "5" "deg/s", "MISSILES: how fast they turn on the way in";
+        missile_last = "150", "0" ..= "1000" by "10" "m", "MISSILES: this near they commit, and turn no faster than below";
+        missile_last_turn = "50", "0" ..= "720" by "5" "deg/s", "MISSILES: how fast they turn at the end. Lower is easier to dodge";
+        missile_life = "6", "0.5" ..= "20" by "0.5" "s", "MISSILES: how long they fly";
+        missile_blast = "10", "0" ..= "60" by "1" "m", "MISSILES: reach of a blast on a wall or the ground";
+        plasma_waves = "3", "1" ..= "12" by "1" "", "PLASMA: waves in a volley";
+        plasma_orbs = "7", "1" ..= "24" by "1" "", "PLASMA: orbs side by side in a wave";
+        plasma_spread = "3", "0" ..= "30" by "0.5" "deg", "PLASMA: from one orb to the next";
+        plasma_gap = "0.16", "0" ..= "2" by "0.02" "s", "PLASMA: from one wave to the next";
+        plasma_reload = "2.8", "0.1" ..= "30" by "0.1" "s", "PLASMA: from one volley to the next";
+        plasma_speed = "220", "10" ..= "1000" by "10" "m/s", "PLASMA: speed of the orbs";
+        plasma_damage = "70", "0" ..= "1000" by "2" "armor", "PLASMA: damage of each";
+        plasma_impact = "20", "0" ..= "500" by "1" "impact", "PLASMA: how far each goes toward a stagger";
+        plasma_push = "9", "0" ..= "200" by "1" "m/s", "PLASMA: how hard each shoves the target";
+        plasma_blast = "9", "0" ..= "60" by "1" "m", "PLASMA: reach of a blast on a wall or the ground";
+        armor_max = "2400", "50" ..= "20000" by "50" "armor", "What a mech takes before it is destroyed";
+        stagger_limit = "100", "10" ..= "2000" by "5" "impact", "Impact that staggers a mech";
+        stagger_fade = "24", "0" ..= "500" by "2" "impact/s", "How fast impact wears off";
+        stagger_time = "1.1", "0" ..= "5" by "0.05" "s", "How long a stagger lasts. A quick boost still works";
+        respawn_time = "3.5", "0.5" ..= "30" by "0.5" "s", "From being destroyed to starting again";
+    }
+    bot {
+        bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";
+        bot_moves = "1", "0" ..= "1" by "1" "", "0 makes the bot stand still";
+        bot_aim = "150", "10" ..= "1000" by "10" "deg/s", "How fast the bot turns its aim";
+        bot_dodge = "55", "0" ..= "100" by "5" "%", "How often the bot tries to dodge what is about to hit it";
+        bot_range = "190", "50" ..= "900" by "10" "m", "How far off the bot likes to fight";
+        bot_wait = "0.7", "0" ..= "10" by "0.1" "s", "How long, on average, the bot waits with a weapon ready";
+    }
 }
 
 impl Tuning {

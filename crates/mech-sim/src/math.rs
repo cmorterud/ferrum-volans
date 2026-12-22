@@ -81,6 +81,64 @@ pub fn cos_sin(angle: u16) -> (Fp, Fp) {
     }
 }
 
+/// The turn a direction along the ground makes, as a binary angle: what `yaw` has to be to look
+/// that way. 0 is -z, and more turns left. A zero-length direction gives 0.
+pub fn yaw_of(way: Vec2Fp) -> u16 {
+    // `forward(yaw)` is (-sin, -cos).
+    angle_of(-way.z, -way.x)
+}
+
+/// The binary angle whose cosine and sine are in the ratio `cos` to `sin`, to within 2 parts in 65,536.
+pub fn angle_of(cos: Fp, sin: Fp) -> u16 {
+    /// The angles whose tangents are 1, 1/2, 1/4 and so on, 2^32 to a full turn.
+    const STEPS: [i64; 18] = [
+        536_870_912,
+        316_933_406,
+        167_458_907,
+        85_004_756,
+        42_667_331,
+        21_354_465,
+        10_679_838,
+        5_340_245,
+        2_670_163,
+        1_335_087,
+        667_544,
+        333_772,
+        166_886,
+        83_443,
+        41_722,
+        20_861,
+        10_430,
+        5_215,
+    ];
+    // Eight more bits, so that small vectors turn as finely as long ones.
+    let (mut x, mut y) = (i64::from(cos.to_bits()) << 8, i64::from(sin.to_bits()) << 8);
+    // Into the right half first, which also makes opposite directions come out exactly opposite.
+    let start = if x < 0 || (x == 0 && y < 0) {
+        (x, y) = (-x, -y);
+        1 << 31
+    } else {
+        0
+    };
+    let mut angle: i64 = 0;
+    for (halvings, step) in STEPS.into_iter().enumerate() {
+        let (dx, dy) = (x >> halvings, y >> halvings);
+        if y > 0 {
+            (x, y, angle) = (x + dy, y - dx, angle + step);
+        } else if y < 0 {
+            (x, y, angle) = (x - dy, y + dx, angle - step);
+        }
+    }
+    ((start + angle + (1 << 15)) >> 16) as u16
+}
+
+/// Degrees per second as radians per tick, for turning a direction with [`Vec3Fp::turned_toward`].
+pub fn radians_per_tick(degrees_per_second: Fp) -> Fp {
+    /// Pi / 180 / 60, with 32 fractional bits.
+    const EACH: i64 = 1_249_355;
+    Fp::from_bits(((i64::from(degrees_per_second.to_bits()) * EACH) >> 32) as i32)
+}
+
 /// A direction or place on the ground: x to the east, z to the south.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vec2Fp {
@@ -176,6 +234,89 @@ impl Vec3Fp {
     pub const fn with_flat(self, flat: Vec2Fp) -> Self {
         Self::new(flat.x, self.y, flat.z)
     }
+
+    pub const fn up(height: Fp) -> Self {
+        Self::new(Fp::ZERO, height, Fp::ZERO)
+    }
+
+    /// Exact for anything that fits in the arena.
+    pub fn length_squared(self) -> FpWide {
+        self.wide_dot(self)
+    }
+
+    pub fn length(self) -> Fp {
+        sqrt_wide(self.length_squared())
+    }
+
+    pub fn wide_dot(self, other: Self) -> FpWide {
+        wide_mul(self.x, other.x) + wide_mul(self.y, other.y) + wide_mul(self.z, other.z)
+    }
+
+    /// For when at least one of the two is a direction, or the result would not fit.
+    pub fn dot(self, other: Self) -> Fp {
+        Fp::from_num(self.wide_dot(other))
+    }
+
+    pub fn scaled(self, factor: Fp) -> Self {
+        Self::new(mul(self.x, factor), mul(self.y, factor), mul(self.z, factor))
+    }
+
+    /// `ZERO` for a zero-length vector.
+    pub fn normalized(self) -> Self {
+        let length = i64::from(self.length().to_bits());
+        if length == 0 {
+            return Self::ZERO;
+        }
+        let part = |value: Fp| Fp::from_bits(((i64::from(value.to_bits()) << FRAC_BITS) / length) as i32);
+        Self::new(part(self.x), part(self.y), part(self.z))
+    }
+
+    /// How far this moves in one tick, as a speed per second.
+    pub fn per_tick(self) -> Self {
+        Self::new(per_tick(self.x), per_tick(self.y), per_tick(self.z))
+    }
+
+    /// This direction turned toward another by at most `most` radians, which has to be small.
+    pub fn turned_toward(self, target: Self, most: Fp) -> Self {
+        let along = self.dot(target);
+        let side = target - self.scaled(along);
+        let sideways = side.length();
+        // For small angles the sine is the angle.
+        if along > 0 && sideways <= most {
+            return target;
+        }
+        // Straight behind there is no nearer way round: over the top, or sideways if it points up.
+        let side = if sideways > Fp::lit("0.01") {
+            side.normalized()
+        } else if self.y.abs() < Fp::lit("0.9") {
+            let up = Self::up(Fp::ONE);
+            (up - self.scaled(self.y)).normalized()
+        } else {
+            (Self::ints(1, 0, 0) - self.scaled(self.x)).normalized()
+        };
+        (self + side.scaled(most)).normalized()
+    }
+}
+
+impl Add for Vec3Fp {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self {
+        Self::new(self.x + rhs.x, self.y + rhs.y, self.z + rhs.z)
+    }
+}
+
+impl Sub for Vec3Fp {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self::new(self.x - rhs.x, self.y - rhs.y, self.z - rhs.z)
+    }
+}
+
+impl Neg for Vec3Fp {
+    type Output = Self;
+    fn neg(self) -> Self {
+        Self::new(-self.x, -self.y, -self.z)
+    }
 }
 
 #[cfg(test)]
@@ -218,6 +359,40 @@ mod tests {
         assert_eq!(turn_toward(0, 0x4000, 0x100), 0x100);
         // 60 degrees a second is one degree a tick.
         assert_eq!(turn_per_tick(fp_int(60)), 65_536 / 360);
+    }
+
+    #[test]
+    fn the_angle_of_a_direction_undoes_cosine_and_sine() {
+        for angle in (0..=u16::MAX).step_by(41) {
+            let (cos, sin) = cos_sin(angle);
+            for size in [Fp::lit("0.02"), Fp::ONE, fp_int(900)] {
+                let back = angle_of(mul(cos, size), mul(sin, size));
+                let off = i32::from(back.wrapping_sub(angle) as i16).abs();
+                assert!(off <= if size < Fp::ONE { 12 } else { 2 }, "{angle} came back as {back} at size {size}");
+            }
+            let (x, z) = (mul(cos, fp_int(77)), mul(sin, fp_int(77)));
+            assert_eq!(angle_of(-x, -z), angle_of(x, z).wrapping_add(0x8000), "opposite of {angle}");
+        }
+        assert_eq!(angle_of(Fp::ZERO, Fp::ZERO), 0);
+        assert_eq!(yaw_of(Vec2Fp::new(fp_int(-1), Fp::ZERO)), 0x4000);
+    }
+
+    #[test]
+    fn a_direction_turns_at_its_rate_and_stops_on_target() {
+        // 120 degrees a second for half a second is 60 degrees.
+        let rate = radians_per_tick(fp_int(120));
+        for (from, to) in [((0, 0, -1), (0, 0, 1)), ((0, 1, 0), (0, -1, 0)), ((1, 0, 0), (0, 1, 0))] {
+            let (start, target) = (Vec3Fp::ints(from.0, from.1, from.2), Vec3Fp::ints(to.0, to.1, to.2));
+            let mut way = start;
+            for _ in 0..30 {
+                way = way.turned_toward(target, rate);
+            }
+            assert!((way.dot(start) - Fp::lit("0.5")).abs() < Fp::lit("0.01"), "{from:?} to {to:?} reached {way:?}");
+            for _ in 0..90 {
+                way = way.turned_toward(target, rate);
+            }
+            assert_eq!(way, target);
+        }
     }
 
     #[test]

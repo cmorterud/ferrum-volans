@@ -192,6 +192,10 @@ const LAND: &[Joint] = &[
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
 
+/// How far the petals of the default engine are from its middle.
+const RING: f32 = 1.1;
+
+#[derive(Clone)]
 struct Node {
     name: String,
     base: String,
@@ -202,11 +206,13 @@ struct Node {
     speed: Vec3,
     /// For petals and radiators: the way out from the engine's middle.
     out: Option<Vec3>,
+    /// How much thicker or thinner the piece alone is.
+    bulk: Vec3,
     world: Affine3A,
     entity: Entity,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Mech {
     nodes: Vec<Node>,
     pub drive: Drive,
@@ -230,6 +236,7 @@ pub struct Piece {
     pub name: String,
     pub parent: Option<String>,
     pub rest: Vec3,
+    pub bulk: Vec3,
     pub entity: Entity,
 }
 
@@ -267,6 +274,8 @@ fn quat(a: Vec3) -> Quat {
 
 impl Mech {
     pub fn new(mut pieces: Vec<Piece>) -> Self {
+        // The fan turns in the middle of the engine, which needn't be where the engine swings.
+        let axes = ["fan_R", "fan_L"].map(|fan| pieces.iter().find(|p| p.name == fan).map_or(Vec3::ZERO, |p| p.rest));
         // Parents first, so one pass settles every joint.
         let mut nodes: Vec<Node> = Vec::new();
         while !pieces.is_empty() {
@@ -281,8 +290,10 @@ impl Mech {
                     let p = pieces.remove(i);
                     let left = p.name.ends_with("_L");
                     let base = p.name.trim_end_matches("_L").trim_end_matches("_R").to_string();
-                    let out = (base.starts_with("petal") || base.starts_with("vane"))
-                        .then(|| (p.rest * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero());
+                    let out = (base.starts_with("petal") || base.starts_with("vane")).then(|| {
+                        let axis = axes[usize::from(left)];
+                        ((p.rest - axis) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero()
+                    });
                     nodes.push(Node {
                         base,
                         left,
@@ -291,6 +302,7 @@ impl Mech {
                         angle: Vec3::ZERO,
                         speed: Vec3::ZERO,
                         out,
+                        bulk: p.bulk,
                         world: Affine3A::IDENTITY,
                         entity: p.entity,
                         name: p.name,
@@ -318,6 +330,19 @@ impl Mech {
             m.step(1.0 / 60.0);
         }
         m
+    }
+
+    /// Goes on from the stance and the state another body is in, so that one can take its place
+    /// without a jump.
+    pub fn take_over(&mut self, other: &Self) {
+        for node in &mut self.nodes {
+            if let Some(same) = other.nodes.iter().find(|same| same.name == node.name) {
+                (node.angle, node.speed) = (same.angle, same.speed);
+            }
+        }
+        (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
+        (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
+        (self.planted, self.swing) = (other.planted, other.swing);
     }
 
     fn want(&self, n: &Node) -> Vec3 {
@@ -486,10 +511,19 @@ impl Mech {
         self.nodes.iter().find(|n| n.name == part).map_or(d, |n| n.world.transform_vector3(d)).normalize_or(d)
     }
 
-    /// Where each main engine's flame starts, and which way it points.
-    pub fn exhausts(&self) -> [(Vec3, Vec3); 2] {
-        [("engine_R", 1.0), ("engine_L", -1.0)]
-            .map(|(part, s)| (self.point(part, Vec3::new(2.15 * s, 13.3 - 5.6, 3.0)), self.direction(part, Vec3::NEG_Y)))
+    /// Where each main engine's flame starts, which way it points, and how wide it is.
+    pub fn exhausts(&self) -> [(Vec3, Vec3, f32); 2] {
+        ["R", "L"].map(|side| {
+            let find = |part: &str| self.nodes.iter().find(|n| n.base == part && n.left == (side == "L"));
+            let Some(engine) = find("engine") else { return (self.at, Vec3::NEG_Y, 0.0) };
+            // Inside the ring of petals, however large it is.
+            let axis = find("fan").map_or(Vec3::ZERO, |fan| fan.rest);
+            let petal = find("petal0").map_or(axis + Vec3::new(RING, -4.6, 0.0), |petal| petal.rest);
+            let wide = (petal - axis).xz().length() / RING;
+            let mouth = Vec3::new(axis.x, petal.y - wide, axis.z);
+            let way = engine.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
+            (engine.world.transform_point3(mouth), way, 1.2 * wide)
+        })
     }
 
     /// The small thrusters: calves, pack and skirts.
@@ -518,7 +552,11 @@ impl Mech {
     /// Every part's name, entity and place. Parts are drawn where the joints put them, so their
     /// entities have no parents of their own.
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
-        self.nodes.iter().map(|n| (n.name.as_str(), n.entity, Transform::from_matrix(Mat4::from(n.world))))
+        self.nodes.iter().map(|n| {
+            let mut place = Transform::from_matrix(Mat4::from(n.world));
+            place.scale *= n.bulk;
+            (n.name.as_str(), n.entity, place)
+        })
     }
 
     /// The number each part's shader reads: damage, heat and flash.
@@ -585,6 +623,7 @@ mod tests {
                 name: name.into(),
                 parent: parent.map(Into::into),
                 rest: rest.into(),
+                bulk: Vec3::ONE,
                 entity: Entity::PLACEHOLDER,
             });
         };

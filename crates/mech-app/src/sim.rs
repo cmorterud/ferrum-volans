@@ -1,5 +1,6 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
+use crate::design::Designs;
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -36,6 +37,15 @@ impl Sim {
         let loadouts: Vec<Loadout> = self.world.mechs.iter().map(|mech| mech.loadout).collect();
         *self = Self::new(self.world.tuning, &loadouts);
     }
+
+    /// Starts over with these loadouts, unless the mechs have them already. Says whether it did.
+    pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
+        let changed = self.world.mechs.iter().zip(loadouts).any(|(mech, loadout)| mech.loadout != *loadout);
+        if changed {
+            *self = Self::new(self.world.tuning, loadouts);
+        }
+        changed
+    }
 }
 
 /// Something the simulation did, passed on for effects.
@@ -65,8 +75,10 @@ pub fn plugin(app: &mut App) {
     // Pictures take one tick a frame, however long the frame took, so that they repeat.
     let most =
         if options.shots.is_some() { Duration::from_secs(1) / TICKS_PER_SECOND as u32 } else { Duration::from_millis(100) };
-    let loadouts = options.designs.each_ref().map(|design| design.loadout);
-    app.insert_resource(Sim::new(Tuning::default(), &loadouts))
+    let scripted = options.autotest.is_some();
+    let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
+    app.insert_resource(Sim::new(Tuning::default(), &designs.loadouts()))
+        .insert_resource(designs)
         .init_resource::<Shown>()
         .add_message::<Happened>()
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))

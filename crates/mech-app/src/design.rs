@@ -4,9 +4,12 @@
 //! for it, so how a mech looks can't change how it plays.
 
 use bevy::prelude::*;
-use mech_art::surfaces::Livery;
+use mech_art::kit::Kit;
+use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
 use mech_sim::loadout::Misfit;
 use mech_sim::{Loadout, Slot};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 /// The designs that come with the game, by the name that picks them.
 const BUILT_IN: &[(&str, &str)] = &[
@@ -16,11 +19,122 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("gunsmith", include_str!("../../../designs/gunsmith.toml")),
 ];
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Where what is built in the game is kept, under the folder it is started from.
+const GARAGE: &str = "garage";
+/// How many designs the player can keep.
+pub const PLACES: usize = 6;
+/// What the two mechs of the last fight are kept as, to start with the next time.
+const LAST: [&str; 2] = ["mine", "rival"];
+
+/// What the two mechs are made of: the player's, then the bot's.
+#[derive(Resource)]
+pub struct Designs {
+    pub chosen: [Design; 2],
+    /// Looked at in the editor and not chosen yet, in place of that mech's.
+    pub tried: Option<(usize, Design)>,
+    /// Where they are kept. A scripted run keeps nothing.
+    folder: Option<PathBuf>,
+}
+
+/// What the player keeps in each place, or why it can't be read.
+pub type Garage = [Result<Option<Design>, String>; PLACES];
+
+impl Designs {
+    /// What a mech looks like at the moment.
+    pub fn shown(&self, mech: usize) -> &Design {
+        match &self.tried {
+            Some((whose, design)) if *whose == mech => design,
+            _ => &self.chosen[mech],
+        }
+    }
+
+    pub fn loadouts(&self) -> [Loadout; 2] {
+        self.chosen.each_ref().map(|design| design.loadout)
+    }
+
+    pub fn livery(&self, mech: usize) -> Livery {
+        self.shown(mech).paint.over([&LIONFISH, &RIVAL][mech])
+    }
+
+    /// Those named to the program, or else those of the last fight, or else the default.
+    pub fn at_start(named: &[Option<Design>; 2]) -> Self {
+        Self::kept_in(GARAGE.into(), named)
+    }
+
+    pub fn kept_in(folder: PathBuf, named: &[Option<Design>; 2]) -> Self {
+        let last = |mech: usize| match read_kept(&folder, LAST[mech]) {
+            Ok(design) => design.unwrap_or_default(),
+            Err(why) => {
+                warn!("{why}");
+                Design::default()
+            }
+        };
+        let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
+        Self { chosen, tried: None, folder: Some(folder) }
+    }
+
+    /// Only those named, and otherwise the default, so that scripted runs can be compared.
+    pub fn named(named: &[Option<Design>; 2]) -> Self {
+        Self { chosen: named.each_ref().map(|design| design.clone().unwrap_or_default()), tried: None, folder: None }
+    }
+
+    /// So that the next start goes on with them.
+    pub fn keep_for_next_time(&self) {
+        let Some(folder) = &self.folder else { return };
+        for (design, name) in self.chosen.iter().zip(LAST) {
+            if let Err(why) = keep(folder, name, design) {
+                warn!("{why}");
+            }
+        }
+    }
+
+    pub fn garage(&self) -> Garage {
+        let read = |place: usize| self.folder.as_ref().map_or(Ok(None), |folder| read_kept(folder, &(place + 1).to_string()));
+        std::array::from_fn(read)
+    }
+
+    pub fn keep_in_garage(&self, place: usize, design: &Design) -> Result<(), String> {
+        self.folder.as_ref().map_or(Ok(()), |folder| keep(folder, &(place + 1).to_string(), design))
+    }
+}
+
+fn kept_at(folder: &Path, name: &str) -> PathBuf {
+    folder.join(name).with_extension("toml")
+}
+
+/// What was kept under this name, if anything was.
+fn read_kept(folder: &Path, name: &str) -> Result<Option<Design>, String> {
+    let path = kept_at(folder, name);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Design::read(&text).map(Some).map_err(|why| format!("{}: {why}", path.display())),
+        Err(why) if why.kind() == ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(format!("{}: {why}", path.display())),
+    }
+}
+
+fn keep(folder: &Path, name: &str, design: &Design) -> Result<(), String> {
+    let path = kept_at(folder, name);
+    std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&path, design.write()))
+        .map_err(|why| format!("could not save {}: {why}", path.display()))
+}
+
+/// The designs that come with the game.
+pub fn built_in() -> impl Iterator<Item = Design> {
+    BUILT_IN.iter().map(|(_, text)| Design::read(text).expect("a test reads every one of them"))
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Design {
     pub name: String,
     pub loadout: Loadout,
     pub paint: Paint,
+}
+
+impl Default for Design {
+    fn default() -> Self {
+        Self { name: "Standard".into(), loadout: Loadout::default(), paint: Paint::default() }
+    }
 }
 
 /// What is left out stays as that mech is painted otherwise.
@@ -81,9 +195,24 @@ impl Design {
         Self::read(&text).map_err(|why| format!("{name}: {why}"))
     }
 
+    /// What its parts look like.
+    pub fn kit(&self) -> Kit {
+        let id = |slot| self.loadout.get(slot).id;
+        Kit {
+            head: id(Slot::Head),
+            torso: id(Slot::Torso),
+            arms: id(Slot::Arms),
+            legs: id(Slot::Legs),
+            engines: id(Slot::Engines),
+            right_hand: id(Slot::RightHand),
+            shoulders: id(Slot::Shoulders),
+            left_hand: id(Slot::LeftHand),
+        }
+    }
+
     pub fn read(text: &str) -> Result<Self, String> {
         let table: toml::Table = text.parse().map_err(|why| format!("{why}"))?;
-        let mut design = Self::default();
+        let mut design = Self { name: "No name".into(), ..default() };
         for (key, value) in &table {
             match (key.as_str(), value) {
                 ("name", toml::Value::String(name)) => design.name.clone_from(name),
@@ -116,7 +245,6 @@ impl Design {
     }
 
     /// The text that [`Self::read`] turns back into this.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the editor will save with it"))]
     pub fn write(&self) -> String {
         let mut parts = toml::Table::new();
         for slot in Slot::ALL {

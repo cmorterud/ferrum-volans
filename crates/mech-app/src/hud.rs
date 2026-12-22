@@ -3,12 +3,13 @@
 use crate::Draw;
 use crate::Options;
 use crate::controls::Controls;
+use crate::design::Designs;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
-use mech_sim::{Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
 const HELP: &str = "\
@@ -46,6 +47,7 @@ enum Piece {
     ArmorNumber,
     /// How near a weapon is to ready.
     Loaded(Slot),
+    WeaponName(Slot),
     Score,
     Energy,
     Charge,
@@ -104,6 +106,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     // How near each weapon is to ready, over the bars.
     let weapon = |slot: Slot| {
         let (name, _, color) = label(loadout.weapon(slot));
+        let name = (Piece::WeaponName(slot), Text::new(name), small(13.0), grey);
         let column = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() };
         let frame = Node { width: px(114), height: px(6), ..default() };
         let fill = Node { width: percent(100), height: percent(100), ..default() };
@@ -112,7 +115,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
             children![(Piece::Loaded(slot), fill, BackgroundColor(color))],
         );
-        (column, children![(Text::new(name), small(13.0), grey), bar])
+        (column, children![name, bar])
     };
     let weapons = Node {
         position_type: PositionType::Absolute,
@@ -150,16 +153,19 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
     let keys = if options.autotest.is_some() { Visibility::Hidden } else { Visibility::Inherited };
-    let help = Slot::MOUNTS.iter().fold(HELP.to_string(), |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1));
-    commands.spawn((keys, Piece::Help, Text::new(help), small(14.0), grey, corner(auto(), px(14))));
+    commands.spawn((keys, Piece::Help, Text::new(help(loadout)), small(14.0), grey, corner(auto(), px(14))));
     commands.spawn((
         Piece::Waiting,
         middle,
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![(Piece::Invitation, Text::new("Getting ready"), small(34.0))],
+        children![(Piece::Invitation, Text::new("Getting ready"), small(30.0), TextLayout::justify(Justify::Center))],
     ));
     let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
     commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
+}
+
+fn help(loadout: &Loadout) -> String {
+    Slot::MOUNTS.iter().fold(HELP.to_string(), |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
 }
 
 fn above_middle() -> Node {
@@ -225,6 +231,7 @@ fn words(
     stats: Res<FrameStats>,
     look: Res<Look>,
     loading: Res<Loading>,
+    designs: Res<Designs>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -269,7 +276,12 @@ fn words(
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 format!("you {} : {lost} bot", mech.kills)
             }
-            Piece::Invitation if loading.ready => "Click to play, or press A on a pad".into(),
+            Piece::Invitation if loading.ready => {
+                let [own, rival] = designs.chosen.each_ref().map(|design| &design.name);
+                format!("Click to play, or press A on a pad\nTab or Y: build your mech\n\nYou: {own}     Bot: {rival}")
+            }
+            Piece::WeaponName(slot) => label(mech.loadout.weapon(*slot)).0.into(),
+            Piece::Help => help(&mech.loadout),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };

@@ -1,0 +1,114 @@
+//! Where the mech stands while it is worked on, and where it is looked at from.
+
+use super::{Editor, ROWS, Row, open};
+use crate::Draw;
+use crate::camera::ChaseCamera;
+use crate::sim::{Sim, vec3};
+use bevy::prelude::*;
+use mech_sim::Slot;
+
+/// Up and down no further than this, in radians.
+const STEEPEST: f32 = 1.2;
+/// Degrees from top to bottom. Narrow, so that a mech up close still looks its size.
+const LENS: f32 = 36.0;
+
+/// The place in the arena, and which way the mech faces.
+#[derive(Resource, Default)]
+pub struct Stage {
+    pub at: Vec3,
+    pub turn: Quat,
+}
+
+/// Where the camera is just now, on its way to where it should be.
+#[derive(Default)]
+struct View {
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    height: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Stage>()
+        .add_systems(First, set.run_if(open))
+        .add_systems(Update, orbit.in_set(Draw::Camera).run_if(open));
+}
+
+/// It stands where the player starts, and faces so that the sun is on the side that is looked at.
+fn set(sim: Res<Sim>, sun: Query<(&DirectionalLight, &GlobalTransform)>, mut stage: ResMut<Stage>) {
+    const ASIDE: f32 = 0.5;
+    let brightest = sun.iter().max_by(|a, b| a.0.illuminance.total_cmp(&b.0.illuminance));
+    let to_sun = brightest.map_or(Vec3::NEG_Z, |(_, place)| *place.back());
+    stage.at = vec3(sim.world.arena.spawns[0].0);
+    stage.turn = Quat::from_rotation_y((-to_sun.x).atan2(-to_sun.z) - ASIDE);
+}
+
+/// Degrees round from the front toward the mech's right, degrees up, meters off, and the height looked at.
+fn best(row: Row) -> [f32; 4] {
+    match row {
+        Row::Part(Slot::Head) => [24.0, 4.0, 17.0, 15.2],
+        Row::Part(Slot::Torso) => [28.0, 3.0, 25.0, 12.0],
+        Row::Part(Slot::Arms) => [48.0, 4.0, 27.0, 10.5],
+        Row::Part(Slot::Legs) => [32.0, 3.0, 27.0, 5.0],
+        Row::Part(Slot::Engines) => [152.0, 14.0, 32.0, 11.0],
+        Row::Part(Slot::RightHand) => [38.0, 5.0, 34.0, 9.4],
+        Row::Part(Slot::LeftHand) => [-38.0, 5.0, 34.0, 9.4],
+        Row::Part(Slot::Shoulders) => [36.0, 22.0, 27.0, 13.5],
+        _ => [32.0, 5.0, 36.0, 8.6],
+    }
+}
+
+fn orbit(
+    time: Res<Time<Real>>,
+    editor: Res<Editor>,
+    stage: Res<Stage>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut view: Local<View>,
+) {
+    let [yaw, pitch, distance, height] = best(ROWS[editor.row]);
+    let goal = View {
+        yaw: yaw.to_radians() + editor.orbit.x,
+        pitch: (pitch.to_radians() + editor.orbit.y).clamp(-STEEPEST, STEEPEST),
+        distance: distance * editor.zoom,
+        height,
+    };
+    // Straight there the first time, and then smoothly.
+    let share = if view.distance == 0.0 { 1.0 } else { 1.0 - (-7.0 * time.delta_secs()).exp() };
+    view.yaw += (goal.yaw - view.yaw) * share;
+    view.pitch += (goal.pitch - view.pitch) * share;
+    view.distance += (goal.distance - view.distance) * share;
+    view.height += (goal.height - view.height) * share;
+
+    let middle = stage.at + Vec3::Y * view.height;
+    let (sin, cos) = view.yaw.sin_cos();
+    let way = Vec3::new(sin * view.pitch.cos(), view.pitch.sin(), -cos * view.pitch.cos());
+    let (mut place, mut projection) = camera.into_inner();
+    let mut at = middle + stage.turn * way * view.distance;
+    at.y = at.y.max(stage.at.y + 1.2);
+    *place = Transform::from_translation(at).looking_at(middle, Vec3::Y);
+    // The list on the right is wider than the one on the left.
+    let aside = place.right() * view.distance * 0.05;
+    place.translation += aside;
+    if let Projection::Perspective(lens) = &mut *projection {
+        lens.fov = LENS.to_radians();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mech_sim::Arena;
+
+    /// The camera goes all the way round, so nothing may stand in its way.
+    #[test]
+    fn there_is_room_to_walk_round_the_mech() {
+        const ROOM: f32 = 45.0;
+        let arena = Arena::colony();
+        let at = vec3(arena.spawns[0].0);
+        for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
+            let (min, max) = (vec3(solid.min), vec3(solid.max));
+            let nearest = at.clamp(min, max);
+            assert!(nearest.distance(at) > ROOM, "something stands {} m away", nearest.distance(at));
+        }
+    }
+}

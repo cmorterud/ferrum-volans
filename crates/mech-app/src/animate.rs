@@ -5,7 +5,7 @@
 //! to push the way it is going. It can be swapped for a real model without touching anything else.
 
 use crate::Draw;
-use crate::sim::{Happened, Shown, Sim};
+use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -21,7 +21,11 @@ const HIPS: f32 = 8.1;
 /// Where the exhaust leaves an engine, along it.
 const NOZZLE: f32 = 5.0;
 
-#[derive(Component, Clone, Copy, PartialEq)]
+/// A joint or flame, and which mech it belongs to.
+#[derive(Component)]
+struct PartOf(usize, Part);
+
+#[derive(Clone, Copy, PartialEq)]
 enum Part {
     Root,
     Hips,
@@ -40,9 +44,12 @@ enum Part {
     Burn,
 }
 
-/// What the back engines are doing, for the effects.
+/// What each mech's back engines are doing, for the effects, in the simulation's order.
 #[derive(Resource, Default)]
-pub struct Engines {
+pub struct Engines(pub Vec<MechEngines>);
+
+#[derive(Clone, Default)]
+pub struct MechEngines {
     /// The way the exhaust goes, in the world.
     pub exhaust: Vec3,
     /// 0 is out, 1 is a quick boost, and an afterburner goes past that.
@@ -73,8 +80,12 @@ impl Spring {
     }
 }
 
-/// How the body is held, carried from frame to frame.
+/// How each mech's body is held.
 #[derive(Resource, Default)]
+struct Poses(Vec<Pose>);
+
+/// How one body is held, carried from frame to frame.
+#[derive(Default)]
 struct Pose {
     lean_forward: Spring,
     lean_right: Spring,
@@ -90,23 +101,41 @@ struct Pose {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Pose>()
+    app.init_resource::<Poses>()
         .init_resource::<Engines>()
         .add_systems(Startup, build)
         .add_systems(Update, animate.in_set(Draw::Mech));
 }
 
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+/// What the blocks of a body are made of.
+struct Paint {
+    light: Handle<StandardMaterial>,
+    dark: Handle<StandardMaterial>,
+    visor: Handle<StandardMaterial>,
+}
+
+fn build(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    mut poses: ResMut<Poses>,
+    mut engines: ResMut<Engines>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
     let cube = meshes.add(Cuboid::default());
-    let metal = |grey: f32| StandardMaterial {
-        base_color: Color::srgb(grey, grey * 1.02, grey * 1.06),
-        perceptual_roughness: 0.55,
-        metallic: 0.2,
-        ..default()
+    let metal = |color| StandardMaterial { base_color: color, perceptual_roughness: 0.55, metallic: 0.2, ..default() };
+    let lamp = |color: LinearRgba| StandardMaterial { base_color: color.into(), unlit: true, ..default() };
+    // Pale is the player, rust red is everyone else.
+    let ours = Paint {
+        light: materials.add(metal(Color::srgb(0.72, 0.734, 0.763))),
+        dark: materials.add(metal(Color::srgb(0.22, 0.224, 0.233))),
+        visor: materials.add(lamp(LinearRgba::rgb(0.3, 3.0, 2.2))),
     };
-    let light = materials.add(metal(0.72));
-    let dark = materials.add(metal(0.22));
-    let visor = materials.add(StandardMaterial { base_color: LinearRgba::rgb(0.3, 3.0, 2.2).into(), unlit: true, ..default() });
+    let theirs = Paint {
+        light: materials.add(metal(Color::srgb(0.56, 0.2, 0.15))),
+        dark: materials.add(metal(Color::srgb(0.17, 0.14, 0.14))),
+        visor: materials.add(lamp(LinearRgba::rgb(3.6, 1.1, 0.2))),
+    };
     let mut flame = |color: LinearRgba| {
         materials.add(StandardMaterial {
             base_color: color.into(),
@@ -125,8 +154,25 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let cone = Cone { radius: 1.0, height: 1.0 }.mesh().resolution(20).build();
     let cone = meshes.add(cone.rotated_by(Quat::from_rotation_x(PI / 2.0)).translated_by(Vec3::Z * 0.5));
 
+    let count = sim.world.mechs.len();
+    poses.0.resize_with(count, default);
+    engines.0.resize_with(count, default);
+    for mech in 0..count {
+        let paint = if mech == PLAYER { &ours } else { &theirs };
+        build_one(&mut commands, mech, paint, &cube, &cone, &flames);
+    }
+}
+
+fn build_one(
+    commands: &mut Commands,
+    mech: usize,
+    paint: &Paint,
+    cube: &Handle<Mesh>,
+    cone: &Handle<Mesh>,
+    flames: &[(Part, Handle<StandardMaterial>)],
+) {
     let mut joint = |parent: Option<Entity>, part: Part, at: Vec3, blocks: &[(Vec3, Vec3, &Handle<StandardMaterial>)]| {
-        let mut entity = commands.spawn((part, Transform::from_translation(at), Visibility::default()));
+        let mut entity = commands.spawn((PartOf(mech, part), Transform::from_translation(at), Visibility::default()));
         if let Some(parent) = parent {
             entity.insert(ChildOf(parent));
         }
@@ -142,71 +188,79 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         entity.id()
     };
     let v = Vec3::new;
+    let Paint { light, dark, visor } = paint;
     let root = joint(None, Part::Root, Vec3::ZERO, &[]);
     let hips = joint(
         Some(root),
         Part::Hips,
         v(0.0, HIPS, 0.0),
-        &[(v(0.0, 0.2, 0.0), v(3.0, 1.6, 2.2), &dark), (v(0.0, -0.4, -1.0), v(1.3, 1.8, 0.7), &light)],
+        &[(v(0.0, 0.2, 0.0), v(3.0, 1.6, 2.2), dark), (v(0.0, -0.4, -1.0), v(1.3, 1.8, 0.7), light)],
     );
     let chest = joint(
         Some(hips),
         Part::Chest,
         v(0.0, 1.1, 0.0),
         &[
-            (v(0.0, 0.7, 0.0), v(2.6, 1.6, 2.0), &dark),
-            (v(0.0, 2.9, -0.1), v(4.8, 3.2, 3.2), &light),
-            (v(0.0, 3.2, -1.9), v(2.2, 1.6, 0.8), &dark),
+            (v(0.0, 0.7, 0.0), v(2.6, 1.6, 2.0), dark),
+            (v(0.0, 2.9, -0.1), v(4.8, 3.2, 3.2), light),
+            (v(0.0, 3.2, -1.9), v(2.2, 1.6, 0.8), dark),
         ],
     );
     joint(
         Some(chest),
         Part::Head,
         v(0.0, 4.6, -0.2),
-        &[(v(0.0, 0.9, 0.0), v(1.5, 1.7, 1.8), &light), (v(0.0, 1.0, -0.95), v(1.2, 0.35, 0.15), &visor)],
+        &[(v(0.0, 0.9, 0.0), v(1.5, 1.7, 1.8), light), (v(0.0, 1.0, -0.95), v(1.2, 0.35, 0.15), visor)],
     );
     let engines = [-1.0, 1.0].map(|side| {
         let arm = joint(
             Some(chest),
             Part::Arm(side),
             v(3.5 * side, 3.6, 0.0),
-            &[(v(0.4 * side, 0.2, 0.0), v(2.2, 2.4, 2.8), &light), (v(0.1 * side, -1.9, 0.0), v(1.3, 2.6, 1.4), &dark)],
+            &[(v(0.4 * side, 0.2, 0.0), v(2.2, 2.4, 2.8), light), (v(0.1 * side, -1.9, 0.0), v(1.3, 2.6, 1.4), dark)],
         );
         joint(
             Some(arm),
             Part::Forearm(side),
             v(0.1 * side, -3.3, 0.0),
-            &[(v(0.0, -1.6, 0.0), v(1.7, 3.4, 1.9), &light), (v(0.0, -3.7, 0.0), v(1.1, 1.0, 1.2), &dark)],
+            &[(v(0.0, -1.6, 0.0), v(1.7, 3.4, 1.9), light), (v(0.0, -3.7, 0.0), v(1.1, 1.0, 1.2), dark)],
         );
         let engine = joint(
             Some(chest),
             Part::Engine(side),
             v(2.0 * side, 3.7, 2.3),
             &[
-                (v(0.0, 0.0, 1.5), v(2.6, 2.6, 4.6), &light),
-                (v(0.0, 0.0, 4.2), v(2.1, 2.1, 1.4), &dark),
-                (v(0.0, 1.5, 1.2), v(0.5, 1.2, 3.0), &dark),
+                (v(0.0, 0.0, 1.5), v(2.6, 2.6, 4.6), light),
+                (v(0.0, 0.0, 4.2), v(2.1, 2.1, 1.4), dark),
+                (v(0.0, 1.5, 1.2), v(0.5, 1.2, 3.0), dark),
             ],
         );
         let thigh = joint(
             Some(hips),
             Part::Thigh(side),
             v(1.6 * side, -0.1, 0.0),
-            &[(v(0.1 * side, -1.8, 0.0), v(1.7, 3.6, 2.0), &light)],
+            &[(v(0.1 * side, -1.8, 0.0), v(1.7, 3.6, 2.0), light)],
         );
         let shin = joint(
             Some(thigh),
             Part::Shin(side),
             v(0.0, -THIGH, 0.0),
-            &[(v(0.1 * side, -1.7, 0.1), v(1.9, 3.7, 2.2), &light), (v(0.1 * side, 0.0, -1.0), v(1.4, 1.3, 0.8), &dark)],
+            &[(v(0.1 * side, -1.7, 0.1), v(1.9, 3.7, 2.2), light), (v(0.1 * side, 0.0, -1.0), v(1.4, 1.3, 0.8), dark)],
         );
-        joint(Some(shin), Part::Foot(side), v(0.0, -SHIN, 0.0), &[(v(0.1 * side, -0.45, -0.6), v(2.0, 0.9, 4.0), &dark)]);
+        joint(Some(shin), Part::Foot(side), v(0.0, -SHIN, 0.0), &[(v(0.1 * side, -0.45, -0.6), v(2.0, 0.9, 4.0), dark)]);
         engine
     });
     for engine in engines {
-        for (part, material) in &flames {
+        for (part, material) in flames {
             let at = Transform::from_xyz(0.0, 0.0, NOZZLE - 0.2);
-            commands.spawn((*part, Mesh3d(cone.clone()), MeshMaterial3d(material.clone()), at, NotShadowCaster, ChildOf(engine)));
+            commands.spawn((
+                PartOf(mech, *part),
+                Mesh3d(cone.clone()),
+                MeshMaterial3d(material.clone()),
+                at,
+                NotShadowCaster,
+                ChildOf(engine),
+            ));
         }
     }
 }
@@ -221,22 +275,92 @@ fn leg(foot: Vec2) -> (f32, f32) {
     (foot.x.atan2(foot.y) + hip, -(hip + ankle))
 }
 
+/// Where every joint of one body goes this frame.
+struct Joints {
+    at: Vec3,
+    root: Quat,
+    hips: Quat,
+    chest: Quat,
+    head: Quat,
+    arms: f32,
+    engine: Quat,
+    /// Each leg's swing at the hip and bend at the knee.
+    legs: [(f32, f32); 2],
+    /// How far each foot points down from level.
+    point: f32,
+    squat: f32,
+    flame: Vec3,
+    core: Vec3,
+    burn: Vec3,
+}
+
 fn animate(
     time: Res<Time>,
     view: Res<ViewTuning>,
     sim: Res<Sim>,
     shown: Res<Shown>,
     mut happened: MessageReader<Happened>,
-    mut pose: ResMut<Pose>,
+    mut poses: ResMut<Poses>,
     mut engines: ResMut<Engines>,
-    mut parts: Query<(&Part, &mut Transform)>,
+    mut parts: Query<(&PartOf, &mut Transform)>,
 ) {
-    let seconds = time.delta_secs();
-    if seconds == 0.0 {
+    if time.delta_secs() == 0.0 {
         return;
     }
-    let pose = &mut *pose;
-    let mech = sim.player();
+    let happened: Vec<mech_sim::Event> = happened.read().map(|Happened(event)| *event).collect();
+    let bodies = poses.0.iter_mut().zip(&mut engines.0).zip(&shown.0).enumerate();
+    let bodies: Vec<Joints> = bodies
+        .map(|(mech, ((pose, engines), shown))| {
+            let events = happened.iter().filter(|event| event.mech == mech).map(|event| event.kind);
+            hold(mech, &time, &view, &sim, shown, events, pose, engines)
+        })
+        .collect();
+    for (PartOf(mech, part), mut transform) in &mut parts {
+        bodies[*mech].place(*part, &mut transform);
+    }
+}
+
+impl Joints {
+    fn place(&self, part: Part, transform: &mut Transform) {
+        let side = |side: f32| usize::from(side > 0.0);
+        let x = Quat::from_rotation_x;
+        match part {
+            Part::Root => *transform = Transform::from_translation(self.at).with_rotation(self.root),
+            Part::Hips => {
+                transform.translation.y = HIPS - self.squat;
+                transform.rotation = self.hips;
+            }
+            Part::Chest => transform.rotation = self.chest,
+            Part::Head => transform.rotation = self.head,
+            Part::Arm(of) => transform.rotation = Quat::from_rotation_z(0.1 * of) * x(self.arms),
+            Part::Forearm(_) => transform.rotation = x(0.5),
+            Part::Engine(_) => transform.rotation = self.engine,
+            Part::Thigh(of) => transform.rotation = Quat::from_rotation_z(0.05 * of) * x(self.legs[side(of)].0),
+            Part::Shin(of) => transform.rotation = x(self.legs[side(of)].1),
+            Part::Foot(of) => {
+                let (swing, bend) = self.legs[side(of)];
+                transform.rotation = x(self.point - swing - bend);
+            }
+            Part::Flame => transform.scale = self.flame,
+            Part::Core => transform.scale = self.core,
+            Part::Burn => transform.scale = self.burn,
+        }
+    }
+}
+
+/// Moves one body's pose on to this frame, and works out its joints.
+fn hold(
+    index: usize,
+    time: &Time,
+    view: &ViewTuning,
+    sim: &Sim,
+    shown: &ShownMech,
+    events: impl Iterator<Item = EventKind>,
+    pose: &mut Pose,
+    engines: &mut MechEngines,
+) -> Joints {
+    let seconds = time.delta_secs();
+    let mech = &sim.world.mechs[index];
     let tuning = &sim.world.tuning;
     let boost_speed = tuning.boost_speed.to_num::<f32>().max(1.0);
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
@@ -256,8 +380,8 @@ fn animate(
     let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
     let thrust: f32 = mech.thrust.to_num();
 
-    for Happened(event) in happened.read() {
-        match event.kind {
+    for event in events {
+        match event {
             EventKind::Landed { speed } => pose.squat.speed += speed.to_num::<f32>() * 0.4 * view.squat,
             EventKind::Jumped => pose.squat.speed -= 9.0 * view.squat,
             // The engines go before the body does: it whips back, then catches up.
@@ -357,46 +481,33 @@ fn animate(
     let length = engines.level * wobble;
     let width = 0.55 + 0.55 * engines.level.min(1.2);
 
-    let legs = pose.feet.map(leg);
-    for (part, mut transform) in &mut parts {
-        let side = |side: f32| usize::from(side > 0.0);
-        match *part {
-            Part::Root => {
-                transform.translation = shown.position;
-                transform.rotation = root;
-            }
-            Part::Hips => {
-                transform.translation.y = HIPS - pose.squat.at;
-                transform.rotation = hips;
-            }
-            Part::Chest => transform.rotation = chest,
-            // The head stays level and looks ahead.
-            Part::Head => transform.rotation = Quat::from_rotation_x((lean_forward * 0.8).clamp(-0.5, 0.8)),
-            Part::Arm(of) => transform.rotation = Quat::from_rotation_z(0.1 * of) * Quat::from_rotation_x(pose.arms.at),
-            Part::Forearm(_) => transform.rotation = Quat::from_rotation_x(0.5),
-            Part::Engine(_) => transform.rotation = engine,
-            Part::Thigh(of) => transform.rotation = Quat::from_rotation_z(0.05 * of) * Quat::from_rotation_x(legs[side(of)].0),
-            Part::Shin(of) => transform.rotation = Quat::from_rotation_x(legs[side(of)].1),
-            Part::Foot(of) => {
-                let (swing, bend) = legs[side(of)];
-                // Flat on the ground, or pointed when there is none.
-                let point = if burning {
-                    -1.1
-                } else if mech.grounded {
-                    lean_forward * 0.6
-                } else {
-                    -0.45
-                };
-                transform.rotation = Quat::from_rotation_x(point - swing - bend);
-            }
-            Part::Flame => transform.scale = Vec3::new(width, width, (length * 15.0).max(0.01)),
-            Part::Core => transform.scale = Vec3::new(width * 0.5, width * 0.5, (length * 7.0).max(0.01)),
-            Part::Burn => transform.scale = Vec3::new(2.0, 2.0, 30.0 * wobble) * engines.burn.max(0.001),
-        }
-    }
     let shoulders = shown.position + root * (Vec3::Y * (HIPS - pose.squat.at) + hips * Vec3::Y * 1.1);
     engines.nozzles =
         [-1.0, 1.0].map(|side| shoulders + chest_world * Vec3::new(2.0 * side, 3.7, 2.3) + engines.exhaust * NOZZLE);
+
+    Joints {
+        at: shown.position,
+        root,
+        hips,
+        chest,
+        // The head stays level and looks ahead.
+        head: Quat::from_rotation_x((lean_forward * 0.8).clamp(-0.5, 0.8)),
+        arms: pose.arms.at,
+        engine,
+        legs: pose.feet.map(leg),
+        // Flat on the ground, or pointed when there is none.
+        point: if burning {
+            -1.1
+        } else if mech.grounded {
+            lean_forward * 0.6
+        } else {
+            -0.45
+        },
+        squat: pose.squat.at,
+        flame: Vec3::new(width, width, (length * 15.0).max(0.01)),
+        core: Vec3::new(width * 0.5, width * 0.5, (length * 7.0).max(0.01)),
+        burn: Vec3::new(2.0, 2.0, 30.0 * wobble) * engines.burn.max(0.001),
+    }
 }
 
 /// Which way the engines should blow, in the world, and how hard.

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 /// Which mech the person at the screen drives.
 pub const PLAYER: usize = 0;
+/// How many are in the arena.
+const MECHS: usize = 2;
 
 #[derive(Resource)]
 pub struct Sim {
@@ -19,7 +21,7 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(tuning: Tuning) -> Self {
-        let world = SimWorld::new(Arena::colony(), tuning, 1);
+        let world = SimWorld::new(Arena::colony(), tuning, MECHS);
         Self { before: world.mechs.clone(), world }
     }
 
@@ -37,9 +39,18 @@ impl Sim {
 #[derive(Message, Clone, Copy)]
 pub struct Happened(pub mech_sim::Event);
 
-/// The player's mech as this frame shows it.
+/// Every mech as this frame shows it, in the simulation's order.
 #[derive(Resource, Default)]
-pub struct Shown {
+pub struct Shown(pub Vec<ShownMech>);
+
+impl Shown {
+    pub fn player(&self) -> &ShownMech {
+        &self.0[PLAYER]
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ShownMech {
     pub position: Vec3,
     pub velocity: Vec3,
     pub body_yaw: f32,
@@ -71,12 +82,16 @@ fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: Mess
 
 fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let part = fixed.overstep_fraction();
-    let (from, to) = (&sim.before[PLAYER], sim.player());
-    shown.position = vec3(from.position).lerp(vec3(to.position), part);
-    shown.velocity = vec3(from.velocity).lerp(vec3(to.velocity), part);
-    // The short way round.
-    let turned = f32::from(to.body_yaw.wrapping_sub(from.body_yaw) as i16);
-    shown.body_yaw = (f32::from(from.body_yaw) + turned * part) / 65_536.0 * TAU;
+    shown.0.clear();
+    shown.0.extend(sim.before.iter().zip(&sim.world.mechs).map(|(from, to)| {
+        // The short way round.
+        let turned = f32::from(to.body_yaw.wrapping_sub(from.body_yaw) as i16);
+        ShownMech {
+            position: vec3(from.position).lerp(vec3(to.position), part),
+            velocity: vec3(from.velocity).lerp(vec3(to.velocity), part),
+            body_yaw: (f32::from(from.body_yaw) + turned * part) / 65_536.0 * TAU,
+        }
+    }));
 }
 
 pub fn vec3(v: mech_sim::Vec3Fp) -> Vec3 {

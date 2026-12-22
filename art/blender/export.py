@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -98,12 +98,13 @@ def paint_vertices(p, ob, ao, grain):
     ob.data.color_attributes.active_color = attr
 
 
-def export(parts, path, reach, samples, grain, apart=False):
-    """`apart` parts are separate models that never touch, and do not lose plates."""
+def export(parts, path, reach, samples, grain, apart=False, groups=None, mech=()):
+    """`apart` parts are separate models that never touch, and do not lose plates. `groups` are parts
+    that are only seen together. Parents that are not in `parts` are taken from `mech` as empty nodes."""
     t = time.time()
     for p in parts:
         p.breaks = not apart
-    ao = occlusion([[p] for p in parts] if apart else parts, reach, samples)
+    ao = occlusion(groups or ([[p] for p in parts] if apart else parts), reach, samples)
     mats = placeholders()
     obs = {}
     for p in parts:
@@ -111,6 +112,11 @@ def export(parts, path, reach, samples, grain, apart=False):
         paint_vertices(p, ob, ao[p.name], grain)
         obs[p.name] = ob
     pivots = {p.name: p.pivot for p in parts}
+    for p in mech:
+        if p.name not in obs and any(p.name == q.parent for q in parts):
+            obs[p.name] = bpy.data.objects.new(p.name, None)
+            obs[p.name].location = pivots[p.name] = p.pivot
+            bpy.context.scene.collection.objects.link(obs[p.name])
     for p in parts:
         ob = obs[p.name]
         ob.location = p.pivot - (pivots[p.parent] if p.parent else kit.V(0, 0, 0))
@@ -128,7 +134,7 @@ def export(parts, path, reach, samples, grain, apart=False):
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    what = sys.argv[2:] or ["mech", "colony", "arena", "props"]
+    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts"]
     if "mech" in what:
         import mech
         reset()
@@ -145,3 +151,12 @@ if __name__ == "__main__":
         import props
         reset()
         export(props.build_parts(), out / "props.glb", 5.0, 16, 0.3, apart=True)
+    if "parts" in what:
+        import mech
+        import parts
+        reset()
+        made = parts.build_parts()
+        groups = {}
+        for p in made:
+            groups.setdefault((p.name.split("/")[0], p.name[-1]), []).append(p)
+        export(made, out / "parts.glb", 1.6, 24, 1.1, groups=list(groups.values()), mech=mech.build_parts())

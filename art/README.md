@@ -39,7 +39,7 @@ Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py` and `bl
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts
     python textures.py ../../crates/mech-art/assets/textures
 
 The arena's blocks are read from `crates/mech-sim/src/arena.rs`, and a test fails when one of them has no

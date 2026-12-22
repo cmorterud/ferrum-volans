@@ -4,7 +4,9 @@
 //! There is a fixed number of each. A new one takes the place of the oldest.
 
 use crate::fx::{Dice, Fx, Kind, Puff};
-use bevy::{asset::RenderAssetUsages, light::NotShadowCaster, mesh::PrimitiveTopology, prelude::*};
+use bevy::{
+    asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, light::NotShadowCaster, mesh::PrimitiveTopology, prelude::*,
+};
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,8 +146,14 @@ pub fn spawn(
             resting: true,
         };
         let one = || (piece, Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Visibility::Hidden, ChildOf(parent));
-        let pool = (0..kind.most).map(|_| {
+        let pool = (0..kind.most).map(|index| {
             let mut entity = commands.spawn(one());
+            // One is there from the start, too small to see, so that the graphics card is ready for
+            // the first shot. It goes away like any other piece.
+            if index == 0 {
+                let place = Transform::from_xyz(0.0, 0.05, 0.0).with_scale(Vec3::splat(0.001));
+                entity.insert((place, Visibility::Inherited, NoFrustumCulling));
+            }
             // Too small and too many for a shadow of their own.
             if kind.thing != Thing::GreatCasing {
                 entity.insert(NotShadowCaster);

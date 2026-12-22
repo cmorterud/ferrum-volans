@@ -6,7 +6,7 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
-use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -14,7 +14,7 @@ use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use mech_sim::{EventKind, mech};
+use mech_sim::{EventKind, Weapon, mech};
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,8 +73,9 @@ impl Pools {
 #[derive(Component)]
 struct Speck;
 
+/// Lights what is around a mech's engines. Holds which mech.
 #[derive(Component)]
-struct EngineLight;
+struct EngineLight(usize);
 
 /// Shows where the mech is over the ground.
 #[derive(Component)]
@@ -87,7 +88,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A round spot that fades to nothing at its edge.
-fn soft_spot() -> Image {
+pub fn soft_spot() -> Image {
     const SIZE: u32 = 64;
     let mut pixels = Vec::new();
     for y in 0..SIZE {
@@ -174,13 +175,16 @@ fn build(
     let disc = meshes.add(Annulus::new(3.4, 4.0).mesh().build().rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)));
     let mark = glow(LinearRgba::rgb(0.05, 0.5, 0.45), AlphaMode::Add);
     commands.spawn((Marker, Mesh3d(disc), MeshMaterial3d(mark), Transform::default(), NotShadowCaster, NotShadowReceiver));
-    commands.spawn((EngineLight, PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() }, Transform::default()));
+    for mech in 0..sim.world.mechs.len() {
+        let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
+        commands.spawn((EngineLight(mech), light, Transform::default()));
+    }
 }
 
 /// The one-off blasts.
 fn react(mut happened: MessageReader<Happened>, mut pools: ResMut<Pools>, shown: Res<Shown>, engines: Res<Engines>) {
     for Happened(event) in happened.read() {
-        let feet = shown.position;
+        let (feet, engines) = (shown.0[event.mech].position, &engines.0[event.mech]);
         let middle = feet + Vec3::Y * 10.0;
         match event.kind {
             EventKind::QuickBoost { direction } => {
@@ -225,7 +229,7 @@ fn react(mut happened: MessageReader<Happened>, mut pools: ResMut<Pools>, shown:
                 }
             }
             EventKind::Jumped => kick_up_dust(&mut pools, feet, 14, 24.0),
-            EventKind::Burnout | EventKind::Recovered => {}
+            _ => {}
         }
     }
 }
@@ -240,28 +244,30 @@ fn kick_up_dust(pools: &mut Pools, feet: Vec3, count: u32, speed: f32) {
 
 /// What the engines leave behind for as long as they burn.
 fn trails(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, engines: Res<Engines>, mut pools: ResMut<Pools>) {
-    let mech = sim.player();
     /// Seconds from one set to the next.
     const EVERY: f32 = 1.0 / 90.0;
     pools.owed = (pools.owed + time.delta_secs()).min(0.1);
     while pools.owed >= EVERY {
         pools.owed -= EVERY;
-        // Where the mech was then, so that the trail is even at any frame rate.
-        let ago = shown.velocity * pools.owed;
-        for nozzle in engines.nozzles {
-            let nozzle = nozzle - ago;
-            let spread = pools.scatter();
-            if mech.burn_ticks > 0 {
-                pools.add(Kind::Orange, nozzle + engines.exhaust * 8.0, engines.exhaust * 25.0 + spread * 9.0, 0.7, 3.4, 0.2);
-            } else if mech.quick_ticks > 0 {
-                pools.add(Kind::Blue, nozzle, engines.exhaust * 40.0 + spread * 8.0, 0.35, 2.4, 0.2);
+        for ((mech, shown), engines) in sim.world.mechs.iter().zip(&shown.0).zip(&engines.0) {
+            // Where the mech was then, so that the trail is even at any frame rate.
+            let ago = shown.velocity * pools.owed;
+            for nozzle in engines.nozzles {
+                let nozzle = nozzle - ago;
+                let spread = pools.scatter();
+                let out = engines.exhaust;
+                if mech.burn_ticks > 0 {
+                    pools.add(Kind::Orange, nozzle + out * 8.0, out * 25.0 + spread * 9.0, 0.7, 3.4, 0.2);
+                } else if mech.quick_ticks > 0 {
+                    pools.add(Kind::Blue, nozzle, out * 40.0 + spread * 8.0, 0.35, 2.4, 0.2);
+                }
             }
-        }
-        // Skimming close to the deck stirs it up.
-        let skimming = shown.position.y < 3.0 && shown.velocity.length() > 50.0;
-        if skimming && pools.dice() > 0.2 {
-            let side = pools.scatter() * Vec3::new(9.0, 3.0, 9.0) + Vec3::Y * 4.0;
-            pools.add(Kind::Dust, shown.position - ago + Vec3::Y, side + shown.velocity * 0.15, 0.7, 1.4, 4.0);
+            // Skimming close to the deck stirs it up.
+            let skimming = shown.position.y < 3.0 && shown.velocity.length() > 50.0;
+            if skimming && pools.dice() > 0.2 {
+                let side = pools.scatter() * Vec3::new(9.0, 3.0, 9.0) + Vec3::Y * 4.0;
+                pools.add(Kind::Dust, shown.position - ago + Vec3::Y, side + shown.velocity * 0.15, 0.7, 1.4, 4.0);
+            }
         }
     }
 }
@@ -324,8 +330,9 @@ fn specks(
     shown: Res<Shown>,
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
-    let speed = shown.velocity.length();
-    let along = shown.velocity.normalize_or(Vec3::Z);
+    let velocity = shown.player().velocity;
+    let speed = velocity.length();
+    let along = velocity.normalize_or(Vec3::Z);
     let turn = Quat::from_rotation_arc(Vec3::Z, along);
     let scale = Vec3::new(0.07, 0.07, 0.07 + speed * 0.045);
     for mut speck in &mut specks {
@@ -344,15 +351,17 @@ fn light_and_marker(
     sim: Res<Sim>,
     shown: Res<Shown>,
     engines: Res<Engines>,
-    light: Single<(&mut PointLight, &mut Transform), (With<EngineLight>, Without<Marker>)>,
+    mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform), Without<Marker>>,
     marker: Single<(&mut Transform, &mut Visibility), With<Marker>>,
 ) {
-    let (mut light, mut at) = light.into_inner();
-    at.translation = (engines.nozzles[0] + engines.nozzles[1]) / 2.0 + engines.exhaust * 5.0;
-    light.intensity = 2.5e7 * engines.level * engines.level + 7.0e7 * engines.burn;
-    let warm = Vec3::new(1.0, 0.55, 0.25);
-    let color = Vec3::new(0.45, 0.7, 1.0).lerp(warm, engines.burn);
-    light.color = Color::linear_rgb(color.x, color.y, color.z);
+    for (EngineLight(mech), mut light, mut at) in &mut lights {
+        let engines = &engines.0[*mech];
+        at.translation = (engines.nozzles[0] + engines.nozzles[1]) / 2.0 + engines.exhaust * 5.0;
+        light.intensity = 2.5e7 * engines.level * engines.level + 7.0e7 * engines.burn;
+        let warm = Vec3::new(1.0, 0.55, 0.25);
+        let color = Vec3::new(0.45, 0.7, 1.0).lerp(warm, engines.burn);
+        light.color = Color::linear_rgb(color.x, color.y, color.z);
+    }
 
     // Straight down onto whatever is there.
     let (feet, mut under) = (sim.player().position, 0.0_f32);
@@ -362,8 +371,9 @@ fn light_and_marker(
         }
     }
     let (mut transform, mut visibility) = marker.into_inner();
-    let height = shown.position.y - under;
-    transform.translation = shown.position.with_y(under + 0.15);
+    let at = shown.player().position;
+    let height = at.y - under;
+    transform.translation = at.with_y(under + 0.15);
     transform.scale = Vec3::splat(1.0 + height * 0.012);
     *visibility = if height > 3.0 { Visibility::Visible } else { Visibility::Hidden };
 }
@@ -374,13 +384,18 @@ fn rumble(
     pads: Query<Entity, With<Gamepad>>,
     mut requests: MessageWriter<GamepadRumbleRequest>,
 ) {
-    for Happened(event) in happened.read() {
+    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         let (strong, weak, seconds) = match event.kind {
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
             EventKind::Afterburner { .. } => (1.0, 1.0, 0.6),
             EventKind::HitWall { .. } => (1.0, 0.6, 0.35),
             EventKind::Landed { speed } => ((speed.to_num::<f32>() / 95.0).min(1.0), 0.1, 0.18),
-            EventKind::Jumped | EventKind::Burnout | EventKind::Recovered => continue,
+            EventKind::Launched { weapon: Weapon::Cannon, .. } => (0.7, 0.5, 0.12),
+            EventKind::Launched { weapon: Weapon::Missile, .. } => (0.1, 0.5, 0.05),
+            EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),
+            EventKind::Staggered => (1.0, 1.0, 0.5),
+            EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
+            _ => continue,
         };
         if view.rumble == 0.0 {
             continue;

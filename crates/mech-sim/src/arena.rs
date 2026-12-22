@@ -19,6 +19,70 @@ impl Solid {
     pub fn under(&self, at: Vec2Fp, radius: Fp) -> bool {
         (at - self.nearest(at)).length_squared() < crate::math::wide_mul(radius, radius)
     }
+
+    /// How far along `way` a line from `from` first touches this block, as a share of `way`.
+    /// 0 if it starts inside, and nothing if it misses.
+    pub fn first_touch(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+        let (mut first, mut last) = (0, 1 << 16);
+        for (from, way, min, max) in [
+            (from.x, way.x, self.min.x, self.max.x),
+            (from.y, way.y, self.min.y, self.max.y),
+            (from.z, way.z, self.min.z, self.max.z),
+        ] {
+            if way == 0 {
+                if from < min || from > max {
+                    return None;
+                }
+                continue;
+            }
+            // In 64 bits, since a line nearly along a face reaches it a very long way off.
+            let share = |to: Fp| (i64::from(to.to_bits()) - i64::from(from.to_bits())) * (1 << 16) / i64::from(way.to_bits());
+            let (a, b) = (share(min), share(max));
+            first = first.max(a.min(b));
+            last = last.min(a.max(b));
+        }
+        (first <= last).then(|| Fp::from_bits(first as i32))
+    }
+}
+
+/// Which blocks stand on which square of the ground, so that a thousand projectiles don't each
+/// have to look at every block.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Grid {
+    /// Squares from one side to the other.
+    across: i32,
+    /// For each square, the blocks over it.
+    squares: Vec<Vec<u16>>,
+}
+
+/// A square's side, in metres.
+const SQUARE: i32 = 64;
+
+impl Grid {
+    fn new(half: Fp, solids: &[Solid]) -> Self {
+        let across = (half.to_num::<i32>() * 2 + SQUARE - 1) / SQUARE;
+        // A bare test floor can be tens of kilometres across with nothing on it.
+        if solids.is_empty() {
+            return Self::default();
+        }
+        let mut grid = Self { across, squares: vec![Vec::new(); (across * across) as usize] };
+        for (index, solid) in solids.iter().enumerate() {
+            let (x0, z0) = grid.square(half, solid.min);
+            let (x1, z1) = grid.square(half, solid.max);
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    grid.squares[(z * across + x) as usize].push(index as u16);
+                }
+            }
+        }
+        grid
+    }
+
+    /// The square a place is on, or the nearest one.
+    fn square(&self, half: Fp, at: Vec3Fp) -> (i32, i32) {
+        let part = |value: Fp| ((value.to_num::<i32>() + half.to_num::<i32>()) / SQUARE).clamp(0, self.across - 1);
+        (part(at.x), part(at.z))
+    }
 }
 
 /// The floor is y = 0. The play area is a square around the middle.
@@ -31,6 +95,7 @@ pub struct Arena {
     pub solids: Vec<Solid>,
     /// Each side's starting place and the way it faces.
     pub spawns: [(Vec3Fp, u16); 2],
+    grid: Grid,
 }
 
 /// A block by its middle on the ground, its size, and the height of its underside, in metres.
@@ -94,6 +159,43 @@ const NEAR_SIDE: &[Solid] = &[
 ];
 
 impl Arena {
+    pub fn new(half: Fp, ceiling: Fp, solids: Vec<Solid>, spawns: [(Vec3Fp, u16); 2]) -> Self {
+        let grid = Grid::new(half, &solids);
+        Self { half, ceiling, solids, spawns, grid }
+    }
+
+    /// How far along `way` a line from `from` first meets a block or the floor, as a share of
+    /// `way`. Nothing if the way is clear.
+    pub fn first_touch(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+        let solids = self.solids.iter().filter_map(|solid| solid.first_touch(from, way));
+        solids.chain(floor_touch(from, way)).min()
+    }
+
+    /// The same for a line no longer than a square of the grid, and much faster.
+    pub(crate) fn first_touch_nearby(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+        let mut first = floor_touch(from, way);
+        if self.solids.is_empty() {
+            return first;
+        }
+        let to = from + way;
+        let (a, b) = (self.grid.square(self.half, from), self.grid.square(self.half, to));
+        for z in a.1.min(b.1)..=a.1.max(b.1) {
+            for x in a.0.min(b.0)..=a.0.max(b.0) {
+                for &solid in &self.grid.squares[(z * self.grid.across + x) as usize] {
+                    let touch = self.solids[usize::from(solid)].first_touch(from, way);
+                    first = first.into_iter().chain(touch).min();
+                }
+            }
+        }
+        first
+    }
+
+    /// Whether nothing stands between two places.
+    pub fn in_sight(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
+        let way = to - from;
+        !self.solids.iter().any(|solid| solid.first_touch(from, way).is_some())
+    }
+
     /// The first arena: 2 km across, because an afterburner covers half of that.
     pub fn colony() -> Self {
         let mut solids = NEAR_SIDE.to_vec();
@@ -102,16 +204,57 @@ impl Arena {
                 .iter()
                 .map(|s| Solid { min: Vec3Fp::new(-s.max.x, s.min.y, -s.max.z), max: Vec3Fp::new(-s.min.x, s.max.y, -s.min.z) }),
         );
-        Self {
-            half: fp_int(1000),
-            ceiling: fp_int(450),
-            solids,
-            spawns: [(Vec3Fp::ints(0, 0, 440), 0), (Vec3Fp::ints(0, 0, -440), 0x8000)],
-        }
+        let spawns = [(Vec3Fp::ints(0, 0, 440), 0), (Vec3Fp::ints(0, 0, -440), 0x8000)];
+        Self::new(fp_int(1000), fp_int(450), solids, spawns)
     }
 
     /// A bare floor, for tests and measurements.
     pub fn flat(half: i32) -> Self {
-        Self { half: fp_int(half), ceiling: fp_int(1000), solids: Vec::new(), spawns: [(Vec3Fp::ZERO, 0); 2] }
+        Self::new(fp_int(half), fp_int(1000), Vec::new(), [(Vec3Fp::ZERO, 0); 2])
+    }
+}
+
+fn floor_touch(from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+    if from.y <= 0 {
+        return Some(Fp::ZERO);
+    }
+    let drop = i64::from(-way.y.to_bits());
+    let height = i64::from(from.y.to_bits());
+    (drop >= height).then(|| Fp::from_bits(((height << 16) / drop) as i32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_finds_the_near_face_of_a_block() {
+        let solid = block(0, 0, 10, 10, 0, 20);
+        let half = Some(Fp::lit("0.5"));
+        assert_eq!(solid.first_touch(Vec3Fp::ints(-15, 5, 0), Vec3Fp::ints(20, 0, 0)), half);
+        assert_eq!(solid.first_touch(Vec3Fp::ints(15, 5, 0), Vec3Fp::ints(-20, 0, 0)), half);
+        assert_eq!(solid.first_touch(Vec3Fp::ints(-15, 5, 0), Vec3Fp::ints(9, 0, 0)), None, "too short");
+        assert_eq!(solid.first_touch(Vec3Fp::ints(-15, 5, 6), Vec3Fp::ints(20, 0, 0)), None, "to one side");
+        assert_eq!(solid.first_touch(Vec3Fp::ints(-15, 25, 0), Vec3Fp::ints(20, 0, 0)), None, "over it");
+        assert_eq!(solid.first_touch(Vec3Fp::ints(0, 5, 0), Vec3Fp::ints(20, 0, 0)), Some(Fp::ZERO), "from inside");
+    }
+
+    #[test]
+    fn the_grid_finds_what_looking_at_every_block_finds() {
+        let arena = Arena::colony();
+        let mut dice = 7_u32;
+        let mut roll = |most: i32| {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as i32 % (most * 2) - most
+        };
+        let mut touches = 0;
+        for _ in 0..20_000 {
+            let from = Vec3Fp::ints(roll(1_000), roll(60) + 61, roll(1_000));
+            let way = Vec3Fp::ints(roll(30), roll(30), roll(30));
+            let slow = arena.first_touch(from, way);
+            assert_eq!(arena.first_touch_nearby(from, way), slow, "from {from:?} along {way:?}");
+            touches += u32::from(slow.is_some());
+        }
+        assert!(touches > 1_000, "only {touches} touched anything");
     }
 }

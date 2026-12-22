@@ -1,0 +1,218 @@
+//! Drives a mech the way a person does: it looks at the world, turns its aim no faster than its
+//! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
+
+use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
+use crate::mech::{Buttons, Input, Mech};
+use crate::world::World;
+
+/// What it remembers from tick to tick. Part of the game's state: copy it along with the [`World`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bot {
+    dice: u32,
+    yaw: u16,
+    pitch: i16,
+    /// The side it is circling to, and ticks until it thinks again.
+    strafe: i8,
+    strafe_ticks: u16,
+    /// Ticks to go on climbing.
+    climb_ticks: u16,
+    /// Ticks since it last saw its target.
+    lost_ticks: u16,
+    /// Ticks it has been pushing without getting anywhere.
+    stuck_ticks: u16,
+    /// Ticks until a dodge it decided on, and until it will consider another. 0 is none.
+    dodge_in: u16,
+    dodge_rest: u16,
+    /// Ticks each weapon stays quiet once it is loaded: cannon, missiles, plasma.
+    patience: [u16; 3],
+}
+
+impl Bot {
+    /// The same seed and the same game always play the same way.
+    pub fn new(seed: u32, yaw: u16) -> Self {
+        Self {
+            dice: seed.wrapping_mul(2_654_435_769) | 1,
+            yaw,
+            pitch: 0,
+            strafe: 1,
+            strafe_ticks: 0,
+            climb_ticks: 0,
+            lost_ticks: 0,
+            stuck_ticks: 0,
+            dodge_in: 0,
+            dodge_rest: 0,
+            patience: [40, 90, 60],
+        }
+    }
+
+    /// 0 to `most` - 1.
+    fn roll(&mut self, most: u16) -> u16 {
+        self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((self.dice >> 16) % u32::from(most.max(1))) as u16
+    }
+
+    /// What it does this tick with the mech at `me`.
+    pub fn think(&mut self, world: &World, me: usize) -> Input {
+        let tuning = &world.tuning;
+        let mech = &world.mechs[me];
+        for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
+            *timer = timer.saturating_sub(1);
+        }
+        let idle = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        let others = world.mechs.iter().enumerate().filter(|(index, other)| *index != me && other.alive());
+        let nearest = others.min_by_key(|(_, other)| (other.position - mech.position).length_squared());
+        let Some((_, target)) = nearest.filter(|_| mech.alive()) else {
+            return idle;
+        };
+        let gap = target.middle() - mech.middle();
+        let far = gap.length();
+        let sight = world.arena.in_sight(mech.middle(), target.middle());
+        self.lost_ticks = if sight { 0 } else { self.lost_ticks.saturating_add(1) };
+
+        self.look_at(target, mech, turn_per_tick(tuning.bot_aim));
+        let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        if tuning.bot_moves > 0 {
+            self.move_about(world, mech, target, far, sight, &mut input);
+            self.dodge(world, me, &mut input);
+        }
+        if tuning.bot_fights > 0 && sight {
+            self.shoot(world, mech, far, &mut input);
+        }
+        input
+    }
+
+    fn look_at(&mut self, target: &Mech, mech: &Mech, most: i32) {
+        // From where the view looks from, so that the target ends up in the middle of it.
+        let way = target.middle() - (mech.position + Vec3Fp::up(fp_int(20)));
+        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);
+        let pitch = i32::from(angle_of(way.flat().length(), way.y) as i16);
+        self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
+    }
+
+    fn move_about(&mut self, world: &World, mech: &Mech, target: &Mech, far: Fp, sight: bool, input: &mut Input) {
+        let tuning = &world.tuning;
+        if self.strafe_ticks == 0 {
+            self.strafe = if self.roll(100) < 65 { -self.strafe } else { self.strafe };
+            self.strafe_ticks = 45 + self.roll(100);
+            // Now and then it takes to the air.
+            if self.roll(100) < 30 && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
+                self.climb_ticks = 25 + self.roll(50);
+            }
+        }
+        let range = tuning.bot_range;
+        input.move_right = self.strafe * 127;
+        input.move_forward = if !sight || far > range + range / 4 {
+            127
+        } else if far < range - range / 3 {
+            -127
+        } else {
+            0
+        };
+
+        // Up and over what it can't get round, or after a target that is higher.
+        let pushed = mech.velocity.flat().length_squared() < wide_mul(fp_int(15), fp_int(15)) && !mech.charging;
+        self.stuck_ticks = if pushed { self.stuck_ticks + 1 } else { 0 };
+        if self.stuck_ticks > 25 {
+            self.strafe = -self.strafe;
+            (self.stuck_ticks, self.climb_ticks) = (0, 70);
+        }
+        let above = target.position.y > mech.position.y + fp_int(25);
+        if (above || self.lost_ticks > 90) && mech.energy > mul(tuning.energy_max, Fp::lit("0.55")) {
+            self.climb_ticks = self.climb_ticks.max(20);
+        }
+        let spare = mech.energy > mul(tuning.energy_max, Fp::lit("0.25"));
+        // A jump takes a new press, and climbing takes a held one.
+        if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+
+        // A long way off, it comes in on the afterburner.
+        let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
+        let from_far = far > range + fp_int(330);
+        if mech.charging {
+            if mech.charge < Fp::ONE {
+                input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            }
+        } else if from_far && ready && sight && mech.burn_ticks == 0 && !mech.coasting {
+            input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+        }
+        // Close enough: break out of it to one side.
+        if mech.burn_ticks > 0 {
+            input.move_right = 0;
+            if far < range {
+                (input.move_right, input.move_forward) = (self.strafe * 127, 0);
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+        }
+    }
+
+    /// Quick boosts out of the way of what is about to arrive, if it notices.
+    fn dodge(&mut self, world: &World, me: usize, input: &mut Input) {
+        if self.dodge_in > 0 {
+            self.dodge_in -= 1;
+            if self.dodge_in == 0 {
+                (input.move_right, input.move_forward) = (self.strafe * 127, 0);
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+            return;
+        }
+        if self.dodge_rest > 0 || world.mechs[me].burnout || !threatened(world, me) {
+            return;
+        }
+        // One decision for everything that arrives together.
+        self.dodge_rest = 40 + self.roll(25);
+        if fp_int(i32::from(self.roll(100))) < world.tuning.bot_dodge {
+            self.dodge_in = 1 + self.roll(7);
+            // The way it is already going is quicker to follow, so sometimes it goes the other.
+            if self.roll(100) < 40 {
+                self.strafe = -self.strafe;
+            }
+        }
+    }
+
+    fn shoot(&mut self, world: &World, mech: &Mech, far: Fp, input: &mut Input) {
+        let wait = ticks(world.tuning.bot_wait);
+        let weapons = &mech.weapons;
+        // It waits for a lock: a shot without one is a guess.
+        let ready = [
+            (weapons.cannon_wait == 0 && mech.locked, Buttons::CANNON, 1),
+            (weapons.missile_wait == 0 && mech.locked, Buttons::MISSILES, 3),
+            (weapons.plasma_wait == 0 && mech.locked && far < 420, Buttons::PLASMA, 2),
+        ];
+        for (index, (ready, button, slow)) in ready.into_iter().enumerate() {
+            if !ready {
+                continue;
+            }
+            if self.patience[index] > 0 {
+                self.patience[index] -= 1;
+                continue;
+            }
+            input.buttons = input.buttons.with(button);
+            self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
+        }
+    }
+}
+
+/// Whether anything of somebody else's will reach this mech very soon if neither changes course.
+fn threatened(world: &World, me: usize) -> bool {
+    /// How soon, in seconds.
+    const SOON: FpWide = FpWide::lit("0.33");
+    let mech = &world.mechs[me];
+    world.projectiles.iter().any(|projectile| {
+        // Nobody reacts to a shot the moment it leaves the barrel.
+        if usize::from(projectile.owner) == me || projectile.age < 9 {
+            return false;
+        }
+        let from = projectile.position - mech.middle();
+        let going = projectile.velocity - mech.velocity;
+        let speed = going.length_squared();
+        if speed < FpWide::ONE {
+            return false;
+        }
+        let when = -from.wide_dot(going) / speed;
+        when > FpWide::ZERO && when < SOON && {
+            let miss = from + going.scaled(Fp::from_num(when));
+            miss.length_squared() < wide_mul(fp_int(11), fp_int(11))
+        }
+    })
+}

@@ -5,13 +5,13 @@ use crate::Draw;
 use crate::controls::Controls;
 use crate::offscreen::Offscreen;
 use crate::scene::Sky;
-use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::camera::{RenderTarget, ShadowLodOrigin};
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use mech_sim::EventKind;
+use mech_sim::{EventKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -63,7 +63,7 @@ fn follow(
     view: Res<ViewTuning>,
     controls: Res<Controls>,
     sim: Res<Sim>,
-    shown: Res<Shown>,
+    all_shown: Res<Shown>,
     mut happened: MessageReader<Happened>,
     mut chase: ResMut<Chase>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
@@ -71,11 +71,11 @@ fn follow(
 ) {
     let chase = &mut *chase;
     let seconds = time.delta_secs();
-    let mech = sim.player();
+    let (mech, shown) = (sim.player(), all_shown.player());
     let tuning = &sim.world.tuning;
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
 
-    for Happened(event) in happened.read() {
+    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         match event.kind {
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;
@@ -85,7 +85,12 @@ fn follow(
             EventKind::QuickBoost { .. } => chase.trauma += 0.35,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::HitWall { .. } => chase.trauma += 0.9,
-            EventKind::Jumped | EventKind::Burnout | EventKind::Recovered => {}
+            EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
+            EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
+            EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
+            EventKind::Staggered => chase.trauma += 0.6,
+            EventKind::Destroyed { .. } => chase.trauma += 1.0,
+            _ => {}
         }
     }
 

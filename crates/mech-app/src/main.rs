@@ -1,4 +1,4 @@
-//! The game: a window, the arena, and one mech to move about in.
+//! The game: a window, the arena, your mech and a bot to fight.
 //!
 //! The simulation (`mech-sim`) runs 60 times a second whatever the frame rate. Everything here
 //! reads it, smooths between its last two ticks, and sends it one input per tick.
@@ -8,14 +8,17 @@
 mod animate;
 mod autotest;
 mod camera;
+mod combat;
 mod controls;
 mod effects;
 mod frame_stats;
 mod hud;
+mod loading;
 mod offscreen;
 mod panel;
 mod scene;
 mod sim;
+mod targeting;
 mod view_tuning;
 
 use bevy::prelude::*;
@@ -98,12 +101,15 @@ fn main() {
         .configure_sets(Update, (Draw::Mech, Draw::Camera, Draw::Effects, Draw::Hud).chain())
         .add_plugins((
             offscreen::plugin,
+            loading::plugin,
             sim::plugin,
             controls::plugin,
             scene::plugin,
             animate::plugin,
             camera::plugin,
             effects::plugin,
+            combat::plugin,
+            targeting::plugin,
             hud::plugin,
             panel::plugin,
             frame_stats::plugin,

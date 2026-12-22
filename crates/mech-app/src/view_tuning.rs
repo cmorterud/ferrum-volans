@@ -57,6 +57,7 @@ view_tuning! {
     pad_speed = 1.0, 0.1 ..= 4.0 by 0.05 "x", "Right stick look";
     pad_dead_zone = 0.14, 0.02 ..= 0.4 by 0.02 "", "Share of a stick's travel ignored in the middle";
     invert_y = 0.0, 0.0 ..= 1.0 by 1.0 "", "1 makes up look down";
+    track_rate = 7.0, 0.5 ..= 30.0 by 0.5 "/s", "How hard the view follows a locked target, with tracking on";
     rumble = 1.0, 0.0 ..= 1.0 by 0.1 "x", "Controller rumble";
     fov = 58.0, 30.0 ..= 100.0 by 1.0 "deg", "Vertical field of view, standing still";
     fov_boost = 7.0, 0.0 ..= 40.0 by 1.0 "deg", "Extra at boost speed";

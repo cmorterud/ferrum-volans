@@ -1,0 +1,159 @@
+//! The detailed look of what breaks: a model over each plain box, and torn scraps over its pieces.
+//! `props.rs` decides what stands and where pieces fly. This only covers its boxes.
+
+use crate::Draw;
+use crate::look::{Detailed, Look, Style, art_shows};
+use crate::props::{Piece, Standing, lying};
+use crate::sim::{Sim, vec3};
+use bevy::camera::visibility::RenderLayers;
+use bevy::prelude::*;
+use mech_art::models::Workshop;
+use mech_sim::PropKind;
+use std::f32::consts::FRAC_PI_2;
+
+/// Models of scraps for each kind of thing.
+const SCRAPS: usize = 3;
+
+type Parts = Vec<(Handle<Mesh>, Handle<StandardMaterial>)>;
+
+/// The scraps of everything, by the name of what they come from.
+#[derive(Resource)]
+struct Scraps(Vec<(&'static str, Vec<Parts>)>);
+
+/// On the parts of a model that stands: its paint whole and scorched, and which one shows.
+#[derive(Component)]
+struct Paints {
+    prop: usize,
+    both: [Handle<StandardMaterial>; 2],
+    scorched: bool,
+}
+
+/// Covers one piece: which of its uses it was last dressed for.
+#[derive(Component, Default)]
+struct Cover(u32);
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, uncover.run_if(resource_changed::<Look>))
+        .add_systems(Update, (cover, scorch).after(Draw::Effects).run_if(art_shows).run_if(resource_exists::<Scraps>));
+}
+
+/// Containers come in three colors.
+fn model(kind: PropKind, index: usize) -> &'static str {
+    match kind {
+        PropKind::Cargo => ["cargo_a", "cargo_b", "cargo_c", "cargo_b", "cargo_a"][index % 5],
+        PropKind::Tank => "tank",
+        PropKind::Mast => "mast",
+        PropKind::Barrier => "barrier",
+    }
+}
+
+/// Puts a model over every prop, and room for a scrap over every piece.
+pub fn dress(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    mut workshop: Workshop,
+    standing: Query<(Entity, &Standing)>,
+    pieces: Query<Entity, With<Piece>>,
+) {
+    for (entity, &Standing(index)) in &standing {
+        let prop = &sim.world.arena.props()[index];
+        let size = vec3(prop.solid.max) - vec3(prop.solid.min);
+        let along = if prop.kind == PropKind::Barrier { size.z > size.x } else { size.x > size.z };
+        // The box is a cube stretched to its size, so what hangs from it has to be shrunk back.
+        let shrink = if along { Vec3::new(size.z, size.y, size.x) } else { size }.recip();
+        let place = Transform {
+            translation: Vec3::NEG_Y * 0.5,
+            rotation: Quat::from_rotation_y(if along { FRAC_PI_2 } else { 0.0 }),
+            scale: shrink,
+        };
+        let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
+        for (mesh, material) in workshop.prop(model(prop.kind, index)) {
+            let both = [material.clone(), workshop.scorched(&material)];
+            let paints = Paints { prop: index, both, scorched: false };
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), paints, ChildOf(cover)));
+        }
+    }
+    let mut scraps = Vec::new();
+    for name in ["cargo_a", "cargo_b", "cargo_c", "tank", "mast", "barrier"] {
+        scraps.push((name, (0..SCRAPS).map(|i| workshop.prop(&format!("{name}_scrap{i}"))).collect()));
+    }
+    let most = scraps.iter().flat_map(|(_, all): &(_, Vec<Parts>)| all).map(Vec::len).max().unwrap_or(0);
+    let nothing = (Mesh3d::default(), MeshMaterial3d::<StandardMaterial>::default());
+    for entity in &pieces {
+        let cover =
+            commands.spawn((Detailed, Cover::default(), Transform::default(), Visibility::default(), ChildOf(entity))).id();
+        for _ in 0..most {
+            commands.spawn((nothing.clone(), ChildOf(cover)));
+        }
+    }
+    commands.insert_resource(Scraps(scraps));
+}
+
+/// A box with a model over it is drawn on no layer. Hiding it would hide the model too.
+fn uncover(mut commands: Commands, look: Res<Look>, boxes: Query<Entity, Or<(With<Standing>, With<Piece>)>>) {
+    for entity in &boxes {
+        match look.shown {
+            Style::Art => commands.entity(entity).insert(RenderLayers::none()),
+            Style::Plain => commands.entity(entity).remove::<RenderLayers>(),
+        };
+    }
+}
+
+/// Something that has taken half of what it can looks it.
+fn scorch(sim: Res<Sim>, mut parts: Query<(&mut Paints, &mut MeshMaterial3d<StandardMaterial>)>) {
+    for (mut paints, mut material) in &mut parts {
+        let armor = sim.world.arena.props()[paints.prop].kind.armor(&sim.world.tuning);
+        let scorched = sim.world.props[paints.prop].damage * 2 > armor;
+        if scorched != paints.scorched {
+            paints.scorched = scorched;
+            material.0 = paints.both[usize::from(scorched)].clone();
+        }
+    }
+}
+
+/// Gives each piece that has just come loose a scrap of what it came from.
+fn cover(
+    sim: Res<Sim>,
+    scraps: Res<Scraps>,
+    pieces: Query<&Piece>,
+    mut covers: Query<(&mut Cover, &mut Transform, &ChildOf, &Children)>,
+    mut parts: Query<(&mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    for (mut cover, mut transform, parent, children) in &mut covers {
+        let Ok(piece) = pieces.get(parent.0) else { continue };
+        if piece.uses == cover.0 {
+            continue;
+        }
+        cover.0 = piece.uses;
+        let name = model(sim.world.arena.props()[piece.of].kind, piece.of);
+        let Some((_, all)) = scraps.0.iter().find(|(of, _)| *of == name) else { continue };
+        // A scrap is thin from top to bottom, and has to be thin where the piece is.
+        transform.rotation = lying(piece.half).inverse();
+        let scrap = &all[(parent.0.index_u32() + piece.uses) as usize % all.len()];
+        for (index, child) in children.iter().enumerate() {
+            if let Ok((mut mesh, mut material)) = parts.get_mut(child) {
+                let (of, paint) = scrap.get(index).cloned().unwrap_or_default();
+                (mesh.0, material.0) = (of, paint);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_that_breaks_has_a_model_and_scraps() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/props.glb")).unwrap();
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
+        for (index, prop) in mech_sim::Arena::colony().props().iter().enumerate() {
+            let name = model(prop.kind, index);
+            assert!(text.contains(&format!("\"{name}\"")), "art/blender/props.py has to make {name}");
+            for scrap in 0..SCRAPS {
+                assert!(text.contains(&format!("\"{name}_scrap{scrap}\"")), "{name} needs scrap {scrap}");
+            }
+        }
+    }
+}

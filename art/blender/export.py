@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena]
+python export.py <out dir> [mech] [colony] [arena] [props]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -128,7 +128,7 @@ def export(parts, path, reach, samples, grain, apart=False):
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    what = sys.argv[2:] or ["mech", "colony", "arena"]
+    what = sys.argv[2:] or ["mech", "colony", "arena", "props"]
     if "mech" in what:
         import mech
         reset()
@@ -141,3 +141,7 @@ if __name__ == "__main__":
         import arena
         reset()
         export(arena.build_parts(), out / "arena.glb", 9.0, 12, 0.12, apart=True)
+    if "props" in what:
+        import props
+        reset()
+        export(props.build_parts(), out / "props.glb", 5.0, 16, 0.3, apart=True)

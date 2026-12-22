@@ -11,6 +11,7 @@ use crate::design::Designs;
 use crate::editor::{self, Editor, Stage};
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
+use crate::props_art;
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
@@ -108,6 +109,7 @@ fn build(
     let arena = &sim.world.arena;
     workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
+    commands.run_system_cached(props_art::dress);
     for mech in 0..sim.world.mechs.len() {
         let made = Made::of(&designs, mech);
         let body = workshop.mech(&mut commands, root, &made.livery, &made.kit);

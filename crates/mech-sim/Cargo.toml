@@ -1,0 +1,16 @@
+# The simulation. Nothing here draws, plays sound or reads a clock. The dependency list keeps it
+# that way: no graphics, window or audio crate is reachable from here.
+[package]
+name = "mech-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixed = "1.31"
+
+[lints.clippy]
+# Float results can differ between machines and compilers, so the simulation has none.
+float_arithmetic = "deny"

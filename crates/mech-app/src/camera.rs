@@ -1,0 +1,208 @@
+//! The chase camera. It looks exactly where the player looks, with no delay, but its place lags
+//! behind: the mech pulls away under power and the camera hauls after it.
+
+use crate::Draw;
+use crate::controls::Controls;
+use crate::offscreen::Offscreen;
+use crate::scene::Sky;
+use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::view_tuning::ViewTuning;
+use bevy::camera::{RenderTarget, ShadowLodOrigin};
+
+use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
+use mech_sim::EventKind;
+
+/// Kept clear around the camera, so that a wall is never cut open.
+const CLEAR: f32 = 1.5;
+/// Its height above the feet when it is right up against the mech.
+const CLOSE_UP: f32 = 15.0;
+/// How many distances are tried, from full to closest.
+const STEPS: u32 = 16;
+/// The most the camera shakes, in radians, at full strength.
+const SHAKE: f32 = 0.045;
+
+#[derive(Component)]
+pub struct ChaseCamera;
+
+#[derive(Resource, Default)]
+struct Chase {
+    /// How far the mech has pulled away from where the camera thinks it is.
+    lag: Vec3,
+    last: Vec3,
+    /// How much of its full distance back it is, which drops when a wall is in the way.
+    share: f32,
+    fov: f32,
+    roll: f32,
+    /// 0 to 1. The shake is its square, so small knocks barely show.
+    trauma: f32,
+    /// A dip on landing, and its speed.
+    dip: f32,
+    dip_speed: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(Update, follow.in_set(Draw::Camera));
+}
+
+fn spawn(mut commands: Commands, offscreen: Option<Res<Offscreen>>) {
+    let mut camera = commands.spawn((
+        ChaseCamera,
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection { near: 0.5, far: 20_000.0, ..default() }),
+        Bloom::NATURAL,
+    ));
+    if let Some(offscreen) = offscreen {
+        // Readouts and shadows look for the camera of the primary window, and there isn't one.
+        camera.insert((RenderTarget::Image(offscreen.image.clone().into()), IsDefaultUiCamera, ShadowLodOrigin));
+    }
+}
+
+fn follow(
+    time: Res<Time>,
+    view: Res<ViewTuning>,
+    controls: Res<Controls>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    mut happened: MessageReader<Happened>,
+    mut chase: ResMut<Chase>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
+) {
+    let chase = &mut *chase;
+    let seconds = time.delta_secs();
+    let mech = sim.player();
+    let tuning = &sim.world.tuning;
+    let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
+
+    for Happened(event) in happened.read() {
+        match event.kind {
+            EventKind::Landed { speed } => {
+                let hard = speed.to_num::<f32>() / 95.0;
+                chase.trauma += hard * hard * 0.6;
+                chase.dip_speed -= hard * 32.0;
+            }
+            EventKind::QuickBoost { .. } => chase.trauma += 0.35,
+            EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
+            EventKind::HitWall { .. } => chase.trauma += 0.9,
+            EventKind::Jumped | EventKind::Burnout | EventKind::Recovered => {}
+        }
+    }
+
+    // The lag a thing following at this rate settles to, worked out exactly, so that it is the
+    // same at any frame rate and doesn't quiver when frames vary.
+    let moved = shown.position - chase.last;
+    chase.last = shown.position;
+    if moved.length() > 60.0 {
+        // It was put somewhere else, not moved.
+        chase.lag = Vec3::ZERO;
+    } else if seconds > 0.0 {
+        // Half of it up and down: a mech that falls out of the picture can't be landed.
+        let settles = moved * Vec3::new(1.0, 0.45, 1.0) / seconds / view.camera_follow;
+        chase.lag =
+            (settles + (chase.lag - settles) * (-view.camera_follow * seconds).exp()).clamp_length_max(view.camera_most_lag);
+    }
+
+    // Wider with speed: up to boost speed, then on up to the afterburner's.
+    let speed = shown.velocity.length();
+    let (boost, burn) = (tuning.boost_speed.to_num::<f32>(), tuning.burn_speed.to_num::<f32>());
+    let charge = if mech.charging { mech.charge.to_num::<f32>() } else { 0.0 };
+    let beyond = ((speed - boost) / (burn - boost).max(1.0)).clamp(0.0, 1.0);
+    let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge;
+    if chase.fov == 0.0 {
+        chase.fov = wide;
+        chase.share = 1.0;
+    }
+    chase.fov += (wide - chase.fov) * ease(if wide > chase.fov { 9.0 } else { 3.5 });
+
+    let look = Quat::from_euler(EulerRot::YXZ, controls.yaw, controls.pitch, 0.0);
+    let sideways = (shown.velocity.dot(look * Vec3::X) / boost.max(1.0)).clamp(-1.5, 1.5);
+    chase.roll += (-sideways * view.camera_roll.to_radians() - chase.roll) * ease(5.0);
+
+    // A burn and a full charge rumble for as long as they last.
+    let rumble = if mech.burn_ticks > 0 { 0.5 } else { charge * charge * 0.42 };
+    chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
+    let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
+    chase.dip_speed += pull * seconds.min(0.03);
+    chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
+
+    // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
+    let place = |share: f32| {
+        let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
+        let mut at = shown.position - chase.lag
+            + Vec3::Y * (up + chase.dip)
+            + look * Vec3::new(view.camera_side, 0.0, view.camera_back) * share;
+        at.y = at.y.max(CLEAR);
+        at
+    };
+    // The furthest back that still sees the mech. It moves there quickly but not in one frame,
+    // unless that would leave it inside a wall.
+    let chest = shown.position + Vec3::Y * 11.0;
+    let in_sight = |share: &f32| !blocked(&sim, chest, place(*share));
+    let seen = (1..=STEPS).rev().map(|step| step as f32 / STEPS as f32).find(in_sight).unwrap_or(1.0 / STEPS as f32);
+    chase.share += (seen - chase.share) * ease(if seen < chase.share { 20.0 } else { 5.0 });
+    if inside(&sim, place(chase.share)) {
+        chase.share = seen;
+    }
+    let at = place(chase.share);
+
+    let clock = time.elapsed_secs();
+    let strength = chase.trauma * chase.trauma * SHAKE * view.shake;
+    let wave = |a: f32, b: f32| (clock * a).sin() * 0.6 + (clock * b).sin() * 0.4;
+    let shake =
+        Quat::from_euler(EulerRot::YXZ, wave(61.0, 97.0) * strength, wave(73.0, 113.0) * strength, wave(53.0, 89.0) * strength);
+
+    let (mut transform, mut projection) = camera.into_inner();
+    transform.translation = at;
+    transform.rotation = look * Quat::from_rotation_z(chase.roll) * shake;
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.fov = chase.fov.to_radians();
+    }
+    sky.translation = at;
+}
+
+/// Every block, grown by the room kept around the camera.
+fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
+    sim.world.arena.solids.iter().map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
+}
+
+fn blocked(sim: &Sim, from: Vec3, to: Vec3) -> bool {
+    walls(sim).any(|(min, max)| enters(from, to - from, min, max).is_some())
+}
+
+fn inside(sim: &Sim, at: Vec3) -> bool {
+    walls(sim).any(|(min, max)| at.cmpgt(min).all() && at.cmplt(max).all())
+}
+
+/// Where a line from `from` along `way` enters a box, as a share of `way`. Nothing if it misses
+/// or starts inside.
+fn enters(from: Vec3, way: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+    let (mut first, mut last) = (f32::NEG_INFINITY, f32::INFINITY);
+    for axis in 0..3 {
+        if way[axis].abs() < 1e-6 {
+            if from[axis] < min[axis] || from[axis] > max[axis] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((min[axis] - from[axis]) / way[axis], (max[axis] - from[axis]) / way[axis]);
+        first = first.max(a.min(b));
+        last = last.min(a.max(b));
+    }
+    (first <= last && (0.0..=1.0).contains(&first)).then_some(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_finds_the_near_face_of_a_box() {
+        let (min, max) = (Vec3::new(-1.0, -1.0, 4.0), Vec3::new(1.0, 1.0, 6.0));
+        assert_eq!(enters(Vec3::ZERO, Vec3::Z * 8.0, min, max), Some(0.5));
+        assert_eq!(enters(Vec3::ZERO, Vec3::Z * 3.0, min, max), None, "too short");
+        assert_eq!(enters(Vec3::ZERO, Vec3::NEG_Z * 8.0, min, max), None, "wrong way");
+        assert_eq!(enters(Vec3::X * 2.0, Vec3::Z * 8.0, min, max), None, "to one side");
+        assert_eq!(enters(Vec3::Z * 5.0, Vec3::Z * 8.0, min, max), None, "from inside");
+    }
+}

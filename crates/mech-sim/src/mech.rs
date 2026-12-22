@@ -1,0 +1,448 @@
+//! One mech: what it is told, what it remembers, and how it moves.
+
+use crate::arena::Arena;
+use crate::body;
+use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
+use crate::tuning::Tuning;
+use crate::world::EventKind;
+
+/// Half its width.
+pub const RADIUS: Fp = fp_int(4);
+pub const HEIGHT: Fp = fp_int(17);
+
+/// How long a press a little too early still counts.
+const PRESS_REMEMBERED: u16 = 8;
+/// How long after walking off a ledge a jump still counts.
+const LEDGE_GRACE: u16 = 7;
+
+/// The buttons held during a tick. The simulation works out presses from the tick before.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Buttons(pub u8);
+
+impl Buttons {
+    /// Press to jump, hold to climb.
+    pub const JUMP: Self = Self(1);
+    pub const QUICK_BOOST: Self = Self(1 << 1);
+    /// Turns boost on or off.
+    pub const BOOST: Self = Self(1 << 2);
+    /// Turns hover on or off, in the air.
+    pub const HOVER: Self = Self(1 << 3);
+    /// Hold to charge the afterburner, let go to launch.
+    pub const AFTERBURNER: Self = Self(1 << 4);
+
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+/// Everything a player or a bot tells its mech for one tick. Whole numbers only, so that a
+/// recording or a network message repeats it exactly.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Input {
+    /// The stick, -127 to 127: right and forward, as seen along `yaw`.
+    pub move_right: i8,
+    pub move_forward: i8,
+    /// Where it aims, 65,536 to a full turn. 0 is -z, and more turns left.
+    pub yaw: u16,
+    /// Up is positive, in the same units.
+    pub pitch: i16,
+    pub buttons: Buttons,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mech {
+    /// The middle of its feet.
+    pub position: Vec3Fp,
+    pub velocity: Vec3Fp,
+    pub aim_yaw: u16,
+    pub aim_pitch: i16,
+    /// The way the body faces, which follows the aim.
+    pub body_yaw: u16,
+    pub grounded: bool,
+    /// Boost is switched on. It pushes only while the stick is over.
+    pub boosting: bool,
+    pub hovering: bool,
+    /// Going up on thrusters this tick.
+    pub climbing: bool,
+    /// How much of its thrust boost is giving, 0 to 1. It builds up and dies away.
+    pub thrust: Fp,
+    pub energy: Fp,
+    /// The tank ran dry, and nothing that costs energy works until it has refilled some.
+    pub burnout: bool,
+    /// The way the current or last quick boost went.
+    pub quick_direction: Vec2Fp,
+    /// Ticks until a quick boost that was asked for fires.
+    pub quick_windup: u16,
+    /// Ticks left of the current quick boost.
+    pub quick_ticks: u16,
+    /// Ticks until another is allowed.
+    pub quick_cooldown: u16,
+    /// Braced and charging the afterburner.
+    pub charging: bool,
+    /// How full the charge is, 0 to 1. During a burn, what it was launched with.
+    pub charge: Fp,
+    /// Ticks left of the afterburner.
+    pub burn_ticks: u16,
+    /// Where the afterburner is headed, which steers toward the aim.
+    pub burn_yaw: u16,
+    pub burn_pitch: i16,
+    /// Still carrying speed from a burn that has ended.
+    pub coasting: bool,
+    /// Ticks left of recovering from a heavy landing.
+    pub landing_ticks: u16,
+    pub(crate) quick_pressed: u16,
+    pub(crate) jump_pressed: u16,
+    pub(crate) ledge_grace: u16,
+    pub(crate) climb_wait: u16,
+    pub(crate) regen_wait: u16,
+    pub(crate) held: Buttons,
+}
+
+impl Mech {
+    pub fn new(position: Vec3Fp, yaw: u16, tuning: &Tuning) -> Self {
+        Self {
+            position,
+            velocity: Vec3Fp::ZERO,
+            aim_yaw: yaw,
+            aim_pitch: 0,
+            body_yaw: yaw,
+            grounded: position.y == 0,
+            boosting: true,
+            hovering: false,
+            climbing: false,
+            thrust: Fp::ZERO,
+            energy: tuning.energy_max,
+            burnout: false,
+            quick_direction: Vec2Fp::ZERO,
+            quick_windup: 0,
+            quick_ticks: 0,
+            quick_cooldown: 0,
+            charging: false,
+            charge: Fp::ZERO,
+            burn_ticks: 0,
+            burn_yaw: yaw,
+            burn_pitch: 0,
+            coasting: false,
+            landing_ticks: 0,
+            quick_pressed: 0,
+            jump_pressed: 0,
+            ledge_grace: 0,
+            climb_wait: 0,
+            regen_wait: 0,
+            held: Buttons::default(),
+        }
+    }
+
+    pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, arena: &Arena, mut event: impl FnMut(EventKind)) {
+        self.read_buttons(input);
+        self.turn(input, tuning);
+        let stick = stick_direction(input);
+        self.quick_boost(stick, input.yaw, tuning, &mut event);
+        self.charge_afterburner(input, tuning, &mut event);
+        self.build_thrust(stick, tuning);
+        if self.burn_ticks > 0 {
+            self.burn(input, stick, tuning);
+        } else {
+            self.move_flat(stick, tuning, &mut event);
+            self.move_up_or_down(input, tuning, &mut event);
+        }
+
+        let was_grounded = self.grounded;
+        let speed_before = self.velocity.flat().length();
+        let contact = body::advance(arena, &mut self.position, &mut self.velocity, was_grounded, tuning.step_height);
+        self.grounded = contact.grounded;
+        if self.grounded {
+            self.hovering = false;
+            self.ledge_grace = LEDGE_GRACE;
+        }
+        if let Some(speed) = contact.landed {
+            if speed > tuning.heavy_landing && self.burn_ticks == 0 {
+                self.landing_ticks = ticks(tuning.landing_time);
+            }
+            event(EventKind::Landed { speed });
+        }
+        if self.burn_ticks > 0 {
+            self.end_burn_on_a_wall(speed_before, tuning, &mut event);
+        }
+        self.refill(tuning, stick != Vec2Fp::ZERO, &mut event);
+    }
+
+    fn read_buttons(&mut self, input: Input) {
+        for timer in [
+            &mut self.quick_ticks,
+            &mut self.burn_ticks,
+            &mut self.quick_cooldown,
+            &mut self.landing_ticks,
+            &mut self.quick_pressed,
+            &mut self.jump_pressed,
+            &mut self.ledge_grace,
+            &mut self.climb_wait,
+            &mut self.regen_wait,
+        ] {
+            *timer = timer.saturating_sub(1);
+        }
+        let pressed = Buttons(input.buttons.0 & !self.held.0);
+        self.held = input.buttons;
+        if pressed.has(Buttons::JUMP) {
+            self.jump_pressed = PRESS_REMEMBERED;
+        }
+        if pressed.has(Buttons::QUICK_BOOST) {
+            self.quick_pressed = PRESS_REMEMBERED;
+        }
+        if pressed.has(Buttons::BOOST) {
+            self.boosting = !self.boosting;
+        }
+        if pressed.has(Buttons::HOVER) {
+            self.hovering = !self.hovering && !self.grounded && !self.burnout;
+        }
+    }
+
+    fn turn(&mut self, input: Input, tuning: &Tuning) {
+        self.aim_yaw = input.yaw;
+        self.aim_pitch = input.pitch;
+        self.body_yaw = turn_toward(self.body_yaw, input.yaw, turn_per_tick(tuning.turn_speed));
+    }
+
+    /// Starts one on a press, and fires it once its wind-up is over.
+    fn quick_boost(&mut self, stick: Vec2Fp, yaw: u16, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        let mut fires = false;
+        if self.quick_windup > 0 {
+            self.quick_windup -= 1;
+            fires = self.quick_windup == 0;
+        } else if self.quick_pressed > 0 && self.quick_cooldown == 0 && !self.burnout {
+            self.quick_pressed = 0;
+            // The way is chosen at the press. With the stick let go it is straight ahead.
+            self.quick_direction = if stick == Vec2Fp::ZERO { forward(yaw) } else { stick.normalized() };
+            self.quick_windup = ticks(tuning.quick_windup);
+            self.quick_cooldown = ticks(tuning.quick_cooldown);
+            fires = self.quick_windup == 0;
+        }
+        if fires {
+            self.quick_ticks = ticks(tuning.quick_time).max(1);
+            self.landing_ticks = 0;
+            // It breaks off a charge or a burn, which makes it the way out of a launch.
+            self.charging = false;
+            self.charge = Fp::ZERO;
+            self.burn_ticks = 0;
+            self.coasting = false;
+            event(EventKind::QuickBoost { direction: self.quick_direction });
+            self.spend(tuning.quick_cost, tuning, event);
+        }
+    }
+
+    /// Builds the charge while the button is held, and launches when it is let go.
+    fn charge_afterburner(&mut self, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        if self.burn_ticks > 0 || self.quick_ticks > 0 {
+            return;
+        }
+        let held = input.buttons.has(Buttons::AFTERBURNER);
+        if self.burnout {
+            self.charging = false;
+        } else if held && !self.charging {
+            self.charging = true;
+            self.charge = Fp::ZERO;
+        }
+        if !self.charging {
+            self.charge = Fp::ZERO;
+            return;
+        }
+        self.regen_wait = ticks(tuning.regen_delay).max(1);
+        self.charge = (self.charge + Fp::ONE / i32::from(ticks(tuning.burn_charge_time).max(1))).min(Fp::ONE);
+        // Let go too early, it launches as soon as there is enough to launch with.
+        if held || self.charge < tuning.burn_least_charge / 100 {
+            return;
+        }
+        self.charging = false;
+        self.coasting = true;
+        self.hovering = false;
+        self.climbing = false;
+        self.landing_ticks = 0;
+        self.burn_yaw = input.yaw;
+        self.burn_pitch = input.pitch;
+        self.burn_ticks = ticks(mul(tuning.burn_time, self.burn_strength(tuning))).max(1);
+        event(EventKind::Afterburner { charge: self.charge });
+        self.spend(tuning.burn_cost, tuning, event);
+    }
+
+    /// What share of a full launch this charge is worth.
+    fn burn_strength(&self, tuning: &Tuning) -> Fp {
+        let weakest = tuning.burn_weakest / 100;
+        weakest + mul(Fp::ONE - weakest, self.charge)
+    }
+
+    /// Flies where it was launched, turning slowly to the aim. Up and down count too.
+    fn burn(&mut self, input: Input, stick: Vec2Fp, tuning: &Tuning) {
+        let most = turn_per_tick(tuning.burn_turn);
+        self.burn_yaw = turn_toward(self.burn_yaw, input.yaw, most);
+        // Pitch never passes straight up or down, so it doesn't wrap.
+        let pitch = i32::from(self.burn_pitch);
+        self.burn_pitch = (pitch + (i32::from(input.pitch) - pitch).clamp(-most, most)) as i16;
+        if self.grounded {
+            self.burn_pitch = self.burn_pitch.max(0);
+        }
+        let ahead = forward(self.burn_yaw);
+        // Pulling back on the stick cuts it and brakes hard.
+        if stick.dot(ahead) < Fp::lit("-0.5") {
+            self.burn_ticks = 0;
+            self.coasting = false;
+        }
+        let speed = mul(tuning.burn_speed, self.burn_strength(tuning));
+        let (level, rise) = cos_sin(self.burn_pitch as u16);
+        let step = per_tick(tuning.burn_accel);
+        self.velocity = self.velocity.with_flat(self.velocity.flat().approach(ahead.scaled(mul(level, speed)), step));
+        self.velocity.y = approach(self.velocity.y, mul(rise, speed), step);
+        if self.velocity.y > 0 {
+            self.grounded = false;
+        }
+        self.regen_wait = ticks(tuning.regen_delay).max(1);
+    }
+
+    /// A glancing hit slides along; a square one ends the burn.
+    fn end_burn_on_a_wall(&mut self, speed_before: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        let lost = speed_before - self.velocity.flat().length();
+        if lost > tuning.heavy_landing && lost > speed_before / 2 {
+            self.burn_ticks = 0;
+            self.coasting = false;
+            self.landing_ticks = ticks(tuning.landing_time);
+            event(EventKind::HitWall { speed: lost });
+        }
+    }
+
+    fn build_thrust(&mut self, stick: Vec2Fp, tuning: &Tuning) {
+        /// How long thrust takes to die away.
+        const FADE: Fp = Fp::lit("0.25");
+        let pushing = self.boosting && !self.burnout && stick != Vec2Fp::ZERO;
+        let (target, seconds) = if pushing { (Fp::ONE, tuning.boost_spool) } else { (Fp::ZERO, FADE) };
+        self.thrust = approach(self.thrust, target, Fp::ONE / i32::from(ticks(seconds).max(1)));
+    }
+
+    fn move_flat(&mut self, stick: Vec2Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        let heading = self.velocity.flat();
+        if self.quick_ticks > 0 {
+            let next = heading.approach(self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            self.velocity = self.velocity.with_flat(next);
+            return;
+        }
+        let boosting = self.boosting && !self.burnout;
+        let top = if self.charging {
+            tuning.burn_brace_speed
+        } else if boosting {
+            tuning.boost_speed
+        } else {
+            tuning.walk_speed
+        };
+        let speed = heading.length();
+        let extra = speed > tuning.boost_speed.max(top);
+        self.coasting &= extra;
+        let braking = stick == Vec2Fp::ZERO || speed > top;
+        let mut rate = if extra {
+            if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake }
+        } else if self.charging {
+            tuning.burn_brace_brake
+        } else if braking {
+            if self.grounded { tuning.ground_brake } else { tuning.air_brake }
+        } else if boosting {
+            let full = if self.grounded { tuning.boost_accel } else { tuning.air_accel };
+            let kick = tuning.boost_kick / 100;
+            mul(full, kick + mul(Fp::ONE - kick, self.thrust))
+        } else if self.grounded {
+            tuning.walk_accel
+        } else {
+            tuning.air_accel
+        };
+        if self.landing_ticks > 0 {
+            rate = mul(rate, tuning.landing_grip / 100);
+        }
+        if boosting && !self.grounded && stick != Vec2Fp::ZERO {
+            self.spend(per_tick(tuning.air_boost_drain), tuning, event);
+        }
+        self.velocity = self.velocity.with_flat(heading.approach(stick.scaled(top), per_tick(rate)));
+    }
+
+    fn move_up_or_down(&mut self, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        self.climbing = false;
+        if self.charging {
+            // Braced: it holds its height while the charge builds.
+            self.velocity.y = approach(self.velocity.y, Fp::ZERO, per_tick(tuning.hover_accel));
+            return;
+        }
+        if self.jump_pressed > 0 && (self.grounded || self.ledge_grace > 0) {
+            self.jump_pressed = 0;
+            self.ledge_grace = 0;
+            self.grounded = false;
+            self.velocity.y = tuning.jump_speed;
+            self.climb_wait = ticks(tuning.climb_delay);
+            event(EventKind::Jumped);
+            return;
+        }
+        if self.grounded {
+            return;
+        }
+        let vertical = self.velocity.y;
+        self.velocity.y = if self.quick_ticks > 0 {
+            // A quick boost is flat: it stops a fall or a climb for as long as it burns.
+            approach(vertical, Fp::ZERO, per_tick(tuning.quick_accel))
+        } else if input.buttons.has(Buttons::JUMP) && self.climb_wait == 0 && !self.burnout {
+            self.climbing = true;
+            self.spend(per_tick(tuning.climb_drain), tuning, event);
+            approach(vertical, tuning.climb_speed, per_tick(tuning.climb_accel))
+        } else if self.hovering {
+            self.spend(per_tick(tuning.hover_drain), tuning, event);
+            approach(vertical, Fp::ZERO, per_tick(tuning.hover_accel))
+        } else {
+            (vertical - per_tick(tuning.gravity)).max(-tuning.fall_speed)
+        };
+    }
+
+    /// Takes energy. The last of the tank always buys something, and then the thrusters lock.
+    fn spend(&mut self, amount: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        if amount <= 0 {
+            return;
+        }
+        self.regen_wait = ticks(tuning.regen_delay).max(1);
+        self.energy = (self.energy - amount).max(Fp::ZERO);
+        if self.energy == 0 && !self.burnout {
+            self.burnout = true;
+            self.hovering = false;
+            event(EventKind::Burnout);
+        }
+    }
+
+    fn refill(&mut self, tuning: &Tuning, moving: bool, event: &mut impl FnMut(EventKind)) {
+        if self.regen_wait == 0 {
+            let rate = if !self.grounded {
+                tuning.regen_air
+            } else if self.boosting && moving && !self.burnout {
+                tuning.regen_boost
+            } else {
+                tuning.regen_ground
+            };
+            self.energy += per_tick(rate);
+        }
+        // Also when the tank was just made smaller.
+        self.energy = self.energy.min(tuning.energy_max);
+        if self.burnout && self.energy > 0 && self.energy >= mul(tuning.energy_max, tuning.burnout_until / 100) {
+            self.burnout = false;
+            event(EventKind::Recovered);
+        }
+    }
+}
+
+/// The way `yaw` looks along the ground.
+pub fn forward(yaw: u16) -> Vec2Fp {
+    let (cos, sin) = cos_sin(yaw);
+    Vec2Fp::new(-sin, -cos)
+}
+
+/// The stick turned to the world, no longer than 1.
+fn stick_direction(input: Input) -> Vec2Fp {
+    let part = |value: i8| Fp::from_bits(i32::from(value.max(-127)) * 65_536 / 127);
+    let ahead = forward(input.yaw);
+    let right = Vec2Fp::new(-ahead.z, ahead.x);
+    let stick = right.scaled(part(input.move_right)) + ahead.scaled(part(input.move_forward));
+    if stick.length() > Fp::ONE { stick.normalized() } else { stick }
+}

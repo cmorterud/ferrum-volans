@@ -1,0 +1,18 @@
+# The game: window, drawing, input. It reads the simulation and sends it one input per tick.
+[package]
+name = "mech-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mech-sim = { path = "../mech-sim" }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
+toml = "1"
+
+[lints.clippy]
+# A Bevy system asks for what it needs in its arguments, so both of these are ordinary here.
+too_many_arguments = "allow"
+type_complexity = "allow"

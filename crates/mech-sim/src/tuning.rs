@@ -1,0 +1,131 @@
+//! Every number that decides how a mech moves, in one table, so that the game can list them,
+//! change them while it runs and save them without naming each one again.
+
+use crate::math::Fp;
+
+/// One tunable number: what it is, how far it may go, and how to reach it in a [`Tuning`].
+pub struct Param {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub help: &'static str,
+    pub min: Fp,
+    pub max: Fp,
+    /// What one press changes it by.
+    pub step: Fp,
+    get: fn(&Tuning) -> Fp,
+    set: fn(&mut Tuning, Fp),
+}
+
+impl Param {
+    pub fn get(&self, tuning: &Tuning) -> Fp {
+        (self.get)(tuning)
+    }
+
+    /// Sets it, held within its range: the range is what the arithmetic is tested over.
+    pub fn set(&self, tuning: &mut Tuning, value: Fp) {
+        (self.set)(tuning, value.clamp(self.min, self.max));
+    }
+}
+
+macro_rules! tuning {
+    ($($name:ident = $default:literal, $min:literal ..= $max:literal by $step:literal $unit:literal, $help:literal;)*) => {
+        #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+        pub struct Tuning {
+            $(#[doc = $help] pub $name: Fp,)*
+        }
+
+        impl Default for Tuning {
+            fn default() -> Self {
+                Self { $($name: Fp::lit($default),)* }
+            }
+        }
+
+        impl Tuning {
+            pub const PARAMS: &'static [Param] = &[$(Param {
+                name: stringify!($name),
+                unit: $unit,
+                help: $help,
+                min: Fp::lit($min),
+                max: Fp::lit($max),
+                step: Fp::lit($step),
+                get: |tuning| tuning.$name,
+                set: |tuning, value| tuning.$name = value,
+            },)*];
+        }
+    };
+}
+
+tuning! {
+    walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
+    walk_accel = "140", "10" ..= "2000" by "10" "m/s2", "How fast walking reaches top speed";
+    boost_speed = "78", "10" ..= "250" by "2" "m/s", "Top speed with boost on";
+    boost_accel = "185", "10" ..= "2000" by "10" "m/s2", "Boost pickup on the ground, and how hard it turns";
+    boost_spool = "0.5", "0" ..= "2" by "0.05" "s", "WEIGHT: how long boost takes to build to full thrust";
+    boost_kick = "35", "5" ..= "100" by "5" "% of thrust", "WEIGHT: how much thrust boost starts with";
+    air_accel = "150", "10" ..= "2000" by "10" "m/s2", "The same in the air";
+    ground_brake = "125", "10" ..= "2000" by "10" "m/s2", "Slowing on the ground with the stick let go";
+    air_brake = "45", "0" ..= "2000" by "5" "m/s2", "Slowing in the air with the stick let go";
+    quick_speed = "210", "10" ..= "400" by "5" "m/s", "Speed of a quick boost";
+    quick_windup = "0.05", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: from the press to the quick boost firing";
+    quick_time = "0.2", "0.02" ..= "1" by "0.0167" "s", "How long a quick boost holds that speed";
+    quick_accel = "4000", "100" ..= "20000" by "250" "m/s2", "How fast a quick boost gets to speed";
+    quick_brake = "520", "10" ..= "5000" by "20" "m/s2", "How fast its extra speed bleeds off after";
+    quick_cooldown = "0.5", "0" ..= "3" by "0.05" "s", "From one quick boost to the next";
+    quick_cost = "17", "0" ..= "100" by "1" "energy", "What one quick boost costs";
+    burn_charge_time = "0.9", "0.05" ..= "5" by "0.05" "s", "AFTERBURNER: holding it this long is a full charge";
+    burn_least_charge = "35", "0" ..= "100" by "5" "% of full", "AFTERBURNER: let go sooner and it waits for this much";
+    burn_brace_speed = "14", "0" ..= "100" by "2" "m/s", "AFTERBURNER: top speed while charging";
+    burn_brace_brake = "130", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how hard charging digs in";
+    burn_speed = "340", "50" ..= "600" by "10" "m/s", "AFTERBURNER: speed on a full charge";
+    burn_accel = "1500", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
+    burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
+    burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
+    burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
+    burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after";
+    burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
+    jump_speed = "38", "0" ..= "150" by "1" "m/s", "Upward speed of a jump";
+    climb_delay = "0.18", "0" ..= "1" by "0.02" "s", "From a jump to the thrusters lifting, with jump held";
+    climb_speed = "46", "0" ..= "150" by "2" "m/s", "Top speed going up on thrusters";
+    climb_accel = "130", "10" ..= "1000" by "10" "m/s2", "How hard the thrusters lift";
+    climb_drain = "19", "0" ..= "200" by "1" "energy/s", "Cost of going up";
+    hover_accel = "190", "10" ..= "1000" by "10" "m/s2", "How fast a hover stops a fall";
+    hover_drain = "7", "0" ..= "200" by "1" "energy/s", "Cost of hovering";
+    air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "Cost of boosting in the air";
+    gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
+    fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
+    heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
+    landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a quick boost cuts it short)";
+    landing_grip = "30", "0" ..= "100" by "5" "% of normal", "WEIGHT: how well it moves off while recovering";
+    energy_max = "100", "10" ..= "500" by "10" "energy", "A full tank";
+    regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
+    regen_ground = "62", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
+    regen_boost = "34", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
+    regen_air = "10", "0" ..= "500" by "1" "energy/s", "Refill in the air";
+    burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
+    turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
+    step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
+}
+
+impl Tuning {
+    /// The parameter of this name, and nothing for a name that isn't one.
+    pub fn param(name: &str) -> Option<&'static Param> {
+        Self::PARAMS.iter().find(|param| param.name == name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_default_is_in_range_and_reachable_by_name() {
+        for param in Tuning::PARAMS {
+            let mut tuning = Tuning::default();
+            let default = param.get(&tuning);
+            assert!(default >= param.min && default <= param.max, "{}", param.name);
+            Tuning::param(param.name).unwrap().set(&mut tuning, Fp::MAX);
+            assert_eq!(param.get(&tuning), param.max, "{}", param.name);
+        }
+        assert!(Tuning::param("no_such_thing").is_none());
+    }
+}

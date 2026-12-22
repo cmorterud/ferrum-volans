@@ -1,0 +1,7 @@
+# mech-sim must not use these. The app may, and says so with an `allow` at the top of its crate.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is randomized; use BTreeMap or a sorted Vec" },
+    { path = "std::collections::HashSet", reason = "iteration order is randomized; use BTreeSet or a sorted Vec" },
+    { path = "std::time::Instant", reason = "the simulation must not depend on wall-clock time" },
+    { path = "std::time::SystemTime", reason = "the simulation must not depend on wall-clock time" },
+]

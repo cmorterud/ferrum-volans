@@ -5,7 +5,7 @@ use crate::Draw;
 use crate::controls::Controls;
 use crate::offscreen::Offscreen;
 use crate::scene::Sky;
-use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::camera::{RenderTarget, ShadowLodOrigin};
 
@@ -63,7 +63,7 @@ fn follow(
     view: Res<ViewTuning>,
     controls: Res<Controls>,
     sim: Res<Sim>,
-    shown: Res<Shown>,
+    all_shown: Res<Shown>,
     mut happened: MessageReader<Happened>,
     mut chase: ResMut<Chase>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
@@ -71,11 +71,11 @@ fn follow(
 ) {
     let chase = &mut *chase;
     let seconds = time.delta_secs();
-    let mech = sim.player();
+    let (mech, shown) = (sim.player(), all_shown.player());
     let tuning = &sim.world.tuning;
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
 
-    for Happened(event) in happened.read() {
+    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         match event.kind {
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;

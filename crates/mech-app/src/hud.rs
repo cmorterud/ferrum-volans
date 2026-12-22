@@ -139,8 +139,8 @@ fn words(
     let mech = sim.player();
     for (piece, mut text) in &mut texts {
         let words = match piece {
-            Piece::Speed => format!("{:.0} m/s", shown.velocity.length()),
-            Piece::Height => format!("{:.0} m up", shown.position.y),
+            Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
+            Piece::Height => format!("{:.0} m up", shown.player().position.y),
             Piece::State => {
                 let state = if mech.burnout {
                     "BURNOUT"

@@ -272,7 +272,7 @@ struct Owed(f32);
 
 /// The height of whatever is straight under `at`.
 fn floor_under(sim: &Sim, at: Vec3) -> f32 {
-    let boxes = sim.world.arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
     let under = boxes.filter(|(min, max)| {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
     });
@@ -310,7 +310,7 @@ fn pose(
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
                 EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
-                EventKind::Hit { damage, .. } => body.flash = (0.25 + damage.to_num::<f32>() / 200.0).min(1.0),
+                EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {

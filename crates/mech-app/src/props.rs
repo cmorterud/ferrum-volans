@@ -16,16 +16,20 @@ const FALL: f32 = 46.0;
 
 /// A prop that still stands, by its place in the simulation's list.
 #[derive(Component)]
-struct Standing(usize);
+pub struct Standing(pub usize);
 
 /// One piece of something broken.
 #[derive(Component, Default)]
-struct Piece {
+pub struct Piece {
+    /// What it broke off, by its place in the simulation's list.
+    pub of: usize,
+    /// Goes up each time this one is used again.
+    pub uses: u32,
     velocity: Vec3,
     /// Which way it turns and how fast, in radians a second.
     spin: Vec3,
     /// Half its size.
-    half: Vec3,
+    pub half: Vec3,
     moving: bool,
 }
 
@@ -171,7 +175,7 @@ fn react(
             let Ok((mut piece, mut transform, mut visibility, mut material)) = pieces.get_mut(entity) else {
                 continue;
             };
-            *piece = Piece { velocity, spin, half, moving: true };
+            *piece = Piece { of: prop, uses: piece.uses + 1, velocity, spin, half, moving: true };
             *transform = Transform::from_translation(middle + share * size).with_scale(half * 2.0);
             *visibility = Visibility::Inherited;
             material.0 = if spot % 3 == 0 {
@@ -244,7 +248,7 @@ fn tumble(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&mut Piece, &mut Tr
 }
 
 /// The turn that puts a box with these half sizes on its broadest face.
-fn lying(half: Vec3) -> Quat {
+pub fn lying(half: Vec3) -> Quat {
     let low = half.min_element();
     if low == half.y {
         Quat::IDENTITY
@@ -266,7 +270,7 @@ mod tests {
         app.insert_resource(Sim::new(default(), &[default(); 2])).init_resource::<Time>().add_systems(Update, tumble);
         let half = Vec3::new(2.0, 1.0, 0.5);
         let mut drop = |at: Vec3, velocity: Vec3| {
-            let piece = Piece { velocity, spin: Vec3::ONE, half, moving: true };
+            let piece = Piece { velocity, spin: Vec3::ONE, half, moving: true, ..default() };
             app.world_mut().spawn((piece, Transform::from_translation(at))).id()
         };
         // Onto open ground, onto a roof 95 m up, and against that building's side.

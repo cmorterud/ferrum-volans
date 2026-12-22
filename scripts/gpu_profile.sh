@@ -17,8 +17,8 @@ out="$3"
 seconds="${4:-30}"
 size="${GPU_PROFILE_SIZE:-1920x1080}"
 here=$(cd "$(dirname "$0")" && pwd)
-if ! [[ "$seconds" =~ ^[0-9]{2,3}$ ]] || [ "$((10#$seconds))" -lt 10 ] || [ "$((10#$seconds))" -gt 120 ]; then
-  echo "::error::Seconds must be a whole number from 10 to 120, not: $seconds"
+if ! [[ "$seconds" =~ ^[0-9]{2,3}$ ]] || [ "$((10#$seconds))" -lt 15 ] || [ "$((10#$seconds))" -gt 120 ]; then
+  echo "::error::Seconds must be a whole number from 15 to 120, not: $seconds"
   exit 1
 fi
 mkdir -p "$out"

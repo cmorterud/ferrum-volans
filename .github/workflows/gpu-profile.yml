@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       seconds:
-        description: Seconds of the scripted run to time, for each build, twice (10 to 120)
+        description: Seconds of the scripted run to time, for each build, twice (15 to 120; 15 is one pass of the script)
         default: "30"
   schedule:
     - cron: "7 * * * *"

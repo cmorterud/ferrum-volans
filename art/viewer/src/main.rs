@@ -91,7 +91,13 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
         .add_systems(Startup, setup)
-        .add_systems(Update, (build, (keys, play, record, range::run, place, loose::tumble, impacts::carry_on, sky::follow, fx::draw, readout).chain()))
+        .add_systems(
+            Update,
+            (
+                build,
+                (keys, play, record, range::run, place, loose::tumble, impacts::carry_on, sky::follow, fx::draw, readout).chain(),
+            ),
+        )
         .run();
 }
 
@@ -169,7 +175,7 @@ fn furnish(
         let (foot, size) = range::WALL;
         let wall = (foot - size * Vec3::new(0.5, 0.0, 0.5), foot + size * Vec3::new(0.5, 1.0, 0.5));
         workshop.arena(&mut commands, root, [wall].into_iter());
-        debris.solids.push(wall);
+        debris.set_solids([wall].into_iter());
     } else {
         workshop.colony(&mut commands, root, colony::landmarks());
     }

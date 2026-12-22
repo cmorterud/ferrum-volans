@@ -69,16 +69,27 @@ pub struct Loose {
     pools: Vec<Vec<Entity>>,
     next: [usize; KINDS.len()],
     /// What things bounce off, besides the ground: the least and greatest corner of each.
-    pub solids: Vec<(Vec3, Vec3)>,
+    solids: Vec<(Vec3, Vec3)>,
+    /// Something that things may have been lying on is gone.
+    moved: bool,
 }
 
 impl Default for Loose {
     fn default() -> Self {
-        Self { dice: Dice(31), waiting: Vec::new(), pools: Vec::new(), next: [0; KINDS.len()], solids: Vec::new() }
+        Self { dice: Dice(31), waiting: Vec::new(), pools: Vec::new(), next: [0; KINDS.len()], solids: Vec::new(), moved: false }
     }
 }
 
 impl Loose {
+    pub fn solids(&self) -> &[(Vec3, Vec3)] {
+        &self.solids
+    }
+
+    pub fn set_solids(&mut self, solids: impl Iterator<Item = (Vec3, Vec3)>) {
+        self.solids = solids.collect();
+        self.moved = true;
+    }
+
     pub fn throw(&mut self, thing: Thing, at: Vec3, velocity: Vec3, size: f32, burning: bool, now: f32) {
         self.waiting.push(Throw { thing, at, velocity, size, burning, born: now });
     }
@@ -90,8 +101,7 @@ impl Loose {
         }
         let (min, max) = self.solids.iter().find(|(min, max)| at.cmpgt(*min).all() && at.cmplt(*max).all())?;
         let (low, high) = (at - *min, *max - at);
-        let sides =
-            [(Vec3::NEG_X, low.x), (Vec3::X, high.x), (Vec3::Y, high.y), (Vec3::NEG_Z, low.z), (Vec3::Z, high.z)];
+        let sides = [(Vec3::NEG_X, low.x), (Vec3::X, high.x), (Vec3::Y, high.y), (Vec3::NEG_Z, low.z), (Vec3::Z, high.z)];
         sides.into_iter().min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
@@ -106,7 +116,14 @@ pub fn spawn(
 ) {
     let mut paint = |color: Vec3, metallic: f32, perceptual_roughness: f32| {
         let base_color = Color::linear_rgb(color.x, color.y, color.z);
-        materials.add(StandardMaterial { base_color, metallic, perceptual_roughness, cull_mode: None, double_sided: true, ..default() })
+        materials.add(StandardMaterial {
+            base_color,
+            metallic,
+            perceptual_roughness,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })
     };
     let brass = paint(Vec3::new(0.86, 0.54, 0.19), 1.0, 0.27);
     let looks = [
@@ -174,6 +191,7 @@ pub fn tumble(
     if seconds == 0.0 {
         return;
     }
+    let moved = std::mem::take(&mut loose.moved);
     for (mut piece, mut place, mut visibility) in &mut pieces {
         if *visibility == Visibility::Hidden {
             continue;
@@ -188,6 +206,9 @@ pub fn tumble(
         let left = ((kind.life - age) / 0.6).min(1.0);
         if left < 1.0 {
             place.scale = Vec3::splat(piece.size * left);
+        }
+        if moved && place.translation.y > 1.5 {
+            piece.resting = false;
         }
         if piece.resting {
             continue;
@@ -211,7 +232,11 @@ pub fn tumble(
                 // It comes down on its side.
                 let long = if piece.thing == Thing::Shard { Vec3::Z } else { Vec3::Y };
                 let axis = place.rotation * long;
-                let flat = if piece.thing == Thing::Shard { Vec3::Y * axis.y.signum() } else { (axis * Vec3::new(1.0, 0.0, 1.0)).normalize_or(Vec3::X) };
+                let flat = if piece.thing == Thing::Shard {
+                    Vec3::Y * axis.y.signum()
+                } else {
+                    (axis * Vec3::new(1.0, 0.0, 1.0)).normalize_or(Vec3::X)
+                };
                 if piece.thing != Thing::Chunk {
                     let lying = Quat::from_rotation_arc(axis, flat) * place.rotation;
                     place.rotation = place.rotation.slerp(lying, 0.4);
@@ -289,7 +314,8 @@ fn trail(fx: &mut Fx, dice: &mut Dice, piece: &Piece, place: &Transform, age: f3
         _ => return,
     };
     if dice.unit() < rate * seconds {
-        let mouth = if casing { place.rotation * Vec3::Y * if piece.thing == Thing::Casing { 0.4 } else { 1.4 } } else { Vec3::ZERO };
+        let mouth =
+            if casing { place.rotation * Vec3::Y * if piece.thing == Thing::Casing { 0.4 } else { 1.4 } } else { Vec3::ZERO };
         fx.puff(Puff {
             kind: Kind::Smoke,
             born: fx.now,
@@ -419,7 +445,10 @@ mod tests {
         app.init_resource::<Assets<Mesh>>().init_resource::<Assets<StandardMaterial>>();
         app.add_systems(
             Startup,
-            |mut commands: Commands, mut loose: ResMut<Loose>, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>| {
+            |mut commands: Commands,
+             mut loose: ResMut<Loose>,
+             mut meshes: ResMut<Assets<Mesh>>,
+             mut paints: ResMut<Assets<StandardMaterial>>| {
                 let parent = commands.spawn_empty().id();
                 spawn(&mut commands, parent, &mut loose, &mut meshes, &mut paints);
             },

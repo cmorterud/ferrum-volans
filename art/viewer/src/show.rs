@@ -128,6 +128,7 @@ impl Stage {
             Scene::Barrage => {
                 d.hover = 1.0;
                 d.aim = 1.0;
+                d.barrels = 1.0;
                 d.thrust = 0.5;
                 d.heat = 0.75;
                 d.vanes = 0.75;

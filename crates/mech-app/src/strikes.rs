@@ -19,7 +19,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{EventKind, TICKS_PER_SECOND};
+use mech_sim::{EventKind, Slot, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -69,6 +69,8 @@ fn weapon(of: mech_sim::Weapon, owner: usize) -> Weapon {
         mech_sim::Weapon::Cannon => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: owner != PLAYER },
+        mech_sim::Weapon::Rotary => Weapon::Rotary,
+        mech_sim::Weapon::Shell => Weapon::Shell,
     }
 }
 
@@ -90,18 +92,23 @@ fn tint(weapon: Weapon, owner: usize) -> Vec3 {
     }
 }
 
+/// The simulation's numbers are exact to less than this.
+const NEAR: f32 = 0.15;
+
+fn inside(at: Vec3, min: Vec3, max: Vec3) -> bool {
+    at.cmpge(min - NEAR).all() && at.cmple(max + NEAR).all()
+}
+
 /// The surface at a place on the outside of the arena's blocks, or on the ground: which it is, and
 /// the way out of it. Nothing if the place is in the open air.
 fn surface_at(at: Vec3, way: Vec3, solids: &[(Vec3, Vec3)]) -> Option<(Surface, Vec3)> {
-    /// The simulation's numbers are exact to less than this.
-    const NEAR: f32 = 0.15;
     if at.y < NEAR {
         return Some((Surface::Deck, Vec3::Y));
     }
-    let (min, max) = solids.iter().find(|(min, max)| at.cmpge(*min - NEAR).all() && at.cmple(*max + NEAR).all())?;
-    let sides = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().flat_map(|axis| {
-        [(axis, (*max - at).dot(axis).abs()), (-axis, (at - *min).dot(axis).abs())]
-    });
+    let (min, max) = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
+    let sides = [Vec3::X, Vec3::Y, Vec3::Z]
+        .into_iter()
+        .flat_map(|axis| [(axis, (*max - at).dot(axis).abs()), (-axis, (at - *min).dot(axis).abs())]);
     // At an edge it came in through the side that faced it.
     let far = |(out, off): &(Vec3, f32)| off + if out.dot(way) > 0.0 { 4.0 } else { 0.0 };
     let (out, _) = sides.min_by(|a, b| far(a).total_cmp(&far(b)))?;
@@ -116,6 +123,22 @@ fn from_feet(at: Vec3, now: Vec3, velocity: Vec3) -> Vec3 {
     let miss = |share: &f32| (off(*share).xz().length() - reach - 1.0).abs();
     let shares = [0.0, 0.25, 0.5, 0.75, 1.0];
     off(shares.into_iter().min_by(|a, b| miss(a).total_cmp(&miss(b))).unwrap_or(1.0))
+}
+
+/// The gun in a hand of the drawn mech: the end of its barrel, and where a casing leaves it and which way.
+fn gun(body: &Body, left: bool) -> (Vec3, (Vec3, Vec3)) {
+    let right = body.direction("torso", Vec3::X);
+    if left {
+        let port = body.point("rotary_L", Vec3::new(-4.8, 7.6, -5.4));
+        (body.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6)), (port, (Vec3::Y * 0.7 - right).normalize()))
+    } else {
+        let port = body.point("lance_R", Vec3::new(4.7, 7.6, -5.6));
+        (body.point("lance_R", Vec3::new(4.1, 7.28, -10.6)), (port, (Vec3::Y * 0.8 + right).normalize()))
+    }
+}
+
+fn corners(solid: &mech_sim::Solid) -> (Vec3, Vec3) {
+    (vec3(solid.min), vec3(solid.max))
 }
 
 fn strike(
@@ -134,10 +157,11 @@ fn strike(
     mut pieces: Query<&mut Visibility, With<loose::Piece>>,
 ) {
     impacts.eye = camera.translation;
-    if loose.solids.is_empty() {
-        loose.solids = sim.world.arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))).collect();
+    let again = std::mem::take(&mut flights.restarted);
+    if again || loose.solids().is_empty() {
+        loose.set_solids(sim.world.solids().map(corners));
     }
-    if std::mem::take(&mut flights.restarted) {
+    if again {
         scars.clear();
         impacts.clear();
         loose::clear(&mut loose, &mut pieces);
@@ -147,24 +171,22 @@ fn strike(
     let way_of = |id: u32| flights.ways.get(&id).copied().unwrap_or(Vec3::NEG_Y);
     // Different for every shot, and the same in every run.
     let seed = |id: u32| (id.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0;
+    // What has just come apart was still there for the shot that did it.
+    let mut broken: Vec<(Vec3, Vec3)> = Vec::new();
     for Happened(event) in happened.read() {
         match event.kind {
-            EventKind::Launched { weapon: fired, at, direction, .. } => {
+            EventKind::Launched { weapon: fired, mount, at, direction, .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let weapon = weapon(fired, event.mech);
                 let carried = shown.0[event.mech].velocity;
                 // From the drawn gun. Missiles leave the rack one by one, from where the simulation says.
-                let at = match weapon {
-                    Weapon::Beam | Weapon::Shell => body.point("lance_R", Vec3::new(4.1, 7.28, -10.6)),
-                    Weapon::Rotary | Weapon::Plasma { .. } => body.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6)),
-                    Weapon::Missile => vec3(at) - vec3(sim.world.mechs[event.mech].position) + shown.0[event.mech].position,
-                };
-                let right = body.direction("torso", Vec3::X);
-                let breech = match weapon {
-                    Weapon::Rotary => Some((body.point("rotary_L", Vec3::new(-4.8, 7.6, -5.4)), (Vec3::Y * 0.7 - right).normalize())),
-                    Weapon::Shell => Some((body.point("lance_R", Vec3::new(4.7, 7.6, -5.6)), (Vec3::Y * 0.8 + right).normalize())),
-                    _ => None,
-                };
+                let from = vec3(at) - vec3(sim.world.mechs[event.mech].position) + shown.0[event.mech].position;
+                let hand = [Slot::RightHand, Slot::LeftHand].into_iter().find(|hand| hand.mount() == usize::from(mount));
+                let (at, port) = hand.map_or((from, None), |hand| {
+                    let (muzzle, port) = gun(body, hand == Slot::LeftHand);
+                    (muzzle, Some(port))
+                });
+                let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Shell));
                 let floor = art::floor_under(&sim, at);
                 let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, tint: tint(weapon, event.mech) };
                 impacts.fire(&mut fx, &mut loose, &shot);
@@ -195,15 +217,20 @@ fn strike(
             }
             EventKind::Burst { id, weapon: fired, at } => {
                 let (weapon, at, way) = (weapon(fired, event.mech), vec3(at), way_of(id));
-                let (surface, out) = surface_at(at, way, &loose.solids).unwrap_or((Surface::Air, -way));
+                let (surface, out) = surface_at(at, way, loose.solids()).unwrap_or((Surface::Air, -way));
                 let tint = tint(weapon, event.mech);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
-                if surface != Surface::Air {
+                if surface != Surface::Air && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
                     let mark = mark(weapon);
                     let reach = mark.reach(false) * (0.85 + 0.3 * seed(id));
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
                 }
+            }
+            EventKind::PropBroken { prop, .. } => {
+                let (min, max) = corners(&sim.world.arena.props()[prop].solid);
+                scars.clear_box(min - NEAR, max + NEAR);
+                broken.push((min, max));
             }
             EventKind::Destroyed { .. } | EventKind::Respawned => {
                 // What comes back is a new machine.
@@ -214,6 +241,9 @@ fn strike(
             }
             _ => {}
         }
+    }
+    if !broken.is_empty() {
+        loose.set_solids(sim.world.solids().map(corners));
     }
 }
 

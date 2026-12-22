@@ -212,8 +212,7 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
         "decal" => 2,
         _ => 0,
     };
-    let extension =
-        Scarred { surface: UVec4::new(kind, 0, 0, 0), scars: scars.list.clone(), cells: scars.cells.clone() };
+    let extension = Scarred { surface: UVec4::new(kind, 0, 0, 0), scars: scars.list.clone(), cells: scars.cells.clone() };
     ExtendedMaterial { base: plain_colony(name, t), extension }
 }
 

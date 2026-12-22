@@ -20,6 +20,8 @@ pub struct Drive {
     pub brake: f32,
     pub land: f32,
     pub aim: f32,
+    /// How fast the rotary's barrels turn, 0 to 1.
+    pub barrels: f32,
     /// 0 to 1, what the main engines put out. Above 1 is the afterburner.
     pub thrust: f32,
     pub heat: f32,
@@ -225,6 +227,7 @@ pub struct Mech {
     pub hurt: [f32; PLACES],
     spin: f32,
     time: f32,
+    turned: f32,
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
     planted: f32,
     /// How the engines are swung from where the stance has them, right and left.
@@ -321,6 +324,7 @@ impl Mech {
             hurt: [0.0; PLACES],
             spin: 0.0,
             time: 0.0,
+            turned: 0.0,
             planted: 1.0,
             swing: [Quat::IDENTITY; 2],
         };
@@ -391,6 +395,7 @@ impl Mech {
     /// little, light ones follow at once, and loose plates swing last: that lag is the weight.
     pub fn step(&mut self, dt: f32) {
         self.time += dt;
+        self.turned = (self.turned + dt * 26.0 * self.drive.barrels) % std::f32::consts::TAU;
         self.flash = (self.flash - dt * 5.0).max(0.0);
         self.spin += dt * (2.0 + 70.0 * self.drive.thrust.max(self.drive.charge * 0.7).min(1.4));
         for i in 0..self.nodes.len() {
@@ -475,7 +480,7 @@ impl Mech {
         }
         match n.base.as_str() {
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
-            "barrels" => Quat::from_rotation_z(self.time * 26.0 * self.drive.aim),
+            "barrels" => Quat::from_rotation_z(self.turned),
             _ => quat(n.angle),
         }
     }

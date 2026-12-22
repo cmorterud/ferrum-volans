@@ -51,7 +51,11 @@ const PLASMA: Weapon = Weapon::Plasma { warm: false };
 fn shows() -> Vec<Show> {
     let from = Vec3::new(6.0, 16.0, 90.0);
     let on = |x: f32, y: f32| TARGET + Vec3::new(x, y, 0.0);
-    let mut fight = vec![(0.7, Weapon::Beam, from, on(0.4, 11.5)), (1.15, PLASMA, from, on(-2.0, 5.0)), (1.6, Weapon::Shell, from, on(3.0, 12.0))];
+    let mut fight = vec![
+        (0.7, Weapon::Beam, from, on(0.4, 11.5)),
+        (1.15, PLASMA, from, on(-2.0, 5.0)),
+        (1.6, Weapon::Shell, from, on(3.0, 12.0)),
+    ];
     fight.extend((0..18).map(|k| {
         let k = k as f32;
         (0.1 + k * 0.083, Weapon::Rotary, from, on((k * 2.4).sin() * 2.6, 7.0 + (k * 1.7).cos() * 4.5))
@@ -178,7 +182,7 @@ pub fn run(
 
     let mut shooter = mechs.p0();
     let mut near = shooter.single_mut().expect("the near mech");
-    near.drive = Drive { aim: 1.0, heat: 0.2, ..default() };
+    near.drive = Drive { aim: 1.0, barrels: 1.0, heat: 0.2, ..default() };
     near.at = if show.gun.is_some() { Vec3::new(-60.0, 0.0, 60.0) } else { Vec3::new(-300.0, 0.0, 300.0) };
     near.grounded = true;
     near.step(STEP);
@@ -196,12 +200,16 @@ pub fn run(
     if let Some((weapon, until)) = show.gun {
         let gap = if weapon == Weapon::Rotary { 0.083 } else { 5.0 };
         let shots = |t: f32| ((t - 0.2) / gap).floor();
-        if t > 0.2 && t < until && shots(t) != shots(before) {
+        if t >= 0.2 && t < until && shots(t) != shots(before) {
             let (at, way, breech) = match weapon {
                 Weapon::Rotary => (spin, left, (port, (-right + Vec3::Y * 0.7 + Vec3::Z * 0.25).normalize())),
                 _ => (muzzle, way, (breech, (right + Vec3::Y * 0.8 + Vec3::Z * 0.3).normalize())),
             };
-            impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried: Vec3::ZERO, breech: Some(breech), floor: 0.0, tint: COOL });
+            impacts.fire(
+                &mut fx,
+                &mut loose,
+                &Shot { weapon, at, way, carried: Vec3::ZERO, breech: Some(breech), floor: 0.0, tint: COOL },
+            );
         }
     }
 
@@ -218,7 +226,15 @@ pub fn run(
         let tint = if weapon == PLASMA { Vec3::new(0.25, 3.0, 2.2) } else { COOL };
         let mut impact =
             Impact { weapon, surface: Surface::Deck, at: to, out: Vec3::Y, way, carried: Vec3::ZERO, part: None, tint };
-        let scar = |at, out, reach| Scar { at, out, way, reach, mark: mark(weapon), seed: (at.x * 7.31 + at.y * 3.7).fract().abs(), born: time.elapsed_secs_wrapped() };
+        let scar = |at, out, reach| Scar {
+            at,
+            out,
+            way,
+            reach,
+            mark: mark(weapon),
+            seed: (at.x * 7.31 + at.y * 3.7).fract().abs(),
+            born: time.elapsed_secs_wrapped(),
+        };
         if matches!(show.camera, Camera::Target | Camera::Wounds) {
             let Some((part, touch)) = target.first_touch(from, way, 400.0) else {
                 warn!("{weapon:?} missed");

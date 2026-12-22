@@ -3,8 +3,8 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     camera::visibility::NoFrustumCulling,
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     light::{NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshVertexBufferLayoutRef},
     pbr::{MaterialPipeline, MaterialPipelineKey},
@@ -392,15 +392,9 @@ impl Fx {
                     let shape = Shape::Along(p.at, p.at + p.velocity);
                     self.push(p.kind, p.at, grown, shape, (p.color * fade).extend(p.hide * fade), seed, t);
                 }
-                Kind::Star => self.push(
-                    p.kind,
-                    at,
-                    grown,
-                    Shape::Billboard(p.seed * 6.3),
-                    (p.color * fade).extend(0.0),
-                    p.seed,
-                    t,
-                ),
+                Kind::Star => {
+                    self.push(p.kind, at, grown, Shape::Billboard(p.seed * 6.3), (p.color * fade).extend(0.0), p.seed, t)
+                }
                 _ => {
                     self.push(p.kind, at, grown, Shape::Billboard(0.0), (p.color * fade * fade).extend(p.hide * fade), p.seed, t)
                 }
@@ -527,7 +521,11 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
             uv.push([if k == 0 || k == 3 { 0.0 } else { 1.0 }, end]);
             // How many eighths of a meter over the ground it fades out in, so that the ground
             // doesn't cut it off along a line.
-            let soft = if matches!(s.shape, Shape::Billboard(_)) { (s.size * 0.5).min(if s.kind == Kind::Glow { 14.0 } else { 4.0 }) * 8.0 } else { 0.0 };
+            let soft = if matches!(s.shape, Shape::Billboard(_)) {
+                (s.size * 0.5).min(if s.kind == Kind::Glow { 14.0 } else { 4.0 }) * 8.0
+            } else {
+                0.0
+            };
             uvb.push([s.kind as u32 as f32 + s.seed.fract().clamp(0.001, 0.99), soft.floor() + s.age.clamp(0.0, 0.999)]);
             col.push(s.color.to_array());
         }

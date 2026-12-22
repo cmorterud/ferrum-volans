@@ -150,7 +150,14 @@ impl Impacts {
                 velocity: to * self.dice.range(speed.x, speed.y) + i.carried * 0.6,
                 drag: 1.3,
                 weight: 26.0,
-                ..puff(Kind::Streak, fx.now, i.at + i.out * 0.2, life, Vec2::new(size, size * 0.3), color * self.dice.range(0.6, 1.2))
+                ..puff(
+                    Kind::Streak,
+                    fx.now,
+                    i.at + i.out * 0.2,
+                    life,
+                    Vec2::new(size, size * 0.3),
+                    color * self.dice.range(0.6, 1.2),
+                )
             });
         }
     }
@@ -187,7 +194,12 @@ impl Impacts {
     }
 
     fn ring(&mut self, fx: &mut Fx, at: Vec3, out: Vec3, size: Vec2, life: f32, color: Vec3, hide: f32) {
-        fx.puff(Puff { velocity: out, hide, seed: self.dice.unit(), ..puff(Kind::Ring, fx.now, at + out * 0.5, life, size, color) });
+        fx.puff(Puff {
+            velocity: out,
+            hide,
+            seed: self.dice.unit(),
+            ..puff(Kind::Ring, fx.now, at + out * 0.5, life, size, color)
+        });
     }
 
     fn keep_burning(&mut self, now: f32, i: &Impact, mechs: &Query<&Mech>, life: f32) {
@@ -215,8 +227,12 @@ impl Impacts {
         let deck = i.surface == Surface::Deck;
         match i.weapon {
             Weapon::Rotary => {
-                let (sparks, slow, dust, bits) = (near(if deck { 7.0 } else { 17.0 }), near(5.0), near(if deck { 6.0 } else { 2.0 }), near(3.0));
-                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out * 0.4, 0.09, Vec2::new(5.5, 2.0), Vec3::new(8.0, 5.0, 2.4)) });
+                let (sparks, slow, dust, bits) =
+                    (near(if deck { 7.0 } else { 17.0 }), near(5.0), near(if deck { 6.0 } else { 2.0 }), near(3.0));
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    ..puff(Kind::Glow, now, i.at + i.out * 0.4, 0.09, Vec2::new(5.5, 2.0), Vec3::new(8.0, 5.0, 2.4))
+                });
                 fx.puff(Puff {
                     velocity: i.carried,
                     seed: self.dice.unit(),
@@ -229,14 +245,29 @@ impl Impacts {
                 } else {
                     self.smoke(fx, i, dust, Vec2::new(4.0, 14.0), Vec2::new(0.6, 2.8), 0.8, Vec3::splat(0.32), 0.4);
                 }
-                self.debris(fx, loose, i, bits, Vec2::new(10.0, 38.0), if deck { Vec2::new(0.2, 0.55) } else { Vec2::new(0.12, 0.3) }, !deck);
+                self.debris(
+                    fx,
+                    loose,
+                    i,
+                    bits,
+                    Vec2::new(10.0, 38.0),
+                    if deck { Vec2::new(0.2, 0.55) } else { Vec2::new(0.12, 0.3) },
+                    !deck,
+                );
                 self.flash(now, i.at + i.out, Vec3::new(1.0, 0.7, 0.4), 9.0e6, 0.09);
             }
             Weapon::Shell => {
                 let size = if on_mech { 9.0 } else { 12.0 };
                 let (fire, sparks, dust, bits) = (near(12.0), near(34.0), near(if on_mech { 6.0 } else { 18.0 }), near(16.0));
                 fx.explosion(i.at + i.out * size * 0.2, size, &mut self.dice);
-                fx.puff(puff(Kind::Star, now, i.at + i.out * 2.0, 0.12, Vec2::new(size * 2.0, size * 3.0), Vec3::new(9.0, 6.4, 3.6)));
+                fx.puff(puff(
+                    Kind::Star,
+                    now,
+                    i.at + i.out * 2.0,
+                    0.12,
+                    Vec2::new(size * 2.0, size * 3.0),
+                    Vec3::new(9.0, 6.4, 3.6),
+                ));
                 for _ in 0..fire {
                     // Blown back out of the hole it made.
                     let way = self.cone(i.out, 0.4);
@@ -250,7 +281,16 @@ impl Impacts {
                     });
                 }
                 self.sparks(fx, i, i.out, 1.1, sparks, Vec2::new(50.0, 190.0), 0.17, SPARK);
-                self.smoke(fx, i, dust, Vec2::new(10.0, 70.0), Vec2::new(2.6, 11.0), 3.0, if deck { DUST } else { Vec3::splat(0.28) }, 0.6);
+                self.smoke(
+                    fx,
+                    i,
+                    dust,
+                    Vec2::new(10.0, 70.0),
+                    Vec2::new(2.6, 11.0),
+                    3.0,
+                    if deck { DUST } else { Vec3::splat(0.28) },
+                    0.6,
+                );
                 self.debris(fx, loose, i, bits, Vec2::new(22.0, 85.0), Vec2::new(0.35, 1.3), true);
                 self.ring(fx, i.at, i.out, Vec2::new(3.0, size * 3.4), 0.5, Vec3::splat(0.7), 0.4);
                 self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.0), 0.25, Vec3::new(6.0, 3.4, 1.4), 0.0);
@@ -261,7 +301,10 @@ impl Impacts {
                 let (drops, sparks, steam) = (near(26.0), near(26.0), near(5.0));
                 let white = Vec3::splat(2.6) + i.tint * 1.3;
                 fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.18, Vec2::new(12.5, 6.0), white) });
-                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out * 0.6, 0.9, Vec2::new(5.0, 2.0), Vec3::new(5.0, 2.4, 0.9)) });
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    ..puff(Kind::Glow, now, i.at + i.out * 0.6, 0.9, Vec2::new(5.0, 2.0), Vec3::new(5.0, 2.4, 0.9))
+                });
                 fx.puff(Puff {
                     velocity: i.carried,
                     seed: self.dice.unit(),
@@ -276,7 +319,14 @@ impl Impacts {
                         velocity: way * self.dice.range(9.0, 46.0) + i.carried * 0.7,
                         drag: 0.5,
                         weight: 30.0,
-                        ..puff(Kind::Streak, now, i.at + i.out * 0.3, life, Vec2::new(size, size * 0.35), MOLTEN * self.dice.range(0.8, 1.5))
+                        ..puff(
+                            Kind::Streak,
+                            now,
+                            i.at + i.out * 0.3,
+                            life,
+                            Vec2::new(size, size * 0.35),
+                            MOLTEN * self.dice.range(0.8, 1.5),
+                        )
                     });
                 }
                 self.sparks(fx, i, bounce, 0.7, sparks, Vec2::new(60.0, 210.0), 0.13, SPARK + i.tint);
@@ -289,7 +339,16 @@ impl Impacts {
                 let (soot, sparks, bits) = (near(7.0), near(12.0), near(6.0));
                 fx.explosion(i.at + i.out * size * 0.15, size, &mut self.dice);
                 self.sparks(fx, i, i.out, 0.9, sparks, Vec2::new(40.0, 130.0), 0.13, SPARK);
-                self.smoke(fx, i, soot, Vec2::new(8.0, 34.0), Vec2::new(2.0, 7.5), 2.2, if deck { DUST * 0.75 } else { Vec3::splat(0.14) }, 0.6);
+                self.smoke(
+                    fx,
+                    i,
+                    soot,
+                    Vec2::new(8.0, 34.0),
+                    Vec2::new(2.0, 7.5),
+                    2.2,
+                    if deck { DUST * 0.75 } else { Vec3::splat(0.14) },
+                    0.6,
+                );
                 if i.surface != Surface::Air {
                     self.debris(fx, loose, i, bits, Vec2::new(16.0, 60.0), Vec2::new(0.2, 0.75), true);
                     self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.4), 0.32, Vec3::splat(0.5), 0.16);
@@ -299,7 +358,10 @@ impl Impacts {
             }
             Weapon::Plasma { .. } => {
                 let (blobs, arcs, sparks) = (near(20.0), near(6.0), near(10.0));
-                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.26, Vec2::new(12.0, 5.0), i.tint * 1.2 + 0.6) });
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    ..puff(Kind::Glow, now, i.at + i.out, 0.26, Vec2::new(12.0, 5.0), i.tint * 1.2 + 0.6)
+                });
                 // It splashes and runs along whatever it struck.
                 for _ in 0..blobs {
                     let mut way = self.dice.ball().normalize_or(i.out);
@@ -309,7 +371,14 @@ impl Impacts {
                         velocity: way * self.dice.range(14.0, 58.0) + i.carried * 0.8,
                         drag: 3.2,
                         weight: 9.0,
-                        ..puff(Kind::Glow, now, i.at + i.out * 0.5, life, Vec2::new(2.3, 0.6), i.tint * self.dice.range(0.8, 1.6) + 0.3)
+                        ..puff(
+                            Kind::Glow,
+                            now,
+                            i.at + i.out * 0.5,
+                            life,
+                            Vec2::new(2.3, 0.6),
+                            i.tint * self.dice.range(0.8, 1.6) + 0.3,
+                        )
                     });
                 }
                 for _ in 0..arcs {
@@ -389,14 +458,27 @@ impl Impacts {
                 fx.puff(puff(Kind::Glow, now, s.at + s.way * 3.0, 0.2, Vec2::new(34.0, 14.0), Vec3::new(4.0, 2.2, 0.9)));
                 self.ring(fx, s.at + s.way * 3.0, s.way, Vec2::new(2.0, 21.0), 0.3, Vec3::splat(1.5), 0.12);
                 for k in 0..smoke {
-                    let way = if k % 3 == 0 { side } else if k % 3 == 1 { -side } else { s.way };
+                    let way = if k % 3 == 0 {
+                        side
+                    } else if k % 3 == 1 {
+                        -side
+                    } else {
+                        s.way
+                    };
                     let way = self.cone(way + s.way * 0.4, 0.35);
                     fx.puff(Puff {
                         velocity: way * self.dice.range(18.0, 75.0) + s.carried * 0.5,
                         drag: 2.6,
                         hide: 0.45,
                         seed: self.dice.unit(),
-                        ..puff(Kind::Smoke, now, s.at + way * 2.0, self.dice.range(1.0, 2.2), Vec2::new(1.6, 7.5), Vec3::splat(0.5))
+                        ..puff(
+                            Kind::Smoke,
+                            now,
+                            s.at + way * 2.0,
+                            self.dice.range(1.0, 2.2),
+                            Vec2::new(1.6, 7.5),
+                            Vec3::splat(0.5),
+                        )
                     });
                 }
                 for _ in 0..sparks {
@@ -437,7 +519,10 @@ impl Impacts {
                     seed: self.dice.unit(),
                     ..puff(Kind::Star, now, s.at + s.way, 0.12, Vec2::new(13.0, 18.0), s.tint * 1.6 + 2.0)
                 });
-                fx.puff(Puff { velocity: s.carried, ..puff(Kind::Glow, now, s.at + s.way, 0.22, Vec2::new(16.0, 6.0), s.tint * 1.2 + 0.8) });
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    ..puff(Kind::Glow, now, s.at + s.way, 0.22, Vec2::new(16.0, 6.0), s.tint * 1.2 + 0.8)
+                });
                 self.ring(fx, s.at + s.way * 2.0, s.way, Vec2::new(1.0, 11.0), 0.24, s.tint * 1.2 + 0.5, 0.0);
                 self.ring(fx, s.at + s.way * 8.0, s.way, Vec2::new(0.6, 6.5), 0.2, s.tint * 1.2 + 0.5, 0.0);
                 for _ in 0..sparks {
@@ -464,7 +549,10 @@ impl Impacts {
                 self.flash(now, s.at, Vec3::new(1.0, 0.62, 0.3), 8.0e6, 0.12);
             }
             Weapon::Plasma { .. } => {
-                fx.puff(Puff { velocity: s.carried, ..puff(Kind::Glow, now, s.at + s.way, 0.2, Vec2::new(8.5, 3.0), s.tint * 1.3 + 0.6) });
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    ..puff(Kind::Glow, now, s.at + s.way, 0.2, Vec2::new(8.5, 3.0), s.tint * 1.3 + 0.6)
+                });
                 for _ in 0..self.count(3.0, s.at) {
                     let way = self.cone(s.way, 0.9);
                     fx.puff(Puff {
@@ -531,7 +619,14 @@ impl Impacts {
                             fx.puff(Puff {
                                 velocity: ember.out * self.dice.range(0.5, 5.0) + self.dice.ball() * 1.6,
                                 weight: 26.0,
-                                ..puff(Kind::Streak, now, at + self.dice.ball() * 0.6 * big, 1.1, Vec2::new(0.17, 0.07) * big, MOLTEN * (0.4 + left))
+                                ..puff(
+                                    Kind::Streak,
+                                    now,
+                                    at + self.dice.ball() * 0.6 * big,
+                                    1.1,
+                                    Vec2::new(0.17, 0.07) * big,
+                                    MOLTEN * (0.4 + left),
+                                )
                             });
                         }
                     }
@@ -540,7 +635,14 @@ impl Impacts {
                         fx.puff(Puff {
                             velocity: rise * 0.8,
                             drag: 0.6,
-                            ..puff(Kind::Glow, now, at + self.dice.ball() * big, 0.5, Vec2::new(1.5, 0.5) * big, ember.tint * left * 0.8)
+                            ..puff(
+                                Kind::Glow,
+                                now,
+                                at + self.dice.ball() * big,
+                                0.5,
+                                Vec2::new(1.5, 0.5) * big,
+                                ember.tint * left * 0.8,
+                            )
                         });
                         if self.dice.unit() < 0.5 {
                             fx.puff(Puff { hide: smoke.hide * 0.6, ..smoke });
@@ -562,7 +664,14 @@ impl Impacts {
                                 drag: 0.6,
                                 hide: 0.7,
                                 seed: self.dice.unit(),
-                                ..puff(Kind::Fire, now, at + self.dice.ball() * 0.7 * big, 0.55, Vec2::new(0.6, 1.5) * big, Vec3::splat(1.3))
+                                ..puff(
+                                    Kind::Fire,
+                                    now,
+                                    at + self.dice.ball() * 0.7 * big,
+                                    0.55,
+                                    Vec2::new(0.6, 1.5) * big,
+                                    Vec3::splat(1.3),
+                                )
                             });
                         }
                     }

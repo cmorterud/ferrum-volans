@@ -222,7 +222,11 @@ impl Workshop<'_> {
     fn paint(&mut self, slot: &str) -> Handle<ColonyMaterial> {
         let models = &mut *self.models;
         let textures = &models.textures;
-        models.paints.entry(slot.to_string()).or_insert_with(|| self.colony.add(surfaces::colony(slot, textures, &self.scars))).clone()
+        models
+            .paints
+            .entry(slot.to_string())
+            .or_insert_with(|| self.colony.add(surfaces::colony(slot, textures, &self.scars)))
+            .clone()
     }
 
     fn building(&mut self, commands: &mut Commands, parent: Entity, file: &Handle<Gltf>, name: &str, place: Transform) -> bool {

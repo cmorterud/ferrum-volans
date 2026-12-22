@@ -26,7 +26,7 @@ use mech_art::{
     sky::{self, EarthMaterial, SkyImages},
     surfaces::{LIONFISH, RIVAL},
 };
-use mech_sim::EventKind;
+use mech_sim::{EventKind, Slot};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -259,6 +259,12 @@ impl Act {
 
         self.aiming -= seconds;
         toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
+
+        // They take a while to come to rest.
+        let left = mech.loadout.weapon(Slot::LeftHand);
+        let gun = mech.weapons[Slot::LeftHand.mount()];
+        let firing = left == mech_sim::Weapon::Rotary && (gun.windup > 0 || gun.left > 0);
+        toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
 
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };

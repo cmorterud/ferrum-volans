@@ -277,7 +277,8 @@ fn cubes(scar: &Scar) -> impl Iterator<Item = usize> {
     let (from, to) = ((scar.at - scar.reach) / CELL, (scar.at + scar.reach) / CELL);
     let (from, to) = (from.floor().as_ivec3(), to.floor().as_ivec3());
     let (at, out, reach) = (scar.at, scar.out, scar.reach);
-    let all = (from.x..=to.x).flat_map(move |x| (from.y..=to.y).flat_map(move |y| (from.z..=to.z).map(move |z| IVec3::new(x, y, z))));
+    let all =
+        (from.x..=to.x).flat_map(move |x| (from.y..=to.y).flat_map(move |y| (from.z..=to.z).map(move |z| IVec3::new(x, y, z))));
     all.filter(move |cube| {
         let low = cube.as_vec3() * CELL;
         let near = at.clamp(low, low + CELL).distance_squared(at) < reach * reach;

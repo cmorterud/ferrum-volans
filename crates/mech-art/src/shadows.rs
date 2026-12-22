@@ -8,7 +8,6 @@ use bevy::{asset::AssetId, asset::RenderAssetUsages};
 use bevy::{
     camera::visibility::RenderLayers,
     light::NotShadowCaster,
-    math::Affine3A,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     platform::collections::HashMap,
     prelude::*,
@@ -59,7 +58,7 @@ pub(crate) fn take_over(
         if mesh.0 == Handle::default() {
             continue;
         }
-        let key = Affine3A::from(place.compute_affine()).to_cols_array().map(f32::to_bits);
+        let key = place.compute_affine().to_cols_array().map(f32::to_bits);
         things.entry((parent.0, key)).or_insert_with(|| (*place, Vec::new())).1.push((entity, mesh.0.id()));
     }
     if things.is_empty() {

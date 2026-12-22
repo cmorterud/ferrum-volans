@@ -80,7 +80,7 @@ enum Cut {
     Everything,
 }
 
-const CUTS: [(Cut, &str); 16] = [
+const CUTS: [(Cut, &str); 17] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::Smoothing, "no edge smoothing (MSAA)"),
@@ -97,6 +97,8 @@ const CUTS: [(Cut, &str); 16] = [
     (Cut::HalfPixels, "half the pixels"),
     (Cut::QuarterPixels, "a quarter of the pixels"),
     (Cut::Everything, "nothing but the sky"),
+    // How far this is from the first row is how much the rest can be trusted.
+    (Cut::Nothing, "as it is, again"),
 ];
 
 type Undo = Box<dyn FnOnce(&mut World) + Send + Sync>;
@@ -174,7 +176,9 @@ fn steps_now(world: &World, own: Duration) -> Steps {
     let measured = world.resource::<DiagnosticsStore>();
     let steps = measured.iter().filter_map(|one| {
         let step = one.path().as_str().strip_suffix("/elapsed_gpu")?.trim_start_matches("render/");
-        Some((step.to_string(), one.value()?))
+        let last = one.measurement()?;
+        // A step that is no longer taken keeps its last value for ever.
+        (last.time.elapsed() < Duration::from_secs(1)).then(|| (step.to_string(), last.value))
     });
     let mut steps: Steps = steps.collect();
     steps.insert(OWN.into(), own.as_secs_f64() * 1000.0);

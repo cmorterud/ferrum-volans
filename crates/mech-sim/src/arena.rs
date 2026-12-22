@@ -190,6 +190,29 @@ impl Arena {
         first
     }
 
+    /// The way the surface at `at` faces. Nothing if `at` isn't on one.
+    pub fn facing(&self, at: Vec3Fp) -> Option<Vec3Fp> {
+        /// As near as arithmetic puts something that touched it.
+        const ON: Fp = Fp::lit("0.1");
+        let floor = (at.y.abs(), Vec3Fp::ints(0, 1, 0));
+        let on = self.solids.iter().filter(|Solid { min, max }| {
+            let within = |at: Fp, min: Fp, max: Fp| at >= min - ON && at <= max + ON;
+            within(at.x, min.x, max.x) && within(at.y, min.y, max.y) && within(at.z, min.z, max.z)
+        });
+        let faces = on.flat_map(|Solid { min, max }| {
+            [
+                ((at.x - min.x).abs(), Vec3Fp::ints(-1, 0, 0)),
+                ((at.x - max.x).abs(), Vec3Fp::ints(1, 0, 0)),
+                ((at.y - min.y).abs(), Vec3Fp::ints(0, -1, 0)),
+                ((at.y - max.y).abs(), Vec3Fp::ints(0, 1, 0)),
+                ((at.z - min.z).abs(), Vec3Fp::ints(0, 0, -1)),
+                ((at.z - max.z).abs(), Vec3Fp::ints(0, 0, 1)),
+            ]
+        });
+        let nearest = faces.chain([floor]).min_by_key(|(gap, _)| *gap)?;
+        (nearest.0 <= ON).then_some(nearest.1)
+    }
+
     /// Whether nothing stands between two places.
     pub fn in_sight(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
         let way = to - from;

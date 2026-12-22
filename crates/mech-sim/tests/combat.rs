@@ -1,7 +1,9 @@
 //! Locking on, shooting and dodging, checked by playing it headless.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Bot, Buttons, EventKind, Fp, Input, Mech, Projectile, Solid, Tuning, Vec3Fp, Weapon, World, fp_int};
+use mech_sim::{
+    Arena, Bot, Buttons, EventKind, Fp, Input, Mech, Mount, Projectile, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
+};
 
 /// Two mechs facing each other over open ground, `apart` metres.
 fn duel(apart: i32) -> World {
@@ -240,6 +242,7 @@ fn walls_stop_shots_and_a_blast_reaches_round_them() {
     let shot = |x, y, z, vx, vz| Projectile {
         id: 9_000,
         weapon: Weapon::Missile,
+        mount: 1,
         owner: 0,
         target: None,
         committed: false,
@@ -362,7 +365,7 @@ fn a_bot_can_be_told_to_hold_its_fire_and_to_stand_still() {
         world.step(&[Input::default(), input]);
     }
     assert!(world.projectiles.is_empty() && world.mechs[1].velocity == Vec3Fp::ZERO);
-    assert_eq!(world.mechs[1].weapons.missile_wait, 0);
+    assert_eq!(world.mechs[1].weapons, [Mount::default(); 3]);
 }
 
 #[test]
@@ -419,6 +422,7 @@ fn thousands_of_projectiles_stay_cheap() {
             world.projectiles.push(Projectile {
                 id,
                 weapon: if id.is_multiple_of(3) { Weapon::Plasma } else { Weapon::Missile },
+                mount: if id.is_multiple_of(3) { 2 } else { 1 },
                 owner: (id % 2) as u8,
                 target: Some(((id + 1) % 2) as u8),
                 committed: false,

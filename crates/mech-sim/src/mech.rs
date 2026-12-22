@@ -2,6 +2,7 @@
 
 use crate::arena::Arena;
 use crate::body;
+use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
 use crate::tuning::Tuning;
 use crate::world::EventKind;
@@ -29,7 +30,8 @@ impl Buttons {
     pub const HOVER: Self = Self(1 << 3);
     /// Hold to charge the afterburner, let go to launch.
     pub const AFTERBURNER: Self = Self(1 << 4);
-    /// The weapons fire for as long as they are held and loaded.
+    /// The weapons fire for as long as they are held and loaded. Each button is a mount's, whatever
+    /// is in it, and named for what the default mech has there: right hand, shoulders, left hand.
     pub const CANNON: Self = Self(1 << 5);
     pub const MISSILES: Self = Self(1 << 6);
     pub const PLASMA: Self = Self(1 << 7);
@@ -77,19 +79,16 @@ pub enum Part {
 
 pub const PARTS: usize = 9;
 
-/// What is loaded and what is being fired. All in ticks, and all 0 when ready.
+/// What one weapon is doing. All in ticks or shots, and all 0 when it is ready.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Weapons {
-    pub cannon_wait: u16,
+pub struct Mount {
+    /// Ticks until it can be fired again.
+    pub wait: u16,
     /// Ticks until a shot that was asked for leaves. 0 is none.
-    pub cannon_windup: u16,
-    pub missile_wait: u16,
-    /// Still to launch in this barrage, and ticks until the next one goes.
-    pub missiles_left: u16,
-    pub missile_next: u16,
-    pub plasma_wait: u16,
-    pub waves_left: u16,
-    pub wave_next: u16,
+    pub windup: u16,
+    /// Missiles or waves still to launch in this burst, and ticks until the next one goes.
+    pub left: u16,
+    pub next: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +148,10 @@ pub struct Mech {
     pub lock: Fp,
     /// The lock was completed and has not been lost since.
     pub locked: bool,
-    pub weapons: Weapons,
+    /// What each weapon is doing, by [`Slot::mount`].
+    pub weapons: [Mount; MOUNTS],
+    /// What it is made of. It stays the same for a whole game.
+    pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
     pub(crate) jump_pressed: u16,
     pub(crate) ledge_grace: u16,
@@ -159,7 +161,14 @@ pub struct Mech {
 }
 
 impl Mech {
+    /// The default mech.
     pub fn new(position: Vec3Fp, yaw: u16, tuning: &Tuning) -> Self {
+        Self::with_loadout(position, yaw, tuning, Loadout::default())
+    }
+
+    /// `tuning` is the game's, and not yet changed by what the mech is made of.
+    pub fn with_loadout(position: Vec3Fp, yaw: u16, tuning: &Tuning, loadout: Loadout) -> Self {
+        let tuning = loadout.rig(tuning).body;
         Self {
             position,
             velocity: Vec3Fp::ZERO,
@@ -193,7 +202,8 @@ impl Mech {
             lock_target: None,
             lock: Fp::ZERO,
             locked: false,
-            weapons: Weapons::default(),
+            weapons: Default::default(),
+            loadout,
             quick_pressed: 0,
             jump_pressed: 0,
             ledge_grace: 0,
@@ -220,6 +230,12 @@ impl Mech {
         self.position + Vec3Fp::up(up).with_flat(flat)
     }
 
+    /// Where a hand weapon's shots leave it.
+    pub fn muzzle(&self, hand: Slot) -> Vec3Fp {
+        let right = if hand == Slot::LeftHand { Fp::lit("-3.7") } else { Fp::lit("3.7") };
+        self.place(right, Fp::lit("9"), fp_int(-6))
+    }
+
     /// Knocks it out of whatever it was doing.
     pub(crate) fn stagger(&mut self, tuning: &Tuning) {
         self.stagger_ticks = ticks(tuning.stagger_time).max(1);
@@ -229,9 +245,9 @@ impl Mech {
         self.burn_ticks = 0;
         self.coasting = false;
         self.thrust = Fp::ZERO;
-        self.weapons.cannon_windup = 0;
-        self.weapons.missiles_left = 0;
-        self.weapons.waves_left = 0;
+        for mount in &mut self.weapons {
+            (mount.windup, mount.left) = (0, 0);
+        }
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, arena: &Arena, mut event: impl FnMut(EventKind)) {

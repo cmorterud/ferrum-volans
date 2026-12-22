@@ -2,8 +2,9 @@
 
 use crate::arena::Arena;
 use crate::combat::{Projectile, Weapon};
+use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
-use crate::mech::{Buttons, Input, Mech, Part, Weapons};
+use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::tuning::Tuning;
 use std::sync::Arc;
 
@@ -38,13 +39,15 @@ pub enum EventKind {
     LockedOn {
         target: usize,
     },
-    /// This mech's cannon began to glow, and fires when it is done.
+    /// This mech's laser cannon began to glow, and fires when it is done.
     CannonWindup,
     /// This mech fired. The projectile is in [`World::projectiles`] under this id from now until
     /// a `Hit` or `Burst` names it.
     Launched {
         id: u32,
         weapon: Weapon,
+        /// Which of its weapons, by [`Slot::mount`].
+        mount: u8,
         at: Vec3Fp,
         direction: Vec3Fp,
     },
@@ -53,6 +56,8 @@ pub enum EventKind {
         id: u32,
         weapon: Weapon,
         at: Vec3Fp,
+        /// The way it was going.
+        direction: Vec3Fp,
         part: Part,
         damage: Fp,
         by: usize,
@@ -62,6 +67,10 @@ pub enum EventKind {
         id: u32,
         weapon: Weapon,
         at: Vec3Fp,
+        /// The way it was going.
+        direction: Vec3Fp,
+        /// The way the surface it struck faces. Nothing if it ended in the air.
+        normal: Option<Vec3Fp>,
     },
     /// This mech was caught by a burst that didn't strike it.
     Blasted {
@@ -79,32 +88,63 @@ pub enum EventKind {
 #[derive(Clone, Debug)]
 pub struct World {
     pub tick: u32,
+    /// The game's own numbers, which are the default mech's. What another mech makes of them is in
+    /// [`World::rig`].
     pub tuning: Tuning,
     pub arena: Arc<Arena>,
     pub mechs: Vec<Mech>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
     pub(crate) next_id: u32,
+    /// What each mech makes of `tuning`, worked out again at the start of every step.
+    pub(crate) rigs: Vec<Rig>,
     /// What the last step did.
     pub events: Vec<Event>,
 }
 
 impl World {
-    /// One mech at each of the arena's first `mechs` spawns.
+    /// The default mech at each of the arena's first `mechs` spawns.
     pub fn new(arena: Arena, tuning: Tuning, mechs: usize) -> Self {
-        let mechs = arena.spawns.iter().take(mechs).map(|&(at, yaw)| Mech::new(at, yaw, &tuning)).collect();
-        Self { tick: 0, tuning, arena: Arc::new(arena), mechs, projectiles: Vec::new(), next_id: 0, events: Vec::new() }
+        Self::with_loadouts(arena, tuning, &vec![Loadout::default(); mechs])
+    }
+
+    /// One mech for each loadout, at the arena's spawns in order.
+    pub fn with_loadouts(arena: Arena, tuning: Tuning, loadouts: &[Loadout]) -> Self {
+        let spawns = arena.spawns.iter().zip(loadouts);
+        let mechs = spawns.map(|(&(at, yaw), &loadout)| Mech::with_loadout(at, yaw, &tuning, loadout)).collect();
+        Self {
+            tick: 0,
+            tuning,
+            arena: Arc::new(arena),
+            mechs,
+            projectiles: Vec::new(),
+            next_id: 0,
+            rigs: Vec::new(),
+            events: Vec::new(),
+        }
+    }
+
+    /// This mech's own numbers, for its body and for each of its weapons.
+    pub fn rig(&self, mech: usize) -> Rig {
+        self.mechs[mech].loadout.rig(&self.tuning)
+    }
+
+    /// This mech's own numbers for its body: its full armor, its energy, how fast it goes.
+    pub fn tuning_of(&self, mech: usize) -> Tuning {
+        self.rig(mech).body
     }
 
     /// Advances 1/60 s. `inputs` has one entry per mech, in order.
     pub fn step(&mut self, inputs: &[Input]) {
         assert_eq!(inputs.len(), self.mechs.len(), "one input per mech");
         self.events.clear();
+        self.rigs.clear();
+        self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
-                mech.step(input, &self.tuning, &self.arena, |kind| self.events.push(Event { mech: index, kind }));
+                mech.step(input, &self.rigs[index].body, &self.arena, |kind| self.events.push(Event { mech: index, kind }));
             }
         }
         self.fight(inputs, &before);
@@ -125,10 +165,11 @@ impl World {
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, owner, target, committed, position, velocity, age } = projectile;
+            let Projectile { id, weapon, mount, owner, target, committed, position, velocity, age } = projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
             sum.add(*weapon as i64);
+            sum.add(i64::from(*mount));
             sum.add(i64::from(*owner));
             sum.add(target.map_or(-1, i64::from));
             sum.vec3(*position);
@@ -171,6 +212,7 @@ impl World {
                 lock,
                 locked,
                 weapons,
+                loadout,
                 quick_pressed,
                 jump_pressed,
                 ledge_grace,
@@ -178,16 +220,15 @@ impl World {
                 regen_wait,
                 held,
             } = mech;
-            let Weapons {
-                cannon_wait,
-                cannon_windup,
-                missile_wait,
-                missiles_left,
-                missile_next,
-                plasma_wait,
-                waves_left,
-                wave_next,
-            } = weapons;
+            for Mount { wait, windup, left, next } in weapons {
+                for value in [wait, windup, left, next] {
+                    sum.add(i64::from(*value));
+                }
+            }
+            // By name, so that a new item doesn't change the sum of a mech that hasn't got it.
+            for slot in Slot::ALL {
+                sum.name(loadout.get(slot).id);
+            }
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.fp(*energy);
@@ -224,14 +265,6 @@ impl World {
                 stagger_ticks,
                 down_ticks,
                 kills,
-                cannon_wait,
-                cannon_windup,
-                missile_wait,
-                missiles_left,
-                missile_next,
-                plasma_wait,
-                waves_left,
-                wave_next,
             ] {
                 sum.add(i64::from(*value));
             }
@@ -262,6 +295,11 @@ impl Checksum {
 
     fn fp(&mut self, value: Fp) {
         self.add(i64::from(value.to_bits()));
+    }
+
+    fn name(&mut self, value: &str) {
+        self.add(value.len() as i64);
+        value.bytes().for_each(|byte| self.add(i64::from(byte)));
     }
 
     fn vec3(&mut self, value: Vec3Fp) {

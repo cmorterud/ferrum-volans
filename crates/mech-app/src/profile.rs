@@ -21,6 +21,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
+use mech_art::shadows::Caster;
 use mech_art::surfaces::BattleMaterial;
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::BTreeMap;
@@ -385,7 +386,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 }));
             }
         }
-        Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>)>(world, undo),
+        Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<ImageNode>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),

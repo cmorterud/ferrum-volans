@@ -88,6 +88,7 @@ pub fn spawn(
         DirectionalLight { color: Color::srgb(1.0, 0.95, 0.88), illuminance: 11_500.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1500.0, ..default() }
             .build(),
+        crate::shadows::layers(),
         Transform::default().looking_to(-sun(), Vec3::Y),
         ChildOf(parent),
     ));

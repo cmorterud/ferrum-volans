@@ -11,7 +11,7 @@ use bevy::camera::{RenderTarget, ShadowLodOrigin};
 
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use mech_sim::{EventKind, Weapon};
+use mech_sim::{EventKind, PropKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -75,7 +75,16 @@ fn follow(
     let tuning = &sim.world.tuning;
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
 
-    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
+    for Happened(event) in happened.read() {
+        // Whoever broke it, something coming apart close by is felt, and a tank from further off.
+        if let EventKind::PropBroken { prop, at, .. } = event.kind {
+            let tank = sim.world.arena.props()[prop].kind == PropKind::Tank;
+            let (reach, most) = if tank { (160.0, 1.0) } else { (26.0, 0.35) };
+            chase.trauma += most * (1.0 - vec3(at).distance(shown.position) / reach).max(0.0).sqrt();
+        }
+        if event.mech != PLAYER {
+            continue;
+        }
         match event.kind {
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;
@@ -168,7 +177,9 @@ fn follow(
 
 /// Every block, grown by the room kept around the camera.
 fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
-    sim.world.arena.solids.iter().map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
+    // Not what is thin enough to pass in front of it for a moment.
+    let thick = sim.world.solids().filter(|solid| (solid.max.x - solid.min.x).max(solid.max.z - solid.min.z) > 5);
+    thick.map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
 }
 
 fn blocked(sim: &Sim, from: Vec3, to: Vec3) -> bool {

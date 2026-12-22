@@ -368,7 +368,7 @@ fn check_clear_of_solids(world: &World) {
         let at = mech.position;
         assert!(at.y >= 0 && at.y <= world.arena.ceiling, "{at:?}");
         assert!(at.x.abs() <= world.arena.half && at.z.abs() <= world.arena.half, "{at:?}");
-        for solid in &world.arena.solids {
+        for solid in world.solids() {
             let inside = at.y + slack < solid.max.y && at.y + mech::HEIGHT > solid.min.y + slack;
             assert!(!(inside && solid.under(at.flat(), mech::RADIUS - slack)), "tick {}: {at:?} is in {solid:?}", world.tick);
         }

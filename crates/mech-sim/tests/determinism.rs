@@ -162,3 +162,31 @@ fn moving_is_still_what_it_was_when_it_was_approved() {
     }
     assert_eq!(format!("{path:016x}"), "2471499e29c584fc");
 }
+
+/// Two minutes of two default mechs fighting, as only a player could see it: where everything is and
+/// what it has left. Cody approved this fight by hand, so parts and weapons for other mechs must leave it alone.
+#[test]
+fn the_default_fight_is_still_what_it_was_when_it_was_approved() {
+    let mut world = colony();
+    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+    let mut path = 0xCBF2_9CE4_8422_2325_u64;
+    let mut see = |bits: i32| path = (path ^ u64::from(bits as u32)).wrapping_mul(0x0100_0000_01B3);
+    for _ in 0..7_200 {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+        for mech in &world.mechs {
+            let (at, going) = (mech.position, mech.velocity);
+            for value in [at.x, at.y, at.z, going.x, going.y, going.z, mech.energy, mech.armor, mech.impact, mech.lock] {
+                see(value.to_bits());
+            }
+            see(i32::from(mech.kills));
+        }
+        for shot in &world.projectiles {
+            see(shot.id as i32);
+            for value in [shot.position.x, shot.position.y, shot.position.z] {
+                see(value.to_bits());
+            }
+        }
+    }
+    assert_eq!(format!("{path:016x}"), "ec7f2667ef83e87e");
+}

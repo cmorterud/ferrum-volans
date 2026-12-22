@@ -349,7 +349,7 @@ fn enter(
     if std::mem::take(&mut editor.bypass_change_detection().left) {
         return;
     }
-    if controls.playing || options.autotest.is_some() || !hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
+    if controls.playing || options.scripted() || !hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
         return;
     }
     *editor =

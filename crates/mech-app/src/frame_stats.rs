@@ -5,8 +5,6 @@ use crate::look::{Look, Style};
 use crate::{controls::Controls, loading::Loading, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow};
-use mech_sim::TICKS_PER_SECOND;
-use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,7 +15,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 const LINE: Duration = Duration::from_secs(10);
 /// A frame this long is felt as a freeze, and is logged on its own.
 const FREEZE: Duration = Duration::from_millis(50);
-const FILE: &str = "logs/frame-times.csv";
+pub const FILE: &str = "logs/frame-times.csv";
 
 /// A run of frames boiled down.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -57,8 +55,6 @@ pub struct FrameStats {
     line: Vec<Duration>,
     line_length: Duration,
     all: Vec<Duration>,
-    /// The simulation's tick at each of those.
-    ticks: Vec<u32>,
     /// The last few seconds, for the screen.
     pub recent: Summary,
     since_shown: Duration,
@@ -70,22 +66,6 @@ pub struct FrameStats {
 impl FrameStats {
     pub fn whole_run(&self) -> Summary {
         Summary::of(&self.all)
-    }
-
-    /// The slowest frame of each of the slowest seconds, with its tick, to find what was going on.
-    fn slowest(&self) -> Vec<(u32, Duration)> {
-        const MOST: usize = 8;
-        let mut seconds = BTreeMap::<u32, (u32, Duration)>::new();
-        for (&tick, &time) in self.ticks.iter().zip(&self.all) {
-            let worst = seconds.entry(tick / TICKS_PER_SECOND as u32).or_insert((tick, time));
-            if time > worst.1 {
-                *worst = (tick, time);
-            }
-        }
-        let mut worst: Vec<_> = seconds.into_values().collect();
-        worst.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
-        worst.truncate(MOST);
-        worst
     }
 }
 
@@ -148,7 +128,6 @@ fn measure(
         stats.measured = Some(look.shown);
         stats.settled = Duration::ZERO;
         stats.all.clear();
-        stats.ticks.clear();
         stats.line.clear();
         stats.line_length = Duration::ZERO;
     }
@@ -164,7 +143,6 @@ fn measure(
         warn!("a frame took {:.0} ms, near tick {}", frame.as_secs_f64() * 1000.0, sim.world.tick);
     }
     stats.all.push(frame);
-    stats.ticks.push(sim.world.tick);
     stats.line.push(frame);
     stats.line_length += frame;
     stats.since_shown += frame;
@@ -195,8 +173,6 @@ fn finish(
     }
     let summary = stats.whole_run();
     info!("whole run, {:.0} s of play: {summary}", summary.seconds);
-    let slowest = stats.slowest().into_iter().map(|(tick, time)| format!("{:.1} ms at {tick}", time.as_secs_f64() * 1000.0));
-    info!("slowest seconds, by their worst frame and its tick: {}", slowest.collect::<Vec<_>>().join(", "));
     write_line(&mut stats.file, "run", summary, window.single().ok(), offscreen.as_deref());
 }
 
@@ -212,10 +188,6 @@ mod tests {
         assert!(summary.average_fps > 80.0);
         assert_eq!((summary.p50, summary.p99, summary.max), (10.0, 100.0, 100.0));
         assert_eq!(Summary::of(&[]), Summary::default());
-        let stats = FrameStats { ticks: (0..100).map(|frame| frame * 2).collect(), all: times, ..default() };
-        // The freeze first, and then the other three seconds.
-        assert_eq!(stats.slowest()[0], (196, Duration::from_millis(100)));
-        assert_eq!(stats.slowest().len(), 4);
         assert_eq!(Summary::of(&[Duration::from_millis(5)]).p99, 5.0);
     }
 }

@@ -5,7 +5,7 @@ use super::{Backdrop, Block, Column, Scenery, SteamMaterial, Vent};
 use crate::{
     fx::Dice,
     heavens::{self, Heavens, HeavensMaterial},
-    ice,
+    ice, shadows,
     surfaces::{self, FrostMaterial},
 };
 use bevy::{
@@ -126,6 +126,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
         DirectionalLight { color: Color::srgb(1.0, 0.93, 0.84), illuminance: 11_000.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1500.0, ..default() }
             .build(),
+        shadows::layers(),
         Transform::default().looking_to(-sun(), Vec3::Y),
         ChildOf(parent),
     ));

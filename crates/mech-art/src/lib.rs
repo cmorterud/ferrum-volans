@@ -13,6 +13,7 @@ pub mod mech;
 pub mod models;
 pub mod moves;
 pub mod places;
+pub mod shadows;
 pub mod sky;
 pub mod surfaces;
 
@@ -56,6 +57,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::SteamMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
-        .add_systems(Update, (models::prepare, places::blow));
+        .init_resource::<shadows::Shapes>()
+        .add_systems(Update, (models::prepare, shadows::take_over, places::blow));
     }
 }

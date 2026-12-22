@@ -34,7 +34,7 @@ pub struct EarthMaterial {
 
 impl Material for EarthMaterial {
     fn fragment_shader() -> ShaderRef {
-        "shaders/earth.wesl".into()
+        "embedded://mech_art/shaders/earth.wesl".into()
     }
     fn alpha_mode(&self) -> AlphaMode {
         if self.sun.w > 0.5 { AlphaMode::Add } else { AlphaMode::Opaque }
@@ -49,27 +49,26 @@ impl Material for EarthMaterial {
 
 /// Things so far away that they move with the camera.
 #[derive(Component)]
-pub struct FarAway(Vec3);
+pub struct FarAway(pub Vec3);
 
 #[derive(Resource)]
 pub struct SkyImages {
-    pub stars: Handle<Image>,
-    pub probe: Handle<Image>,
+    stars: Handle<Image>,
+    probe: Handle<Image>,
+    day: Handle<Image>,
+    clouds: Handle<Image>,
     ready: bool,
 }
 
-pub fn setup(
-    mut commands: Commands,
-    assets: Res<AssetServer>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<EarthMaterial>>,
+/// The sun, Earth and their light, under `parent`.
+pub fn spawn(
+    commands: &mut Commands,
+    parent: Entity,
+    sky: &SkyImages,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<EarthMaterial>,
 ) {
-    commands.insert_resource(SkyImages {
-        stars: assets.load("textures/sky.png"),
-        probe: assets.load("textures/probe.png"),
-        ready: false,
-    });
-    let (day, clouds) = (assets.load("textures/earth_day.jpg"), assets.load("textures/earth_clouds.jpg"));
+    let (day, clouds) = (&sky.day, &sky.clouds);
     let ball = meshes.add(Sphere::new(1.0).mesh().uv(160, 96));
     // Turned so that a coast and cloud bands face the deck instead of open ocean.
     let turn = Quat::from_euler(EulerRot::XYZ, 0.55, 2.2, 0.35);
@@ -82,6 +81,7 @@ pub fn setup(
             FarAway(earth() * EARTH_DISTANCE),
             NotShadowCaster,
             NotShadowReceiver,
+            ChildOf(parent),
         ));
     }
     commands.spawn((
@@ -89,16 +89,19 @@ pub fn setup(
         CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1500.0, ..default() }
             .build(),
         Transform::default().looking_to(-sun(), Vec3::Y),
+        ChildOf(parent),
     ));
     // Light coming back from Earth, soft and blue, on the side the sun leaves dark.
     commands.spawn((
         DirectionalLight { color: Color::srgb(0.68, 0.81, 1.0), illuminance: 2_100.0, ..default() },
         Transform::default().looking_to(-(earth() + Vec3::Y * 0.25), Vec3::Y),
+        ChildOf(parent),
     ));
     // Bounce from the far side of the rim overhead.
     commands.spawn((
         DirectionalLight { color: Color::srgb(1.0, 0.94, 0.85), illuminance: 2_400.0, ..default() },
         Transform::default().looking_to(Vec3::new(-0.45, -0.7, -0.6), Vec3::Y),
+        ChildOf(parent),
     ));
 }
 
@@ -108,28 +111,39 @@ pub fn follow(camera: Single<&Transform, With<Camera3d>>, mut far: Query<(&mut T
     }
 }
 
-/// The pictures hold six stacked faces; once loaded they become cube maps.
-pub fn finish(
-    mut commands: Commands,
-    sky: Option<ResMut<SkyImages>>,
-    mut images: ResMut<Assets<Image>>,
-    camera: Query<Entity, With<Camera3d>>,
-) {
-    let Some(mut sky) = sky else { return };
-    let Ok(camera) = camera.single() else { return };
-    if sky.ready || images.get(&sky.stars).is_none() || images.get(&sky.probe).is_none() {
-        return;
+impl SkyImages {
+    pub(crate) fn load(assets: &AssetServer) -> Self {
+        let load = |name: &str| assets.load(format!("{}/textures/{name}", crate::ROOT));
+        Self {
+            stars: load("sky.png"),
+            probe: load("probe.png"),
+            day: load("earth_day.jpg"),
+            clouds: load("earth_clouds.jpg"),
+            ready: false,
+        }
     }
-    for h in [&sky.stars, &sky.probe] {
-        let mut image = images.get_mut(h).unwrap();
-        image.reinterpret_stacked_2d_as_array(6).expect("six square faces");
-        image.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
+
+    /// The pictures hold six stacked faces; once loaded they become cube maps. True when all are.
+    pub(crate) fn finish(&mut self, images: &mut Assets<Image>) -> bool {
+        if !self.ready && [&self.stars, &self.probe, &self.day, &self.clouds].iter().all(|h| images.get(*h).is_some()) {
+            for h in [&self.stars, &self.probe] {
+                let mut image = images.get_mut(h).expect("just seen");
+                image.reinterpret_stacked_2d_as_array(6).expect("six square faces");
+                image.texture_view_descriptor =
+                    Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
+            }
+            self.ready = true;
+        }
+        self.ready
     }
-    commands.entity(camera).insert((
-        Skybox { image: Some(sky.stars.clone()), brightness: 1100.0, ..default() },
-        GeneratedEnvironmentMapLight { environment_map: sky.probe.clone(), intensity: 2100.0, ..default() },
-    ));
-    sky.ready = true;
+
+    /// What a camera needs to see the stars and to light things by the sky.
+    pub fn camera(&self) -> (Skybox, GeneratedEnvironmentMapLight) {
+        (
+            Skybox { image: Some(self.stars.clone()), brightness: 1100.0, ..default() },
+            GeneratedEnvironmentMapLight { environment_map: self.probe.clone(), intensity: 2100.0, ..default() },
+        )
+    }
 }
 
 /// Adds the smaller copies of a picture that keep it from shimmering at a distance.
@@ -163,10 +177,4 @@ pub fn add_mips(image: &mut Image) {
         levels += 1;
     }
     image.texture_descriptor.mip_level_count = levels;
-}
-
-impl SkyImages {
-    pub fn is_ready(&self) -> bool {
-        self.ready
-    }
 }

@@ -1,0 +1,50 @@
+//! The look of the game: the mech, the colony, the sky, and everything that burns or blows up.
+//!
+//! It knows nothing of the simulation. The game tells a [`mech::Mech`] where it is and how it is
+//! driven, and a [`moves::Spray`] what just happened to it. Models, pictures and shaders are built
+//! into the program, so it runs from anywhere.
+
+pub mod colony;
+pub mod fx;
+pub mod mech;
+pub mod models;
+pub mod moves;
+pub mod sky;
+pub mod surfaces;
+
+use bevy::{asset::io::embedded::EmbeddedAssetRegistry, prelude::*};
+use std::path::{Path, PathBuf};
+
+/// Where the files built into the program are loaded from.
+pub(crate) const ROOT: &str = "embedded://mech_art";
+
+macro_rules! built_in {
+    ($($file:literal)*) => { [$(($file, include_bytes!(concat!("../assets/", $file)).as_slice())),*] };
+}
+
+/// Gets everything ready to be loaded and drawn. Nothing is loaded until [`models::load`] asks.
+pub struct ArtPlugin;
+
+impl Plugin for ArtPlugin {
+    fn build(&self, app: &mut App) {
+        let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
+        for (file, bytes) in built_in![
+            "models/mech.glb" "models/colony.glb" "models/arena.glb"
+            "shaders/battle.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
+            "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
+            "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
+            "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
+            "textures/windows.png" "textures/decals.png" "textures/sky.png" "textures/probe.png"
+            "textures/earth_day.jpg" "textures/earth_clouds.jpg"
+        ] {
+            registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
+        }
+        app.add_plugins((
+            MaterialPlugin::<surfaces::BattleMaterial>::default(),
+            MaterialPlugin::<sky::EarthMaterial>::default(),
+            MaterialPlugin::<fx::FxMaterial>::default(),
+        ))
+        .init_resource::<fx::Fx>()
+        .add_systems(Update, models::prepare);
+    }
+}

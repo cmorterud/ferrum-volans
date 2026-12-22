@@ -2,12 +2,12 @@
 
 use bevy::prelude::*;
 
-use crate::{
-    fx::{Dice, Fx, Kind, Puff},
+use mech_art::{
+    fx::{Fx, Kind, Puff},
     mech::{Drive, Mech},
+    moves::{STEP, Spray},
 };
 
-pub const STEP: f32 = 1.0 / 60.0;
 /// How long the launch takes, standing start to standing still.
 pub const LENGTH: f32 = 10.0;
 
@@ -59,8 +59,7 @@ pub struct Stage {
     pub target: Vec3,
     pub missiles: Vec<Missile>,
     pub kick: f32,
-    dice: Dice,
-    owed: f32,
+    spray: Spray,
 }
 
 fn ease(a: f32, b: f32, t: f32) -> f32 {
@@ -84,8 +83,7 @@ impl Stage {
             target: Vec3::new(40.0, 40.0, -330.0),
             missiles: Vec::new(),
             kick: 0.0,
-            dice: Dice(99),
-            owed: 0.0,
+            spray: Spray::new(99),
         }
     }
 
@@ -99,6 +97,7 @@ impl Stage {
         let before = self.t;
         self.t += STEP;
         fx.now = self.t;
+        self.spray.now = self.t;
         self.kick = (self.kick - STEP * 1.6).max(0.0);
         let t = self.t;
         let mut d = Drive { damage: self.damage, ..default() };
@@ -157,23 +156,29 @@ impl Stage {
                 d.shake += after * 0.5 + 0.1 * burn;
                 self.fly(t, m);
                 if passed(GO) {
-                    self.blast(m, fx);
+                    self.kick = 1.0;
+                    self.spray.blast(m, fx, Vec3::new(0.0, -0.3, 1.0).normalize(), 1.0);
                 }
                 if passed(DODGE) {
-                    self.dodge(m, fx);
+                    self.kick = 0.7;
+                    self.spray.dodge(m, fx, Vec3::X);
                 }
                 if passed(DOWN) {
-                    self.touch_down(m, fx);
+                    self.kick = 0.85;
+                    self.spray.touch_down(m, fx, 0.85);
                 }
                 if t > DOWN && t < DOWN + 0.7 {
-                    self.skid(m, fx, 1.0 - (t - DOWN) / 0.7);
+                    self.spray.skid(m, fx, 1.0 - (t - DOWN) / 0.7);
                 }
             }
         }
         m.drive = d;
         m.step(STEP);
-        self.wake(m, fx);
-        self.sparks(m, fx);
+        self.spray.velocity = self.velocity;
+        if self.scene != Scene::Boost {
+            self.spray.wake(m, fx);
+        }
+        self.spray.sparks(m, fx, self.damage);
     }
 
     /// The build-up: it sinks, pinches its exhausts, opens its radiators and shakes.
@@ -185,47 +190,7 @@ impl Stage {
         d.thrust = 0.3 * pull;
         d.shake = 0.35 * pull * pull;
         self.kick = self.kick.max(0.16 * pull * pull);
-        if pull < 0.05 {
-            return;
-        }
-        for (p, _) in m.exhausts() {
-            // Light drawn in to the throats, faster and faster.
-            for _ in 0..(1.0 + 4.0 * pull) as usize {
-                let o = self.dice.ball().normalize_or(Vec3::Y) * self.dice.range(4.0, 11.0);
-                let life = 0.45 - 0.2 * pull;
-                fx.puff(Puff {
-                    kind: Kind::Streak,
-                    born: self.t,
-                    life,
-                    at: p + o,
-                    velocity: -o / life * 0.95,
-                    drag: 0.0,
-                    size: Vec2::new(0.1, 0.05),
-                    color: Vec3::new(2.0, 3.2, 6.0) * pull * 1.6,
-                    hide: 0.0,
-                    seed: 0.0,
-                    weight: 0.0,
-                });
-            }
-            // Dust driven out along the deck.
-            if self.dice.unit() < pull * 0.9 {
-                let a = self.dice.range(0.0, std::f32::consts::TAU);
-                let out = Vec3::new(a.cos(), 0.06, a.sin());
-                fx.puff(Puff {
-                    kind: Kind::Smoke,
-                    born: self.t,
-                    life: self.dice.range(0.8, 1.6),
-                    at: Vec3::new(p.x, 0.8, p.z) + out * 2.0,
-                    velocity: out * self.dice.range(18.0, 40.0) * pull,
-                    drag: 2.2,
-                    size: Vec2::new(1.2, 5.5),
-                    color: Vec3::new(0.62, 0.6, 0.58),
-                    hide: 0.34 * pull,
-                    seed: self.dice.unit(),
-                    weight: 0.0,
-                });
-            }
-        }
+        self.spray.charge(m, fx, pull);
     }
 
     fn fly(&mut self, t: f32, m: &mut Mech) {
@@ -253,327 +218,6 @@ impl Stage {
         m.turn = Quat::from_rotation_z(bank.to_radians());
     }
 
-    /// The moment it goes: flash, shock ring, a wall of dust and burning scraps.
-    fn blast(&mut self, m: &Mech, fx: &mut Fx) {
-        self.kick = 1.0;
-        let c = Vec3::new(m.at.x, 0.6, m.at.z + 5.0);
-        let base = Puff {
-            kind: Kind::Ring,
-            born: self.t,
-            life: 0.75,
-            at: c,
-            velocity: Vec3::Y,
-            drag: 0.0,
-            size: Vec2::new(6.0, 85.0),
-            color: Vec3::new(1.5, 1.35, 1.2),
-            hide: 0.55,
-            seed: 0.2,
-            weight: 0.0,
-        };
-        fx.puff(base);
-        fx.puff(Puff { life: 0.4, size: Vec2::new(3.0, 46.0), color: Vec3::new(5.0, 3.0, 1.4), hide: 0.1, seed: 0.7, ..base });
-        fx.puff(Puff {
-            at: c + Vec3::new(0.0, 8.0, 3.0),
-            velocity: Vec3::new(0.0, 0.45, -1.0),
-            life: 0.5,
-            size: Vec2::new(5.0, 34.0),
-            color: Vec3::splat(0.8),
-            hide: 0.07,
-            seed: 0.4,
-            ..base
-        });
-        fx.puff(Puff {
-            kind: Kind::Glow,
-            life: 0.26,
-            at: c + Vec3::Y * 4.0,
-            size: Vec2::new(46.0, 20.0),
-            color: Vec3::new(5.0, 2.9, 1.4),
-            hide: 0.0,
-            ..base
-        });
-        let dice = &mut self.dice;
-        for i in 0..150 {
-            let a = i as f32 * 2.399;
-            let out = Vec3::new(a.cos(), 0.0, a.sin() + 0.45);
-            let v = out * dice.range(14.0, 80.0) + Vec3::Y * dice.range(0.0, 9.0);
-            fx.puff(Puff {
-                kind: Kind::Smoke,
-                life: dice.range(1.6, 4.2),
-                at: c + out * dice.range(1.0, 6.0) + Vec3::Y * dice.range(0.0, 2.0),
-                velocity: v,
-                drag: 2.3,
-                size: Vec2::new(2.0, dice.range(5.0, 10.0)),
-                color: Vec3::new(0.66, 0.63, 0.6) * dice.range(0.75, 1.0),
-                hide: 0.62,
-                seed: dice.unit(),
-                ..base
-            });
-        }
-        for _ in 0..46 {
-            let out = Vec3::new(dice.spread(0.8), dice.range(0.02, 0.4), 1.0);
-            fx.puff(Puff {
-                kind: Kind::Fire,
-                life: dice.range(0.35, 0.95),
-                at: c + dice.ball() * 2.5 + Vec3::Y * 2.0,
-                velocity: out * dice.range(20.0, 85.0),
-                drag: 2.6,
-                size: Vec2::new(1.4, dice.range(2.8, 5.8)),
-                color: Vec3::splat(1.0),
-                hide: 0.85,
-                seed: dice.unit(),
-                ..base
-            });
-        }
-        for _ in 0..140 {
-            let out = Vec3::new(dice.spread(1.0), dice.range(0.02, 0.7), dice.spread(1.0) + 0.35).normalize();
-            fx.puff(Puff {
-                kind: Kind::Streak,
-                life: dice.range(0.5, 1.7),
-                at: c,
-                velocity: out * dice.range(30.0, 150.0),
-                drag: 1.0,
-                size: Vec2::new(0.17, 0.05),
-                color: Vec3::new(8.0, 3.6, 1.0),
-                hide: 0.0,
-                seed: 0.0,
-                weight: 22.0,
-                ..base
-            });
-        }
-    }
-
-    fn dodge(&mut self, m: &Mech, fx: &mut Fx) {
-        self.kick = 0.7;
-        for (part, y, z) in [("shoulder_L", 12.0, -0.5), ("shoulder_L", 12.0, 0.62)] {
-            let p = m.point(part, Vec3::new(-5.8, y, z));
-            let out = m.direction(part, Vec3::new(-0.85, -0.5, 0.0));
-            for i in 0..12 {
-                fx.puff(Puff {
-                    kind: Kind::Fire,
-                    born: self.t + i as f32 * 0.008,
-                    life: self.dice.range(0.16, 0.34),
-                    at: p,
-                    velocity: out * self.dice.range(40.0, 110.0) + self.velocity,
-                    drag: 3.0,
-                    size: Vec2::new(0.9, 3.6),
-                    color: Vec3::splat(1.8),
-                    hide: 0.5,
-                    seed: self.dice.unit(),
-                    weight: 0.0,
-                });
-            }
-            fx.puff(Puff {
-                kind: Kind::Ring,
-                born: self.t,
-                life: 0.3,
-                at: p + out * 2.0,
-                velocity: out,
-                drag: 0.0,
-                size: Vec2::new(1.0, 13.0),
-                color: Vec3::new(2.0, 2.2, 2.8),
-                hide: 0.0,
-                seed: 0.3,
-                weight: 0.0,
-            });
-            fx.puff(Puff {
-                kind: Kind::Glow,
-                born: self.t,
-                life: 0.25,
-                at: p + out,
-                velocity: self.velocity,
-                drag: 0.0,
-                size: Vec2::new(7.0, 3.0),
-                color: Vec3::new(3.0, 2.4, 2.2),
-                hide: 0.0,
-                seed: 0.0,
-                weight: 0.0,
-            });
-        }
-    }
-
-    fn touch_down(&mut self, m: &Mech, fx: &mut Fx) {
-        self.kick = 0.85;
-        let c = Vec3::new(m.at.x, 0.5, m.at.z);
-        fx.puff(Puff {
-            kind: Kind::Ring,
-            born: self.t,
-            life: 0.6,
-            at: c,
-            velocity: Vec3::Y,
-            drag: 0.0,
-            size: Vec2::new(4.0, 40.0),
-            color: Vec3::splat(0.85),
-            hide: 0.45,
-            seed: 0.5,
-            weight: 0.0,
-        });
-        for i in 0..60 {
-            let a = i as f32 * 2.399;
-            let out = Vec3::new(a.cos(), 0.05, a.sin());
-            fx.puff(Puff {
-                kind: Kind::Smoke,
-                born: self.t,
-                life: self.dice.range(1.2, 2.8),
-                at: c + out * 2.0,
-                velocity: out * self.dice.range(10.0, 42.0) + self.velocity * 0.5,
-                drag: 2.4,
-                size: Vec2::new(1.6, self.dice.range(4.0, 8.0)),
-                color: Vec3::new(0.64, 0.62, 0.6),
-                hide: 0.36,
-                seed: self.dice.unit(),
-                weight: 0.0,
-            });
-        }
-    }
-
-    /// Feet dragging on the deck: sparks and dust.
-    fn skid(&mut self, m: &Mech, fx: &mut Fx, k: f32) {
-        for (part, s) in [("foot_R", 1.0), ("foot_L", -1.0)] {
-            let p = m.point(part, Vec3::new(1.98 * s, 0.1, 0.0));
-            for _ in 0..(9.0 * k) as usize {
-                let v =
-                    self.velocity * 0.9 + Vec3::new(self.dice.spread(16.0), self.dice.range(2.0, 17.0), self.dice.spread(10.0));
-                fx.puff(Puff {
-                    kind: Kind::Streak,
-                    born: self.t,
-                    life: self.dice.range(0.2, 0.7),
-                    at: p,
-                    velocity: v,
-                    drag: 0.8,
-                    size: Vec2::new(0.08, 0.03),
-                    color: Vec3::new(9.0, 4.5, 1.4),
-                    hide: 0.0,
-                    seed: 0.0,
-                    weight: 30.0,
-                });
-            }
-            fx.puff(Puff {
-                kind: Kind::Smoke,
-                born: self.t,
-                life: 1.3,
-                at: p + Vec3::Y * 0.5,
-                velocity: self.velocity * 0.4 + self.dice.ball() * 5.0,
-                drag: 2.0,
-                size: Vec2::new(1.0, 4.0),
-                color: Vec3::splat(0.6),
-                hide: 0.3 * k,
-                seed: self.dice.unit(),
-                weight: 0.0,
-            });
-        }
-    }
-
-    /// What the engines leave hanging behind a moving mech.
-    fn wake(&mut self, m: &Mech, fx: &mut Fx) {
-        let p = m.drive.thrust;
-        if p < 0.5 || self.scene == Scene::Boost {
-            return;
-        }
-        for (at, way) in m.exhausts() {
-            if at.y < 14.0 && way.y < -0.2 {
-                // Close to the deck, the jet splashes.
-                let hit = at + way * (at.y / -way.y);
-                let a = self.dice.range(0.0, std::f32::consts::TAU);
-                let out = Vec3::new(a.cos(), 0.08, a.sin());
-                fx.puff(Puff {
-                    kind: Kind::Smoke,
-                    born: self.t,
-                    life: 1.4,
-                    at: hit + out * 2.0,
-                    velocity: out * self.dice.range(20.0, 50.0),
-                    drag: 2.4,
-                    size: Vec2::new(2.0, 7.0),
-                    color: Vec3::splat(0.62),
-                    hide: 0.4,
-                    seed: self.dice.unit(),
-                    weight: 0.0,
-                });
-            }
-            if p > 1.0 {
-                fx.puff(Puff {
-                    kind: Kind::Fire,
-                    born: self.t,
-                    life: 0.3,
-                    at: at + way * 9.0 + self.dice.ball(),
-                    velocity: self.velocity * 0.35 + way * 40.0,
-                    drag: 1.0,
-                    size: Vec2::new(1.6, 3.6),
-                    color: Vec3::splat(1.0),
-                    hide: 0.25,
-                    seed: self.dice.unit(),
-                    weight: 0.0,
-                });
-            }
-        }
-    }
-
-    /// A damaged machine spits sparks and trails smoke.
-    fn sparks(&mut self, m: &Mech, fx: &mut Fx) {
-        if self.damage < 0.3 {
-            return;
-        }
-        self.owed += STEP * self.damage * 5.0;
-        let places = [
-            ("torso", Vec3::new(1.6, 12.2, -1.3)),
-            ("shoulder_L", Vec3::new(-4.8, 13.0, -1.6)),
-            ("thigh_R", Vec3::new(2.4, 7.0, -0.8)),
-            ("torso", Vec3::new(-1.2, 11.2, 1.0)),
-            ("shin_L", Vec3::new(-2.3, 3.0, -1.0)),
-        ];
-        while self.owed > 1.0 {
-            self.owed -= 1.0;
-            let (part, q) = places[(self.dice.unit() * 4.99) as usize];
-            let p = m.point(part, q);
-            fx.puff(Puff {
-                kind: Kind::Glow,
-                born: self.t,
-                life: 0.12,
-                at: p,
-                velocity: Vec3::ZERO,
-                drag: 0.0,
-                size: Vec2::new(1.4, 0.6),
-                color: Vec3::new(5.0, 6.0, 9.0),
-                hide: 0.0,
-                seed: 0.0,
-                weight: 0.0,
-            });
-            for _ in 0..14 {
-                let v = (self.dice.ball() + Vec3::new(0.0, 0.3, -0.3)) * 11.0;
-                fx.puff(Puff {
-                    kind: Kind::Streak,
-                    born: self.t,
-                    life: self.dice.range(0.25, 0.8),
-                    at: p,
-                    velocity: v,
-                    drag: 0.6,
-                    size: Vec2::new(0.045, 0.02),
-                    color: Vec3::new(8.0, 5.5, 3.0),
-                    hide: 0.0,
-                    seed: 0.0,
-                    weight: 14.0,
-                });
-            }
-        }
-        for (part, q) in &places[..2] {
-            if self.dice.unit() < self.damage * 0.45 {
-                let p = m.point(part, *q);
-                fx.puff(Puff {
-                    kind: Kind::Smoke,
-                    born: self.t,
-                    life: 2.6,
-                    at: p + self.dice.ball() * 0.3,
-                    velocity: Vec3::new(0.8, 3.4, 1.6) + self.dice.ball() * 0.7,
-                    drag: 0.4,
-                    size: Vec2::new(0.5, 3.4),
-                    color: Vec3::splat(0.09),
-                    hide: 0.5 * self.damage,
-                    seed: self.dice.unit(),
-                    weight: 0.0,
-                });
-            }
-        }
-    }
-
     fn barrage(&mut self, before: f32, m: &Mech) {
         for i in 0..48 {
             let start = 0.35 + (i % 24) as f32 * 0.042 + (i / 24) as f32 * 1.7;
@@ -582,9 +226,21 @@ impl Stage {
                 let (ix, iz) = (((i / 2) % 4) as f32 - 1.5, ((i / 8) % 3) as f32 - 1.0);
                 let from = m.point(side, Vec3::new((4.05 + ix * 0.5) * s, 15.7 + iz * 0.42, -1.2));
                 let way = m.direction(side, Vec3::new(s * 0.18, 0.24, -1.0));
-                let swirl = Vec3::new(s * self.dice.range(8.0, 75.0), self.dice.range(-14.0, 60.0), self.dice.spread(26.0));
-                let to = self.target + self.dice.ball() * Vec3::new(44.0, 26.0, 24.0);
-                self.missiles.push(Missile { from, way, to, swirl, start: self.t, time: self.dice.range(2.0, 2.7), done: false });
+                let swirl = Vec3::new(
+                    s * self.spray.dice.range(8.0, 75.0),
+                    self.spray.dice.range(-14.0, 60.0),
+                    self.spray.dice.spread(26.0),
+                );
+                let to = self.target + self.spray.dice.ball() * Vec3::new(44.0, 26.0, 24.0);
+                self.missiles.push(Missile {
+                    from,
+                    way,
+                    to,
+                    swirl,
+                    start: self.t,
+                    time: self.spray.dice.range(2.0, 2.7),
+                    done: false,
+                });
             }
         }
     }
@@ -592,7 +248,7 @@ impl Stage {
     /// The rotary cannon and the laser.
     fn guns(&mut self, m: &mut Mech, fx: &mut Fx) {
         let muzzle = m.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6));
-        let way = (self.target + self.dice.ball() * 4.0 - muzzle).normalize();
+        let way = (self.target + self.spray.dice.ball() * 4.0 - muzzle).normalize();
         if (self.t * 30.0) as u32 != ((self.t - STEP) * 30.0) as u32 {
             fx.puff(Puff {
                 kind: Kind::Streak,
@@ -626,12 +282,12 @@ impl Stage {
                     born: self.t,
                     life: 0.09,
                     at: muzzle,
-                    velocity: (way + self.dice.ball() * 0.4) * 38.0,
+                    velocity: (way + self.spray.dice.ball() * 0.4) * 38.0,
                     drag: 2.0,
                     size: Vec2::new(0.5, 1.7),
                     color: Vec3::splat(2.0),
                     hide: 0.3,
-                    seed: self.dice.unit(),
+                    seed: self.spray.dice.unit(),
                     weight: 0.0,
                 });
             }
@@ -640,21 +296,7 @@ impl Stage {
 
     /// Everything drawn from where things are now rather than let loose earlier.
     pub fn draw(&mut self, m: &Mech, fx: &mut Fx) {
-        let p = m.drive.thrust;
-        for (at, way) in m.exhausts() {
-            fx.flame(at, way, 1.2, p.min(1.5), self.t);
-            let c = m.drive.charge;
-            if c > 0.02 {
-                let throb = 1.0 + 0.2 * (self.t * 60.0).sin();
-                fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, Vec3::new(2.4, 3.6, 7.0) * c);
-                fx.glow(at, 6.5 * c * throb, Vec3::new(0.5, 0.7, 1.6) * c * c);
-            }
-        }
-        if p > 0.1 {
-            for (at, way, bore) in m.jets() {
-                fx.flame(at, way, bore, (p * 0.62).min(0.8), self.t + at.x);
-            }
-        }
+        self.spray.engines(m, fx);
         let t = self.t;
         let mut hits = Vec::new();
         for (i, s) in self.missiles.iter_mut().enumerate() {
@@ -681,7 +323,7 @@ impl Stage {
             }
         }
         for h in hits {
-            fx.explosion(h, self.dice.range(6.0, 11.0), &mut self.dice);
+            fx.explosion(h, self.spray.dice.range(6.0, 11.0), &mut self.spray.dice);
         }
         self.missiles.retain(|s| t - s.start < s.time + 1.0);
         if self.scene == Scene::Barrage && (2.3..3.6).contains(&(t % 4.2)) {

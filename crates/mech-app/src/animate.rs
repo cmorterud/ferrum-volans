@@ -5,6 +5,7 @@
 //! to push the way it is going. It can be swapped for a real model without touching anything else.
 
 use crate::Draw;
+use crate::look::Plain;
 use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
@@ -57,6 +58,8 @@ pub struct MechEngines {
     /// How much of the afterburner's flame shows.
     pub burn: f32,
     pub nozzles: [Vec3; 2],
+    /// How far the body leans forward and to its right, in radians.
+    pub lean: Vec2,
 }
 
 /// A value that is pulled to its target and carries on past it, as something heavy does.
@@ -173,9 +176,10 @@ fn build_one(
 ) {
     let mut joint = |parent: Option<Entity>, part: Part, at: Vec3, blocks: &[(Vec3, Vec3, &Handle<StandardMaterial>)]| {
         let mut entity = commands.spawn((PartOf(mech, part), Transform::from_translation(at), Visibility::default()));
-        if let Some(parent) = parent {
-            entity.insert(ChildOf(parent));
-        }
+        match parent {
+            Some(parent) => entity.insert(ChildOf(parent)),
+            None => entity.insert(Plain),
+        };
         entity.with_children(|joint| {
             for &(middle, size, material) in blocks {
                 joint.spawn((
@@ -487,6 +491,7 @@ fn hold(
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
     engines.burn += (f32::from(u8::from(burning)) - engines.burn) * ease(if burning { 30.0 } else { 5.0 });
+    engines.lean = Vec2::new(lean_forward, lean_right);
     let engine = chest_world.inverse() * Quat::from_rotation_arc(Vec3::Z, engines.exhaust);
 
     pose.flicker += seconds;

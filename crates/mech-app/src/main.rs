@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_types)]
 
 mod animate;
+mod art;
 mod autotest;
 mod camera;
 mod combat;
@@ -14,6 +15,7 @@ mod effects;
 mod frame_stats;
 mod hud;
 mod loading;
+mod look;
 mod offscreen;
 mod panel;
 mod props;
@@ -32,24 +34,31 @@ pub struct Options {
     pub autotest: Option<u32>,
     /// With `autotest`, saves pictures here, and steps one tick a frame so that they repeat.
     pub shots: Option<std::path::PathBuf>,
+    /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
+    pub only_shots: bool,
     pub no_vsync: bool,
+    /// Starts in grey blocks, without loading the art.
+    pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
 }
 
-const USAGE: &str = "usage: mech-app [--no-vsync] [--autotest SECONDS [--shots FOLDER] [--no-window WIDTHxHEIGHT]]";
+const USAGE: &str =
+    "usage: mech-app [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
 
 impl Options {
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--plain" => options.plain = true,
                 "--no-vsync" => options.no_vsync = true,
                 "--autotest" => {
                     let seconds = args.next().and_then(|value| value.parse().ok());
                     options.autotest = Some(seconds.ok_or("--autotest needs a whole number of seconds")?);
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
+                "--only-shots" => options.only_shots = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -59,6 +68,9 @@ impl Options {
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
+        }
+        if options.only_shots && options.shots.is_none() {
+            return Err("--only-shots only works with --shots".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() {
             return Err("--no-window only works with --autotest: nobody could play it".into());
@@ -71,6 +83,7 @@ impl Options {
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 enum Draw {
     Mech,
+    Art,
     Camera,
     Effects,
     Hud,
@@ -91,7 +104,7 @@ fn main() {
         std::process::exit(2);
     }
     let window = Window {
-        title: "ferrum volans: graybox".into(),
+        title: "ferrum volans".into(),
         resolution: (1600, 900).into(),
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
@@ -99,14 +112,14 @@ fn main() {
     App::new()
         .add_plugins(offscreen::engine(&options, window))
         .insert_resource(options)
-        .configure_sets(Update, (Draw::Mech, Draw::Camera, Draw::Effects, Draw::Hud).chain())
+        .configure_sets(Update, (Draw::Mech, Draw::Art, Draw::Camera, Draw::Effects, Draw::Hud).chain())
         .add_plugins((
             offscreen::plugin,
-            loading::plugin,
+            (loading::plugin, look::plugin),
             sim::plugin,
             controls::plugin,
             scene::plugin,
-            animate::plugin,
+            (animate::plugin, art::plugin),
             camera::plugin,
             effects::plugin,
             combat::plugin,
@@ -132,7 +145,8 @@ mod tests {
     fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
-        for wrong in ["--autotest", "--autotest x", "--shots out", "--no-window 1920x1080", "--fly"] {
+        for wrong in ["--autotest", "--autotest x", "--shots out", "--autotest 1 --only-shots", "--no-window 1920x1080", "--fly"]
+        {
             assert!(read(wrong).is_err(), "{wrong}");
         }
         for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {

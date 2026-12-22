@@ -23,6 +23,7 @@ mod panel;
 mod profile;
 mod props;
 mod props_art;
+mod resolution;
 mod scene;
 mod sim;
 mod targeting;
@@ -56,6 +57,11 @@ const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] 
        mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
 
 impl Options {
+    /// Whether it plays by itself.
+    pub fn scripted(&self) -> bool {
+        self.autotest.is_some() || self.profile
+    }
+
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         while let Some(arg) = args.next() {
@@ -143,7 +149,7 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, art::plugin),
-            camera::plugin,
+            (camera::plugin, resolution::plugin),
             effects::plugin,
             combat::plugin,
             (props::plugin, props_art::plugin),

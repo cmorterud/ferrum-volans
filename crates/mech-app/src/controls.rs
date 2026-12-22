@@ -93,7 +93,7 @@ impl Controls {
 
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
-    let scripted = options.autotest.is_some() || options.profile;
+    let scripted = options.scripted();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
         (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),

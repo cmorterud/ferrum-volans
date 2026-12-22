@@ -33,6 +33,7 @@ The first build takes several minutes, because it builds the engine too.
 | Pause | Esc | Start |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
+| Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
 | Full screen, vsync, hide the keys | F11, V, F1 | |
 
 The afterburner goes where you look, up included, and steers slowly. A quick boost breaks out of

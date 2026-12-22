@@ -9,16 +9,15 @@ use crate::camera::ChaseCamera;
 use crate::combat::{Batch, Combat};
 use crate::frame_stats::Summary;
 use crate::offscreen::{Offscreen, Waited};
+use crate::resolution::Resolution;
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
-use bevy::camera::RenderTarget;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::query::QueryFilter;
 use bevy::light::EnvironmentMapLight;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
-use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
@@ -263,7 +262,7 @@ impl Profile {
 
     fn finish(&self, world: &mut World) {
         let size = world.resource::<Offscreen>().size;
-        let report = self.report(size);
+        let report = self.report(size, world.resource::<Resolution>().size);
         println!("{report}");
         let file = format!("logs/profile-{}x{}", size.x, size.y);
         let saved = std::fs::create_dir_all("logs")
@@ -275,8 +274,8 @@ impl Profile {
         world.write_message(AppExit::Success);
     }
 
-    fn report(&self, size: UVec2) -> String {
-        let mut out = format!("==== profile at {}x{} ====\n", size.x, size.y);
+    fn report(&self, size: UVec2, drawn: UVec2) -> String {
+        let mut out = format!("==== profile at {}x{}, the fight drawn at {}x{} ====\n", size.x, size.y, drawn.x, drawn.y);
         let times: Vec<_> = self.run.iter().map(|(_, took, _)| *took).collect();
         let _ = writeln!(out, "whole run: {}", Summary::of(&times));
         let mut worst: Vec<_> = self.run.iter().collect();
@@ -388,7 +387,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>)>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
-        Cut::Words => hide::<(With<Node>, Without<ChildOf>)>(world, undo),
+        Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<ImageNode>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
         Cut::Everything => {
@@ -443,12 +442,10 @@ fn hide_these(world: &mut World, all: Vec<Entity>, undo: &mut Vec<Undo>) {
     }
 }
 
-/// Draws to an image this much smaller on each side.
+/// Draws the fight this much smaller on each side.
 fn shrink(world: &mut World, share: f32, undo: &mut Vec<Undo>) {
-    let size = (world.resource::<Offscreen>().size.as_vec2() * share).round().as_uvec2();
-    let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
-    let image = world.resource_mut::<Assets<Image>>().add(image);
-    swap(world, RenderTarget::Image(image.into()), undo);
+    world.resource_mut::<Resolution>().less = Some(share);
+    undo.push(Box::new(|world| world.resource_mut::<Resolution>().less = None));
 }
 
 /// The size the game was last played at, from its own log, or else [`SIZE`].

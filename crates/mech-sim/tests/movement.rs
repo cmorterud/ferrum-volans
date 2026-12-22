@@ -398,7 +398,7 @@ impl Dice {
             move_forward: (bits >> 8) as i8,
             yaw: last.yaw,
             pitch: (bits >> 16) as i16,
-            buttons: Buttons((bits >> 32) as u8 & 0x1F),
+            buttons: Buttons((bits >> 32) as u8),
         }
     }
 }

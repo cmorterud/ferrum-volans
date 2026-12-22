@@ -1,0 +1,191 @@
+//! The mech's real surface, so that a hit lands on the plate that is there and not on the simple
+//! cylinder that the simulation checks.
+
+use bevy::{
+    mesh::{Indices, VertexAttributeValues},
+    prelude::*,
+};
+
+/// Triangles in one bundle. A line that misses the bundle's box skips them all.
+const BUNDLE: usize = 24;
+
+#[derive(Clone, Copy)]
+struct Triangle {
+    corners: [Vec3; 3],
+    /// The damage at which the plate it belongs to breaks off. 2 for never.
+    breaks: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: Vec3,
+    max: Vec3,
+}
+
+impl Bounds {
+    const NONE: Self = Self { min: Vec3::MAX, max: Vec3::MIN };
+
+    fn around(points: impl Iterator<Item = Vec3>) -> Self {
+        points.fold(Self::NONE, |b, p| Self { min: b.min.min(p), max: b.max.max(p) })
+    }
+
+    /// Whether a line from `from` along `way`, no longer than `far`, comes through.
+    fn meets(&self, from: Vec3, per_way: Vec3, far: f32) -> bool {
+        let (a, b) = ((self.min - from) * per_way, (self.max - from) * per_way);
+        a.min(b).max_element().max(0.0) <= a.max(b).min_element().min(far)
+    }
+}
+
+/// One part of the mech, in its own space.
+#[derive(Default)]
+pub struct Shape {
+    triangles: Vec<Triangle>,
+    bundles: Vec<Bounds>,
+    whole: Option<Bounds>,
+}
+
+/// Where a line met a part.
+#[derive(Clone, Copy, Debug)]
+pub struct Touch {
+    /// Along the line.
+    pub far: f32,
+    pub at: Vec3,
+    /// Out of the surface, toward where the line came from.
+    pub out: Vec3,
+}
+
+impl Shape {
+    /// Takes the triangles of a part's meshes. Ones the main world no longer holds are left out.
+    pub fn new<'a>(meshes: impl Iterator<Item = &'a Mesh>) -> Self {
+        let mut triangles = Vec::new();
+        for mesh in meshes {
+            let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
+            let alpha = |i: usize| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+                Some(VertexAttributeValues::Float32x4(colors)) => colors[i][3],
+                Some(VertexAttributeValues::Unorm8x4(colors)) => f32::from(colors[i][3]) / 255.0,
+                Some(VertexAttributeValues::Unorm16x4(colors)) => f32::from(colors[i][3]) / 65_535.0,
+                _ => 1.0,
+            };
+            let mut add = |a: usize, b: usize, c: usize| {
+                triangles.push(Triangle { corners: [a, b, c].map(|i| Vec3::from(points[i])), breaks: alpha(a) * 2.0 });
+            };
+            match mesh.indices() {
+                Some(Indices::U16(all)) => all.chunks_exact(3).for_each(|t| add(t[0].into(), t[1].into(), t[2].into())),
+                Some(Indices::U32(all)) => all.chunks_exact(3).for_each(|t| add(t[0] as usize, t[1] as usize, t[2] as usize)),
+                None => {}
+            }
+        }
+        sort(&mut triangles);
+        let around = |all: &[Triangle]| Bounds::around(all.iter().flat_map(|t| t.corners));
+        let bundles = triangles.chunks(BUNDLE).map(around).collect();
+        let whole = (!triangles.is_empty()).then(|| around(&triangles));
+        Self { triangles, bundles, whole }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.triangles.is_empty()
+    }
+
+    /// Whether any of it may be within `reach` of `at`.
+    pub fn near(&self, at: Vec3, reach: f32) -> bool {
+        self.whole.is_some_and(|b| at.clamp(b.min, b.max).distance_squared(at) < reach * reach)
+    }
+
+    /// The first place a line from `from` along `way` meets, no further than `far`. Plates that
+    /// `damage` has broken off are not there.
+    pub fn first_touch(&self, from: Vec3, way: Vec3, far: f32, damage: f32) -> Option<Touch> {
+        let per_way = way.recip();
+        let mut best: Option<(f32, usize)> = None;
+        if !self.whole?.meets(from, per_way, far) {
+            return None;
+        }
+        for (i, bounds) in self.bundles.iter().enumerate() {
+            let limit = best.map_or(far, |(far, _)| far);
+            if !bounds.meets(from, per_way, limit) {
+                continue;
+            }
+            let start = i * BUNDLE;
+            for (j, triangle) in self.triangles[start..].iter().take(BUNDLE).enumerate() {
+                if triangle.breaks >= damage
+                    && let Some(far) = meet(triangle.corners, from, way)
+                    && far < best.map_or(limit, |(far, _)| far)
+                {
+                    best = Some((far, start + j));
+                }
+            }
+        }
+        let (far, i) = best?;
+        let [a, b, c] = self.triangles[i].corners;
+        let out = (b - a).cross(c - a).normalize_or(-way);
+        Some(Touch { far, at: from + way * far, out: if out.dot(way) > 0.0 { -out } else { out } })
+    }
+}
+
+/// Puts triangles that are near each other next to each other, by halving along the longest side.
+fn sort(all: &mut [Triangle]) {
+    if all.len() <= BUNDLE {
+        return;
+    }
+    let middle = |t: &Triangle| t.corners[0] + t.corners[1] + t.corners[2];
+    let bounds = Bounds::around(all.iter().map(middle));
+    let axis = (bounds.max - bounds.min).max_position();
+    // At a whole number of bundles, so that none ends up with some of each half.
+    let half = (all.len() / 2).next_multiple_of(BUNDLE).min(all.len() - 1);
+    all.select_nth_unstable_by(half, |a, b| middle(a)[axis].total_cmp(&middle(b)[axis]));
+    let (left, right) = all.split_at_mut(half);
+    sort(left);
+    sort(right);
+}
+
+/// How far along a line meets a triangle, from either side.
+fn meet([a, b, c]: [Vec3; 3], from: Vec3, way: Vec3) -> Option<f32> {
+    let (ab, ac) = (b - a, c - a);
+    let p = way.cross(ac);
+    let det = ab.dot(p);
+    if det.abs() < 1.0e-9 {
+        return None;
+    }
+    let s = from - a;
+    let u = s.dot(p) / det;
+    let q = s.cross(ab);
+    let v = way.dot(q) / det;
+    let far = ac.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far >= 0.0).then_some(far)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::Dice;
+
+    #[test]
+    fn a_line_meets_a_ball_where_it_should_from_anywhere() {
+        let ball = Sphere::new(2.0).mesh().uv(48, 32);
+        let shape = Shape::new([&ball].into_iter());
+        let mut dice = Dice(3);
+        for _ in 0..500 {
+            let from = dice.ball().normalize() * 9.0;
+            let to = dice.ball() * 0.9;
+            let way = (to - from).normalize();
+            let touch = shape.first_touch(from, way, 20.0, 0.0).expect("the ball is in the way");
+            assert!((touch.at.length() - 2.0).abs() < 0.03, "at {}", touch.at);
+            assert!(touch.out.dot(touch.at.normalize()) > 0.95);
+            assert!(shape.first_touch(from, -way, 20.0, 0.0).is_none(), "behind");
+            assert!(shape.first_touch(from, way, 5.0, 0.0).is_none(), "too far");
+        }
+        assert!(shape.near(Vec3::new(3.0, 0.0, 0.0), 1.2) && !shape.near(Vec3::new(4.0, 0.0, 0.0), 1.2));
+    }
+
+    #[test]
+    fn a_broken_plate_lets_the_shot_through_to_what_is_behind() {
+        let plate = |z: f32, alpha: f32| {
+            let mut mesh = Rectangle::new(4.0, 4.0).mesh().build().translated_by(Vec3::Z * z);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0, 1.0, 1.0, alpha]; 4]);
+            mesh
+        };
+        let (front, back) = (plate(1.0, 0.25), plate(0.0, 1.0));
+        let shape = Shape::new([&front, &back].into_iter());
+        let hit = |damage| shape.first_touch(Vec3::Z * 5.0, Vec3::NEG_Z, 9.0, damage).unwrap().at.z;
+        assert_eq!((hit(0.4), hit(0.6)), (1.0, 0.0));
+    }
+}

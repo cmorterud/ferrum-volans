@@ -2,8 +2,10 @@
 
 use crate::ROOT;
 use crate::mech::{Mech, Piece};
+use crate::scars::Scars;
+use crate::shape::Shape;
 use crate::sky::{self, SkyImages};
-use crate::surfaces::{self, BattleMaterial, Livery, Textures};
+use crate::surfaces::{self, BattleMaterial, ColonyMaterial, Livery, Textures};
 use bevy::{
     asset::AssetId,
     ecs::system::SystemParam,
@@ -14,6 +16,7 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
+use std::sync::Arc;
 
 /// Everything that is loaded, and how far along it is.
 #[derive(Resource)]
@@ -24,7 +27,9 @@ pub struct Models {
     pub textures: Textures,
     work: Option<Work>,
     /// Made as they are first needed, and then shared, so that things of one kind draw together.
-    paints: HashMap<String, Handle<StandardMaterial>>,
+    paints: HashMap<String, Handle<ColonyMaterial>>,
+    /// The mech's parts as plain triangles, by name, for finding what a shot strikes.
+    shapes: HashMap<String, Arc<Shape>>,
     ready: bool,
 }
 
@@ -50,6 +55,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer) {
         textures: Textures::new(assets),
         work: None,
         paints: HashMap::default(),
+        shapes: HashMap::default(),
         ready: false,
     });
 }
@@ -123,8 +129,9 @@ pub struct Workshop<'w> {
     nodes: Res<'w, Assets<GltfNode>>,
     gmeshes: Res<'w, Assets<GltfMesh>>,
     pub meshes: ResMut<'w, Assets<Mesh>>,
-    standard: ResMut<'w, Assets<StandardMaterial>>,
+    colony: ResMut<'w, Assets<ColonyMaterial>>,
     battle: ResMut<'w, Assets<BattleMaterial>>,
+    pub scars: ResMut<'w, Scars>,
 }
 
 /// The names of a file's materials, which is all it says about them.
@@ -157,14 +164,24 @@ impl Workshop<'_> {
                 let slot = slot(&known, p);
                 let paint = paints
                     .entry(slot.to_string())
-                    .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures)))
+                    .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures, &self.scars)))
                     .clone();
                 let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
                 if slot == "decal" {
                     e.insert(NotShadowCaster);
                 }
             }
+            let solid = |p: &&bevy::gltf::GltfPrimitive| !matches!(slot(&known, p), "decal" | "heat");
+            let shape = self.models.shapes.entry(name.to_string()).or_insert_with(|| {
+                let mesh = node.mesh.as_ref().and_then(|m| self.gmeshes.get(m));
+                let primitives = mesh.into_iter().flat_map(|m| &m.primitives).filter(solid);
+                // What spins or flutters is too small to be worth a list of its own.
+                let still = !["fan", "petal", "vane", "barrels"].iter().any(|small| name.starts_with(small));
+                Arc::new(Shape::new(primitives.filter(|_| still).filter_map(|p| self.meshes.get(&p.mesh))))
+            });
             pieces.push(Piece {
+                scars: if shape.is_empty() { 0 } else { self.scars.new_part() },
+                shape: shape.clone(),
                 name: name.to_string(),
                 parent: parents.get(&**name).cloned(),
                 rest: node.transform.translation,
@@ -202,10 +219,10 @@ impl Workshop<'_> {
         }
     }
 
-    fn paint(&mut self, slot: &str) -> Handle<StandardMaterial> {
+    fn paint(&mut self, slot: &str) -> Handle<ColonyMaterial> {
         let models = &mut *self.models;
         let textures = &models.textures;
-        models.paints.entry(slot.to_string()).or_insert_with(|| self.standard.add(surfaces::colony(slot, textures))).clone()
+        models.paints.entry(slot.to_string()).or_insert_with(|| self.colony.add(surfaces::colony(slot, textures, &self.scars))).clone()
     }
 
     fn building(&mut self, commands: &mut Commands, parent: Entity, file: &Handle<Gltf>, name: &str, place: Transform) -> bool {

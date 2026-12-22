@@ -20,6 +20,7 @@ mod offscreen;
 mod panel;
 mod scene;
 mod sim;
+mod strikes;
 mod targeting;
 mod view_tuning;
 
@@ -121,7 +122,7 @@ fn main() {
             (animate::plugin, art::plugin),
             camera::plugin,
             effects::plugin,
-            combat::plugin,
+            (combat::plugin, strikes::plugin),
             targeting::plugin,
             hud::plugin,
             panel::plugin,

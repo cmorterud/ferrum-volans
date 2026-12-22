@@ -47,6 +47,12 @@ pub enum Kind {
     Ring = 4,
     Beam = 5,
     Trail = 6,
+    /// The flash of a shot: a hot middle with spikes.
+    Star = 7,
+    /// Lightning from where it is let loose to that place plus its velocity. It jumps, and doesn't move.
+    Arc = 8,
+    /// A tongue of burning gas that opens out along its velocity, which is its length.
+    Jet = 9,
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +94,9 @@ pub struct Puff {
     /// Falls, for sparks and scraps.
     pub weight: f32,
 }
+
+/// More than this and the oldest go early, so that the heaviest fighting still draws in time.
+const MOST: usize = 2_600;
 
 struct Ribbon {
     points: Vec<Vec3>,
@@ -212,8 +221,8 @@ impl Fx {
         self.puff(Puff {
             kind: Kind::Glow,
             life: 0.22,
-            size: Vec2::new(size * 5.0, size * 2.0),
-            color: Vec3::new(9.0, 6.0, 3.4),
+            size: Vec2::new(size * 3.8, size * 1.6),
+            color: Vec3::new(6.0, 3.9, 2.1),
             hide: 0.0,
             ..base
         });
@@ -224,7 +233,7 @@ impl Fx {
                 velocity: d * size * 3.4,
                 life: dice.range(0.7, 1.7),
                 size: Vec2::new(size * 0.45, size * dice.range(0.8, 1.3)),
-                color: Vec3::splat(1.5),
+                color: Vec3::splat(0.9),
                 hide: 0.95,
                 seed: dice.unit(),
                 ..base
@@ -250,6 +259,8 @@ impl Fx {
     fn live(&mut self) {
         let now = self.now;
         self.puffs.retain(|p| now < p.born + p.life);
+        let extra = self.puffs.len().saturating_sub(MOST);
+        self.puffs.drain(..extra);
         for i in 0..self.puffs.len() {
             let p = self.puffs[i];
             let a = now - p.born;
@@ -261,6 +272,8 @@ impl Fx {
             let at = p.at + p.velocity * far - Vec3::Y * 0.5 * p.weight * a * a;
             let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
             let fade = 1.0 - t;
+            // Clouds roll over the ground instead of being cut off by it.
+            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire) { at.with_y(at.y.max(grown * 0.55)) } else { at };
             match p.kind {
                 Kind::Smoke => {
                     let show = p.hide * fade.powf(1.2) * (a * 9.0).min(1.0);
@@ -285,6 +298,21 @@ impl Fx {
                     grown,
                     Shape::Flat(p.velocity.normalize_or(Vec3::Y)),
                     (p.color * fade * fade).extend(p.hide * fade),
+                    p.seed,
+                    t,
+                ),
+                Kind::Arc | Kind::Jet => {
+                    // Lightning is in another place every few frames.
+                    let seed = if p.kind == Kind::Arc { (p.seed + (a * 40.0).floor() * 0.37).fract() } else { p.seed };
+                    let shape = Shape::Along(p.at, p.at + p.velocity);
+                    self.push(p.kind, p.at, grown, shape, (p.color * fade).extend(p.hide * fade), seed, t);
+                }
+                Kind::Star => self.push(
+                    p.kind,
+                    at,
+                    grown,
+                    Shape::Billboard(p.seed * 6.3),
+                    (p.color * fade).extend(0.0),
                     p.seed,
                     t,
                 ),

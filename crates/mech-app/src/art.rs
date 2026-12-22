@@ -17,6 +17,8 @@ use bevy::prelude::*;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
+    impacts,
+    loose::{self, Loose},
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
@@ -31,8 +33,8 @@ struct Root(Entity);
 
 /// A drawn mech, and which of the simulation's it is.
 #[derive(Component)]
-struct Drawn {
-    mech: usize,
+pub struct Drawn {
+    pub mech: usize,
     act: Act,
     spray: Spray,
     /// It has stood in its place at least once.
@@ -87,11 +89,15 @@ fn build(
     sky: Res<SkyImages>,
     mut earth: ResMut<Assets<EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
+    mut paints: ResMut<Assets<StandardMaterial>>,
+    mut debris: ResMut<Loose>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.insert_resource(Root(root));
     sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
     fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    impacts::spawn(&mut commands, root);
+    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
     workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
@@ -242,7 +248,7 @@ impl Act {
 struct Owed(f32);
 
 /// The height of whatever is straight under `at`.
-fn floor_under(sim: &Sim, at: Vec3) -> f32 {
+pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
     let boxes = sim.world.arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max)));
     let under = boxes.filter(|(min, max)| {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
@@ -394,7 +400,7 @@ fn place(
 }
 
 /// The flames themselves. Everything else that burns was let loose earlier.
-fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
+pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
     for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
         drawn.spray.engines(body, &mut effects);
     }

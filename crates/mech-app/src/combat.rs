@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::effects::soft_spot;
+use crate::look::{self, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -29,13 +30,13 @@ fn trail_life(weapon: Weapon) -> f32 {
 }
 
 /// The colours of each side: what is yours is blue, and what is coming for you is red.
-struct Side {
-    hot: Vec3,
-    plasma: Vec3,
+pub struct Side {
+    pub hot: Vec3,
+    pub plasma: Vec3,
     smoke: Vec3,
 }
 
-fn side(owner: usize) -> Side {
+pub fn side(owner: usize) -> Side {
     if owner == PLAYER {
         Side { hot: Vec3::new(0.5, 1.7, 4.6), plasma: Vec3::new(0.25, 3.0, 2.2), smoke: Vec3::new(0.62, 0.7, 0.82) }
     } else {
@@ -311,9 +312,12 @@ fn cannon_at(mech: &Mech, shown: Vec3) -> Vec3 {
     vec3(place) - vec3(mech.position) + shown
 }
 
-fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>) {
+fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>, look: Res<look::Look>) {
+    // The detailed look has its own for each weapon and surface, in strikes.rs.
+    let detailed = look.shown == Style::Art;
     for Happened(event) in happened.read() {
         match event.kind {
+            EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } if detailed => {}
             EventKind::Launched { weapon, at, direction, .. } => {
                 let (at, way) = (vec3(at), vec3(direction));
                 let colors = side(event.mech);

@@ -1,7 +1,8 @@
 // The mech's surface. On top of Bevy's own material it adds the things a fight changes:
 // plates that break off, scorching, bare metal, hot edges, and engine parts that glow.
 //
-// Each part carries one number, its tag: damage, heat and hit flash, a byte each.
+// Each part carries one number, its tag: damage, heat, hit flash, and which list of wounds is its own,
+// a byte each.
 
 import bevy_pbr::render::mesh_functions;
 
@@ -19,6 +20,9 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
 };
 
+@if(!PREPASS_PIPELINE)
+import mech_art::shaders::scars::{Scar, Skin, add_scar, scarred, unmarked};
+
 struct Battle {
     // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking.
     kind: u32,
@@ -29,6 +33,11 @@ struct Battle {
 }
 
 @group(3) @binding(100) var<uniform> battle: Battle;
+@if(!PREPASS_PIPELINE)
+@group(3) @binding(101) var<storage, read> wounds: array<Scar>;
+
+// Wounds in each part's list. This matches scars.rs.
+const PER_PART: u32 = 16u;
 
 fn tag_damage(tag: u32) -> f32 { return f32(tag & 255u) / 255.0; }
 fn tag_heat(tag: u32) -> f32 { return f32((tag >> 8u) & 255u) / 255.0; }
@@ -92,6 +101,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let damage = tag_damage(tag);
     let heat = tag_heat(tag);
     let local = (mesh_functions::get_local_from_world(in.instance_index) * in.world_position).xyz;
+    let wide = fwidth(local);
+    let px = max(wide.x, max(wide.y, wide.z));
     var color = pbr.material.base_color.rgb;
     var alpha = 1.0;
     var rough = pbr.material.perceptual_roughness;
@@ -140,6 +151,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let soot = smoothstep(0.8, 0.5, cloud(local * 0.75 + 11.0) + (1.0 - damage) * 0.5);
         color *= mix(1.0, 0.12, soot);
         rough = mix(rough, 0.9, soot);
+    }
+
+    // Wounds, where each shot struck this part.
+    let part = tag >> 24u;
+    if part != 0u && battle.kind != 2u && battle.kind != 5u {
+        let to_world = mesh_functions::get_world_from_local(in.instance_index);
+        let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
+        let n = normalize(pbr.world_normal * turn);
+        let v = normalize(pbr.V * turn);
+        var marks = unmarked();
+        for (var i = 0u; i < PER_PART; i++) {
+            let scar = wounds[part * PER_PART + i];
+            if scar.reach > 0.0 {
+                add_scar(&marks, scar, local, n, v, px, globals.time, false);
+            }
+        }
+        let now = scarred(marks, Skin(color, rough, metal, light), 1.0);
+        color = now.color;
+        rough = now.rough;
+        metal = now.metal;
+        light = now.light;
+        alpha *= 1.0 - step(0.5, marks.bare);
+        pbr.N = normalize(pbr.N + turn * marks.bump);
     }
     light += vec3(9.0, 6.0, 3.5) * tag_flash(tag) * (0.3 + 0.7 * noise(local * 2.0));
 

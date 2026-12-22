@@ -1,0 +1,612 @@
+//! What a shot does where it strikes and where it leaves the gun: flashes, sparks, molten metal,
+//! dust, debris that falls and lies there, and the smoke of what still burns.
+//!
+//! Every weapon strikes in its own way, and metal, buildings and the deck each answer in theirs.
+//! The scar itself is in `scars.rs`.
+
+use crate::fx::{Dice, Fx, Kind, Puff};
+use crate::loose::{Loose, Thing};
+use crate::mech::Mech;
+use bevy::prelude::*;
+use std::f32::consts::TAU;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weapon {
+    /// A stream of heavy rounds.
+    Rotary,
+    /// One great explosive shell.
+    Shell,
+    /// The laser cannon.
+    Beam,
+    Missile,
+    /// Each side's burns in its own color.
+    Plasma {
+        warm: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    /// A mech.
+    Armor,
+    /// Buildings, cargo and walls: painted metal.
+    Plating,
+    /// The ground: ceramic over metal.
+    Deck,
+    /// Nothing. It went off in flight.
+    Air,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Impact {
+    pub weapon: Weapon,
+    pub surface: Surface,
+    pub at: Vec3,
+    /// Out of the surface.
+    pub out: Vec3,
+    /// The way the shot was going.
+    pub way: Vec3,
+    /// How fast what was struck is moving.
+    pub carried: Vec3,
+    /// The part of a mech that was struck, for smoke that goes on rising from it.
+    pub part: Option<(Entity, usize)>,
+    /// How much brighter than white the shooter's side glows.
+    pub tint: Vec3,
+}
+
+/// A shot leaving a gun.
+#[derive(Clone, Copy, Debug)]
+pub struct Shot {
+    pub weapon: Weapon,
+    pub at: Vec3,
+    pub way: Vec3,
+    pub carried: Vec3,
+    /// Where the empty casing comes out, and which way.
+    pub breech: Option<(Vec3, Vec3)>,
+    /// The height of the ground under it.
+    pub floor: f32,
+    pub tint: Vec3,
+}
+
+/// A place that goes on burning after a hit.
+struct Ember {
+    weapon: Weapon,
+    at: Vec3,
+    /// With one, `at` is in that part's space.
+    part: Option<(Entity, usize)>,
+    out: Vec3,
+    born: f32,
+    life: f32,
+    tint: Vec3,
+    owed: f32,
+}
+
+/// A light that goes with a flash.
+#[derive(Clone, Copy)]
+struct Flash {
+    at: Vec3,
+    color: Vec3,
+    strength: f32,
+    born: f32,
+    life: f32,
+}
+
+const LIGHTS: usize = 6;
+/// Places burning at once.
+const EMBERS: usize = 36;
+/// Nearer than this an effect has all its pieces, in meters.
+const NEAR: f32 = 180.0;
+
+#[derive(Resource)]
+pub struct Impacts {
+    dice: Dice,
+    embers: Vec<Ember>,
+    flashes: Vec<Flash>,
+    /// Where it is seen from. Far off, an effect has fewer pieces.
+    pub eye: Vec3,
+}
+
+impl Default for Impacts {
+    fn default() -> Self {
+        Self { dice: Dice(77), embers: Vec::new(), flashes: Vec::new(), eye: Vec3::ZERO }
+    }
+}
+
+#[derive(Component)]
+pub struct FlashLight(usize);
+
+const SPARK: Vec3 = Vec3::new(10.0, 5.4, 1.9);
+const MOLTEN: Vec3 = Vec3::new(9.0, 3.0, 0.5);
+const DUST: Vec3 = Vec3::new(0.64, 0.61, 0.57);
+
+fn puff(kind: Kind, born: f32, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
+    Puff { kind, born, life, at, velocity: Vec3::ZERO, drag: 0.0, size, color, hide: 0.0, seed: 0.0, weight: 0.0 }
+}
+
+impl Impacts {
+    /// `most` pieces, or fewer far away.
+    fn count(&self, most: f32, at: Vec3) -> usize {
+        (most * (NEAR / self.eye.distance(at).max(NEAR)).max(0.35)).round() as usize
+    }
+
+    fn flash(&mut self, now: f32, at: Vec3, color: Vec3, strength: f32, life: f32) {
+        self.flashes.insert(0, Flash { at, color, strength, born: now, life });
+        self.flashes.truncate(LIGHTS);
+    }
+
+    /// A direction near `way`: 0 keeps to it and 1 is half of everywhere.
+    fn cone(&mut self, way: Vec3, spread: f32) -> Vec3 {
+        (way + self.dice.ball() * spread).normalize_or(way)
+    }
+
+    /// Sparks thrown along `way`.
+    fn sparks(&mut self, fx: &mut Fx, i: &Impact, way: Vec3, spread: f32, count: usize, speed: Vec2, size: f32, color: Vec3) {
+        for _ in 0..count {
+            let mut to = self.cone(way, spread);
+            // None go into the surface.
+            to -= i.out * (to.dot(i.out).min(0.0) * 1.9);
+            let life = self.dice.range(0.25, 0.85);
+            fx.puff(Puff {
+                velocity: to * self.dice.range(speed.x, speed.y) + i.carried * 0.6,
+                drag: 1.3,
+                weight: 26.0,
+                ..puff(Kind::Streak, fx.now, i.at + i.out * 0.2, life, Vec2::new(size, size * 0.3), color * self.dice.range(0.6, 1.2))
+            });
+        }
+    }
+
+    fn smoke(&mut self, fx: &mut Fx, i: &Impact, count: usize, speed: Vec2, size: Vec2, life: f32, color: Vec3, hide: f32) {
+        for _ in 0..count {
+            let way = self.cone(i.out, 0.75);
+            fx.puff(Puff {
+                velocity: way * self.dice.range(speed.x, speed.y) + i.carried * 0.35 + Vec3::Y * 1.5,
+                drag: 2.4,
+                hide,
+                seed: self.dice.unit(),
+                ..puff(
+                    Kind::Smoke,
+                    fx.now,
+                    i.at + i.out * size.x * 0.4 + self.dice.ball() * size.x * 0.5,
+                    life * self.dice.range(0.7, 1.3),
+                    size * self.dice.range(0.75, 1.25),
+                    color * self.dice.range(0.85, 1.1),
+                )
+            });
+        }
+    }
+
+    /// Pieces of whatever was struck.
+    fn debris(&mut self, fx: &Fx, loose: &mut Loose, i: &Impact, count: usize, speed: Vec2, size: Vec2, burning: bool) {
+        for _ in 0..count {
+            let thing = if i.surface == Surface::Deck { Thing::Chunk } else { Thing::Shard };
+            let way = self.cone(i.out, 0.85);
+            let velocity = way * self.dice.range(speed.x, speed.y) + i.carried * 0.7;
+            let size = self.dice.range(size.x, size.y);
+            loose.throw(thing, i.at + i.out * (0.3 + size), velocity, size, burning, fx.now);
+        }
+    }
+
+    fn ring(&mut self, fx: &mut Fx, at: Vec3, out: Vec3, size: Vec2, life: f32, color: Vec3, hide: f32) {
+        fx.puff(Puff { velocity: out, hide, seed: self.dice.unit(), ..puff(Kind::Ring, fx.now, at + out * 0.5, life, size, color) });
+    }
+
+    fn keep_burning(&mut self, now: f32, i: &Impact, mechs: &Query<&Mech>, life: f32) {
+        // On a mech it stays with the part.
+        let at = match i.part {
+            Some((mech, part)) => match mechs.get(mech) {
+                Ok(mech) => mech.to_part(part, i.at),
+                Err(_) => return,
+            },
+            None => i.at,
+        };
+        if self.embers.len() == EMBERS {
+            self.embers.remove(0);
+        }
+        let (weapon, part, out, tint) = (i.weapon, i.part, i.out, i.tint);
+        self.embers.push(Ember { weapon, at, part, out, born: now, life, tint, owed: 0.0 });
+    }
+
+    /// Everything that flies when a shot strikes.
+    pub fn strike(&mut self, fx: &mut Fx, loose: &mut Loose, mechs: &Query<&Mech>, i: &Impact) {
+        let now = fx.now;
+        let near = |most: f32| self.count(most, i.at);
+        let bounce = (i.way - i.out * 2.0 * i.way.dot(i.out).min(0.0)).normalize_or(i.out);
+        let on_mech = i.surface == Surface::Armor;
+        let deck = i.surface == Surface::Deck;
+        match i.weapon {
+            Weapon::Rotary => {
+                let (sparks, slow, dust, bits) = (near(if deck { 7.0 } else { 17.0 }), near(5.0), near(if deck { 6.0 } else { 2.0 }), near(3.0));
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out * 0.4, 0.09, Vec2::new(5.5, 2.0), Vec3::new(8.0, 5.0, 2.4)) });
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, i.at + i.out * 0.5, 0.07, Vec2::new(3.4, 4.4), Vec3::new(7.0, 5.0, 2.8))
+                });
+                self.sparks(fx, i, bounce, 0.55, sparks, Vec2::new(35.0, 130.0), 0.1, SPARK);
+                self.sparks(fx, i, i.out, 1.0, slow, Vec2::new(8.0, 30.0), 0.12, SPARK * 0.8);
+                if deck {
+                    self.smoke(fx, i, dust, Vec2::new(8.0, 42.0), Vec2::new(0.9, 4.8), 1.3, DUST, 0.55);
+                } else {
+                    self.smoke(fx, i, dust, Vec2::new(4.0, 14.0), Vec2::new(0.6, 2.8), 0.8, Vec3::splat(0.32), 0.4);
+                }
+                self.debris(fx, loose, i, bits, Vec2::new(10.0, 38.0), if deck { Vec2::new(0.2, 0.55) } else { Vec2::new(0.12, 0.3) }, !deck);
+                self.flash(now, i.at + i.out, Vec3::new(1.0, 0.7, 0.4), 9.0e6, 0.09);
+            }
+            Weapon::Shell => {
+                let size = if on_mech { 9.0 } else { 12.0 };
+                let (fire, sparks, dust, bits) = (near(12.0), near(34.0), near(if on_mech { 6.0 } else { 18.0 }), near(16.0));
+                fx.explosion(i.at + i.out * size * 0.2, size, &mut self.dice);
+                fx.puff(puff(Kind::Star, now, i.at + i.out * 2.0, 0.12, Vec2::new(size * 2.0, size * 3.0), Vec3::new(9.0, 6.4, 3.6)));
+                for _ in 0..fire {
+                    // Blown back out of the hole it made.
+                    let way = self.cone(i.out, 0.4);
+                    let life = self.dice.range(0.35, 0.8);
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(35.0, 120.0) + i.carried * 0.5,
+                        drag: 3.0,
+                        hide: 0.85,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Fire, now, i.at + i.out, life, Vec2::new(1.6, 5.2), Vec3::splat(0.85))
+                    });
+                }
+                self.sparks(fx, i, i.out, 1.1, sparks, Vec2::new(50.0, 190.0), 0.17, SPARK);
+                self.smoke(fx, i, dust, Vec2::new(10.0, 70.0), Vec2::new(2.6, 11.0), 3.0, if deck { DUST } else { Vec3::splat(0.28) }, 0.6);
+                self.debris(fx, loose, i, bits, Vec2::new(22.0, 85.0), Vec2::new(0.35, 1.3), true);
+                self.ring(fx, i.at, i.out, Vec2::new(3.0, size * 3.4), 0.5, Vec3::splat(0.7), 0.4);
+                self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.0), 0.25, Vec3::new(6.0, 3.4, 1.4), 0.0);
+                self.flash(now, i.at + i.out * 5.0, Vec3::new(1.0, 0.62, 0.3), 2.2e8, 0.4);
+                self.keep_burning(now, i, mechs, 5.0);
+            }
+            Weapon::Beam => {
+                let (drops, sparks, steam) = (near(26.0), near(26.0), near(5.0));
+                let white = Vec3::splat(2.6) + i.tint * 1.3;
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.2, Vec2::new(15.0, 6.0), white) });
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out * 0.6, 0.9, Vec2::new(5.0, 2.0), Vec3::new(5.0, 2.4, 0.9)) });
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, i.at + i.out, 0.16, Vec2::new(12.0, 19.0), Vec3::splat(4.0) + i.tint * 1.4)
+                });
+                self.ring(fx, i.at, i.out, Vec2::new(1.5, 14.0), 0.26, i.tint * 0.6 + 0.2, 0.0);
+                // Metal that was solid a moment ago. It is heavy and falls in arcs.
+                for _ in 0..drops {
+                    let way = self.cone(i.out * 0.8 + bounce * 0.5 + Vec3::Y * 0.3, 0.8);
+                    let (life, size) = (self.dice.range(0.7, 1.9), self.dice.range(0.16, 0.36));
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(9.0, 46.0) + i.carried * 0.7,
+                        drag: 0.5,
+                        weight: 30.0,
+                        ..puff(Kind::Streak, now, i.at + i.out * 0.3, life, Vec2::new(size, size * 0.35), MOLTEN * self.dice.range(0.8, 1.5))
+                    });
+                }
+                self.sparks(fx, i, bounce, 0.7, sparks, Vec2::new(60.0, 210.0), 0.13, SPARK + i.tint);
+                self.smoke(fx, i, steam, Vec2::new(14.0, 40.0), Vec2::new(1.2, 6.0), 1.4, Vec3::splat(0.6), 0.4);
+                self.flash(now, i.at + i.out * 4.0, (i.tint * 0.2 + 0.6).normalize_or_zero(), 1.6e8, 0.3);
+                self.keep_burning(now, i, mechs, 4.6);
+            }
+            Weapon::Missile => {
+                let size = if on_mech { 6.4 } else { 7.6 };
+                let (soot, sparks, bits) = (near(7.0), near(12.0), near(6.0));
+                fx.explosion(i.at + i.out * size * 0.15, size, &mut self.dice);
+                self.sparks(fx, i, i.out, 0.9, sparks, Vec2::new(40.0, 130.0), 0.13, SPARK);
+                self.smoke(fx, i, soot, Vec2::new(8.0, 34.0), Vec2::new(2.0, 7.5), 2.2, if deck { DUST * 0.75 } else { Vec3::splat(0.14) }, 0.6);
+                if i.surface != Surface::Air {
+                    self.debris(fx, loose, i, bits, Vec2::new(16.0, 60.0), Vec2::new(0.2, 0.75), true);
+                    self.ring(fx, i.at, i.out, Vec2::new(2.0, size * 2.7), 0.38, Vec3::splat(0.95), 0.3);
+                    self.keep_burning(now, i, mechs, 2.6);
+                }
+                self.flash(now, i.at + i.out * 3.0, Vec3::new(1.0, 0.6, 0.28), 9.0e7, 0.3);
+            }
+            Weapon::Plasma { .. } => {
+                let (blobs, arcs, sparks) = (near(20.0), near(6.0), near(10.0));
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.26, Vec2::new(12.0, 5.0), i.tint * 1.2 + 0.6) });
+                // It splashes and runs along whatever it struck.
+                for _ in 0..blobs {
+                    let mut way = self.dice.ball().normalize_or(i.out);
+                    way = (way - i.out * way.dot(i.out) * 0.85 + i.out * 0.22).normalize_or(i.out);
+                    let life = self.dice.range(0.3, 0.8);
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(14.0, 58.0) + i.carried * 0.8,
+                        drag: 3.2,
+                        weight: 9.0,
+                        ..puff(Kind::Glow, now, i.at + i.out * 0.5, life, Vec2::new(2.3, 0.6), i.tint * self.dice.range(0.8, 1.6) + 0.3)
+                    });
+                }
+                for _ in 0..arcs {
+                    let way = self.cone(i.out, 1.4);
+                    let late = self.dice.range(0.0, 0.12);
+                    fx.puff(Puff {
+                        born: now + late,
+                        velocity: way * self.dice.range(4.0, 11.0),
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Arc, now, i.at, 0.3, Vec2::splat(1.6), i.tint * 2.0 + 1.5)
+                    });
+                }
+                self.sparks(fx, i, i.out, 0.9, sparks, Vec2::new(20.0, 80.0), 0.1, i.tint * 2.0 + 1.0);
+                self.ring(fx, i.at, i.out, Vec2::new(2.0, 11.0), 0.28, i.tint * 0.55, 0.0);
+                self.flash(now, i.at + i.out * 3.0, i.tint.normalize_or_zero(), 7.0e7, 0.4);
+                if i.surface != Surface::Air {
+                    self.keep_burning(now, i, mechs, 2.8);
+                }
+            }
+        }
+    }
+
+    /// Fire and light where a shot leaves the gun, and the casing it leaves behind.
+    pub fn fire(&mut self, fx: &mut Fx, loose: &mut Loose, s: &Shot) {
+        let now = fx.now;
+        let side = s.way.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = side.cross(s.way);
+        let near = |most: f32| self.count(most, s.at);
+        let jet = |to: Vec3, wide: f32, life: f32, color: f32, seed: f32| Puff {
+            velocity: to,
+            hide: 0.25,
+            seed,
+            ..puff(Kind::Jet, now, s.at, life, Vec2::new(wide, wide * 1.15), Vec3::splat(color))
+        };
+        match s.weapon {
+            Weapon::Rotary => {
+                let smoke = near(1.0);
+                let long = self.dice.range(5.5, 8.5);
+                fx.puff(jet(s.way * long, 1.5, 0.055, 2.6, self.dice.unit()));
+                // Gas out of the sides, somewhere else with every shot.
+                let turn = self.dice.range(0.0, TAU);
+                for k in 0..3 {
+                    let (sin, cos) = (turn + k as f32 * TAU / 3.0).sin_cos();
+                    fx.puff(jet((side * cos + up * sin) * 2.6 + s.way * 1.6, 0.7, 0.05, 2.0, self.dice.unit()));
+                }
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, s.at + s.way * 0.6, 0.055, Vec2::new(4.2, 5.0), Vec3::new(8.0, 5.0, 2.2))
+                });
+                fx.puff(puff(Kind::Glow, now, s.at + s.way, 0.07, Vec2::new(8.0, 5.0), Vec3::new(3.4, 1.9, 0.7)));
+                for _ in 0..smoke {
+                    fx.puff(Puff {
+                        velocity: s.way * self.dice.range(12.0, 34.0) + s.carried * 0.6 + self.dice.ball() * 4.0,
+                        drag: 2.6,
+                        hide: 0.22,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Smoke, now, s.at + s.way * 2.0, 0.9, Vec2::new(0.8, 3.6), Vec3::splat(0.55))
+                    });
+                }
+                self.flash(now, s.at + s.way * 2.0, Vec3::new(1.0, 0.7, 0.38), 1.6e7, 0.07);
+                if let Some((at, way)) = s.breech {
+                    let speed = self.dice.range(13.0, 21.0);
+                    let velocity = self.cone(way, 0.22) * speed + s.carried;
+                    loose.throw(Thing::Casing, at, velocity, 1.0, true, now);
+                }
+            }
+            Weapon::Shell => {
+                let (smoke, sparks) = (near(16.0), near(30.0));
+                fx.puff(jet(s.way * 27.0, 5.6, 0.13, 2.6, self.dice.unit()));
+                fx.puff(jet(s.way * 17.0, 4.0, 0.2, 1.8, self.dice.unit()));
+                // The brake throws gas out and back on both sides.
+                for (way, long) in [(side, 13.0), (-side, 13.0), (up, 7.0)] {
+                    fx.puff(jet(way * long - s.way * 5.0, 3.2, 0.13, 2.2, self.dice.unit()));
+                }
+                fx.puff(puff(Kind::Star, now, s.at + s.way * 2.0, 0.1, Vec2::new(17.0, 24.0), Vec3::new(9.0, 6.0, 3.0)));
+                fx.puff(puff(Kind::Glow, now, s.at + s.way * 3.0, 0.2, Vec2::new(34.0, 14.0), Vec3::new(4.0, 2.2, 0.9)));
+                self.ring(fx, s.at + s.way * 3.0, s.way, Vec2::new(2.0, 21.0), 0.3, Vec3::splat(1.5), 0.12);
+                for k in 0..smoke {
+                    let way = if k % 3 == 0 { side } else if k % 3 == 1 { -side } else { s.way };
+                    let way = self.cone(way + s.way * 0.4, 0.35);
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(18.0, 75.0) + s.carried * 0.5,
+                        drag: 2.6,
+                        hide: 0.45,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Smoke, now, s.at + way * 2.0, self.dice.range(1.0, 2.2), Vec2::new(1.6, 7.5), Vec3::splat(0.5))
+                    });
+                }
+                for _ in 0..sparks {
+                    let life = self.dice.range(0.2, 0.7);
+                    fx.puff(Puff {
+                        velocity: self.cone(s.way, 0.4) * self.dice.range(70.0, 220.0) + s.carried,
+                        drag: 2.0,
+                        weight: 20.0,
+                        ..puff(Kind::Streak, now, s.at, life, Vec2::new(0.13, 0.04), SPARK)
+                    });
+                }
+                if s.at.y - s.floor < 22.0 {
+                    // The blast lifts the dust off the ground under it.
+                    let c = s.at.with_y(s.floor + 0.6);
+                    self.ring(fx, c, Vec3::Y, Vec2::new(4.0, 30.0), 0.55, Vec3::splat(0.8), 0.35);
+                    for k in 0..self.count(14.0, s.at) {
+                        let (sin, cos) = (k as f32 * 2.399).sin_cos();
+                        let out = Vec3::new(cos, 0.07, sin);
+                        fx.puff(Puff {
+                            velocity: out * self.dice.range(16.0, 48.0),
+                            drag: 2.4,
+                            hide: 0.4,
+                            seed: self.dice.unit(),
+                            ..puff(Kind::Smoke, now, c + out * 4.0, self.dice.range(1.0, 2.2), Vec2::new(2.0, 7.0), DUST)
+                        });
+                    }
+                }
+                self.flash(now, s.at + s.way * 4.0, Vec3::new(1.0, 0.68, 0.36), 1.5e8, 0.18);
+                if let Some((at, way)) = s.breech {
+                    let velocity = self.cone(way, 0.1) * 13.0 + s.carried;
+                    loose.throw(Thing::GreatCasing, at, velocity, 1.0, true, now);
+                }
+            }
+            Weapon::Beam => {
+                let sparks = near(16.0);
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, s.at + s.way, 0.12, Vec2::new(13.0, 18.0), s.tint * 1.6 + 2.0)
+                });
+                fx.puff(Puff { velocity: s.carried, ..puff(Kind::Glow, now, s.at + s.way, 0.22, Vec2::new(16.0, 6.0), s.tint * 1.2 + 0.8) });
+                self.ring(fx, s.at + s.way * 2.0, s.way, Vec2::new(1.0, 11.0), 0.24, s.tint * 1.2 + 0.5, 0.0);
+                self.ring(fx, s.at + s.way * 8.0, s.way, Vec2::new(0.6, 6.5), 0.2, s.tint * 1.2 + 0.5, 0.0);
+                for _ in 0..sparks {
+                    let life = self.dice.range(0.12, 0.35);
+                    fx.puff(Puff {
+                        velocity: self.cone(s.way, 0.5) * self.dice.range(50.0, 150.0) + s.carried,
+                        drag: 3.0,
+                        ..puff(Kind::Streak, now, s.at, life, Vec2::new(0.14, 0.04), s.tint * 2.0 + 1.0)
+                    });
+                }
+                self.flash(now, s.at + s.way * 4.0, s.tint.normalize_or_zero(), 6.0e7, 0.16);
+            }
+            Weapon::Missile => {
+                fx.puff(jet(-s.way * 6.0, 1.3, 0.16, 1.8, self.dice.unit()));
+                for _ in 0..self.count(4.0, s.at) {
+                    fx.puff(Puff {
+                        velocity: -s.way * self.dice.range(8.0, 34.0) + s.carried * 0.6 + self.dice.ball() * 5.0,
+                        drag: 2.2,
+                        hide: 0.5,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Smoke, now, s.at - s.way, 1.3, Vec2::new(0.8, 4.2), Vec3::splat(0.7))
+                    });
+                }
+                self.flash(now, s.at, Vec3::new(1.0, 0.62, 0.3), 8.0e6, 0.12);
+            }
+            Weapon::Plasma { .. } => {
+                fx.puff(Puff { velocity: s.carried, ..puff(Kind::Glow, now, s.at + s.way, 0.2, Vec2::new(8.5, 3.0), s.tint * 1.3 + 0.6) });
+                for _ in 0..self.count(3.0, s.at) {
+                    let way = self.cone(s.way, 0.9);
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(3.0, 7.0),
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Arc, now, s.at, 0.16, Vec2::splat(1.0), s.tint * 2.0 + 1.0)
+                    });
+                }
+                self.ring(fx, s.at + s.way * 1.5, s.way, Vec2::new(0.8, 6.0), 0.2, s.tint, 0.0);
+                self.flash(now, s.at + s.way * 2.0, s.tint.normalize_or_zero(), 1.6e7, 0.16);
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.embers.clear();
+        self.flashes.clear();
+    }
+
+    /// Puts out what burns on a mech that is gone.
+    pub fn forget(&mut self, mech: Entity) {
+        self.embers.retain(|ember| ember.part.is_none_or(|(on, _)| on != mech));
+    }
+
+    /// Smoke, drops and small flames from everything still hot.
+    fn burn(&mut self, fx: &mut Fx, mechs: &Query<&Mech>, seconds: f32) {
+        let now = fx.now;
+        let mut embers = std::mem::take(&mut self.embers);
+        embers.retain(|ember| now < ember.born + ember.life);
+        for ember in &mut embers {
+            let at = match ember.part {
+                Some((mech, part)) => match mechs.get(mech) {
+                    Ok(mech) => mech.from_part(part, ember.at),
+                    Err(_) => continue,
+                },
+                None => ember.at,
+            };
+            let left = 1.0 - (now - ember.born) / ember.life;
+            let share = (NEAR / self.eye.distance(at).max(NEAR)).max(0.35);
+            ember.owed += seconds * (3.0 + 9.0 * left) * share;
+            while ember.owed > 1.0 {
+                ember.owed -= 1.0;
+                let big: f32 = if ember.part.is_some() { 1.0 } else { 1.9 };
+                let rise = Vec3::Y * self.dice.range(3.0, 7.5) * big.sqrt() + ember.out * 1.6 + self.dice.ball();
+                let smoke = Puff {
+                    velocity: rise,
+                    drag: 0.5,
+                    hide: 0.4 * left.sqrt(),
+                    seed: self.dice.unit(),
+                    ..puff(
+                        Kind::Smoke,
+                        now,
+                        at + ember.out * 0.3 + self.dice.ball() * 0.4 * big,
+                        self.dice.range(1.1, 2.3),
+                        Vec2::new(0.5, 3.0) * big,
+                        Vec3::splat(0.13),
+                    )
+                };
+                match ember.weapon {
+                    Weapon::Beam => {
+                        fx.puff(Puff { color: Vec3::splat(0.3), hide: smoke.hide * 0.7, ..smoke });
+                        if self.dice.unit() < left {
+                            // Still running.
+                            fx.puff(Puff {
+                                velocity: ember.out * self.dice.range(0.5, 5.0) + self.dice.ball() * 1.6,
+                                weight: 26.0,
+                                ..puff(Kind::Streak, now, at + self.dice.ball() * 0.6 * big, 1.1, Vec2::new(0.17, 0.07) * big, MOLTEN * (0.4 + left))
+                            });
+                        }
+                    }
+                    Weapon::Plasma { .. } => {
+                        // Flames in the color of what burns.
+                        fx.puff(Puff {
+                            velocity: rise * 0.8,
+                            drag: 0.6,
+                            ..puff(Kind::Glow, now, at + self.dice.ball() * big, 0.5, Vec2::new(1.5, 0.5) * big, ember.tint * left * 0.8)
+                        });
+                        if self.dice.unit() < 0.5 {
+                            fx.puff(Puff { hide: smoke.hide * 0.6, ..smoke });
+                        }
+                        if self.dice.unit() < left * 0.3 {
+                            let to = self.cone(ember.out, 1.2) * self.dice.range(2.0, 5.0) * big;
+                            fx.puff(Puff {
+                                velocity: to,
+                                seed: self.dice.unit(),
+                                ..puff(Kind::Arc, now, at, 0.14, Vec2::splat(0.8), ember.tint * 1.6 + 0.8)
+                            });
+                        }
+                    }
+                    _ => {
+                        fx.puff(smoke);
+                        if self.dice.unit() < left * 0.8 {
+                            fx.puff(Puff {
+                                velocity: rise * 0.9,
+                                drag: 0.6,
+                                hide: 0.7,
+                                seed: self.dice.unit(),
+                                ..puff(Kind::Fire, now, at + self.dice.ball() * 0.7 * big, 0.55, Vec2::new(0.6, 1.5) * big, Vec3::splat(1.3))
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        self.embers = embers;
+    }
+}
+
+/// Lights for the flashes, under `parent`.
+pub fn spawn(commands: &mut Commands, parent: Entity) {
+    for index in 0..LIGHTS {
+        commands.spawn((
+            FlashLight(index),
+            PointLight { intensity: 0.0, range: 240.0, radius: 1.5, ..default() },
+            Transform::default(),
+            Visibility::Hidden,
+            ChildOf(parent),
+        ));
+    }
+}
+
+/// Carries on whatever still burns, and lights what is round each flash. After the mechs have been
+/// posed and before `fx::draw`.
+pub fn carry_on(
+    time: Res<Time>,
+    mut impacts: ResMut<Impacts>,
+    mut fx: ResMut<Fx>,
+    mechs: Query<&Mech>,
+    mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform, &mut Visibility)>,
+) {
+    let now = fx.now;
+    impacts.burn(&mut fx, &mechs, time.delta_secs().min(0.05));
+    impacts.flashes.retain(|flash| now < flash.born + flash.life);
+    for (FlashLight(index), mut light, mut at, mut visibility) in &mut lights {
+        let Some(flash) = impacts.flashes.get(*index) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let left = (1.0 - (now - flash.born) / flash.life).clamp(0.0, 1.0);
+        visibility.set_if_neq(Visibility::Inherited);
+        at.translation = flash.at;
+        light.intensity = flash.strength * left * left;
+        light.color = Color::linear_rgb(flash.color.x, flash.color.y, flash.color.z);
+    }
+}

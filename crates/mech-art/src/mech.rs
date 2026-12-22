@@ -1,6 +1,9 @@
 //! The mech's joints: how it stands, and how each part follows with its own weight.
 
+use crate::scars::{Scar, Scars};
+use crate::shape::{Shape, Touch};
 use bevy::{math::Affine3A, prelude::*};
+use std::sync::Arc;
 
 /// How strongly each stance is asked for, and the state of the engines.
 #[derive(Clone, Copy, Default, Debug)]
@@ -204,6 +207,9 @@ struct Node {
     out: Option<Vec3>,
     world: Affine3A,
     entity: Entity,
+    shape: Arc<Shape>,
+    /// The number of its list of scars, or 0.
+    scars: u32,
 }
 
 #[derive(Component)]
@@ -231,6 +237,8 @@ pub struct Piece {
     pub parent: Option<String>,
     pub rest: Vec3,
     pub entity: Entity,
+    pub shape: Arc<Shape>,
+    pub scars: u32,
 }
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
@@ -293,6 +301,8 @@ impl Mech {
                         out,
                         world: Affine3A::IDENTITY,
                         entity: p.entity,
+                        shape: p.shape,
+                        scars: p.scars,
                         name: p.name,
                     });
                 } else {
@@ -521,16 +531,63 @@ impl Mech {
         self.nodes.iter().map(|n| (n.name.as_str(), n.entity, Transform::from_matrix(Mat4::from(n.world))))
     }
 
-    /// The number each part's shader reads: damage, heat and flash.
+    /// How damaged a part is, from 0 to 1.
+    fn damage(&self, part: &str) -> f32 {
+        // Hits land unevenly: some parts of a beaten machine are nearly whole and some are wrecks.
+        let share = 0.55 + 0.75 * (part.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 97) as f32 / 97.0;
+        (self.drive.damage * share).max(self.hurt[place(part)])
+    }
+
+    /// Where a line first meets the mech as it stands now: which part, and the place in the world.
+    pub fn first_touch(&self, from: Vec3, way: Vec3, far: f32) -> Option<(usize, Touch)> {
+        let mut best: Option<(usize, Touch)> = None;
+        for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| !n.shape.is_empty()) {
+            let local = n.world.inverse();
+            let limit = best.map_or(far, |(_, touch)| touch.far);
+            let (from, way) = (local.transform_point3(from), local.transform_vector3(way));
+            if let Some(touch) = n.shape.first_touch(from, way, limit, self.damage(&n.name)) {
+                let (at, out) = (n.world.transform_point3(touch.at), n.world.transform_vector3(touch.out));
+                best = Some((i, Touch { far: touch.far, at, out }));
+            }
+        }
+        best
+    }
+
+    /// Leaves a scar where a shot struck. It is given in the world, and stays on the part that was
+    /// struck and on the ones it reaches over to.
+    pub fn wound(&self, scars: &mut Scars, scar: Scar) {
+        for n in self.nodes.iter().filter(|n| n.scars != 0) {
+            let local = n.world.inverse();
+            let at = local.transform_point3(scar.at);
+            if n.shape.near(at, scar.reach * 0.7) {
+                let (out, way) = (local.transform_vector3(scar.out), local.transform_vector3(scar.way));
+                scars.wound(n.scars, Scar { at, out, way, ..scar });
+            }
+        }
+    }
+
+    /// A place on a part, in the part's own space and back, for what stays with it.
+    pub fn to_part(&self, part: usize, at: Vec3) -> Vec3 {
+        self.nodes[part].world.inverse().transform_point3(at)
+    }
+
+    pub fn from_part(&self, part: usize, at: Vec3) -> Vec3 {
+        self.nodes[part].world.transform_point3(at)
+    }
+
+    /// Takes all its scars away.
+    pub fn heal(&self, scars: &mut Scars) {
+        self.nodes.iter().for_each(|n| scars.heal(n.scars));
+    }
+
+    /// The number each part's shader reads: damage, heat, flash and the list of its scars.
     pub fn tag(&self, part: &str) -> u32 {
         let d = &self.drive;
         let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
         let heat = if hot { d.heat } else { d.thrust.min(1.0) * 0.7 };
-        // Hits land unevenly: some parts of a beaten machine are nearly whole and some are wrecks.
-        let share = 0.55 + 0.75 * (part.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 97) as f32 / 97.0;
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-        let damage = (d.damage * share).max(self.hurt[place(part)]);
-        byte(damage) | (byte(heat) << 8) | (byte(self.flash) << 16)
+        let scars = self.nodes.iter().find(|n| n.name == part).map_or(0, |n| n.scars);
+        byte(self.damage(part)) | (byte(heat) << 8) | (byte(self.flash) << 16) | (scars << 24)
     }
 }
 
@@ -586,6 +643,8 @@ mod tests {
                 parent: parent.map(Into::into),
                 rest: rest.into(),
                 entity: Entity::PLACEHOLDER,
+                shape: Arc::default(),
+                scars: 0,
             });
         };
         add("pelvis", None, [0.0, 8.2, 0.0]);

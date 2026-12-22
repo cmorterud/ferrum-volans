@@ -58,7 +58,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let flame = vec3(1.0, 0.16, 0.02) * smoothstep(0.0, 0.3, hot) + vec3(3.0, 1.25, 0.2) * smoothstep(0.2, 0.65, hot) + vec3(4.0, 3.6, 2.6) * smoothstep(0.55, 1.0, hot);
         let soot = vec3(0.05, 0.045, 0.045) * (0.3 + lit);
         let hide = a * in.color.a;
-        return vec4((flame * in.color.rgb + soot) * hide, hide * mix(1.0, 0.55, hot));
+        return vec4((flame * in.color.rgb + soot) * hide, hide * mix(1.0, 0.8, hot));
     }
     if kind == 3u {
         // Streak: bright down the middle, tapering to the tail.
@@ -71,7 +71,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Shock ring, thin at the front and dragging dust behind it.
         let a = atan2(q.y, q.x);
         let ragged = (cloud(vec2(a * 5.0, seed + r * 3.0)) - 0.5) * 0.2;
-        let front = smoothstep(0.98, 0.9, r + ragged * 0.3) * smoothstep(0.45, 0.9, r + ragged);
+        let inner = mix(0.78, 0.45, smoothstep(0.0, 0.25, in.color.a));
+        let front = smoothstep(0.98, 0.9, r + ragged * 0.3) * smoothstep(inner, 0.92, r + ragged);
         let k = front * (0.4 + 0.6 * cloud(vec2(a * 14.0, r * 9.0 + seed)));
         return vec4(in.color.rgb * k, in.color.a * k);
     }
@@ -81,6 +82,35 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let core = exp(-q.x * q.x * 90.0) * 3.0;
         let sheath = exp(-q.x * q.x * 9.0) - 0.0002;
         return vec4((vec3(core) + in.color.rgb * max(sheath, 0.0)) * ripple, 0.0);
+    }
+    if kind == 7u {
+        // Star: a white middle, and spikes of gas that no two shots share.
+        let a = atan2(q.y, q.x);
+        let long = 0.35 + 0.65 * noise(vec2(a * 1.6 + 5.0, seed));
+        let spike = pow(0.5 + 0.5 * cos(a * 5.0 + seed), 7.0) + 0.6 * pow(0.5 + 0.5 * cos(a * 3.0 - seed * 1.7), 11.0);
+        let g = exp(-r * r * 26.0) * 2.4 + spike * exp(-r * 4.2 / long) * (1.0 - r * r) * 1.5;
+        let k = max(g, 0.0) * smoothstep(1.0, 0.8, r);
+        return vec4(in.color.rgb * k + vec3(max(k - 1.1, 0.0)) * in.color.r * 0.5, 0.0);
+    }
+    if kind == 8u {
+        // Lightning: a thin line that wanders, pinned at both ends.
+        let y = in.uv.y;
+        let pin = smoothstep(0.0, 0.2, y) * smoothstep(1.0, 0.7, y);
+        let x = ((noise(vec2(y * 5.0, seed)) - 0.5) * 1.3 + (noise(vec2(y * 17.0, seed + 7.0)) - 0.5) * 0.5) * pin;
+        let d = q.x - x;
+        let k = (exp(-d * d * 420.0) * 1.6 + 0.2 * exp(-d * d * 30.0)) * smoothstep(1.0, 0.75, abs(q.x)) * smoothstep(1.0, 0.9, y);
+        return vec4(in.color.rgb * k, 0.0);
+    }
+    if kind == 9u {
+        // Jet: narrow and white at the root, wide and ragged at the end.
+        let y = in.uv.y;
+        let n = cloud(vec2(q.x * 1.6 + seed, y * 3.4 - age * 5.0 + seed));
+        let wide = 0.16 + 0.74 * pow(y, 0.7);
+        let body = 1.0 - abs(q.x) / wide;
+        let d = body * 1.2 + (n - 0.5) * 1.9 * (0.3 + y) - y * y * 0.75 - age * 0.3;
+        let hot = clamp(d, 0.0, 1.0);
+        let flame = vec3(1.0, 0.2, 0.03) * smoothstep(0.0, 0.3, hot) + vec3(2.6, 1.2, 0.25) * smoothstep(0.25, 0.7, hot) + vec3(4.0, 3.6, 2.8) * smoothstep(0.6, 1.0, hot);
+        return vec4(flame * in.color.rgb, smoothstep(0.0, 0.4, hot) * in.color.a);
     }
     // Trail: a ribbon of smoke, thinning at the sides.
     let n = cloud(vec2(q.x * 1.4 + seed, in.uv.y * 0.6 + seed));

@@ -5,16 +5,24 @@ use bevy::{
     math::Affine2,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::{
+        render_resource::{AsBindGroup, ShaderType},
+        storage::ShaderBuffer,
+    },
     shader::ShaderRef,
 };
 
+use crate::scars::Scars;
+
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
+pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 pub struct Battle {
     #[uniform(100)]
     pub settings: BattleSettings,
+    #[storage(101, read_only, visibility(fragment))]
+    wounds: Handle<ShaderBuffer>,
 }
 
 /// Matches `Battle` in battle.wesl.
@@ -35,6 +43,23 @@ impl MaterialExtension for Battle {
     }
     fn prepass_vertex_shader() -> ShaderRef {
         "embedded://mech_art/shaders/battle.wesl".into()
+    }
+}
+
+/// Shows the scars of the fight on the colony.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Scarred {
+    #[uniform(100)]
+    surface: UVec4,
+    #[storage(101, read_only, visibility(fragment))]
+    scars: Handle<ShaderBuffer>,
+    #[storage(102, read_only, visibility(fragment))]
+    cells: Handle<ShaderBuffer>,
+}
+
+impl MaterialExtension for Scarred {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/colony.wesl".into()
     }
 }
 
@@ -155,7 +180,7 @@ fn marking(t: &Textures) -> StandardMaterial {
 }
 
 /// A mech's material for one of the names in the model.
-pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
+pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMaterial {
     let grey = |g: f32| Vec3::splat(g);
     let (base, kind, glow) = match name {
         "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
@@ -175,11 +200,24 @@ pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
     };
     let mut base = base;
     base.emissive_exposure_weight = 0.0;
-    ExtendedMaterial { base, extension: Battle { settings: BattleSettings { kind, wear: l.wear, glow, pad: 0.0 } } }
+    let settings = BattleSettings { kind, wear: l.wear, glow, pad: 0.0 };
+    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
 }
 
 /// A colony material for one of the names in the model.
-pub fn colony(name: &str, t: &Textures) -> StandardMaterial {
+pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
+    // As colony.wesl has it.
+    let kind = match name {
+        "lit" | "lamp" | "sensor" => 1,
+        "decal" => 2,
+        _ => 0,
+    };
+    let extension =
+        Scarred { surface: UVec4::new(kind, 0, 0, 0), scars: scars.list.clone(), cells: scars.cells.clone() };
+    ExtendedMaterial { base: plain_colony(name, t), extension }
+}
+
+fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
     let grey = |g: f32| Vec3::splat(g);
     match name {
         "hull" => surface(&t.hull, Vec3::new(0.46, 0.465, 0.47), 0.8, 0.25),

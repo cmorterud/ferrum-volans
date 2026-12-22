@@ -9,7 +9,7 @@ weapon, so each comes for the right and for the left.
 import math
 
 import mech
-from kit import V, mirrored, rect_ring
+from kit import Part, V, mirrored, rect_ring
 from mech import quad
 
 GRIP = (4.1, 0.5, 6.05)
@@ -350,6 +350,117 @@ def legs(kind):
     return [(name, globals()[f"{kind}_{name}"], pivot, parent) for name, pivot, parent in joints]
 
 
+# Torso -----------------------------------------------------------------------------------------
+def rampart(p):
+    """A chest like a gatehouse: slabs over slabs, and a cockpit that hides behind them."""
+    for i in range(3):
+        z = 9.85 + i * 0.36
+        p.lathe((0, 0, z), (0, 0, z + 0.33), [(0, 1.0), (0.06, 1.2), (0.26, 1.2), (0.33, 1.0)], "frame" if i % 2 else "steel", 24)
+    p.armor([rect_ring(1.5, 1.5, 1.35, -1.0, 0.25, 9.75), rect_ring(2.3, 2.1, 1.75, -1.1, 0.35, 10.7),
+             rect_ring(2.6, 2.4, 1.8, -1.1, 0.35, 11.3)], "dark", 1.3, 0.08, mats={(0, 0): "armor", (1, 0): "accent"})
+    p.armor([rect_ring(3.0, 2.8, 1.3, -1.15, 0.45, 10.9), rect_ring(4.1, 3.8, 1.8, -1.3, 0.55, 11.8),
+             rect_ring(4.4, 4.1, 1.9, -1.4, 0.55, 13.1), rect_ring(3.8, 3.7, 1.3, -1.3, 0.5, 14.25)], "dark", 1.4, 0.07)
+    for s in (1, -1):
+        with p.at(scale=(s, 1, 1)):
+            p.piston((0.95, 0.95, 9.8), (1.3, 1.2, 11.2), 0.17)
+            p.piston((0.95, -0.85, 9.8), (1.3, -0.95, 11.2), 0.17)
+            # The great breast slab, and a smaller one hung over it.
+            lo = [V(0.5, 2.1, 11.3), V(2.2, 1.75, 11.5), V(2.25, 0.9, 11.5), V(0.5, 0.9, 11.3)]
+            m1 = [V(0.5, 2.95, 12.1), V(2.65, 2.35, 12.25), V(2.7, 0.9, 12.25), V(0.5, 0.9, 12.1)]
+            m2 = [V(0.5, 2.9, 13.35), V(2.6, 2.25, 13.45), V(2.65, 0.8, 13.45), V(0.5, 0.8, 13.35)]
+            hi = [V(0.5, 1.5, 14.45), V(2.05, 1.2, 14.4), V(2.1, 0.3, 14.4), V(0.5, 0.3, 14.45)]
+            p.armor([lo, m1, m2, hi], "armor", 2.3, 0.11, calm=0.9, extra=0.2, caps=("dark", "armor"), mats={(0, i): "dark" for i in range(4)})
+            a, b, c, d = (q + V(0.1, 0.34, 0) for q in (m1[0], m1[1], m2[1], m2[0]))
+            a, b, c, d = a.lerp(b, 0.1), a.lerp(b, 0.86), d.lerp(c, 0.86), d.lerp(c, 0.1)
+            n = V(0.27, 0.96, 0.02).normalized()
+            p.loft([[q - n * 0.3 for q in (a, b, c, d)], [a, b, c, d]], "dark")
+            p.plate([a, b, c, d], "bone", 0.12, 0.03, 0.05, n=n)
+            low, high = a.lerp(d, 0.36), a.lerp(d, 0.62)
+            p.plate([q + n * 0.12 for q in (low, b.lerp(c, 0.36), b.lerp(c, 0.62), high)], "accent", 0.05, 0.03, n=n)
+            for u, w in ((0.08, 0.1), (0.92, 0.1), (0.08, 0.9), (0.92, 0.9)):
+                p.bolt(a.lerp(b, u).lerp(d.lerp(c, u), w) + n * 0.12, n, 0.08)
+            # Ribs of armor down the flank, one lapped over the next.
+            for k in range(3):
+                z = 11.2 + k * 0.62
+                p.armor([rect_ring(0.34, 0.34, 1.35, -1.0, 0.1, z, 2.2 + k * 0.12), rect_ring(0.4, 0.4, 1.4, -1.05, 0.12, z + 0.34, 2.3 + k * 0.12),
+                         rect_ring(0.24, 0.24, 1.25, -0.95, 0.08, z + 0.66, 2.24 + k * 0.12)], "armor" if k != 1 else "dark", 1.8, 0.05, calm=0.9)
+            # A collar as high as the jaw.
+            p.armor([rect_ring(0.6, 0.6, 1.75, -1.0, 0.14, 13.95, 1.25), rect_ring(0.55, 0.55, 1.95, -1.15, 0.14, 14.75, 1.42),
+                     rect_ring(0.3, 0.3, 1.4, -1.1, 0.08, 15.6, 1.55)], "armor", 1.9, 0.07, calm=0.95, mats={(1, 6): "accent", (1, 2): "accent"})
+            p.joint((1.7, -0.1, 13.0), (2.6, -0.1, 13.0), 0.85)
+    # Between the slabs: a narrow keel, and a slit to see through.
+    p.armor([rect_ring(0.7, 1.0, 2.1, 0.8, 0.14, 11.0), rect_ring(0.9, 1.1, 3.1, 0.8, 0.2, 12.0),
+             rect_ring(0.9, 1.1, 3.2, 0.8, 0.2, 13.2), rect_ring(0.8, 1.0, 1.9, 0.6, 0.16, 14.5)],
+            "armor", 1.8, 0.09, calm=0.95, extra=0.1, mats={(0, 0): "dark", (1, 0): "accent"})
+    p.box((0, 3.22, 13.0), (0.5, 0.14, 0.1), "sensor", 0.02)
+    p.box((0, 3.24, 12.78), (0.62, 0.16, 0.16), "dark", 0.03)
+    p.lathe((0, 0.15, 14.2), (0, 0.15, 14.75), [(0, 0.7), (0.12, 0.7), (0.18, 0.56, "recess"), (0.3, 0.6), (0.55, 0.42)], "frame", 20)
+    p.mark((1.7, 6, 13.2), (0, -1, 0), (0, 0, 1), 1.0, 0.25, "name")
+    p.mark((-1.7, 6, 12.45), (0, -1, 0), (0, 0, 1), 0.62, 0.46, "number")
+    mech.backpack(p)
+
+
+# Engines ---------------------------------------------------------------------------------------
+class Bigger:
+    """The standard engine and all that hangs on it, resized about its mount and moved off a little."""
+
+    def __init__(self, scale, off, extra):
+        self.scale, self.off, self.extra = scale, off, extra
+
+    def frame(self, p):
+        return p.at([e + o for e, o in zip(mech.ENGINE, self.off)], scale=self.scale)
+
+    def point(self, at):
+        return tuple(e + o + (a - e) * k for a, e, o, k in zip(at, mech.ENGINE, self.off, self.scale))
+
+    def wrap(self, build, *more):
+        def built(p):
+            with self.frame(p), p.at([-e for e in mech.ENGINE]):
+                build(p, *more)
+        return built
+
+    def engine(self, p):
+        self.wrap(mech.engine)(p)
+        # A stub to the mount, wherever the engine has gone.
+        x, y, z = mech.ENGINE
+        p.beam((x - 0.5, y + 0.1, z), (x + self.off[0], y + self.off[1], z + self.off[2]), 0.7, 0.8, "frame", 0.1)
+        with self.frame(p):
+            self.extra(p)
+
+    def pieces(self):
+        out = [("engine", self.engine, mech.ENGINE, "torso"), ("fan", self.wrap(mech.fan), self.point(mech.ENGINE), "engine")]
+        for i in range(mech.PETALS):
+            out.append((f"petal{i}", self.wrap(mech.petal, i), self.point(mech.petal_pivot(i)[0]), "engine"))
+        for i in range(len(mech.VANES)):
+            out.append((f"vane{i}", self.wrap(mech.vane, i), self.point(mech.vane_pivot(i)[0]), "engine"))
+        return out
+
+
+def thunderhead(p):
+    """Four boosters strapped round the outside, and a hoop to hold them."""
+    for turn in (-8, 28, 64, 100):
+        with p.at(rot=(0, 0, turn)):
+            p.lathe((1.98, 0, 1.0), (1.98, 0, -3.0), [(0, 0.05, "accent"), (0.25, 0.2, "accent"), (0.7, 0.34, "bone"), (1.0, 0.36, "armor"), (3.2, 0.36, "dark"),
+                    (3.5, 0.3, "steel"), (4.0, 0.28, "steel")], "armor", 16)
+            p.nozzle((1.98, 0, -2.9), (0.06, 0, -1), 0.36, 1.1, 10)
+            for z in (0.0, -1.9):
+                p.beam((1.35, 0, z), (1.98, 0, z), 0.34, 0.3, "frame", 0.05)
+                p.lathe((1.98, 0, z - 0.14), (1.98, 0, z + 0.14), [(0, 0.38), (0.04, 0.44), (0.24, 0.44), (0.28, 0.38)], "steel", 16)
+
+
+def dragonfly(p):
+    """Two long thin wings of armor, and small jets that look sideways."""
+    for turn, reach in ((20, 1.0), (62, 0.85)):
+        with p.at(rot=(0, 0, turn)):
+            p.armor([rect_ring(0.9, 0.9, 0.09, -0.09, 0.03, -4.6 * reach, 3.6 * reach), rect_ring(1.4, 1.4, 0.12, -0.12, 0.04, -2.2, 2.6 * reach),
+                     rect_ring(1.0, 1.0, 0.14, -0.14, 0.04, 0.4, 1.75), rect_ring(0.4, 0.4, 0.1, -0.1, 0.03, 1.6, 1.45)],
+                    "armor", 1.9, 0.04, calm=0.9, extra=0.1, mats={(0, i): "accent" for i in range(8)})
+    for turn in (-20, 42, 90):
+        with p.at(rot=(0, 0, turn)):
+            for z in (1.35, 0.55):
+                p.nozzle((1.45, 0, z), (1, 0, -0.25), 0.26, 0.55, 8)
+
+
 # The pieces of the mech that there is one of.
 CENTRAL = ("pelvis", "torso", "head")
 
@@ -363,15 +474,24 @@ PIECES = {
     "hammerfall": [("rack", hammerfall, RACK, "shoulder")],
     "buttress": legs("buttress"),
     "heron": legs("heron"),
+    "rampart": [("torso", rampart, (0, 0, 9.9), "pelvis")],
+    "thunderhead": Bigger((1.2, 1.2, 1.12), (0.55, -0.5, 0.3), thunderhead).pieces(),
+    "dragonfly": Bigger((0.74, 0.74, 1.05), (-0.05, 0.2, 0.2), dragonfly).pieces(),
 }
 
 
 def build_parts():
     parts = []
-    for side, letter in ((1, "R"), (-1, "L")):
-        for item, pieces in PIECES.items():
-            for name, build, pivot, parent in pieces:
-                own = f"{item}/" if any(parent == other[0] for other in pieces) else ""
+    for item, pieces in PIECES.items():
+        for name, build, pivot, parent in pieces:
+            own = f"{item}/" if any(parent == other[0] for other in pieces) else ""
+            if name in CENTRAL:
+                part = Part(f"{item}/{name}", pivot, parent)
+                build(part)
+                part.finish()
+                parts.append(part)
+                continue
+            for side, letter in ((1, "R"), (-1, "L")):
                 hangs = parent if parent in CENTRAL else f"{own}{parent}_{letter}"
                 parts.append(mirrored(build, f"{item}/{name}_{letter}", pivot, hangs, side))
     return parts

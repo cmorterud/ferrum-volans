@@ -215,8 +215,7 @@ fn build(
                         .entry(slot.clone())
                         .or_insert_with(|| battle.add(surfaces::mech(slot, livery, &models.textures)))
                         .clone();
-                    let mut e =
-                        commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
+                    let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
                     if slot == "decal" {
                         e.insert(NotShadowCaster);
                     }

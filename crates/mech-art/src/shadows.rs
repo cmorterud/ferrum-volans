@@ -1,0 +1,169 @@
+//! What casts the sun's shadows. A shadow shows an outline and nothing of the detail inside it, but
+//! the detailed models would be drawn into the shadow maps in full, up to four times a frame. So
+//! each model gets a simple shape of its own that is only ever drawn there.
+//!
+//! The shapes are made from the models as those appear, so no model has to bring one along.
+
+use bevy::{asset::AssetId, asset::RenderAssetUsages};
+use bevy::{
+    camera::visibility::RenderLayers,
+    light::NotShadowCaster,
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+    platform::collections::HashMap,
+    prelude::*,
+    render::render_resource::Face,
+};
+
+use crate::surfaces::BattleMaterial;
+
+/// What the sun sees and no camera does.
+const LAYER: usize = 9;
+
+/// A shape that is only there to cast a shadow.
+#[derive(Component)]
+pub struct Caster;
+
+/// The layers of a light whose shadows the shapes cast.
+pub fn layers() -> RenderLayers {
+    RenderLayers::layer(0).with(LAYER)
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Shapes {
+    paint: Option<Handle<StandardMaterial>>,
+    /// By the meshes each was made from.
+    made: HashMap<Vec<AssetId<Mesh>>, Option<Handle<Mesh>>>,
+}
+
+/// Something newly drawn that would cast its own shadow.
+type New = (
+    Added<Mesh3d>,
+    Without<NotShadowCaster>,
+    Without<Caster>,
+    Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<StandardMaterial>>)>,
+);
+
+/// Takes the shadows over from whatever has just been put together under `parent`s. The parts of
+/// one thing have the same parent and the same place, and share one shape.
+pub(crate) fn take_over(
+    mut commands: Commands,
+    new: Query<(Entity, &Mesh3d, &Transform, &ChildOf), New>,
+    mut shapes: ResMut<Shapes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut things: HashMap<(Entity, [u32; 12]), (Transform, Vec<(Entity, AssetId<Mesh>)>)> = HashMap::default();
+    for (entity, mesh, place, parent) in &new {
+        // What gets its mesh later is left alone.
+        if mesh.0 == Handle::default() {
+            continue;
+        }
+        let key = place.compute_affine().to_cols_array().map(f32::to_bits);
+        things.entry((parent.0, key)).or_insert_with(|| (*place, Vec::new())).1.push((entity, mesh.0.id()));
+    }
+    if things.is_empty() {
+        return;
+    }
+    let paint = shapes.paint.get_or_insert_with(|| {
+        // Only the far side of a shape casts. The near side is not exactly where the model's is, and
+        // would shade it in patches.
+        materials.add(StandardMaterial { cull_mode: Some(Face::Front), ..default() })
+    });
+    let paint = paint.clone();
+    for ((parent, _), (place, mut parts)) in things {
+        parts.sort_unstable_by_key(|(_, mesh)| *mesh);
+        let of: Vec<_> = parts.iter().map(|(_, mesh)| *mesh).collect();
+        let shape = shapes.made.entry(of.clone()).or_insert_with(|| {
+            let simple = simple(of.iter().filter_map(|mesh| meshes.get(*mesh)))?;
+            let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |all| all.len() / 3);
+            let before: usize = of.iter().filter_map(|mesh| meshes.get(*mesh)).map(triangles).sum();
+            debug!("a shadow of {} triangles for a model of {before}", triangles(&simple));
+            Some(meshes.add(simple))
+        });
+        let Some(shape) = shape else { continue };
+        for (part, _) in parts {
+            commands.entity(part).insert(NotShadowCaster);
+        }
+        let shape = (Caster, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), RenderLayers::layer(LAYER));
+        commands.spawn((shape, place, ChildOf(parent)));
+    }
+}
+
+/// One mesh with the outline of several and few of their triangles: all corners that lie in one
+/// small cell become the one furthest out. Nothing if they hold no triangles that can be read.
+fn simple<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Option<Mesh> {
+    let (mut corners, mut triangles) = (Vec::<Vec3>::new(), Vec::<[u32; 3]>::new());
+    for mesh in parts {
+        let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
+        let first = corners.len() as u32;
+        corners.extend(at.iter().copied().map(Vec3::from));
+        let index: Vec<u32> = mesh.indices()?.iter().map(|corner| first + corner as u32).collect();
+        triangles.extend(index.as_chunks::<3>().0);
+    }
+    let low = corners.iter().copied().reduce(Vec3::min)?;
+    let high = corners.iter().copied().reduce(Vec3::max)?;
+    let (middle, half) = ((low + high) / 2.0, ((high - low) / 2.0).max(Vec3::splat(0.001)));
+    let cell = (half.max_element() / 28.0).clamp(0.12, 2.0);
+
+    // Which corner each cell keeps, and which cell each corner is in.
+    let mut cells: HashMap<IVec3, u32> = HashMap::default();
+    let mut kept: Vec<Vec3> = Vec::new();
+    let out = |at: Vec3| ((at - middle) / half).length_squared();
+    let to: Vec<u32> = corners
+        .iter()
+        .map(|&at| {
+            let index = *cells.entry(((at - low) / cell).floor().as_ivec3()).or_insert_with(|| {
+                kept.push(at);
+                kept.len() as u32 - 1
+            });
+            if out(at) > out(kept[index as usize]) {
+                kept[index as usize] = at;
+            }
+            index
+        })
+        .collect();
+    let mut left: Vec<[u32; 3]> = triangles
+        .into_iter()
+        .map(|corners| corners.map(|corner| to[corner as usize]))
+        .filter(|[a, b, c]| a != b && b != c && a != c)
+        .map(|[a, b, c]| {
+            // The same triangle always begins at the same corner, so that doubles can be told.
+            let least = a.min(b).min(c);
+            if least == a {
+                [a, b, c]
+            } else if least == b {
+                [b, c, a]
+            } else {
+                [c, a, b]
+            }
+        })
+        .collect();
+    left.sort_unstable();
+    left.dedup();
+    let simple = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, kept.iter().map(Vec3::to_array).collect::<Vec<_>>())
+        .with_inserted_indices(Indices::U32(left.into_iter().flatten().collect()));
+    Some(simple)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shape_keeps_the_outline_and_drops_the_detail() {
+        // A 20 m block and hundreds of small bumps on it.
+        let block = Mesh::from(Cuboid::from_length(20.0));
+        let bump = |i: i32| Vec3::new((i % 20) as f32 * 0.9 - 8.0, 9.9, (i / 20) as f32 * 0.9 - 8.0);
+        let bumps: Vec<Mesh> =
+            (0..400).map(|i| Mesh::from(Sphere::new(0.15)).transformed_by(Transform::from_translation(bump(i)))).collect();
+        let detailed: usize = bumps.iter().map(|mesh| mesh.indices().unwrap().len() / 3).sum();
+        let made = simple(std::iter::once(&block).chain(&bumps)).unwrap();
+        assert!(made.indices().unwrap().len() / 3 < detailed / 20);
+        let Some(VertexAttributeValues::Float32x3(at)) = made.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+        for corner in [Vec3::splat(10.0), Vec3::splat(-10.0), Vec3::new(10.0, -10.0, 10.0)] {
+            assert!(at.contains(&corner.to_array()), "{corner} is gone");
+        }
+        assert!(simple(std::iter::empty()).is_none());
+    }
+}

@@ -40,7 +40,7 @@ struct Readout;
 
 pub fn plugin(app: &mut App) {
     // A scripted run is for its frame times and pictures, often on a machine with nothing to play on.
-    let quiet = app.world().resource::<Options>().autotest.is_some();
+    let quiet = app.world().resource::<Options>().scripted();
     let speakers = if quiet { None } else { Speakers::open().inspect_err(|why| warn!("playing without sound: {why}")).ok() };
     let making = speakers.is_some().then(|| {
         let (done, making) = channel();

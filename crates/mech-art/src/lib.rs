@@ -10,6 +10,7 @@ pub mod kit;
 pub mod mech;
 pub mod models;
 pub mod moves;
+pub mod shadows;
 pub mod sky;
 pub mod surfaces;
 
@@ -46,6 +47,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<fx::FxMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
-        .add_systems(Update, models::prepare);
+        .init_resource::<shadows::Shapes>()
+        .add_systems(Update, (models::prepare, shadows::take_over));
     }
 }

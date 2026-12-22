@@ -32,6 +32,7 @@ The first build takes several minutes, because it builds the engine too.
 | Restart | R | |
 | Pause | Esc | Start |
 | Tuning panel | F2 | Select |
+| Detailed look or plain blocks | F4 | |
 | Full screen, vsync, hide the keys | F11, V, F1 | |
 
 The afterburner goes where you look, up included, and steers slowly. A quick boost breaks out of
@@ -68,6 +69,7 @@ cargo run --release -- --autotest 30 --no-vsync
 ```
 
 `--shots FOLDER` saves pictures along the way, stepping one tick a frame so that they repeat.
+`--only-shots` with it draws nothing but those pictures, which is far quicker without a graphics card.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 
 ## How it is put together
@@ -75,6 +77,7 @@ cargo run --release -- --autotest 30 --no-vsync
 | Path | What it holds |
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
+| `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, sound later. |
 
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and

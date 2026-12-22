@@ -399,3 +399,32 @@ fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
         drawn.spray.engines(body, &mut effects);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mech_art::models::block_name;
+
+    #[test]
+    fn every_block_in_the_arena_has_a_model() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/arena.glb")).unwrap();
+        // The names are in the text at the front of the file.
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
+        for solid in &mech_sim::Arena::colony().solids {
+            let name = block_name(vec3(solid.max) - vec3(solid.min));
+            assert!(text.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
+        }
+    }
+
+    #[test]
+    fn a_stance_eases_in_and_out() {
+        let mut value = 0.0;
+        for _ in 0..60 {
+            toward(&mut value, 1.0, 9.0, 3.0, 1.0 / 60.0);
+        }
+        assert!(value > 0.99 && value <= 1.0);
+        toward(&mut value, 0.0, 9.0, 3.0, 1.0 / 60.0);
+        assert!(value > 0.9);
+    }
+}

@@ -561,6 +561,22 @@ fn place(part: &str) -> usize {
 mod tests {
     use super::*;
 
+    #[test]
+    fn parts_belong_to_the_place_that_is_hit() {
+        for (part, at) in [
+            ("head", 0),
+            ("skirt_rear_L", 2),
+            ("rack_L", 3),
+            ("lance_R", 4),
+            ("toe_L", 5),
+            ("shin_R", 6),
+            ("vane2_L", 7),
+            ("fan_R", 8),
+        ] {
+            assert_eq!(place(part), at, "{part}");
+        }
+    }
+
     /// Legs and engines of the real model, near enough.
     fn figure() -> Mech {
         let mut pieces = Vec::new();

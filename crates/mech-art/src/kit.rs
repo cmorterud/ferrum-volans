@@ -4,7 +4,7 @@
 //! mech.glb has the default mech. parts.glb has the pieces of the others, called `millstone/gun_L`:
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
 //! of that name, or is added if there is none. What has no pieces of its own yet is shown as the
-//! default part made larger or smaller, so that a heavy mech at least looks heavy.
+//! default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use bevy::prelude::*;
 
@@ -39,13 +39,11 @@ impl Default for Kit {
 /// How a stand-in differs from the default part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Build {
-    /// Everything that hangs from it grows with it.
-    pub size: f32,
-    /// Only the piece itself does, so that the joints stay where they are.
+    /// How much thicker the piece itself is. The joints stay where they are.
     pub bulk: Vec3,
 }
 
-const AS_IT_IS: Build = Build { size: 1.0, bulk: Vec3::ONE };
+const AS_IT_IS: Build = Build { bulk: Vec3::ONE };
 
 /// One piece of a mech, and the model it takes.
 #[derive(Clone, Debug, PartialEq)]
@@ -117,16 +115,11 @@ impl Kit {
 
     fn build(&self, name: &str) -> Build {
         let (base, _) = split(name);
-        let size = |size| Build { size, ..AS_IT_IS };
-        let bulk = |x, y, z| Build { bulk: Vec3::new(x, y, z), ..AS_IT_IS };
+        let bulk = |x, y, z| Build { bulk: Vec3::new(x, y, z) };
         match (base, self.item(name)) {
-            ("head", "lookout") => size(1.22),
-            ("torso", "crucible") => bulk(0.94, 1.0, 1.12),
-            ("shoulder", "stonemason") => bulk(1.12, 1.12, 1.15),
-            (_, "stonemason") => bulk(1.35, 1.0, 1.35),
+            ("hand", "stonemason") => bulk(1.25, 1.0, 1.25),
             ("skirt_front" | "skirt_side" | "skirt_rear", "buttress") => bulk(1.2, 1.15, 1.2),
             ("skirt_front" | "skirt_side" | "skirt_rear", "heron") => bulk(0.85, 0.75, 0.85),
-            ("rotary", "landslide") => size(1.35),
             _ => AS_IT_IS,
         }
     }
@@ -184,7 +177,7 @@ mod tests {
         let own: Vec<_> = all.iter().filter(|piece| piece.own).map(|piece| &piece.model).collect();
         assert_eq!(own, ["millstone/barrels_L", "millstone/gun_L"]);
         let rotary = all.iter().find(|piece| piece.name == "rotary_R").unwrap();
-        assert_eq!((rotary.model.as_str(), rotary.build.size), ("rotary_L", 1.35));
+        assert_eq!(rotary.model, "rotary_L");
     }
 
     #[test]

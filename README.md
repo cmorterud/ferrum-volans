@@ -8,7 +8,7 @@ space colony. You move, lock on, fire a laser cannon, missile barrages and plasm
 ## Play it
 
 You need [Rust](https://rustup.rs). It fetches the right version by itself. On Linux also
-`sudo apt install libudev-dev libwayland-dev libxkbcommon-dev pkg-config`.
+`sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config`.
 
 ```bash
 cargo run --release
@@ -33,6 +33,7 @@ The first build takes several minutes, because it builds the engine too.
 | Pause | Esc | Start |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
+| Sound on and off, volume | M, - and = | |
 | Full screen, vsync, hide the keys | F11, V, F1 | |
 
 The afterburner goes where you look, up included, and steers slowly. A quick boost breaks out of
@@ -119,7 +120,8 @@ cargo run --release -- --autotest 30 --no-vsync
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
 | `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
-| `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, sound later. |
+| `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
+| `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |
 
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and
 stepped again from the copy. That keeps rollback netcode possible without deciding on it now.
@@ -138,16 +140,20 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
+- A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
+  play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
+  sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
 
 ```bash
 cargo test                                          # the simulation, headless, and the app's own logic
 cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
+cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 
-Fixed-point math is adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
+Fixed-point math and the basics of the sound are adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
 the same author and under the same license.
 
 ## Checks on a pull request

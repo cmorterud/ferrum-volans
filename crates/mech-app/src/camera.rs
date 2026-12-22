@@ -12,6 +12,10 @@ use mech_sim::EventKind;
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
+/// Its height above the feet when it is right up against the mech.
+const CLOSE_UP: f32 = 15.0;
+/// How many distances are tried, from full to closest.
+const STEPS: u32 = 16;
 /// The most the camera shakes, in radians, at full strength.
 const SHAKE: f32 = 0.045;
 
@@ -23,8 +27,8 @@ struct Chase {
     /// How far the mech has pulled away from where the camera thinks it is.
     lag: Vec3,
     last: Vec3,
-    /// How far back it is, which drops at once when a wall is in the way and recovers slowly.
-    back: f32,
+    /// How much of its full distance back it is, which drops when a wall is in the way.
+    share: f32,
     fov: f32,
     roll: f32,
     /// 0 to 1. The shake is its square, so small knocks barely show.
@@ -100,7 +104,7 @@ fn follow(
     let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge;
     if chase.fov == 0.0 {
         chase.fov = wide;
-        chase.back = view.camera_back;
+        chase.share = 1.0;
     }
     chase.fov += (wide - chase.fov) * ease(if wide > chase.fov { 9.0 } else { 3.5 });
 
@@ -115,18 +119,25 @@ fn follow(
     chase.dip_speed += pull * seconds.min(0.03);
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
-    let pivot = shown.position - chase.lag + Vec3::Y * (view.camera_up + chase.dip);
-    let wanted = look * Vec3::new(view.camera_side, 0.0, view.camera_back);
-    // Never through a wall, so that stops it dead. Losing sight of the mech behind one brings it
-    // in quickly, but not in one frame.
-    let clear = clear_way(&sim, pivot, wanted);
+    // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
+    let place = |share: f32| {
+        let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
+        let mut at = shown.position - chase.lag
+            + Vec3::Y * (up + chase.dip)
+            + look * Vec3::new(view.camera_side, 0.0, view.camera_back) * share;
+        at.y = at.y.max(CLEAR);
+        at
+    };
+    // The furthest back that still sees the mech. It moves there quickly but not in one frame,
+    // unless that would leave it inside a wall.
     let chest = shown.position + Vec3::Y * 11.0;
-    let in_sight = |share: &f32| clear_way(&sim, chest, pivot + wanted * share - chest) == 1.0;
-    let seen = (1..=12).rev().map(|step| step as f32 / 12.0 * clear).find(in_sight).unwrap_or(clear / 12.0);
-    let (free, seen) = (clear * wanted.length(), seen * wanted.length());
-    chase.back = (chase.back + (seen - chase.back) * ease(if seen < chase.back { 20.0 } else { 5.0 })).min(free);
-    let mut at = pivot + wanted.normalize_or_zero() * chase.back;
-    at.y = at.y.max(CLEAR);
+    let in_sight = |share: &f32| !blocked(&sim, chest, place(*share));
+    let seen = (1..=STEPS).rev().map(|step| step as f32 / STEPS as f32).find(in_sight).unwrap_or(1.0 / STEPS as f32);
+    chase.share += (seen - chase.share) * ease(if seen < chase.share { 20.0 } else { 5.0 });
+    if inside(&sim, place(chase.share)) {
+        chase.share = seen;
+    }
+    let at = place(chase.share);
 
     let clock = time.elapsed_secs();
     let strength = chase.trauma * chase.trauma * SHAKE * view.shake;
@@ -143,16 +154,17 @@ fn follow(
     sky.translation = at;
 }
 
-/// How much of the way from `from` along `way` is clear of blocks, 0 to 1.
-fn clear_way(sim: &Sim, from: Vec3, way: Vec3) -> f32 {
-    let mut clear = 1.0_f32;
-    for solid in &sim.world.arena.solids {
-        let (min, max) = (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR);
-        if let Some(hit) = enters(from, way, min, max) {
-            clear = clear.min(hit);
-        }
-    }
-    clear
+/// Every block, grown by the room kept around the camera.
+fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
+    sim.world.arena.solids.iter().map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
+}
+
+fn blocked(sim: &Sim, from: Vec3, to: Vec3) -> bool {
+    walls(sim).any(|(min, max)| enters(from, to - from, min, max).is_some())
+}
+
+fn inside(sim: &Sim, at: Vec3) -> bool {
+    walls(sim).any(|(min, max)| at.cmpgt(min).all() && at.cmplt(max).all())
 }
 
 /// Where a line from `from` along `way` enters a box, as a share of `way`. Nothing if it misses

@@ -1,0 +1,139 @@
+"""Builds the models and writes them as glTF for Bevy.
+
+python export.py <out dir> [mech] [colony]
+Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
+small differences between plates. Their alpha is how much damage a plate stands before it breaks
+off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
+"""
+
+import math
+import random
+import sys
+import time
+from pathlib import Path
+
+import bpy
+from mathutils import noise as mnoise
+
+import kit
+
+PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_dark", "trim", "frame")}
+BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def placeholders():
+    """Bevy picks the real material by name."""
+    return {name: bpy.data.materials.new(name) for name in kit.SLOTS}
+
+
+def occlusion(parts, reach, samples):
+    """How open to the sky each face corner is, with every part in its rest place."""
+    out = {}
+    groups = parts if isinstance(parts[0], list) else [parts]
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = samples
+    world = bpy.data.worlds.new("w")
+    scene.world = world
+    world.light_settings.distance = reach
+    for group in groups:
+        v, f, at = [], [], []
+        for p in group:
+            solid = [i for i in range(len(p.f)) if p.m[i] != kit.SLOT["decal"]]
+            at.append((p, solid))
+            b = len(v)
+            v += p.v
+            f += [tuple(b + j for j in p.f[i]) for i in solid]
+        me = bpy.data.meshes.new("ao")
+        me.from_pydata(v, [], f)
+        me.materials.append(bpy.data.materials.new("ao"))
+        me.color_attributes.new("ao", "FLOAT_COLOR", "CORNER")
+        ob = bpy.data.objects.new("ao", me)
+        scene.collection.objects.link(ob)
+        bpy.context.view_layer.objects.active = ob
+        ob.select_set(True)
+        bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+        col = [0.0] * (len(me.loops) * 4)
+        me.color_attributes["ao"].data.foreach_get("color", col)
+        k = 0
+        for p, solid in at:
+            mine = {}
+            for i in solid:
+                n = len(p.f[i])
+                mine[i] = [col[(k + j) * 4] for j in range(n)]
+                k += n
+            out[p.name] = mine
+        bpy.data.objects.remove(ob)
+        bpy.data.meshes.remove(me)
+    return out
+
+
+def grip(p, i):
+    return p.hold[i] / 2 if p.breaks else 1.0
+
+
+def paint_vertices(p, ob, ao, grain):
+    """Writes the corner colors."""
+    attr = ob.data.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+    out = []
+    for i, f in enumerate(p.f):
+        if p.m[i] == kit.SLOT["decal"]:
+            out += [1.0, 1.0, 1.0, grip(p, i)] * len(f)
+            continue
+        shade = ao[i]
+        # Corners of one face shade alike unless they are really in different light.
+        t = (0.9 + 0.2 * p.t[i]) if p.breaks else (0.8 + 0.4 * p.t[i])
+        for j, c in zip(f, shade):
+            v = BASE * t
+            if i in p.edge and p.m[i] in PAINT:
+                w = mnoise.noise(p.v[j] * grain) * 0.5 + 0.5
+                v = BASE * (1.0 + 0.6 * max(0.0, min(1.0, (w - 0.32) * 2.2)))
+            v = min(1.0, v) * (0.16 + 0.84 * c ** 1.2)
+            out += [v, v, v, grip(p, i)]
+    attr.data.foreach_set("color", out)
+    ob.data.color_attributes.active_color = attr
+
+
+def export(parts, path, reach, samples, grain, apart=False):
+    """`apart` parts are separate models that never touch, and do not lose plates."""
+    t = time.time()
+    for p in parts:
+        p.breaks = not apart
+    ao = occlusion([[p] for p in parts] if apart else parts, reach, samples)
+    mats = placeholders()
+    obs = {}
+    for p in parts:
+        ob = p.build(mats)
+        paint_vertices(p, ob, ao[p.name], grain)
+        obs[p.name] = ob
+    pivots = {p.name: p.pivot for p in parts}
+    for p in parts:
+        ob = obs[p.name]
+        ob.location = p.pivot - (pivots[p.parent] if p.parent else kit.V(0, 0, 0))
+        if p.parent:
+            ob.parent = obs[p.parent]
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_yup=True, export_apply=False,
+                              export_normals=True, export_texcoords=True, export_tangents=False, export_animations=False,
+                              export_vertex_color="ACTIVE", export_all_vertex_colors=False,
+                              export_materials="EXPORT", export_image_format="NONE")
+    print(f"{path}: {len(parts)} parts, {sum(p.tris() for p in parts)} triangles, {path.stat().st_size / 1e6:.1f} MB, {time.time() - t:.0f} s")
+    for p in sorted(parts, key=lambda p: -p.tris())[:6]:
+        print("   ", p.name, p.tris())
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    what = sys.argv[2:] or ["mech", "colony"]
+    if "mech" in what:
+        import mech
+        reset()
+        export(mech.build_parts(), out / "mech.glb", 1.6, 24, 1.1)
+    if "colony" in what:
+        import colony
+        reset()
+        export(colony.build_parts(), out / "colony.glb", 14.0, 16, 0.12, apart=True)

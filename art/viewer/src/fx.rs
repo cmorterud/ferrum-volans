@@ -1,0 +1,424 @@
+//! Flames, blasts, smoke and beams. Everything is a quad in one mesh, sorted and rebuilt each
+//! frame, so a sky full of missiles is still a single draw.
+
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::NoFrustumCulling,
+    light::{NotShadowCaster, NotShadowReceiver},
+    mesh::{Indices, MeshVertexBufferLayoutRef},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    prelude::*,
+    render::render_resource::{AsBindGroup, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    shader::ShaderRef,
+};
+
+/// Small repeatable random numbers.
+#[derive(Clone)]
+pub struct Dice(pub u32);
+
+impl Dice {
+    pub fn unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+        let x = ((self.0 >> ((self.0 >> 28) + 4)) ^ self.0).wrapping_mul(277_803_737);
+        ((x >> 22) ^ x) as f32 / u32::MAX as f32
+    }
+    pub fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.unit()
+    }
+    pub fn spread(&mut self, a: f32) -> f32 {
+        self.range(-a, a)
+    }
+    pub fn ball(&mut self) -> Vec3 {
+        loop {
+            let v = Vec3::new(self.spread(1.0), self.spread(1.0), self.spread(1.0));
+            if v.length_squared() < 1.0 {
+                return v;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Glow = 0,
+    Smoke = 1,
+    Fire = 2,
+    Streak = 3,
+    Ring = 4,
+    Beam = 5,
+    Trail = 6,
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    /// Faces the camera, turned by an angle.
+    Billboard(f32),
+    /// Runs from tail to head, turned about its length to face the camera.
+    Along(Vec3, Vec3),
+    /// Lies flat across a direction.
+    Flat(Vec3),
+}
+
+#[derive(Clone, Copy)]
+pub struct Sprite {
+    kind: Kind,
+    at: Vec3,
+    size: f32,
+    shape: Shape,
+    color: Vec4,
+    seed: f32,
+    age: f32,
+    ends: Vec2,
+}
+
+/// Something let loose at a moment that then goes its own way.
+#[derive(Clone, Copy)]
+pub struct Puff {
+    pub kind: Kind,
+    pub born: f32,
+    pub life: f32,
+    pub at: Vec3,
+    pub velocity: Vec3,
+    /// How quickly it loses its speed, per second.
+    pub drag: f32,
+    pub size: Vec2,
+    pub color: Vec3,
+    pub hide: f32,
+    pub seed: f32,
+    /// Falls, for sparks and scraps.
+    pub weight: f32,
+}
+
+struct Ribbon {
+    points: Vec<Vec3>,
+    width: Vec2,
+    color: Vec3,
+    hide: f32,
+    seed: f32,
+}
+
+impl Ribbon {
+    /// Joined quads that share their edges, so the ribbon bends without gaps.
+    fn quads(&self, eye: Vec3, out: &mut Vec<([Vec3; 4], Sprite)>) {
+        let n = self.points.len();
+        let edge = |i: usize| {
+            let d = self.points[i.saturating_sub(1)] - self.points[(i + 1).min(n - 1)];
+            let t = i as f32 / (n - 1) as f32;
+            (d.cross(eye - self.points[i]).normalize_or(Vec3::X) * self.width.x.lerp(self.width.y, t.sqrt()), t)
+        };
+        let mut before = edge(0);
+        for i in 1..n {
+            let now = edge(i);
+            let t = before.1;
+            let fade = (1.0 - t).powf(1.3) * (t * 12.0 + 0.2).min(1.0);
+            let hot = Vec3::new(2.6, 0.9, 0.2) * (1.0 - t * 5.0).max(0.0);
+            let (a, b) = (self.points[i], self.points[i - 1]);
+            let sprite = Sprite {
+                kind: Kind::Trail,
+                at: (a + b) / 2.0,
+                size: 0.0,
+                shape: Shape::Billboard(0.0),
+                color: (self.color + hot).extend(self.hide * fade),
+                seed: self.seed,
+                age: t,
+                ends: Vec2::new(i as f32, i as f32 - 1.0),
+            };
+            out.push(([a - now.0, a + now.0, b + before.0, b - before.0], sprite));
+            before = now;
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct Fx {
+    pub now: f32,
+    ribbons: Vec<Ribbon>,
+    sprites: Vec<Sprite>,
+    puffs: Vec<Puff>,
+}
+
+impl Fx {
+    pub fn puff(&mut self, p: Puff) {
+        self.puffs.push(p);
+    }
+
+    /// Drops what was drawn for a moment nobody will see.
+    pub fn forget(&mut self) {
+        self.sprites.clear();
+        self.ribbons.clear();
+    }
+
+    pub fn glow(&mut self, at: Vec3, size: f32, color: Vec3) {
+        self.push(Kind::Glow, at, size, Shape::Billboard(0.0), color.extend(0.0), 0.0, 0.0);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push(&mut self, kind: Kind, at: Vec3, size: f32, shape: Shape, color: Vec4, seed: f32, age: f32) {
+        self.sprites.push(Sprite { kind, at, size, shape, color, seed, age, ends: Vec2::new(0.0, 1.0) });
+    }
+
+    pub fn streak(&mut self, tail: Vec3, head: Vec3, width: f32, color: Vec3) {
+        self.push(Kind::Streak, (tail + head) / 2.0, width, Shape::Along(tail, head), color.extend(0.0), 0.0, 0.0);
+    }
+
+    pub fn beam(&mut self, from: Vec3, to: Vec3, width: f32, color: Vec3, time: f32) {
+        self.push(Kind::Beam, from.lerp(to, 0.1), width, Shape::Along(from, to), color.extend(0.0), 0.3, time);
+    }
+
+    /// A ribbon of smoke through points from newest to oldest.
+    pub fn trail(&mut self, points: Vec<Vec3>, width: Vec2, color: Vec3, hide: f32, seed: f32) {
+        self.ribbons.push(Ribbon { points, width, color, hide, seed });
+    }
+
+    /// An engine's flame: a chain of glows with bright knots where the shocks cross.
+    pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, time: f32) {
+        if power < 0.02 {
+            return;
+        }
+        let length = bore * (2.5 + 19.0 * power);
+        let n = 46;
+        let flick = 1.0 + 0.06 * (time * 91.0).sin() + 0.05 * (time * 57.0 + 1.0).sin();
+        for i in 0..n {
+            let t = i as f32 / n as f32;
+            let p = at + along * length * flick * t.powf(1.15);
+            let knots = 0.55 + 0.75 * (0.5 + 0.5 * (t * 30.0 / (1.0 + power)).cos()).powi(3);
+            let taper = (1.0 - t).powf(0.75);
+            let core = Vec3::new(2.6, 3.4, 5.2) * (1.0 - t * 1.6).max(0.0);
+            let sheath = Vec3::new(3.4, 0.95, 0.2) * (0.35 + 0.65 * t) * (1.0 - t);
+            let size = bore * (0.75 + 0.75 * t) * (0.45 + 0.55 * taper);
+            self.glow(p, size, (core * knots + sheath * 0.5) * power.powf(0.7) * 0.42);
+            self.glow(p, size * 2.1, sheath * power * 0.13);
+        }
+        self.glow(at, bore * (2.0 + 3.0 * power), Vec3::new(3.0, 2.6, 2.6) * power * 0.7);
+        self.glow(at, bore * (6.0 + 9.0 * power), Vec3::new(1.2, 0.5, 0.2) * power * 0.14);
+    }
+
+    /// A fireball with sparks, smoke, a flash and a shock ring.
+    pub fn explosion(&mut self, at: Vec3, size: f32, dice: &mut Dice) {
+        let born = self.now;
+        let base = Puff {
+            kind: Kind::Fire,
+            born,
+            life: 1.0,
+            at,
+            velocity: Vec3::ZERO,
+            drag: 3.0,
+            size: Vec2::ONE,
+            color: Vec3::ONE,
+            hide: 1.0,
+            seed: 0.0,
+            weight: 0.0,
+        };
+        self.puff(Puff {
+            kind: Kind::Glow,
+            life: 0.22,
+            size: Vec2::new(size * 5.0, size * 2.0),
+            color: Vec3::new(9.0, 6.0, 3.4),
+            hide: 0.0,
+            ..base
+        });
+        for _ in 0..16 {
+            let d = dice.ball();
+            self.puff(Puff {
+                at: at + d * size * 0.35,
+                velocity: d * size * 3.4,
+                life: dice.range(0.7, 1.7),
+                size: Vec2::new(size * 0.45, size * dice.range(0.8, 1.3)),
+                color: Vec3::splat(1.5),
+                hide: 0.95,
+                seed: dice.unit(),
+                ..base
+            });
+        }
+        for _ in 0..40 {
+            let d = dice.ball().normalize_or_zero();
+            self.puff(Puff {
+                kind: Kind::Streak,
+                velocity: d * size * dice.range(5.0, 17.0),
+                drag: 1.6,
+                life: dice.range(0.4, 1.3),
+                size: Vec2::new(size * 0.035, size * 0.012),
+                color: Vec3::new(9.0, 4.0, 1.1),
+                hide: 0.0,
+                seed: dice.unit(),
+                weight: 12.0,
+                ..base
+            });
+        }
+    }
+
+    fn live(&mut self) {
+        let now = self.now;
+        self.puffs.retain(|p| now < p.born + p.life);
+        for i in 0..self.puffs.len() {
+            let p = self.puffs[i];
+            let a = now - p.born;
+            if a < 0.0 {
+                continue;
+            }
+            let t = a / p.life;
+            let far = if p.drag > 0.01 { (1.0 - (-p.drag * a).exp()) / p.drag } else { a };
+            let at = p.at + p.velocity * far - Vec3::Y * 0.5 * p.weight * a * a;
+            let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
+            let fade = 1.0 - t;
+            match p.kind {
+                Kind::Smoke => {
+                    let show = p.hide * fade.powf(1.2) * (a * 9.0).min(1.0);
+                    self.push(p.kind, at, grown, Shape::Billboard(p.seed * 6.3 + a * 0.2), p.color.extend(show), p.seed, t);
+                }
+                Kind::Fire => self.push(
+                    p.kind,
+                    at,
+                    grown,
+                    Shape::Billboard(p.seed * 6.3),
+                    p.color.extend(p.hide * (fade * 2.2).min(1.0)),
+                    p.seed,
+                    t,
+                ),
+                Kind::Streak => {
+                    let v = p.velocity * (-p.drag * a).exp() - Vec3::Y * p.weight * a;
+                    self.streak(at - v * a.min(0.05), at, grown, p.color * fade);
+                }
+                Kind::Ring => self.push(
+                    p.kind,
+                    at,
+                    grown,
+                    Shape::Flat(p.velocity.normalize_or(Vec3::Y)),
+                    (p.color * fade * fade).extend(p.hide * fade),
+                    p.seed,
+                    t,
+                ),
+                _ => {
+                    self.push(p.kind, at, grown, Shape::Billboard(0.0), (p.color * fade * fade).extend(p.hide * fade), p.seed, t)
+                }
+            }
+        }
+    }
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct FxMaterial {
+    #[uniform(0)]
+    sun: Vec4,
+}
+
+impl Material for FxMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/fx.wesl".into()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialPipeline,
+        d: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        d.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+#[derive(Component)]
+pub struct FxMesh;
+
+fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
+    // Never empty, so there is always a mesh to draw.
+    let n = quads.len().max(1);
+    let (mut p, mut nrm, mut uv, mut uvb, mut col, mut idx) = (
+        Vec::with_capacity(n * 4),
+        Vec::with_capacity(n * 4),
+        Vec::with_capacity(n * 4),
+        Vec::with_capacity(n * 4),
+        Vec::with_capacity(n * 4),
+        Vec::with_capacity(n * 6),
+    );
+    for (c, s) in quads {
+        let b = p.len() as u32;
+        for (k, v) in c.iter().enumerate() {
+            p.push(v.to_array());
+            nrm.push([0.0, 1.0, 0.0]);
+            let end = if k < 2 { s.ends.x } else { s.ends.y };
+            uv.push([if k == 0 || k == 3 { 0.0 } else { 1.0 }, end]);
+            uvb.push([s.kind as u32 as f32 + s.seed.fract().clamp(0.001, 0.99), s.age]);
+            col.push(s.color.to_array());
+        }
+        idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
+    }
+    if p.is_empty() {
+        p = vec![[0.0; 3]; 3];
+        nrm = vec![[0.0, 1.0, 0.0]; 3];
+        uv = vec![[0.0; 2]; 3];
+        uvb = vec![[0.0; 2]; 3];
+        col = vec![[0.0; 4]; 3];
+        idx = vec![0, 1, 2];
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, uvb)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<FxMaterial>>) {
+    commands.spawn((
+        FxMesh,
+        Mesh3d(meshes.add(mesh_of(&[]))),
+        MeshMaterial3d(materials.add(FxMaterial { sun: crate::sky::sun().extend(0.0) })),
+        NoFrustumCulling,
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
+}
+
+/// Turns this frame's sprites into the mesh, farthest first.
+pub fn draw(
+    mut fx: ResMut<Fx>,
+    camera: Single<&Transform, With<Camera3d>>,
+    mesh: Single<&Mesh3d, With<FxMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    fx.live();
+    let eye = camera.translation;
+    let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
+    // The sun itself.
+    let far = eye + crate::sky::sun() * 30_000.0;
+    fx.glow(far, 620.0, Vec3::new(60.0, 54.0, 44.0));
+    fx.glow(far, 3600.0, Vec3::new(1.1, 0.85, 0.6));
+    let mut quads: Vec<([Vec3; 4], Sprite)> = Vec::with_capacity(fx.sprites.len());
+    for s in std::mem::take(&mut fx.sprites) {
+        let (a, b) = match s.shape {
+            Shape::Billboard(r) => {
+                let (sn, cs) = r.sin_cos();
+                ((right * cs + up * sn) * s.size, (up * cs - right * sn) * s.size)
+            }
+            Shape::Along(tail, head) => {
+                let d = head - tail;
+                (d.cross(eye - s.at).normalize_or(right) * s.size, d / 2.0)
+            }
+            Shape::Flat(n) => {
+                let x = n.any_orthonormal_vector();
+                (x * s.size, n.cross(x) * s.size)
+            }
+        };
+        let m = match s.shape {
+            Shape::Along(tail, head) => (tail + head) / 2.0,
+            _ => s.at,
+        };
+        quads.push(([m - a - b, m + a - b, m + a + b, m - a + b], s));
+    }
+    for ribbon in std::mem::take(&mut fx.ribbons) {
+        ribbon.quads(eye, &mut quads);
+    }
+    quads.sort_by(|a, b| b.1.at.distance_squared(eye).total_cmp(&a.1.at.distance_squared(eye)));
+    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads));
+}

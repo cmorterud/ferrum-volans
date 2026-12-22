@@ -1,0 +1,433 @@
+//! The mech's joints: how it stands, and how each part follows with its own weight.
+
+use bevy::{math::Affine3A, prelude::*};
+
+/// How strongly each stance is asked for, and the state of the engines.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Drive {
+    pub charge: f32,
+    pub boost: f32,
+    pub launch: f32,
+    pub hover: f32,
+    pub brake: f32,
+    pub land: f32,
+    pub aim: f32,
+    /// 0 to 1, what the main engines put out. Above 1 is the afterburner.
+    pub thrust: f32,
+    pub heat: f32,
+    pub damage: f32,
+    /// How far the radiators are open.
+    pub vanes: f32,
+    /// How far the exhausts are open: -1 pinched to 1 wide.
+    pub petals: f32,
+    pub shake: f32,
+}
+
+type Joint = (&'static str, [f32; 3]);
+
+// Degrees: pitch (positive swings a limb forward), yaw, roll (positive moves the right side out).
+// The left side mirrors yaw and roll, unless a joint is named with its side.
+const STAND: &[Joint] = &[
+    ("pelvis", [0.0, 9.0, 0.0]),
+    ("torso", [-2.0, -7.0, 0.0]),
+    ("head", [0.0, -4.0, 0.0]),
+    ("thigh_R", [7.0, -16.0, 9.0]),
+    ("shin_R", [-16.0, 0.0, 0.0]),
+    ("foot_R", [9.0, 0.0, -9.0]),
+    ("thigh_L", [21.0, 14.0, -10.0]),
+    ("shin_L", [-25.0, 0.0, 0.0]),
+    ("foot_L", [4.0, 0.0, 10.0]),
+    ("upper_arm", [-14.0, 0.0, 13.0]),
+    ("forearm", [58.0, 6.0, 0.0]),
+    ("hand", [-40.0, 0.0, -10.0]),
+    ("skirt_front", [12.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 13.0]),
+    ("skirt_rear", [-6.0, 0.0, 0.0]),
+    ("engine", [-20.0, 0.0, 9.0]),
+];
+const CHARGE: &[Joint] = &[
+    ("pelvis", [-16.0, 0.0, 0.0]),
+    ("torso", [-24.0, 0.0, 0.0]),
+    ("head", [30.0, 0.0, 0.0]),
+    ("thigh_R", [66.0, -14.0, 15.0]),
+    ("shin_R", [-92.0, 0.0, 0.0]),
+    ("foot_R", [40.0, 0.0, -14.0]),
+    ("thigh_L", [34.0, 14.0, -15.0]),
+    ("shin_L", [-84.0, 0.0, 0.0]),
+    ("foot_L", [64.0, 0.0, 14.0]),
+    ("toe_L", [-26.0, 0.0, 0.0]),
+    ("shoulder", [-6.0, 0.0, 6.0]),
+    ("upper_arm", [-44.0, 0.0, 30.0]),
+    ("forearm", [70.0, 10.0, 0.0]),
+    ("hand", [-10.0, 0.0, -20.0]),
+    ("skirt_front", [58.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 26.0]),
+    ("skirt_rear", [-24.0, 0.0, 0.0]),
+    ("engine", [-26.0, 0.0, 17.0]),
+];
+const LAUNCH: &[Joint] = &[
+    ("pelvis", [-52.0, 0.0, 0.0]),
+    ("torso", [16.0, 0.0, 0.0]),
+    ("head", [34.0, 0.0, 0.0]),
+    ("thigh_R", [-20.0, 0.0, 5.0]),
+    ("shin_R", [-8.0, 0.0, 0.0]),
+    ("foot_R", [-48.0, 0.0, 0.0]),
+    ("thigh_L", [6.0, 0.0, -5.0]),
+    ("shin_L", [-26.0, 0.0, 0.0]),
+    ("foot_L", [-44.0, 0.0, 0.0]),
+    ("shoulder", [-8.0, 0.0, -4.0]),
+    ("upper_arm", [-48.0, 0.0, 12.0]),
+    ("forearm", [36.0, 0.0, 0.0]),
+    ("hand", [44.0, 0.0, 0.0]),
+    ("skirt_front", [-4.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 4.0]),
+    ("skirt_rear", [6.0, 0.0, 0.0]),
+    ("engine", [-26.0, 0.0, 7.0]),
+];
+const BOOST: &[Joint] = &[
+    ("pelvis", [-30.0, 0.0, 0.0]),
+    ("torso", [2.0, 0.0, 0.0]),
+    ("head", [24.0, 0.0, 0.0]),
+    ("thigh_R", [30.0, -6.0, 7.0]),
+    ("shin_R", [-58.0, 0.0, 0.0]),
+    ("foot_R", [-14.0, 0.0, 0.0]),
+    ("thigh_L", [-6.0, 6.0, -8.0]),
+    ("shin_L", [-30.0, 0.0, 0.0]),
+    ("foot_L", [-34.0, 0.0, 0.0]),
+    ("upper_arm", [-10.0, 0.0, 18.0]),
+    ("forearm", [66.0, 8.0, 0.0]),
+    ("hand", [-28.0, 0.0, -14.0]),
+    ("skirt_front", [24.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 9.0]),
+    ("skirt_rear", [0.0, 0.0, 0.0]),
+    ("engine", [-42.0, 0.0, 9.0]),
+];
+const HOVER: &[Joint] = &[
+    ("pelvis", [4.0, 0.0, 0.0]),
+    ("torso", [-6.0, 0.0, 0.0]),
+    ("head", [2.0, 0.0, 0.0]),
+    ("thigh_R", [26.0, -8.0, 9.0]),
+    ("shin_R", [-50.0, 0.0, 0.0]),
+    ("foot_R", [-22.0, 0.0, 0.0]),
+    ("thigh_L", [2.0, 8.0, -10.0]),
+    ("shin_L", [-26.0, 0.0, 0.0]),
+    ("foot_L", [-30.0, 0.0, 0.0]),
+    ("upper_arm", [10.0, 0.0, 20.0]),
+    ("forearm", [52.0, 10.0, 0.0]),
+    ("hand", [-60.0, 0.0, -14.0]),
+    ("skirt_front", [22.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 16.0]),
+    ("skirt_rear", [-10.0, 0.0, 0.0]),
+    ("engine", [-12.0, 0.0, 20.0]),
+];
+const BRAKE: &[Joint] = &[
+    ("pelvis", [28.0, 0.0, 0.0]),
+    ("torso", [-20.0, 0.0, 0.0]),
+    ("head", [-4.0, 0.0, 0.0]),
+    ("thigh_R", [38.0, -8.0, 14.0]),
+    ("shin_R", [-34.0, 0.0, 0.0]),
+    ("foot_R", [10.0, 0.0, -8.0]),
+    ("thigh_L", [14.0, 8.0, -14.0]),
+    ("shin_L", [-46.0, 0.0, 0.0]),
+    ("foot_L", [0.0, 0.0, 8.0]),
+    ("upper_arm", [-20.0, 0.0, 42.0]),
+    ("forearm", [48.0, 0.0, 0.0]),
+    ("hand", [-20.0, 0.0, -20.0]),
+    ("skirt_front", [40.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 24.0]),
+    ("skirt_rear", [-20.0, 0.0, 0.0]),
+    ("engine", [22.0, 0.0, 14.0]),
+];
+const LAND: &[Joint] = &[
+    ("pelvis", [-10.0, 0.0, 0.0]),
+    ("torso", [-28.0, 6.0, 0.0]),
+    ("head", [26.0, 0.0, 0.0]),
+    ("thigh_R", [72.0, -22.0, 20.0]),
+    ("shin_R", [-98.0, 0.0, 0.0]),
+    ("foot_R", [34.0, 0.0, -16.0]),
+    ("thigh_L", [48.0, 20.0, -20.0]),
+    ("shin_L", [-94.0, 0.0, 0.0]),
+    ("foot_L", [54.0, 0.0, 18.0]),
+    ("toe_L", [-14.0, 0.0, 0.0]),
+    ("shoulder", [0.0, 0.0, -7.0]),
+    ("upper_arm", [-6.0, 0.0, 36.0]),
+    ("forearm", [40.0, 0.0, 0.0]),
+    ("hand", [-14.0, 0.0, -24.0]),
+    ("skirt_front", [62.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 30.0]),
+    ("skirt_rear", [-20.0, 0.0, 0.0]),
+    ("engine", [-8.0, 0.0, 14.0]),
+];
+/// Laid over whatever else it is doing: both guns level and forward.
+const AIM: &[Joint] =
+    &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
+
+struct Node {
+    name: String,
+    base: String,
+    left: bool,
+    parent: Option<usize>,
+    rest: Vec3,
+    angle: Vec3,
+    speed: Vec3,
+    /// For petals and radiators: the way out from the engine's middle.
+    out: Option<Vec3>,
+    world: Affine3A,
+    entity: Entity,
+}
+
+#[derive(Component)]
+pub struct Mech {
+    nodes: Vec<Node>,
+    pub drive: Drive,
+    pub at: Vec3,
+    pub turn: Quat,
+    /// Whether the feet are on the deck, in which case the hips ride at whatever height that takes.
+    pub grounded: bool,
+    pub flash: f32,
+    spin: f32,
+    time: f32,
+}
+
+/// The parts of a model: name, parent, place relative to the parent, and entity.
+pub struct Piece {
+    pub name: String,
+    pub parent: Option<String>,
+    pub rest: Vec3,
+    pub entity: Entity,
+}
+
+fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
+    if let Some((_, a)) = pose.iter().find(|(n, _)| *n == name) {
+        return Some(Vec3::from(*a));
+    }
+    let (_, a) = pose.iter().find(|(n, _)| *n == base)?;
+    let a = Vec3::from(*a);
+    Some(if left { Vec3::new(a.x, -a.y, -a.z) } else { a })
+}
+
+fn quat(a: Vec3) -> Quat {
+    Quat::from_euler(EulerRot::YXZ, a.y.to_radians(), a.x.to_radians(), a.z.to_radians())
+}
+
+impl Mech {
+    pub fn new(mut pieces: Vec<Piece>) -> Self {
+        // Parents first, so one pass settles every joint.
+        let mut nodes: Vec<Node> = Vec::new();
+        while !pieces.is_empty() {
+            let before = pieces.len();
+            let mut i = 0;
+            while i < pieces.len() {
+                let parent = match &pieces[i].parent {
+                    None => Some(None),
+                    Some(p) => nodes.iter().position(|n| n.name == *p).map(Some),
+                };
+                if let Some(parent) = parent {
+                    let p = pieces.remove(i);
+                    let left = p.name.ends_with("_L");
+                    let base = p.name.trim_end_matches("_L").trim_end_matches("_R").to_string();
+                    let out = (base.starts_with("petal") || base.starts_with("vane"))
+                        .then(|| (p.rest * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero());
+                    nodes.push(Node {
+                        base,
+                        left,
+                        parent,
+                        rest: p.rest,
+                        angle: Vec3::ZERO,
+                        speed: Vec3::ZERO,
+                        out,
+                        world: Affine3A::IDENTITY,
+                        entity: p.entity,
+                        name: p.name,
+                    });
+                } else {
+                    i += 1;
+                }
+            }
+            assert!(pieces.len() < before, "a part names a parent that is not there");
+        }
+        let mut m = Self {
+            nodes,
+            drive: Drive::default(),
+            at: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            grounded: true,
+            flash: 0.0,
+            spin: 0.0,
+            time: 0.0,
+        };
+        for _ in 0..240 {
+            m.step(1.0 / 60.0);
+        }
+        m
+    }
+
+    fn want(&self, n: &Node) -> Vec3 {
+        let d = &self.drive;
+        if n.base.starts_with("petal") {
+            return Vec3::new(d.petals * 17.0 + d.thrust.min(1.3) * 5.0, 0.0, 0.0);
+        }
+        if n.base.starts_with("vane") {
+            // They open one after another, so the fan sweeps round the engine.
+            let i = n.base.as_bytes()[4] - b'0';
+            let open = (d.vanes * 1.5 - 0.25 * i as f32).clamp(0.0, 1.0);
+            return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
+        }
+        let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
+        for (pose, w) in
+            [(HOVER, d.hover), (BOOST, d.boost), (LAUNCH, d.launch), (BRAKE, d.brake), (CHARGE, d.charge), (LAND, d.land)]
+        {
+            if w > 0.0 {
+                a = a.lerp(look_up(pose, &n.name, &n.base, n.left).unwrap_or_default(), w.min(1.0));
+            }
+        }
+        if d.aim > 0.0
+            && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
+        {
+            a = a.lerp(b, d.aim);
+        }
+        // It is never quite still: slow breathing, and a shudder when the engines strain.
+        let t = self.time;
+        let k = n.rest.x * 1.7 + n.rest.y;
+        let idle = match n.base.as_str() {
+            "torso" => Vec3::new((t * 1.3).sin() * 0.7, (t * 0.7).sin() * 0.8, 0.0),
+            "head" => Vec3::new(0.0, (t * 0.45).sin() * 5.0, 0.0),
+            "upper_arm" => Vec3::new((t * 1.3 + 0.6).sin() * 1.0, 0.0, 0.0),
+            _ => Vec3::ZERO,
+        };
+        a + idle * (1.0 - d.boost)
+            + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// Moves every joint toward where it should be. Heavy parts answer slowly and overshoot a
+    /// little, light ones follow at once, and loose plates swing last: that lag is the weight.
+    pub fn step(&mut self, dt: f32) {
+        self.time += dt;
+        self.flash = (self.flash - dt * 5.0).max(0.0);
+        self.spin += dt * (2.0 + 70.0 * self.drive.thrust.max(self.drive.charge * 0.7).min(1.4));
+        for i in 0..self.nodes.len() {
+            let want = self.want(&self.nodes[i]);
+            let n = &mut self.nodes[i];
+            let (stiff, damp) = match n.base.as_str() {
+                "pelvis" | "torso" => (62.0, 0.72),
+                "thigh" | "shin" => (105.0, 0.76),
+                "foot" | "toe" => (170.0, 0.8),
+                "engine" => (150.0, 0.6),
+                "skirt_front" | "skirt_side" | "skirt_rear" => (60.0, 0.34),
+                "shoulder" | "upper_arm" => (70.0, 0.6),
+                "head" => (110.0, 0.75),
+                _ if n.out.is_some() => (210.0, 0.5),
+                _ => (95.0, 0.62),
+            };
+            let a = (want - n.angle) * stiff - n.speed * 2.0 * damp * f32::sqrt(stiff);
+            n.speed += a * dt;
+            n.angle += n.speed * dt;
+        }
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        let root = Affine3A::from_rotation_translation(self.turn, self.at);
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            let r = self.local(n);
+            let up = n.parent.map_or(root, |p| self.nodes[p].world);
+            self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest);
+        }
+        if self.grounded {
+            // The lowest corner of either sole sits on the deck.
+            let mut low = f32::MAX;
+            for n in &self.nodes {
+                let corners: &[Vec3] = match n.base.as_str() {
+                    "foot" => &[
+                        Vec3::new(0.7, -1.15, 1.9),
+                        Vec3::new(-0.7, -1.15, 1.9),
+                        Vec3::new(0.8, -1.15, -1.0),
+                        Vec3::new(-0.8, -1.15, -1.0),
+                    ],
+                    "toe" => &[Vec3::new(0.7, -0.42, -1.6), Vec3::new(-0.7, -0.42, -1.6)],
+                    _ => continue,
+                };
+                for c in corners {
+                    low = low.min(n.world.transform_point3(*c).y);
+                }
+            }
+            for n in &mut self.nodes {
+                n.world.translation.y -= low;
+            }
+        }
+    }
+
+    fn local(&self, n: &Node) -> Quat {
+        if let Some(out) = n.out {
+            return Quat::from_axis_angle(out.cross(Vec3::Y).normalize_or(Vec3::X), n.angle.x.to_radians());
+        }
+        match n.base.as_str() {
+            "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
+            "barrels" => Quat::from_rotation_z(self.time * 26.0 * self.drive.aim),
+            _ => quat(n.angle),
+        }
+    }
+
+    /// A point fixed to a part, in the world, from its place on the unposed model.
+    pub fn point(&self, part: &str, model: Vec3) -> Vec3 {
+        let Some(mut i) = self.nodes.iter().position(|n| n.name == part) else { return self.at };
+        let world = self.nodes[i].world;
+        let mut pivot = self.nodes[i].rest;
+        while let Some(p) = self.nodes[i].parent {
+            i = p;
+            pivot += self.nodes[i].rest;
+        }
+        world.transform_point3(model - pivot)
+    }
+
+    pub fn direction(&self, part: &str, d: Vec3) -> Vec3 {
+        self.nodes.iter().find(|n| n.name == part).map_or(d, |n| n.world.transform_vector3(d)).normalize_or(d)
+    }
+
+    /// Where each main engine's flame starts, and which way it points.
+    pub fn exhausts(&self) -> [(Vec3, Vec3); 2] {
+        [("engine_R", 1.0), ("engine_L", -1.0)]
+            .map(|(part, s)| (self.point(part, Vec3::new(2.15 * s, 13.3 - 5.6, 3.0)), self.direction(part, Vec3::NEG_Y)))
+    }
+
+    /// The small thrusters: calves, pack and skirts.
+    pub fn jets(&self) -> Vec<(Vec3, Vec3, f32)> {
+        let mut out = Vec::new();
+        for (side, s) in [("R", 1.0), ("L", -1.0)] {
+            let shin = format!("shin_{side}");
+            for dx in [-0.48, 0.48] {
+                out.push((
+                    self.point(&shin, Vec3::new((1.95 + dx) * s, 2.6, 2.1)),
+                    self.direction(&shin, Vec3::new(0.0, -1.0, 0.42)),
+                    0.42,
+                ));
+            }
+            out.push((
+                self.point("torso", Vec3::new(0.5 * s, 10.3, 2.75)),
+                self.direction("torso", Vec3::new(0.0, -1.0, 0.55)),
+                0.42,
+            ));
+            let rear = format!("skirt_rear_{side}");
+            out.push((self.point(&rear, Vec3::new(1.25 * s, 6.7, 1.9)), self.direction(&rear, Vec3::new(0.0, -1.0, 0.35)), 0.3));
+        }
+        out
+    }
+
+    /// Every part's name, entity and place. Parts are drawn where the joints put them, so their
+    /// entities have no parents of their own.
+    pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
+        self.nodes.iter().map(|n| (n.name.as_str(), n.entity, Transform::from_matrix(Mat4::from(n.world))))
+    }
+
+    /// The number each part's shader reads: damage, heat and flash.
+    pub fn tag(&self, part: &str) -> u32 {
+        let d = &self.drive;
+        let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
+        let heat = if hot { d.heat } else { d.thrust.min(1.0) * 0.7 };
+        // Hits land unevenly: some parts of a beaten machine are nearly whole and some are wrecks.
+        let share = 0.55 + 0.75 * (part.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 97) as f32 / 97.0;
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
+        byte(d.damage * share) | (byte(heat) << 8) | (byte(self.flash) << 16)
+    }
+}

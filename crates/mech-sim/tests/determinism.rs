@@ -1,6 +1,6 @@
 //! The same inputs must give the same bits: on a second run, from a copy, and on every machine.
 
-use mech_sim::{Arena, Bot, Buttons, Input, Mech, PropState, Tuning, World, fp_int};
+use mech_sim::{Arena, Bot, Buttons, Input, Mech, PropState, Slot, Tuning, World, fp_int};
 
 /// A minute of two mechs doing everything there is to do.
 fn input(tick: u32, mech: u32) -> Input {
@@ -53,7 +53,7 @@ fn colony() -> World {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "b28bc418a9258b56");
+    assert_eq!(format!("{:016x}", world.checksum()), "244597b61e0baae7");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
@@ -66,7 +66,7 @@ fn two_minutes_of_fighting_reach_the_known_checksum() {
         world.step(&inputs);
     }
     assert!(world.mechs.iter().map(|mech| mech.kills).sum::<u16>() > 0);
-    assert_eq!(format!("{:016x}", world.checksum()), "3a627e6196b3b650");
+    assert_eq!(format!("{:016x}", world.checksum()), "003bc9120f1453ef");
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_different_input_gives_a_different_checksum() {
 #[test]
 fn the_checksum_sees_every_mechs_state_and_the_tuning() {
     let world = colony();
-    let changes: [fn(&mut Mech); 21] = [
+    let changes: [fn(&mut Mech); 23] = [
         |mech| mech.position.y += mech_sim::Fp::DELTA,
         |mech| mech.velocity.x += mech_sim::Fp::DELTA,
         |mech| mech.energy -= mech_sim::Fp::DELTA,
@@ -117,7 +117,9 @@ fn the_checksum_sees_every_mechs_state_and_the_tuning() {
         |mech| mech.stagger_ticks = 1,
         |mech| mech.down_ticks = 1,
         |mech| mech.lock_target = Some(0),
-        |mech| mech.weapons.missiles_left = 1,
+        |mech| mech.weapons[1].left = 1,
+        |mech| mech.weapons[2].left = 1,
+        |mech| mech.loadout.set(Slot::Head, "lookout").unwrap(),
     ];
     let mut seen = vec![world.checksum()];
     for change in changes {

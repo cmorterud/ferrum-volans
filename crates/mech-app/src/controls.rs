@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn a_tap_between_ticks_reaches_the_next_tick_once() {
         let mut controls = Controls { tapped: Buttons::QUICK_BOOST, ..default() };
-        let world = Sim::new(default()).world;
+        let world = Sim::new(default(), &[default(); 2]).world;
         assert!(controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
         assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
     }
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn angles_reach_the_simulation_the_same_way_round() {
         let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
-        let input = controls.take(&Sim::new(default()).world);
+        let input = controls.take(&Sim::new(default(), &[default(); 2]).world);
         assert_eq!((input.yaw, input.pitch), (0xC000, -0x2000));
     }
 }

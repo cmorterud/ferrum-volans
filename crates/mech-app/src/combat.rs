@@ -12,7 +12,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Mech, PropKind, TICKS_PER_SECOND, Weapon};
+use mech_sim::{EventKind, Mech, PropKind, Slot, TICKS_PER_SECOND, Weapon};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -25,6 +25,8 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Cannon => 0.4,
         Weapon::Missile => 1.1,
         Weapon::Plasma => 0.12,
+        Weapon::Rotary => 0.08,
+        Weapon::Shell => 0.35,
     }
 }
 
@@ -357,11 +359,15 @@ fn seconds(tick: u32) -> f32 {
     tick as f32 / TICKS_PER_SECOND as f32
 }
 
-/// Where a mech's cannon is, as this frame shows it.
-fn cannon_at(mech: &Mech, shown: Vec3) -> Vec3 {
-    let place = mech.place(mech_sim::Fp::lit("3.7"), mech_sim::Fp::lit("9"), mech_sim::fp_int(-6));
-    vec3(place) - vec3(mech.position) + shown
+/// Every laser cannon of a mech's that is about to fire: its slot, and where it is as this frame shows it.
+fn glowing(mech: &Mech, shown: Vec3) -> impl Iterator<Item = (Slot, Vec3)> {
+    let glows = |slot: &Slot| mech.loadout.weapon(*slot) == Weapon::Cannon && mech.weapons[slot.mount()].windup > 0;
+    let slots = Slot::MOUNTS.into_iter().filter(glows);
+    slots.map(move |slot| (slot, vec3(mech.muzzle(slot)) - vec3(mech.position) + shown))
 }
+
+/// Burning powder, whoever fires it.
+const POWDER: Vec3 = Vec3::new(3.2, 1.9, 0.7);
 
 fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>) {
     for Happened(event) in happened.read() {
@@ -373,6 +379,8 @@ fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, show
                     Weapon::Cannon => combat.muzzle(at, way, 2.2, colors.hot),
                     Weapon::Missile => combat.muzzle(at, -way, 0.45, Vec3::new(3.0, 1.4, 0.5)),
                     Weapon::Plasma => combat.muzzle(at, way, 0.8, colors.plasma),
+                    Weapon::Rotary => combat.muzzle(at, way, 0.7, POWDER),
+                    Weapon::Shell => combat.muzzle(at, way, 2.6, POWDER),
                 }
             }
             EventKind::Hit { weapon, at, by, .. } => blast(&mut combat, weapon, vec3(at), by, 1.0),
@@ -402,6 +410,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, owner: usize, size: f32)
         Weapon::Cannon => combat.explode(at, 1.7 * size, colors.hot),
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
+        Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
+        Weapon::Shell => combat.explode(at, 2.1 * size, POWDER),
     }
 }
 
@@ -428,7 +438,7 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
             if !mech.alive() {
                 continue;
             }
-            let full: f32 = sim.world.tuning.armor_max.to_num();
+            let full: f32 = sim.world.tuning_of(index).armor_max.to_num();
             let turn = Quat::from_rotation_y(shown.body_yaw);
             let worn = 1.0 - mech.armor.to_num::<f32>() / full;
             for (place, damage) in PLACES.into_iter().zip(mech.part_damage) {
@@ -487,8 +497,7 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
                 });
             }
             // Drawn in to the muzzle as it charges.
-            if mech.weapons.cannon_windup > 0 {
-                let muzzle = cannon_at(mech, shown.position);
+            for (_, muzzle) in glowing(mech, shown.position) {
                 for _ in 0..3 {
                     let from = combat.scatter().normalize_or(Vec3::Y) * 7.0;
                     combat.add(Particle {
@@ -661,6 +670,14 @@ fn draw(
                 );
                 glow.spot(tail, 2.6 * flare, view, fire * 0.4);
             }
+            // A tracer, and a big one.
+            Weapon::Rotary | Weapon::Shell => {
+                let (big, flown) = (if shot.weapon == Weapon::Shell { 2.2 } else { 1.0 }, f32::from(shot.age));
+                let tail = at - way * (velocity.length() * flown / TICKS_PER_SECOND as f32).min(14.0 * big);
+                let hot = POWDER.extend(1.0);
+                glow.stripe(tail, at + way * big, (0.2 * big, 0.9 * big), (0.2, 0.8), view, (hot * 0.3, hot * 1.4));
+                glow.spot(at, 1.6 * big, view, hot);
+            }
             Weapon::Plasma => {
                 let pulse = 1.0 + 0.1 * ((shot.id * 11) as f32 + now * 26.0).sin();
                 let color = colors.plasma.extend(1.0);
@@ -671,11 +688,10 @@ fn draw(
         }
     }
     for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
-        let windup = f32::from(mech.weapons.cannon_windup);
-        if windup > 0.0 && mech.alive() {
-            let whole = (sim.world.tuning.cannon_windup.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
-            let full = 1.0 - (windup / whole).min(1.0);
-            let at = cannon_at(mech, shown.position);
+        for (slot, at) in glowing(mech, shown.position).filter(|_| mech.alive()) {
+            let windup = f32::from(mech.weapons[slot.mount()].windup);
+            let whole = sim.world.rig(index).weapons[slot.mount()].cannon_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            let full = 1.0 - (windup / whole.max(1.0)).min(1.0);
             let hot = side(index).hot;
             glow.spot(at, 2.0 + 7.0 * full, view, hot.extend(1.0) * (0.4 + 0.9 * full));
             glow.spot(at, 1.0 + 2.6 * full, view, Vec4::splat(4.0));
@@ -707,6 +723,8 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
             Weapon::Cannon => (0.3 + 1.5 * left, (colors.hot * 0.8).extend(1.0) * left * left),
             Weapon::Missile => (0.7 + 2.6 * age.sqrt(), colors.smoke.extend(0.5 * left.powf(1.4))),
             Weapon::Plasma => (2.6 * left, (colors.plasma * 0.35).extend(1.0) * left),
+            Weapon::Rotary => (0.35 * left, (POWDER * 0.2).extend(1.0) * left),
+            Weapon::Shell => (0.5 + 1.3 * age, colors.smoke.extend(0.4 * left)),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());
@@ -724,7 +742,7 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
         }
         break;
     }
-    let into = if trail.weapon == Weapon::Missile { smoke } else { glow };
+    let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell) { smoke } else { glow };
     into.ribbon(&line, view);
 }
 
@@ -787,7 +805,7 @@ mod tests {
     #[test]
     fn trails_follow_the_shots_and_fade_after_them() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(Tuning::default())).init_resource::<Combat>().add_systems(Update, record);
+        app.insert_resource(Sim::new(Tuning::default(), &[default(); 2])).init_resource::<Combat>().add_systems(Update, record);
         let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
         let mut most = 0;
         for _ in 0..1_800 {

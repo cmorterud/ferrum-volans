@@ -1,7 +1,7 @@
 //! Frame times: the slowest one in a hundred, not only the average. An average of 60 can hide a
 //! freeze every second, and freezes are what a player feels.
 
-use crate::{controls::Controls, sim::Sim};
+use crate::{controls::Controls, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow};
 use std::fs::{self, File, OpenOptions};
@@ -89,11 +89,14 @@ fn open() -> Option<File> {
     }
 }
 
-fn write_line(file: &mut Option<File>, part: &str, summary: Summary, window: Option<&Window>) {
+fn write_line(file: &mut Option<File>, part: &str, summary: Summary, window: Option<&Window>, offscreen: Option<&Offscreen>) {
     let Some(file) = file else { return };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
-    let (width, height, vsync) =
-        window.map_or((0, 0, false), |w| (w.physical_width(), w.physical_height(), w.present_mode == PresentMode::AutoVsync));
+    let (width, height, vsync) = match (window, offscreen) {
+        (Some(window), _) => (window.physical_width(), window.physical_height(), window.present_mode == PresentMode::AutoVsync),
+        (None, Some(offscreen)) => (offscreen.size.x, offscreen.size.y, false),
+        (None, None) => (0, 0, false),
+    };
     let Summary { frames, seconds, average_fps, p50, p99, max } = summary;
     let version = env!("CARGO_PKG_VERSION");
     let _ = writeln!(
@@ -107,6 +110,7 @@ fn measure(
     controls: Res<Controls>,
     sim: Res<Sim>,
     window: Query<&Window, With<PrimaryWindow>>,
+    offscreen: Option<Res<Offscreen>>,
     mut stats: ResMut<FrameStats>,
 ) {
     let stats = &mut *stats;
@@ -138,20 +142,25 @@ fn measure(
     if stats.line_length >= LINE {
         let summary = Summary::of(&stats.line);
         info!("last {:.0} s: {summary}", summary.seconds);
-        write_line(&mut stats.file, "10s", summary, window.single().ok());
+        write_line(&mut stats.file, "10s", summary, window.single().ok(), offscreen.as_deref());
         stats.line.clear();
         stats.line_length = Duration::ZERO;
     }
 }
 
 /// The whole run, once, on the way out.
-fn finish(mut exits: MessageReader<AppExit>, window: Query<&Window, With<PrimaryWindow>>, mut stats: ResMut<FrameStats>) {
+fn finish(
+    mut exits: MessageReader<AppExit>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    offscreen: Option<Res<Offscreen>>,
+    mut stats: ResMut<FrameStats>,
+) {
     if exits.read().next().is_none() || stats.all.is_empty() {
         return;
     }
     let summary = stats.whole_run();
     info!("whole run, {:.0} s of play: {summary}", summary.seconds);
-    write_line(&mut stats.file, "run", summary, window.single().ok());
+    write_line(&mut stats.file, "run", summary, window.single().ok(), offscreen.as_deref());
 }
 
 #[cfg(test)]

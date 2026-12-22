@@ -12,6 +12,7 @@ mod controls;
 mod effects;
 mod frame_stats;
 mod hud;
+mod offscreen;
 mod panel;
 mod scene;
 mod sim;
@@ -28,9 +29,11 @@ pub struct Options {
     /// With `autotest`, saves pictures here, and steps one tick a frame so that they repeat.
     pub shots: Option<std::path::PathBuf>,
     pub no_vsync: bool,
+    /// With `autotest`, opens no window and draws to an image this big.
+    pub no_window: Option<UVec2>,
 }
 
-const USAGE: &str = "usage: mech-app [--no-vsync] [--autotest SECONDS [--shots FOLDER]]";
+const USAGE: &str = "usage: mech-app [--no-vsync] [--autotest SECONDS [--shots FOLDER] [--no-window WIDTHxHEIGHT]]";
 
 impl Options {
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
@@ -43,11 +46,18 @@ impl Options {
                     options.autotest = Some(seconds.ok_or("--autotest needs a whole number of seconds")?);
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
+                "--no-window" => {
+                    let size = args.next().and_then(|value| offscreen::read_size(&value));
+                    options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
+                }
                 _ => return Err(format!("unknown option {arg}")),
             }
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
+        }
+        if options.no_window.is_some() && options.autotest.is_none() {
+            return Err("--no-window only works with --autotest: nobody could play it".into());
         }
         Ok(options)
     }
@@ -70,6 +80,12 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(folder) = &options.shots
+        && let Err(why) = std::fs::create_dir_all(folder)
+    {
+        eprintln!("could not make {}: {why}", folder.display());
+        std::process::exit(2);
+    }
     let window = Window {
         title: "ferrum volans: graybox".into(),
         resolution: (1600, 900).into(),
@@ -77,10 +93,11 @@ fn main() {
         ..default()
     };
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
+        .add_plugins(offscreen::engine(&options, window))
         .insert_resource(options)
         .configure_sets(Update, (Draw::Mech, Draw::Camera, Draw::Effects, Draw::Hud).chain())
         .add_plugins((
+            offscreen::plugin,
             sim::plugin,
             controls::plugin,
             scene::plugin,
@@ -93,4 +110,25 @@ fn main() {
             autotest::plugin,
         ))
         .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(line: &str) -> Result<Options, String> {
+        Options::read(line.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
+        let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
+        assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
+        for wrong in ["--autotest", "--autotest x", "--shots out", "--no-window 1920x1080", "--fly"] {
+            assert!(read(wrong).is_err(), "{wrong}");
+        }
+        for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {
+            assert!(read(&format!("--autotest 1 --no-window {wrong}")).is_err(), "{wrong}");
+        }
+    }
 }

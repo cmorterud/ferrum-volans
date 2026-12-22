@@ -1,6 +1,6 @@
 //! `--autotest SECONDS`: the same scripted run every time, for comparing frame times and pictures.
 
-use crate::{Options, frame_stats::FrameStats, sim::Sim};
+use crate::{Options, frame_stats::FrameStats, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use mech_sim::{Buttons, Input};
@@ -54,6 +54,7 @@ fn watch(
     options: Res<Options>,
     sim: Res<Sim>,
     stats: Res<FrameStats>,
+    offscreen: Option<Res<Offscreen>>,
     mut exit: MessageWriter<AppExit>,
     mut taken: Local<usize>,
     mut done: Local<bool>,
@@ -63,7 +64,8 @@ fn watch(
         && SHOTS.get(*taken).is_some_and(|shot| tick >= *shot)
     {
         *taken += 1;
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(folder.join(format!("tick-{tick:04}.png"))));
+        let picture = offscreen.map_or_else(Screenshot::primary_window, |offscreen| Screenshot::image(offscreen.image.clone()));
+        commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{tick:04}.png"))));
     }
     if tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32 && !*done {
         *done = true;

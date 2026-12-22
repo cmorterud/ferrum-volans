@@ -1,6 +1,7 @@
 //! Energy, charge, speed and height near the middle; frame times and the keys at the edges.
 
 use crate::Draw;
+use crate::Options;
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
 use crate::sim::{Shown, Sim};
@@ -39,7 +40,7 @@ pub fn small(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Px(size), ..default() }
 }
 
-fn build(mut commands: Commands) {
+fn build(mut commands: Commands, options: Res<Options>) {
     let grey = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.85));
     // Everything around the middle of the screen hangs from one centred column.
     let middle = Node {
@@ -91,7 +92,9 @@ fn build(mut commands: Commands) {
     commands.spawn((above, children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
-    commands.spawn((Piece::Help, Text::new(HELP), small(14.0), grey, corner(auto(), px(14))));
+    // Nobody is at the keys in a scripted run, and they would cover its pictures.
+    let keys = if options.autotest.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    commands.spawn((keys, Piece::Help, Text::new(HELP), small(14.0), grey, corner(auto(), px(14))));
     commands.spawn((
         Piece::Waiting,
         middle,

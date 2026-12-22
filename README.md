@@ -51,6 +51,9 @@ it happened at. To compare two builds, use the scripted run:
 cargo run --release -- --autotest 30 --no-vsync
 ```
 
+`--shots FOLDER` saves pictures along the way, stepping one tick a frame so that they repeat.
+`--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
+
 ## How it is put together
 
 | Path | What it holds |

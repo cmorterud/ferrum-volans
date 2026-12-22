@@ -3,9 +3,12 @@
 
 use crate::Draw;
 use crate::controls::Controls;
+use crate::offscreen::Offscreen;
 use crate::scene::Sky;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
+use bevy::camera::{RenderTarget, ShadowLodOrigin};
+
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_sim::EventKind;
@@ -42,13 +45,17 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(Update, follow.in_set(Draw::Camera));
 }
 
-fn spawn(mut commands: Commands) {
-    commands.spawn((
+fn spawn(mut commands: Commands, offscreen: Option<Res<Offscreen>>) {
+    let mut camera = commands.spawn((
         ChaseCamera,
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { near: 0.5, far: 20_000.0, ..default() }),
         Bloom::NATURAL,
     ));
+    if let Some(offscreen) = offscreen {
+        // Readouts and shadows look for the camera of the primary window, and there isn't one.
+        camera.insert((RenderTarget::Image(offscreen.image.clone().into()), IsDefaultUiCamera, ShadowLodOrigin));
+    }
 }
 
 fn follow(

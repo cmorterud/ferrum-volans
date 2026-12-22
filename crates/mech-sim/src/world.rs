@@ -4,6 +4,7 @@ use crate::arena::Arena;
 use crate::combat::{Projectile, Weapon};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Part, Weapons};
+use crate::props::{Ground, PropState};
 use crate::tuning::Tuning;
 use std::sync::Arc;
 
@@ -73,6 +74,18 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
+    /// This mech damaged a prop without breaking it.
+    PropHit {
+        prop: usize,
+        at: Vec3Fp,
+    },
+    /// This mech broke a prop, by shooting it, running into it or setting off something near it.
+    /// `at` is the middle of the prop and `way` the velocity of what broke it.
+    PropBroken {
+        prop: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
 }
 
 /// Cloning copies everything that changes; the arena is shared.
@@ -82,6 +95,8 @@ pub struct World {
     pub tuning: Tuning,
     pub arena: Arc<Arena>,
     pub mechs: Vec<Mech>,
+    /// How each of the arena's props is doing, in the arena's order.
+    pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
     pub(crate) next_id: u32,
@@ -93,7 +108,8 @@ impl World {
     /// One mech at each of the arena's first `mechs` spawns.
     pub fn new(arena: Arena, tuning: Tuning, mechs: usize) -> Self {
         let mechs = arena.spawns.iter().take(mechs).map(|&(at, yaw)| Mech::new(at, yaw, &tuning)).collect();
-        Self { tick: 0, tuning, arena: Arc::new(arena), mechs, projectiles: Vec::new(), next_id: 0, events: Vec::new() }
+        let props = vec![PropState::default(); arena.props().len()];
+        Self { tick: 0, tuning, arena: Arc::new(arena), mechs, props, projectiles: Vec::new(), next_id: 0, events: Vec::new() }
     }
 
     /// Advances 1/60 s. `inputs` has one entry per mech, in order.
@@ -101,12 +117,19 @@ impl World {
         assert_eq!(inputs.len(), self.mechs.len(), "one input per mech");
         self.events.clear();
         let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
+        let mut smashed = Vec::new();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
-                mech.step(input, &self.tuning, &self.arena, |kind| self.events.push(Event { mech: index, kind }));
+                let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
+                mech.step(input, &self.tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
+                smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
+        for (prop, way, by) in smashed {
+            self.break_prop(prop, way, by);
+        }
+        self.burn_fuses();
         self.fight(inputs, &before);
         self.tick += 1;
     }
@@ -134,6 +157,10 @@ impl World {
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.add(i64::from(*age));
+        }
+        for PropState { damage, broken, fuse, lit_by } in &self.props {
+            sum.fp(*damage);
+            sum.add(i64::from(*broken) << 32 | i64::from(*fuse) << 8 | i64::from(*lit_by));
         }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.

@@ -1,0 +1,291 @@
+//! What breaks: containers, fuel tanks, masts and low walls, and the pieces they come apart into.
+//!
+//! The simulation only says that a prop broke and what went through it. The pieces are for the
+//! eye alone, so nothing in the fight can depend on where one lands.
+
+use crate::Draw;
+use crate::combat::Combat;
+use crate::sim::{Happened, Sim, vec3};
+use bevy::prelude::*;
+use mech_sim::PropKind;
+
+/// Pieces that can lie about at once. After that the oldest are picked up and used again.
+const MOST_PIECES: usize = 700;
+/// How hard pieces fall, in m/s².
+const FALL: f32 = 46.0;
+
+/// A prop that still stands, by its place in the simulation's list.
+#[derive(Component)]
+struct Standing(usize);
+
+/// One piece of something broken.
+#[derive(Component, Default)]
+struct Piece {
+    velocity: Vec3,
+    /// Which way it turns and how fast, in radians a second.
+    spin: Vec3,
+    /// Half its size.
+    half: Vec3,
+    moving: bool,
+}
+
+#[derive(Resource)]
+struct Rubble {
+    pieces: Vec<Entity>,
+    /// The next one to use, which is the oldest.
+    next: usize,
+    /// By kind: whole, and scorched.
+    paints: [[Handle<StandardMaterial>; 2]; 4],
+    /// Of what is inside, by kind.
+    insides: [Handle<StandardMaterial>; 4],
+    dice: u32,
+    last_tick: u32,
+}
+
+impl Rubble {
+    /// -1 to 1.
+    fn dice(&mut self) -> f32 {
+        self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.dice >> 8) as f32 / 8_388_608.0 - 1.0
+    }
+
+    fn scatter(&mut self) -> Vec3 {
+        Vec3::new(self.dice(), self.dice(), self.dice())
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, build).add_systems(Update, (stand_again, react, tumble).chain().in_set(Draw::Effects));
+}
+
+fn build(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut matte = |color: Srgba, shade: f32| {
+        let base_color = Color::linear_rgb(color.red * shade, color.green * shade, color.blue * shade);
+        materials.add(StandardMaterial { base_color, perceptual_roughness: 0.85, ..default() })
+    };
+    // In the order of the simulation's kinds. Colour says at a glance what will give way.
+    let colors =
+        [Srgba::rgb(0.32, 0.2, 0.1), Srgba::rgb(0.5, 0.07, 0.04), Srgba::rgb(0.45, 0.46, 0.5), Srgba::rgb(0.42, 0.34, 0.08)];
+    let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
+    let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
+    let (cube, drum) = (meshes.add(Cuboid::default()), meshes.add(Cylinder::new(0.5, 1.0)));
+    for (index, prop) in sim.world.arena.props().iter().enumerate() {
+        let (min, max) = (vec3(prop.solid.min), vec3(prop.solid.max));
+        let mesh = if prop.kind == PropKind::Tank { &drum } else { &cube };
+        // A hair smaller than it is, so that stacked containers show where one ends.
+        let size = max - min - if prop.kind == PropKind::Cargo { 0.25 } else { 0.0 };
+        commands.spawn((
+            Standing(index),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(paints[prop.kind as usize][0].clone()),
+            Transform::from_translation((min + max) / 2.0).with_scale(size),
+        ));
+    }
+    let pieces = (0..MOST_PIECES).map(|_| {
+        let piece = (Piece::default(), Mesh3d(cube.clone()), MeshMaterial3d(insides[0].clone()));
+        commands.spawn((piece, Transform::default(), Visibility::Hidden)).id()
+    });
+    let pieces = pieces.collect();
+    commands.insert_resource(Rubble { pieces, next: 0, paints, insides, dice: 1, last_tick: 0 });
+}
+
+/// Puts everything back when the game starts again.
+fn stand_again(
+    sim: Res<Sim>,
+    mut rubble: ResMut<Rubble>,
+    mut standing: Query<(&Standing, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<Piece>>,
+    mut pieces: Query<(&mut Piece, &mut Visibility)>,
+) {
+    let again = sim.world.tick < rubble.last_tick;
+    rubble.last_tick = sim.world.tick;
+    if !again {
+        return;
+    }
+    for (Standing(index), mut visibility, mut material) in &mut standing {
+        *visibility = Visibility::Inherited;
+        material.0 = rubble.paints[sim.world.arena.props()[*index].kind as usize][0].clone();
+    }
+    for (mut piece, mut visibility) in &mut pieces {
+        piece.moving = false;
+        *visibility = Visibility::Hidden;
+    }
+}
+
+fn react(
+    mut happened: MessageReader<Happened>,
+    sim: Res<Sim>,
+    mut rubble: ResMut<Rubble>,
+    mut combat: ResMut<Combat>,
+    mut standing: Query<(&Standing, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<Piece>>,
+    mut pieces: Query<(&mut Piece, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let world = &sim.world;
+    for Happened(event) in happened.read() {
+        let (prop, way) = match event.kind {
+            mech_sim::EventKind::PropHit { prop, .. } => (prop, None),
+            mech_sim::EventKind::PropBroken { prop, way, .. } => (prop, Some(vec3(way))),
+            _ => continue,
+        };
+        let mech_sim::Prop { kind, solid } = world.arena.props()[prop];
+        // They are spawned in order, but nothing promises that a query keeps it.
+        let Some((_, mut visibility, mut material)) = standing.iter_mut().find(|(standing, ..)| standing.0 == prop) else {
+            continue;
+        };
+        let Some(way) = way else {
+            if world.props[prop].damage * 2 > kind.armor(&world.tuning) {
+                material.0 = rubble.paints[kind as usize][1].clone();
+            }
+            continue;
+        };
+        *visibility = Visibility::Hidden;
+        let (min, max) = (vec3(solid.min), vec3(solid.max));
+        let (middle, size) = ((min + max) / 2.0, max - min);
+        combat.crumble(middle, size / 2.0, way, kind);
+        // A shell or a bolt is fast, but there is little of it.
+        let carried = way.clamp_length_max(130.0) * 0.6;
+        let count = cuts(kind, size);
+        for spot in 0..count.x * count.y * count.z {
+            let cell = UVec3::new(spot % count.x, spot / count.x % count.y, spot / count.x / count.y);
+            let share = (cell.as_vec3() + 0.5) / count.as_vec3() - 0.5;
+            let mut half = size / count.as_vec3() / 2.0 * (0.8 + 0.2 * rubble.scatter());
+            // Containers and tanks are hollow: what flies is the walls, torn into plates.
+            if matches!(kind, PropKind::Cargo | PropKind::Tank) {
+                let wall = share.abs() * Vec3::new(1.0, 0.98, 1.02);
+                let side = [wall.x, wall.y, wall.z].iter().position(|out| *out == wall.max_element()).unwrap_or(0);
+                half[side] *= 0.25 + 0.1 * rubble.dice();
+                half[(side + 1) % 3] *= 1.15;
+            }
+            // What went through it takes the near pieces along, and a mast goes over from the top.
+            let along = if kind == PropKind::Mast { 0.15 + (share.y + 0.5) * 0.9 } else { 0.7 + 0.3 * rubble.dice() };
+            let burst = if kind == PropKind::Tank { 46.0 } else { 15.0 };
+            let out = (share * Vec3::new(1.0, 0.7, 1.0)).normalize_or_zero() + rubble.scatter() * 0.5;
+            let velocity = carried * along + out * burst + Vec3::Y * (9.0 + 8.0 * rubble.dice()) * (burst / 15.0).sqrt();
+            let spin = rubble.scatter() * (2.0 + velocity.length() * 0.07);
+            let entity = rubble.pieces[rubble.next];
+            rubble.next = (rubble.next + 1) % rubble.pieces.len();
+            let Ok((mut piece, mut transform, mut visibility, mut material)) = pieces.get_mut(entity) else {
+                continue;
+            };
+            *piece = Piece { velocity, spin, half, moving: true };
+            *transform = Transform::from_translation(middle + share * size).with_scale(half * 2.0);
+            *visibility = Visibility::Inherited;
+            material.0 = if spot % 3 == 0 {
+                rubble.insides[kind as usize].clone()
+            } else {
+                rubble.paints[kind as usize][usize::from(kind == PropKind::Tank)].clone()
+            };
+        }
+    }
+}
+
+/// How many pieces a prop comes apart into along each side.
+fn cuts(kind: PropKind, size: Vec3) -> UVec3 {
+    let every = match kind {
+        PropKind::Cargo | PropKind::Barrier => 4.0,
+        PropKind::Tank => 4.7,
+        PropKind::Mast => 6.0,
+    };
+    (size / every).round().as_uvec3().max(UVec3::ONE)
+}
+
+/// Lets the pieces fly, land, bounce and come to rest on the ground or on a roof.
+fn tumble(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&mut Piece, &mut Transform)>) {
+    let seconds = time.delta_secs().min(0.05);
+    if seconds == 0.0 {
+        return;
+    }
+    let solids = &sim.world.arena.solids;
+    for (mut piece, mut transform) in &mut pieces {
+        if !piece.moving {
+            continue;
+        }
+        let was = transform.translation;
+        piece.velocity.y -= FALL * seconds;
+        let mut at = was + piece.velocity * seconds;
+        // Lying flat, it is as high as its thinnest side.
+        let low = piece.half.min_element();
+        let mut floor = 0.0_f32;
+        for solid in solids {
+            let (min, max) = (vec3(solid.min), vec3(solid.max));
+            let over = at.x > min.x && at.x < max.x && at.z > min.z && at.z < max.z;
+            if !over || at.y < min.y {
+                continue;
+            }
+            if was.y >= max.y {
+                floor = floor.max(max.y);
+            } else if at.y < max.y {
+                // Into a wall: back off it, slower.
+                at = was;
+                piece.velocity *= Vec3::new(-0.3, 1.0, -0.3);
+            }
+        }
+        if at.y < floor + low {
+            at.y = floor + low;
+            let speed = piece.velocity.length();
+            piece.velocity *= Vec3::new(0.62, -0.32, 0.62);
+            piece.spin *= 0.6;
+            if speed < 7.0 {
+                piece.moving = false;
+                // It ends up on one of its faces and not on an edge.
+                let (turn, _) = transform.rotation.to_axis_angle();
+                transform.rotation = Quat::from_rotation_y(turn.x * 9.0) * lying(piece.half);
+            }
+        }
+        transform.translation = at;
+        if piece.moving {
+            transform.rotation = Quat::from_scaled_axis(piece.spin * seconds) * transform.rotation;
+        }
+    }
+}
+
+/// The turn that puts a box with these half sizes on its broadest face.
+fn lying(half: Vec3) -> Quat {
+    let low = half.min_element();
+    if low == half.y {
+        Quat::IDENTITY
+    } else if low == half.x {
+        Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+    } else {
+        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn pieces_come_to_rest_on_what_is_under_them() {
+        let mut app = App::new();
+        app.insert_resource(Sim::new(default())).init_resource::<Time>().add_systems(Update, tumble);
+        let half = Vec3::new(2.0, 1.0, 0.5);
+        let mut drop = |at: Vec3, velocity: Vec3| {
+            let piece = Piece { velocity, spin: Vec3::ONE, half, moving: true };
+            app.world_mut().spawn((piece, Transform::from_translation(at))).id()
+        };
+        // Onto open ground, onto a roof 95 m up, and against that building's side.
+        let landed = [
+            (drop(Vec3::new(30.0, 40.0, 440.0), Vec3::X * 40.0), 0.5),
+            (drop(Vec3::new(240.0, 120.0, 190.0), Vec3::X * 4.0), 95.5),
+            (drop(Vec3::new(200.0, 20.0, 190.0), Vec3::X * 60.0), 0.5),
+        ];
+        for _ in 0..600 {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(16));
+            app.update();
+        }
+        for (entity, height) in landed {
+            let entity = app.world().entity(entity);
+            assert!(!entity.get::<Piece>().unwrap().moving);
+            let at = entity.get::<Transform>().unwrap();
+            assert_eq!(at.translation.y, height);
+            // The thinnest side is up.
+            assert!((at.rotation * Vec3::Z).y.abs() > 0.99);
+        }
+    }
+}

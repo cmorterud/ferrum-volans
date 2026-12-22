@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/mech-sim", "crates/mech-art", "crates/mech-app", "art/viewer"]
+members = ["crates/mech-sim", "crates/mech-sound", "crates/mech-art", "crates/mech-app", "art/viewer"]
 # A plain `cargo run` plays the game.
-default-members = ["crates/mech-sim", "crates/mech-art", "crates/mech-app"]
+default-members = ["crates/mech-sim", "crates/mech-sound", "crates/mech-art", "crates/mech-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,10 @@ publish = false
 # fully and our own code a little. Overflow checks stay on.
 [profile.dev]
 opt-level = 1
+
+# It has to keep up with the speakers whatever else is going on.
+[profile.dev.package.mech-sound]
+opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 3

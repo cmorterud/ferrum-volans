@@ -1,0 +1,12 @@
+# Every sound of the game, made in code: there are no audio files. It listens to the simulation and
+# knows nothing of audio devices or Bevy, so that tests can measure what it makes.
+[package]
+name = "mech-sound"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mech-sim = { path = "../mech-sim" }

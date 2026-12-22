@@ -25,6 +25,7 @@ E / RB (hold)          charge the afterburner, let go to launch
 C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   Esc pause   F11 full screen   V vsync
+M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look";
 
 const CANNON: Color = Color::srgb(0.45, 0.8, 1.0);

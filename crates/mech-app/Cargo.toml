@@ -10,7 +10,10 @@ publish.workspace = true
 [dependencies]
 mech-sim = { path = "../mech-sim" }
 mech-art = { path = "../mech-art" }
+mech-sound = { path = "../mech-sound" }
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
+# Only the way to the speakers: the sounds and the mixing are ours.
+cpal = "0.18.2"
 toml = "1"
 
 [lints.clippy]

@@ -126,6 +126,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.
+- In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
+  and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
+  none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
+  says what flies when each weapon strikes each kind of surface.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
 

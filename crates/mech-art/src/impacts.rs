@@ -455,7 +455,7 @@ impl Impacts {
                     fx.puff(jet(way * long - s.way * 5.0, 3.2, 0.13, 2.2, self.dice.unit()));
                 }
                 fx.puff(puff(Kind::Star, now, s.at + s.way * 2.0, 0.1, Vec2::new(17.0, 24.0), Vec3::new(9.0, 6.0, 3.0)));
-                fx.puff(puff(Kind::Glow, now, s.at + s.way * 3.0, 0.2, Vec2::new(34.0, 14.0), Vec3::new(4.0, 2.2, 0.9)));
+                fx.puff(puff(Kind::Glow, now, s.at + s.way * 3.0, 0.2, Vec2::new(27.0, 13.0), Vec3::new(4.0, 2.2, 0.9)));
                 self.ring(fx, s.at + s.way * 3.0, s.way, Vec2::new(2.0, 21.0), 0.3, Vec3::splat(1.5), 0.12);
                 for k in 0..smoke {
                     let way = if k % 3 == 0 {

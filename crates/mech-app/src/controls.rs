@@ -95,7 +95,7 @@ pub fn plugin(app: &mut App) {
     let scripted = app.world().resource::<Options>().autotest.is_some();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
-        (start_or_pause, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
     );
 }
 
@@ -112,7 +112,6 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
 fn start_or_pause(
     mut controls: ResMut<Controls>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
-    mut time: ResMut<Time<Virtual>>,
     mut focus: MessageReader<WindowFocused>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -139,8 +138,13 @@ fn start_or_pause(
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    if controls.playing == time.is_paused() {
-        if controls.playing { time.unpause() } else { time.pause() }
+}
+
+/// Nothing moves while the game is paused, or before there is something to see.
+fn hold(controls: Res<Controls>, loading: Res<Loading>, mut time: ResMut<Time<Virtual>>) {
+    match controls.playing && loading.ready {
+        true => time.unpause(),
+        false => time.pause(),
     }
 }
 

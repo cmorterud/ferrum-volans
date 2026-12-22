@@ -5,6 +5,7 @@ use crate::Options;
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
+use crate::look::{Look, Style};
 use crate::sim::{Shown, Sim};
 use bevy::prelude::*;
 use mech_sim::TICKS_PER_SECOND;
@@ -24,7 +25,7 @@ E / RB (hold)          charge the afterburner, let go to launch
 C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   Esc pause   F11 full screen   V vsync
-F1 hide this   F2 tuning";
+F1 hide this   F2 tuning   F4 plain look";
 
 const CANNON: Color = Color::srgb(0.45, 0.8, 1.0);
 const MISSILES: Color = Color::srgb(1.0, 0.75, 0.35);
@@ -46,6 +47,7 @@ enum Piece {
     Frames,
     Help,
     Waiting,
+    Loading,
     Invitation,
 }
 
@@ -135,14 +137,8 @@ fn build(mut commands: Commands, options: Res<Options>) {
         });
     });
     // What it is doing, above the middle, where the mech never covers it.
-    let above = Node {
-        position_type: PositionType::Absolute,
-        top: percent(24),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    commands.spawn((above, children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
+    commands
+        .spawn((above_middle(), children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
@@ -154,6 +150,18 @@ fn build(mut commands: Commands, options: Res<Options>) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
         children![(Piece::Invitation, Text::new("Getting ready"), small(34.0))],
     ));
+    let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
+    commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
+}
+
+fn above_middle() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        top: percent(24),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    }
 }
 
 fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>) {
@@ -194,6 +202,7 @@ fn words(
     sim: Res<Sim>,
     shown: Res<Shown>,
     stats: Res<FrameStats>,
+    look: Res<Look>,
     loading: Res<Loading>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
@@ -231,6 +240,9 @@ fn words(
                 };
                 state.to_string()
             }
+            Piece::Loading if look.wanted != look.shown && loading.played => "Loading the detailed look".to_string(),
+            Piece::Loading => String::new(),
+            Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();

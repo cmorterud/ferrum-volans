@@ -304,7 +304,7 @@ pub struct FxMaterial {
 
 impl Material for FxMaterial {
     fn fragment_shader() -> ShaderRef {
-        "shaders/fx.wesl".into()
+        "embedded://mech_art/shaders/fx.wesl".into()
     }
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Premultiplied
@@ -369,7 +369,8 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<FxMaterial>>) {
+/// The one mesh that every effect is drawn with, under `parent`.
+pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<FxMaterial>) {
     commands.spawn((
         FxMesh,
         Mesh3d(meshes.add(mesh_of(&[]))),
@@ -377,6 +378,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
         NoFrustumCulling,
         NotShadowCaster,
         NotShadowReceiver,
+        ChildOf(parent),
     ));
 }
 

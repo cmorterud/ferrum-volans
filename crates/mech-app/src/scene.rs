@@ -1,5 +1,6 @@
 //! The graybox arena and what hangs in the sky behind it. No art: flat greys and lines for scale.
 
+use crate::look::Plain;
 use crate::sim::{Sim, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -60,7 +61,7 @@ fn build_arena(
 
     // The deck runs on well past the edge of play.
     let deck = meshes.add(Plane3d::default().mesh().size(half * 8.0, half * 8.0));
-    commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(Color::srgb(0.19, 0.2, 0.22)))), NotShadowCaster));
+    commands.spawn((Plain, Mesh3d(deck), MeshMaterial3d(materials.add(matte(Color::srgb(0.19, 0.2, 0.22)))), NotShadowCaster));
 
     // One unit cube for every block, so that they draw together.
     let cube = meshes.add(Cuboid::default());
@@ -69,6 +70,7 @@ fn build_arena(
     for (index, solid) in arena.solids.iter().enumerate() {
         let (min, max) = (vec3(solid.min), vec3(solid.max));
         commands.spawn((
+            Plain,
             Mesh3d(cube.clone()),
             MeshMaterial3d(greys[index / 2 % greys.len()].clone()),
             Transform::from_translation((min + max) / 2.0).with_scale(max - min),
@@ -76,7 +78,7 @@ fn build_arena(
         block_lines(&mut lines, min, max);
     }
     let paint = materials.add(matte(Color::srgb(0.1, 0.11, 0.13)));
-    commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster));
+    commands.spawn((Plain, Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster));
 
     // A 40 m grid, with every fifth line heavier: speed and distance read off it.
     let mut grid = Quads::default();
@@ -89,7 +91,7 @@ fn build_arena(
         lines.add(Vec3::new(0.0, 0.06, at), Vec3::Z * width, Vec3::X * half);
     }
     for (lines, color) in [(grid, Color::srgb(0.3, 0.32, 0.36)), (heavy, Color::srgb(0.42, 0.45, 0.5))] {
-        commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(materials.add(matte(color))), NotShadowCaster));
+        commands.spawn((Plain, Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(materials.add(matte(color))), NotShadowCaster));
     }
 
     // The edge of play: a lit strip and posts.
@@ -105,7 +107,7 @@ fn build_arena(
         }
     }
     let warning = materials.add(glow(LinearRgba::rgb(1.6, 0.45, 0.08)));
-    commands.spawn((Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning), NotShadowCaster));
+    commands.spawn((Plain, Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning), NotShadowCaster));
 }
 
 /// A line round a block every 12 m up, about two thirds of a mech, and round the edge of its roof.
@@ -132,6 +134,7 @@ fn block_lines(lines: &mut Quads, min: Vec3, max: Vec3) {
 fn build_sky(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let to_sun = Vec3::new(-0.78, 0.55, 0.26).normalize();
     commands.spawn((
+        Plain,
         DirectionalLight { illuminance: 9_000.0, color: Color::srgb(1.0, 0.96, 0.9), shadow_maps_enabled: true, ..default() },
         Transform::default().looking_to(-to_sun, Vec3::Y),
         CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 90.0, maximum_distance: 900.0, ..default() }
@@ -146,9 +149,10 @@ fn build_sky(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
         ..default()
     });
 
-    let sky = commands.spawn((Sky, Transform::default(), Visibility::default())).id();
+    let sky = commands.spawn((Sky, Plain, Transform::default(), Visibility::default())).id();
     let far = (NoFrustumCulling, NotShadowCaster, NotShadowReceiver, ChildOf(sky));
     commands.spawn((
+        Plain,
         Mesh3d(meshes.add(Sphere::new(130.0))),
         MeshMaterial3d(sun),
         Transform::from_translation(to_sun * 9_000.0),
@@ -156,7 +160,7 @@ fn build_sky(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
     ));
     let at = Vec3::new(0.5, 0.36, -0.8).normalize() * 9_000.0;
     let ball = meshes.add(Sphere::new(1_700.0).mesh().ico(24).expect("few enough triangles"));
-    commands.spawn((Mesh3d(ball), MeshMaterial3d(earth), Transform::from_translation(at), far.clone()));
+    commands.spawn((Plain, Mesh3d(ball), MeshMaterial3d(earth), Transform::from_translation(at), far.clone()));
 
     let mut stars = Quads::default();
     for index in 0..1_400_u32 {
@@ -170,7 +174,7 @@ fn build_sky(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
         // Facing inward.
         stars.add(out * 9_800.0, across, across.cross(out));
     }
-    commands.spawn((Mesh3d(meshes.add(stars.mesh())), MeshMaterial3d(star), far));
+    commands.spawn((Plain, Mesh3d(meshes.add(stars.mesh())), MeshMaterial3d(star), far));
 }
 
 /// A number from 0 to 1 that looks like chance but is the same every run. Every bit of `from`

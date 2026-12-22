@@ -1,0 +1,459 @@
+//! Draws the simulation with the detailed art: works out from each mech's state how its body and
+//! engines should look, and sets off effects for what happens to it.
+//!
+//! Nothing here reaches back. Where a mech is, how it moves and how the camera follows are the
+//! same as in the plain look.
+
+use crate::Draw;
+use crate::animate::{Engines, MechEngines};
+use crate::camera::ChaseCamera;
+use crate::loading::Loading;
+use crate::look::{Look, Style, art_shows};
+use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
+use bevy::mesh::MeshTag;
+use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
+use mech_art::{
+    ArtPlugin, colony,
+    fx::{self, Fx, FxMaterial},
+    mech::{Drive, Mech as Body, PLACES},
+    models::{self, Models, Workshop},
+    moves::{STEP, Spray},
+    sky::{self, EarthMaterial, SkyImages},
+    surfaces::{LIONFISH, RIVAL},
+};
+use mech_sim::EventKind;
+
+/// The one parent of everything the art shows, so that one switch hides it all.
+#[derive(Resource)]
+struct Root(Entity);
+
+/// A drawn mech, and which of the simulation's it is.
+#[derive(Component)]
+struct Drawn {
+    mech: usize,
+    act: Act,
+    spray: Spray,
+    /// It has stood in its place at least once.
+    posed: bool,
+    /// It has not been destroyed.
+    present: bool,
+}
+
+#[derive(Component)]
+struct EngineLight(usize);
+
+pub fn plugin(app: &mut App) {
+    app.add_plugins(ArtPlugin)
+        .init_resource::<Owed>()
+        .init_resource::<SkyLight>()
+        .add_systems(PreUpdate, bring_in.after(bevy::input::InputSystems))
+        .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
+        .add_systems(Update, keep_sky_light.run_if(art_shows))
+        .add_systems(Update, (pose, place).chain().in_set(Draw::Art).run_if(resource_exists::<Root>))
+        .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
+}
+
+/// Loads the art when it is first wanted, puts it together, and shows it once it is ready.
+fn bring_in(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    models: Option<Res<Models>>,
+    root: Option<Res<Root>>,
+    mut look: ResMut<Look>,
+    mut visibility: Query<&mut Visibility>,
+) {
+    let wanted = look.wanted == Style::Art;
+    if let Some(root) = &root
+        && let Ok(mut visibility) = visibility.get_mut(root.0)
+    {
+        let now = if wanted { Visibility::Inherited } else { Visibility::Hidden };
+        visibility.set_if_neq(now);
+    }
+    if !wanted || look.shown == Style::Art {
+        return;
+    }
+    match (models, root) {
+        (None, _) => models::load(&mut commands, &assets),
+        (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
+        (_, Some(_)) => look.shown = Style::Art,
+        _ => {}
+    }
+}
+
+fn build(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    mut workshop: Workshop,
+    sky: Res<SkyImages>,
+    mut earth: ResMut<Assets<EarthMaterial>>,
+    mut effects: ResMut<Assets<FxMaterial>>,
+) {
+    let root = commands.spawn((Transform::default(), Visibility::default())).id();
+    commands.insert_resource(Root(root));
+    sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    let arena = &sim.world.arena;
+    workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
+    workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
+    for mech in 0..sim.world.mechs.len() {
+        let body = workshop.mech(&mut commands, root, if mech == PLAYER { &LIONFISH } else { &RIVAL });
+        commands.entity(body).insert(Drawn {
+            mech,
+            act: Act::default(),
+            spray: Spray::new(7 + mech as u32),
+            posed: false,
+            present: true,
+        });
+        let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
+        commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
+    }
+}
+
+/// The light of the sky, worked out from its picture.
+#[derive(Resource, Default)]
+struct SkyLight(Option<EnvironmentMapLight>);
+
+/// Bevy works the light of the sky out anew in every frame. This sky never changes, so once is enough.
+fn keep_sky_light(
+    mut commands: Commands,
+    loading: Res<Loading>,
+    mut kept: ResMut<SkyLight>,
+    camera: Single<(Entity, &EnvironmentMapLight), (With<ChaseCamera>, With<GeneratedEnvironmentMapLight>)>,
+    mut frames: Local<u32>,
+) {
+    *frames = if loading.ready { *frames + 1 } else { 0 };
+    if *frames > 5 {
+        let (camera, light) = *camera;
+        kept.0 = Some(light.clone());
+        commands.entity(camera).remove::<GeneratedEnvironmentMapLight>();
+    }
+}
+
+/// The two looks expose and light the picture differently.
+fn dress_camera(
+    mut commands: Commands,
+    look: Res<Look>,
+    sky: Option<Res<SkyImages>>,
+    light: Res<SkyLight>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    camera: Single<(Entity, &mut Projection), With<ChaseCamera>>,
+    mut plain: Local<Option<(GlobalAmbientLight, f32)>>,
+) {
+    let (camera, mut projection) = camera.into_inner();
+    let Projection::Perspective(lens) = &mut *projection else { return };
+    let (plain_ambient, plain_far) = plain.get_or_insert_with(|| (ambient.clone(), lens.far)).clone();
+    let mut camera = commands.entity(camera);
+    match (look.shown, sky) {
+        (Style::Art, Some(sky)) => {
+            let (stars, source) = sky.camera();
+            camera.insert((stars, Tonemapping::AcesFitted, Bloom { intensity: 0.2, ..Bloom::NATURAL }));
+            match &light.0 {
+                Some(light) => camera.insert(light.clone()),
+                None => camera.insert(source),
+            };
+            *ambient = GlobalAmbientLight::default();
+            // Earth is that far off.
+            lens.far = 90_000.0;
+        }
+        _ => {
+            camera.remove::<(Skybox, GeneratedEnvironmentMapLight, EnvironmentMapLight)>();
+            camera.insert((Tonemapping::default(), Bloom::NATURAL));
+            *ambient = plain_ambient;
+            lens.far = plain_far;
+        }
+    }
+}
+
+/// How strongly each stance shows, carried from frame to frame so that one runs into the next.
+#[derive(Default)]
+struct Act {
+    drive: Drive,
+    /// How deep the last landing goes, and how long it still holds.
+    landing: f32,
+    landing_left: f32,
+    /// Seconds for which the guns stay raised.
+    aiming: f32,
+    /// The nose's rise during a launch, in radians.
+    climb: f32,
+}
+
+fn toward(value: &mut f32, target: f32, up: f32, down: f32, seconds: f32) {
+    let rate = if target > *value { up } else { down };
+    *value += (target - *value) * (1.0 - (-rate * seconds).exp());
+}
+
+fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let x = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// How fast a mech walks and boosts, in meters a second.
+#[derive(Clone, Copy)]
+struct Pace {
+    walk: f32,
+    boost: f32,
+}
+
+impl Act {
+    fn land(&mut self, speed: f32) {
+        let hard = speed / 95.0;
+        self.landing = (hard * 1.6).clamp(0.2, 1.0);
+        self.landing_left = 0.08 + 0.35 * hard;
+    }
+
+    /// Reads one mech's state as a stance and what its engines are doing.
+    fn read(&mut self, mech: &mech_sim::Mech, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
+        let d = &mut self.drive;
+        let top = pace.boost;
+        let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity / top;
+        let (ahead, back) = ((-going.z).clamp(0.0, 1.0), going.z.clamp(0.0, 1.0));
+        let speed = shown.velocity.xz().length();
+        let thrust: f32 = mech.thrust.to_num();
+        let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
+        let burning = mech.burn_ticks > 0;
+        let quick = mech.quick_ticks > 0;
+        let free = !burning && !mech.charging;
+        let on_deck = mech.grounded && free;
+        let stroll = pace.walk;
+        let boosting = thrust > 0.1 || speed > stroll * 2.0;
+
+        let slowing = if on_deck && thrust < 0.1 { smooth(stroll * 1.2, stroll * 2.5, speed) } else { 0.0 };
+        let hover = !mech.grounded && !burning;
+        let flying = if hover || quick { ahead * smooth(0.25, 0.8, speed / top) } else { 0.0 };
+        let reversing = back * smooth(0.2, 0.8, speed / top) * 0.75;
+        toward(&mut d.hover, f32::from(u8::from(hover)), 9.0, 12.0, seconds);
+        toward(&mut d.skate, if on_deck && boosting { 1.0 } else { 0.0 }, 9.0, 7.0, seconds);
+        toward(
+            &mut d.boost,
+            if free { flying.max(if mech.coasting { 0.8 } else { 0.0 }) * f32::from(u8::from(!mech.grounded)) } else { 0.0 },
+            7.0,
+            5.0,
+            seconds,
+        );
+        toward(&mut d.launch, f32::from(u8::from(burning)), 26.0, 4.5, seconds);
+        toward(&mut d.brake, if free { slowing.max(reversing) } else { 0.0 }, 8.0, 6.0, seconds);
+        toward(&mut d.charge, if mech.charging { 0.35 + 0.65 * charge } else { 0.0 }, 11.0, 30.0, seconds);
+        let walks = on_deck && !boosting && slowing == 0.0;
+        toward(&mut d.walk, if walks { smooth(1.0, 9.0, speed) } else { 0.0 }, 10.0, 9.0, seconds);
+        // A pair of steps covers about this many meters.
+        const PACES: f32 = 13.0;
+        let backward = if going.z > 0.05 { -1.0 } else { 1.0 };
+        d.stride = (d.stride + backward * speed * seconds / PACES * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU);
+
+        self.landing_left -= seconds;
+        let landing = if self.landing_left > 0.0 && on_deck { self.landing } else { 0.0 };
+        toward(&mut d.land, landing, 24.0, 4.0, seconds);
+
+        self.aiming -= seconds;
+        toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
+
+        let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
+        d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
+        // Hot in a second, cool in several: the radiators tell how hard it has been working.
+        toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
+        toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
+        toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
+        d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        // The stances lean forward by themselves.
+        d.lean = Vec2::new(engines.lean.x * 0.3 * (1.0 - d.launch) * (1.0 - d.charge), engines.lean.y).map(f32::to_degrees);
+        d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
+        d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
+        let rise = shown.velocity.y.atan2(speed.max(1.0));
+        toward(&mut self.climb, if burning { rise } else { 0.0 }, 9.0, 5.0, seconds);
+    }
+}
+
+/// Time not yet spent on what is counted in even steps.
+#[derive(Resource, Default)]
+struct Owed(f32);
+
+/// The height of whatever is straight under `at`.
+fn floor_under(sim: &Sim, at: Vec3) -> f32 {
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let under = boxes.filter(|(min, max)| {
+        max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
+    });
+    under.map(|(_, max)| max.y).fold(0.0, f32::max)
+}
+
+/// Moves every body on to this frame, and lets loose whatever it throws off.
+fn pose(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    engines: Res<Engines>,
+    mut happened: MessageReader<Happened>,
+    mut owed: ResMut<Owed>,
+    mut effects: ResMut<Fx>,
+    mut bodies: Query<(&mut Drawn, &mut Body)>,
+) {
+    let seconds = time.delta_secs();
+    let happened: Vec<mech_sim::Event> = happened.read().map(|Happened(event)| *event).collect();
+    let fx = &mut *effects;
+    fx.now = time.elapsed_secs();
+    owed.0 = (owed.0 + seconds).min(0.1);
+    let steps = (owed.0 / STEP) as u32;
+    owed.0 -= steps as f32 * STEP;
+    let tuning = &sim.world.tuning;
+    let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
+    for (mut drawn, mut body) in &mut bodies {
+        // A pause holds everything still, but there has to be something to hold.
+        if seconds == 0.0 && drawn.posed {
+            continue;
+        }
+        let Drawn { mech: index, act, spray, posed, present } = &mut *drawn;
+        let (mech, shown, engines) = (&sim.world.mechs[*index], &shown.0[*index], &engines.0[*index]);
+        for event in happened.iter().filter(|event| event.mech == *index) {
+            match event.kind {
+                EventKind::Landed { speed } => act.land(speed.to_num()),
+                EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
+                EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
+                EventKind::Destroyed { .. } => {
+                    fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
+                    for _ in 0..4 {
+                        let away = spray.dice.ball() * Vec3::new(14.0, 9.0, 14.0);
+                        fx.explosion(shown.position + Vec3::Y * 10.0 + away, 12.0, &mut spray.dice);
+                    }
+                }
+                _ => {}
+            }
+        }
+        *present = mech.alive();
+        if !*present {
+            // Whatever comes back is a new machine.
+            *act = Act::default();
+            body.hurt = [0.0; PLACES];
+            continue;
+        }
+        act.read(mech, pace, shown, engines, seconds);
+        let armor = sim.world.tuning.armor_max.to_num::<f32>().max(1.0);
+        let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
+        act.drive.damage = worn * 0.6;
+        for (hurt, taken) in body.hurt.iter_mut().zip(mech.part_damage) {
+            // A quarter of all it can take, in one place, wrecks that place.
+            *hurt = (taken.to_num::<f32>() / armor * 4.0).min(1.0);
+        }
+        body.drive = act.drive;
+        body.grounded = mech.grounded;
+        body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
+        // It tips about its middle, not its feet.
+        let middle = Vec3::Y * 9.0;
+        body.at = shown.position + middle - body.turn * middle;
+        // Joints are springs, and long steps would make them swing too far.
+        let parts = (seconds / STEP).ceil().max(1.0);
+        for _ in 0..parts as u32 {
+            body.step(seconds / parts);
+        }
+        if !*posed {
+            *posed = true;
+            for _ in 0..180 {
+                body.step(STEP);
+            }
+        }
+
+        spray.now = fx.now;
+        spray.velocity = shown.velocity;
+        spray.floor = floor_under(&sim, shown.position);
+        for event in happened.iter().filter(|event| event.mech == *index) {
+            match event.kind {
+                EventKind::Afterburner { charge } => {
+                    spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
+                }
+                EventKind::QuickBoost { direction } => {
+                    let way = Vec3::new(direction.x.to_num(), 0.0, direction.z.to_num());
+                    spray.dodge(&body, fx, way);
+                }
+                EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
+                EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
+                EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
+                _ => {}
+            }
+        }
+        for _ in 0..steps {
+            if mech.charging {
+                spray.charge(&body, fx, mech.charge.to_num());
+            }
+            spray.wake(&body, fx);
+            spray.sparks(&body, fx, body.drive.damage);
+            let speed = shown.velocity.xz().length();
+            if mech.grounded && speed > 35.0 {
+                // Skating strikes a few sparks. Digging in from speed strikes a lot.
+                spray.skid(&body, fx, if body.drive.brake > 0.3 { smooth(35.0, 140.0, speed) } else { 0.12 });
+            }
+        }
+    }
+}
+
+/// Puts the drawn parts where the joints are, and tells their shaders how they are doing.
+fn place(
+    bodies: Query<(&Drawn, &Body)>,
+    children: Query<&Children>,
+    mut parts: Query<&mut Transform, Without<EngineLight>>,
+    mut tags: Query<&mut MeshTag>,
+    mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>,
+) {
+    for (drawn, body) in &bodies {
+        for (name, part, at) in body.placed() {
+            if let Ok(mut transform) = parts.get_mut(part) {
+                *transform = if drawn.present { at } else { at.with_scale(Vec3::ZERO) };
+            }
+            let tag = body.tag(name);
+            for child in children.get(part).into_iter().flatten() {
+                if let Ok(mut shown) = tags.get_mut(*child)
+                    && shown.value != tag
+                {
+                    shown.value = tag;
+                }
+            }
+        }
+    }
+    for (light, mut lamp, mut at) in &mut lights {
+        let Some((drawn, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
+        let [(right, way), (left, _)] = body.exhausts();
+        at.translation = (right + left) / 2.0 + way * 5.0;
+        let (thrust, charge) = if drawn.present { (body.drive.thrust, body.drive.charge) } else { (0.0, 0.0) };
+        lamp.intensity = 1.5e7 * thrust.max(charge * 0.6).powi(3);
+        // Charging burns blue white; the flame itself is orange.
+        let blue = charge * (1.0 - thrust).max(0.0);
+        lamp.color = Color::srgb(1.0 - 0.35 * blue, 0.6 + 0.2 * blue, 0.32 + 0.68 * blue);
+    }
+}
+
+/// The flames themselves. Everything else that burns was let loose earlier.
+fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
+    for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
+        drawn.spray.engines(body, &mut effects);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mech_art::models::block_name;
+
+    #[test]
+    fn every_block_in_the_arena_has_a_model() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/arena.glb")).unwrap();
+        // The names are in the text at the front of the file.
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
+        for solid in &mech_sim::Arena::colony().solids {
+            let name = block_name(vec3(solid.max) - vec3(solid.min));
+            assert!(text.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
+        }
+    }
+
+    #[test]
+    fn a_stance_eases_in_and_out() {
+        let mut value = 0.0;
+        for _ in 0..60 {
+            toward(&mut value, 1.0, 9.0, 3.0, 1.0 / 60.0);
+        }
+        assert!(value > 0.99 && value <= 1.0);
+        toward(&mut value, 0.0, 9.0, 3.0, 1.0 / 60.0);
+        assert!(value > 0.9);
+    }
+}

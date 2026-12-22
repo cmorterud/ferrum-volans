@@ -9,10 +9,11 @@ pub const RADIUS: f32 = 3000.0;
 const DECK: f32 = 1080.0;
 const TILE: f32 = 120.0;
 
-/// Where each piece goes. y is up and the open sides of the rim face -z and +z.
-pub fn layout() -> Vec<(&'static str, Transform)> {
+/// The deck, the walls round it `half` from the middle, and the rim that closes overhead. y is up
+/// and the open sides of the rim face -z and +z.
+pub fn surroundings(half: f32) -> Vec<(&'static str, Transform)> {
     let mut out = Vec::new();
-    let mut dice = Dice(7);
+    let mut dice = Dice(5);
     let turn = |q: i32| Quat::from_rotation_y(q as f32 * PI / 2.0);
     let place = |name, x: f32, y: f32, z: f32, r: Quat| (name, Transform::from_xyz(x, y, z).with_rotation(r));
 
@@ -32,9 +33,48 @@ pub fn layout() -> Vec<(&'static str, Transform)> {
             out.push(place(kind, x, 0.0, z, r));
         }
         for s in [-1.0, 1.0] {
-            out.push(place("wall", i as f32 * TILE, 0.0, s * (DECK - 4.0), if s < 0.0 { turn(0) } else { turn(2) }));
+            out.push(place("wall", i as f32 * TILE, 0.0, s * (half + 6.0), if s < 0.0 { turn(0) } else { turn(2) }));
         }
     }
+    // Lamps along the walls: the edge of play from anywhere on the deck.
+    for i in -8..=8 {
+        for s in [-1.0, 1.0] {
+            out.push(place("mast", i as f32 * TILE, 0.0, s * (half + 16.0), turn(0)));
+        }
+    }
+
+    // The rim climbs away from both ends of the deck and closes overhead.
+    let hub = Vec3::Y * RADIUS;
+    let first = (DECK / RADIUS).asin().to_degrees();
+    let kinds = ["ring_a", "ring_b", "ring_c", "ring_a", "ring_c"];
+    let mut a = first + 2.5;
+    let mut k = 0;
+    while a < 360.0 - first {
+        let q = Quat::from_rotation_z(a.to_radians());
+        out.push((kinds[k % 5], Transform::from_translation(hub + q * Vec3::NEG_Y * RADIUS).with_rotation(q)));
+        a += 5.0;
+        k += 1;
+    }
+    for (s, q) in [(1.0, -1), (-1.0, 1)] {
+        out.push((
+            "end_wall",
+            Transform::from_xyz(s * (half + 18.0), 0.0, 0.0).with_rotation(Quat::from_rotation_y(q as f32 * -PI / 2.0)),
+        ));
+    }
+    for d in [24.0_f32, 84.0, 144.0, 204.0, 264.0, 324.0] {
+        let q = Quat::from_rotation_z(d.to_radians());
+        out.push(("spoke", Transform::from_translation(hub + q * Vec3::NEG_Y * RADIUS).with_rotation(q)));
+    }
+    out.push(("hub", Transform::from_translation(hub)));
+    out
+}
+
+/// Buildings and cargo for the viewer's scenes. The game's arena has its own, from the simulation.
+pub fn landmarks() -> Vec<(&'static str, Transform)> {
+    let mut out = Vec::new();
+    let mut dice = Dice(7);
+    let turn = |q: i32| Quat::from_rotation_y(q as f32 * PI / 2.0);
+    let place = |name, x: f32, y: f32, z: f32, r: Quat| (name, Transform::from_xyz(x, y, z).with_rotation(r));
     // Landmarks first, then cover near the middle. The lanes between them stay wide open.
     for (name, x, z, q) in [
         ("tower_a", -360.0, -420.0, 0),
@@ -107,29 +147,5 @@ pub fn layout() -> Vec<(&'static str, Transform)> {
             }
         }
     }
-
-    // The rim climbs away from both ends of the deck and closes overhead.
-    let hub = Vec3::Y * RADIUS;
-    let first = (DECK / RADIUS).asin().to_degrees();
-    let kinds = ["ring_a", "ring_b", "ring_c", "ring_a", "ring_c"];
-    let mut a = first + 2.5;
-    let mut k = 0;
-    while a < 360.0 - first {
-        let q = Quat::from_rotation_z(a.to_radians());
-        out.push((kinds[k % 5], Transform::from_translation(hub + q * Vec3::NEG_Y * RADIUS).with_rotation(q)));
-        a += 5.0;
-        k += 1;
-    }
-    for (s, q) in [(1.0, -1), (-1.0, 1)] {
-        out.push((
-            "end_wall",
-            Transform::from_xyz(s * DECK, 0.0, 0.0).with_rotation(Quat::from_rotation_y(q as f32 * -PI / 2.0)),
-        ));
-    }
-    for d in [24.0_f32, 84.0, 144.0, 204.0, 264.0, 324.0] {
-        let q = Quat::from_rotation_z(d.to_radians());
-        out.push(("spoke", Transform::from_translation(hub + q * Vec3::NEG_Y * RADIUS).with_rotation(q)));
-    }
-    out.push(("hub", Transform::from_translation(hub)));
     out
 }

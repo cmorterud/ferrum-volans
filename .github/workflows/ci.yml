@@ -39,10 +39,8 @@ jobs:
           persist-credentials: false
       # The version comes from rust-toolchain.toml.
       - run: rustup show
-      - name: Formatting, game
-        run: cargo fmt --check
-      - name: Formatting, art viewer
-        run: cargo fmt --check --manifest-path art/viewer/Cargo.toml
+      - name: Formatting
+        run: cargo fmt --all --check
       - name: Rules for renting the GPU machine
         run: node --test tools/gpu-runner/*.test.mjs
 
@@ -73,34 +71,14 @@ jobs:
       # Same profile as the tests, so that build scripts and macros are built once for both.
       - name: Lint
         if: runner.os == 'Linux'
-        run: cargo clippy --locked --profile ci --all-targets -- -D warnings
+        run: cargo clippy --locked --profile ci --workspace --all-targets -- -D warnings
       # Everything else in the workspace, so that a new crate is tested without being named here.
       - name: Test the app
         run: cargo test --locked --profile ci --workspace --exclude mech-sim
 
-  # A second Bevy app outside the workspace. Checked, not linked, and on one system: it is a tool
-  # for looking at art.
-  art-viewer:
-    name: Art viewer
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: rustup show
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: art/viewer
-      - name: Install what Bevy needs
-        run: .github/install-bevy-libraries.sh libasound2-dev
-      - name: Lint
-        working-directory: art/viewer
-        run: cargo clippy --locked --all-targets -- -D warnings
-
   gate:
     name: Merge gate
-    needs: [quick, game, art-viewer]
+    needs: [quick, game]
     # Without always() a failure above would skip this job, and GitHub counts a skipped check as passed.
     if: always()
     runs-on: ubuntu-latest

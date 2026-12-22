@@ -28,13 +28,13 @@ pub struct BattleSettings {
 
 impl MaterialExtension for Battle {
     fn vertex_shader() -> ShaderRef {
-        "shaders/battle.wesl".into()
+        "embedded://mech_art/shaders/battle.wesl".into()
     }
     fn fragment_shader() -> ShaderRef {
-        "shaders/battle.wesl".into()
+        "embedded://mech_art/shaders/battle.wesl".into()
     }
     fn prepass_vertex_shader() -> ShaderRef {
-        "shaders/battle.wesl".into()
+        "embedded://mech_art/shaders/battle.wesl".into()
     }
 }
 
@@ -88,7 +88,7 @@ fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Im
                 ..ImageSamplerDescriptor::linear()
             });
         })
-        .load(format!("textures/{name}"))
+        .load(format!("{}/textures/{name}", crate::ROOT))
 }
 
 impl Textures {

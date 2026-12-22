@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 mech-sim = { path = "../mech-sim" }
+mech-art = { path = "../mech-art" }
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
 toml = "1"
 

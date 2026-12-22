@@ -1,15 +1,17 @@
 [package]
 name = "art-viewer"
-version = "0.1.0"
-edition = "2024"
-license = "GPL-3.0-only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
 description = "Shows the mech and colony models in Bevy, so their look can be judged in the engine."
 
-# Kept out of the game's workspace: this is a tool for looking at art.
-[workspace]
-
 [dependencies]
-bevy = { version = "0.20.1", features = ["pan_orbit_camera", "jpeg"] }
+mech-art = { path = "../../crates/mech-art" }
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "pan_orbit_camera"] }
 
-[profile.dev.package."*"]
-opt-level = 2
+[lints.clippy]
+# A Bevy system asks for what it needs in its arguments, so both of these are ordinary here.
+too_many_arguments = "allow"
+type_complexity = "allow"

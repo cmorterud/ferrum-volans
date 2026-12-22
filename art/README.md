@@ -4,12 +4,12 @@ The mech, the colony and the look of the fight. Everything here is original and 
 except the pictures of Earth.
 
 - `blender/` builds the models and draws the textures.
-- `viewer/` shows them in Bevy, with the materials, damage, effects and poses.
+- `../crates/mech-art` holds the results, and draws them: materials, damage, effects and poses. The game uses it.
+- `viewer/` shows them outside a fight, for judging the look.
 
 ## See it
 
-    cd viewer
-    cargo run --release
+    cargo run --release -p art-viewer
 
 | Key | Shows |
 | --- | --- |
@@ -21,22 +21,25 @@ Drag to look round. The frame rate and the slowest 1% of frames are in the corne
 
 It can also draw without a window, which works on a machine with no graphics card, slowly:
 
-    cargo run --release -- shot hero hero.png
-    cargo run --release -- clip frames/
+    cargo run --release -p art-viewer -- shot hero hero.png
+    cargo run --release -p art-viewer -- clip frames/
 
 Shots: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
 
 ## Change it
 
-Colors are in `viewer/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
+Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py` and `blender/colony.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py` and `blender/arena.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../viewer/assets/models mech colony
-    python textures.py ../viewer/assets/textures
+    python export.py ../../crates/mech-art/assets/models mech colony arena
+    python textures.py ../../crates/mech-art/assets/textures
+
+The arena's blocks are read from `crates/mech-sim/src/arena.rs`, and a test fails when one of them has no
+model yet.
 
 The model files are large, so commit them only when a shape has really changed.
 
@@ -46,7 +49,7 @@ The model files are large, so commit them only when a shape has really changed.
 - The model files hold only material names. `surfaces.rs` decides what each one looks like.
 - Color on the points holds shading in the corners, worn edges and tint. Its alpha is half the damage
   that a plate can take before it breaks off; 1 means never.
-- The mech is 60 rigid parts. Poses are in `viewer/src/mech.rs`; every joint is a spring, and the heavy
+- The mech is 60 rigid parts. Poses are in `crates/mech-art/src/mech.rs`; every joint is a spring, and the heavy
   parts have slower ones, which is what makes it look heavy.
 - Every flame, missile trail, spark and puff of smoke is drawn in one go from one list (`fx.rs`).
 

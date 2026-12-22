@@ -1,0 +1,239 @@
+//! Keyboard, mouse and gamepad, gathered each frame and handed to the simulation each tick.
+//! The stick handling is adapted from `bellum-magnum` (`src/engine/gamepad.ts`).
+
+use crate::{Options, autotest, sim::Sim, view_tuning::ViewTuning};
+use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
+use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
+use mech_sim::{Buttons, Input};
+use std::f32::consts::TAU;
+
+/// Looking no further up or down than this keeps the camera from flipping over.
+const STEEPEST: f32 = 1.35;
+/// Radians per mouse count.
+const MOUSE_TURN: f32 = 0.0022;
+/// Radians per second at full stick.
+const PAD_TURN: f32 = 3.3;
+/// Looking up and down is slower than looking round.
+const PAD_CLIMB: f32 = 0.7;
+
+const KEYS: &[(KeyCode, Buttons)] = &[
+    (KeyCode::Space, Buttons::JUMP),
+    (KeyCode::ShiftLeft, Buttons::QUICK_BOOST),
+    (KeyCode::KeyE, Buttons::AFTERBURNER),
+    (KeyCode::KeyC, Buttons::HOVER),
+    (KeyCode::KeyX, Buttons::BOOST),
+];
+
+/// The right trigger stays free for weapons.
+const PAD: &[(GamepadButton, Buttons)] = &[
+    (GamepadButton::South, Buttons::JUMP),
+    (GamepadButton::LeftTrigger, Buttons::JUMP),
+    (GamepadButton::LeftTrigger2, Buttons::QUICK_BOOST),
+    (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
+    (GamepadButton::East, Buttons::HOVER),
+    (GamepadButton::LeftThumb, Buttons::BOOST),
+];
+
+#[derive(Resource, Default)]
+pub struct Controls {
+    /// Where the camera looks, in radians. The mech aims where it looks.
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Right and forward.
+    stick: Vec2,
+    held: Buttons,
+    /// Pressed since the last tick. A press and release between two ticks still counts.
+    tapped: Buttons,
+    /// Whether the game is running, as opposed to waiting for a click.
+    pub playing: bool,
+    scripted: bool,
+}
+
+impl Controls {
+    /// The input for one tick.
+    pub fn take(&mut self, tick: u32) -> Input {
+        if self.scripted {
+            let input = autotest::script(tick);
+            self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
+            self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
+            return input;
+        }
+        let part = |value: f32| (value.clamp(-1.0, 1.0) * 127.0).round() as i8;
+        let turn = |radians: f32| (radians / TAU * 65_536.0).round() as i32;
+        Input {
+            move_right: part(self.stick.x),
+            move_forward: part(self.stick.y),
+            yaw: turn(self.yaw) as u16,
+            pitch: turn(self.pitch) as i16,
+            buttons: self.held.with(std::mem::take(&mut self.tapped)),
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    let scripted = app.world().resource::<Options>().autotest.is_some();
+    app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
+        RunFixedMainLoop,
+        (start_or_pause, window_keys, read).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+    );
+}
+
+/// Bevy's own dead zone works on each axis alone, which pulls a stick toward the cross. Ours is
+/// round, so its is turned off. Triggers count as pressed early, as a dodge should.
+fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
+    for mut settings in &mut pads {
+        settings.default_axis_settings = AxisSettings::new(-1.0, 0.0, 0.0, 1.0, 0.005).expect("in range");
+        settings.default_button_settings = ButtonSettings::new(0.3, 0.2).expect("in range");
+    }
+}
+
+/// A click or a pad button starts play and hides the mouse. Escape, Start or losing the window pauses.
+fn start_or_pause(
+    mut controls: ResMut<Controls>,
+    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    mut time: ResMut<Time<Virtual>>,
+    mut focus: MessageReader<WindowFocused>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+) {
+    let lost_focus = focus.read().any(|event| !event.focused);
+    if controls.scripted {
+        return;
+    }
+    let pad = |button| pads.iter().any(|pad| pad.just_pressed(button));
+    let was = controls.playing;
+    if controls.playing {
+        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus);
+    } else {
+        controls.playing = mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
+    }
+    if controls.playing && !was {
+        cursor.visible = false;
+        cursor.grab_mode = CursorGrabMode::Locked;
+    } else if was && !controls.playing {
+        cursor.visible = true;
+        cursor.grab_mode = CursorGrabMode::None;
+    }
+    if controls.playing == time.is_paused() {
+        if controls.playing { time.unpause() } else { time.pause() }
+    }
+}
+
+fn window_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    mut sim: ResMut<Sim>,
+    mut controls: ResMut<Controls>,
+) {
+    if keys.just_pressed(KeyCode::KeyV) {
+        let on = window.present_mode == PresentMode::AutoVsync;
+        window.present_mode = if on { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
+    }
+    if keys.just_pressed(KeyCode::F11) {
+        let windowed = window.mode == WindowMode::Windowed;
+        window.mode = if windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        sim.restart();
+        (controls.yaw, controls.pitch) = (0.0, 0.0);
+    }
+}
+
+fn read(
+    mut controls: ResMut<Controls>,
+    view: Res<ViewTuning>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    motion: Res<AccumulatedMouseMotion>,
+    pads: Query<&Gamepad>,
+) {
+    if controls.scripted {
+        return;
+    }
+    if !controls.playing {
+        controls.stick = Vec2::ZERO;
+        controls.held = Buttons::default();
+        controls.tapped = Buttons::default();
+        return;
+    }
+    let axis = |plus, minus| f32::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)));
+    let mut stick = Vec2::new(axis(KeyCode::KeyD, KeyCode::KeyA), axis(KeyCode::KeyW, KeyCode::KeyS));
+    let mut look = -motion.delta * MOUSE_TURN * view.mouse_speed;
+    let mut held = Buttons::default();
+    let mut tapped = controls.tapped;
+    for &(key, button) in KEYS {
+        if keys.pressed(key) {
+            held = held.with(button);
+        }
+        if keys.just_pressed(key) {
+            tapped = tapped.with(button);
+        }
+    }
+    for pad in &pads {
+        stick += dead_zone(pad.left_stick(), view.pad_dead_zone);
+        let push = eased(dead_zone(pad.right_stick(), view.pad_dead_zone), 2.0);
+        look += push * Vec2::new(-1.0, PAD_CLIMB) * PAD_TURN * view.pad_speed * time.delta_secs();
+        for &(key, button) in PAD {
+            if pad.pressed(key) {
+                held = held.with(button);
+            }
+            if pad.just_pressed(key) {
+                tapped = tapped.with(button);
+            }
+        }
+    }
+    if view.invert_y > 0.5 {
+        look.y = -look.y;
+    }
+    controls.stick = stick.clamp_length_max(1.0);
+    controls.held = held;
+    controls.tapped = tapped;
+    controls.yaw = (controls.yaw + look.x).rem_euclid(TAU);
+    controls.pitch = (controls.pitch + look.y).clamp(-STEEPEST, STEEPEST);
+}
+
+/// A stick with the middle `dead` of its travel ignored: 0 at the edge of that, 1 at the rim, in any direction.
+fn dead_zone(stick: Vec2, dead: f32) -> Vec2 {
+    let length = stick.length();
+    if length <= dead { Vec2::ZERO } else { stick / length * ((length - dead) / (1.0 - dead)).min(1.0) }
+}
+
+/// Small pushes made finer and a full push left alone, whatever the direction.
+fn eased(stick: Vec2, power: f32) -> Vec2 {
+    let length = stick.length();
+    if length == 0.0 { Vec2::ZERO } else { stick * length.powf(power - 1.0) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dead_zone_is_round_and_starts_from_nothing() {
+        assert_eq!(dead_zone(Vec2::new(0.1, 0.09), 0.14), Vec2::ZERO);
+        assert!(dead_zone(Vec2::new(0.15, 0.0), 0.14).x < 0.02);
+        let rim = dead_zone(Vec2::new(0.6, 0.8), 0.14);
+        assert!((rim - Vec2::new(0.6, 0.8)).length() < 1e-5);
+        assert!(dead_zone(Vec2::ONE, 0.14).length() < 1.0001);
+        assert!((eased(Vec2::new(0.0, 1.0), 2.0).y - 1.0).abs() < 1e-6);
+        assert!((eased(Vec2::new(0.5, 0.0), 2.0).x - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tap_between_ticks_reaches_the_next_tick_once() {
+        let mut controls = Controls { tapped: Buttons::QUICK_BOOST, ..default() };
+        assert!(controls.take(0).buttons.has(Buttons::QUICK_BOOST));
+        assert!(!controls.take(1).buttons.has(Buttons::QUICK_BOOST));
+    }
+
+    #[test]
+    fn angles_reach_the_simulation_the_same_way_round() {
+        let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
+        let input = controls.take(0);
+        assert_eq!((input.yaw, input.pitch), (0xC000, -0x2000));
+    }
+}

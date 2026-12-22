@@ -1,0 +1,76 @@
+//! The numbers that decide how it looks and handles, as opposed to how it moves: the simulation
+//! never sees these. Same shape as `mech_sim::Tuning`, so the panel lists both alike.
+
+use bevy::prelude::*;
+
+pub struct ViewParam {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub help: &'static str,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+    get: fn(&ViewTuning) -> f32,
+    set: fn(&mut ViewTuning, f32),
+}
+
+impl ViewParam {
+    pub fn get(&self, tuning: &ViewTuning) -> f32 {
+        (self.get)(tuning)
+    }
+
+    pub fn set(&self, tuning: &mut ViewTuning, value: f32) {
+        (self.set)(tuning, value.clamp(self.min, self.max));
+    }
+}
+
+macro_rules! view_tuning {
+    ($($name:ident = $default:literal, $min:literal ..= $max:literal by $step:literal $unit:literal, $help:literal;)*) => {
+        #[derive(Resource, Clone, Debug, PartialEq)]
+        pub struct ViewTuning {
+            $(#[doc = $help] pub $name: f32,)*
+        }
+
+        impl Default for ViewTuning {
+            fn default() -> Self {
+                Self { $($name: $default,)* }
+            }
+        }
+
+        impl ViewTuning {
+            pub const PARAMS: &'static [ViewParam] = &[$(ViewParam {
+                name: stringify!($name),
+                unit: $unit,
+                help: $help,
+                min: $min,
+                max: $max,
+                step: $step,
+                get: |tuning| tuning.$name,
+                set: |tuning, value| tuning.$name = value,
+            },)*];
+        }
+    };
+}
+
+view_tuning! {
+    mouse_speed = 1.0, 0.1 ..= 5.0 by 0.05 "x", "Mouse look";
+    pad_speed = 1.0, 0.1 ..= 4.0 by 0.05 "x", "Right stick look";
+    pad_dead_zone = 0.14, 0.02 ..= 0.4 by 0.02 "", "Share of a stick's travel ignored in the middle";
+    invert_y = 0.0, 0.0 ..= 1.0 by 1.0 "", "1 makes up look down";
+    rumble = 1.0, 0.0 ..= 1.0 by 0.1 "x", "Controller rumble";
+    fov = 58.0, 30.0 ..= 100.0 by 1.0 "deg", "Vertical field of view, standing still";
+    fov_boost = 7.0, 0.0 ..= 40.0 by 1.0 "deg", "Extra at boost speed";
+    fov_burn = 24.0, 0.0 ..= 60.0 by 2.0 "deg", "Extra at afterburner speed";
+    fov_charge = 8.0, 0.0 ..= 30.0 by 1.0 "deg", "Taken off by a full charge";
+    camera_back = 46.0, 10.0 ..= 120.0 by 1.0 "m", "How far behind the mech";
+    camera_up = 20.0, 0.0 ..= 60.0 by 0.5 "m", "How far above its feet";
+    camera_side = 0.0, -20.0 ..= 20.0 by 0.5 "m", "To the right of it";
+    camera_follow = 8.0, 1.0 ..= 60.0 by 0.5 "/s", "WEIGHT: how tightly the camera keeps up. Lower lets the mech pull away";
+    camera_most_lag = 26.0, 0.0 ..= 80.0 by 1.0 "m", "WEIGHT: the furthest the mech can pull away";
+    camera_roll = 2.5, 0.0 ..= 15.0 by 0.5 "deg", "Tilt when moving sideways at boost speed";
+    shake = 1.0, 0.0 ..= 3.0 by 0.1 "x", "Camera shake";
+    lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";
+    lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
+    lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";
+    squat = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far a landing bends the knees";
+}

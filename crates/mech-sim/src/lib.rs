@@ -1,0 +1,22 @@
+//! The simulation: one fixed step of 1/60 s at a time, the same bits on every machine.
+//!
+//! Give [`World::step`] one [`Input`] per mech and it advances one tick. It never draws, plays
+//! sound or reads a clock. The same start and the same inputs always reach the same
+//! [`World::checksum`], and a [`World`] can be cloned and stepped again from the copy, which is
+//! what rollback needs if online play ever comes.
+
+pub mod arena;
+mod body;
+pub mod math;
+pub mod mech;
+pub mod tuning;
+mod world;
+
+pub use arena::{Arena, Solid};
+pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
+pub use mech::{Buttons, Input, Mech};
+pub use tuning::{Param, Tuning};
+pub use world::{Event, EventKind, World};
+
+/// Steps per second. Speeds are stored per second and divided by this each step.
+pub const TICKS_PER_SECOND: i32 = 60;

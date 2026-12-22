@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/mech-sim", "crates/mech-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "GPL-3.0-only"
+publish = false
+
+# Unoptimized Bevy is too slow to judge feel by, so a plain `cargo run` optimizes the libraries
+# fully and our own code a little. Overflow checks stay on.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

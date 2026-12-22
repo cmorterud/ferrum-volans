@@ -5,6 +5,7 @@
 //! into the program, so it runs from anywhere.
 
 pub mod colony;
+pub mod detail;
 pub mod fx;
 pub mod kit;
 pub mod mech;
@@ -14,7 +15,7 @@ pub mod shadows;
 pub mod sky;
 pub mod surfaces;
 
-use bevy::{asset::io::embedded::EmbeddedAssetRegistry, prelude::*};
+use bevy::{asset::io::embedded::EmbeddedAssetRegistry, camera::visibility::VisibilitySystems, prelude::*};
 use std::path::{Path, PathBuf};
 
 /// Where the files built into the program are loaded from.
@@ -48,6 +49,9 @@ impl Plugin for ArtPlugin {
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
-        .add_systems(Update, (models::prepare, shadows::take_over));
+        .init_resource::<detail::Details>()
+        .add_systems(Update, (models::prepare, shadows::take_over, detail::begin))
+        // Where everything is in this frame is known by then, and what can be seen isn't yet.
+        .add_systems(PostUpdate, detail::choose.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds));
     }
 }

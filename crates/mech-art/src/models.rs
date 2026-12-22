@@ -1,6 +1,7 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
+use crate::detail::{self, Details};
 use crate::kit::{Kit, Wanted};
 use crate::mech::{Mech, Piece};
 use crate::sky::{self, SkyImages};
@@ -31,10 +32,13 @@ pub struct Models {
     ready: bool,
 }
 
+/// What each asset is to become.
+type Waiting<A, Done> = Vec<(AssetId<A>, Task<Done>)>;
+
 /// Slow preparation, done beside the game rather than in the middle of a frame.
 struct Work {
-    meshes: Vec<(AssetId<Mesh>, Task<Mesh>)>,
-    images: Vec<(AssetId<Image>, Task<Image>)>,
+    meshes: Waiting<Mesh, (Mesh, Vec<(f32, Mesh)>)>,
+    images: Waiting<Image, Image>,
 }
 
 impl Models {
@@ -59,7 +63,8 @@ pub fn load(commands: &mut Commands, assets: &AssetServer) {
     });
 }
 
-/// Gives the meshes the tangents that normal maps need, and the pictures their smaller copies.
+/// Gives the meshes the tangents that normal maps need and simpler versions for far away, and the
+/// pictures their smaller copies.
 /// The files leave both out to stay small.
 pub fn prepare(
     models: Option<ResMut<Models>>,
@@ -68,6 +73,7 @@ pub fn prepare(
     gmeshes: Res<Assets<GltfMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
+    mut details: ResMut<Details>,
 ) {
     let (Some(mut models), Some(mut sky)) = (models, sky) else { return };
     if models.ready {
@@ -80,14 +86,20 @@ pub fn prepare(
             return;
         }
         let pool = AsyncComputeTaskPool::get();
-        let primitives = files.into_iter().flatten().flat_map(|g| &g.meshes).filter_map(|m| gmeshes.get(m));
-        let meshes = primitives.flat_map(|m| &m.primitives).filter_map(|p| {
+        let primitives = files.into_iter().flatten().flat_map(|file| {
+            let known = names(file);
+            let all = file.meshes.iter().filter_map(|m| gmeshes.get(m)).flat_map(|m| &m.primitives);
+            // Lights are seen from farther off than anything else, however small they are.
+            all.map(move |p| (p, !matches!(slot(&known, p), "lamp" | "lit" | "heat" | "sensor" | "decal")))
+        });
+        let meshes = primitives.filter_map(|(p, simplify)| {
             let mut mesh = meshes.get(&p.mesh)?.clone();
             let task = pool.spawn(async move {
                 if let Err(why) = mesh.generate_tangents() {
                     warn!("a model is left without a normal map: {why}");
                 }
-                mesh
+                let simpler = if simplify { detail::simpler(&mesh) } else { Vec::new() };
+                (mesh, simpler)
             });
             Some((p.mesh.id(), task))
         });
@@ -104,18 +116,23 @@ pub fn prepare(
         models.work = Some(Work { meshes, images });
         return;
     };
-    take_finished(&mut work.meshes, &mut meshes);
-    take_finished(&mut work.images, &mut images);
+    take_finished(&mut work.meshes, |id, (mesh, simpler)| {
+        let _ = meshes.insert(id, mesh);
+        details.add(id, simpler, &mut meshes);
+    });
+    take_finished(&mut work.images, |id, image| {
+        let _ = images.insert(id, image);
+    });
     if work.meshes.is_empty() && work.images.is_empty() {
         models.work = None;
         models.ready = true;
     }
 }
 
-fn take_finished<A: Asset>(waiting: &mut Vec<(AssetId<A>, Task<A>)>, assets: &mut Assets<A>) {
+fn take_finished<A: Asset, Done>(waiting: &mut Waiting<A, Done>, mut take: impl FnMut(AssetId<A>, Done)) {
     waiting.retain_mut(|(id, task)| {
         let Some(done) = block_on(poll_once(task)) else { return true };
-        let _ = assets.insert(*id, done);
+        take(*id, done);
         false
     });
 }

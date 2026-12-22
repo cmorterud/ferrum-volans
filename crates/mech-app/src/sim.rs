@@ -72,9 +72,7 @@ pub struct ShownMech {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
-    // Pictures take one tick a frame, however long the frame took, so that they repeat.
-    let most =
-        if options.shots.is_some() { Duration::from_secs(1) / TICKS_PER_SECOND as u32 } else { Duration::from_millis(100) };
+    let most = Duration::from_millis(100);
     let scripted = options.scripted();
     let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(Sim::new(Tuning::default(), &designs.loadouts()))

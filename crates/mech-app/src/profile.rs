@@ -12,14 +12,16 @@ use crate::offscreen::{Offscreen, Waited};
 use crate::resolution::{Backdrop, Resolution};
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::query::QueryFilter;
-use bevy::light::EnvironmentMapLight;
+use bevy::light::{DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilteringMethod};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
+use mech_art::detail::Details;
 use mech_art::fx::FxMesh;
 use mech_art::shadows::Caster;
 use mech_art::surfaces::BattleMaterial;
@@ -64,7 +66,11 @@ const SCENES: [Scene; 5] = [
 enum Cut {
     Nothing,
     Shadows,
+    ShadowEdges,
+    ShadowMap,
     Smoothing,
+    LessSmoothing,
+    DepthFirst,
     Bloom,
     Shots,
     Flames,
@@ -74,16 +80,23 @@ enum Cut {
     Shading,
     Buildings,
     Mechs,
+    /// The one thing here that adds instead: what it costs more is what is saved now.
+    Distance,
     Words,
     HalfPixels,
     QuarterPixels,
+    FewPixels,
     Everything,
 }
 
-const CUTS: [(Cut, &str); 17] = [
+const CUTS: [(Cut, &str); 23] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
+    (Cut::ShadowEdges, "shadows with plain edges"),
+    (Cut::ShadowMap, "shadows half as sharp"),
     (Cut::Smoothing, "no edge smoothing (MSAA)"),
+    (Cut::LessSmoothing, "half the edge smoothing"),
+    (Cut::DepthFirst, "depth drawn first"),
     (Cut::Bloom, "no bloom"),
     (Cut::Shots, "no shots, smoke, explosions"),
     (Cut::Flames, "no engine flames, dust, fire"),
@@ -93,9 +106,12 @@ const CUTS: [(Cut, &str); 17] = [
     (Cut::Shading, "buildings without shading"),
     (Cut::Buildings, "no buildings, deck, props"),
     (Cut::Mechs, "no mechs"),
+    (Cut::Distance, "every triangle, however far away"),
     (Cut::Words, "no readouts"),
     (Cut::HalfPixels, "half the pixels"),
     (Cut::QuarterPixels, "a quarter of the pixels"),
+    // What is left is hardly pixels any more: triangles, shadows and the processor's work.
+    (Cut::FewPixels, "a hundredth of the pixels"),
     (Cut::Everything, "nothing but the sky"),
     // How far this is from the first row is how much the rest can be trusted.
     (Cut::Nothing, "as it is, again"),
@@ -361,7 +377,14 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 }
             }
         }
+        Cut::ShadowEdges => swap(world, ShadowFilteringMethod::Hardware2x2, undo),
+        Cut::ShadowMap => {
+            let size = std::mem::replace(&mut world.resource_mut::<DirectionalLightShadowMap>().size, 1024);
+            undo.push(Box::new(move |world| world.resource_mut::<DirectionalLightShadowMap>().size = size));
+        }
         Cut::Smoothing => swap(world, Msaa::Off, undo),
+        Cut::LessSmoothing => swap(world, Msaa::Sample2, undo),
+        Cut::DepthFirst => swap(world, DepthPrepass, undo),
         Cut::Bloom => take::<Bloom>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),
@@ -392,9 +415,14 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
+        Cut::Distance => {
+            world.resource_mut::<Details>().full = true;
+            undo.push(Box::new(|world| world.resource_mut::<Details>().full = false));
+        }
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
+        Cut::FewPixels => shrink(world, 0.1, undo),
         Cut::Everything => {
             for cut in [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::Words, Cut::Shadows, Cut::Lamps] {
                 leave_out(world, cut, undo);
@@ -413,9 +441,10 @@ fn swap<C: Component + Clone>(world: &mut World, with: C, undo: &mut Vec<Undo>) 
     let was = world.get::<C>(camera).cloned();
     world.entity_mut(camera).insert(with);
     undo.push(Box::new(move |world| {
-        if let Some(was) = was {
-            world.entity_mut(camera).insert(was);
-        }
+        match was {
+            Some(was) => world.entity_mut(camera).insert(was),
+            None => world.entity_mut(camera).remove::<C>(),
+        };
     }));
 }
 

@@ -1,0 +1,5 @@
+# Bevy 0.20 needs Rust 1.97.1. CI and every machine use the same one: clippy differs between versions.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

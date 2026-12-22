@@ -1,0 +1,165 @@
+//! The whole simulated state and its one operation: step.
+
+use crate::arena::Arena;
+use crate::math::{Fp, Vec2Fp, Vec3Fp};
+use crate::mech::{Input, Mech};
+use crate::tuning::Tuning;
+use std::sync::Arc;
+
+/// Something that happened during a step, for effects and sound. Never read by the simulation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    /// Which mech, by its place in [`World::mechs`].
+    pub mech: usize,
+    pub kind: EventKind,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    Jumped,
+    Landed {
+        speed: Fp,
+    },
+    QuickBoost {
+        direction: Vec2Fp,
+    },
+    /// A launch, with how full the charge was.
+    Afterburner {
+        charge: Fp,
+    },
+    /// An afterburner ended against something, losing this much speed.
+    HitWall {
+        speed: Fp,
+    },
+    Burnout,
+    Recovered,
+}
+
+/// Cloning copies everything that changes; the arena is shared.
+#[derive(Clone, Debug)]
+pub struct World {
+    pub tick: u32,
+    pub tuning: Tuning,
+    pub arena: Arc<Arena>,
+    pub mechs: Vec<Mech>,
+    /// What the last step did.
+    pub events: Vec<Event>,
+}
+
+impl World {
+    /// One mech at each of the arena's first `mechs` spawns.
+    pub fn new(arena: Arena, tuning: Tuning, mechs: usize) -> Self {
+        let mechs = arena.spawns.iter().take(mechs).map(|&(at, yaw)| Mech::new(at, yaw, &tuning)).collect();
+        Self { tick: 0, tuning, arena: Arc::new(arena), mechs, events: Vec::new() }
+    }
+
+    /// Advances 1/60 s. `inputs` has one entry per mech, in order.
+    pub fn step(&mut self, inputs: &[Input]) {
+        assert_eq!(inputs.len(), self.mechs.len(), "one input per mech");
+        self.events.clear();
+        for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
+            mech.step(input, &self.tuning, &self.arena, |kind| self.events.push(Event { mech: index, kind }));
+        }
+        self.tick += 1;
+    }
+
+    /// One number for everything that can change a later step. Two machines that agree on it
+    /// agree on the game.
+    pub fn checksum(&self) -> u64 {
+        let mut sum = Checksum::new();
+        sum.add(i64::from(self.tick));
+        for param in Tuning::PARAMS {
+            sum.fp(param.get(&self.tuning));
+        }
+        for mech in &self.mechs {
+            // Taken apart by name, so that a new field does not compile until it is added here.
+            let Mech {
+                position,
+                velocity,
+                aim_yaw,
+                aim_pitch,
+                body_yaw,
+                grounded,
+                boosting,
+                hovering,
+                climbing,
+                thrust,
+                energy,
+                burnout,
+                quick_direction,
+                quick_windup,
+                quick_ticks,
+                quick_cooldown,
+                charging,
+                charge,
+                burn_ticks,
+                burn_yaw,
+                burn_pitch,
+                coasting,
+                landing_ticks,
+                quick_pressed,
+                jump_pressed,
+                ledge_grace,
+                climb_wait,
+                regen_wait,
+                held,
+            } = mech;
+            sum.vec3(*position);
+            sum.vec3(*velocity);
+            sum.fp(*energy);
+            sum.fp(*thrust);
+            sum.fp(*charge);
+            sum.fp(quick_direction.x);
+            sum.fp(quick_direction.z);
+            sum.add(i64::from(*aim_pitch));
+            sum.add(i64::from(*burn_pitch));
+            for flag in [grounded, boosting, hovering, climbing, burnout, charging, coasting] {
+                sum.add(i64::from(*flag));
+            }
+            for value in [
+                aim_yaw,
+                body_yaw,
+                quick_windup,
+                quick_ticks,
+                quick_cooldown,
+                burn_ticks,
+                burn_yaw,
+                landing_ticks,
+                quick_pressed,
+                jump_pressed,
+                ledge_grace,
+                climb_wait,
+                regen_wait,
+            ] {
+                sum.add(i64::from(*value));
+            }
+            sum.add(i64::from(held.0));
+        }
+        sum.0
+    }
+}
+
+/// FNV-1a, a byte at a time. Small, and pinned here so that no library update can change it.
+struct Checksum(u64);
+
+impl Checksum {
+    fn new() -> Self {
+        Self(0xCBF2_9CE4_8422_2325)
+    }
+
+    fn add(&mut self, value: i64) {
+        for byte in value.to_le_bytes() {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+        }
+    }
+
+    fn fp(&mut self, value: Fp) {
+        self.add(i64::from(value.to_bits()));
+    }
+
+    fn vec3(&mut self, value: Vec3Fp) {
+        self.fp(value.x);
+        self.fp(value.y);
+        self.fp(value.z);
+    }
+}

@@ -24,23 +24,26 @@ fi
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
+for program in "$main" "$branch"; do
+  if ! [ -f "$program" ]; then echo "::error::There is no game at $program."; exit 1; fi
+  chmod +x "$program"
+done
+
 # Taken in full first: the game answers --help with its usage and a failure, which a pipe would report.
 can_draw_without_a_window() {
   local usage
-  [ -f "$1" ] || return 1
-  chmod +x "$1"
   usage=$("$1" --help 2>&1 || true)
-  [[ "$usage" == *--no-window* ]]
+  [[ "$usage" == *--no-window* ]] || { echo "$1 --help says: $usage"; return 1; }
 }
 if ! can_draw_without_a_window "$branch"; then
-  echo "::error::This branch's game has no --no-window option, so it cannot draw on a machine with no screen."
+  echo "::error::This branch's game does not offer --no-window, or does not start here, so it cannot be timed."
   exit 1
 fi
 builds=(branch)
 if can_draw_without_a_window "$main"; then
   builds=(main branch)
 else
-  echo "::notice::Main has no game that can draw without a window yet, so only the branch is timed."
+  echo "::warning::Main's game does not offer --no-window, so only the branch is timed."
 fi
 
 # Runs one build in a folder of its own, where it leaves logs/ and its output, log.txt.

@@ -1,0 +1,484 @@
+//! `--profile`: says what a frame's time goes on. It plays the scripted run and a fight one tick a
+//! frame, and stops at a few heavy moments. Each is held still and drawn over and over: first as
+//! it is, then with one thing at a time left out. The time that saves is what the thing costs.
+//!
+//! That works on any graphics card. One that can time its own steps (Vulkan and DirectX, not
+//! Apple's) also says what each step of drawing took.
+
+use crate::camera::ChaseCamera;
+use crate::combat::{Batch, Combat};
+use crate::frame_stats::Summary;
+use crate::offscreen::{Offscreen, Waited};
+use crate::sim::{Happened, PLAYER, Shown, Sim};
+use crate::{Options, loading::Loading};
+use bevy::camera::RenderTarget;
+use bevy::diagnostic::DiagnosticsStore;
+use bevy::ecs::query::QueryFilter;
+use bevy::light::EnvironmentMapLight;
+use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::render_resource::TextureFormat;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::time::TimeUpdateStrategy;
+use mech_art::fx::FxMesh;
+use mech_art::surfaces::BattleMaterial;
+use mech_sim::{Event, EventKind, PropKind};
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::time::{Duration, Instant};
+
+/// The size drawn when nothing says otherwise: a 14 inch MacBook Pro's screen.
+pub const SIZE: UVec2 = UVec2::new(3024, 1890);
+/// The tick the run ends at.
+const END: u32 = 1_800;
+/// Frames drawn after a change before any is timed. What the card says of its steps comes late.
+const SETTLE: u32 = 7;
+/// How long each held picture is timed for, and the fewest frames of it.
+const HELD: Duration = Duration::from_millis(450);
+const FEWEST: usize = 12;
+
+/// Something set off for the profile alone, near the camera, where it costs the most.
+#[derive(Clone, Copy, PartialEq)]
+enum Staged {
+    Nothing,
+    /// The tank that goes up, and how far ahead of the camera.
+    Tank(f32),
+    /// The player's own mech, as if it were destroyed.
+    Mech,
+}
+
+/// A moment to hold still: its name, its tick, and what is set off how many ticks before.
+struct Scene(&'static str, u32, Staged, u32);
+
+const SCENES: [Scene; 5] = [
+    Scene("standing", 40, Staged::Nothing, 0),
+    Scene("launch", 516, Staged::Nothing, 0),
+    Scene("fight", 1_310, Staged::Nothing, 0),
+    Scene("tank", 1_400, Staged::Tank(70.0), 14),
+    Scene("destroyed", 1_600, Staged::Mech, 14),
+];
+
+/// What can be left out of a picture, or made simpler.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cut {
+    Nothing,
+    Shadows,
+    Smoothing,
+    Bloom,
+    Shots,
+    Flames,
+    SkyLight,
+    Lamps,
+    FillLights,
+    Shading,
+    Buildings,
+    Mechs,
+    Words,
+    HalfPixels,
+    QuarterPixels,
+    Everything,
+}
+
+const CUTS: [(Cut, &str); 16] = [
+    (Cut::Nothing, "as it is"),
+    (Cut::Shadows, "no shadows"),
+    (Cut::Smoothing, "no edge smoothing (MSAA)"),
+    (Cut::Bloom, "no bloom"),
+    (Cut::Shots, "no shots, smoke, explosions"),
+    (Cut::Flames, "no engine flames, dust, fire"),
+    (Cut::SkyLight, "no light from the sky"),
+    (Cut::Lamps, "no lamps and flashes"),
+    (Cut::FillLights, "the sun as the only far light"),
+    (Cut::Shading, "buildings without shading"),
+    (Cut::Buildings, "no buildings, deck, props"),
+    (Cut::Mechs, "no mechs"),
+    (Cut::Words, "no readouts"),
+    (Cut::HalfPixels, "half the pixels"),
+    (Cut::QuarterPixels, "a quarter of the pixels"),
+    (Cut::Everything, "nothing but the sky"),
+];
+
+type Undo = Box<dyn FnOnce(&mut World) + Send + Sync>;
+/// Milliseconds for each step the graphics card took.
+type Steps = BTreeMap<String, f64>;
+
+/// One held picture's times.
+struct Held {
+    summary: Summary,
+    steps: Steps,
+}
+
+#[derive(Default)]
+enum Stage {
+    #[default]
+    Loading,
+    Playing,
+    /// Frames drawn in a row since the last change with nothing left to prepare.
+    Settling(u32),
+    Timing,
+    Done,
+}
+
+#[derive(Resource, Default)]
+struct Profile {
+    stage: Stage,
+    scene: usize,
+    cut: usize,
+    staged: bool,
+    undo: Vec<Undo>,
+    last: Option<Instant>,
+    /// How long the game's own part of the last frame took.
+    own: Duration,
+    times: Vec<Duration>,
+    steps: BTreeMap<String, (f64, u32)>,
+    held: Vec<Vec<Held>>,
+    /// Each frame of the run between the held moments.
+    run: Vec<(u32, Duration, Steps)>,
+}
+
+pub fn plugin(app: &mut App) {
+    if app.world().resource::<Options>().profile {
+        app.add_plugins(RenderDiagnosticsPlugin).init_resource::<Profile>().add_systems(First, turn).add_systems(Last, note);
+    }
+}
+
+fn note(mut profile: ResMut<Profile>) {
+    profile.own = profile.last.map_or(Duration::ZERO, |began| began.elapsed());
+}
+
+/// Between two frames. Before the next one and not after the last, because Bevy works out what is
+/// seen late in a frame: a light switched on after that would be drawn with nothing in its shadows.
+fn turn(world: &mut World) {
+    world.resource_scope(|world, mut profile: Mut<Profile>| {
+        let now = Instant::now();
+        let own = profile.own;
+        let took = profile.last.replace(now).map_or(Duration::ZERO, |last| now - last);
+        profile.advance(world, took, own);
+        // What was done between frames is not part of one.
+        profile.last = Some(Instant::now());
+    });
+}
+
+/// `true` lets the next frame play one tick, however long it takes to draw.
+fn play(world: &mut World, on: bool) {
+    let one = if on { TimeUpdateStrategy::FixedTimesteps(1) } else { TimeUpdateStrategy::ManualDuration(Duration::ZERO) };
+    world.insert_resource(one);
+}
+
+const OWN: &str = "(processor) the game's own work";
+const WAITED: &str = "(processor) waiting for the card";
+
+/// What the last frame's time went on: `own` is the game's part of it, before drawing.
+fn steps_now(world: &World, own: Duration) -> Steps {
+    let measured = world.resource::<DiagnosticsStore>();
+    let steps = measured.iter().filter_map(|one| {
+        let step = one.path().as_str().strip_suffix("/elapsed_gpu")?.trim_start_matches("render/");
+        Some((step.to_string(), one.value()?))
+    });
+    let mut steps: Steps = steps.collect();
+    steps.insert(OWN.into(), own.as_secs_f64() * 1000.0);
+    steps.insert(WAITED.into(), world.resource::<Waited>().ms());
+    steps
+}
+
+impl Profile {
+    fn advance(&mut self, world: &mut World, took: Duration, own: Duration) {
+        let tick = world.resource::<Sim>().world.tick;
+        match self.stage {
+            Stage::Loading => {
+                if world.resource::<Loading>().ready {
+                    println!("profile: playing");
+                    play(world, true);
+                    self.stage = Stage::Playing;
+                }
+            }
+            Stage::Playing => {
+                self.run.push((tick, took, steps_now(world, own)));
+                let Some(Scene(_, at, staged, before)) = SCENES.get(self.scene) else {
+                    if tick >= END {
+                        self.stage = Stage::Done;
+                        self.finish(world);
+                    }
+                    return;
+                };
+                if !self.staged && tick + before >= *at {
+                    self.staged = true;
+                    set_off(world, *staged);
+                }
+                if tick >= *at {
+                    play(world, false);
+                    self.held.push(Vec::new());
+                    self.picture(world, SCENES[self.scene].0);
+                    self.stage = Stage::Settling(0);
+                }
+            }
+            Stage::Settling(quiet) => {
+                let quiet = if world.resource::<Loading>().waiting() == 0 { quiet + 1 } else { 0 };
+                self.stage = if quiet >= SETTLE { Stage::Timing } else { Stage::Settling(quiet) };
+            }
+            Stage::Timing => {
+                self.times.push(took);
+                for (step, took) in steps_now(world, own) {
+                    let sum = self.steps.entry(step).or_default();
+                    *sum = (sum.0 + took, sum.1 + 1);
+                }
+                if self.times.len() < FEWEST || self.times.iter().sum::<Duration>() < HELD {
+                    return;
+                }
+                self.next_cut(world);
+            }
+            Stage::Done => {}
+        }
+    }
+
+    /// Notes down one held picture, puts back what it left out, and leaves out the next thing.
+    fn next_cut(&mut self, world: &mut World) {
+        let steps = std::mem::take(&mut self.steps).into_iter().map(|(step, (sum, frames))| (step, sum / f64::from(frames)));
+        let held = Held { summary: Summary::of(&std::mem::take(&mut self.times)), steps: steps.collect() };
+        self.held[self.scene].push(held);
+        for undo in self.undo.drain(..).rev() {
+            undo(world);
+        }
+        self.cut += 1;
+        if let Some((cut, _)) = CUTS.get(self.cut) {
+            println!("profile: {}", CUTS[self.cut].1);
+            leave_out(world, *cut, &mut self.undo);
+            self.stage = Stage::Settling(0);
+            return;
+        }
+        println!("profile: timed \"{}\"", SCENES[self.scene].0);
+        (self.cut, self.staged) = (0, false);
+        self.scene += 1;
+        play(world, true);
+        self.stage = Stage::Playing;
+    }
+
+    /// With `--shots`, saves what is being held, to see that it is the moment it should be.
+    fn picture(&self, world: &mut World, name: &str) {
+        let Some(folder) = world.resource::<Options>().shots.clone() else { return };
+        let picture = Screenshot::image(world.resource::<Offscreen>().image.clone());
+        world.spawn(picture).observe(save_to_disk(folder.join(format!("{name}.png"))));
+    }
+
+    fn finish(&self, world: &mut World) {
+        let size = world.resource::<Offscreen>().size;
+        let report = self.report(size);
+        println!("{report}");
+        let file = format!("logs/profile-{}x{}", size.x, size.y);
+        let saved = std::fs::create_dir_all("logs")
+            .and_then(|()| std::fs::write(format!("{file}.txt"), &report))
+            .and_then(|()| std::fs::write(format!("{file}-ticks.csv"), self.ticks()));
+        if let Err(why) = saved {
+            eprintln!("could not save {file}: {why}");
+        }
+        world.write_message(AppExit::Success);
+    }
+
+    fn report(&self, size: UVec2) -> String {
+        let mut out = format!("==== profile at {}x{} ====\n", size.x, size.y);
+        let times: Vec<_> = self.run.iter().map(|(_, took, _)| *took).collect();
+        let _ = writeln!(out, "whole run: {}", Summary::of(&times));
+        let mut worst: Vec<_> = self.run.iter().collect();
+        worst.sort_by_key(|frame| std::cmp::Reverse(frame.1));
+        let worst = worst.iter().take(8).map(|(tick, took, _)| format!("{tick}: {:.1}", took.as_secs_f64() * 1000.0));
+        let _ = writeln!(out, "slowest ticks, ms: {}", worst.collect::<Vec<_>>().join(", "));
+        let names: String = SCENES.iter().map(|scene| format!("{:>11}", scene.0)).collect();
+        let _ = writeln!(out, "\n{:<32}{names}", "ms a frame");
+        for (row, (_, name)) in CUTS.iter().enumerate() {
+            let cells = self.held.iter().map(|scene| scene.get(row).map_or(f64::NAN, |held| held.summary.p50));
+            let _ = writeln!(out, "{name:<32}{}", cells.map(|ms| format!("{ms:>11.2}")).collect::<String>());
+        }
+        // Each step of each scene as it is, the dearest first.
+        let mut steps: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        for (index, scene) in self.held.iter().enumerate() {
+            for (step, took) in scene.first().into_iter().flat_map(|held| &held.steps) {
+                steps.entry(step).or_insert_with(|| vec![0.0; self.held.len()])[index] = *took;
+            }
+        }
+        let mut steps: Vec<_> = steps.into_iter().filter(|(_, took)| took.iter().any(|ms| *ms >= 0.02)).collect();
+        steps.sort_by(|a, b| b.1.iter().sum::<f64>().total_cmp(&a.1.iter().sum()));
+        let _ = writeln!(out, "\n{:<32}{names}", "steps of a frame as it is, ms");
+        for (step, took) in steps {
+            let _ = writeln!(out, "{step:<32}{}", took.iter().map(|ms| format!("{ms:>11.2}")).collect::<String>());
+        }
+        out.push_str("==== end ====\n");
+        out
+    }
+
+    fn ticks(&self) -> String {
+        let mut names: Vec<&String> = self.run.iter().flat_map(|(.., steps)| steps.keys()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let mut out = String::from("tick,frame_ms");
+        for name in &names {
+            let _ = write!(out, ",{name}");
+        }
+        for (tick, took, steps) in &self.run {
+            let _ = write!(out, "\n{tick},{:.2}", took.as_secs_f64() * 1000.0);
+            for name in &names {
+                let _ = write!(out, ",{:.3}", steps.get(*name).copied().unwrap_or(0.0));
+            }
+        }
+        out.push('\n');
+        out
+    }
+}
+
+/// Goes through the game's own effects, so that what is timed is what a player would see.
+fn set_off(world: &mut World, staged: Staged) {
+    match staged {
+        Staged::Nothing => {}
+        Staged::Mech => {
+            world.write_message(Happened(Event { mech: PLAYER, kind: EventKind::Destroyed { by: 1 } }));
+        }
+        Staged::Tank(ahead) => {
+            let mut camera = world.query_filtered::<&Transform, With<ChaseCamera>>();
+            let Ok(camera) = camera.single(world) else { return };
+            let forward = camera.forward().with_y(0.0).normalize_or(Vec3::NEG_Z);
+            let floor = world.resource::<Shown>().player().position.y;
+            let at = (camera.translation + forward * ahead).with_y(floor + 7.0);
+            world.resource_mut::<Combat>().crumble(at, Vec3::splat(7.0), Vec3::ZERO, PropKind::Tank);
+        }
+    }
+}
+
+fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
+    match cut {
+        Cut::Nothing => {}
+        Cut::Shadows => {
+            for (entity, mut light) in world.query::<(Entity, &mut DirectionalLight)>().iter_mut(world) {
+                if std::mem::take(&mut light.shadow_maps_enabled) {
+                    undo.push(Box::new(move |world| {
+                        if let Some(mut light) = world.get_mut::<DirectionalLight>(entity) {
+                            light.shadow_maps_enabled = true;
+                        }
+                    }));
+                }
+            }
+        }
+        Cut::Smoothing => swap(world, Msaa::Off, undo),
+        Cut::Bloom => take::<Bloom>(world, undo),
+        Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
+        Cut::Shots => hide::<With<Batch>>(world, undo),
+        Cut::Flames => hide::<With<FxMesh>>(world, undo),
+        Cut::Lamps => hide::<With<PointLight>>(world, undo),
+        Cut::FillLights => {
+            let mut all = world.query::<(Entity, &DirectionalLight)>();
+            let fill: Vec<_> = all.iter(world).filter(|(_, light)| !light.shadow_maps_enabled).map(|(e, _)| e).collect();
+            hide_these(world, fill, undo);
+        }
+        Cut::Shading => {
+            let mut drawn = world.query_filtered::<&MeshMaterial3d<StandardMaterial>, Without<Batch>>();
+            let used: Vec<_> = drawn.iter(world).map(|material| material.0.clone()).collect();
+            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            for handle in used {
+                if materials.get(&handle).is_none_or(|material| material.unlit) {
+                    continue;
+                }
+                if let Some(mut material) = materials.get_mut(&handle) {
+                    material.unlit = true;
+                }
+                undo.push(Box::new(move |world| {
+                    if let Some(mut material) = world.resource_mut::<Assets<StandardMaterial>>().get_mut(&handle) {
+                        material.unlit = false;
+                    }
+                }));
+            }
+        }
+        Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>)>(world, undo),
+        Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
+        Cut::Words => hide::<(With<Node>, Without<ChildOf>)>(world, undo),
+        Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
+        Cut::QuarterPixels => shrink(world, 0.5, undo),
+        Cut::Everything => {
+            for cut in [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::Words, Cut::Shadows, Cut::Lamps] {
+                leave_out(world, cut, undo);
+            }
+        }
+    }
+}
+
+fn camera(world: &mut World) -> Option<Entity> {
+    world.query_filtered::<Entity, With<ChaseCamera>>().single(world).ok()
+}
+
+/// Gives the camera another `C` for now.
+fn swap<C: Component + Clone>(world: &mut World, with: C, undo: &mut Vec<Undo>) {
+    let Some(camera) = camera(world) else { return };
+    let was = world.get::<C>(camera).cloned();
+    world.entity_mut(camera).insert(with);
+    undo.push(Box::new(move |world| {
+        if let Some(was) = was {
+            world.entity_mut(camera).insert(was);
+        }
+    }));
+}
+
+/// Takes the camera's `C` away for now.
+fn take<C: Component + Clone>(world: &mut World, undo: &mut Vec<Undo>) {
+    let Some(camera) = camera(world) else { return };
+    if let Some(was) = world.get::<C>(camera).cloned() {
+        world.entity_mut(camera).remove::<C>();
+        undo.push(Box::new(move |world| {
+            world.entity_mut(camera).insert(was);
+        }));
+    }
+}
+
+fn hide<F: QueryFilter>(world: &mut World, undo: &mut Vec<Undo>) {
+    let all = world.query_filtered::<Entity, F>().iter(world).collect();
+    hide_these(world, all, undo);
+}
+
+fn hide_these(world: &mut World, all: Vec<Entity>, undo: &mut Vec<Undo>) {
+    for entity in all {
+        let Some(mut visibility) = world.get_mut::<Visibility>(entity) else { continue };
+        let was = std::mem::replace(&mut *visibility, Visibility::Hidden);
+        undo.push(Box::new(move |world| {
+            if let Some(mut visibility) = world.get_mut::<Visibility>(entity) {
+                *visibility = was;
+            }
+        }));
+    }
+}
+
+/// Draws to an image this much smaller on each side.
+fn shrink(world: &mut World, share: f32, undo: &mut Vec<Undo>) {
+    let size = (world.resource::<Offscreen>().size.as_vec2() * share).round().as_uvec2();
+    let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+    let image = world.resource_mut::<Assets<Image>>().add(image);
+    swap(world, RenderTarget::Image(image.into()), undo);
+}
+
+/// The size the game was last played at, from its own log, or else [`SIZE`].
+pub fn size_last_played(log: Option<&str>) -> UVec2 {
+    let read = |line: &str| {
+        let mut fields = line.split(',').skip(9);
+        let size = UVec2::new(fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
+        // A run without a window says nothing about this machine's screen, and has no vsync.
+        (size.min_element() > 0 && fields.next()? == "true").then_some(size)
+    };
+    log.and_then(|log| log.lines().rev().find_map(read)).unwrap_or(SIZE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_size_is_the_last_one_played_in_a_window() {
+        let log = "unix_time,version,part,seconds,frames,average_fps,p50_ms,p99_ms,max_ms,width,height,vsync\n\
+            1,0.1.0,run,10.0,300,30.0,33.0,40.0,50.0,2940,1912,true\n\
+            2,0.1.0,run,10.0,300,30.0,33.0,40.0,50.0,1920,1080,false\n";
+        assert_eq!(size_last_played(Some(log)), UVec2::new(2940, 1912));
+        assert_eq!(size_last_played(Some("nonsense\n1,2,3")), SIZE);
+        assert_eq!(size_last_played(None), SIZE);
+    }
+
+    #[test]
+    fn the_moments_come_in_order_and_before_the_end() {
+        assert!(SCENES.is_sorted_by_key(|scene| scene.1));
+        assert!(SCENES.iter().all(|Scene(_, at, _, before)| before < at && *at < END));
+    }
+}

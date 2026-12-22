@@ -79,6 +79,16 @@ cargo run --release -- --autotest 30 --no-vsync
 `--only-shots` with it draws nothing but those pictures, which is far quicker without a graphics card.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 
+To see what a frame's time goes on:
+
+```bash
+cargo run --release -- --profile
+```
+
+It opens no window and takes about two minutes. It stops at five moments, from standing still to a mech
+blowing up, and times each again with one thing at a time left out: shadows, explosions, half the pixels.
+It draws at the size the game was last played at. The table is printed at the end and saved in `logs/`.
+
 ## How it is put together
 
 | Path | What it holds |

@@ -19,6 +19,7 @@ mod loading;
 mod look;
 mod offscreen;
 mod panel;
+mod profile;
 mod props;
 mod scene;
 mod sim;
@@ -42,10 +43,13 @@ pub struct Options {
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
+    /// Times a few heavy moments with one thing at a time left out, and quits.
+    pub profile: bool,
 }
 
 const USAGE: &str =
-    "usage: mech-app [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]";
+    "usage: mech-app [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]
+       mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
 
 impl Options {
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
@@ -60,12 +64,19 @@ impl Options {
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
+                "--profile" => options.profile = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
                 }
                 _ => return Err(format!("unknown option {arg}")),
             }
+        }
+        if options.profile {
+            if options.autotest.is_some() || options.only_shots || options.plain {
+                return Err("--profile goes with --no-window and --shots only".into());
+            }
+            return Ok(options);
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
@@ -91,7 +102,7 @@ enum Draw {
 }
 
 fn main() {
-    let options = match Options::read(std::env::args().skip(1)) {
+    let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
             eprintln!("{why}\n{USAGE}");
@@ -103,6 +114,9 @@ fn main() {
     {
         eprintln!("could not make {}: {why}", folder.display());
         std::process::exit(2);
+    }
+    if options.profile && options.no_window.is_none() {
+        options.no_window = Some(profile::size_last_played(std::fs::read_to_string(frame_stats::FILE).ok().as_deref()));
     }
     let window = Window {
         title: "ferrum volans".into(),
@@ -129,7 +143,7 @@ fn main() {
             hud::plugin,
             panel::plugin,
             frame_stats::plugin,
-            (autotest::plugin, gpu_times::plugin),
+            (autotest::plugin, gpu_times::plugin, profile::plugin),
         ))
         .run();
 }
@@ -146,8 +160,16 @@ mod tests {
     fn options_are_read_and_the_ones_that_need_each_other_are_checked() {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
-        for wrong in ["--autotest", "--autotest x", "--shots out", "--autotest 1 --only-shots", "--no-window 1920x1080", "--fly"]
-        {
+        assert!(read("--profile").unwrap().profile);
+        for wrong in [
+            "--autotest",
+            "--autotest x",
+            "--shots out",
+            "--autotest 1 --only-shots",
+            "--no-window 1920x1080",
+            "--fly",
+            "--profile --autotest 30",
+        ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
         for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {

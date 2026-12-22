@@ -76,18 +76,7 @@ jobs:
           persist-credentials: false
           # A pull request is checked out merged into main, so main itself is what it is against.
           ref: ${{ matrix.which == 'main' && 'main' || '' }}
-      # Until the game is on main there is nothing to compare with, and only the branch is timed.
-      - name: Is there a game here?
-        id: game
-        env:
-          WHICH: ${{ matrix.which }}
-        run: |
-          if [ -f Cargo.toml ]; then echo "here=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [ "$WHICH" = main ]; then echo "::notice::Main has no game to build yet."; exit 0; fi
-          echo "::error::There is no game to build on this branch."
-          exit 1
       - name: Install what Bevy needs
-        if: steps.game.outputs.here == 'true'
         run: |
           for attempt in 1 2 3; do
             sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libudev-dev libwayland-dev libxkbcommon-dev && exit 0
@@ -97,11 +86,9 @@ jobs:
           exit 1
       # The version comes from rust-toolchain.toml.
       - name: Install Rust
-        if: steps.game.outputs.here == 'true'
         run: rustup show
       # Mostly Bevy. CI's own cache holds an unoptimized build, so this one is kept apart.
       - uses: actions/cache@v6
-        if: steps.game.outputs.here == 'true'
         with:
           path: |
             ~/.cargo/registry/index
@@ -109,14 +96,13 @@ jobs:
             target
           key: gpu-ubuntu-24.04-release-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
       - name: Build
-        if: steps.game.outputs.here == 'true'
         run: cargo build --locked --release -p mech-app
       - uses: actions/upload-artifact@v7
         with:
           name: gpu-${{ matrix.which }}
           path: target/release/mech-app
           retention-days: 3
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   launch:
     name: Rent the machine
@@ -187,10 +173,15 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      # One at a time, into folders named here: by pattern, a lone one lands in no folder of its own.
       - uses: actions/download-artifact@v8
         with:
-          pattern: gpu-*
-          path: builds
+          name: gpu-main
+          path: builds/gpu-main
+      - uses: actions/download-artifact@v8
+        with:
+          name: gpu-branch
+          path: builds/gpu-branch
       - name: Graphics card
         run: nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
       - name: Time the scripted run

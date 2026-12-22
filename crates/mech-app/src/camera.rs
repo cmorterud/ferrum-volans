@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::controls::Controls;
+use crate::editor;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
@@ -39,7 +40,9 @@ struct Chase {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(Update, follow.in_set(Draw::Camera));
+    app.init_resource::<Chase>()
+        .add_systems(Startup, spawn)
+        .add_systems(Update, follow.in_set(Draw::Camera).run_if(not(editor::open)));
 }
 
 fn spawn(mut commands: Commands) {

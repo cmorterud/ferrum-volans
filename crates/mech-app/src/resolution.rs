@@ -23,6 +23,10 @@ pub struct Resolution {
     pub size: UVec2,
 }
 
+/// The 3D picture as it lies on the screen, behind everything else there.
+#[derive(Component)]
+pub struct Backdrop;
+
 /// The picture the 3D camera draws to.
 #[derive(Resource)]
 struct Picture(Handle<Image>);
@@ -59,6 +63,7 @@ fn build(
         screen.insert(RenderTarget::Image(offscreen.image.clone().into()));
     }
     commands.spawn((
+        Backdrop,
         ImageNode { image: picture.clone(), image_mode: NodeImageMode::Stretch, ..default() },
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
         GlobalZIndex(i32::MIN),

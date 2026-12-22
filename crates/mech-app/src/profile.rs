@@ -9,7 +9,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::{Batch, Combat};
 use crate::frame_stats::Summary;
 use crate::offscreen::{Offscreen, Waited};
-use crate::resolution::Resolution;
+use crate::resolution::{Backdrop, Resolution};
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
 use bevy::diagnostic::DiagnosticsStore;
@@ -392,7 +392,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
-        Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<ImageNode>)>(world, undo),
+        Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
         Cut::Everything => {

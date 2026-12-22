@@ -4,13 +4,15 @@
 //! Nothing here reaches back. Where a mech is, how it moves and how the camera follows are the
 //! same as in the plain look.
 
+use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
+use crate::design::Designs;
+use crate::editor::{self, Editor, Stage};
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::props_art;
-use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
-use crate::{Draw, Options};
+use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
 use bevy::mesh::MeshTag;
@@ -19,13 +21,14 @@ use bevy::prelude::*;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
+    kit::Kit,
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
     sky::{self, EarthMaterial, SkyImages},
-    surfaces::{LIONFISH, RIVAL},
+    surfaces::Livery,
 };
-use mech_sim::EventKind;
+use mech_sim::{EventKind, Slot};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -53,7 +56,13 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, bring_in.after(bevy::input::InputSystems))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
         .add_systems(Update, keep_sky_light.run_if(art_shows))
-        .add_systems(Update, (pose, place).chain().in_set(Draw::Art).run_if(resource_exists::<Root>))
+        .add_systems(
+            Update,
+            (rebuild.run_if(resource_changed::<Designs>), pose.run_if(not(editor::open)), stand.run_if(editor::open), place)
+                .chain()
+                .in_set(Draw::Art)
+                .run_if(resource_exists::<Root>),
+        )
         .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
 }
 
@@ -86,8 +95,8 @@ fn bring_in(
 
 fn build(
     mut commands: Commands,
-    options: Res<Options>,
     sim: Res<Sim>,
+    designs: Res<Designs>,
     mut workshop: Workshop,
     sky: Res<SkyImages>,
     mut earth: ResMut<Assets<EarthMaterial>>,
@@ -102,10 +111,9 @@ fn build(
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
     commands.run_system_cached(props_art::dress);
     for mech in 0..sim.world.mechs.len() {
-        let base = if mech == PLAYER { &LIONFISH } else { &RIVAL };
-        let livery = options.designs.get(mech).map_or(*base, |design| design.paint.over(base));
-        let body = workshop.mech(&mut commands, root, &livery);
-        commands.entity(body).insert(Drawn {
+        let made = Made::of(&designs, mech);
+        let body = workshop.mech(&mut commands, root, &made.livery, &made.kit);
+        commands.entity(body).insert(made).insert(Drawn {
             mech,
             act: Act::default(),
             spray: Spray::new(7 + mech as u32),
@@ -114,6 +122,41 @@ fn build(
         });
         let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
         commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
+    }
+}
+
+/// What a drawn mech was put together from.
+#[derive(Component, Clone, PartialEq)]
+struct Made {
+    kit: Kit,
+    livery: Livery,
+}
+
+impl Made {
+    fn of(designs: &Designs, mech: usize) -> Self {
+        Self { kit: designs.shown(mech).kit(), livery: designs.livery(mech) }
+    }
+}
+
+/// Puts a mech together again when it is to be made of something else, in the stance it was in.
+fn rebuild(
+    mut commands: Commands,
+    designs: Res<Designs>,
+    root: Res<Root>,
+    mut workshop: Workshop,
+    mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
+) {
+    for (entity, mut drawn, made, body) in &mut bodies {
+        let wanted = Made::of(&designs, drawn.mech);
+        if *made == wanted {
+            continue;
+        }
+        let new = workshop.mech(&mut commands, root.0, &wanted.livery, &wanted.kit);
+        let fresh = Drawn { mech: drawn.mech, act: Act::default(), spray: Spray::new(0), posed: false, present: true };
+        let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
+        commands.entity(new).insert((wanted, drawn));
+        commands.entity(new).entry::<Body>().and_modify(move |mut body| body.take_over(&old));
+        commands.entity(entity).despawn();
     }
 }
 
@@ -392,6 +435,38 @@ fn pose(
     }
 }
 
+/// In the editor, the one that is worked on stands still, and shows off what is being picked.
+fn stand(time: Res<Time<Real>>, editor: Res<Editor>, stage: Res<Stage>, mut bodies: Query<(&mut Drawn, &mut Body)>) {
+    let seconds = time.delta_secs().min(0.05);
+    let slot = editor.slot();
+    for (mut drawn, mut body) in &mut bodies {
+        drawn.present = drawn.mech == editor.who();
+        // The fight has to put it back where it was.
+        drawn.posed = false;
+        if !drawn.present {
+            continue;
+        }
+        let show = |on: bool| if on { 1.0 } else { 0.0 };
+        let d = &mut drawn.act.drive;
+        let armed = slot.is_some_and(|slot| matches!(slot, Slot::RightHand | Slot::LeftHand | Slot::Arms));
+        toward(&mut d.aim, show(armed), 5.0, 4.0, seconds);
+        let running = show(slot == Some(Slot::Engines));
+        toward(&mut d.thrust, 0.55 * running, 3.0, 3.0, seconds);
+        toward(&mut d.petals, 0.7 * running, 5.0, 5.0, seconds);
+        toward(&mut d.vanes, running, 3.0, 2.0, seconds);
+        toward(&mut d.heat, 0.6 * running, 2.0, 1.0, seconds);
+        let (aim, thrust, petals, vanes, heat) = (d.aim, d.thrust, d.petals, d.vanes, d.heat);
+        body.drive = Drive { aim, thrust, petals, vanes, heat, ..default() };
+        *d = body.drive;
+        (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);
+        let parts = (seconds / STEP).ceil().max(1.0);
+        for _ in 0..parts as u32 {
+            body.step(seconds / parts);
+        }
+        drawn.spray.now = time.elapsed_secs();
+    }
+}
+
 /// Puts the drawn parts where the joints are, and tells their shaders how they are doing.
 fn place(
     bodies: Query<(&Drawn, &Body)>,
@@ -417,7 +492,7 @@ fn place(
     }
     for (light, mut lamp, mut at) in &mut lights {
         let Some((drawn, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
-        let [(right, way), (left, _)] = body.exhausts();
+        let [(right, way, _), (left, ..)] = body.exhausts();
         at.translation = (right + left) / 2.0 + way * 5.0;
         let (thrust, charge) = if drawn.present { (body.drive.thrust, body.drive.charge) } else { (0.0, 0.0) };
         lamp.intensity = 1.5e7 * thrust.max(charge * 0.6).powi(3);

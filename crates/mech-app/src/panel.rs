@@ -1,6 +1,7 @@
 //! The tuning panel: every number that shapes how the mechs move, fight and feel, changed while playing.
 //! F5 saves the ones that were changed to `tuning.toml`, which is read at the start.
 
+use crate::editor;
 use crate::hud::small;
 use crate::sim::Sim;
 use crate::view_tuning::{ViewParam, ViewTuning};
@@ -91,7 +92,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Panel>()
         .init_resource::<ViewTuning>()
         .add_systems(Startup, (load, build))
-        .add_systems(Update, (drive, draw).chain());
+        .add_systems(Update, (drive.run_if(not(editor::open)), draw).chain());
 }
 
 fn build(mut commands: Commands) {

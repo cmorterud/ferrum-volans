@@ -74,8 +74,9 @@ jobs:
       - name: Lint
         if: runner.os == 'Linux'
         run: cargo clippy --locked --profile ci --all-targets -- -D warnings
+      # Everything else in the workspace, so that a new crate is tested without being named here.
       - name: Test the app
-        run: cargo test --locked --profile ci -p mech-app
+        run: cargo test --locked --profile ci --workspace --exclude mech-sim
 
   # A second Bevy app outside the workspace. Checked, not linked, and on one system: it is a tool
   # for looking at art.

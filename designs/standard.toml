@@ -1,0 +1,12 @@
+# The default mech. What a design leaves out is as it is here.
+name = "Standard"
+
+[parts]
+head = "watchman"
+torso = "cuirass"
+arms = "journeyman"
+legs = "strider"
+engines = "tradewind"
+right_hand = "sunspear"
+shoulders = "hailstorm"
+left_hand = "breakwater"

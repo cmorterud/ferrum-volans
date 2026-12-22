@@ -72,7 +72,7 @@ fn follow(
     let chase = &mut *chase;
     let seconds = time.delta_secs();
     let (mech, shown) = (sim.player(), all_shown.player());
-    let tuning = &sim.world.tuning;
+    let tuning = sim.world.tuning_of(PLAYER);
     let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
 
     for Happened(event) in happened.read() {
@@ -96,6 +96,8 @@ fn follow(
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
             EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
+            EventKind::Launched { weapon: Weapon::Rotary, .. } => chase.trauma += 0.08,
+            EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Destroyed { .. } => chase.trauma += 1.0,

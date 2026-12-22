@@ -1,0 +1,207 @@
+//! Every part and weapon there is. To add one, add it here: the loadouts, the saved designs, the bots
+//! and the tests over all combinations pick it up.
+//!
+//! An item with no changes has the numbers in [`crate::tuning`]. The others say how they differ from
+//! those, so tuning one part or weapon tunes all of its kind.
+
+use crate::combat::Weapon;
+use crate::loadout::{By, Change, Fits, Item, SLOTS};
+use crate::math::Fp;
+use crate::tuning::param;
+
+/// What the default mech is made of, by [`crate::Slot`].
+pub(crate) const DEFAULT: [&str; SLOTS] =
+    ["watchman", "cuirass", "journeyman", "strider", "tradewind", "sunspear", "hailstorm", "breakwater"];
+
+/// `boost_speed * "1.1"` is a tenth more, and `missile_count + "8"` is eight more.
+macro_rules! changes {
+    ($($param:ident $by:tt $amount:literal),* $(,)?) => {
+        &[$(Change { param: &param::$param, by: changes!(@ $by $amount) }),*]
+    };
+    (@ * $amount:literal) => { By::Times(Fp::lit($amount)) };
+    (@ + $amount:literal) => { By::Plus(Fp::lit($amount)) };
+}
+
+const fn part(
+    fits: Fits,
+    (id, name): (&'static str, &'static str),
+    weight: i32,
+    about: &'static str,
+    changes: &'static [Change],
+) -> Item {
+    Item { id, name, about, fits, fires: None, weight, changes }
+}
+
+const fn weapon(
+    fires: Weapon,
+    (id, name): (&'static str, &'static str),
+    weight: i32,
+    about: &'static str,
+    changes: &'static [Change],
+) -> Item {
+    let fits = if matches!(fires, Weapon::Missile) { Fits::Shoulders } else { Fits::Hand };
+    Item { id, name, about, fits, fires: Some(fires), weight, changes }
+}
+
+pub static ITEMS: &[Item] = &[
+    part(Fits::Head, ("watchman", "Watchman"), 3, "Sees well enough at any range", &[]),
+    part(
+        Fits::Head,
+        ("lookout", "Lookout"),
+        4,
+        "Locks from much farther and sooner, but only near the middle of the view",
+        changes![lock_range * "1.4", lock_time * "0.7", lock_cone * "0.7"],
+    ),
+    //
+    part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
+    part(
+        Fits::Torso,
+        ("rampart", "Rampart"),
+        38,
+        "Slabs of armor that take a beating before it staggers",
+        changes![armor_max * "1.22", stagger_limit * "1.25", energy_max * "0.9"],
+    ),
+    part(
+        Fits::Torso,
+        ("crucible", "Crucible"),
+        20,
+        "A bigger reactor behind thinner plates",
+        changes![energy_max * "1.25", regen_ground * "1.2", regen_boost * "1.3", regen_air * "1.5", armor_max * "0.85"],
+    ),
+    //
+    part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
+    part(
+        Fits::Arms,
+        ("stonemason", "Stonemason"),
+        18,
+        "Thick arms that soak up recoil and load faster",
+        changes![
+            armor_max * "1.05",
+            cannon_recoil * "0.5",
+            rotary_recoil * "0.5",
+            shell_recoil * "0.5",
+            cannon_reload * "0.88",
+            plasma_reload * "0.88",
+            rotary_reload * "0.88",
+            shell_reload * "0.88"
+        ],
+    ),
+    //
+    part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
+    part(
+        Fits::Legs,
+        ("buttress", "Buttress"),
+        40,
+        "Wide and planted: it lands from any height and shrugs off hits",
+        changes![armor_max * "1.12", stagger_limit * "1.2", heavy_landing * "1.7", ground_brake * "1.5", jump_speed * "0.85"],
+    ),
+    part(
+        Fits::Legs,
+        ("heron", "Heron"),
+        21,
+        "Long and light, for leaping and climbing",
+        changes![jump_speed * "1.3", climb_speed * "1.2", climb_drain * "0.75", walk_speed * "1.3", armor_max * "0.92"],
+    ),
+    //
+    part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
+    part(
+        Fits::Engines,
+        ("thunderhead", "Thunderhead"),
+        25,
+        "Built for the afterburner: a harder, faster, longer launch",
+        changes![
+            burn_speed * "1.2",
+            burn_accel * "1.4",
+            burn_time * "1.15",
+            burn_charge_time * "1.2",
+            burn_cost * "1.15",
+            boost_accel * "1.1",
+        ],
+    ),
+    part(
+        Fits::Engines,
+        ("dragonfly", "Dragonfly"),
+        14,
+        "Quick boosts come sooner and cost less, and the afterburner is shorter",
+        changes![quick_cooldown * "0.7", quick_cost * "0.8", boost_spool * "0.7", burn_speed * "0.88", burn_time * "0.8"],
+    ),
+    //
+    weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
+    weapon(
+        Weapon::Cannon,
+        ("daybreaker", "Daybreaker"),
+        12,
+        "Siege laser: a long glow, then a bolt that nearly staggers by itself",
+        changes![
+            cannon_damage * "1.9",
+            cannon_impact * "2.1",
+            cannon_push * "1.8",
+            cannon_recoil * "2.2",
+            cannon_reload * "2.2",
+            cannon_windup * "2",
+            cannon_speed * "1.2",
+        ],
+    ),
+    weapon(Weapon::Plasma, ("breakwater", "Breakwater"), 5, "Plasma in three wide waves", &[]),
+    weapon(
+        Weapon::Plasma,
+        ("landslide", "Landslide"),
+        9,
+        "Three great orbs at a time, each a wrecking ball",
+        changes![
+            plasma_waves + "-1",
+            plasma_orbs + "-4",
+            plasma_spread * "1.7",
+            plasma_gap * "2",
+            plasma_damage * "2.4",
+            plasma_impact * "2.2",
+            plasma_push * "2.5",
+            plasma_blast * "1.8",
+            plasma_speed * "1.1",
+        ],
+    ),
+    weapon(
+        Weapon::Rotary,
+        ("millstone", "Millstone"),
+        9,
+        "Rotary cannon: spins up, then pours out heavy rounds for as long as you hold it",
+        &[],
+    ),
+    weapon(
+        Weapon::Shell,
+        ("bellringer", "Bellringer"),
+        10,
+        "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
+        &[],
+    ),
+    //
+    weapon(Weapon::Missile, ("hailstorm", "Hailstorm"), 4, "Sixteen missiles that arrive together", &[]),
+    weapon(
+        Weapon::Missile,
+        ("monsoon", "Monsoon"),
+        11,
+        "Thirty-two missiles that fill the sky",
+        changes![
+            missile_count + "16",
+            missile_gap * "0.75",
+            missile_reload * "1.5",
+            missile_damage * "0.8",
+            missile_impact * "0.7"
+        ],
+    ),
+    weapon(
+        Weapon::Missile,
+        ("hammerfall", "Hammerfall"),
+        8,
+        "Six great missiles, slower to arrive, that shake whatever they hit",
+        changes![
+            missile_count + "-10",
+            missile_gap * "3",
+            missile_damage * "2.9",
+            missile_impact * "3.2",
+            missile_push * "4",
+            missile_blast * "2",
+            missile_speed * "0.9",
+        ],
+    ),
+];

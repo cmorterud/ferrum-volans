@@ -57,6 +57,31 @@ What is coloured breaks, and stays broken until a restart:
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
 
+## Build a mech
+
+A mech is a part or weapon in each of eight slots. Heavier ones speed up, turn and stop slower, and hits shove them less.
+Pick a design for yourself and one for the bot:
+
+```bash
+cargo run --release -- --mech kestrel --rival juggernaut
+```
+
+There are `standard` (the default), `juggernaut`, `kestrel` and `gunsmith`, in `designs/`. Copy one, change it, and give
+the path of your file instead of a name.
+
+| Slot | Choices, the default first |
+| --- | --- |
+| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round |
+| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
+| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater` |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
+
+`[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
+The parts all look like the default ones so far.
+
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
@@ -102,6 +127,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
+- Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
+  mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
@@ -116,6 +143,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 cargo test                                          # the simulation, headless, and the app's own logic
 cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
+cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 

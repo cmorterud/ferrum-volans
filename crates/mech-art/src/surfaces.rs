@@ -5,10 +5,7 @@ use bevy::{
     math::Affine2,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::{
-        render_resource::{AsBindGroup, ShaderType},
-        storage::ShaderBuffer,
-    },
+    render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
 };
 
@@ -17,12 +14,23 @@ use crate::scars::Scars;
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
 pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
 
+// Both kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
+// draws everything made of them in one go. That works on a Mac only with textures, not with buffers,
+// which is why the scars come as a picture. scars.wesl has the other end of it.
+
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, BattleSettings, binding_array(101))]
+#[bindless(index_table(range(50..52), binding(100)))]
 pub struct Battle {
-    #[uniform(100)]
     pub settings: BattleSettings,
-    #[storage(101, read_only, visibility(fragment))]
-    wounds: Handle<ShaderBuffer>,
+    #[texture(51, visibility(fragment))]
+    wounds: Handle<Image>,
+}
+
+impl From<&Battle> for BattleSettings {
+    fn from(battle: &Battle) -> Self {
+        battle.settings.clone()
+    }
 }
 
 /// Matches `Battle` in battle.wesl.
@@ -48,13 +56,24 @@ impl MaterialExtension for Battle {
 
 /// Shows the scars of the fight on the colony.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, Surface, binding_array(101))]
+#[bindless(index_table(range(50..52), binding(100)))]
 pub struct Scarred {
-    #[uniform(100)]
-    surface: UVec4,
-    #[storage(101, read_only, visibility(fragment))]
-    scars: Handle<ShaderBuffer>,
-    #[storage(102, read_only, visibility(fragment))]
-    cells: Handle<ShaderBuffer>,
+    kind: u32,
+    #[texture(51, visibility(fragment))]
+    scars: Handle<Image>,
+}
+
+/// Matches `Surface` in colony.wesl.
+#[derive(ShaderType)]
+pub struct Surface {
+    kind: UVec4,
+}
+
+impl From<&Scarred> for Surface {
+    fn from(scarred: &Scarred) -> Self {
+        Self { kind: UVec4::new(scarred.kind, 0, 0, 0) }
+    }
 }
 
 impl MaterialExtension for Scarred {
@@ -212,7 +231,7 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
         "decal" => 2,
         _ => 0,
     };
-    let extension = Scarred { surface: UVec4::new(kind, 0, 0, 0), scars: scars.list.clone(), cells: scars.cells.clone() };
+    let extension = Scarred { kind, scars: scars.colony.clone() };
     ExtendedMaterial { base: plain_colony(name, t), extension }
 }
 

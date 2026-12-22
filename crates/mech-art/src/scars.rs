@@ -5,13 +5,28 @@
 //! Both lists have a fixed size. When one is full the oldest scar gives way, and great scars never
 //! give way to bullet holes.
 
-use bevy::{asset::RenderAssetUsages, platform::collections::HashSet, prelude::*, render::storage::ShaderBuffer};
+use bevy::{
+    asset::RenderAssetUsages,
+    platform::collections::HashSet,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
 
-/// Only the graphics card keeps the data.
-macro_rules! card {
-    ($data:expr) => {
-        ShaderBuffer::new($data, RenderAssetUsages::RENDER_WORLD)
-    };
+/// The lists go to the graphics card as pictures (surfaces.rs says why), one dot for each number, with
+/// its four bytes as the dot's four colors. Every card can read those back exactly. scars.wesl has the
+/// same width.
+const WIDTH: usize = 256;
+
+fn picture(mut words: Vec<u32>) -> Image {
+    words.resize(words.len().next_multiple_of(WIDTH), 0);
+    let size = Extent3d { width: WIDTH as u32, height: (words.len() / WIDTH) as u32, depth_or_array_layers: 1 };
+    let bytes = words.into_iter().flat_map(u32::to_le_bytes).collect();
+    // Only the graphics card keeps it.
+    Image::new(size, TextureDimension::D2, bytes, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+fn words(list: &[Packed]) -> impl Iterator<Item = u32> {
+    list.iter().flatten().flatten().map(|number| number.to_bits())
 }
 
 /// What made a scar. The order is the one in scars.wesl.
@@ -59,9 +74,10 @@ pub struct Scar {
     pub born: f32,
 }
 
-/// `Scar` as scars.wesl has it.
+/// `Scar` as scars.wesl reads it.
 type Packed = [[f32; 4]; 3];
 const NOTHING: Packed = [[0.0; 4]; 3];
+const NUMBERS: usize = 12;
 
 /// Seconds after which a scar has nothing left that glows.
 const COLD: f32 = 60.0;
@@ -161,14 +177,14 @@ pub struct Scars {
     free: Vec<u32>,
     colony_changed: bool,
     parts_changed: bool,
-    pub(crate) list: Handle<ShaderBuffer>,
-    pub(crate) cells: Handle<ShaderBuffer>,
-    pub(crate) wounds: Handle<ShaderBuffer>,
+    /// The list with the table of cubes after it.
+    pub(crate) colony: Handle<Image>,
+    pub(crate) wounds: Handle<Image>,
 }
 
 impl FromWorld for Scars {
     fn from_world(world: &mut World) -> Self {
-        let mut buffers = world.resource_mut::<Assets<ShaderBuffer>>();
+        let mut images = world.resource_mut::<Assets<Image>>();
         Self {
             great: Ring::new(GREAT),
             small: Ring::new(SMALL),
@@ -176,9 +192,8 @@ impl FromWorld for Scars {
             free: Vec::new(),
             colony_changed: false,
             parts_changed: false,
-            list: buffers.add(card!(vec![NOTHING; GREAT + SMALL])),
-            cells: buffers.add(card!(vec![0_u32; CELLS * WORDS])),
-            wounds: buffers.add(card!(vec![NOTHING; PARTS * PER_PART])),
+            colony: images.add(picture(vec![0; (GREAT + SMALL) * NUMBERS + CELLS * WORDS])),
+            wounds: images.add(picture(vec![0; PARTS * PER_PART * NUMBERS])),
         }
     }
 }
@@ -303,7 +318,7 @@ fn cubes(scar: &Scar) -> impl Iterator<Item = usize> {
 }
 
 /// Sends the lists to the graphics card when they have changed.
-pub fn upload(mut scars: ResMut<Scars>, time: Res<Time>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+pub fn upload(mut scars: ResMut<Scars>, time: Res<Time>, mut images: ResMut<Assets<Image>>) {
     if !scars.colony_changed && !scars.parts_changed {
         return;
     }
@@ -313,15 +328,14 @@ pub fn upload(mut scars: ResMut<Scars>, time: Res<Time>, mut buffers: ResMut<Ass
         scars.great.settle(now);
         scars.small.settle(now);
         let (list, cells) = scars.colony();
-        let _ = buffers.insert(&scars.list, card!(list));
-        let _ = buffers.insert(&scars.cells, card!(cells));
+        let _ = images.insert(&scars.colony, picture(words(&list).chain(cells).collect()));
     }
     if std::mem::take(&mut scars.parts_changed) {
         for part in &mut scars.parts {
             part.great.settle(now);
             part.small.settle(now);
         }
-        let _ = buffers.insert(&scars.wounds, card!(scars.wounds()));
+        let _ = images.insert(&scars.wounds, picture(words(&scars.wounds()).collect()));
     }
 }
 
@@ -338,8 +352,7 @@ mod tests {
             free: Vec::new(),
             colony_changed: false,
             parts_changed: false,
-            list: Handle::default(),
-            cells: Handle::default(),
+            colony: Handle::default(),
             wounds: Handle::default(),
         }
     }
@@ -403,6 +416,21 @@ mod tests {
         assert_eq!(all.great.all.len(), 1);
         assert_eq!(all.great.all[0].born, 19.0);
         assert!(all.great.all[0].reach <= Mark::Beam.reach(false) * 1.5);
+    }
+
+    #[test]
+    fn a_picture_keeps_every_number_exactly() {
+        let mut all = scars();
+        let made = scar(Vec3::new(-912.345, 0.017, 3.0e-7), Mark::Blast);
+        all.add(made);
+        let (list, cells) = all.colony();
+        let image = picture(words(&list).chain(cells.iter().copied()).collect());
+        assert_eq!(image.width() as usize, WIDTH);
+        let bytes = image.data.unwrap();
+        let read = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
+        let numbers: Vec<_> = (0..NUMBERS).map(|i| f32::from_bits(read(i))).collect();
+        assert_eq!(numbers, made.packed().concat());
+        assert!((0..cells.len()).all(|i| read(list.len() * NUMBERS + i) == cells[i]));
     }
 
     #[test]

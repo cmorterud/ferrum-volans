@@ -6,7 +6,9 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     mesh_view_bindings::globals,
 };
-import mech_art::shaders::scars::{Scar, Skin, add_scar, scarred, unmarked};
+import mech_art::shaders::scars::{Skin, add_scar, scarred, slot_of, unmarked, word};
+@if(BINDLESS)
+import mech_art::shaders::scars::settings_of;
 
 struct Surface {
     // 1 for things that light up and go dark when they break, 2 for markings, 0 for the rest.
@@ -16,19 +18,22 @@ struct Surface {
     pad_c: u32,
 }
 
-@group(3) @binding(100) var<uniform> surface: Surface;
-@group(3) @binding(101) var<storage, read> scars: array<Scar>;
-// The world cut into cubes. Each has eight words in a table, and each word two scars, counted from 1.
-@group(3) @binding(102) var<storage, read> cells: array<u32>;
+@if(BINDLESS)
+@group(3) @binding(101) var<storage> surfaces: array<Surface>;
+@else
+@group(3) @binding(50) var<uniform> surface: Surface;
 
 // These match scars.rs.
+const SCARS: u32 = 1024u;
 const CELL: f32 = 8.0;
 const CELLS: u32 = 4096u;
 const WORDS: u32 = 8u;
 
+// The world is cut into cubes. After the scars comes a table with eight words for each cube, and in
+// each word are the numbers of two scars, counted from 1.
 fn cell_at(p: vec3<f32>) -> u32 {
     let c = bitcast<vec3<u32>>(vec3<i32>(floor(p / CELL)));
-    return (((c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)) % CELLS) * WORDS;
+    return (((c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)) % CELLS) * WORDS + SCARS * 12u;
 }
 
 @fragment
@@ -37,28 +42,32 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
     let wide = fwidth(p);
+    let slot = slot_of(in.instance_index);
     let cell = cell_at(p);
-    if cells[cell] != 0u {
+    var pair = word(slot, cell);
+    if pair != 0u {
+        @if(BINDLESS)
+        let kind = surfaces[settings_of(slot)].kind;
+        @else
+        let kind = surface.kind;
         let px = max(wide.x, max(wide.y, wide.z));
         // The deck is at zero. Whatever stands on it is plated with metal.
         let ground = p.y < 1.2 && pbr.world_normal.y > 0.5;
         // Glass breaks like ceramic does.
-        let brittle = ground || surface.kind == 1u;
+        let brittle = ground || kind == 1u;
         var marks = unmarked();
-        for (var i = 0u; i < WORDS; i++) {
-            let word = cells[cell + i];
-            if word == 0u {
+        for (var i = 1u; pair != 0u; i++) {
+            add_scar(&marks, slot, (pair & 0xffffu) - 1u, p, pbr.world_normal, pbr.V, px, globals.time, brittle);
+            if (pair >> 16u) == 0u || i == WORDS {
                 break;
             }
-            add_scar(&marks, scars[(word & 0xffffu) - 1u], p, pbr.world_normal, pbr.V, px, globals.time, brittle);
-            if (word >> 16u) != 0u {
-                add_scar(&marks, scars[(word >> 16u) - 1u], p, pbr.world_normal, pbr.V, px, globals.time, brittle);
-            }
+            add_scar(&marks, slot, (pair >> 16u) - 1u, p, pbr.world_normal, pbr.V, px, globals.time, brittle);
+            pair = word(slot, cell + i);
         }
         // Only where markings are drawn. A shader that may throw away a pixel, for whatever reason,
         // has every hidden surface worked out in full.
         @if(MAY_DISCARD)
-        if surface.kind == 2u && marks.bare > 0.5 {
+        if kind == 2u && marks.bare > 0.5 {
             discard;
         }
         let m = &pbr.material;

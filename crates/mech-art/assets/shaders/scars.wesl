@@ -4,6 +4,50 @@
 // and light, so a scar follows every plate and recess under it. A mech asks in the space of the
 // struck part and the colony in the space of the world; the scars themselves are the same.
 
+import bevy_pbr::render::mesh_bindings::mesh;
+
+@if(BINDLESS)
+import bevy_render::bindless::bindless_textures_2d;
+
+// Where a material keeps its own settings, and which picture has its scars. surfaces.rs fills it in.
+@if(BINDLESS) {
+struct Kept {
+    settings: u32,
+    scars: u32,
+}
+@group(3) @binding(100) var<storage> kept: array<Kept>;
+}
+@else {
+@group(3) @binding(51) var scars: texture_2d<f32>;
+}
+
+// The place of a thing's material among all of its kind.
+fn slot_of(instance: u32) -> u32 {
+    return mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu;
+}
+
+@if(BINDLESS)
+fn settings_of(slot: u32) -> u32 {
+    return kept[slot].settings;
+}
+
+// A number from the picture. Each dot holds one, a byte to a color. The width matches scars.rs.
+fn word(slot: u32, i: u32) -> u32 {
+    let at = vec2(i % 256u, i / 256u);
+    @if(BINDLESS)
+    let dot = textureLoad(bindless_textures_2d[kept[slot].scars], at, 0);
+    @else
+    let dot = textureLoad(scars, at, 0);
+    return pack4x8unorm(dot);
+}
+
+fn four(slot: u32, i: u32) -> vec4<f32> {
+    return bitcast<vec4<f32>>(vec4(word(slot, i), word(slot, i + 1u), word(slot, i + 2u), word(slot, i + 3u)));
+}
+
+// Numbers in one scar.
+const NUMBERS: u32 = 12u;
+
 struct Scar {
     at: vec3<f32>,
     // How far from `at` it shows.
@@ -128,11 +172,20 @@ fn hot(h: f32) -> vec3<f32> {
 
 // Adds one scar as seen at `p`. `n` is the surface there and `v` points to the eye. `px` is how much
 // of the surface one pixel covers, so that fine lines soften far off instead of flickering.
-fn add_scar(marks: ptr<function, Marks>, s: Scar, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, ground: bool) {
-    let d = p - s.at;
-    if dot(d, d) >= s.reach * s.reach {
-        return;
+// The scar is number `which` in the picture. Says whether there is one.
+fn add_scar(marks: ptr<function, Marks>, slot: u32, which: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, ground: bool) -> bool {
+    // Most are out of reach, and then the rest of it need not be read.
+    let place = four(slot, which * NUMBERS);
+    let d = p - place.xyz;
+    if dot(d, d) < place.w * place.w {
+        let out = four(slot, which * NUMBERS + 4u);
+        let way = four(slot, which * NUMBERS + 8u);
+        draw_scar(marks, Scar(place.xyz, place.w, out.xyz, out.w, way.xyz, way.w), d, n, v, px, now, ground);
     }
+    return place.w > 0.0;
+}
+
+fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, ground: bool) {
     let facing = smoothstep(-0.15, 0.4, dot(n, s.out)) * smoothstep(0.8, 0.5, abs(dot(d, s.out)) / s.reach);
     if facing <= 0.0 {
         return;

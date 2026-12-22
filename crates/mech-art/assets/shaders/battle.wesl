@@ -21,7 +21,9 @@ import bevy_pbr::render::{
 };
 
 @if(!PREPASS_PIPELINE)
-import mech_art::shaders::scars::{Scar, Skin, add_scar, scarred, unmarked};
+import mech_art::shaders::scars::{Skin, add_scar, scarred, slot_of, unmarked, word};
+@if(!PREPASS_PIPELINE && BINDLESS)
+import mech_art::shaders::scars::settings_of;
 
 struct Battle {
     // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking.
@@ -32,9 +34,10 @@ struct Battle {
     pad: f32,
 }
 
-@group(3) @binding(100) var<uniform> battle: Battle;
-@if(!PREPASS_PIPELINE)
-@group(3) @binding(101) var<storage, read> wounds: array<Scar>;
+@if(BINDLESS)
+@group(3) @binding(101) var<storage> battles: array<Battle>;
+@else
+@group(3) @binding(50) var<uniform> only_battle: Battle;
 
 // Wounds in each part's list. This matches scars.rs.
 const PER_PART: u32 = 16u;
@@ -99,6 +102,11 @@ fn cloud(p: vec3<f32>) -> f32 {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
+    let slot = slot_of(in.instance_index);
+    @if(BINDLESS)
+    let battle = battles[settings_of(slot)];
+    @else
+    let battle = only_battle;
     let tag = mesh_functions::get_tag(in.instance_index);
     let damage = tag_damage(tag);
     let heat = tag_heat(tag);
@@ -157,7 +165,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Wounds, where each shot struck this part.
     let part = tag >> 24u;
-    if part != 0u && battle.kind != 2u && battle.kind != 5u && wounds[part * PER_PART].reach > 0.0 {
+    if part != 0u && battle.kind != 2u && battle.kind != 5u && word(slot, part * PER_PART * 12u + 3u) != 0u {
         let to_world = mesh_functions::get_world_from_local(in.instance_index);
         let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
         let n = normalize(pbr.world_normal * turn);
@@ -165,10 +173,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var marks = unmarked();
         for (var i = 0u; i < PER_PART; i++) {
             // The list has no gaps.
-            if wounds[part * PER_PART + i].reach <= 0.0 {
+            if !add_scar(&marks, slot, part * PER_PART + i, local, n, v, px, globals.time, false) {
                 break;
             }
-            add_scar(&marks, wounds[part * PER_PART + i], local, n, v, px, globals.time, false);
         }
         let now = scarred(marks, Skin(color, rough, metal, light), 1.0);
         color = now.color;

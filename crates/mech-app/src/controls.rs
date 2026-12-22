@@ -1,6 +1,7 @@
 //! Keyboard, mouse and gamepad, gathered each frame and handed to the simulation each tick.
 //! The stick handling is adapted from `bellum-magnum` (`src/engine/gamepad.ts`).
 
+use crate::loading::Loading;
 use crate::sim::{PLAYER, Sim, vec3};
 use crate::{Options, autotest, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
@@ -116,6 +117,7 @@ fn start_or_pause(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
+    loading: Res<Loading>,
 ) {
     let lost_focus = focus.read().any(|event| !event.focused);
     if controls.scripted {
@@ -126,7 +128,8 @@ fn start_or_pause(
     if controls.playing {
         controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus);
     } else {
-        controls.playing = mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
+        let pressed = mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
+        controls.playing = loading.ready && pressed;
     }
     if controls.playing && !was {
         controls.click_held = true;

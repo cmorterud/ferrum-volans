@@ -4,6 +4,7 @@ use crate::Draw;
 use crate::Options;
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
+use crate::loading::Loading;
 use crate::sim::{Shown, Sim};
 use bevy::prelude::*;
 use mech_sim::TICKS_PER_SECOND;
@@ -45,6 +46,7 @@ enum Piece {
     Frames,
     Help,
     Waiting,
+    Invitation,
 }
 
 pub fn plugin(app: &mut App) {
@@ -150,7 +152,7 @@ fn build(mut commands: Commands, options: Res<Options>) {
         Piece::Waiting,
         middle,
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![(Text::new("Click to play, or press A on a pad"), small(34.0))],
+        children![(Piece::Invitation, Text::new("Getting ready"), small(34.0))],
     ));
 }
 
@@ -192,6 +194,7 @@ fn words(
     sim: Res<Sim>,
     shown: Res<Shown>,
     stats: Res<FrameStats>,
+    loading: Res<Loading>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -233,6 +236,7 @@ fn words(
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 format!("you {} : {lost} bot", mech.kills)
             }
+            Piece::Invitation if loading.ready => "Click to play, or press A on a pad".into(),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };

@@ -13,6 +13,7 @@ mod controls;
 mod effects;
 mod frame_stats;
 mod hud;
+mod loading;
 mod offscreen;
 mod panel;
 mod scene;
@@ -100,6 +101,7 @@ fn main() {
         .configure_sets(Update, (Draw::Mech, Draw::Camera, Draw::Effects, Draw::Hud).chain())
         .add_plugins((
             offscreen::plugin,
+            loading::plugin,
             sim::plugin,
             controls::plugin,
             scene::plugin,

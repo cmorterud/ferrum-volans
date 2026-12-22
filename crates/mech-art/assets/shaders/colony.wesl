@@ -55,6 +55,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 add_scar(&marks, scars[(word >> 16u) - 1u], p, pbr.world_normal, pbr.V, px, globals.time, brittle);
             }
         }
+        // Only where markings are drawn. A shader that may throw away a pixel, for whatever reason,
+        // has every hidden surface worked out in full.
+        @if(MAY_DISCARD)
         if surface.kind == 2u && marks.bare > 0.5 {
             discard;
         }

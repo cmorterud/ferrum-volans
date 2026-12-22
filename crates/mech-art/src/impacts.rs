@@ -91,7 +91,7 @@ struct Flash {
     life: f32,
 }
 
-const LIGHTS: usize = 6;
+const LIGHTS: usize = 3;
 /// Places burning at once.
 const EMBERS: usize = 36;
 /// Nearer than this an effect has all its pieces, in meters.
@@ -716,6 +716,8 @@ pub fn carry_on(
         visibility.set_if_neq(Visibility::Inherited);
         at.translation = flash.at;
         light.intensity = flash.strength * left * left;
+        // Each light costs time on everything in its reach, so it ends where the sun drowns it.
+        light.range = (light.intensity / 9_000.0).sqrt().clamp(4.0, 170.0);
         light.color = Color::linear_rgb(flash.color.x, flash.color.y, flash.color.z);
     }
 }

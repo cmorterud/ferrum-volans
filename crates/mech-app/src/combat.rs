@@ -148,7 +148,7 @@ fn build(
     }
     for index in 0..LIGHTS {
         let light = PointLight { intensity: 0.0, range: 220.0, radius: 2.0, ..default() };
-        commands.spawn((FlashLight(index), light, Transform::default()));
+        commands.spawn((FlashLight(index), light, Transform::default(), Visibility::Hidden));
     }
 }
 
@@ -785,14 +785,14 @@ fn draw_particle(particle: &Particle, view: &Transform, glow: &mut Quads, smoke:
     }
 }
 
-fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform)>) {
-    for (FlashLight(index), mut light, mut at) in &mut lights {
+fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform, &mut Visibility)>) {
+    for (FlashLight(index), mut light, mut at, mut visibility) in &mut lights {
         let Some(flash) = combat.flashes.get(*index) else {
-            if light.intensity != 0.0 {
-                light.intensity = 0.0;
-            }
+            // One that is dark still costs time on everything in its reach.
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
+        visibility.set_if_neq(Visibility::Inherited);
         let left = 1.0 - flash.age / flash.life;
         at.translation = flash.at;
         light.intensity = flash.strength * left * left;

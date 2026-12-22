@@ -157,17 +157,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Wounds, where each shot struck this part.
     let part = tag >> 24u;
-    if part != 0u && battle.kind != 2u && battle.kind != 5u {
+    if part != 0u && battle.kind != 2u && battle.kind != 5u && wounds[part * PER_PART].reach > 0.0 {
         let to_world = mesh_functions::get_world_from_local(in.instance_index);
         let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
         let n = normalize(pbr.world_normal * turn);
         let v = normalize(pbr.V * turn);
         var marks = unmarked();
         for (var i = 0u; i < PER_PART; i++) {
-            let scar = wounds[part * PER_PART + i];
-            if scar.reach > 0.0 {
-                add_scar(&marks, scar, local, n, v, px, globals.time, false);
+            // The list has no gaps.
+            if wounds[part * PER_PART + i].reach <= 0.0 {
+                break;
             }
+            add_scar(&marks, wounds[part * PER_PART + i], local, n, v, px, globals.time, false);
         }
         let now = scarred(marks, Skin(color, rough, metal, light), 1.0);
         color = now.color;
@@ -183,6 +184,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.perceptual_roughness = clamp(rough, 0.06, 1.0);
     pbr.material.metallic = metal;
     pbr.material.emissive = vec4(light, pbr.material.emissive.a);
+    // Only in the markings' own shader: one that may throw away a pixel, for whatever reason, has
+    // every hidden surface worked out in full.
+    @if(MAY_DISCARD)
     if battle.kind == 4u && alpha < 0.5 {
         discard;
     }

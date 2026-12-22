@@ -18,6 +18,15 @@ opt-level = 1
 opt-level = 3
 debug = false
 
+# For automatic checks of the app, which only run its small tests: optimizing Bevy for those costs
+# far more time than it saves.
+[profile.ci]
+inherits = "dev"
+
+[profile.ci.package."*"]
+opt-level = 0
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

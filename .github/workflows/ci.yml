@@ -46,4 +46,4 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test the app
-        run: cargo test --locked -p mech-app
+        run: cargo test --locked --profile ci -p mech-app

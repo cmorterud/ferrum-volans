@@ -60,7 +60,15 @@ What is coloured breaks, and stays broken until a restart:
 ## Build a mech
 
 A mech is a part or weapon in each of eight slots. Heavier ones speed up, turn and stop slower, and hits shove them less.
-Pick a design for yourself and one for the bot:
+
+Press Tab, or Y on a gamepad, while the game waits for a click. The editor shows the mech and what it has on the left,
+and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
+and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
+`Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
+The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
+started from: delete that to go back to the standard mechs.
+
+A design can also be picked at the start:
 
 ```bash
 cargo run --release -- --mech kestrel --rival juggernaut
@@ -80,7 +88,8 @@ the path of your file instead of a name.
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
 
 `[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
-The parts all look like the default ones so far.
+The heads, `stonemason`, `crucible`, `breakwater` and `landslide` have no models of their own yet: they are the default ones,
+some made larger or smaller.
 
 ## Tune it
 
@@ -117,6 +126,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
+- The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - `World::checksum` won't compile until a new `Mech` field is added to it.

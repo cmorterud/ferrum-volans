@@ -44,7 +44,7 @@ impl Spray {
         if pull < 0.05 {
             return;
         }
-        for (p, _) in m.exhausts() {
+        for (p, ..) in m.exhausts() {
             for _ in 0..(1.0 + 4.0 * pull) as usize {
                 let o = self.dice.ball().normalize_or(Vec3::Y) * self.dice.range(4.0, 11.0);
                 let life = 0.45 - 0.2 * pull;
@@ -148,7 +148,7 @@ impl Spray {
     pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3) {
         let away = -way;
         let side = m.turn.inverse() * way;
-        let mut from: Vec<Vec3> = m.exhausts().iter().map(|(at, _)| *at).collect();
+        let mut from: Vec<Vec3> = m.exhausts().iter().map(|(at, ..)| *at).collect();
         if side.x.abs() > 0.5 {
             // Moving right, the left shoulder pushes.
             let (part, s) = if side.x > 0.0 { ("shoulder_L", -1.0) } else { ("shoulder_R", 1.0) };
@@ -240,7 +240,7 @@ impl Spray {
         if p < 0.5 {
             return;
         }
-        for (at, way) in m.exhausts() {
+        for (at, way, _) in m.exhausts() {
             let height = at.y - self.floor;
             if height < 14.0 && way.y < -0.2 {
                 // Close to the deck, the jet splashes.
@@ -313,8 +313,8 @@ impl Spray {
     /// The flames themselves, drawn from where the engines are this frame.
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
         let (p, c) = (m.drive.thrust, m.drive.charge);
-        for (at, way) in m.exhausts() {
-            fx.flame(at, way, 1.2, p.min(1.5), self.now);
+        for (at, way, bore) in m.exhausts() {
+            fx.flame(at, way, bore, p.min(1.5), self.now);
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
                 fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, Vec3::new(2.4, 3.6, 7.0) * c);

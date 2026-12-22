@@ -7,6 +7,7 @@
 pub mod colony;
 pub mod fx;
 pub mod impacts;
+pub mod kit;
 pub mod loose;
 pub mod mech;
 pub mod models;
@@ -37,7 +38,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"

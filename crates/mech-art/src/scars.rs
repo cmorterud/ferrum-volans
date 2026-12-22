@@ -157,6 +157,8 @@ pub struct Scars {
     great: Ring,
     small: Ring,
     parts: Vec<Part>,
+    /// Numbers of parts that are gone, to be given out again.
+    free: Vec<u32>,
     colony_changed: bool,
     parts_changed: bool,
     pub(crate) list: Handle<ShaderBuffer>,
@@ -171,6 +173,7 @@ impl FromWorld for Scars {
             great: Ring::new(GREAT),
             small: Ring::new(SMALL),
             parts: Vec::new(),
+            free: Vec::new(),
             colony_changed: false,
             parts_changed: false,
             list: buffers.add(card!(vec![NOTHING; GREAT + SMALL])),
@@ -183,11 +186,22 @@ impl FromWorld for Scars {
 impl Scars {
     /// A number for one more part that can be scarred, or 0 when they have run out.
     pub(crate) fn new_part(&mut self) -> u32 {
+        if let Some(part) = self.free.pop() {
+            return part;
+        }
         if self.parts.len() + 1 >= PARTS {
             return 0;
         }
         self.parts.push(Part { great: Ring::new(PART_GREAT), small: Ring::new(PART_SMALL) });
         self.parts.len() as u32
+    }
+
+    /// Takes a number back.
+    pub(crate) fn no_part(&mut self, part: u32) {
+        if part != 0 {
+            self.heal(part);
+            self.free.push(part);
+        }
     }
 
     pub(crate) fn wound(&mut self, part: u32, scar: Scar) {
@@ -321,6 +335,7 @@ mod tests {
             great: Ring::new(GREAT),
             small: Ring::new(SMALL),
             parts: Vec::new(),
+            free: Vec::new(),
             colony_changed: false,
             parts_changed: false,
             list: Handle::default(),

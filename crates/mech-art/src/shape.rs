@@ -86,6 +86,20 @@ impl Shape {
         self.triangles.is_empty()
     }
 
+    /// The middle of its foremost end, which is where a gun's shots come out.
+    pub fn front(&self) -> Option<Vec3> {
+        let end = self.whole?.min.z + 0.2;
+        let ahead = Bounds::around(self.triangles.iter().flat_map(|t| t.corners).filter(|p| p.z <= end));
+        Some((ahead.min + ahead.max) / 2.0)
+    }
+
+    /// High on one side of it, `side` being -1 or 1, toward the back, where a gun throws out its empty casings.
+    pub fn port(&self, side: f32) -> Option<Vec3> {
+        let Bounds { min, max } = self.whole?;
+        let middle = (min + max) / 2.0;
+        Some(Vec3::new(middle.x + side * (max.x - min.x) * 0.4, min.y.lerp(max.y, 0.8), max.z.lerp(min.z, 0.35)))
+    }
+
     /// Whether any of it may be within `reach` of `at`.
     pub fn near(&self, at: Vec3, reach: f32) -> bool {
         self.whole.is_some_and(|b| at.clamp(b.min, b.max).distance_squared(at) < reach * reach)

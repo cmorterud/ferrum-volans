@@ -125,18 +125,6 @@ fn from_feet(at: Vec3, now: Vec3, velocity: Vec3) -> Vec3 {
     off(shares.into_iter().min_by(|a, b| miss(a).total_cmp(&miss(b))).unwrap_or(1.0))
 }
 
-/// The gun in a hand of the drawn mech: the end of its barrel, and where a casing leaves it and which way.
-fn gun(body: &Body, left: bool) -> (Vec3, (Vec3, Vec3)) {
-    let right = body.direction("torso", Vec3::X);
-    if left {
-        let port = body.point("rotary_L", Vec3::new(-4.8, 7.6, -5.4));
-        (body.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6)), (port, (Vec3::Y * 0.7 - right).normalize()))
-    } else {
-        let port = body.point("lance_R", Vec3::new(4.7, 7.6, -5.6));
-        (body.point("lance_R", Vec3::new(4.1, 7.28, -10.6)), (port, (Vec3::Y * 0.8 + right).normalize()))
-    }
-}
-
 fn corners(solid: &mech_sim::Solid) -> (Vec3, Vec3) {
     (vec3(solid.min), vec3(solid.max))
 }
@@ -183,7 +171,7 @@ fn strike(
                 let from = vec3(at) - vec3(sim.world.mechs[event.mech].position) + shown.0[event.mech].position;
                 let hand = [Slot::RightHand, Slot::LeftHand].into_iter().find(|hand| hand.mount() == usize::from(mount));
                 let (at, port) = hand.map_or((from, None), |hand| {
-                    let (muzzle, port) = gun(body, hand == Slot::LeftHand);
+                    let (muzzle, port) = body.gun(hand == Slot::LeftHand);
                     (muzzle, Some(port))
                 });
                 let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Shell));

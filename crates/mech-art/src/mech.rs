@@ -197,6 +197,10 @@ const LAND: &[Joint] = &[
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
 
+/// How far the petals of the default engine are from its middle.
+const RING: f32 = 1.1;
+
+#[derive(Clone)]
 struct Node {
     name: String,
     base: String,
@@ -207,6 +211,8 @@ struct Node {
     speed: Vec3,
     /// For petals and radiators: the way out from the engine's middle.
     out: Option<Vec3>,
+    /// How much thicker or thinner the piece alone is.
+    bulk: Vec3,
     world: Affine3A,
     entity: Entity,
     shape: Arc<Shape>,
@@ -214,7 +220,7 @@ struct Node {
     scars: u32,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Mech {
     nodes: Vec<Node>,
     pub drive: Drive,
@@ -239,6 +245,7 @@ pub struct Piece {
     pub name: String,
     pub parent: Option<String>,
     pub rest: Vec3,
+    pub bulk: Vec3,
     pub entity: Entity,
     pub shape: Arc<Shape>,
     pub scars: u32,
@@ -276,8 +283,17 @@ fn quat(a: Vec3) -> Quat {
     Quat::from_euler(EulerRot::YXZ, a.y.to_radians(), a.x.to_radians(), a.z.to_radians())
 }
 
+impl Node {
+    /// From the space its model was made in to the world, as it is drawn.
+    fn drawn(&self) -> Affine3A {
+        self.world * Affine3A::from_scale(self.bulk)
+    }
+}
+
 impl Mech {
     pub fn new(mut pieces: Vec<Piece>) -> Self {
+        // The fan turns in the middle of the engine, which needn't be where the engine swings.
+        let axes = ["fan_R", "fan_L"].map(|fan| pieces.iter().find(|p| p.name == fan).map_or(Vec3::ZERO, |p| p.rest));
         // Parents first, so one pass settles every joint.
         let mut nodes: Vec<Node> = Vec::new();
         while !pieces.is_empty() {
@@ -292,8 +308,10 @@ impl Mech {
                     let p = pieces.remove(i);
                     let left = p.name.ends_with("_L");
                     let base = p.name.trim_end_matches("_L").trim_end_matches("_R").to_string();
-                    let out = (base.starts_with("petal") || base.starts_with("vane"))
-                        .then(|| (p.rest * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero());
+                    let out = (base.starts_with("petal") || base.starts_with("vane")).then(|| {
+                        let axis = axes[usize::from(left)];
+                        ((p.rest - axis) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero()
+                    });
                     nodes.push(Node {
                         base,
                         left,
@@ -302,6 +320,7 @@ impl Mech {
                         angle: Vec3::ZERO,
                         speed: Vec3::ZERO,
                         out,
+                        bulk: p.bulk,
                         world: Affine3A::IDENTITY,
                         entity: p.entity,
                         shape: p.shape,
@@ -332,6 +351,19 @@ impl Mech {
             m.step(1.0 / 60.0);
         }
         m
+    }
+
+    /// Goes on from the stance and the state another body is in, so that one can take its place
+    /// without a jump.
+    pub fn take_over(&mut self, other: &Self) {
+        for node in &mut self.nodes {
+            if let Some(same) = other.nodes.iter().find(|same| same.name == node.name) {
+                (node.angle, node.speed) = (same.angle, same.speed);
+            }
+        }
+        (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
+        (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
+        (self.planted, self.swing, self.turned) = (other.planted, other.swing, other.turned);
     }
 
     fn want(&self, n: &Node) -> Vec3 {
@@ -501,10 +533,19 @@ impl Mech {
         self.nodes.iter().find(|n| n.name == part).map_or(d, |n| n.world.transform_vector3(d)).normalize_or(d)
     }
 
-    /// Where each main engine's flame starts, and which way it points.
-    pub fn exhausts(&self) -> [(Vec3, Vec3); 2] {
-        [("engine_R", 1.0), ("engine_L", -1.0)]
-            .map(|(part, s)| (self.point(part, Vec3::new(2.15 * s, 13.3 - 5.6, 3.0)), self.direction(part, Vec3::NEG_Y)))
+    /// Where each main engine's flame starts, which way it points, and how wide it is.
+    pub fn exhausts(&self) -> [(Vec3, Vec3, f32); 2] {
+        ["R", "L"].map(|side| {
+            let find = |part: &str| self.nodes.iter().find(|n| n.base == part && n.left == (side == "L"));
+            let Some(engine) = find("engine") else { return (self.at, Vec3::NEG_Y, 0.0) };
+            // Inside the ring of petals, however large it is.
+            let axis = find("fan").map_or(Vec3::ZERO, |fan| fan.rest);
+            let petal = find("petal0").map_or(axis + Vec3::new(RING, -4.6, 0.0), |petal| petal.rest);
+            let wide = (petal - axis).xz().length() / RING;
+            let mouth = Vec3::new(axis.x, petal.y - wide, axis.z);
+            let way = engine.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
+            (engine.world.transform_point3(mouth), way, 1.2 * wide)
+        })
     }
 
     /// The small thrusters: calves, pack and skirts.
@@ -533,7 +574,11 @@ impl Mech {
     /// Every part's name, entity and place. Parts are drawn where the joints put them, so their
     /// entities have no parents of their own.
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
-        self.nodes.iter().map(|n| (n.name.as_str(), n.entity, Transform::from_matrix(Mat4::from(n.world))))
+        self.nodes.iter().map(|n| {
+            let mut place = Transform::from_matrix(Mat4::from(n.world));
+            place.scale *= n.bulk;
+            (n.name.as_str(), n.entity, place)
+        })
     }
 
     /// How damaged a part is, from 0 to 1.
@@ -547,11 +592,11 @@ impl Mech {
     pub fn first_touch(&self, from: Vec3, way: Vec3, far: f32) -> Option<(usize, Touch)> {
         let mut best: Option<(usize, Touch)> = None;
         for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| !n.shape.is_empty()) {
-            let local = n.world.inverse();
+            let local = n.drawn().inverse();
             let limit = best.map_or(far, |(_, touch)| touch.far);
             let (from, way) = (local.transform_point3(from), local.transform_vector3(way));
             if let Some(touch) = n.shape.first_touch(from, way, limit, self.damage(&n.name)) {
-                let (at, out) = (n.world.transform_point3(touch.at), n.world.transform_vector3(touch.out));
+                let (at, out) = (n.drawn().transform_point3(touch.at), (local.matrix3.transpose() * touch.out).normalize());
                 best = Some((i, Touch { far: touch.far, at, out }));
             }
         }
@@ -562,10 +607,11 @@ impl Mech {
     /// struck and on the ones it reaches over to.
     pub fn wound(&self, scars: &mut Scars, scar: Scar) {
         for n in self.nodes.iter().filter(|n| n.scars != 0) {
-            let local = n.world.inverse();
+            let (drawn, local) = (n.drawn(), n.drawn().inverse());
             let at = local.transform_point3(scar.at);
             if n.shape.near(at, scar.reach * 0.7) {
-                let (out, way) = (local.transform_vector3(scar.out), local.transform_vector3(scar.way));
+                let out = (drawn.matrix3.transpose() * scar.out).normalize();
+                let way = local.transform_vector3(scar.way).normalize();
                 scars.wound(n.scars, Scar { at, out, way, ..scar });
             }
         }
@@ -573,11 +619,29 @@ impl Mech {
 
     /// A place on a part, in the part's own space and back, for what stays with it.
     pub fn to_part(&self, part: usize, at: Vec3) -> Vec3 {
-        self.nodes[part].world.inverse().transform_point3(at)
+        self.nodes[part].drawn().inverse().transform_point3(at)
     }
 
     pub fn from_part(&self, part: usize, at: Vec3) -> Vec3 {
-        self.nodes[part].world.transform_point3(at)
+        self.nodes[part].drawn().transform_point3(at)
+    }
+
+    /// Gives back the lists its scars were kept in, once it is no longer drawn.
+    pub fn let_go(&self, scars: &mut Scars) {
+        self.nodes.iter().for_each(|n| scars.no_part(n.scars));
+    }
+
+    /// The gun in a hand: the end of its barrel, and where an empty casing leaves it and which way.
+    pub fn gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
+        let side = if left { -1.0 } else { 1.0 };
+        let find = |bases: &[&str]| self.nodes.iter().find(|n| n.left == left && bases.contains(&n.base.as_str()));
+        let body = find(&["gun", "rotary", "lance"]);
+        let place = |n: Option<&Node>, spot: &dyn Fn(&Shape) -> Option<Vec3>| {
+            n.and_then(|n| Some(n.drawn().transform_point3(spot(&n.shape)?))).unwrap_or(self.at + Vec3::Y * 9.0)
+        };
+        let muzzle = place(find(&["barrels"]).or(body), &Shape::front);
+        let way = (Vec3::Y * 0.8 + self.direction("torso", Vec3::X * side)).normalize();
+        (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
 
     /// Takes all its scars away.
@@ -647,6 +711,7 @@ mod tests {
                 name: name.into(),
                 parent: parent.map(Into::into),
                 rest: rest.into(),
+                bulk: Vec3::ONE,
                 entity: Entity::PLACEHOLDER,
                 shape: Arc::default(),
                 scars: 0,

@@ -186,25 +186,13 @@ pub fn run(
     near.at = if show.gun.is_some() { Vec3::new(-60.0, 0.0, 60.0) } else { Vec3::new(-300.0, 0.0, 300.0) };
     near.grounded = true;
     near.step(STEP);
-    let (muzzle, breech, way) = (
-        near.point("lance_R", Vec3::new(4.1, 7.28, -10.6)),
-        near.point("lance_R", Vec3::new(4.7, 7.6, -5.6)),
-        near.direction("lance_R", Vec3::NEG_Z),
-    );
-    let (spin, port, left) = (
-        near.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6)),
-        near.point("rotary_L", Vec3::new(-4.8, 7.6, -5.4)),
-        near.direction("rotary_L", Vec3::NEG_Z),
-    );
-    let right = near.direction("torso", Vec3::X);
     if let Some((weapon, until)) = show.gun {
         let gap = if weapon == Weapon::Rotary { 0.083 } else { 5.0 };
         let shots = |t: f32| ((t - 0.2) / gap).floor();
         if t >= 0.2 && t < until && shots(t) != shots(before) {
-            let (at, way, breech) = match weapon {
-                Weapon::Rotary => (spin, left, (port, (-right + Vec3::Y * 0.7 + Vec3::Z * 0.25).normalize())),
-                _ => (muzzle, way, (breech, (right + Vec3::Y * 0.8 + Vec3::Z * 0.3).normalize())),
-            };
+            let left = weapon == Weapon::Rotary;
+            let (at, breech) = near.gun(left);
+            let way = near.direction(if left { "gun_L" } else { "gun_R" }, Vec3::NEG_Z);
             impacts.fire(
                 &mut fx,
                 &mut loose,

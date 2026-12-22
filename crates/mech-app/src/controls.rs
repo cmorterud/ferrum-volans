@@ -3,7 +3,7 @@
 
 use crate::loading::Loading;
 use crate::sim::{PLAYER, Sim, vec3};
-use crate::{Options, autotest, view_tuning::ViewTuning};
+use crate::{Options, autotest, editor, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::AccumulatedMouseMotion;
@@ -56,6 +56,8 @@ pub struct Controls {
     tapped: Buttons,
     /// Whether the game is running, as opposed to waiting for a click.
     pub playing: bool,
+    /// Play starts in this frame, without a click.
+    pub begin: bool,
     /// Whether the view turns to follow what is locked.
     pub tracking: bool,
     /// The click that started play is still down, and isn't a shot.
@@ -95,7 +97,9 @@ pub fn plugin(app: &mut App) {
     let scripted = app.world().resource::<Options>().autotest.is_some();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
-        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        (start_or_pause.run_if(not(editor::open)), hold, window_keys, read, track)
+            .chain()
+            .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
     );
 }
 
@@ -127,7 +131,8 @@ fn start_or_pause(
     if controls.playing {
         controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus);
     } else {
-        let pressed = mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
+        let begin = std::mem::take(&mut controls.begin);
+        let pressed = begin || mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
         controls.playing = loading.ready && pressed;
     }
     if controls.playing && !was {

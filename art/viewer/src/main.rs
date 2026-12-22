@@ -32,6 +32,7 @@ use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
     impacts,
+    kit::Kit,
     loose::{self, Loose},
     mech::Mech,
     models::{self, Models, Workshop},
@@ -179,10 +180,13 @@ fn furnish(
     } else {
         workshop.colony(&mut commands, root, colony::landmarks());
     }
-    workshop.mech(&mut commands, root, &LIONFISH);
+    // On the range it has the guns that throw out casings.
+    let on_range = job.as_ref().is_some_and(|j| j.name.starts_with("range"));
+    let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
+    workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
     let name = job.as_ref().map_or("", |j| j.name.as_str());
     if matches!(name, "" | "duel" | "wear" | "barrage") || name.starts_with("range") {
-        let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL });
+        let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
     commands.spawn((
@@ -427,7 +431,7 @@ fn place(
             }
         }
         if !extra && let Ok((mut l, mut t)) = light.single_mut() {
-            let [(a, w), (b, _)] = m.exhausts();
+            let [(a, w, _), (b, ..)] = m.exhausts();
             t.translation = (a + b) / 2.0 + w * 2.5;
             l.intensity = 2.6e7 * m.drive.thrust.max(m.drive.charge * 0.6).powi(2);
             // Charging burns blue white; the flame itself is orange.

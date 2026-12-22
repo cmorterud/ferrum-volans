@@ -64,7 +64,7 @@ impl MaterialExtension for Scarred {
 }
 
 /// The three paints a mech is recognized by. Change these to recolor it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Livery {
     pub armor: Vec3,
     pub accent: Vec3,

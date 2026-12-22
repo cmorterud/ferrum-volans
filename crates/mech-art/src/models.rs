@@ -194,7 +194,6 @@ impl Workshop<'_> {
                 parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),
                 name,
                 rest: node.transform.translation,
-                size: build.size,
                 bulk: build.bulk,
                 entity: part,
             });

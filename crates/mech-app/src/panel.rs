@@ -254,7 +254,7 @@ fn from_file(text: &str, movement: &mut Tuning, view: &mut ViewTuning) -> Vec<St
 
 fn load(mut sim: ResMut<Sim>, mut view: ResMut<ViewTuning>, options: Res<crate::Options>) {
     // A scripted run is for comparing, so it always uses the defaults.
-    if options.autotest.is_some() {
+    if options.scripted() {
         return;
     }
     let text = match std::fs::read_to_string(FILE) {

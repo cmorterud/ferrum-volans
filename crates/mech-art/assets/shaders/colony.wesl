@@ -4,6 +4,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_fragment::pbr_input_from_standard_material,
+    pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
     mesh_view_bindings::globals,
 };
 import mech_art::shaders::scars::{Skin, add_scar, scarred, slot_of, unmarked, word};
@@ -80,7 +81,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.N = normalize(pbr.N + marks.bump);
     }
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(pbr);
+    // Only --profile switches the lighting off.
+    if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
+        out.color = pbr.material.base_color;
+    } else {
+        out.color = apply_pbr_lighting(pbr);
+    }
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

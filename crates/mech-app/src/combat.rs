@@ -109,7 +109,7 @@ pub struct Combat {
 
 /// One of the two meshes, by whether it glows.
 #[derive(Component)]
-struct Batch(bool);
+pub struct Batch(bool);
 
 #[derive(Component)]
 struct FlashLight(usize);

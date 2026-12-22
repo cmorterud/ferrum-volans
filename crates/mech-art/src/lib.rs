@@ -13,6 +13,7 @@ pub mod mech;
 pub mod models;
 pub mod moves;
 pub mod scars;
+pub mod shadows;
 pub mod shape;
 pub mod sky;
 pub mod surfaces;
@@ -55,10 +56,11 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<fx::FxMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
+        .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
-        .add_systems(Update, models::prepare)
+        .add_systems(Update, (models::prepare, shadows::take_over))
         .add_systems(PostUpdate, scars::upload);
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));

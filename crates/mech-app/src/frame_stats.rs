@@ -15,7 +15,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 const LINE: Duration = Duration::from_secs(10);
 /// A frame this long is felt as a freeze, and is logged on its own.
 const FREEZE: Duration = Duration::from_millis(50);
-const FILE: &str = "logs/frame-times.csv";
+pub const FILE: &str = "logs/frame-times.csv";
 
 /// A run of frames boiled down.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

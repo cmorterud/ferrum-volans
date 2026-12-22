@@ -13,7 +13,7 @@ struct Spent(BTreeMap<String, (f64, u32)>);
 
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
-    if options.shots.is_some() && !options.only_shots {
+    if options.autotest.is_some() && options.shots.is_some() && !options.only_shots {
         app.add_plugins(RenderDiagnosticsPlugin).init_resource::<Spent>().add_systems(Last, (add_up, report).chain());
     }
 }

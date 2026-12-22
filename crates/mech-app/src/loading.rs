@@ -25,6 +25,13 @@ pub struct Loading {
     quiet: u32,
 }
 
+impl Loading {
+    /// How many things the graphics card still has to prepare.
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Loading>().add_systems(First, judge);
     app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, count);

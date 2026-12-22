@@ -28,7 +28,7 @@ C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   Esc pause   F11 full screen   V vsync
 M sound on and off   - and = volume
-F1 hide this   F2 tuning   F4 plain look";
+F1 hide this   F2 tuning   F4 plain look   F6 sharpness";
 
 /// What a kind of weapon is called over its bar and among the keys, and its color.
 fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
@@ -152,7 +152,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
-    let keys = if options.autotest.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    let keys = if options.scripted() { Visibility::Hidden } else { Visibility::Inherited };
     commands.spawn((keys, Piece::Help, Text::new(help(loadout)), small(14.0), grey, corner(auto(), px(14))));
     commands.spawn((
         Piece::Waiting,

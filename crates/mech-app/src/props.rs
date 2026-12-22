@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn pieces_come_to_rest_on_what_is_under_them() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(default())).init_resource::<Time>().add_systems(Update, tumble);
+        app.insert_resource(Sim::new(default(), &[default(); 2])).init_resource::<Time>().add_systems(Update, tumble);
         let half = Vec3::new(2.0, 1.0, 0.5);
         let mut drop = |at: Vec3, velocity: Vec3| {
             let piece = Piece { velocity, spin: Vec3::ONE, half, moving: true, ..default() };

@@ -1,8 +1,11 @@
 //! Drives a mech the way a person does: it looks at the world, turns its aim no faster than its
 //! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
 
+use crate::combat::Weapon;
+use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech};
+use crate::tuning::Tuning;
 use crate::world::World;
 
 /// What it remembers from tick to tick. Part of the game's state: copy it along with the [`World`].
@@ -23,8 +26,8 @@ pub struct Bot {
     /// Ticks until a dodge it decided on, and until it will consider another. 0 is none.
     dodge_in: u16,
     dodge_rest: u16,
-    /// Ticks each weapon stays quiet once it is loaded: cannon, missiles, plasma.
-    patience: [u16; 3],
+    /// Ticks each weapon stays quiet once it is loaded, by mount.
+    patience: [u16; MOUNTS],
 }
 
 impl Bot {
@@ -53,7 +56,8 @@ impl Bot {
 
     /// What it does this tick with the mech at `me`.
     pub fn think(&mut self, world: &World, me: usize) -> Input {
-        let tuning = &world.tuning;
+        // Its own mech's numbers, and the game's for how it plays.
+        let tuning = &world.tuning_of(me);
         let mech = &world.mechs[me];
         for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
             *timer = timer.saturating_sub(1);
@@ -72,7 +76,7 @@ impl Bot {
         self.look_at(target, mech, turn_per_tick(tuning.bot_aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if tuning.bot_moves > 0 {
-            self.move_about(world, mech, target, far, sight, &mut input);
+            self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
@@ -89,8 +93,8 @@ impl Bot {
         self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
     }
 
-    fn move_about(&mut self, world: &World, mech: &Mech, target: &Mech, far: Fp, sight: bool, input: &mut Input) {
-        let tuning = &world.tuning;
+    fn move_about(&mut self, world: &World, tuning: &Tuning, mech: &Mech, target: &Mech, far: Fp, input: &mut Input) {
+        let sight = self.lost_ticks == 0;
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < 65 { -self.strafe } else { self.strafe };
             self.strafe_ticks = 45 + self.roll(100);
@@ -172,22 +176,28 @@ impl Bot {
 
     fn shoot(&mut self, world: &World, mech: &Mech, far: Fp, input: &mut Input) {
         let wait = ticks(world.tuning.bot_wait);
-        let weapons = &mech.weapons;
         // It waits for a lock: a shot without one is a guess.
-        let ready = [
-            (weapons.cannon_wait == 0 && mech.locked, Buttons::CANNON, 1),
-            (weapons.missile_wait == 0 && mech.locked, Buttons::MISSILES, 3),
-            (weapons.plasma_wait == 0 && mech.locked && far < 420, Buttons::PLASMA, 2),
-        ];
-        for (index, (ready, button, slow)) in ready.into_iter().enumerate() {
-            if !ready {
+        for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
+            let (reaches, slow) = match mech.loadout.weapon(slot) {
+                Weapon::Cannon => (true, 1),
+                Weapon::Missile => (true, 3),
+                Weapon::Plasma => (far < 420, 2),
+                Weapon::Rotary => (far < 600, 2),
+                Weapon::Shell => (true, 1),
+            };
+            // It keeps the trigger down on what has to be held.
+            if mech.loadout.weapon(slot) == Weapon::Rotary && mech.weapons[index].left > 0 {
+                input.buttons = input.buttons.with(slot.button());
+                continue;
+            }
+            if mech.weapons[index].wait > 0 || !mech.locked || !reaches {
                 continue;
             }
             if self.patience[index] > 0 {
                 self.patience[index] -= 1;
                 continue;
             }
-            input.buttons = input.buttons.with(button);
+            input.buttons = input.buttons.with(slot.button());
             self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
         }
     }

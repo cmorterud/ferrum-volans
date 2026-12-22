@@ -1,0 +1,264 @@
+//! What a mech is made of: one item in each slot, and what they add up to.
+//!
+//! An item changes some of the numbers in [`Tuning`] and has a weight. A heavier mech speeds up, turns
+//! and stops slower, and hits shove it less. Every combination works. The items are in [`crate::parts`].
+//!
+//! Only what changes how a mech plays is here. Paint and pieces for show belong to the app, so they
+//! can't reach the simulation.
+
+use crate::combat::Weapon;
+use crate::math::{Fp, fp_int, mul};
+use crate::mech::Buttons;
+use crate::parts::{DEFAULT, ITEMS};
+use crate::tuning::{Param, Tuning, param};
+
+/// Where an item goes on a mech.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Head,
+    Torso,
+    Arms,
+    /// With the hips.
+    Legs,
+    Engines,
+    // The weapons, in the order they fire within a tick.
+    RightHand,
+    Shoulders,
+    LeftHand,
+}
+
+pub const SLOTS: usize = 8;
+/// How many of the slots hold a weapon.
+pub const MOUNTS: usize = 3;
+
+/// What kind of slot an item is made for. Either hand takes any hand weapon.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Fits {
+    Head,
+    Torso,
+    Arms,
+    Legs,
+    Engines,
+    Hand,
+    Shoulders,
+}
+
+impl Slot {
+    pub const ALL: [Self; SLOTS] =
+        [Self::Head, Self::Torso, Self::Arms, Self::Legs, Self::Engines, Self::RightHand, Self::Shoulders, Self::LeftHand];
+    pub const MOUNTS: [Self; MOUNTS] = [Self::RightHand, Self::Shoulders, Self::LeftHand];
+
+    /// Its name in a saved design.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Torso => "torso",
+            Self::Arms => "arms",
+            Self::Legs => "legs",
+            Self::Engines => "engines",
+            Self::RightHand => "right_hand",
+            Self::Shoulders => "shoulders",
+            Self::LeftHand => "left_hand",
+        }
+    }
+
+    pub const fn takes(self) -> Fits {
+        match self {
+            Self::Head => Fits::Head,
+            Self::Torso => Fits::Torso,
+            Self::Arms => Fits::Arms,
+            Self::Legs => Fits::Legs,
+            Self::Engines => Fits::Engines,
+            Self::RightHand | Self::LeftHand => Fits::Hand,
+            Self::Shoulders => Fits::Shoulders,
+        }
+    }
+
+    /// Everything that could go here.
+    pub fn choices(self) -> impl Iterator<Item = &'static Item> {
+        ITEMS.iter().filter(move |item| item.fits == self.takes())
+    }
+
+    /// Its place among the weapons, in [`crate::Mech::weapons`] and [`Rig::weapons`].
+    ///
+    /// # Panics
+    /// If it doesn't hold a weapon.
+    pub fn mount(self) -> usize {
+        Self::MOUNTS.iter().position(|mount| *mount == self).expect("a slot for a weapon")
+    }
+
+    /// The button that fires it.
+    pub(crate) fn button(self) -> Buttons {
+        [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][self.mount()]
+    }
+}
+
+/// A part or a weapon.
+#[derive(Debug)]
+pub struct Item {
+    /// Its name in a saved design, which never changes.
+    pub id: &'static str,
+    /// Its name on the screen.
+    pub name: &'static str,
+    pub about: &'static str,
+    pub fits: Fits,
+    /// How it fires, if it is a weapon.
+    pub fires: Option<Weapon>,
+    /// Tons.
+    pub weight: i32,
+    /// What it changes. A weapon's changes are its own, and a part's are the whole mech's, weapons included.
+    pub changes: &'static [Change],
+}
+
+/// One number that an item changes.
+#[derive(Debug)]
+pub struct Change {
+    pub param: &'static Param,
+    pub by: By,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum By {
+    Times(Fp),
+    /// For what is counted: missiles, waves, orbs.
+    Plus(Fp),
+}
+
+impl Change {
+    fn apply(&self, tuning: &mut Tuning) {
+        let value = self.param.get(tuning);
+        let changed = match self.by {
+            By::Times(factor) => mul(value, factor),
+            By::Plus(more) => value + more,
+        };
+        self.param.set(tuning, changed);
+    }
+}
+
+/// Why an item can't go in a slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Misfit {
+    NoSuchItem,
+    WrongSlot,
+}
+
+/// One item in each slot.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Loadout {
+    /// Places in [`ITEMS`], by [`Slot`].
+    items: [u8; SLOTS],
+}
+
+impl Default for Loadout {
+    fn default() -> Self {
+        let place = |id| ITEMS.iter().position(|item| item.id == id).expect("a default is one of the items");
+        Self { items: DEFAULT.map(|id| place(id) as u8) }
+    }
+}
+
+impl Loadout {
+    pub fn get(&self, slot: Slot) -> &'static Item {
+        &ITEMS[usize::from(self.items[slot as usize])]
+    }
+
+    /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.
+    pub fn set(&mut self, slot: Slot, id: &str) -> Result<(), Misfit> {
+        let place = ITEMS.iter().position(|item| item.id == id).ok_or(Misfit::NoSuchItem)?;
+        if ITEMS[place].fits != slot.takes() {
+            return Err(Misfit::WrongSlot);
+        }
+        self.items[slot as usize] = place as u8;
+        Ok(())
+    }
+
+    /// How the weapon in this slot fires.
+    ///
+    /// # Panics
+    /// If it isn't a slot for a weapon.
+    pub fn weapon(&self, slot: Slot) -> Weapon {
+        self.get(slot).fires.expect("a slot for a weapon")
+    }
+
+    /// Tons, all together.
+    pub fn weight(&self) -> i32 {
+        Slot::ALL.iter().map(|slot| self.get(*slot).weight).sum()
+    }
+
+    /// What it all adds up to, starting from the game's own numbers.
+    pub fn rig(&self, game: &Tuning) -> Rig {
+        let mut body = *game;
+        let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| item.fires.is_none());
+        for change in parts.flat_map(|part| part.changes) {
+            change.apply(&mut body);
+        }
+        let weight = fp_int(self.weight());
+        let lightness = REFERENCE_WEIGHT / weight;
+        // The default mech is left exactly as it is, to the last bit.
+        if lightness != Fp::ONE {
+            for &(param, share) in SLOWED_BY_WEIGHT {
+                let slowed = mul(param.get(&body), Fp::ONE + mul(lightness - Fp::ONE, share));
+                param.set(&mut body, slowed);
+            }
+            for param in DRAWN_OUT_BY_WEIGHT {
+                let longer = mul(param.get(&body), weight / REFERENCE_WEIGHT);
+                param.set(&mut body, longer);
+            }
+        }
+        let weapons = Slot::MOUNTS.map(|slot| {
+            let mut weapon = body;
+            for change in self.get(slot).changes {
+                change.apply(&mut weapon);
+            }
+            weapon
+        });
+        Rig { body, weapons, weight, lightness }
+    }
+}
+
+/// A mech's own numbers: what its loadout makes of the game's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rig {
+    /// How it moves and what it can take.
+    pub body: Tuning,
+    /// The same with one weapon's changes on top, by [`Slot::mount`]. Only what belongs to how that
+    /// weapon fires means anything here.
+    pub weapons: [Tuning; MOUNTS],
+    /// Tons.
+    pub weight: Fp,
+    /// 1 for the default mech, and more for a lighter one. How far a hit shoves it.
+    pub lightness: Fp,
+}
+
+/// What the default mech weighs, in tons.
+pub const REFERENCE_WEIGHT: Fp = fp_int(100);
+
+/// What more weight takes away from, and how much of the difference it takes: at 1, twice the
+/// weight halves it. Engines push as hard whatever they push, so how fast it gets to a speed takes all of
+/// it, and the speed itself only some.
+const SLOWED_BY_WEIGHT: &[(&Param, Fp)] = &[
+    (&param::walk_accel, Fp::ONE),
+    (&param::boost_accel, Fp::ONE),
+    (&param::air_accel, Fp::ONE),
+    (&param::ground_brake, Fp::ONE),
+    (&param::air_brake, Fp::ONE),
+    (&param::quick_brake, Fp::ONE),
+    (&param::burn_brace_brake, Fp::ONE),
+    (&param::burn_accel, Fp::ONE),
+    (&param::burn_coast_brake, Fp::ONE),
+    (&param::climb_accel, Fp::ONE),
+    (&param::hover_accel, Fp::ONE),
+    (&param::cannon_recoil, Fp::ONE),
+    (&param::rotary_recoil, Fp::ONE),
+    (&param::shell_recoil, Fp::ONE),
+    (&param::walk_speed, Fp::lit("0.5")),
+    (&param::boost_speed, Fp::lit("0.5")),
+    (&param::quick_speed, Fp::lit("0.5")),
+    (&param::burn_speed, Fp::lit("0.5")),
+    (&param::burn_turn, Fp::lit("0.5")),
+    (&param::jump_speed, Fp::lit("0.5")),
+    (&param::climb_speed, Fp::lit("0.5")),
+    (&param::turn_speed, Fp::lit("0.5")),
+];
+
+/// What takes longer the more it weighs.
+const DRAWN_OUT_BY_WEIGHT: &[&Param] = &[&param::boost_spool, &param::landing_time];

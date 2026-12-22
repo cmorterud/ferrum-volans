@@ -209,14 +209,16 @@ impl Combat {
                 ..still(at, life, 0.35, 0.1, Vec3::new(5.0, 2.4, 0.8) + tint * 0.4, Look::Spark)
             });
         }
-        for _ in 0..(5.0 * power.min(3.0)) as u32 {
+        // Smoke is what costs most to draw, so a big blast gets darker smoke rather than more of it.
+        let thick = power.min(2.2);
+        for _ in 0..(5.0 * power.min(1.6)) as u32 {
             let way = self.scatter();
             let (grey, life) = (0.13 + 0.05 * self.dice(), 1.3 + 0.4 * self.dice());
             self.add(Particle {
                 velocity: way * 17.0 * power.sqrt() + Vec3::Y * 5.0,
                 drag: 2.2,
                 solid: 0.55,
-                ..still(at + way * 2.0 * power, life, 3.0 * power, 8.5 * power, Vec3::splat(grey), Look::Smoke)
+                ..still(at + way * 2.0 * power, life, 3.0 * thick, 8.0 * thick, Vec3::splat(grey / thick), Look::Smoke)
             });
         }
         self.flash(at, Vec3::new(1.0, 0.6, 0.3) + tint * 0.15, 6.0e7 * power, 0.28);
@@ -330,9 +332,9 @@ fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, show
             EventKind::Destroyed { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 9.0;
                 combat.explode(at, 5.0, Vec3::new(3.0, 1.6, 0.8));
-                for _ in 0..7 {
+                for _ in 0..5 {
                     let away = combat.scatter() * Vec3::new(13.0, 9.0, 13.0);
-                    let power = 2.0 + combat.dice();
+                    let power = 1.4 + 0.5 * combat.dice();
                     combat.explode(at + away, power, Vec3::new(2.4, 1.0, 0.4));
                 }
                 combat.flash(at, Vec3::new(1.0, 0.65, 0.35), 9.0e8, 0.9);

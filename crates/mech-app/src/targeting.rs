@@ -344,7 +344,7 @@ fn flash(
                     && feedback.hurt > 0.0
                     && let Some(Gradient::Radial(gradient)) = gradient.0.first_mut()
                 {
-                    gradient.stops[1].color = RED.with_alpha(0.3 * feedback.hurt);
+                    gradient.stops[1].color = RED.with_alpha(0.17 * feedback.hurt);
                 }
                 feedback.hurt > 0.0
             }

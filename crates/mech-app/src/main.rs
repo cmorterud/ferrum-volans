@@ -25,6 +25,7 @@ mod props;
 mod props_art;
 mod scene;
 mod sim;
+mod sound;
 mod strikes;
 mod targeting;
 mod view_tuning;
@@ -141,6 +142,7 @@ fn main() {
             frame_stats::plugin,
             (autotest::plugin, gpu_times::plugin),
         ))
+        .add_plugins(sound::plugin)
         .run();
 }
 

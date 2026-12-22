@@ -1,0 +1,258 @@
+//! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
+
+use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
+use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Tuning, Vec3Fp, Weapon, World};
+
+/// Metres walked from one footfall to the next.
+const PACE: f32 = 6.5;
+/// A missile is heard rushing past from this near, in metres.
+const RUSH: f32 = 110.0;
+
+/// Where the camera is and which ways it faces, in the simulation's metres.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Ears {
+    pub at: [f32; 3],
+    pub right: [f32; 3],
+    pub up: [f32; 3],
+    pub back: [f32; 3],
+}
+
+impl Ears {
+    fn offset(&self, at: Vec3Fp) -> Offset {
+        let at = floats(at);
+        let way = [at[0] - self.at[0], at[1] - self.at[1], at[2] - self.at[2]];
+        [self.right, self.up, self.back].map(|axis| dot(axis, way))
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn floats(v: Vec3Fp) -> [f32; 3] {
+    [float(v.x), float(v.y), float(v.z)]
+}
+
+fn float(value: Fp) -> f32 {
+    value.to_num()
+}
+
+/// What a weapon sounds like when it fires and when what it fired goes off. A new weapon gets its
+/// sounds here.
+fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
+    match weapon {
+        Weapon::Cannon => (Sound::Cannon, Sound::BigBlast),
+        Weapon::Missile => (Sound::Missile, Sound::Blast),
+        Weapon::Plasma => (Sound::Plasma, Sound::PlasmaBlast),
+        Weapon::Rotary => (Sound::Gun, Sound::Round),
+        Weapon::Shell => (Sound::Shell, Sound::BigBlast),
+    }
+}
+
+/// How much heavier than usual this mech's weapon is: 1 for a plain one of its kind.
+fn heaviness(world: &World, mech: usize, mount: usize, weapon: Weapon) -> f32 {
+    let damage = |tuning: &Tuning| {
+        float(match weapon {
+            Weapon::Cannon => tuning.cannon_damage,
+            Weapon::Missile => tuning.missile_damage,
+            Weapon::Plasma => tuning.plasma_damage,
+            Weapon::Rotary => tuning.rotary_damage,
+            Weapon::Shell => tuning.shell_damage,
+        })
+    };
+    let ratio = damage(&world.rig(mech).weapons[mount]) / damage(&world.tuning).max(1.0);
+    ratio.clamp(0.4, 3.0).sqrt()
+}
+
+/// Listens on behalf of one mech.
+pub struct Director {
+    me: usize,
+    /// How far each mech has walked since its last footfall.
+    walked: Vec<f32>,
+    /// Whether each mech's rotary cannon was already spinning up.
+    spinning: Vec<bool>,
+    /// Seconds until the next tick of the missile warning.
+    next_warning: f32,
+    /// The dodge cue has been given for what is coming, and may be again after this many seconds.
+    dodge_wait: f32,
+}
+
+impl Director {
+    pub fn new(me: usize) -> Self {
+        Self { me, walked: Vec::new(), spinning: Vec::new(), next_warning: 0.0, dodge_wait: 0.0 }
+    }
+
+    /// What one event sounds like, from here.
+    pub fn hear(&self, world: &World, event: &Event, ears: &Ears) -> Vec<Play> {
+        let mech = &world.mechs[event.mech];
+        let mine = event.mech == self.me;
+        // The player's own mech is always right here, wherever the camera has fallen back to.
+        let place = |sound: Sound| if mine { Play::here(sound) } else { Play::at(sound, ears.offset(mech.middle())) };
+        let there = |sound: Sound, at: Vec3Fp| Play::at(sound, ears.offset(at));
+        let only_mine = |sound: Sound| if mine { vec![Play::here(sound)] } else { Vec::new() };
+        match event.kind {
+            EventKind::Jumped => vec![place(Sound::Jump)],
+            EventKind::Landed { speed } => {
+                let hard = float(speed) / 60.0;
+                vec![place(Sound::Landing).level((0.3 + hard).min(1.3)).pitch(1.15 - 0.2 * hard.min(1.0))]
+            }
+            EventKind::QuickBoost { .. } => vec![place(Sound::QuickBoost)],
+            EventKind::Afterburner { charge } => {
+                vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
+            }
+            EventKind::HitWall { speed } => vec![place(Sound::Crash).level((0.4 + float(speed) / 250.0).min(1.3))],
+            EventKind::Burnout => only_mine(Sound::Burnout),
+            EventKind::Recovered => only_mine(Sound::Recovered),
+            EventKind::LockedOn { target } if target == self.me => vec![Play::here(Sound::LockedBy)],
+            EventKind::LockedOn { .. } => only_mine(Sound::LockedOn),
+            EventKind::CannonWindup => {
+                // Drawn out to end as the shot leaves, however long this one takes.
+                let cannon = (mech.weapons.iter().enumerate())
+                    .filter(|(mount, _)| mech.loadout.weapon(Slot::MOUNTS[*mount]) == Weapon::Cannon)
+                    .map(|(_, mount)| f32::from(mount.windup) / TICKS_PER_SECOND as f32)
+                    .fold(0.05, f32::max);
+                vec![place(Sound::CannonCharge).pitch((0.27 / cannon).clamp(0.3, 2.0))]
+            }
+            EventKind::Launched { weapon, mount, at, .. } => {
+                let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
+                let play = if mine { Play::here(fired) } else { there(fired, at) };
+                vec![play.level(heavy.sqrt()).pitch(1.0 / heavy.sqrt())]
+            }
+            EventKind::Hit { weapon, at, damage, .. } => {
+                // Struck armor is heard through the frame when it is your own.
+                let hard = (0.7 + float(damage) / 300.0).min(1.4);
+                vec![place(Sound::Armor).level(if mine { 1.25 * hard } else { hard }), there(sounds_of(weapon).1, at)]
+            }
+            EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
+            EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
+            EventKind::Staggered => vec![place(Sound::Stagger)],
+            EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
+            EventKind::Respawned => only_mine(Sound::PowerUp),
+            EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
+            EventKind::PropBroken { prop, at, .. } => {
+                let breaks = match world.arena.props()[prop].kind {
+                    PropKind::Cargo => Sound::Crumple,
+                    PropKind::Tank => Sound::FuelTank,
+                    PropKind::Mast => Sound::Snap,
+                    PropKind::Barrier => Sound::Rubble,
+                };
+                vec![there(breaks, at)]
+            }
+        }
+    }
+
+    /// What comes of time going by: footfalls and warnings.
+    pub fn pass(&mut self, world: &World, ears: &Ears, seconds: f32) -> Vec<Play> {
+        let mut plays = Vec::new();
+        self.walked.resize(world.mechs.len(), 0.0);
+        for (index, mech) in world.mechs.iter().enumerate() {
+            let speed = float(mech.velocity.x).hypot(float(mech.velocity.z));
+            // On its thrusters it slides rather than walks.
+            let walks = mech.alive() && mech.grounded && speed > 4.0 && float(mech.thrust) < 0.2;
+            if !walks {
+                // The next step comes soon after it starts again.
+                self.walked[index] = PACE * 0.6;
+                continue;
+            }
+            self.walked[index] += speed * seconds;
+            if self.walked[index] >= PACE {
+                self.walked[index] %= PACE;
+                let step =
+                    if index == self.me { Play::here(Sound::Step) } else { Play::at(Sound::Step, ears.offset(mech.position)) };
+                plays.push(step);
+            }
+        }
+
+        self.spinning.resize(world.mechs.len(), false);
+        for (index, mech) in world.mechs.iter().enumerate() {
+            let spins = (Slot::MOUNTS.iter().zip(&mech.weapons))
+                .any(|(slot, mount)| mount.windup > 0 && mech.loadout.weapon(*slot) == Weapon::Rotary);
+            if spins && !self.spinning[index] {
+                let spin = Sound::SpinUp;
+                plays.push(if index == self.me { Play::here(spin) } else { Play::at(spin, ears.offset(mech.middle())) });
+            }
+            self.spinning[index] = spins;
+        }
+
+        let threats = world.threats(self.me);
+        self.dodge_wait -= seconds;
+        self.next_warning -= seconds;
+        if threats.iter().any(|threat| threat.dodge_now()) {
+            if self.dodge_wait <= 0.0 {
+                plays.push(Play::here(Sound::Dodge));
+            }
+            self.dodge_wait = 0.5;
+        } else if let Some(first) = threats.first() {
+            // Faster and faster, and a little higher, as they close in.
+            let soon = float(first.seconds);
+            if self.next_warning <= 0.0 && self.dodge_wait <= 0.0 {
+                plays.push(Play::here(Sound::Incoming).pitch(1.0 + 0.25 * (1.0 - soon / 2.0).max(0.0)));
+                self.next_warning = (soon * 0.24).clamp(0.07, 0.42);
+            }
+        }
+        plays
+    }
+
+    /// Everything that goes on, except for the volume and whether the game runs.
+    pub fn levels(&self, world: &World, ears: &Ears) -> Levels {
+        let mut levels = Levels::default();
+        // The player's first, and then the nearest.
+        let mut others: Vec<_> = (world.mechs.iter().enumerate())
+            .filter(|(index, _)| *index != self.me)
+            .map(|(index, mech)| (engine(world, index), ears.offset(mech.middle())))
+            .collect();
+        let far = |offset: &Offset| dot(*offset, *offset);
+        others.sort_by(|a, b| far(&a.1).total_cmp(&far(&b.1)));
+        levels.engines[0] = (engine(world, self.me), None);
+        for (slot, (level, offset)) in levels.engines[1..MOST_ENGINES].iter_mut().zip(others) {
+            *slot = (level, Some(offset));
+        }
+
+        let me = floats(world.mechs[self.me].middle());
+        let (mut rush, mut side) = (0.0, [0.0; 3]);
+        for shot in world.projectiles.iter().filter(|shot| shot.weapon == Weapon::Missile) {
+            let at = floats(shot.position);
+            let away = ((at[0] - me[0]).powi(2) + (at[1] - me[1]).powi(2) + (at[2] - me[2]).powi(2)).sqrt();
+            // Your own are already on their way out.
+            let share = (1.0 - away / RUSH).max(0.0).powi(2) * if usize::from(shot.owner) == self.me { 0.35 } else { 1.0 };
+            rush += share;
+            for (side, part) in side.iter_mut().zip(ears.offset(shot.position)) {
+                *side += part * share;
+            }
+        }
+        // Sixteen are louder than one, but not sixteen times.
+        levels.swarm = (rush / (rush + 1.0), side.map(|part| part / rush.max(1e-6)));
+        levels
+    }
+}
+
+/// What a mech's engines are doing.
+fn engine(world: &World, index: usize) -> EngineLevel {
+    let mech = &world.mechs[index];
+    if !mech.alive() {
+        return EngineLevel::default();
+    }
+    let tuning = world.tuning_of(index);
+    let speed = float(mech.velocity.length());
+    let after = if mech.burn_ticks > 0 {
+        // A stronger launch burns hotter, and the last moments of it die away.
+        let left = f32::from(mech.burn_ticks) / TICKS_PER_SECOND as f32;
+        (0.6 + 0.4 * float(mech.charge)) * (left / 0.25).min(1.0)
+    } else {
+        0.0
+    };
+    EngineLevel {
+        idle: 1.0,
+        burn: float(mech.thrust).clamp(0.0, 1.0).max(if mech.quick_ticks > 0 { 1.0 } else { 0.0 }),
+        lift: if mech.climbing {
+            1.0
+        } else if mech.hovering {
+            0.55
+        } else {
+            0.0
+        },
+        charge: if mech.charging { float(mech.charge).clamp(0.05, 1.0) } else { 0.0 },
+        after,
+        air: ((speed - 15.0) / float(tuning.burn_speed).max(1.0)).clamp(0.0, 1.0).sqrt(),
+    }
+}

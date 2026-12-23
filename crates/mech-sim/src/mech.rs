@@ -42,10 +42,17 @@ impl Buttons {
     /// Hold to charge the afterburner, let go to launch.
     pub const AFTERBURNER: Self = Self(1 << 4);
     /// The weapons fire for as long as they are held and loaded. Each button is a mount's, whatever
-    /// is in it, and named for what the default mech has there: right hand, shoulders, left hand.
-    pub const CANNON: Self = Self(1 << 5);
-    pub const MISSILES: Self = Self(1 << 6);
-    pub const PLASMA: Self = Self(1 << 7);
+    /// a mech has in it.
+    pub const RIGHT_HAND: Self = Self(1 << 5);
+    pub const SHOULDERS: Self = Self(1 << 6);
+    pub const LEFT_HAND: Self = Self(1 << 7);
+    // What they were called before. Work that is still open uses these, and they go once it is in.
+    #[doc(hidden)]
+    pub const CANNON: Self = Self::RIGHT_HAND;
+    #[doc(hidden)]
+    pub const MISSILES: Self = Self::SHOULDERS;
+    #[doc(hidden)]
+    pub const PLASMA: Self = Self::LEFT_HAND;
     /// Press to go on to the next target.
     pub const SWITCH: Self = Self(1 << 8);
     /// Press to open the gates of a torso with guns in it, and again to close them.

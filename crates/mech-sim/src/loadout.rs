@@ -127,7 +127,7 @@ impl Slot {
 
     /// The button that fires it.
     pub(crate) fn button(self) -> Buttons {
-        [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][self.mount()]
+        [Buttons::RIGHT_HAND, Buttons::SHOULDERS, Buttons::LEFT_HAND][self.mount()]
     }
 }
 

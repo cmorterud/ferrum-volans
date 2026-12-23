@@ -67,7 +67,7 @@ fn an_open_mech_is_hurt_more() {
         let before = world.mechs[0].armor;
         // The other one shoots once.
         for tick in 0..40 {
-            let buttons = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+            let buttons = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
             world.step(&[Input::default(), Input { yaw: 0x8000, buttons, ..Input::default() }]);
         }
         before - world.mechs[0].armor

@@ -37,9 +37,9 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Look and aim | Mouse | Right stick |
 | Jump, hold to climb | Space | LB or A |
 | Dash, hold to keep burning | Shift | LT |
-| Right hand's weapon: laser cannon | Left click | RT |
-| Left hand's weapon: plasma volley | Right click | Y |
-| Shoulder weapon: missile barrage | Q, or the near button on the side of the mouse | X |
+| Weapon in the right hand | Left click | RT |
+| Weapon in the left hand | Right click | Y |
+| Weapon on the shoulders | Q, or the near button on the side of the mouse | X |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
@@ -118,9 +118,10 @@ it takes time to charge and hardly turns.
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
 
-The row over the bars has every weapon with its key. The key lights up when the weapon is loaded, something is locked, and that is near
-enough for it to tell. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the
-F2 panel says how long, and 0 is never.
+The row over the bars has every weapon that your mech carries with its key: one for each hand and one for the shoulders, whatever
+is there. A weapon for both hands does one thing on the right hand's key and another on the left hand's. The key lights up when
+the weapon is loaded, something is locked, and that is near enough for it to tell. A weapon that could have been fired for eight
+seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.

@@ -81,7 +81,7 @@ fn a_bolt_goes_through_a_container_and_hits_what_is_behind_it() {
         world.tuning.lock_range = fp_int(50);
         let at_the_middle = |tick| Input {
             pitch: -0x0170,
-            buttons: if tick == 0 { Buttons::CANNON } else { Buttons::default() },
+            buttons: if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() },
             ..Input::default()
         };
         let broken = run(&mut world, 60, at_the_middle).len();

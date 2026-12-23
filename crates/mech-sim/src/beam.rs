@@ -44,7 +44,7 @@ impl Rig {
         let mut body = self.body;
         let own = &self.weapons[Slot::RightHand.mount()];
         let share = if weapon == Weapon::Coil { own.coil_brace } else { own.beam_brace } / 100;
-        for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
+        for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed, &mut body.dash_speed] {
             *speed = mul(*speed, share);
         }
         body.quick_brake = body.quick_brake.min(SLIDE);

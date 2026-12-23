@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, space, bot, levels, battle or mission.
+    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, battle or mission.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -68,6 +68,18 @@ macro_rules! tuning {
 }
 
 tuning! {
+    dash {
+        dash_holds = "1", "0" ..= "1" by "1" "", "1: hold the dash to keep burning and steer it. 0: the old one, a short burst for each press";
+        dash_speed = "165", "10" ..= "400" by "5" "m/s", "Speed of a held dash, once its first burst is over";
+        dash_turn = "150", "0" ..= "720" by "10" "deg/s", "How fast a held dash curves to where you push";
+        dash_reverse = "900", "50" ..= "5000" by "50" "m/s2", "WEIGHT: how hard it throws itself round when you push the other way";
+        dash_drain = "55", "0" ..= "300" by "1" "energy/s", "Cost of holding it, after what its first burst costs";
+        dash_upset = "260", "50" ..= "5000" by "10" "m/s", "AIM: a change of speed this big throws the aim off all the way. Higher is steadier";
+        dash_sway = "60", "0" ..= "100" by "5" "% of all the way", "AIM: how far off it stays while a dash is held. Over 50 the lock slips";
+        dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
+        dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
+        dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
+    }
     movement {
         walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
         walk_accel = "140", "10" ..= "2000" by "10" "m/s2", "How fast walking reaches top speed";
@@ -78,13 +90,13 @@ tuning! {
         air_accel = "150", "10" ..= "2000" by "10" "m/s2", "The same in the air";
         ground_brake = "125", "10" ..= "2000" by "10" "m/s2", "Slowing on the ground with the stick let go";
         air_brake = "45", "0" ..= "2000" by "5" "m/s2", "Slowing in the air with the stick let go";
-        quick_speed = "210", "10" ..= "400" by "5" "m/s", "Speed of a quick boost";
-        quick_windup = "0.05", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: from the press to the quick boost firing";
-        quick_time = "0.2", "0.02" ..= "1" by "0.0167" "s", "How long a quick boost holds that speed";
-        quick_accel = "4000", "100" ..= "20000" by "250" "m/s2", "How fast a quick boost gets to speed";
+        quick_speed = "210", "10" ..= "400" by "5" "m/s", "DASH: speed of the burst it begins with, which is all there is of a tap";
+        quick_windup = "0.05", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: from the press of a dash to its burst";
+        quick_time = "0.2", "0.02" ..= "1" by "0.0167" "s", "DASH: how long that burst holds its speed";
+        quick_accel = "4000", "100" ..= "20000" by "250" "m/s2", "DASH: how fast the burst gets to speed";
         quick_brake = "520", "10" ..= "5000" by "20" "m/s2", "How fast its extra speed bleeds off after";
-        quick_cooldown = "0.5", "0" ..= "3" by "0.05" "s", "From one quick boost to the next";
-        quick_cost = "17", "0" ..= "100" by "1" "energy", "What one quick boost costs";
+        quick_cooldown = "0.5", "0" ..= "3" by "0.05" "s", "DASH: from one to the next";
+        quick_cost = "17", "0" ..= "100" by "1" "energy", "DASH: what the burst costs";
         burn_charge_time = "0.9", "0.05" ..= "5" by "0.05" "s", "AFTERBURNER: holding it this long is a full charge";
         burn_least_charge = "35", "0" ..= "100" by "5" "% of full", "AFTERBURNER: let go sooner and it waits for this much";
         burn_brace_speed = "14", "0" ..= "100" by "2" "m/s", "AFTERBURNER: top speed while charging";
@@ -94,7 +106,7 @@ tuning! {
         burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
         burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
         burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
-        burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after";
+        burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after, and after a held dash";
         burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
         jump_speed = "38", "0" ..= "150" by "1" "m/s", "Upward speed of a jump";
         climb_delay = "0.18", "0" ..= "1" by "0.02" "s", "From a jump to the thrusters lifting, with jump held";
@@ -107,7 +119,7 @@ tuning! {
         gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
         fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
         heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
-        landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a quick boost cuts it short)";
+        landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a dash cuts it short)";
         landing_grip = "30", "0" ..= "100" by "5" "% of normal", "WEIGHT: how well it moves off while recovering";
         energy_max = "200", "10" ..= "1000" by "10" "energy", "A full tank";
         regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
@@ -173,7 +185,7 @@ tuning! {
         armor_max = "2400", "50" ..= "20000" by "50" "armor", "What a mech takes before it is destroyed";
         stagger_limit = "100", "10" ..= "2000" by "5" "impact", "Impact that staggers a mech";
         stagger_fade = "24", "0" ..= "500" by "2" "impact/s", "How fast impact wears off";
-        stagger_time = "1.1", "0" ..= "5" by "0.05" "s", "How long a stagger lasts. A quick boost still works";
+        stagger_time = "1.1", "0" ..= "5" by "0.05" "s", "How long a stagger lasts. A dash still works";
         respawn_time = "3.5", "0.5" ..= "30" by "0.5" "s", "From being destroyed to starting again";
     }
     beam {
@@ -281,9 +293,9 @@ tuning! {
     cores {
         core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
         flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry, and the engines give more than they should";
-        flood_speed = "130", "100" ..= "300" by "5" "% of the usual", "FLOODTIDE: how fast it boosts, climbs and quick boosts then";
+        flood_speed = "130", "100" ..= "300" by "5" "% of the usual", "FLOODTIDE: how fast it boosts, climbs and dashes then";
         flood_load = "50", "0" ..= "100" by "5" "% more", "FLOODTIDE: how much sooner every weapon has loaded";
-        flood_quick = "50", "10" ..= "100" by "5" "% of the usual", "FLOODTIDE: time from one quick boost to the next";
+        flood_quick = "50", "10" ..= "100" by "5" "% of the usual", "FLOODTIDE: time from one dash to the next";
         broadside_time = "1.35", "0.1" ..= "10" by "0.05" "s", "BROADSIDE: how long it holds every trigger down";
         molt_time = "0.4", "0.05" ..= "5" by "0.05" "s", "MOLT: how long the plates fly";
         molt_reach = "70", "5" ..= "500" by "5" "m", "MOLT: how far they fly. Shots they meet go off";

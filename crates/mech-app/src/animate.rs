@@ -53,7 +53,7 @@ pub struct Engines(pub Vec<MechEngines>);
 pub struct MechEngines {
     /// The way the exhaust goes, in the world.
     pub exhaust: Vec3,
-    /// 0 is out, 1 is a quick boost, and an afterburner goes past that.
+    /// 0 is out, 1 is the burst that a dash begins with, and an afterburner goes past that.
     pub level: f32,
     /// How much of the afterburner's flame shows.
     pub burn: f32,
@@ -399,8 +399,7 @@ fn hold(
     let push = local(pose.push).clamp_length_max(700.0);
     let going = local(velocity);
     let speed = velocity.xz().length();
-    let quick = mech_sim::Vec3Fp::ZERO.with_flat(mech.quick_direction);
-    let quick = local(crate::sim::vec3(quick));
+    let quick = local(crate::sim::vec3(mech.dash_way())).with_y(0.0);
     let burning = mech.burn_ticks > 0;
     let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
     let thrust: f32 = mech.thrust.to_num();
@@ -414,6 +413,12 @@ fn hold(
             EventKind::QuickBoost { .. } => {
                 pose.lean_forward.speed += quick.z * 3.0 * view.lean;
                 pose.lean_right.speed -= quick.x * 3.0 * view.lean;
+            }
+            // Thrown round, it whips over to the other side.
+            EventKind::Reversed { .. } => {
+                pose.lean_forward.speed -= quick.z * 4.5 * view.lean;
+                pose.lean_right.speed += quick.x * 4.5 * view.lean;
+                pose.squat.speed += 6.0 * view.squat;
             }
             EventKind::HitWall { .. } => pose.lean_forward.speed += 9.0 * view.lean,
             // The cannon kicks its shoulder back.
@@ -459,6 +464,10 @@ fn hold(
     } else if mech.quick_ticks > 0 {
         forward = -quick.z * 0.42;
         right = quick.x * 0.42;
+    } else if mech.dash_ticks > 0 {
+        // Lying into it for as long as it burns, and further into a curve or a reversal.
+        forward = -quick.z * 0.5 - push.z / 1_100.0;
+        right = quick.x * 0.4 + push.x / 1_100.0;
     }
     pose.lean_forward.step(forward.clamp(-0.7, 1.0) * view.lean, view.lean_rate, view.lean_settle, seconds);
     pose.lean_right.step(right.clamp(-0.6, 0.6) * view.lean, view.lean_rate, view.lean_settle, seconds);
@@ -520,8 +529,14 @@ fn hold(
     let chest_world = root * hips * chest;
 
     let (exhaust, level) = exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing);
-    // The engines swing round to it. A quick boost can't wait for that, so it nearly snaps.
-    let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 { 45.0 } else { 11.0 };
+    // The engines swing round to it. A dash can't wait for that, so they nearly snap.
+    let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 {
+        45.0
+    } else if mech.dash_ticks > 0 {
+        26.0
+    } else {
+        11.0
+    };
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
@@ -568,11 +583,15 @@ fn hold(
 fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, f32) {
     let back = facing * Vec3::Z;
     let rest = (back - Vec3::Y * 0.7).normalize();
-    let quick = Vec3::new(mech.quick_direction.x.to_num(), mech.quick_rise.to_num(), mech.quick_direction.z.to_num());
+    let quick = crate::sim::vec3(mech.dash_way());
     let (way, level) = if mech.burn_ticks > 0 {
         (-velocity, 1.5)
     } else if mech.quick_ticks > 0 {
         (-quick, 1.0)
+    } else if mech.dash_ticks > 0 {
+        // A steady flame, well under that of the first burst. It swells whenever the dash changes its way.
+        let turns = (push.length() / 900.0).min(1.0);
+        (-quick - push / 900.0, 0.7 + 0.35 * turns)
     } else if mech.quick_windup > 0 {
         (-quick, 0.3)
     } else if mech.charging {

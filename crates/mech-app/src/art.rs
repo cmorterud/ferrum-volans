@@ -507,7 +507,7 @@ impl Act {
         let thrust: f32 = mech.thrust.to_num();
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
-        let quick = mech.quick_ticks > 0;
+        let quick = mech.dashing();
         let free = !burning && !mech.charging;
         let on_deck = mech.grounded && free;
         let stroll = pace.walk;
@@ -521,7 +521,11 @@ impl Act {
         toward(&mut d.skate, if on_deck && boosting { 1.0 } else { 0.0 }, 9.0, 7.0, seconds);
         toward(
             &mut d.boost,
-            if free { flying.max(if mech.coasting { 0.8 } else { 0.0 }) * f32::from(u8::from(!mech.grounded)) } else { 0.0 },
+            if free {
+                flying.max(if mech.coasting { 0.8 * ahead } else { 0.0 }) * f32::from(u8::from(!mech.grounded))
+            } else {
+                0.0
+            },
             7.0,
             5.0,
             seconds,
@@ -639,6 +643,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        if mech.dash_ticks > 0 {
+            d.shake += 0.12;
+        }
         if firing {
             d.shake += 0.3;
         }
@@ -846,8 +853,9 @@ fn pose(
                 }
                 EventKind::QuickBoost { direction } => {
                     let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
-                    spray.dodge(&body, fx, way);
+                    spray.dodge(&body, fx, way, 1.0);
                 }
+                EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction), 0.55),
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),

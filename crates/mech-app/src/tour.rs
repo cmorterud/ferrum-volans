@@ -91,8 +91,9 @@ fn steps() -> Vec<Step> {
 
 /// Every page of the hangar, and a few things changed on the way.
 fn hangar() -> Vec<Step> {
-    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(Enter), Rest(1.0), Shot("hangar")];
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(ArrowDown), Rest(0.4)];
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
+    steps.extend([Press(Enter), Rest(1.0), Shot("hangar")]);
     steps.extend([Press(ArrowLeft), Rest(0.4)]);
     // Halves, seen before they are picked, and then a part by itself.
     steps.extend(down(5).chain([Press(ArrowRight), Rest(0.1)]).chain(down(4)).chain([

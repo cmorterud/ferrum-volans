@@ -1,0 +1,444 @@
+//! The blade: the change into it and back, its strikes, its heat, and what bots make of it.
+#![allow(clippy::float_arithmetic)]
+
+use mech_sim::math::yaw_of;
+use mech_sim::{
+    Arena, Bot, Buttons, Event, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Pilot, Projectile, Stance, Strike,
+    Tuning, Vec3Fp, Weapon, World, fp_int,
+};
+
+/// Two mechs facing each other over open ground, `apart` metres.
+fn duel(apart: i32) -> World {
+    let mut world = World::new(Arena::flat(4_000), Tuning::default(), 2);
+    world.mechs[0] = Mech::new(Vec3Fp::ints(0, 0, apart / 2), 0, &world.tuning);
+    world.mechs[1] = Mech::new(Vec3Fp::ints(0, 0, -apart / 2), 0x8000, &world.tuning);
+    world
+}
+
+fn hold(buttons: Buttons) -> Input {
+    Input { buttons, ..Input::default() }
+}
+
+/// The other mech, which looks back and does this.
+fn other(right: i8, buttons: Buttons) -> Input {
+    Input { move_right: right, yaw: 0x8000, buttons, ..Input::default() }
+}
+
+/// Steps until the first mech's blade burns.
+fn draw(world: &mut World) {
+    world.step(&[hold(Buttons::BLADE), other(0, Buttons::default())]);
+    for _ in 0..60 {
+        if world.mechs[0].blade.stance == Stance::Drawn {
+            return;
+        }
+        world.step(&[Input::default(), other(0, Buttons::default())]);
+    }
+    panic!("it never lit up");
+}
+
+/// Goes on for `ticks` with the same orders, and collects what happened.
+fn run(world: &mut World, ticks: u32, orders: impl Fn(u32) -> [Input; 2]) -> Vec<Event> {
+    let mut all = Vec::new();
+    for tick in 0..ticks {
+        world.step(&orders(tick));
+        all.extend(world.events.iter().copied());
+    }
+    all
+}
+
+fn cuts(events: &[Event]) -> Vec<(usize, f64)> {
+    let hit = |event: &Event| match event.kind {
+        EventKind::Hit { weapon: Weapon::Blade, damage, .. } => Some((event.mech, damage.to_num())),
+        _ => None,
+    };
+    events.iter().filter_map(hit).collect()
+}
+
+#[test]
+fn drawing_takes_the_guns_away_until_it_is_put_back() {
+    let mut world = duel(300);
+    for _ in 0..60 {
+        world.step(&[Input::default(), other(0, Buttons::default())]);
+    }
+    // In the middle of a barrage.
+    world.step(&[hold(Buttons::MISSILES), other(0, Buttons::default())]);
+    let guns = Buttons::MISSILES.with(Buttons::PLASMA).with(Buttons::CANNON);
+    world.step(&[hold(Buttons::BLADE), other(0, Buttons::default())]);
+    assert_eq!(world.mechs[0].blade.stance, Stance::Drawing);
+    let fired = |events: &[Event]| events.iter().any(|event| matches!(event.kind, EventKind::Launched { .. }));
+    let changed = run(&mut world, 240, |_| [hold(guns), other(0, Buttons::default())]);
+    assert!(!fired(&changed), "no gun fires while the blade is out");
+    assert!(changed.iter().any(|event| event.kind == EventKind::BladeLit));
+    assert!(world.mechs[0].blade.lit());
+    // Let the strike that was going end, and put it away.
+    run(&mut world, 40, |_| [Input::default(), other(0, Buttons::default())]);
+    let away = run(&mut world, 60, |tick| {
+        [hold(if tick == 0 { Buttons::BLADE } else { Buttons::default() }), other(0, Buttons::default())]
+    });
+    assert!(away.iter().any(|event| event.kind == EventKind::BladeStowed));
+    assert_eq!(world.mechs[0].blade.stance, Stance::Guns);
+    // What was reloading went on doing so.
+    assert!(fired(&run(&mut world, 60, |_| [hold(guns), other(0, Buttons::default())])));
+}
+
+#[test]
+fn it_is_faster_with_the_blade_out_and_easier_to_hurt() {
+    let speed = |blade: bool| {
+        let mut world = duel(3_000);
+        if blade {
+            draw(&mut world);
+        }
+        let ahead = Input { move_right: 127, ..Input::default() };
+        run(&mut world, 120, |_| [ahead, other(0, Buttons::default())]);
+        world.mechs[0].velocity.flat().length().to_num::<f64>()
+    };
+    assert!(speed(true) > speed(false) * 1.4, "{} against {}", speed(true), speed(false));
+
+    let taken = |blade: bool| {
+        let mut world = duel(400);
+        if blade {
+            draw(&mut world);
+        }
+        let before = world.mechs[0].armor;
+        run(&mut world, 200, |_| [Input::default(), other(0, Buttons::CANNON)]);
+        (before - world.mechs[0].armor).to_num::<f64>()
+    };
+    let weak = Tuning::default().blade_weak.to_num::<f64>() / 100.0;
+    assert!((taken(true) / taken(false) - weak).abs() < 0.05, "{} against {}", taken(true), taken(false));
+}
+
+#[test]
+fn a_lunge_goes_after_its_enemy_whatever_way_the_mech_looks() {
+    for yaw in [0_u16, 0x3000, 0x8000] {
+        let mut world = duel(110);
+        draw(&mut world);
+        let events = run(&mut world, 60, |tick| {
+            let buttons = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+            [Input { yaw, ..hold(buttons) }, other(0, Buttons::default())]
+        });
+        let cuts = cuts(&events);
+        assert_eq!(cuts.len(), 1, "looking along {yaw:#x}");
+        assert_eq!(cuts[0].0, 1);
+        assert!(world.mechs[0].blade.cutting() || world.mechs[0].blade.strike.is_none());
+    }
+}
+
+#[test]
+fn it_connects_however_fast_they_pass_each_other() {
+    // One comes past to the side at the speed of an afterburner, and the sweep still finds it.
+    for speed in [60, 200, 340, 420] {
+        let mut world = duel(200);
+        draw(&mut world);
+        world.mechs[0].blade.wait = 0;
+        let mut hits = 0;
+        for start in 0..20 {
+            let mut world = world.clone();
+            world.mechs[1].position = Vec3Fp::ints(12, 0, 100 - speed * 3 / 10 - start);
+            let mut all = Vec::new();
+            for tick in 0..30 {
+                world.mechs[1].velocity = Vec3Fp::ints(0, 0, speed);
+                world.step(&[hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), other(0, Buttons::default())]);
+                all.extend(world.events.iter().copied());
+            }
+            hits += usize::from(!cuts(&all).is_empty());
+        }
+        assert!(hits >= 12, "{hits} of 20 at {speed} m/s");
+    }
+}
+
+#[test]
+fn a_dash_to_the_side_in_time_gets_away_from_a_lunge() {
+    let struck = |dash: Option<u32>| {
+        let mut world = duel(120);
+        draw(&mut world);
+        let events = run(&mut world, 60, |tick| {
+            let lunge = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+            let dodge = if dash.is_some_and(|at| tick == at) { Buttons::QUICK_BOOST } else { Buttons::default() };
+            [hold(lunge), other(127, dodge)]
+        });
+        !cuts(&events).is_empty()
+    };
+    assert!(struck(None), "boosting to the side is not enough");
+    let window = (0..30).filter(|at| !struck(Some(*at))).count();
+    println!("a dash gets away in {window} of the 30 ticks after the press");
+    assert!((5..=20).contains(&window), "{window} ticks");
+}
+
+#[test]
+fn a_strike_out_of_a_dash_does_more() {
+    let damage = |dash: bool| {
+        let mut world = duel(if dash { 180 } else { 130 });
+        draw(&mut world);
+        let events = run(&mut world, 60, |tick| {
+            let quick = if dash && tick == 0 { Buttons::QUICK_BOOST } else { Buttons::default() };
+            let lunge = if (10..14).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+            [Input { move_forward: 127, ..hold(quick.with(lunge)) }, other(0, Buttons::default())]
+        });
+        cuts(&events)[0].1
+    };
+    assert!(damage(true) > damage(false) * 1.25, "{} against {}", damage(true), damage(false));
+}
+
+#[test]
+fn it_overheats_unless_it_cuts() {
+    let mut world = duel(3_000);
+    draw(&mut world);
+    let events = run(&mut world, 60 * 12, |_| [Input::default(), other(0, Buttons::default())]);
+    assert!(events.iter().any(|event| event.kind == EventKind::BladeOut { overheated: true }));
+    // Too hot to draw at once.
+    world.step(&[hold(Buttons::BLADE), other(0, Buttons::default())]);
+    assert_ne!(world.mechs[0].blade.stance, Stance::Drawing);
+
+    let mut world = duel(100);
+    draw(&mut world);
+    world.mechs[0].blade.heat = Fp::lit("0.8");
+    let events = run(&mut world, 40, |tick| {
+        [hold(if tick < 3 { Buttons::CANNON } else { Buttons::default() }), other(0, Buttons::default())]
+    });
+    assert_eq!(cuts(&events).len(), 1);
+    assert!(world.mechs[0].blade.heat < Fp::lit("0.7"));
+}
+
+#[test]
+fn blades_that_meet_cut_nobody_and_throw_both_back() {
+    let mut world = duel(100);
+    world.step(&[hold(Buttons::BLADE), other(0, Buttons::BLADE)]);
+    run(&mut world, 50, |_| [Input::default(), other(0, Buttons::default())]);
+    let events = run(&mut world, 30, |tick| {
+        let lunge = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+        [hold(lunge), other(0, lunge)]
+    });
+    assert!(events.iter().any(|event| matches!(event.kind, EventKind::Clash { .. })));
+    assert!(cuts(&events).is_empty());
+    let [a, b] = [0, 1].map(|index| world.mechs[index].armor);
+    assert_eq!((a, b), (world.tuning.armor_max, world.tuning.armor_max));
+    assert!(world.mechs[0].velocity.z > 50 && world.mechs[1].velocity.z < -50);
+}
+
+#[test]
+fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
+    let left = |weapon: Weapon| {
+        let mut world = duel(600);
+        draw(&mut world);
+        let at = world.mechs[0].middle() - Vec3Fp::ints(0, 0, 70);
+        world.projectiles.push(Projectile {
+            id: 9_000,
+            weapon,
+            mount: 1,
+            owner: 1,
+            target: None,
+            decoy: None,
+            committed: false,
+            position: at,
+            velocity: Vec3Fp::ints(0, 0, 250),
+            age: 60,
+            fuse: 0,
+            power: Fp::ZERO,
+        });
+        let before = world.mechs[0].armor;
+        run(&mut world, 60, |tick| {
+            [hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), other(0, Buttons::default())]
+        });
+        assert!(world.projectiles.is_empty());
+        world.mechs[0].armor == before
+    };
+    assert!(left(Weapon::Missile));
+    assert!(!left(Weapon::Cannon));
+}
+
+#[test]
+fn a_sweep_goes_through_a_whole_squad() {
+    let mut world = World::for_battle(Arena::flat(2_000), Tuning::default(), [&[Loadout::default()], &[Loadout::default()]], 20);
+    let first = world.mechs.len();
+    let side = world.side(0);
+    let foes: Vec<usize> = (first..world.crowd()).filter(|unit| world.side(*unit) != side).take(4).collect();
+    world.step(&[hold(Buttons::BLADE), Input::default()]);
+    for _ in 0..40 {
+        world.step(&[Input::default(); 2]);
+    }
+    let here = world.mechs[0].position;
+    let battle = world.battle.as_mut().unwrap();
+    for (place, unit) in foes.iter().enumerate() {
+        battle.troops[unit - first].position = here + Vec3Fp::ints(place as i32 * 8 - 12, 0, -14);
+    }
+    let mut events = Vec::new();
+    for tick in 0..30 {
+        world.step(&[hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), Input::default()]);
+        events.extend(world.events.iter().copied());
+    }
+    assert!(cuts(&events).len() >= 3, "{:?}", cuts(&events));
+}
+
+#[test]
+fn an_unused_blade_leaves_no_trace() {
+    let mut world = duel(400);
+    let sum = world.checksum();
+    world.tuning.blade_speed = fp_int(200);
+    assert_eq!(world.checksum(), sum);
+    world.mechs[0].blade.heat = Fp::DELTA;
+    assert_ne!(world.checksum(), sum);
+}
+
+/// A minute of two mechs that do nothing but draw, strike and dash, twice, and from a copy.
+#[test]
+fn a_fight_with_blades_is_the_same_every_time() {
+    let play = |world: &mut World, bots: &mut [Bot; 2], ticks: u32| {
+        for _ in 0..ticks {
+            let inputs = [0, 1].map(|index| bots[index].think(world, index));
+            world.step(&inputs);
+        }
+    };
+    let bots = || [Bot::new(1, 0).with_blade(100), Bot::new(2, 0x8000).with_blade(100)];
+    let (mut world, mut ours) = (World::new(Arena::colony(), Tuning::default(), 2), bots());
+    play(&mut world, &mut ours, 1_800);
+    let (mut copy, mut theirs) = (world.clone(), ours.clone());
+    play(&mut world, &mut ours, 1_800);
+    play(&mut copy, &mut theirs, 1_800);
+    assert_eq!(world.checksum(), copy.checksum());
+}
+
+/// How often a bot of one kind destroys one of another, over many duels.
+fn score(fights: u32, eager: [u8; 2]) -> [f64; 5] {
+    let (mut kills, mut lit, mut drawn, mut landed, mut swung) = ([0_u32; 2], 0_u32, 0_u32, 0_u32, 0_u32);
+    let mut steps = 0_u32;
+    for seed in 0..fights {
+        let mut world = World::new(Arena::colony(), tuning(), 2);
+        let mut bots =
+            [0, 1].map(|index| Bot::new(seed * 2 + index as u32 + 1, world.mechs[index].aim_yaw).with_blade(eager[index]));
+        for _ in 0..60 * 180 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            steps += 1;
+            lit += u32::from(world.mechs[0].blade.lit());
+            for event in &world.events {
+                match event.kind {
+                    EventKind::BladeLit if event.mech == 0 => drawn += 1,
+                    EventKind::Hit { weapon: Weapon::Blade, by: 0, .. } => landed += 1,
+                    EventKind::BladeSwung { .. } if event.mech == 0 => swung += 1,
+                    _ => {}
+                }
+            }
+        }
+        for (count, mech) in kills.iter_mut().zip(&world.mechs) {
+            *count += u32::from(mech.kills);
+        }
+    }
+    let share = f64::from(kills[0]) / f64::from(kills[0] + kills[1]).max(1.0);
+    let minutes = f64::from(steps) / 3_600.0;
+    [
+        share,
+        f64::from(lit) / f64::from(steps),
+        f64::from(drawn) / minutes,
+        f64::from(landed) / f64::from(swung.max(1)),
+        f64::from(kills[0] + kills[1]) / minutes,
+    ]
+}
+
+/// How bots fare that use the blade against ones that never do.
+#[test]
+#[ignore = "takes a minute; run it with --nocapture"]
+fn balance_of_the_blade() {
+    println!("eager   share of kills   time in it   drawn a minute   strikes that land   kills a minute");
+    let rows = [[0, 0], [10, 0], [30, 0], [60, 0], [100, 0], [60, 60]];
+    let runs = rows.map(|eager| std::thread::spawn(move || (eager, score(24, eager))));
+    for run in runs {
+        let (eager, [share, lit, drawn, landed, kills]) = run.join().unwrap();
+        println!("{eager:?}   {:.0}%   {:.0}%   {drawn:.1}   {:.0}%   {kills:.2}", share * 100.0, lit * 100.0, landed * 100.0);
+    }
+}
+
+#[test]
+fn a_bot_draws_and_its_strikes_land() {
+    let [_, lit, _, landed, _] = score(3, [60, 0]);
+    assert!(lit > 0.03 && landed > 0.25, "in it {lit:.2} of the time, {landed:.2} of its strikes land");
+}
+
+#[test]
+fn a_lunge_starts_toward_the_lock() {
+    // Two enemies would need a battle, so here it only has to pick the one there is, and say so.
+    let mut world = duel(100);
+    draw(&mut world);
+    let events = run(&mut world, 2, |_| [hold(Buttons::CANNON), other(0, Buttons::default())]);
+    assert!(events.iter().any(|event| event.kind == EventKind::BladeRaised { strike: Strike::Lunge }));
+    assert_eq!(world.mechs[0].blade.target, Some(1));
+    let gap = world.mechs[1].position - world.mechs[0].position;
+    assert_eq!(yaw_of(gap.flat()), 0);
+}
+
+/// Numbers to try, as in `SET=blade_weak=150,blade_rest=5`.
+fn tuning() -> Tuning {
+    let mut tuning = Tuning::default();
+    for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').expect("NAME=VALUE");
+        Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
+    }
+    tuning
+}
+
+/// How often a minute a player without a blade is destroyed, and destroys a full mech, when every bot draws this readily.
+/// The player is a bot that forgets the weapon in its left hand.
+fn player_against(eager: u8, set_up: &(impl Fn() -> World + Sync)) -> [f64; 2] {
+    let fight = |seed: u32| {
+        let mut world = set_up();
+        let mut bots: Vec<Bot> = (0..world.mechs.len())
+            .map(|index| {
+                Bot::new(seed * 31 + index as u32, world.mechs[index].aim_yaw).with_blade(if index == 0 { 0 } else { eager })
+            })
+            .collect();
+        let mut pilot = world.mission.is_some().then(|| Pilot::new(seed));
+        let (mut sums, mut ticks) = ([0_u32; 2], 0_u32);
+        let ended = |world: &World| {
+            world.battle.as_ref().is_some_and(|battle| battle.winner.is_some())
+                || world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some())
+        };
+        while ticks < 60 * 180 && !ended(&world) {
+            let mut inputs: Vec<Input> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+            if let Some(pilot) = &mut pilot {
+                inputs[0] = pilot.think(&world);
+            }
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+            world.step(&inputs);
+            ticks += 1;
+            for event in &world.events {
+                if let EventKind::Destroyed { by } = event.kind {
+                    sums[0] += u32::from(event.mech == 0);
+                    sums[1] += u32::from(by == 0 && event.mech != 0 && event.mech < world.mechs.len());
+                }
+            }
+        }
+        (sums, ticks)
+    };
+    let all: Vec<_> = std::thread::scope(|scope| {
+        let running: Vec<_> = (1..=96).map(|seed| scope.spawn(move || fight(seed))).collect();
+        running.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let minutes = f64::from(all.iter().map(|(_, ticks)| ticks).sum::<u32>()) / 3_600.0;
+    [0, 1].map(|which| f64::from(all.iter().map(|(sums, _)| sums[which]).sum::<u32>()) / minutes)
+}
+
+/// `cargo test --release -p mech-sim --test blade player_table -- --ignored --nocapture`, with ONLY=easy,battle for some, and SET.
+#[test]
+#[ignore = "prints whether bots with a blade are harder on a player, to tune by"]
+fn player_table() {
+    let mech = Loadout::default();
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let row = |name: &str, set_up: &(dyn Fn() -> World + Sync)| {
+        if !only.is_empty() && !only.split(',').any(|one| one == name) {
+            return;
+        }
+        let [without, with] = [0, 30].map(|eager| player_against(eager, &set_up));
+        println!("{name:8} without {:.2} {:.2}   with {:.2} {:.2}", without[0], without[1], with[0], with[1]);
+    };
+    println!("a minute: the player is destroyed, and destroys");
+    for level in Level::ALL {
+        row(level.name(), &|| {
+            let mut world = World::with_loadouts(Arena::colony(), tuning(), &[mech; 2]);
+            world.set_level(1, level);
+            world
+        });
+    }
+    row("battle", &|| World::for_battle(Arena::colony(), tuning(), [&[mech; 3], &[mech; 3]], 15));
+    for kind in MissionKind::ALL {
+        row(kind.name(), &|| World::for_mission(kind, tuning(), mech, mech));
+    }
+}

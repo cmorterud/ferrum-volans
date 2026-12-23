@@ -17,7 +17,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::Place;
+use mech_sim::{MissionKind, Place};
 use std::time::Duration;
 
 enum Step {
@@ -37,12 +37,18 @@ enum Step {
     Page,
 }
 
-use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
+use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
 use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
-    steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission"), Press(Escape)]);
+    steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission")]);
+    // The other missions, from the row at the top of the page.
+    steps.extend([Press(ArrowUp), Rest(0.2)]);
+    for _ in 1..MissionKind::ALL.len() {
+        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Shot("other-mission")]);
+    }
+    steps.push(Press(Escape));
     steps.extend([
         Rest(0.6),
         Ready,
@@ -63,6 +69,16 @@ fn steps() -> Vec<Step> {
     steps.extend([
         Press(ArrowDown),
         Rest(0.4),
+        // One of the aces, and back to the bot.
+        Press(ArrowDown),
+        Rest(0.4),
+        Press(ArrowRight),
+        Rest(0.4),
+        Shot("ace-chosen"),
+        Press(ArrowLeft),
+        Rest(0.2),
+        Press(ArrowUp),
+        Rest(0.2),
         Press(ArrowRight),
         Rest(0.4),
         Shot("battle-chosen"),

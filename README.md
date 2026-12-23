@@ -22,14 +22,14 @@ The first build takes several minutes, because it builds the engine too.
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
 - **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
-  place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also [how well it
-  plays](#easy-normal-and-hard).
+  place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
+  is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture.
 
 Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, the
-place and the bot's level picked last are kept in `garage/settings.toml`.
+place, the rival and the level picked last are kept in `garage/settings.toml`.
 
 | | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
@@ -44,6 +44,7 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
+| Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -52,7 +53,7 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Next arena | N | |
 | Pause, and the way back to the menu | Esc | Start |
 | Free camera, in free roam | P | D-pad up |
-| Hide everything but the picture | H | D-pad down |
+| Hide everything but the picture | H | D-pad down, with the free camera |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
 | Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
@@ -100,6 +101,26 @@ F2 panel says how long, and 0 is never.
 - **Plasma** comes in waves with gaps between the orbs.
 - Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can dash.
 
+### The firebrand
+
+Every mech has a blade in it, whatever it carries. Tab locks the guns on the hips, the armor swings open to let the engines
+breathe, and half a second later the blade catches fire.
+
+- With it out a mech is **half again as fast**, and its dash is stronger, cheaper and ready sooner. The energy fills up by half
+  as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.
+- **Left click lunges**: a short wind-up, and the mech flies at the locked enemy, or else at the nearest one within 130 m.
+  It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
+  it, and whoever hits nothing is left sliding for a moment.
+- **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
+  out of the air.
+- **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
+- **Two blades that meet** throw each other back, and neither cuts.
+- It **heats up** for as long as it burns, and is too hot to hold after ten seconds. Every full mech it cuts cools it by a fifth. Tab puts it
+  away in time. One that overheats goes out by itself, and the armor stays open for almost two seconds.
+
+The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
+of the F2 panel.
+
 ### Easy, normal and hard
 
 The bot in a duel plays on one of three levels. It is picked before the fight, or changed in the middle of one: press Esc, and it is in
@@ -110,6 +131,19 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 - it dodges less, and later.
 
 **normal** is what the game starts with. **hard** is the bot as good as it gets. In a battle or a mission everybody plays on hard.
+
+### Rival aces
+
+A duel can also be against somebody with a name. Pick them in the row under the fights, or with `--ace marrow`:
+
+| | How they fight | Colors |
+|---|---|---|
+| **Marrow** | Launches straight at you and past you, and shoots only from close by. After a charge there are nearly two seconds of nothing: that is the moment | Oxide red and bone, antlers |
+| **Odile Tarn** | Circles far off, always the same way round, and gives ground as soon as you come closer | Navy and yellow, a compass |
+
+The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
+look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
+their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten.
 
 What is coloured breaks, and stays broken until a restart:
 
@@ -137,7 +171,7 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one. What to do is at the top of the screen, and
+`cargo run --release -- --mission landfall` skips the menu and starts one, and `--mission perigee` the other. What to do is at the top of the screen, and
 orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from the last
 goal, or start over.
 
@@ -147,6 +181,10 @@ goal, or start over.
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
+- **perigee**: a ship three kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, where three
+  gates only open once their locks are broken. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
+  and it tears apart. Its reactor falls on alone, with guns of its own: catch up with it, stay close until the great shot is charged, and
+  hold the trigger. The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 
 ## Where you fight
 
@@ -407,6 +445,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat. `World::set_level` says how well it
   plays (`mech-sim/src/level.rs`): the numbers of the lower levels are the `[levels]` part of the tuning, and hard has none, so
   the known checksums are those of a hard bot.
+- An ace (`mech-sim/src/aces.rs`) is the same bot with a `Manner` (`mech-sim/src/style.rs`): how far off it stays, how it launches,
+  when it shoots. Nobody's manner is the plain bot, to the last bit. For another ace add one to `Ace`, a manner, mechs in
+  `designs/aces` and a `Billing` in `mech-app/src/aces.rs`. The tests in `mech-sim/tests/aces.rs` then hold it to what all of
+  them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
@@ -416,6 +458,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
+- The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
+  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/descent.rs` hands both to
+  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire on the hull and the sky.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
@@ -435,6 +480,7 @@ cargo run -p mech-sim --example movement_report     # what the tuning adds up to
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
+cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```

@@ -1,12 +1,14 @@
 //! Who has the screen: the readouts of a fight, or something that covers all of it, such as the menu
 //! or the editor. The readouts can also be put away to see nothing but the picture.
 
+use crate::arrival::Names;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::panel;
 use crate::resolution::Backdrop;
+use crate::sim::Sim;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -30,7 +32,9 @@ pub fn plugin(app: &mut App) {
 }
 
 fn bare(hands: Hands, controls: Res<Controls>, mut bare: ResMut<Bare>) {
-    if controls.playing && hands.tapped(&[KeyCode::KeyH], &[GamepadButton::DPadDown]) {
+    // On a gamepad only while the camera flies by itself: a mech draws its blade with that button.
+    let pad: &[GamepadButton] = if controls.away { &[GamepadButton::DPadDown] } else { &[] };
+    if controls.playing && hands.tapped(&[KeyCode::KeyH], pad) {
         bare.0 = !bare.0;
     }
 }
@@ -42,10 +46,14 @@ fn put_away(
     menu: Res<Menu>,
     bare: Res<Bare>,
     controls: Res<Controls>,
-    mut others: Query<(Entity, &mut Node, Option<&PutAway>), (Without<ChildOf>, Without<Cover>, Without<Backdrop>)>,
+    sim: Option<Res<Sim>>,
+    mut others: Query<(Entity, &mut Node, Option<&PutAway>, Has<Names>), (Without<ChildOf>, Without<Cover>, Without<Backdrop>)>,
 ) {
     let away = editor.is_open() || menu.is_open() || controls.away || bare.0;
-    for (entity, mut node, put) in &mut others {
+    // Only who it is, while an ace arrives.
+    let watching = sim.is_some_and(|sim| sim.watching().is_some());
+    for (entity, mut node, put, names) in &mut others {
+        let away = away || (watching && !names);
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

@@ -3,6 +3,7 @@
 //! The parts go to the simulation as a [`Loadout`]. The paint stays here: the simulation has no place
 //! for it, so how a mech looks can't change how it plays.
 
+use crate::aces;
 use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
@@ -11,7 +12,7 @@ use mech_art::kit::{Kit, ZONES, Zone};
 use mech_art::marks::{Emblem, Marks, Spot};
 use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
 use mech_sim::loadout::Misfit;
-use mech_sim::{Loadout, Slot};
+use mech_sim::{Ace, Loadout, Slot};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +50,8 @@ pub struct Designs {
     pub chosen: [Design; 2],
     /// Looked at in the editor and not chosen yet, in place of that mech's.
     pub tried: Option<(usize, Design)>,
+    /// The ace who is there in place of the bot's mech, and which of theirs they have.
+    pub guest: Option<(Ace, usize)>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
     pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
@@ -63,7 +66,10 @@ impl Designs {
     pub fn shown(&self, side: usize) -> &Design {
         match &self.tried {
             Some((whose, design)) if *whose == side => design,
-            _ => &self.chosen[side],
+            _ => match self.guest {
+                Some((ace, form)) if side == 1 => &aces::mechs(ace)[form],
+                _ => &self.chosen[side],
+            },
         }
     }
 
@@ -115,12 +121,13 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, wins: 0, folder: Some(folder) }
+        Self { chosen, tried: None, guest: None, wins: 0, folder: Some(folder) }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
-        Self { chosen: named.each_ref().map(|design| design.clone().unwrap_or_default()), tried: None, wins: 0, folder: None }
+        let chosen = named.each_ref().map(|design| design.clone().unwrap_or_default());
+        Self { chosen, tried: None, guest: None, wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.

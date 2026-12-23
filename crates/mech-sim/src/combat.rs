@@ -1,5 +1,6 @@
 //! Locking on, shooting, what is in flight, and what it does when it arrives.
 
+use crate::blade::Blade;
 use crate::body;
 use crate::cores::{Core, CoreKind};
 use crate::loadout::{Rig, Slot};
@@ -27,8 +28,6 @@ pub enum Weapon {
     /// Charges, and then burns everything along a line for as long as it is held. Nothing of it is
     /// ever in flight: see [`crate::Beam`].
     Beam,
-    /// Wound up for as long as it is held, and then a beam as wide as a mech until all of that has burnt.
-    Coil,
     /// Many heavy slugs at once, which spread. Brutal close by.
     Scatter,
     /// A long volley of rockets that go straight.
@@ -49,6 +48,10 @@ pub enum Weapon {
     Drone,
     /// A shield that swallows shots, and the wave that it throws back.
     Ward,
+    /// The blade that every mech carries. It is never in a slot: see [`crate::Blade`].
+    Blade,
+    /// Wound up for as long as it is held, and then a beam as wide as a mech until all of that has burnt.
+    Coil,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +95,7 @@ impl Weapon {
             Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
-            Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
+            Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
     }
 
@@ -108,6 +111,8 @@ impl Weapon {
             Self::Mortar => fp_int(700),
             Self::Beam => fp_int(800),
             Self::Coil => fp_int(1000),
+            // As far as a lunge goes.
+            Self::Blade => fp_int(130),
             Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet => Fp::MAX,
         }
     }
@@ -119,7 +124,7 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan => 0,
+            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan | Self::Blade => 0,
             Self::Drone => 60,
             Self::Ward => 180,
             Self::Scatter => 26,
@@ -145,6 +150,7 @@ impl Weapon {
             Self::Fan => (tuning.fan_damage, tuning.fan_impact, tuning.fan_push, Fp::ZERO),
             Self::Drone => (tuning.drone_damage, tuning.drone_impact, Fp::ZERO, Fp::ZERO),
             Self::Ward => (tuning.ward_least, tuning.ward_impact, tuning.ward_push, Fp::ZERO),
+            Self::Blade => (tuning.lunge_damage, tuning.lunge_impact, tuning.lunge_push, Fp::ZERO),
             // The whole shell, on somebody who was in its way.
             Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
             Self::Bomblet => (tuning.cluster_damage, tuning.cluster_impact, tuning.cluster_push, tuning.cluster_blast),
@@ -180,11 +186,12 @@ const BOMBLET_FALL: Fp = fp_int(130);
 const TOO_HIGH: Fp = fp_int(3_000);
 
 /// Which mechs pressed a button in this tick that they didn't hold in the one before: to go on to the next
-/// target, to move their gates, to spend their cores.
+/// target, to move their gates, to spend their cores, to draw their blades or put them away.
 pub(crate) struct Presses {
     pub switches: Vec<bool>,
     pub gates: Vec<bool>,
     pub cores: Vec<bool>,
+    pub blades: Vec<bool>,
 }
 
 impl World {
@@ -196,6 +203,10 @@ impl World {
             if self.mechs[index].alive() {
                 self.lock_on(index, presses.switches[index]);
                 self.run_core(index, presses.cores[index]);
+                self.run_blade(index, presses.blades[index], *input, before);
+                if self.mechs[index].blade.open() {
+                    continue;
+                }
                 let buttons = input.buttons.with(self.all_triggers(index));
                 self.shoot(index, Input { buttons, ..*input });
                 if self.mechs[index].loadout.has_chest_guns() {
@@ -265,18 +276,27 @@ impl World {
     }
 
     fn wear_off(&mut self, index: usize) {
+        let leaves = u16::from(self.is_leaving(index));
+        // An ace doesn't come back in what they were beaten in.
+        let returns = self.rival(index).map(|rival| rival.loadout());
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
             // Once a battle is decided, nobody comes back.
             if self.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
+                // Whoever is on the way out still goes.
+                mech.down_ticks -= leaves;
                 return;
             }
             mech.down_ticks -= 1;
             if mech.down_ticks == 0 {
                 let (at, yaw) = self.battle.as_ref().map_or(self.arena.spawns[index % 2], |battle| battle.starts[index]);
-                let fresh = Mech::with_loadout(at, yaw, &self.tuning, mech.loadout);
+                let fresh = Mech::with_loadout(at, yaw, &self.tuning, returns.unwrap_or(mech.loadout));
                 *mech = Mech { kills: mech.kills, held: mech.held, ..fresh };
+                if returns.is_some() {
+                    self.rigs[index] = self.rig(index);
+                    self.drop_in(index);
+                }
                 self.tell(index, EventKind::Respawned);
             }
             return;
@@ -373,6 +393,7 @@ impl World {
     }
 
     fn shoot(&mut self, index: usize, input: Input) {
+        let input = if index == 0 { self.great_shot(input) } else { input };
         if self.mechs[index].stagger_ticks > 0 {
             return;
         }
@@ -402,6 +423,7 @@ impl World {
                     self.burst_of(index, slot, pulled, count, reload, Self::launch_drone);
                 }
                 Weapon::Ward => self.hold_ward(index, slot, pulled),
+                Weapon::Blade => {}
                 Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => {
                     let count = self.rigs[index].weapons[slot.mount()].shell_count;
@@ -660,7 +682,7 @@ impl World {
     /// finder and has something that takes time to get there.
     pub fn meeting_point(&self, index: usize) -> Option<Vec3Fp> {
         let mech = &self.mechs[index];
-        if !Slot::FITTINGS.iter().any(|slot| mech.loadout.get(*slot).id == RANGE_FINDER) {
+        if mech.blade.open() || !Slot::FITTINGS.iter().any(|slot| mech.loadout.get(*slot).id == RANGE_FINDER) {
             return None;
         }
         let target = self.unit(usize::from(mech.lock_target?));
@@ -683,7 +705,8 @@ impl World {
                 | Weapon::Rail
                 | Weapon::Arc
                 | Weapon::Fan
-                | Weapon::Drone => None,
+                | Weapon::Drone
+                | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
             }
         });
@@ -962,27 +985,35 @@ impl World {
             return;
         }
         let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
+        let damage = if mech.blade.open() { mul(damage, tuning.blade_weak / 100) } else { damage };
         let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
         let taken = damage.min(mech.armor);
         mech.armor -= taken;
+        if victim == 0 && impact > 0 {
+            self.shake(taken);
+        }
+        let mech = &mut self.mechs[victim];
         // However much lands at once, it is still thrown and not teleported.
         let thrown = mech.velocity.flat() + push.scaled(lightness);
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
         if mech.armor == 0 {
-            mech.down_ticks = ticks(tuning.respawn_time).max(1);
+            let away = self.beat(victim);
+            let mech = &mut self.mechs[victim];
+            mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
             mech.beam = None;
             mech.chest = Mount::default();
             mech.fans = Default::default();
             mech.core = Core::default();
+            mech.blade = Blade::default();
             mech.wards = Default::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.feed_core(by, taken);
             self.count_kill(victim, by);
-            self.tell(victim, EventKind::Destroyed { by });
+            self.tell(victim, if away.is_some() { EventKind::Withdrew { by } } else { EventKind::Destroyed { by } });
             self.lose(victim);
             return;
         }

@@ -1,0 +1,28 @@
+# Odile Tarn's first: a long gun, good eyes, and room to go round.
+name = "Second Orbit"
+
+[parts]
+head = "lookout"
+arms = "stonemason"
+engines = "dragonfly"
+right_hand = "plumbline"
+shoulders = "hailstorm"
+fitting_1 = "range_finder"
+fitting_2 = "spare_tank"
+
+[paint]
+armor = "#1d2f52"
+accent = "#f0c419"
+bone = "#8d99a8"
+sensor = "#7fd4ff"
+flame = "#8fb8ff"
+shots = "#ffe45c"
+wear = 0.2
+finish = "gloss"
+
+[marks]
+name = "Odile Tarn"
+number = 11
+emblem = "compass"
+emblem_on = "both"
+color = "#f0c419"

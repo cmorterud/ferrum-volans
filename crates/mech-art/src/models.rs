@@ -26,6 +26,9 @@ use bevy::{
 };
 use std::sync::Arc;
 
+/// Where the pieces of the blade are among the files of mechs.
+const BLADE: usize = 4;
+
 /// Everything that is loaded, and how far along it is.
 #[derive(Resource)]
 pub struct Models {
@@ -35,6 +38,8 @@ pub struct Models {
     great: Handle<Gltf>,
     /// Four legs.
     trestle: Handle<Gltf>,
+    /// What comes out of the armor with the blade.
+    blade: Handle<Gltf>,
     /// What can be fixed to any of these for its looks.
     bolt_ons: Handle<Gltf>,
     /// Those of [`kit::APART`] that somebody has asked for.
@@ -98,7 +103,7 @@ impl Models {
 
     /// The files that pieces of mechs are in, and the default mech's first.
     fn of_mechs(&self) -> impl Iterator<Item = &Handle<Gltf>> {
-        [&self.mech, &self.parts, &self.great, &self.trestle].into_iter().chain(self.apart.iter().flatten())
+        [&self.mech, &self.parts, &self.great, &self.trestle, &self.blade].into_iter().chain(self.apart.iter().flatten())
     }
 
     /// Whether there is nothing to prepare, and nothing being prepared.
@@ -129,6 +134,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         great: assets.load(format!("{ROOT}/models/great.glb")),
         trestle: assets.load(format!("{ROOT}/models/trestle.glb")),
         apart: default(),
+        blade: assets.load(format!("{ROOT}/models/blade.glb")),
         bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
@@ -367,6 +373,23 @@ fn on_the_side_of(name: &str, parent: &str) -> String {
     }
 }
 
+/// Where a piece can be hit, which is worked out once for each model.
+fn shape(
+    known: &mut HashMap<(bool, String), Arc<Shape>>,
+    meshes: &Assets<Mesh>,
+    model: (bool, String),
+    name: &str,
+    made: &[(Handle<Mesh>, String)],
+) -> Arc<Shape> {
+    let work_out = || {
+        // What spins or flutters is too small to be worth a list of its own.
+        let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
+        let solid = made.iter().filter(|(_, slot)| still && !matches!(slot.as_str(), "decal" | "heat"));
+        Arc::new(Shape::new(solid.filter_map(|(mesh, _)| meshes.get(mesh))))
+    };
+    known.entry(model).or_insert_with(work_out).clone()
+}
+
 /// Joins the pieces that were fixed to a part with its own, each to what is made of the same material.
 fn add_to(made: &mut Vec<(Handle<Mesh>, String)>, new: Vec<(Mesh, String)>, meshes: &mut Assets<Mesh>) {
     let mut whole: Vec<(Mesh, String)> = Vec::new();
@@ -448,13 +471,7 @@ impl Workshop<'_> {
             let part = commands.spawn((Transform::default(), Visibility::default(), far, ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
-            let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
-            let shape = self.models.shapes.entry((own, model.clone())).or_insert_with(|| {
-                // What spins or flutters is too small to be worth a list of its own.
-                let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
-                Arc::new(Shape::new(solid.filter(|_| still).filter_map(|(mesh, _)| self.meshes.get(mesh))))
-            });
-            let mut shape = shape.clone();
+            let mut shape = shape(&mut self.models.shapes, &self.meshes, (own, model.clone()), &name, &made);
             let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             let larger = |(mesh, slot): (Handle<Mesh>, String)| {
                 let chest = (zone == Zone::Torso && slot == "decal").then(|| self.meshes.get(&mesh)).flatten();
@@ -551,7 +568,8 @@ impl Workshop<'_> {
                 });
             }
             pieces.push(Piece {
-                scars: if shape.is_empty() { 0 } else { self.scars.new_part() },
+                // There is only room for so many lists, and nobody sees a scar on what is hardly ever out.
+                scars: if shape.is_empty() || from == BLADE { 0 } else { self.scars.new_part() },
                 shape,
                 // A model made for one hand hangs from the other when it is held there.
                 parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),
@@ -572,6 +590,26 @@ impl Workshop<'_> {
         }
         commands.entity(owner).insert(mech);
         owner
+    }
+
+    /// Gets everything ready that takes long about putting this mech together, for one that is needed in the middle
+    /// of a fight.
+    pub fn foresee(&mut self, kit: &Kit, marks: &Marks) {
+        if let Some(stencils) = self.models.stencils.as_mut() {
+            stencils.picture(marks, &self.assets);
+        }
+        let models = &mut *self.models;
+        let files =
+            [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
+        let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        for Wanted { own, model, name, .. } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+            let from = if own { &files[1..] } else { &files[..1] };
+            let node = from.iter().find_map(|file| file.named_nodes.get(model.as_str())).and_then(|h| self.nodes.get(h));
+            let made = node.and_then(|node| node.mesh.as_ref()).and_then(|mesh| models.built.get(&mesh.id()));
+            if let Some((_, made)) = made {
+                shape(&mut models.shapes, &self.meshes, (own, model), &name, made);
+            }
+        }
     }
 
     /// Something too small to see in the paint that has a shader of its own. Drawn while the game loads, it has that

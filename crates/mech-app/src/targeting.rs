@@ -175,7 +175,7 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
             }
             EventKind::Burned { .. } if event.mech == PLAYER => feedback.hurt = feedback.hurt.max(0.7),
             EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,
-            EventKind::Destroyed { by: PLAYER } => feedback.killed = 0.9,
+            EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER } => feedback.killed = 0.9,
             _ => {}
         }
     }

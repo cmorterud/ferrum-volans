@@ -1,12 +1,14 @@
 //! The signature mechs, one at a time and from several sides: `shot ammonite` or `shot hermit`, and then with `-behind`,
 //! `-left`, `-above`, `-carried` (at rest) or `-half` (half wound, from behind) after the name.
+//! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
 use mech_art::{
+    blade::Swing,
     extras::Extras,
     kit::{Kit, ZONES, Zone},
     marks::Marks,
-    mech::Mech,
+    mech::{Drive, Mech},
     surfaces::{LIONFISH, Livery},
 };
 
@@ -75,6 +77,15 @@ pub fn pose(name: &str, m: &mut Mech) {
         _ => (1.0, 1.0, 1.0),
     };
     m.drive.great = Some(Vec3::NEG_Z);
+    let swing = match name.split_once('-') {
+        Some((_, "blade")) => Some(Swing::Low),
+        Some((_, "lunge")) => Some(Swing::Lunge),
+        Some((_, "cut")) => Some(Swing::Through(0.55)),
+        _ => None,
+    };
+    if let Some(swing) = swing {
+        m.drive = Drive { bare: 1.0, heat: 0.7, swing, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
+    }
     (0..240).for_each(|_| m.step(mech_art::moves::STEP));
 }
 

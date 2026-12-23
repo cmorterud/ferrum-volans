@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::controls::Controls;
+use crate::entrance;
 use crate::menu;
 use crate::roam;
 use crate::scene::Sky;
@@ -69,9 +70,10 @@ struct Chase {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Chase>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying))));
+    app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
+        Update,
+        follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching))),
+    );
 }
 
 fn spawn(mut commands: Commands, card: Res<RenderAdapterInfo>) {
@@ -112,10 +114,21 @@ fn follow(
             let (reach, most) = if tank { (160.0, 1.0) } else { (26.0, 0.35) };
             chase.trauma += most * (1.0 - vec3(at).distance(shown.position) / reach).max(0.0).sqrt();
         }
+        // A blade is felt at both of its ends.
+        if let EventKind::Hit { weapon: Weapon::Blade, by: PLAYER, .. } | EventKind::Clash { with: PLAYER, .. } = event.kind {
+            chase.trauma += 0.6;
+        }
+        if let EventKind::BrokeAway { section } = event.kind {
+            let away = vec3(sim.world.sections()[section].at).distance(shown.position);
+            chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
+        }
         if event.mech != PLAYER {
             continue;
         }
         match event.kind {
+            EventKind::BladeLit => chase.trauma += 0.45,
+            EventKind::BladeSwung { .. } => chase.trauma += 0.3,
+            EventKind::Clash { .. } => chase.trauma += 0.6,
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;
                 chase.trauma += hard * hard * 0.6;
@@ -150,7 +163,7 @@ fn follow(
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } => chase.trauma += 1.0,
-            EventKind::Destroyed { .. } => chase.trauma += 1.0,
+            EventKind::Destroyed { .. } | EventKind::GreatShotFired => chase.trauma += 1.0,
             _ => {}
         }
     }
@@ -161,6 +174,11 @@ fn follow(
     }
     if sim.world.beams.iter().any(|beam| usize::from(beam.owner) == PLAYER) {
         chase.trauma = chase.trauma.max(0.22);
+    }
+
+    if let Some(shot) = sim.world.mission.as_ref().map(|mission| mission.shot) {
+        let full = shot.charge.to_num::<f32>();
+        chase.trauma = chase.trauma.max(if shot.burning > 0 { 0.55 } else { 0.4 * full * full });
     }
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
@@ -239,6 +257,15 @@ fn follow(
     let surge = sim.surge(0.0);
     let passes = surge.runs.map_or(0.0, |ring| 0.5 * (1.0 - (ring - shown.position.xz().length()).abs() / 60.0).max(0.0));
     let rumble = rumble.max(passes).max(surge.gathers * 0.3 * (1.0 - shown.position.xz().length() / 700.0).max(0.2));
+    // And a ship that falls, more and more the lower it is.
+    let height = sim
+        .world
+        .mission
+        .as_ref()
+        .filter(|mission| mission.outcome.is_none())
+        .and_then(|mission| mission.fall)
+        .map(|fall| fall.height().to_num::<f32>());
+    let rumble = rumble.max(height.map_or(0.0, |height| 0.27 * ((170.0 - height) / 150.0).clamp(0.0, 1.0)));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
@@ -247,6 +274,8 @@ fn follow(
     // The mech's own back would hide its beam.
     let coil = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
     let aside = match (coil, mech.beam.is_some()) {
+        // The great shot is as wide as a street.
+        _ if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) => 2.6,
         (_, false) => 0.0,
         // Only half the way while it is wound, which can take as long as the pilot likes.
         (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,
@@ -312,6 +341,12 @@ fn blocked(sim: &Sim, wrecks: &[Wreck], from: Vec3, to: Vec3) -> bool {
         wreck.blocks().iter().any(|(min, max)| meets(line, *min - CLEAR, *max + CLEAR))
     };
     walls(sim).any(|(min, max)| meets((from, to - from), min, max)) || wrecks.iter().any(wreck)
+}
+
+/// Whether a camera that stands at `eye` sees `middle`, for one that is to stay near `at`.
+pub fn clear_view(sim: &Sim, middle: Vec3, at: Vec3, eye: Vec3) -> bool {
+    let wrecks = wrecks::near(&sim.world.arena, at, 90.0);
+    !blocked(sim, &wrecks, middle, eye) && !inside(sim, &wrecks, eye)
 }
 
 fn inside(sim: &Sim, wrecks: &[Wreck], at: Vec3) -> bool {

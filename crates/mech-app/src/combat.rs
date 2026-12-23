@@ -5,12 +5,13 @@
 
 use crate::Draw;
 use crate::art::Drawn;
-use crate::barrage::Barrage;
+use crate::barrage::{self, Barrage};
 use crate::camera::ChaseCamera;
 use crate::design::Designs;
 use crate::effects::soft_spot;
+use crate::firebrand::{self, Edges};
 use crate::look::{self, Style};
-use crate::sim::{Happened, Shown, Sim, Team, step, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
@@ -23,7 +24,7 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 /// A colour that may be far brighter than white, and how solid it is.
-type Paint = Vec4;
+pub(crate) type Paint = Vec4;
 
 /// Seconds that what a shot leaves behind takes to fade.
 fn trail_life(weapon: Weapon) -> f32 {
@@ -40,7 +41,7 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Drone => 0.09,
         Weapon::Ward => 0.3,
         // Nothing of it flies.
-        Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => 0.0,
+        Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => 0.0,
     }
 }
 
@@ -177,24 +178,30 @@ const CLOSES: f32 = 0.17;
 
 /// One bit of an explosion.
 #[derive(Clone, Copy)]
-struct Particle {
-    at: Vec3,
-    velocity: Vec3,
+pub(crate) struct Particle {
+    pub at: Vec3,
+    pub velocity: Vec3,
     /// How fast it loses speed, and how hard it falls.
-    drag: f32,
-    fall: f32,
-    age: f32,
-    life: f32,
+    pub drag: f32,
+    pub fall: f32,
+    pub age: f32,
+    pub life: f32,
     /// Its half width at the start and at the end.
-    from: f32,
-    to: f32,
-    color: Vec3,
-    solid: f32,
-    kind: Look,
+    pub from: f32,
+    pub to: f32,
+    pub color: Vec3,
+    pub solid: f32,
+    pub kind: Look,
+}
+
+/// A spark this thick, for this many seconds.
+pub(crate) fn spark(at: Vec3, velocity: Vec3, life: f32, thick: f32, color: Vec3) -> Particle {
+    let (drag, fall, solid, kind) = (1.0, 20.0, 1.0, Look::Spark);
+    Particle { at, velocity, drag, fall, age: 0.0, life, from: thick, to: 0.06, color, solid, kind }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Look {
+pub(crate) enum Look {
     Glow,
     Smoke,
     /// Drawn out along the way it goes.
@@ -280,18 +287,24 @@ fn build(
 
 impl Combat {
     /// -1 to 1.
-    fn dice(&mut self) -> f32 {
+    pub(crate) fn dice(&mut self) -> f32 {
         self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (self.dice >> 8) as f32 / 8_388_608.0 - 1.0
     }
 
     /// Any direction, and any length up to 1.
-    fn scatter(&mut self) -> Vec3 {
+    pub(crate) fn scatter(&mut self) -> Vec3 {
         Vec3::new(self.dice(), self.dice(), self.dice()).clamp_length_max(1.0)
     }
 
-    fn add(&mut self, particle: Particle) {
+    pub(crate) fn add(&mut self, particle: Particle) {
         self.particles.push(particle);
+    }
+
+    /// A bit of smoke or steam that grows from one size to the other.
+    pub(crate) fn puff(&mut self, at: Vec3, velocity: Vec3, life: f32, (from, to): (f32, f32), color: Vec3, solid: f32) {
+        let (drag, fall, kind) = (2.0, 0.0, Look::Smoke);
+        self.add(Particle { at, velocity, drag, fall, age: 0.0, life, from, to, color, solid, kind });
     }
 
     /// A flash, a fireball, sparks, and smoke that hangs about.
@@ -442,7 +455,7 @@ impl Combat {
     }
 
     /// A mech lets go of its core: a ring that races out from it, a flash, and sparks.
-    fn surge(&mut self, at: Vec3, velocity: Vec3, reach: f32, color: Vec3) {
+    pub fn surge(&mut self, at: Vec3, velocity: Vec3, reach: f32, color: Vec3) {
         let speck = Particle {
             at,
             velocity,
@@ -664,7 +677,7 @@ fn react(
                     Weapon::Mortar | Weapon::Bomblet => {}
                     Weapon::Drone => combat.muzzle(at, way, 0.6, colors.hot),
                     Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
-                    Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
+                    Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => {}
                 }
             }
             EventKind::Hit { id, weapon, at, by, .. } => {
@@ -731,6 +744,11 @@ fn react(
                     combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
                 }
             }
+            EventKind::Withdrew { .. } => {
+                let at = shown.0[event.mech].position + Vec3::Y * 12.0;
+                combat.explode(at, 3.0, Vec3::new(3.0, 1.6, 0.8));
+                combat.flash(at, Vec3::new(1.0, 0.65, 0.35), 5.0e8, 0.6);
+            }
             EventKind::Destroyed { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 9.0;
                 combat.explode(at, 5.0, Vec3::new(3.0, 1.6, 0.8));
@@ -761,7 +779,7 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Rail => combat.explode(at, 2.4 * size, POWDER),
         Weapon::Arc => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Drone => combat.explode(at, 0.4 * size, colors.hot),
-        Weapon::Ward => combat.explode(at, 3.0 * size, colors.hot),
+        Weapon::Ward | Weapon::Blade => combat.explode(at, 3.0 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
@@ -838,7 +856,7 @@ fn burn_and_smoke(
             }
         }
         for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
-            if !mech.alive() {
+            if !sim.world.is_there(index) {
                 continue;
             }
             let full: f32 = sim.world.tuning_of(index).armor_max.to_num();
@@ -1032,7 +1050,7 @@ pub struct Quads {
 impl Quads {
     /// Corners go round. The picture is a round spot: `ends` says which part of it runs along the
     /// first and third sides, so that 0.5 to 0.5 is a stripe that is only soft across.
-    fn quad(&mut self, corners: [Vec3; 4], ends: (f32, f32), colors: (Paint, Paint)) {
+    pub fn quad(&mut self, corners: [Vec3; 4], ends: (f32, f32), colors: (Paint, Paint)) {
         self.positions.extend(corners.map(|corner| corner.to_array()));
         self.uvs.extend([[ends.0, 0.0], [ends.0, 1.0], [ends.1, 1.0], [ends.1, 0.0]]);
         self.colors.extend([colors.0, colors.0, colors.1, colors.1].map(|color| color.to_array()));
@@ -1102,6 +1120,11 @@ impl Quads {
         }
     }
 
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.positions.len() / 4
+    }
+
     fn into_mesh(mut self) -> Mesh {
         // Filled up to a round number with nothing, so that the graphics card's buffer is made
         // anew a few times in a game and not in every frame.
@@ -1118,13 +1141,13 @@ impl Quads {
     }
 }
 
-fn draw(
+pub(crate) fn draw(
     sim: Res<Sim>,
     sides: Sides,
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    barrage: Res<Barrage>,
+    (barrage, edges): (Res<Barrage>, Res<Edges>),
     look: Res<look::Look>,
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1207,7 +1230,7 @@ fn draw(
                 glow.stripe(tail, at + way, (0.1, 0.5), (0.3, 0.8), view, (hot * 0.3, Vec4::splat(4.0)));
             }
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
-            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
+            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => {}
         }
     }
     for drone in &sim.world.drones {
@@ -1304,6 +1327,11 @@ fn draw(
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
+    if sim.world.has_great_shot() {
+        let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
+        barrage::great_shot(&sim.world, from, fixed.overstep_fraction(), view, &mut glow);
+    }
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));
@@ -1362,7 +1390,7 @@ fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &m
             Weapon::Bomblet => (0.9 * left, Vec3::new(1.6, 0.5, 0.1).extend(1.0) * left * left),
             Weapon::Drone => (0.3 * left, (colors.hot * 0.3).extend(1.0) * left),
             Weapon::Ward => (3.0 + 5.0 * left, (colors.hot * 0.3).extend(1.0) * left * left),
-            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => (0.0, Vec4::ZERO),
+            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => (0.0, Vec4::ZERO),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());

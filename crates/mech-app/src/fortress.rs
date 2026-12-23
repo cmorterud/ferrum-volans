@@ -6,7 +6,7 @@ use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Plain, Style};
-use crate::sim::{Happened, Sim, vec3};
+use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use mech_art::{
@@ -22,6 +22,8 @@ struct Piece {
     of: usize,
     /// It turns to wherever the gun points. Otherwise it stands still.
     turns: bool,
+    /// How far over the foot of the whole thing it is.
+    up: f32,
     /// Whether it is there when the thing is destroyed.
     stays: bool,
 }
@@ -36,6 +38,8 @@ struct Fire {
     blasts: u32,
     next: f32,
     smoke: f32,
+    /// Seconds that it smokes.
+    burns: f32,
 }
 
 #[derive(Resource)]
@@ -56,6 +60,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Needle | FixtureKind::Scythe | FixtureKind::Rake => (9.0, 18.0),
         FixtureKind::Generator => (20.0, 36.0),
         FixtureKind::Lamp => (34.0, 60.0),
+        FixtureKind::Drive => (50.0, 144.0),
+        FixtureKind::Heart => (70.0, 150.0),
     }
 }
 
@@ -82,40 +88,44 @@ fn put_up(
         let material = MeshMaterial3d(materials.add(paint(color)));
         let foot = vec3(fixture.position);
         let drum = meshes.add(Cylinder::new(radius, height));
-        let piece = |turns| Piece { of, turns, stays: false };
+        let piece = |turns, up| Piece { of, turns, up, stays: false };
         let middle = Transform::from_translation(foot + Vec3::Y * height / 2.0);
-        commands.spawn((piece(false), Mesh3d(drum), material.clone(), middle, ChildOf(root)));
+        commands.spawn((piece(false, height / 2.0), Mesh3d(drum), material.clone(), middle, ChildOf(root)));
         if fixture.kind.is_gun() {
             let bar = meshes
                 .add(Cuboid::new(radius * 0.3, radius * 0.3, radius * 2.6).mesh().build().translated_by(Vec3::NEG_Z * radius));
             let place = Transform::from_translation(vec3(fixture.muzzle()));
-            commands.spawn((piece(true), Mesh3d(bar), material, place, ChildOf(root)));
+            commands.spawn((piece(true, place.translation.y - foot.y), Mesh3d(bar), material, place, ChildOf(root)));
         }
     }
 }
 
 /// The detailed look. Runs when the place is built.
 pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut workshop: Workshop) {
+    // What a gun stood on in space drifts away with the rest.
+    let base = !sim.in_space();
     for (of, fixture) in sim.world.fixtures().iter().enumerate() {
         let parts: &[(&str, bool, bool)] = match fixture.kind {
-            FixtureKind::Needle => &[("gun_base", false, true), ("needle", true, false)],
-            FixtureKind::Scythe => &[("gun_base", false, true), ("scythe", true, false)],
-            FixtureKind::Rake => &[("gun_base", false, true), ("rake", true, false)],
+            FixtureKind::Needle => &[("gun_base", false, base), ("needle", true, false)],
+            FixtureKind::Scythe => &[("gun_base", false, base), ("scythe", true, false)],
+            FixtureKind::Rake => &[("gun_base", false, base), ("rake", true, false)],
             FixtureKind::Generator => &[("generator", false, false)],
             FixtureKind::Lamp => &[("lamp_house", false, false), ("lamp_lens", true, false)],
+            FixtureKind::Drive => &[("drive", false, false)],
+            FixtureKind::Heart => &[("heart", false, false)],
         };
         for &(name, turns, stays) in parts {
             let at = vec3(if turns { fixture.muzzle() } else { fixture.position });
             let Some(pieces) = workshop.pieces(name) else {
-                warn!("no model for {name}. art/blender/cape.py makes it.");
+                warn!("no model for {name}. art/blender/cape.py and gravamen.py make them.");
                 continue;
             };
             for (mesh, slot) in pieces {
                 let paint = workshop.paint(&slot);
-                let piece = Piece { of, turns, stays };
+                let piece = Piece { of, turns, up: (at - vec3(fixture.position)).y, stays };
                 let place = Transform::from_translation(at);
                 let mut spawned = commands.spawn((piece, Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(root.0)));
-                if slot.starts_with("beacon") {
+                if slot.starts_with("beacon") || slot == "grave_hot" {
                     spawned.insert(NotShadowCaster);
                 }
             }
@@ -124,12 +134,17 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
 }
 
 /// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
-fn point(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
+fn point(time: Res<Time>, sim: Res<Sim>, all_shown: Res<Shown>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
     let share = 1.0 - (-time.delta_secs() * 14.0).exp();
     for (piece, mut place, mut visibility) in &mut pieces {
         let Some(fixture) = sim.world.fixtures().get(piece.of) else { continue };
         let shows = fixture.standing() || piece.stays;
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
+        // Some of them fall.
+        let foot = all_shown.0.get(sim.world.first_fixture() + piece.of).map_or(vec3(fixture.position), |at| at.position);
+        if place.translation != foot + Vec3::Y * piece.up {
+            place.translation = foot + Vec3::Y * piece.up;
+        }
         if piece.turns && fixture.standing() {
             let to = Transform::default().looking_to(vec3(fixture.points()), Vec3::Y).rotation;
             if place.rotation.angle_between(to) > 0.0005 {
@@ -149,13 +164,27 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
         let EventKind::Destroyed { .. } = event.kind else { continue };
         let Some(index) = event.mech.checked_sub(sim.world.first_fixture()) else { continue };
         let Some(fixture) = sim.world.fixtures().get(index) else { continue };
-        let (size, blasts) = match fixture.kind {
-            FixtureKind::Lamp => (5.0, 26),
-            FixtureKind::Generator => (2.6, 9),
-            _ => (1.0, 2),
+        /// How long most of them smoke.
+        const BURNS: f32 = 40.0;
+        let (size, blasts, burns) = match fixture.kind {
+            FixtureKind::Lamp => (5.0, 26, BURNS),
+            FixtureKind::Generator => (2.6, 9, BURNS),
+            // They break away, and leave nothing behind that could smoke.
+            FixtureKind::Drive => (4.6, 18, 4.0),
+            // Most of its end is in descent.rs.
+            FixtureKind::Heart => (7.0, 6, 3.0),
+            _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
-        let at = vec3(fixture.position) + Vec3::Y * 5.0 * size;
-        fires.all.push(Fire { at, size, since: now, blasts, next: now, smoke: now });
+        let up = if matches!(fixture.kind, FixtureKind::Drive | FixtureKind::Heart) { 78.0 } else { 5.0 * size };
+        fires.all.push(Fire {
+            at: vec3(fixture.position) + Vec3::Y * up,
+            size,
+            since: now,
+            blasts,
+            next: now,
+            smoke: now,
+            burns,
+        });
     }
 }
 
@@ -168,13 +197,12 @@ fn blaze(
     mut loose: ResMut<Loose>,
     mut combat: ResMut<Combat>,
 ) {
-    /// How long one smokes, in seconds, and how far off that is still seen.
-    const BURNS: f32 = 40.0;
+    /// How far off the smoke of one is still seen.
     const FAR: f32 = 3_200.0;
     let now = time.elapsed_secs();
     let art = look.shown == Style::Art;
     let Fires { all, dice, .. } = &mut *fires;
-    all.retain(|fire| now - fire.since < BURNS);
+    all.retain(|fire| now - fire.since < fire.burns);
     for fire in all.iter_mut() {
         let first = fire.next == fire.since;
         while fire.blasts > 0 && fire.next <= now {
@@ -200,7 +228,7 @@ fn blaze(
             continue;
         }
         fire.smoke = now + 0.2;
-        let left = 1.0 - (now - fire.since) / BURNS;
+        let left = 1.0 - (now - fire.since) / fire.burns;
         let born = fx.now;
         let smoke = Puff {
             kind: Kind::Smoke,

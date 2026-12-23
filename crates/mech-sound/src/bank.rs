@@ -111,6 +111,14 @@ pub enum Sound {
     Ward,
     Swallow,
     Wave,
+    /// The firebrand: guns locked away and armor swinging open, the blade catching, a great cut through the
+    /// air, armor parting under it, two of them meeting, and one going out too hot.
+    Bared,
+    Ignite,
+    Slash,
+    Rend,
+    Clash,
+    Gutter,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -218,6 +226,12 @@ impl Sound {
         Self::Ward,
         Self::Swallow,
         Self::Wave,
+        Self::Bared,
+        Self::Ignite,
+        Self::Slash,
+        Self::Rend,
+        Self::Clash,
+        Self::Gutter,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -263,6 +277,12 @@ impl Sound {
             Self::Ward => manner(0.7, 0.1, 2, 3.0),
             Self::Swallow => manner(0.6, 0.05, 5, 1.8),
             Self::Wave => great(1.3, 2, (0.4, 0.4)),
+            Self::Bared => manner(0.9, 0.1, 2, 3.0),
+            Self::Ignite => great(1.15, 2, (0.5, 0.35)),
+            Self::Slash => Manner { dips: Some((0.7, 0.15)), ..manner(1.0, 0.08, 3, 3.4) },
+            Self::Rend => great(1.4, 2, (0.3, 0.45)),
+            Self::Clash => great(1.4, 2, (0.3, 0.6)),
+            Self::Gutter => manner(0.7, 0.2, 2, 2.2),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -308,7 +328,9 @@ impl Sound {
             | Self::PlasmaBlast
             | Self::BigBlast
             | Self::FuelTank
-            | Self::IceBreak => 3,
+            | Self::IceBreak
+            | Self::Slash
+            | Self::Rend => 3,
             Self::Landing | Self::Thunder | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
         }
@@ -358,6 +380,12 @@ impl Sound {
             Self::Ward => 1.5,
             Self::Swallow => 0.6,
             Self::Wave => 2.4,
+            Self::Bared => 1.2,
+            Self::Ignite => 2.0,
+            Self::Slash => 1.0,
+            Self::Rend => 1.9,
+            Self::Clash => 2.4,
+            Self::Gutter => 2.0,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -617,6 +645,68 @@ impl Sound {
                 sheet.tone(0.6, |age| slide(age, 1_300.0, 120.0, 0.05), (0.001, 0.12), 2.8);
                 sheet.rumble(0.9, 0.7);
                 sheet.drive(2.6);
+            }
+            Self::Bared => {
+                // Two guns lock in on the hips, and one plate after another swings out with a gasp.
+                for (after, note) in [(0.0, 118.0), (0.08, 141.0), (0.21, 172.0), (0.29, 196.0), (0.37, 233.0)] {
+                    let mut plate = Sheet::new(0.6, note as u32);
+                    plate.crack(0.8, 0.003);
+                    plate.drop(0.8, (note, 46.0, 0.04), (0.002, 0.09));
+                    plate.ring(0.4, note * 1.6, 8, 0.12);
+                    sheet.lay(&plate, after, 0.8);
+                }
+                sheet.rise(1.1, (500.0, 6_000.0, 0.45), (0.3, 0.2));
+                sheet.drive(1.9);
+            }
+            Self::Ignite => {
+                // It catches with a thump, and two notes that don't quite agree settle into a hum.
+                sheet.crack(1.0, 0.008);
+                sheet.drop(1.5, (150.0, 38.0, 0.07), (0.002, 0.3));
+                sheet.rush(1.4, (7_000.0, 700.0, 0.25), (0.004, 0.3));
+                sheet.tone(0.7, |age| slide(age, 460.0, 98.0, 0.09), (0.004, 0.6), 2.4);
+                sheet.tone(0.5, |age| slide(age, 690.0, 149.0, 0.11), (0.004, 0.5), 1.8);
+                sheet.crackle(0.5, 90.0, 0.3);
+                sheet.drive(2.1);
+            }
+            Self::Slash => {
+                // Air tears open along the edge: up, past the ear, and gone.
+                let near = |age: f32| (-((age - 0.13) / 0.09).powi(2)).exp();
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| {
+                    3.0 * soft.run(noise.next(), share((900.0 + 5_200.0 * near(age)) * tone, RATE)) * near(age)
+                });
+                sheet.tone(0.8, |age| tone * (105.0 + 190.0 * near(age)), (0.05, 0.3), 2.6);
+                sheet.tone(0.4, |age| tone * (158.0 + 300.0 * near(age)), (0.05, 0.24), 2.0);
+                sheet.drive(2.2);
+            }
+            Self::Rend => {
+                // A blow like a shell's, and then metal boiling away.
+                sheet.crack(1.2, 0.01);
+                sheet.drop(1.9, (170.0 * tone, 33.0, 0.07), (0.002, 0.34));
+                sheet.rush(1.6, (8_000.0 * tone, 900.0, 0.3), (0.003, 0.34));
+                sheet.ring(0.6, 143.0 * tone, 10, 0.4);
+                sheet.tone(0.6, |age| slide(age, 1_300.0 * tone, 210.0, 0.12), (0.002, 0.24), 3.0);
+                sheet.crackle(1.1, 260.0, 0.45);
+                sheet.drive(2.6);
+            }
+            Self::Clash => {
+                // Neither gives way: a bright chord that beats against itself, over a blow.
+                sheet.crack(1.3, 0.008);
+                sheet.drop(1.7, (210.0, 41.0, 0.06), (0.002, 0.3));
+                for (note, level) in [(311.0, 0.5), (329.0, 0.5), (698.0, 0.34), (741.0, 0.3), (1_480.0, 0.16)] {
+                    sheet.tone(level, |age| note * (1.0 + 0.1 * (-age * 9.0).exp()), (0.002, 0.5), 2.2);
+                }
+                sheet.rush(1.3, (9_000.0, 1_400.0, 0.4), (0.002, 0.4));
+                sheet.crackle(1.4, 320.0, 0.5);
+                sheet.drive(2.3);
+            }
+            Self::Gutter => {
+                // The light sinks away and the armor breathes out.
+                sheet.tone(0.7, |age| slide(age, 150.0, 34.0, 0.25), (0.004, 0.4), 2.4);
+                sheet.crack(0.6, 0.006);
+                sheet.rush(1.3, (5_200.0, 900.0, 0.8), (0.05, 0.7));
+                sheet.crackle(0.5, 60.0, 0.6);
+                sheet.drive(1.6);
             }
             Self::Fan => {
                 // A glow, then a chord of thin notes that spreads apart and comes together again.

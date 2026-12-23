@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::Options;
+use crate::aces::billing;
 use crate::arms::label;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
@@ -30,8 +31,10 @@ E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
                        dash or pull back to break off
 X / L3                 boost on and off
+Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
+                       left click lunges, right click sweeps
 R restart   N next arena   Esc menu
-H / D-pad down         hide everything but the picture
+H                      hide everything but the picture
 P / D-pad up           free camera, in free roam
 F11 full screen   V vsync
 M sound on and off   - and = volume
@@ -255,7 +258,8 @@ fn words(
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
-                format!("you {} : {lost} bot", mech.kills)
+                let who = sim.ace().map_or("bot", |(ace, _)| billing(ace).name);
+                format!("you {} : {lost} {who}", mech.kills)
             }
             Piece::Help => help(&mech.loadout, sim.in_space()),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),

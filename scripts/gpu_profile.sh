@@ -9,14 +9,17 @@
 # both, and the table can say how much one build differs from itself.
 #
 # The branch's other arenas are timed after that, once each, to compare with its first one. Then come a battle, for a
-# minute, because it takes that long to get going, a duel with two beam cannons, and one with cloaks and all else that
-# mechs can wear.
+# minute, because it takes that long to get going, a duel with two beam cannons, one with cloaks and all else that
+# mechs can wear, and the missions, once each.
 # GPU_PROFILE_ARENAS="drum tether" times only those arenas next to the first.
 #
 # Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments. It does so in its
-# first arena, in the two others with the slowest frames, and in a battle, because all of them would take the better
-# part of an hour.
-# GPU_PROFILE_IN="drum forge" picks others. Its tables go under the comparison.
+# first arena, in the two others with the slowest frames (a mission counts as one), and in a battle, because all of them
+# would take the better part of an hour.
+# GPU_PROFILE_IN="drum landfall" picks others. Its tables go under the comparison.
+#
+# With every arena that comes to about 50 minutes, and the workflow gives up after 60: whoever adds a run here has to
+# look at both.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
 # "run" line that `--autotest` adds to logs/frame-times.csv.
@@ -136,21 +139,20 @@ END
       || echo "::warning::The dressed duel ended with a failure; see arena-dressed-$round/log.txt."
   done
 fi
-# A mission is long enough for the way in and a good part of what comes after.
+# A mission is long enough for the way in and a good part of what comes after, and the falling ship for all of it:
+# its last blast is the largest there is.
 missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' || true)
 for mission in $missions; do
-  for round in 1 2; do
-    echo "Round $round: branch, the mission $mission"
-    play branch "$out/arena-$mission-$round" --no-vsync --autotest 90 --mission "$mission" \
-      || echo "::warning::The mission ended with a failure; see arena-$mission-$round/log.txt."
-  done
+  echo "Branch, the mission $mission"
+  play branch "$out/arena-$mission-1" --no-vsync --autotest 97 --mission "$mission" \
+    || echo "::warning::The mission ended with a failure; see arena-$mission-1/log.txt."
 done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
   # By the time that one frame in a hundred is over, as the run's own line has it.
-  slowest=$(for arena in $arenas; do
+  slowest=$(for arena in $arenas $missions; do
     awk -F, -v arena="$arena" '$3 == "run" { p99 = $8 } END { if (p99) print p99, arena }' \
       "$out/arena-$arena-1/logs/frame-times.csv" 2> /dev/null || true
   done | sort -rn | head -2 | cut -d' ' -f2)
@@ -159,19 +161,13 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
     folder="$out/profile${what:+-$what}"
     how=(${what:+--arena "$what"})
     if [[ "$what" == battle ]]; then how=(--battle); fi
+    if [[ -n "$what" && " ${missions//$'\n'/ } " == *" $what "* ]]; then how=(--mission "$what"); fi
     mkdir -p "$folder/pictures"
     play branch "$folder" --profile --shots pictures "${how[@]}" || true
     if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile in $folder is not complete."; tail -20 "$folder/log.txt"; fi
     { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
   done
 fi
-for mission in $missions; do
-  echo "Profile of the mission $mission"
-  folder="$out/profile-$mission"
-  mkdir -p "$folder/pictures"
-  play branch "$folder" --profile --shots pictures --mission "$mission" || true
-  { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
-done
 
 # Pictures last and apart: taking one holds up the frame it is of. They step one tick a frame, so
 # both builds show the same moments. The times above stand without them.

@@ -1,7 +1,9 @@
 //! The whole simulated state and its one operation: step.
 
+use crate::aces::Rival;
 use crate::arena::Arena;
 use crate::beam::Beam;
+use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
@@ -104,6 +106,26 @@ pub enum EventKind {
         mount: u8,
         at: Vec3Fp,
     },
+    /// This mech began to stow its guns and open its armor, and then its blade lit up.
+    BladeDrawn,
+    BladeLit,
+    /// The blade went out, because it was put away or got too hot, and then the guns were back.
+    BladeOut {
+        overheated: bool,
+    },
+    BladeStowed,
+    /// It winds up for a strike, and then the blade comes down.
+    BladeRaised {
+        strike: Strike,
+    },
+    BladeSwung {
+        strike: Strike,
+    },
+    /// This mech's blade met another's at this place, and both were thrown back.
+    Clash {
+        with: usize,
+        at: Vec3Fp,
+    },
     /// This mech began to throw its flares.
     Flares,
     /// The gates in this mech's torso began to open, or to close.
@@ -152,6 +174,10 @@ pub enum EventKind {
     Destroyed {
         by: usize,
     },
+    /// This mech is an ace's. It took what would have destroyed another, and gets away instead.
+    Withdrew {
+        by: usize,
+    },
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
@@ -159,6 +185,13 @@ pub enum EventKind {
     },
     /// The tanks that fed its afterburner fell off this mech.
     TanksDropped,
+    /// This section of the place broke away, by its place in [`World::sections`].
+    BrokeAway {
+        section: usize,
+    },
+    /// This mech began to gather for the great shot, or fired it.
+    GreatShotGathers,
+    GreatShotFired,
     /// Hot metal or its fire burned this mech.
     Burned {
         damage: Fp,
@@ -189,6 +222,8 @@ pub struct World {
     pub mechs: Vec<Mech>,
     /// How well each of them is played, by [`World::level`]. Empty if nobody was given a level.
     pub(crate) levels: Vec<Level>,
+    /// The aces among them, if there are any. See [`World::cast`].
+    pub(crate) rivals: Vec<Rival>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -228,6 +263,7 @@ impl World {
             arena: Arc::new(arena),
             mechs,
             levels: Vec::new(),
+            rivals: Vec::new(),
             battle: None,
             mission: None,
             props,
@@ -264,9 +300,13 @@ impl World {
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
         let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
         let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
+        let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() {
+            if mech.alive() && mech.blade.still > 0 {
+                // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
+                mech.hang(input, &self.rigs[index].body);
+            } else if mech.alive() {
                 self.arena
                     .vents
                     .iter()
@@ -274,7 +314,8 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let rig = &self.rigs[index];
-                let braced = mech.beam.map(|_| rig.braced(mech.loadout.weapon(Slot::RightHand)));
+                let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
+                let braced = (mech.beam.is_some() || holds).then(|| rig.braced(mech.loadout.weapon(Slot::RightHand)));
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -295,14 +336,16 @@ impl World {
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
         }
+        self.get_away();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.strike_the_fallen();
         self.burn();
         self.march();
         self.earth(&before);
+        self.fall();
         self.fire_guns();
-        let presses = Presses { switches, gates, cores };
+        let presses = Presses { switches, gates, cores, blades };
         self.fight(inputs, &presses, &before);
         self.judge();
         self.tick += 1;
@@ -324,8 +367,10 @@ impl World {
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
+        let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
         let counts = |group: &str| match group {
+            "blade" => blades,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased,
             "ice" => thin,
@@ -355,6 +400,7 @@ impl World {
         if eased {
             self.levels.iter().for_each(|level| sum.add(*level as i64));
         }
+        self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
             let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power } =
@@ -452,6 +498,7 @@ impl World {
                 chest,
                 fans,
                 core,
+                blade,
                 wards,
                 beam,
                 loadout,
@@ -467,10 +514,7 @@ impl World {
                     sum.add(i64::from(*value));
                 }
             }
-            // By name, so that a new item doesn't change the sum of a mech that hasn't got it.
-            for item in Slot::ALL.map(|slot| loadout.get(slot).id).into_iter().filter(|id| *id != EMPTY) {
-                sum.name(item);
-            }
+            sum.loadout(loadout);
             if loadout.has_flares() {
                 for value in [flares.wait, flares.left, flares.next] {
                     sum.add(i64::from(value));
@@ -485,6 +529,20 @@ impl World {
                 sum.fp(core.charge);
                 sum.add(i64::from(core.left));
                 sum.add(i64::from(core.molted));
+            }
+            if *blade != Blade::default() {
+                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, cut } = blade;
+                sum.add(*stance as i64);
+                sum.add(strike.map_or(-1, |strike| strike as i64));
+                sum.add(target.map_or(-1, i64::from));
+                for value in [shift, windup, left, wait, still] {
+                    sum.add(i64::from(*value));
+                }
+                sum.fp(*heat);
+                sum.fp(*rush);
+                sum.vec3(*way);
+                sum.add(cut.len() as i64);
+                cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
@@ -575,6 +633,13 @@ impl Checksum {
     fn name(&mut self, value: &str) {
         self.add(value.len() as i64);
         value.bytes().for_each(|byte| self.add(i64::from(byte)));
+    }
+
+    /// By name, so that a new item doesn't change the sum of a mech that hasn't got it.
+    pub fn loadout(&mut self, loadout: &Loadout) {
+        for item in Slot::ALL.map(|slot| loadout.get(slot).id).into_iter().filter(|id| *id != EMPTY) {
+            self.name(item);
+        }
     }
 
     pub fn vec3(&mut self, value: Vec3Fp) {

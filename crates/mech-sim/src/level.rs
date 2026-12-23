@@ -27,6 +27,10 @@ pub(crate) struct Habits {
     /// Ticks that it attacks for and then holds its fire for. A lull of 0 is none.
     pub attack: u16,
     pub lull: u16,
+    /// Percent as eager to draw its blade as it could be.
+    pub blade: u16,
+    /// Ticks that it lets a chance to strike with it go by, on average.
+    pub hesitate: u16,
 }
 
 impl Level {
@@ -54,6 +58,8 @@ impl Level {
                 gap: ticks(tuning.easy_gap),
                 attack: ticks(tuning.easy_attack),
                 lull: ticks(tuning.easy_lull),
+                blade: tuning.easy_blade.to_num(),
+                hesitate: ticks(tuning.easy_hesitate),
             },
             Self::Normal => Habits {
                 aim: tuning.normal_aim,
@@ -63,6 +69,8 @@ impl Level {
                 gap: ticks(tuning.normal_gap),
                 attack: ticks(tuning.normal_attack),
                 lull: ticks(tuning.normal_lull),
+                blade: tuning.normal_blade.to_num(),
+                hesitate: ticks(tuning.normal_hesitate),
             },
             Self::Hard => Habits {
                 aim: tuning.bot_aim,
@@ -72,6 +80,8 @@ impl Level {
                 gap: 0,
                 attack: 0,
                 lull: 0,
+                blade: 100,
+                hesitate: ticks(tuning.blade_hesitate),
             },
         }
     }

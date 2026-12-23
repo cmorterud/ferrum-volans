@@ -9,7 +9,7 @@ use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Bot, Buttons, Input, Pilot, World};
+use mech_sim::{Bot, Buttons, Input, MissionKind, Pilot, World};
 use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
@@ -31,6 +31,7 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyT, Buttons::SWITCH),
     (KeyCode::KeyG, Buttons::GATES),
     (KeyCode::KeyZ, Buttons::CORE),
+    (KeyCode::Tab, Buttons::BLADE),
 ];
 
 const MOUSE: &[(MouseButton, Buttons)] =
@@ -54,6 +55,7 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::DPadRight, Buttons::SWITCH),
     (GamepadButton::DPadLeft, Buttons::GATES),
     (GamepadButton::DPadUp, Buttons::CORE),
+    (GamepadButton::DPadDown, Buttons::BLADE),
 ];
 
 #[derive(Resource, Default)]
@@ -83,6 +85,8 @@ pub struct Controls {
     /// What was already down when play started. It picked something in the menu, and isn't an order.
     stale: Buttons,
     scripted: bool,
+    /// It goes straight to the fight, and for its blade.
+    blades: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -96,16 +100,29 @@ impl Controls {
         self.stale = Buttons(!0);
     }
 
+    #[cfg(test)]
+    pub fn tap(&mut self, button: Buttons) {
+        self.tapped = self.tapped.with(button);
+    }
+
+    /// Whether the player wants to get on with it. A scripted run always sees all there is.
+    pub fn cuts_short(&self, pressed: Buttons) -> bool {
+        !self.scripted && pressed != Buttons::default()
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
-            let input = if world.mission.is_some() {
-                self.pilot.get_or_insert_with(|| Pilot::new(1)).think(world)
-            } else if world.tick < autotest::SCRIPT && world.battle.is_none() {
+            let input = if let Some(mission) = &world.mission {
+                // One that gets to the end.
+                let seed = if mission.kind == MissionKind::Perigee { 9 } else { 1 };
+                self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
+            } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades {
                 autotest::script(world.tick)
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;
-                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw)).think(world, PLAYER)
+                let eager = if self.blades { 100 } else { 0 };
+                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw).with_blade(eager)).think(world, PLAYER)
             };
             self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
             self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
@@ -126,10 +143,12 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
-        RunFixedMainLoop,
-        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-    );
+    app.insert_resource(Controls { scripted, blades: options.blades, playing: scripted, ..default() })
+        .add_systems(PreUpdate, set_up_pads)
+        .add_systems(
+            RunFixedMainLoop,
+            (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        );
 }
 
 /// Bevy's own dead zone works on each axis alone, which pulls a stick toward the cross. Ours is

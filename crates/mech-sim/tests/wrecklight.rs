@@ -36,7 +36,7 @@ fn hook(world: &mut World) {
     for _ in 0..60 {
         world.mechs[0].lock = Fp::ZERO;
         let still = Input { yaw: 0x8000, ..Input::default() };
-        world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }, still]);
+        world.step(&[Input { buttons: Buttons::RIGHT_HAND, ..Input::default() }, still]);
         if world.mechs[0].line.is_some() {
             return;
         }
@@ -61,7 +61,7 @@ fn whoever_is_on_the_hook_is_hauled_in_and_then_it_tears_out() {
     assert!(world.is_hooked(1) && !world.is_hooked(0));
     let before = world.mechs[1].armor;
     let mine = world.mechs[0].position;
-    let seen = play(&mut world, 70, Buttons::CANNON, NONE);
+    let seen = play(&mut world, 70, Buttons::RIGHT_HAND, NONE);
     assert_eq!(torn(&seen), Some(true));
     assert!(apart(&world) < 70, "{}", apart(&world));
     assert!((world.mechs[0].position - mine).length() > 15, "it goes some of the way itself");
@@ -75,7 +75,7 @@ fn let_go_early_it_does_less() {
         let mut world = facing(Vec3Fp::ints(0, 0, -180), vec![]);
         hook(&mut world);
         let before = world.mechs[1].armor;
-        play(&mut world, held, Buttons::CANNON, NONE);
+        play(&mut world, held, Buttons::RIGHT_HAND, NONE);
         play(&mut world, 70, NONE, NONE);
         (before - world.mechs[1].armor, apart(&world))
     };
@@ -89,14 +89,14 @@ fn a_dash_snaps_the_line() {
     let mut world = facing(Vec3Fp::ints(0, 0, -200), vec![]);
     hook(&mut world);
     let before = world.mechs[1].armor;
-    play(&mut world, 24, Buttons::CANNON, NONE);
-    let seen = play(&mut world, 20, Buttons::CANNON, Buttons::QUICK_BOOST);
+    play(&mut world, 24, Buttons::RIGHT_HAND, NONE);
+    let seen = play(&mut world, 20, Buttons::RIGHT_HAND, Buttons::QUICK_BOOST);
     assert_eq!(torn(&seen), Some(false));
     assert_eq!(world.mechs[1].armor, before);
     // Too soon, the barbs still hold.
     let mut world = facing(Vec3Fp::ints(0, 0, -200), vec![]);
     hook(&mut world);
-    let seen = play(&mut world, 15, Buttons::CANNON, Buttons::QUICK_BOOST);
+    let seen = play(&mut world, 15, Buttons::RIGHT_HAND, Buttons::QUICK_BOOST);
     assert_eq!(torn(&seen), None);
 }
 
@@ -106,7 +106,7 @@ fn stuck_in_a_wall_it_pulls_its_own_mech_there() {
     let mut world = facing(Vec3Fp::ints(900, 0, 900), vec![wall]);
     hook(&mut world);
     assert_eq!(world.mechs[0].line.unwrap().to, None);
-    let seen = play(&mut world, 70, Buttons::CANNON, NONE);
+    let seen = play(&mut world, 70, Buttons::RIGHT_HAND, NONE);
     assert_eq!(torn(&seen), Some(false));
     assert!(world.mechs[0].position.z < -100, "{}", world.mechs[0].position.z);
     // Ready again sooner than after somebody was on it.
@@ -126,7 +126,7 @@ fn locked() -> World {
 fn the_lamp_is_taken_for_its_mech() {
     let mut world = locked();
     assert_eq!(world.fooled(1), None);
-    let seen = play(&mut world, 40, Buttons::MISSILES, NONE);
+    let seen = play(&mut world, 40, Buttons::SHOULDERS, NONE);
     assert!(seen.iter().any(|(_, mech, kind)| *mech == 0 && matches!(kind, EventKind::LampSent { .. })));
     let lamp = world.lamp_of(0).expect("it hangs there").position;
     let gap = (lamp - world.mechs[0].middle()).flat().length();
@@ -137,7 +137,7 @@ fn the_lamp_is_taken_for_its_mech() {
     assert_eq!(world.fooled(0), None);
     // A shot goes to the lamp, and past the mech.
     let armor = world.mechs[0].armor;
-    let seen = play(&mut world, 90, NONE, Buttons::CANNON);
+    let seen = play(&mut world, 90, NONE, Buttons::RIGHT_HAND);
     assert!(seen.iter().any(|(_, mech, kind)| *mech == 1 && matches!(kind, EventKind::Launched { weapon: Weapon::Cannon, .. })));
     assert_eq!(world.mechs[0].armor, armor);
 }
@@ -146,10 +146,10 @@ fn the_lamp_is_taken_for_its_mech() {
 fn missiles_go_for_the_lamp_too() {
     let hurt = |lamp: bool| {
         let mut world = locked();
-        play(&mut world, 2, NONE, Buttons::MISSILES);
+        play(&mut world, 2, NONE, Buttons::SHOULDERS);
         play(&mut world, 28, NONE, NONE);
         let armor = world.mechs[0].armor;
-        play(&mut world, 240, if lamp { Buttons::MISSILES } else { NONE }, NONE);
+        play(&mut world, 240, if lamp { Buttons::SHOULDERS } else { NONE }, NONE);
         armor - world.mechs[0].armor
     };
     let (without, with) = (hurt(false), hurt(true));
@@ -159,18 +159,18 @@ fn missiles_go_for_the_lamp_too() {
 #[test]
 fn it_bursts_and_breaks_the_locks_it_fooled() {
     let mut world = locked();
-    let seen = play(&mut world, 320, Buttons::MISSILES, NONE);
+    let seen = play(&mut world, 320, Buttons::SHOULDERS, NONE);
     let burst = seen.iter().find(|(_, _, kind)| matches!(kind, EventKind::LampBurst { .. })).expect("it burns down").0;
     assert!((250..290).contains(&burst), "{burst}");
     assert!(world.lamp_of(0).is_none());
     let mut world = locked();
-    play(&mut world, 30, Buttons::MISSILES, NONE);
+    play(&mut world, 30, Buttons::SHOULDERS, NONE);
     world.drones[0].armor = Fp::ZERO;
     play(&mut world, 1, NONE, NONE);
     assert!(world.lamp_of(0).is_none() && !world.mechs[1].locked);
     // Whoever stands beside it is hurt.
     let mut world = locked();
-    play(&mut world, 30, Buttons::MISSILES, NONE);
+    play(&mut world, 30, Buttons::SHOULDERS, NONE);
     let armor = world.mechs[1].armor;
     world.drones[0].position = world.mechs[1].middle() + Vec3Fp::ints(12, 0, 0);
     world.drones[0].armor = Fp::ZERO;

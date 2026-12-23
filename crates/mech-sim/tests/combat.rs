@@ -117,7 +117,7 @@ fn a_barrage_finds_a_mech_that_only_runs_in_a_straight_line() {
         // Up close a few have no room to come round.
         let least = if apart < 250 { 0.6 } else { 0.9 };
         for (name, target) in [("standing", stand as fn(&World, u32) -> Input), ("strafing", strafe)] {
-            let hit = volley(apart, Buttons::MISSILES, target);
+            let hit = volley(apart, Buttons::SHOULDERS, target);
             assert!(hit > least, "{hit} hit, {name} at {apart} m");
         }
     }
@@ -128,10 +128,10 @@ fn a_barrage_finds_a_mech_that_only_runs_in_a_straight_line() {
 fn a_well_timed_quick_boost_dodges_a_barrage_and_an_early_one_does_not() {
     for apart in [250, 350, 500, 700] {
         for ticks_out in [7, 9, 11, 13] {
-            let hit = volley(apart, Buttons::MISSILES, dodging_at(f64::from(ticks_out)));
+            let hit = volley(apart, Buttons::SHOULDERS, dodging_at(f64::from(ticks_out)));
             assert!(hit <= 0.35, "{hit} of a barrage from {apart} m hit through a dodge {ticks_out} ticks out");
         }
-        let hit = volley(apart, Buttons::MISSILES, dodging_at(60.0));
+        let hit = volley(apart, Buttons::SHOULDERS, dodging_at(60.0));
         assert!(hit > 0.7, "only {hit} of a barrage from {apart} m hit after a dodge that was much too early");
     }
 }
@@ -139,17 +139,17 @@ fn a_well_timed_quick_boost_dodges_a_barrage_and_an_early_one_does_not() {
 #[test]
 fn the_cannon_leads_a_runner_and_a_quick_boost_throws_it_off() {
     for apart in [300, 600] {
-        assert_eq!(volley(apart, Buttons::CANNON, strafe), 1.0);
+        assert_eq!(volley(apart, Buttons::RIGHT_HAND, strafe), 1.0);
         let dodge = |_: &World, since| {
             facing_back(127, if (18..22).contains(&since) { Buttons::QUICK_BOOST } else { Buttons::default() })
         };
-        assert_eq!(volley(apart, Buttons::CANNON, dodge), 0.0, "from {apart} m");
+        assert_eq!(volley(apart, Buttons::RIGHT_HAND, dodge), 0.0, "from {apart} m");
     }
 }
 
 #[test]
 fn a_plasma_volley_is_a_wall_with_gaps_in_it() {
-    let hit = volley(150, Buttons::PLASMA, stand);
+    let hit = volley(150, Buttons::LEFT_HAND, stand);
     assert!((0.05..0.5).contains(&hit), "{hit} of it hit");
 }
 
@@ -187,7 +187,7 @@ fn a_shot_with_no_lock_goes_where_the_view_points() {
     world.tuning.lock_range = fp_int(50);
     let gap = world.mechs[1].middle() - (world.mechs[0].position + Vec3Fp::up(fp_int(20)));
     let pitch = mech_sim::math::angle_of(gap.flat().length(), gap.y) as i16;
-    world.step(&[Input { pitch, ..hold(Buttons::CANNON) }, Input::default()]);
+    world.step(&[Input { pitch, ..hold(Buttons::RIGHT_HAND) }, Input::default()]);
     let hit = (0..60).any(|_| {
         world.step(&[Input { pitch, ..Input::default() }, Input::default()]);
         world.events.iter().any(|event| matches!(event.kind, EventKind::Hit { by: 0, .. }))
@@ -203,7 +203,7 @@ fn enough_damage_destroys_a_mech_and_it_comes_back_whole() {
     world.arena = Arena::new(fp_int(1_000), fp_int(1_000), Vec::new(), spawns).into();
     let (mut destroyed, mut respawned) = (None, None);
     for tick in 0..3_000 {
-        world.step(&[tracking(&world, Buttons::CANNON), facing_back(0, Buttons::default())]);
+        world.step(&[tracking(&world, Buttons::RIGHT_HAND), facing_back(0, Buttons::default())]);
         for event in &world.events {
             match event.kind {
                 EventKind::Destroyed { by } => {
@@ -232,7 +232,7 @@ fn a_whole_barrage_staggers_and_a_quick_boost_still_works() {
     let mut world = duel(300);
     let mut staggered = false;
     for tick in 0..400 {
-        let trigger = if tick == 60 { Buttons::MISSILES } else { Buttons::default() };
+        let trigger = if tick == 60 { Buttons::SHOULDERS } else { Buttons::default() };
         world.step(&[tracking(&world, trigger), facing_back(0, Buttons::default())]);
         staggered = world.events.iter().any(|event| event.mech == 1 && event.kind == EventKind::Staggered);
         if staggered {
@@ -241,7 +241,7 @@ fn a_whole_barrage_staggers_and_a_quick_boost_still_works() {
     }
     assert!(staggered);
     // Reeling, it can't fire.
-    world.step(&[Input::default(), facing_back(0, Buttons::CANNON)]);
+    world.step(&[Input::default(), facing_back(0, Buttons::RIGHT_HAND)]);
     assert!(!world.events.iter().any(|event| matches!(event.kind, EventKind::Launched { .. })));
     let mut boosted = false;
     for _ in 0..10 {
@@ -409,11 +409,11 @@ fn dodge_table() {
                             Tuning::param(name).unwrap().set(&mut world.tuning, value.parse().unwrap());
                         }
                     };
-                    let stood = volley_with(apart, Buttons::MISSILES, set, stand);
-                    let run = volley_with(apart, Buttons::MISSILES, set, |_, _| facing_back(127, Buttons::default()));
+                    let stood = volley_with(apart, Buttons::SHOULDERS, set, stand);
+                    let run = volley_with(apart, Buttons::SHOULDERS, set, |_, _| facing_back(127, Buttons::default()));
                     print!("turn {turn} speed {speed} gap {gap} {apart} m: standing {stood:.2}, strafing {run:.2}, dodge at");
                     for out in [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50, 70] {
-                        print!(" {out}:{:.2}", volley_with(apart, Buttons::MISSILES, set, dodging_at(f64::from(out))));
+                        print!(" {out}:{:.2}", volley_with(apart, Buttons::SHOULDERS, set, dodging_at(f64::from(out))));
                     }
                     println!();
                 }
@@ -496,7 +496,7 @@ fn held_dash_table() {
         for (name, then) in ways {
             print!("missiles from {apart} m, {name:<12} dash at");
             for out in [9, 13, 20, 30, 45, 60, 80] {
-                print!(" {out}: {:.2}", volley(apart, Buttons::MISSILES, dash_from(f64::from(out), 22, then)));
+                print!(" {out}: {:.2}", volley(apart, Buttons::SHOULDERS, dash_from(f64::from(out), 22, then)));
             }
             println!();
         }
@@ -506,7 +506,8 @@ fn held_dash_table() {
                 Input { move_forward, ..facing_back(move_right, Buttons::QUICK_BOOST) }
             }
         };
-        for (name, weapon) in [("missiles", Buttons::MISSILES), ("cannon", Buttons::CANNON), ("plasma", Buttons::PLASMA)] {
+        for (name, weapon) in [("missiles", Buttons::SHOULDERS), ("cannon", Buttons::RIGHT_HAND), ("plasma", Buttons::LEFT_HAND)]
+        {
             let straight = volley(apart, weapon, always((127, 0), 60));
             let weaving = volley(apart, weapon, always((0, 127), 40));
             let back = volley(apart, weapon, always((-127, 0), 60));

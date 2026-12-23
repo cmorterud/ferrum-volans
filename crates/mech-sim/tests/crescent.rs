@@ -15,7 +15,7 @@ fn facing(other: Vec3Fp, solids: Vec<Solid>) -> World {
 fn hold(world: &mut World, held: u32, after: u32, other: Buttons) -> Vec<(u32, usize, EventKind)> {
     let mut seen = Vec::new();
     for tick in 0..held + after {
-        let buttons = if tick < held { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if tick < held { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.mechs[0].lock = Fp::ZERO;
         world.mechs[0].position = Vec3Fp::ZERO;
         world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, buttons: other, ..Input::default() }]);
@@ -94,7 +94,7 @@ fn they_cut_missiles_out_of_the_air() {
         // The other one locks it and fires first, and then it cuts.
         hold(&mut world, 0, 90, Buttons::default());
         assert!(world.mechs[1].locked);
-        let mut seen = hold(&mut world, 0, 1, Buttons::MISSILES);
+        let mut seen = hold(&mut world, 0, 1, Buttons::SHOULDERS);
         seen.extend(hold(&mut world, 0, 30, Buttons::default()));
         seen.extend(hold(&mut world, if cuts { 100 } else { 0 }, 200, Buttons::default()));
         count(&seen, |kind| matches!(kind, EventKind::Hit { weapon: Weapon::Missile, .. }))

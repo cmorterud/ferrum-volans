@@ -265,7 +265,7 @@ fn the_same_hit_shoves_a_heavy_mech_less_and_it_lasts_longer() {
             let gap = world.mechs[1].position - world.mechs[0].position;
             let yaw = mech_sim::math::yaw_of(gap.flat());
             world.step(&[
-                Input { yaw, buttons: Buttons::CANNON, ..Input::default() },
+                Input { yaw, buttons: Buttons::RIGHT_HAND, ..Input::default() },
                 Input { yaw: yaw.wrapping_add(0x8000), ..Input::default() },
             ]);
             if world.events.iter().any(|event| matches!(event.kind, EventKind::Hit { .. })) {
@@ -302,7 +302,7 @@ fn barrage(missiles: &str, target: Loadout, ticks_out: i32) -> f64 {
         });
         boosted += i32::from(near || boosted > 0);
         let quick = if (1..4).contains(&boosted) { Buttons::QUICK_BOOST } else { Buttons::default() };
-        let fire = if tick == 60 { Buttons::MISSILES } else { Buttons::default() };
+        let fire = if tick == 60 { Buttons::SHOULDERS } else { Buttons::default() };
         world.step(&[
             Input { yaw: mech_sim::math::yaw_of(gap.flat()), buttons: fire, ..Input::default() },
             Input { yaw: 0x8000, move_right: 127, buttons: quick, ..Input::default() },
@@ -339,7 +339,7 @@ fn both_hands_can_hold_the_same_kind_of_weapon() {
     world.mechs[1] = Mech::new(Vec3Fp::ints(0, 0, -150), 0x8000, &world.tuning);
     let (mut from, mut hits) = (Vec::new(), Vec::new());
     for tick in 0..120 {
-        let buttons = if tick < 3 { Buttons::CANNON.with(Buttons::PLASMA) } else { Buttons::default() };
+        let buttons = if tick < 3 { Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND) } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
         for event in &world.events {
             match event.kind {
@@ -396,7 +396,7 @@ fn at_a_wall(made: Loadout, buttons: Buttons, held: u32) -> Vec<(u32, EventKind)
 #[test]
 fn a_rotary_cannon_spins_up_and_fires_until_it_is_let_go_or_empty() {
     let launches = |held| -> Vec<u32> {
-        let seen = at_a_wall(gunner(), Buttons::PLASMA, held).into_iter();
+        let seen = at_a_wall(gunner(), Buttons::LEFT_HAND, held).into_iter();
         seen.filter(|(_, kind)| matches!(kind, EventKind::Launched { weapon: Weapon::Rotary, mount: 2, .. }))
             .map(|(tick, _)| tick)
             .collect()
@@ -410,10 +410,10 @@ fn a_rotary_cannon_spins_up_and_fires_until_it_is_let_go_or_empty() {
 
 #[test]
 fn a_shell_cannon_fires_one_shell_and_kicks() {
-    let seen = at_a_wall(gunner(), Buttons::CANNON, 1);
+    let seen = at_a_wall(gunner(), Buttons::RIGHT_HAND, 1);
     let fired: Vec<_> = seen.iter().filter(|(_, kind)| matches!(kind, EventKind::Launched { .. })).collect();
     assert!(matches!(fired[..], [(0, EventKind::Launched { weapon: Weapon::Shell, mount: 0, .. })]), "{fired:?}");
-    let fire = Input { buttons: Buttons::CANNON, ..Input::default() };
+    let fire = Input { buttons: Buttons::RIGHT_HAND, ..Input::default() };
     let kicked = |made| run(made, fire, 1).1;
     assert!(kicked(gunner()) > 30.0 && kicked(Loadout::default()) == 0.0, "a laser glows first");
 }

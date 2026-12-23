@@ -188,7 +188,7 @@ fn it_breaks_up_piece_by_piece() {
 #[test]
 fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     let mut world = perigee();
-    let shoots = Input { buttons: Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA), ..Input::default() };
+    let shoots = Input { buttons: Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND), ..Input::default() };
     world.mechs[0].position = Vec3Fp::ints(220, 400, 2_600);
     let walls = |world: &World| {
         let props = world.arena.props().iter().zip(&world.props);
@@ -227,7 +227,7 @@ fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {
         }
         let heart = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Heart).unwrap();
         let looks = Input::default();
-        let pulls = Input { buttons: Buttons::CANNON, ..looks };
+        let pulls = Input { buttons: Buttons::RIGHT_HAND, ..looks };
         // Let go too early nothing comes of it.
         for (input, ticks) in [(pulls, 120), (looks, 200)] {
             for _ in 0..ticks {

@@ -47,9 +47,9 @@ pub fn script(at: u32) -> Input {
     let back = at.saturating_sub(745) * 1_000;
     let turned = (at.saturating_sub(650) * 600).min(0x8000).saturating_sub(back);
     let fire = match at {
-        60..63 | 345..348 => Buttons::MISSILES,
-        90..130 | 380..440 | 782..790 => Buttons::CANNON,
-        300..303 | 460..463 => Buttons::PLASMA,
+        60..63 | 345..348 => Buttons::SHOULDERS,
+        90..130 | 380..440 | 782..790 => Buttons::RIGHT_HAND,
+        300..303 | 460..463 => Buttons::LEFT_HAND,
         _ => Buttons::default(),
     };
     let pitch = match at {

@@ -124,7 +124,7 @@ fn watch(
     let (mut seen, mut turn) = (None, 0.0);
     for tick in 0..seconds * 60 {
         let mut inputs = [0, 1].map(|index| bots[index].think(&world, index));
-        inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+        inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND);
         world.step(&inputs);
         each(&world);
         for event in world.events.iter().filter(|event| event.mech == 1) {
@@ -209,7 +209,7 @@ fn against(ace: Ace, level: Level, seconds: u32, does: impl Fn(u32) -> Input) ->
 fn old_patience_never_shoots_first() {
     let (_, shots) = against(Ace::Patience, Level::Hard, 11, |_| Input::default());
     assert!(shots.is_empty(), "{shots:?}");
-    let shoot = |_| Input { buttons: Buttons::CANNON, ..Input::default() };
+    let shoot = |_| Input { buttons: Buttons::RIGHT_HAND, ..Input::default() };
     let (world, shots) = against(Ace::Patience, Level::Hard, 11, shoot);
     assert!(!shots.is_empty(), "{:?}", world.mechs[1].position);
 }
@@ -223,7 +223,7 @@ fn old_patience_winds_the_coil_and_waits_with_it() {
         let mut bot = Bot::new(3, 0x8000);
         let (mut wound, mut fired) = (false, false);
         for tick in 0..14 * 60 {
-            let buttons = if shoots && tick > 10 * 60 { Buttons::CANNON } else { Buttons(0) };
+            let buttons = if shoots && tick > 10 * 60 { Buttons::RIGHT_HAND } else { Buttons(0) };
             let input = bot.think(&world, 1);
             world.step(&[Input { buttons, ..Input::default() }, input]);
             wound |= tick < 10 * 60 && world.mechs[1].is_wound_up();
@@ -238,7 +238,7 @@ fn old_patience_winds_the_coil_and_waits_with_it() {
 fn anneke_fires_when_the_other_one_has() {
     for (level, late) in [(Level::Easy, 49), (Level::Normal, 35), (Level::Hard, 25)] {
         let pressed = 420;
-        let shoot = |tick| Input { buttons: if tick == pressed { Buttons::CANNON } else { Buttons(0) }, ..Input::default() };
+        let shoot = |tick| Input { buttons: if tick == pressed { Buttons::RIGHT_HAND } else { Buttons(0) }, ..Input::default() };
         let (_, shots) = against(Ace::Anneke, level, 9, shoot);
         let after = shots.iter().find(|tick| **tick >= pressed);
         assert!(after.is_some_and(|tick| (late..late + 20).contains(&(tick - pressed))), "{}: {shots:?}", level.name());
@@ -308,7 +308,7 @@ fn an_ace_drops_in_gets_away_when_beaten_and_comes_back_in_another_mech() {
         (world.mechs[0].aim_yaw, world.mechs[0].body_yaw) = (0, 0);
         let kills = world.mechs[0].kills;
         for _ in 0..240 {
-            world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }, Input::default()]);
+            world.step(&[Input { buttons: Buttons::RIGHT_HAND, ..Input::default() }, Input::default()]);
             if !world.mechs[1].alive() {
                 break;
             }
@@ -519,7 +519,7 @@ fn battle_table() {
         let (mut by_them, mut by_all) = (0, 0);
         while world.battle.as_ref().unwrap().winner.is_none() && world.tick < 60 * 600 {
             let mut inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
-            inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND);
             world.step(&inputs);
             for event in world.events.iter().filter(|event| event.mech == 0) {
                 if let EventKind::Destroyed { by } = event.kind {

@@ -8,8 +8,8 @@
 # take turns, twice each, so that a machine that slows down or speeds up as it warms does so for
 # both, and the table can say how much one build differs from itself.
 #
-# The branch's other arenas are timed after that, twice each, to compare with its first one, and then a battle, for
-# a minute: it takes that long to get going.
+# The branch's other arenas are timed after that, twice each, to compare with its first one. Then come a battle, for a
+# minute, because it takes that long to get going, and a duel with two beam cannons.
 #
 # Then the branch profiles itself in each arena (`--profile`): what a frame's time goes on in a few heavy moments,
 # at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
@@ -101,6 +101,14 @@ if [ -n "$battle" ]; then
   for round in 1 2; do
     echo "Round $round: branch, a battle"
     play branch "$out/arena-battle-$round" --no-vsync --autotest 60 --battle || echo "::warning::The battle ended with a failure; see arena-battle-$round/log.txt."
+  done
+fi
+# Two beam cannons, because no other weapon covers as much of the picture.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
+  for round in 1 2; do
+    echo "Round $round: branch, two beam cannons"
+    play branch "$out/arena-beams-$round" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
+      || echo "::warning::The duel with beams ended with a failure; see arena-beams-$round/log.txt."
   done
 fi
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"

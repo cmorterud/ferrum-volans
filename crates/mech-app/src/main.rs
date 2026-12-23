@@ -43,6 +43,7 @@ mod mission;
 mod nerve;
 mod offscreen;
 mod one_pass;
+mod outrush;
 mod panel;
 mod plain_sky;
 mod profile;
@@ -326,7 +327,7 @@ fn main() {
                 lines::plugin,
                 strikes::plugin,
                 (barrage::plugin, sever::plugin),
-                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin),
+                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin, outrush::plugin),
             ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),

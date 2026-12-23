@@ -139,6 +139,9 @@ impl World {
 
     /// What burns or pierces everything on a line does that to drones, too.
     pub(crate) fn hurt_drones_along(&mut self, side: u8, from: Vec3Fp, line: Vec3Fp, damage: Fp) {
+        if let Some((_, wreck)) = self.wreck_on(from, line, SIZE) {
+            self.hurt_wreck(wreck, damage, usize::from(side));
+        }
         for place in 0..self.drones.len() {
             let gap = self.drones[place].position - from;
             let (long, way) = (line.length(), line.normalized());

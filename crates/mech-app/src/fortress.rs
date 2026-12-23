@@ -6,6 +6,7 @@ use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Plain, Style};
+use crate::outrush;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -13,6 +14,7 @@ use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
     models::Workshop,
+    places::bulkhead::Outrush,
 };
 use mech_sim::{EventKind, Fixture, FixtureKind, Place};
 
@@ -62,6 +64,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Lamp => (34.0, 60.0),
         FixtureKind::Drive => (100.0, 290.0),
         FixtureKind::Heart => (110.0, 220.0),
+        FixtureKind::Anchor => (16.0, 34.0),
+        FixtureKind::Ram => (20.0, 44.0),
     }
 }
 
@@ -113,6 +117,8 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Lamp => &[("lamp_house", false, false), ("lamp_lens", true, false)],
             FixtureKind::Drive => &[("drive", false, false)],
             FixtureKind::Heart => &[("heart", false, false)],
+            FixtureKind::Anchor => &[("anchor", false, false)],
+            FixtureKind::Ram => &[("ram", false, false)],
         };
         for &(name, turns, stays) in parts {
             let at = vec3(if turns { fixture.muzzle() } else { fixture.position });
@@ -134,11 +140,17 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
 }
 
 /// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
-fn point(time: Res<Time>, sim: Res<Sim>, all_shown: Res<Shown>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
+fn point(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    all_shown: Res<Shown>,
+    air: Res<Outrush>,
+    mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
+) {
     let share = 1.0 - (-time.delta_secs() * 14.0).exp();
     for (piece, mut place, mut visibility) in &mut pieces {
         let Some(fixture) = sim.world.fixtures().get(piece.of) else { continue };
-        let shows = fixture.standing() || piece.stays;
+        let shows = (fixture.standing() || piece.stays) && outrush::has_come(&air);
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
         // Some of them fall.
         let foot = all_shown.0.get(sim.world.first_fixture() + piece.of).map_or(vec3(fixture.position), |at| at.position);
@@ -173,11 +185,14 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
+            FixtureKind::Anchor => (2.4, 8, 8.0),
+            FixtureKind::Ram => (3.0, 12, 8.0),
             _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
         let up = match fixture.kind {
             FixtureKind::Drive => 168.0,
             FixtureKind::Heart => 110.0,
+            FixtureKind::Ram => 22.0,
             _ => 5.0 * size,
         };
         fires.all.push(Fire {

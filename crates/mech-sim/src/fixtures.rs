@@ -30,6 +30,10 @@ pub enum FixtureKind {
     Drive,
     /// What a ship's power comes from. Only the great shot gets through its shell.
     Heart,
+    /// It holds one end of a cable. It shoots at nobody.
+    Anchor,
+    /// It keeps two great doors apart, and shoots at nobody either.
+    Ram,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -111,6 +115,8 @@ impl FixtureKind {
             Self::Lamp => (34, 60, 30),
             Self::Drive => (100, 290, 168),
             Self::Heart => (110, 220, 110),
+            Self::Anchor => (16, 34, 16),
+            Self::Ram => (20, 44, 22),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -123,6 +129,8 @@ impl FixtureKind {
             Self::Drive => tuning.drive_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart => fp_int(1_000),
+            Self::Anchor => tuning.anchor_armor,
+            Self::Ram => tuning.ram_armor,
         }
     }
 
@@ -147,12 +155,12 @@ impl FixtureKind {
             Self::Scythe => Some(shot(110, 56, 330, 3, tuning.scythe_damage, 7_000)),
             Self::Rake => Some(shot(140, 22, 330, 3, tuning.rake_damage, 6_000)),
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
-            Self::Generator | Self::Drive | Self::Heart => None,
+            Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
-        !matches!(self, Self::Generator | Self::Drive | Self::Heart)
+        !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -176,7 +184,7 @@ impl Fixture {
             velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: matches!(kind, FixtureKind::Lamp | FixtureKind::Drive | FixtureKind::Heart),
+            shut: !kind.is_gun() && kind != FixtureKind::Generator || kind == FixtureKind::Lamp,
             wait: 0,
             warning: 0,
             burning: 0,
@@ -261,7 +269,7 @@ impl Fixture {
                 self.aim = at.with_flat(at.flat() + across.scaled(self.off.x));
                 self.sweep = Vec3Fp::ZERO.with_flat(across.scaled(APART));
             }
-            FixtureKind::Needle | FixtureKind::Generator | FixtureKind::Drive | FixtureKind::Heart => {
+            _ => {
                 self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
             }
         }

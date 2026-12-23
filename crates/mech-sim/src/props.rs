@@ -372,15 +372,18 @@ mod tests {
             for solid in arena.solids.iter().filter(|solid| meet(&prop.solid, solid)) {
                 wrong.push(format!("{prop:?} is in {solid:?}"));
             }
-            for other in props[..index].iter().filter(|other| meet(&prop.solid, &other.solid)) {
+            // What takes the place of something else is never there at the same time.
+            let both = |other: &&Prop| [prop.kind, other.kind] != [PropKind::Section; 2];
+            for other in props[..index].iter().filter(both).filter(|other| meet(&prop.solid, &other.solid)) {
                 wrong.push(format!("{prop:?} is in {other:?}"));
             }
             let under = arena.solids.iter().chain(props.iter().map(|prop| &prop.solid));
-            // Thin ice lies between what it is frozen to, and a plate of a deck between beams.
+            // Thin ice lies between what it is frozen to, and sections hold on to each other.
             // In space everything floats.
             let stands = arena.space.is_some()
                 || prop.solid.min.y == 0
-                || matches!(prop.kind, PropKind::Crust | PropKind::Section) && prop.solid.max.y == 0
+                || prop.kind == PropKind::Section
+                || prop.kind == PropKind::Crust && prop.solid.max.y == 0
                 || under.into_iter().any(|under| under.max.y == prop.solid.min.y && prop.solid.overlaps_from_above(under));
             if !stands {
                 wrong.push(format!("{prop:?} hangs in the air"));

@@ -17,7 +17,7 @@ use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{self, black_hole, cape, drift, drum, forge, frozen_sea, glacier, headlong, refinery, tether};
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
-use mech_art::{fx::FxMaterial, heavens::HeavensMaterial, sky::EarthMaterial};
+use mech_art::{cloak::ClothMaterial, fx::FxMaterial, heavens::HeavensMaterial, sky::EarthMaterial};
 
 const TINY: f32 = 1e-4;
 
@@ -26,7 +26,14 @@ pub fn plugin(app: &mut App) {
     app.add_systems(
         PostUpdate,
         (
-            (all::<StandardMaterial>, all::<BattleMaterial>, all::<ColonyMaterial>, all::<FrostMaterial>, all::<FxMaterial>),
+            (
+                all::<StandardMaterial>,
+                all::<BattleMaterial>,
+                all::<ColonyMaterial>,
+                all::<FrostMaterial>,
+                all::<FxMaterial>,
+                all::<ClothMaterial>,
+            ),
             (all::<EarthMaterial>, all::<HeavensMaterial>, all::<places::SteamMaterial>),
             (all::<drum::DrumMaterial>, all::<drum::GaleMaterial>, all::<refinery::CloudMaterial>),
             (all::<glacier::DuskMaterial>, all::<forge::StarMaterial>, all::<forge::HeatMaterial>),

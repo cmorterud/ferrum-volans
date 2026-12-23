@@ -23,6 +23,7 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
 
 - **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends.
+- **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture.
 
@@ -46,6 +47,7 @@ place picked last, are kept in `garage/settings.toml`.
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
 | Restart | R | |
+| Go on from the last goal, once a mission is lost | Space or Enter | A |
 | Next arena | N | |
 | Pause, and the way back to the menu | Esc | Start |
 | Free camera, in free roam | P | D-pad up |
@@ -97,6 +99,19 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - Shots pass through friends, and blasts spare them.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
+
+## Missions
+
+`cargo run --release -- --mission landfall` skips the menu and starts one. What to do is at the top of the screen, and
+orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from the last
+goal, or start over.
+
+- **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
+  over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
+  stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
+  steer off it, or quick boost if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
+  side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
+  generators, and then put out the lamp, which only opens once they are gone.
 
 ## Where you fight
 
@@ -333,6 +348,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
   looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
+- A mission is a `World` made with `World::for_mission`. `mech-sim/src/mission.rs` has what it is made of: a place, a start,
+  what stands there, and goals to reach one after another. Guns and what else a base has are in `mech-sim/src/fixtures.rs`, and count
+  as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
+  and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
+  goals and the end in `mission.rs`.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

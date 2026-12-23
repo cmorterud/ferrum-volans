@@ -6,7 +6,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Blow, Bot, Current, Input, Loadout, Mech, Place, Surge, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
+    Blow, Bot, Current, EventKind, Input, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop, Tuning,
+    Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -27,6 +28,8 @@ pub enum Fight {
     Battle { full: u8, light: u8 },
     /// Nobody but the player, who can't be hurt.
     Roam,
+    /// One mech against a place and all that defends it.
+    Mission(MissionKind),
 }
 
 /// Which mech this is of which side. The first of each side is made of the design picked for it.
@@ -56,6 +59,7 @@ impl Fight {
             Self::Duel => "duel",
             Self::Battle { .. } => "battle",
             Self::Roam => "roam",
+            Self::Mission(kind) => kind.name(),
         }
     }
 
@@ -72,13 +76,17 @@ impl Fight {
 
     /// Whether it can be fought there.
     pub fn fits(self, place: Place) -> bool {
-        !matches!(self, Self::Battle { .. }) || place.holds_battles()
+        match self {
+            Self::Duel | Self::Roam => place != Place::Cape,
+            Self::Battle { .. } => place.holds_battles(),
+            Self::Mission(kind) => kind.place() == place,
+        }
     }
 
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel => 2,
+            Self::Duel | Self::Mission(_) => 2,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
@@ -106,6 +114,8 @@ pub struct Sim {
     light_before: Vec<Troop>,
     /// Who drives every mech but the player's, in order.
     bots: Vec<Bot>,
+    /// A mission as it was when the last of its goals was reached, to go on from.
+    kept: Option<(SimWorld, Vec<Bot>)>,
 }
 
 impl Sim {
@@ -123,10 +133,11 @@ impl Sim {
                 let (ours, theirs) = crew.split_at(crew.len() / 2);
                 SimWorld::for_battle(place.arena(), tuning, [ours, theirs], usize::from(light))
             }
+            Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
         let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
-        Self { before: world.mechs.clone(), light_before: light(&world).to_vec(), world, fight, bots }
+        Self { before: world.mechs.clone(), light_before: light(&world).to_vec(), world, fight, bots, kept: None }
     }
 
     pub fn player(&self) -> &Mech {
@@ -142,6 +153,23 @@ impl Sim {
         let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
         let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
         *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts);
+    }
+
+    /// Whether it was lost with a goal behind the player to go on from.
+    pub fn can_go_on(&self) -> bool {
+        self.kept.is_some() && self.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Lost))
+    }
+
+    /// Back to when the last goal was reached.
+    pub fn go_on(&mut self) {
+        if let Some((world, bots)) = self.kept.clone() {
+            (self.before, self.light_before) = (world.mechs.clone(), light(&world).to_vec());
+            (self.world, self.bots) = (world, bots);
+            // With enough left to have a chance.
+            let most = self.world.tuning_of(PLAYER).armor_max * 3 / 4;
+            let mech = &mut self.world.mechs[PLAYER];
+            mech.armor = mech.armor.max(most);
+        }
     }
 
     pub fn fight(&self) -> Fight {
@@ -222,7 +250,8 @@ fn light(world: &SimWorld) -> &[Troop] {
     world.battle.as_ref().map_or(&[], |battle| &battle.troops)
 }
 
-/// Every mech as this frame shows it, in the simulation's order: the full ones and then the light ones.
+/// Every unit as this frame shows it, in the simulation's order: the full mechs, the light ones, and what a base
+/// is defended by.
 #[derive(Resource, Default)]
 pub struct Shown(pub Vec<ShownMech>);
 
@@ -263,11 +292,15 @@ pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: 
     let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
     inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     sim.world.step(&inputs);
-    if sim.alone() {
-        // Only fuel tanks can hurt anybody in free roam, and nothing there should end it.
+    if sim.alone() || controls.idle {
+        // Only fuel tanks can hurt anybody in free roam, and nothing there should end it. Nor should the guns of a
+        // mission that is only looked at from the menu.
         let full = sim.world.tuning_of(PLAYER).armor_max;
         let mech = &mut sim.world.mechs[PLAYER];
         (mech.armor, mech.impact, mech.part_damage) = (full, default(), default());
+    }
+    if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
+        sim.kept = Some((sim.world.clone(), sim.bots.clone()));
     }
     happened.write_batch(sim.world.events.iter().copied().map(Happened));
 }
@@ -279,7 +312,11 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let full = full.map(|(a, b)| [(a.position, a.velocity, a.body_yaw), (b.position, b.velocity, b.body_yaw)]);
     let light = sim.light_before.iter().zip(sim.light());
     let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
-    shown.0.extend(full.chain(light).map(|[from, to]| {
+    let fixed = sim.world.fixtures().iter().map(|fixture| {
+        let still = (fixture.position, mech_sim::Vec3Fp::ZERO, fixture.yaw);
+        [still, still]
+    });
+    shown.0.extend(full.chain(light).chain(fixed).map(|[from, to]| {
         // The short way round.
         let turned = f32::from(to.2.wrapping_sub(from.2) as i16);
         let (was, is) = (vec3(from.0), vec3(to.0));

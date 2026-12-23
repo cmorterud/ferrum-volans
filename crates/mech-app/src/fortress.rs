@@ -1,0 +1,244 @@
+//! What a base is defended by, as it is drawn: guns that turn to what they aim at, generators, and the
+//! lighthouse's lamp. And what becomes of each when it is destroyed.
+
+use crate::Draw;
+use crate::art::Root;
+use crate::camera::ChaseCamera;
+use crate::combat::Combat;
+use crate::look::{Look, Plain, Style};
+use crate::sim::{Happened, Sim, vec3};
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use mech_art::{
+    fx::{Dice, Fx, Kind, Puff},
+    loose::{Loose, Thing},
+    models::Workshop,
+};
+use mech_sim::{EventKind, Fixture, FixtureKind, Place};
+
+/// A piece of one of them, by its place in the simulation's list.
+#[derive(Component)]
+struct Piece {
+    of: usize,
+    /// It turns to wherever the gun points. Otherwise it stands still.
+    turns: bool,
+    /// Whether it is there when the thing is destroyed.
+    stays: bool,
+}
+
+/// One that has been destroyed goes on burning, and the largest go up in several blasts.
+struct Fire {
+    at: Vec3,
+    /// How large it is, next to a gun.
+    size: f32,
+    since: f32,
+    /// Blasts still to come, and when the next one does.
+    blasts: u32,
+    next: f32,
+    smoke: f32,
+}
+
+#[derive(Resource)]
+struct Fires {
+    all: Vec<Fire>,
+    dice: Dice,
+    last_tick: u32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.insert_resource(Fires { all: Vec::new(), dice: Dice(41), last_tick: 0 })
+        .add_systems(Update, put_up.in_set(Draw::Mech))
+        .add_systems(Update, (point, (catch_fire, blaze).chain()).in_set(Draw::Effects));
+}
+
+fn size(fixture: &Fixture) -> (f32, f32) {
+    match fixture.kind {
+        FixtureKind::Needle | FixtureKind::Scythe | FixtureKind::Rake => (9.0, 18.0),
+        FixtureKind::Generator => (20.0, 36.0),
+        FixtureKind::Lamp => (34.0, 60.0),
+    }
+}
+
+/// The plain look: a drum for each and a bar that points.
+fn put_up(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut built: Local<Option<(Place, Entity)>>,
+) {
+    if built.is_some_and(|(place, _)| place == sim.place()) {
+        return;
+    }
+    if let Some((_, old)) = built.take() {
+        commands.entity(old).despawn();
+    }
+    let root = commands.spawn((Plain, Transform::default(), Visibility::default())).id();
+    *built = Some((sim.place(), root));
+    let paint = |color: Color| StandardMaterial { base_color: color, perceptual_roughness: 0.8, ..default() };
+    for (of, fixture) in sim.world.fixtures().iter().enumerate() {
+        let (radius, height) = size(fixture);
+        let color = if fixture.kind.is_gun() { Color::srgb(0.5, 0.16, 0.1) } else { Color::srgb(0.62, 0.42, 0.1) };
+        let material = MeshMaterial3d(materials.add(paint(color)));
+        let foot = vec3(fixture.position);
+        let drum = meshes.add(Cylinder::new(radius, height));
+        let piece = |turns| Piece { of, turns, stays: false };
+        let middle = Transform::from_translation(foot + Vec3::Y * height / 2.0);
+        commands.spawn((piece(false), Mesh3d(drum), material.clone(), middle, ChildOf(root)));
+        if fixture.kind.is_gun() {
+            let bar = meshes
+                .add(Cuboid::new(radius * 0.3, radius * 0.3, radius * 2.6).mesh().build().translated_by(Vec3::NEG_Z * radius));
+            let place = Transform::from_translation(vec3(fixture.muzzle()));
+            commands.spawn((piece(true), Mesh3d(bar), material, place, ChildOf(root)));
+        }
+    }
+}
+
+/// The detailed look. Runs when the place is built.
+pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut workshop: Workshop) {
+    for (of, fixture) in sim.world.fixtures().iter().enumerate() {
+        let parts: &[(&str, bool, bool)] = match fixture.kind {
+            FixtureKind::Needle => &[("gun_base", false, true), ("needle", true, false)],
+            FixtureKind::Scythe => &[("gun_base", false, true), ("scythe", true, false)],
+            FixtureKind::Rake => &[("gun_base", false, true), ("rake", true, false)],
+            FixtureKind::Generator => &[("generator", false, false)],
+            FixtureKind::Lamp => &[("lamp_house", false, false), ("lamp_lens", true, false)],
+        };
+        for &(name, turns, stays) in parts {
+            let at = vec3(if turns { fixture.muzzle() } else { fixture.position });
+            let Some(pieces) = workshop.pieces(name) else {
+                warn!("no model for {name}. art/blender/cape.py makes it.");
+                continue;
+            };
+            for (mesh, slot) in pieces {
+                let paint = workshop.paint(&slot);
+                let piece = Piece { of, turns, stays };
+                let place = Transform::from_translation(at);
+                let mut spawned = commands.spawn((piece, Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(root.0)));
+                if slot.starts_with("beacon") {
+                    spawned.insert(NotShadowCaster);
+                }
+            }
+        }
+    }
+}
+
+/// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
+fn point(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
+    let share = 1.0 - (-time.delta_secs() * 14.0).exp();
+    for (piece, mut place, mut visibility) in &mut pieces {
+        let Some(fixture) = sim.world.fixtures().get(piece.of) else { continue };
+        let shows = fixture.standing() || piece.stays;
+        visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
+        if piece.turns && fixture.standing() {
+            let to = Transform::default().looking_to(vec3(fixture.points()), Vec3::Y).rotation;
+            if place.rotation.angle_between(to) > 0.0005 {
+                place.rotation = place.rotation.slerp(to, share);
+            }
+        }
+    }
+}
+
+fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happened>, mut fires: ResMut<Fires>) {
+    if sim.world.tick < fires.last_tick {
+        fires.all.clear();
+    }
+    fires.last_tick = sim.world.tick;
+    let now = time.elapsed_secs();
+    for Happened(event) in happened.read() {
+        let EventKind::Destroyed { .. } = event.kind else { continue };
+        let Some(index) = event.mech.checked_sub(sim.world.first_fixture()) else { continue };
+        let Some(fixture) = sim.world.fixtures().get(index) else { continue };
+        let (size, blasts) = match fixture.kind {
+            FixtureKind::Lamp => (5.0, 26),
+            FixtureKind::Generator => (2.6, 9),
+            _ => (1.0, 2),
+        };
+        let at = vec3(fixture.position) + Vec3::Y * 5.0 * size;
+        fires.all.push(Fire { at, size, since: now, blasts, next: now, smoke: now });
+    }
+}
+
+fn blaze(
+    time: Res<Time>,
+    look: Res<Look>,
+    view: Single<&Transform, With<ChaseCamera>>,
+    mut fires: ResMut<Fires>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+    mut combat: ResMut<Combat>,
+) {
+    /// How long one smokes, in seconds, and how far off that is still seen.
+    const BURNS: f32 = 40.0;
+    const FAR: f32 = 3_200.0;
+    let now = time.elapsed_secs();
+    let art = look.shown == Style::Art;
+    let Fires { all, dice, .. } = &mut *fires;
+    all.retain(|fire| now - fire.since < BURNS);
+    for fire in all.iter_mut() {
+        let first = fire.next == fire.since;
+        while fire.blasts > 0 && fire.next <= now {
+            // The first is where it stood, and the rest are all over it.
+            let off = if first && fire.blasts > 1 { Vec3::ZERO } else { dice.ball() * Vec3::new(9.0, 8.0, 9.0) * fire.size };
+            let power = fire.size * dice.range(0.6, 1.0);
+            fire.blasts -= 1;
+            fire.next += dice.range(0.06, 0.22) * fire.size.sqrt();
+            let at = fire.at + off;
+            if art {
+                fx.explosion(at, 13.0 * power, dice);
+                for _ in 0..5 {
+                    let away = (dice.ball() + Vec3::Y * 0.6) * dice.range(20.0, 60.0) * fire.size.sqrt();
+                    let born = fx.now;
+                    loose.throw(Thing::Shard, at + dice.ball() * 3.0, away, dice.range(0.9, 2.2) * fire.size.sqrt(), true, born);
+                }
+            } else {
+                combat.explode(at, 3.2 * power, Vec3::new(2.8, 1.4, 0.6));
+            }
+            combat.flash(at, Vec3::new(1.0, 0.62, 0.3), 3.0e8 * power * power, 0.5);
+        }
+        if !art || fire.smoke > now || fire.at.distance(view.translation) > FAR {
+            continue;
+        }
+        fire.smoke = now + 0.2;
+        let left = 1.0 - (now - fire.since) / BURNS;
+        let born = fx.now;
+        let smoke = Puff {
+            kind: Kind::Smoke,
+            born,
+            life: dice.range(2.6, 3.8),
+            at: fire.at + dice.ball() * 3.0 * fire.size - Vec3::Y * 3.0 * fire.size,
+            velocity: Vec3::new(9.0 + dice.spread(2.0), dice.range(12.0, 18.0) * fire.size.sqrt(), 3.0),
+            drag: 0.25,
+            size: Vec2::new(3.0, 14.0) * fire.size,
+            color: Vec3::splat(0.045),
+            hide: 0.62 * left.min(0.5) * 2.0,
+            seed: dice.unit(),
+            weight: 0.0,
+        };
+        fx.puff(smoke);
+        fx.puff(Puff {
+            kind: Kind::Fire,
+            life: dice.range(0.5, 0.9),
+            size: Vec2::new(3.6, 2.0) * fire.size,
+            color: Vec3::splat(1.1),
+            velocity: smoke.velocity * 0.6,
+            hide: 0.9 * left,
+            ..smoke
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_gun_has_its_models() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/cape.glb")).unwrap();
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
+        for name in ["gun_base", "needle", "scythe", "rake", "generator", "lamp_house", "lamp_lens", "gate", "rim"] {
+            assert!(text.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
+        }
+    }
+}

@@ -22,7 +22,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::Place;
+use mech_sim::{MissionKind, Place};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -40,6 +40,8 @@ pub enum Page {
     Title,
     /// Picks the place and whether an enemy is there.
     Deploy,
+    /// What a mission is, and the way into it.
+    Mission,
     Settings,
     /// Over a fight that stands still.
     Pause,
@@ -50,6 +52,7 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Deploy,
+    Missions,
     Hangar,
     Settings,
     Quit,
@@ -77,8 +80,9 @@ const SETTINGS: [Row; settings::ALL.len() + 1] = {
 impl Page {
     pub fn rows(self) -> &'static [Row] {
         match self {
-            Self::Title => &[Row::Deploy, Row::Hangar, Row::Settings, Row::Quit],
+            Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
+            Self::Mission => &[Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Starting => &[],
@@ -111,6 +115,8 @@ pub struct Menu {
     left_at: usize,
     pub place: Place,
     pub fight: Fight,
+    /// What was picked on the other page, while a mission is.
+    aside: Option<(Place, Fight)>,
     /// Seconds since the page was opened, and since the place was picked.
     opened: f32,
     picked: f32,
@@ -144,6 +150,7 @@ impl Default for Menu {
             left_at: 0,
             place: Place::default(),
             fight: Fight::default(),
+            aside: None,
             opened: 0.0,
             picked: 0.0,
             veil: 0.0,
@@ -268,6 +275,30 @@ impl Menu {
         }
     }
 
+    /// A mission brings its own place, and the one that was picked is kept for later.
+    fn brief(&mut self, kind: MissionKind) {
+        self.aside = Some((self.place, self.fight));
+        (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
+        self.turn_page(Page::Mission);
+        self.row = 1;
+    }
+
+    /// The place and the kind of fight for the next time, which a mission's never are.
+    pub fn picked(&self) -> (Place, Fight) {
+        let own = Place::ALL.contains(&self.place).then_some((self.place, self.fight));
+        self.aside.or(own).unwrap_or_default()
+    }
+
+    /// Back to what was picked before the mission.
+    fn put_back(&mut self) {
+        let picked = self.picked();
+        self.aside = None;
+        if self.place != picked.0 {
+            (self.picked, self.there) = (0.0, 0);
+        }
+        (self.place, self.fight) = picked;
+    }
+
     fn pick_fight(&mut self, fight: Fight) {
         if self.fight != fight {
             self.fight = fight;
@@ -307,6 +338,7 @@ impl Menu {
                     None => {}
                 }
             }
+            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(usize::from(steps > 0)),
             Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
@@ -321,6 +353,7 @@ impl Menu {
         let Some(picked) = self.rows().get(row) else { return };
         match picked {
             Row::Deploy => self.turn_page(Page::Deploy),
+            Row::Missions => self.brief(MissionKind::Landfall),
             Row::Settings => self.turn_page(Page::Settings),
             Row::Back => self.back(),
             Row::Hangar => self.darken(Then::Hangar),
@@ -343,7 +376,8 @@ impl Menu {
 
     fn back(&mut self) {
         match self.page {
-            Some(Page::Deploy | Page::Settings) => {
+            Some(Page::Deploy | Page::Mission | Page::Settings) => {
+                self.put_back();
                 self.open(self.home);
                 self.cues.push(Sound::Back);
             }
@@ -395,7 +429,7 @@ fn watch(
             menu.open(Page::Pause);
             menu.cues.push(Sound::Back);
         }
-        None if hands.tapped(&[KeyCode::KeyN], &[]) => {
+        None if hands.tapped(&[KeyCode::KeyN], &[]) && sim.world.mission.is_none() => {
             // On to the next that the same fight fits.
             let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
@@ -403,10 +437,12 @@ fn watch(
             menu.darken(Then::Launch);
         }
         Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
-        Some(Page::Title | Page::Deploy | Page::Settings)
+        Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings)
             if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
         {
-            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts());
+            // The guns of a mission are a part of what there is to see.
+            let fight = if menu.page == Some(Page::Mission) { menu.fight } else { Fight::Roam };
+            *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts());
         }
         _ => {}
     }
@@ -455,8 +491,10 @@ fn pass(
         }
         Then::Hangar => editor.bypass_change_detection().ask(),
         Then::Title => {
-            *sim = Sim::new(sim.place(), Fight::Roam, sim.world.tuning, &designs.loadouts());
-            (menu.place, controls.away) = (sim.place(), false);
+            menu.place = sim.place();
+            menu.put_back();
+            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts());
+            controls.away = false;
             (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
             menu.open(Page::Title);
         }
@@ -553,7 +591,7 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
         match menu.page {
             Some(Page::Title) => menu.turn_page(Page::Deploy),
-            Some(Page::Deploy) => menu.darken(Then::Launch),
+            Some(Page::Deploy | Page::Mission) => menu.darken(Then::Launch),
             _ if menu.home == Page::Pause => menu.darken(Then::Play),
             _ => {}
         }
@@ -750,12 +788,33 @@ mod tests {
     }
 
     #[test]
+    fn a_mission_is_started_and_left_and_what_was_picked_before_it_is_still_picked() {
+        let mut play = Play::new();
+        play.taps([South, DPadRight, East, DPadDown]);
+        assert_eq!(play.row(), Row::Missions);
+        play.tap(South);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Go));
+        assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        play.tap(East);
+        assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
+        assert_eq!(play.menu().picked().0, Place::Shipfall);
+
+        play.taps([South, South]);
+        assert!(play.is_on() && play.sim().fight() == Fight::Mission(MissionKind::Landfall));
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South]);
+        assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
+        assert!(play.sim().alone() && play.sim().place() == Place::Shipfall);
+    }
+
+    #[test]
     fn the_editor_and_the_settings_open_from_the_menu() {
         let mut play = Play::new();
         play.tap(North);
         let editor = |play: &mut Play| play.app.world_mut().resource_mut::<Editor>().bypass_change_detection().was_asked();
         assert!(editor(&mut play));
-        play.taps([DPadDown, DPadDown]);
+        play.taps([DPadDown, DPadDown, DPadDown]);
         assert_eq!(play.row(), Row::Settings);
         play.tap(South);
         assert!(play.menu().in_settings());

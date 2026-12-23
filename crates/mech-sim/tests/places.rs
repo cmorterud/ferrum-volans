@@ -168,3 +168,75 @@ fn the_colony_has_no_vents_and_no_ice() {
     assert!(arena.vents.is_empty());
     assert!((0..arena.solids.len()).all(|solid| arena.stuff(solid) == mech_sim::Stuff::Metal));
 }
+
+/// Off the edge of a deck with nothing pressed: the storm takes a tenth, and throws the mech back up
+/// higher than it started.
+#[test]
+fn a_storm_throws_back_whoever_falls_into_it() {
+    let mut world = world(Place::Refinery);
+    // Over the hole in the great deck, beside the column.
+    let start = Vec3Fp::ints(52, 150, 52);
+    world.mechs[0].position = start;
+    world.mechs[0].energy = Fp::ZERO;
+    let (mut struck, mut highest) = (0, Fp::ZERO);
+    for _ in 0..420 {
+        world.step(&[Input::default(); 2]);
+        struck += world.events.iter().filter(|event| matches!(event.kind, EventKind::Struck { .. })).count();
+        let mech = &world.mechs[0];
+        assert!(mech.position.y > 10, "it fell through the storm");
+        if struck == 1 {
+            assert_eq!(mech.energy, world.tuning.energy_max);
+            assert!(mech.armor < world.tuning.armor_max && mech.armor > world.tuning.armor_max * 4 / 5);
+            highest = highest.max(mech.position.y);
+        }
+    }
+    assert!(struck >= 1);
+    assert!(highest > start.y + fp_int(30), "thrown up to {highest}");
+}
+
+/// What is down in the clouds can't be locked on to, and what has come back out of them can.
+#[test]
+fn clouds_hide_a_mech() {
+    let mut world = world(Place::Refinery);
+    for (height, locks) in [(100, true), (36, false), (100, true)] {
+        for _ in 0..90 {
+            // Both held in the open air beside the causeway, one looking straight at the other.
+            for (mech, z) in world.mechs.iter_mut().zip([240, 180]) {
+                (mech.position, mech.velocity) = (Vec3Fp::ints(-90, height, z), Vec3Fp::ZERO);
+            }
+            world.step(&[Input::default(), Input { yaw: 0x8000, ..Input::default() }]);
+        }
+        assert_eq!(world.mechs[0].locked, locks, "{height} m up");
+    }
+}
+
+/// Bots leap from deck to deck and now and then miss, but they aren't always in the clouds.
+#[test]
+fn bots_mind_the_edges_of_the_decks() {
+    let (mut struck, mut over_nothing, ticks) = (0_u32, 0_u32, 14_400);
+    for seed in 0..4_u32 {
+        let mut world = world(Place::Refinery);
+        let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
+        for _ in 0..ticks {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            struck += world.events.iter().filter(|event| matches!(event.kind, EventKind::Struck { .. })).count() as u32;
+            let adrift = |mech: &&mech_sim::Mech| world.arena.deck_under(mech.position.flat(), mech.position.y + fp_int(4)).is_none();
+            over_nothing += world.mechs.iter().filter(adrift).count() as u32;
+        }
+    }
+    let minutes = 4 * ticks / 3_600;
+    println!("struck {struck} times in {minutes} minutes, {}% of the time over nothing", over_nothing * 100 / (8 * ticks));
+    assert!(struck < 3 * minutes, "struck {struck} times in {minutes} minutes");
+}
+
+#[test]
+fn a_fight_over_the_storm_reaches_the_known_checksum() {
+    let mut world = world(Place::Refinery);
+    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+    for _ in 0..7_200 {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+    }
+    assert_eq!(format!("{:016x}", world.checksum()), "");
+}

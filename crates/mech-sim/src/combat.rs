@@ -601,7 +601,7 @@ impl World {
         }
     }
 
-    fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
+    pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let mech = &mut self.mechs[victim];
         if !mech.alive() {

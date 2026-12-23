@@ -1,6 +1,7 @@
 //! What every surface is made of. The models only name their materials, so all the colors are here.
 
 use bevy::{
+    asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
     mesh::MeshVertexBufferLayoutRef,
@@ -228,7 +229,9 @@ pub struct Textures {
     pub(crate) hull: [Handle<Image>; 3],
     inner: [Handle<Image>; 3],
     pub(crate) windows: Handle<Image>,
-    decals: Handle<Image>,
+    pub(crate) decals: Handle<Image>,
+    /// What a mech's own markings are put together from. Never drawn itself.
+    pub(crate) marks: Handle<Image>,
     pub ice: [Handle<Image>; 2],
     pub giant: Handle<Image>,
     pub steam: Handle<Image>,
@@ -287,6 +290,10 @@ impl Textures {
             inner: set("inner"),
             windows: load(assets, "windows.png", true, true),
             decals: load(assets, "decals.png", true, false),
+            marks: {
+                let kept = |s: &mut ImageLoaderSettings| s.asset_usage = RenderAssetUsages::MAIN_WORLD;
+                assets.load_builder().with_settings(kept).load(format!("{}/textures/marks.png", crate::ROOT))
+            },
             ice: [load(assets, "ice_maps.png", false, true), load(assets, "ice_normal.png", false, true)],
             giant: load(assets, "giant.jpg", true, true),
             rings: load(assets, "rings.png", true, false),

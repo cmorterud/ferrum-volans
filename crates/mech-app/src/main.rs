@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_types)]
 
 mod animate;
+mod arrival;
 mod art;
 mod autotest;
 mod barrage;
@@ -36,6 +37,7 @@ mod plain_sky;
 mod profile;
 mod props;
 mod props_art;
+mod record;
 mod resolution;
 mod roam;
 mod scene;
@@ -264,7 +266,7 @@ fn main() {
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
-            hud::plugin,
+            (hud::plugin, record::plugin, arrival::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

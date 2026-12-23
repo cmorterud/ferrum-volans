@@ -39,6 +39,7 @@ use mech_art::{
     impacts,
     kit::{Kit, ZONES},
     loose::{self, Loose},
+    marks::Marks,
     mech::Mech,
     models::{self, Models},
     moves::STEP,
@@ -202,14 +203,21 @@ fn furnish(
     let kit = if on_range { guns } else { great };
     let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
     let row = paints::row(name);
-    let own = row.first().copied().unwrap_or([LIONFISH; ZONES]);
-    workshop.mech(&mut commands, root, &own, &kit);
-    for liveries in row.iter().skip(1) {
-        let other = workshop.mech(&mut commands, root, liveries, &Kit::default());
+    let plain = paints::Look { paint: [LIONFISH; ZONES], kit, marks: Marks::default() };
+    let own = row.first().unwrap_or(&plain);
+    workshop.mech(&mut commands, root, &own.paint, &own.kit, &own.marks);
+    for look in row.iter().skip(1) {
+        let other = workshop.mech(&mut commands, root, &look.paint, &look.kit, &look.marks);
         commands.entity(other).insert(Extra);
     }
     if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || place_of(name) != Place::Colony {
-        let other = workshop.mech(&mut commands, root, &[if name == "wear" { LIONFISH } else { RIVAL }; ZONES], &Kit::default());
+        let other = workshop.mech(
+            &mut commands,
+            root,
+            &[if name == "wear" { LIONFISH } else { RIVAL }; ZONES],
+            &Kit::default(),
+            &Marks::default(),
+        );
         commands.entity(other).insert(Extra);
     }
     commands.spawn((
@@ -405,7 +413,7 @@ fn record(
     if job.warm == 0 {
         pose(&job.name, &mut stage, &mut m, &mut fx, extra.single_mut().ok());
         if !paints::row(&job.name).is_empty() {
-            paints::line_up(std::iter::once(m.reborrow()).chain(extra.iter_mut()));
+            paints::line_up(&job.name, std::iter::once(m.reborrow()).chain(extra.iter_mut()));
         }
     }
     job.warm += 1;

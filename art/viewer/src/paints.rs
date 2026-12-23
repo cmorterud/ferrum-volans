@@ -1,18 +1,54 @@
-//! Rows of the same mech in different paint, to judge patterns, finishes and wear next to each other.
+//! Rows of mechs in different paint or with different marks, to judge them next to each other.
 
 use bevy::prelude::*;
 use mech_art::{
     coats::{Finish, Pattern, Weather},
-    kit::ZONES,
+    kit::{Kit, ZONES},
+    marks::{Emblem, Marks, Spot},
     mech::Mech,
     surfaces::{LIONFISH, Livery, RIVAL},
 };
+use mech_sim::Slot;
 
 /// How far apart they stand.
 const APART: f32 = 15.0;
 
+/// One mech of a row.
+#[derive(Clone)]
+pub struct Look {
+    pub paint: [Livery; ZONES],
+    pub kit: Kit,
+    pub marks: Marks,
+}
+
 /// The mechs in the picture of this name, from left to right, or none if it is of something else.
-pub fn row(name: &str) -> Vec<[Livery; ZONES]> {
+pub fn row(name: &str) -> Vec<Look> {
+    let marked = |(index, kit): (usize, Kit)| Look {
+        paint: [LIONFISH; ZONES],
+        kit,
+        marks: Marks {
+            number: Some(12 + 23 * index as u8),
+            name: Some(["OLD THUNDER", "PLAN B", "GOOD NEIGHBOR", "UNDERTOW", "SECOND WIND", "BAD PENNY"][index % 6].into()),
+            emblem: Some(Emblem::ALL[(index * 7 + 1) % 20]),
+            spot: Spot::Both,
+            ink: None,
+            wins: 23,
+        },
+    };
+    match name {
+        "marks" => {
+            let torsos = Slot::Torso.choices().map(|item| Kit { torso: item.id, ..default() });
+            torsos.enumerate().map(marked).collect()
+        }
+        "wins" => Slot::Arms.choices().map(|item| Kit { arms: item.id, ..default() }).enumerate().map(marked).collect(),
+        _ => {
+            let plain = |paint| Look { paint, kit: Kit::default(), marks: Marks::default() };
+            painted(name).into_iter().map(plain).collect()
+        }
+    }
+}
+
+fn painted(name: &str) -> Vec<[Livery; ZONES]> {
     let with = |change: &dyn Fn(&mut Livery)| {
         let mut livery = LIONFISH;
         change(&mut livery);
@@ -36,12 +72,14 @@ pub fn row(name: &str) -> Vec<[Livery; ZONES]> {
 }
 
 /// Lines them up, a little turned, so that the front and one side show.
-pub fn line_up<'a>(mechs: impl Iterator<Item = Mut<'a, Mech>>) {
+pub fn line_up<'a>(name: &str, mechs: impl Iterator<Item = Mut<'a, Mech>>) {
+    // The wins are on the outside of the right arm.
+    let turn = if name == "wins" { -1.85 } else { 2.65 };
     let mut mechs: Vec<_> = mechs.collect();
     let middle = (mechs.len() as f32 - 1.0) / 2.0;
     for (index, mech) in mechs.iter_mut().enumerate() {
         mech.at = Vec3::X * (index as f32 - middle) * APART;
-        mech.turn = Quat::from_rotation_y(2.65);
+        mech.turn = Quat::from_rotation_y(turn);
         (0..200).for_each(|_| mech.step(1.0 / 60.0));
     }
 }

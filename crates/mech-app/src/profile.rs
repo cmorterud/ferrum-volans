@@ -19,7 +19,9 @@ use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::query::QueryFilter;
 use bevy::image::ImageSampler;
-use bevy::light::{DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilteringMethod};
+use bevy::light::{
+    CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilteringMethod,
+};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
@@ -34,6 +36,7 @@ use mech_art::fx::FxMesh;
 use mech_art::places::Column;
 use mech_art::places::tether::TetherMaterial;
 use mech_art::scars::Scars;
+use mech_art::shadows::Caster;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -90,6 +93,7 @@ enum Cut {
     Flames,
     Scars,
     SkyLight,
+    Haze,
     Lamps,
     FillLights,
     Shading,
@@ -111,13 +115,19 @@ enum Cut {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     Shadows,
+    /// The shadows of mechs, and those of everything else.
+    MechShadows,
+    OtherShadows,
+    /// A layer of shadows less, and only the one furthest out.
+    ThreeLayers,
+    OneLayer,
     Buildings,
     Mechs,
     Effects,
     All,
 }
 
-const CUTS: [(Cut, &str); 32] = [
+const CUTS: [(Cut, &str); 37] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -131,6 +141,7 @@ const CUTS: [(Cut, &str); 32] = [
     (Cut::Flames, "no engine flames, dust, fire"),
     (Cut::Scars, "no scars"),
     (Cut::SkyLight, "no light from the sky"),
+    (Cut::Haze, "no haze"),
     (Cut::Lamps, "no lamps and flashes"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
@@ -145,6 +156,10 @@ const CUTS: [(Cut, &str); 32] = [
     // What is left is hardly pixels any more: triangles, shadows and the processor's work.
     (Cut::FewPixels, "a hundredth of the pixels"),
     (Cut::Few(Part::Shadows), "  and no shadows"),
+    (Cut::Few(Part::MechShadows), "  and no shadows of mechs"),
+    (Cut::Few(Part::OtherShadows), "  and no shadows but those of mechs"),
+    (Cut::Few(Part::ThreeLayers), "  and three layers of shadows"),
+    (Cut::Few(Part::OneLayer), "  and one layer of shadows"),
     (Cut::Few(Part::Buildings), "  and no buildings, deck, props"),
     (Cut::Few(Part::Mechs), "  and no mechs"),
     (Cut::Few(Part::Effects), "  and no effects"),
@@ -508,6 +523,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
+        Cut::Haze => take::<DistanceFog>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),
         Cut::Flames => hide::<With<FxMesh>>(world, undo),
@@ -582,6 +598,19 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             leave_out(world, Cut::FewPixels, undo);
             let cuts: &[Cut] = match part {
                 Part::Shadows => &[Cut::Shadows],
+                Part::MechShadows | Part::OtherShadows => {
+                    let casters = casters(world, part == Part::MechShadows);
+                    hide_these(world, casters, undo);
+                    &[]
+                }
+                Part::ThreeLayers => {
+                    layers(world, 3, 60.0, undo);
+                    &[]
+                }
+                Part::OneLayer => {
+                    layers(world, 1, 1500.0, undo);
+                    &[]
+                }
                 Part::Buildings => &[Cut::Buildings],
                 Part::Mechs => &[Cut::Mechs],
                 Part::Effects => &[Cut::Shots, Cut::Flames],
@@ -598,6 +627,28 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 leave_out(world, cut, undo);
             }
         }
+    }
+}
+
+/// The shapes that cast the shadows of mechs, or those of everything else.
+fn casters(world: &mut World, mechs: bool) -> Vec<Entity> {
+    let mut parts = world.query_filtered::<&ChildOf, With<MeshMaterial3d<BattleMaterial>>>();
+    let parts: HashSet<Entity> = parts.iter(world).map(|parent| parent.0).collect();
+    let mut casters = world.query_filtered::<(Entity, &ChildOf), With<Caster>>();
+    casters.iter(world).filter(|(_, parent)| parts.contains(&parent.0) == mechs).map(|(caster, _)| caster).collect()
+}
+
+/// Splits the sun's shadows into this many layers.
+fn layers(world: &mut World, count: usize, first: f32, undo: &mut Vec<Undo>) {
+    let new =
+        CascadeShadowConfigBuilder { num_cascades: count, first_cascade_far_bound: first, maximum_distance: 1500.0, ..default() };
+    for (sun, mut config) in world.query::<(Entity, &mut CascadeShadowConfig)>().iter_mut(world) {
+        let was = std::mem::replace(&mut *config, new.build());
+        undo.push(Box::new(move |world| {
+            if let Some(mut config) = world.get_mut::<CascadeShadowConfig>(sun) {
+                *config = was;
+            }
+        }));
     }
 }
 

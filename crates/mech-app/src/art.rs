@@ -9,7 +9,7 @@ use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
 use crate::design::{Designs, Paint};
-use crate::editor::{Editor, Stage};
+use crate::editor::{Editor, Pose, Stage};
 use crate::fortress;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
@@ -30,6 +30,7 @@ use mech_art::{
     impacts,
     kit::{Kit, ZONES},
     loose::{self, Loose},
+    marks::Marks,
     mech::{Drive, Jet, Mech as Body, PLACES},
     models::{self, Models, Rehearsal, Workshop},
     moves::{STEP, Spray},
@@ -299,7 +300,7 @@ fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
 
 /// Puts together the body of a mech that hasn't had one.
 fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
-    let body = workshop.mech(commands, root, &made.liveries, &made.kit);
+    let body = workshop.mech(commands, root, &made.liveries, &made.kit, &made.marks);
     commands.entity(body).insert(made).insert(Drawn {
         mech,
         act: Act::default(),
@@ -316,12 +317,14 @@ fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made:
 struct Made {
     kit: Kit,
     liveries: [Livery; ZONES],
+    marks: Marks,
 }
 
 impl Made {
     fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
-        let (kit, liveries) = designs.of(fight.role(mech));
-        Self { kit, liveries }
+        let role = fight.role(mech);
+        let (kit, liveries) = designs.of(role);
+        Self { kit, liveries, marks: designs.marks(role) }
     }
 }
 
@@ -349,7 +352,7 @@ fn rebuild(
         if *made == wanted {
             continue;
         }
-        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit);
+        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit, &wanted.marks);
         let fresh = Drawn { mech: drawn.mech, act: Act::default(), spray: Spray::new(0), posed: false, present: true };
         let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
         commands.entity(new).insert((wanted, drawn));
@@ -845,12 +848,24 @@ fn stand(
         let show = |on: bool| if on { 1.0 } else { 0.0 };
         let d = &mut drawn.act.drive;
         let armed = slot.is_some_and(|slot| matches!(slot, Slot::RightHand | Slot::LeftHand | Slot::Arms));
-        toward(&mut d.aim, show(armed), 5.0, 4.0, seconds);
-        let running = show(slot == Some(Slot::Engines));
+        let pose = if editor.is_open() { editor.pose() } else { Pose::Ease };
+        let stands = |other: Pose| show(pose == other);
+        toward(&mut d.land, stands(Pose::Knee), 5.0, 4.0, seconds);
+        toward(&mut d.skate, stands(Pose::Skate), 4.0, 4.0, seconds);
+        toward(&mut d.charge, 0.9 * stands(Pose::Launch), 4.0, 4.0, seconds);
+        toward(&mut d.hover, stands(Pose::Hover), 4.0, 4.0, seconds);
+        toward(&mut d.launch, stands(Pose::Flight), 4.0, 4.0, seconds);
+        toward(&mut d.aim, show(armed || pose == Pose::Aim), 5.0, 4.0, seconds);
+        let running = match pose {
+            Pose::Ease | Pose::Aim | Pose::Knee => show(slot == Some(Slot::Engines)),
+            Pose::Hover | Pose::Launch => 1.0,
+            Pose::Skate => 1.5,
+            Pose::Flight => 2.0,
+        };
         toward(&mut d.thrust, 0.55 * running, 3.0, 3.0, seconds);
-        toward(&mut d.petals, 0.7 * running, 5.0, 5.0, seconds);
-        toward(&mut d.vanes, running, 3.0, 2.0, seconds);
-        toward(&mut d.heat, 0.6 * running, 2.0, 1.0, seconds);
+        toward(&mut d.petals, (0.7 * running).min(1.0), 5.0, 5.0, seconds);
+        toward(&mut d.vanes, running.min(1.0), 3.0, 2.0, seconds);
+        toward(&mut d.heat, (0.6 * running).min(1.0), 2.0, 1.0, seconds);
         toward(&mut d.open, 0.7 * show(armed), 3.0, 2.0, seconds);
         // Whatever is behind the plates of a torso is worth a look, too.
         let bared = show(slot == Some(Slot::Torso));
@@ -858,11 +873,33 @@ fn stand(
         toward(&mut d.chest, 0.35 * bared, 2.0, 2.0, seconds);
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
         let (gates, chest) = (d.gates, d.chest);
+        let (land, skate, charge, hover, launch) = (d.land, d.skate, d.charge, d.hover, d.launch);
         let great = Some(stage.turn * Vec3::NEG_Z);
         body.shed(false);
-        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, gates, chest, ..default() };
+        body.drive = Drive {
+            aim,
+            thrust,
+            petals,
+            vanes,
+            heat,
+            open,
+            great,
+            gates,
+            chest,
+            land,
+            skate,
+            charge,
+            hover,
+            launch,
+            ..default()
+        };
         *d = body.drive;
-        (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);
+        (body.hurt, body.grounded, body.turn) = ([0.0; PLACES], pose.height() == 0.0, stage.turn);
+        // It rises, and comes down again.
+        let up = if editor.is_open() { body.at.y - stage.at.y } else { 0.0 };
+        let share = 1.0 - (-3.0 * seconds).exp();
+        let up = up.clamp(0.0, 10.0);
+        body.at = stage.at + Vec3::Y * (up + (pose.height() - up) * share);
         let parts = (seconds / STEP).ceil().max(1.0);
         for _ in 0..parts as u32 {
             body.step(seconds / parts);

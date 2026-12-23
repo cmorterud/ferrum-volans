@@ -111,7 +111,7 @@ impl World {
         } else {
             let sky = Vec3Fp::up(SKY).with_flat(aim.flat() + Vec2Fp::new(cos, sin).scaled(out));
             // Not into nothing, where there is no ground.
-            let Some((share, _)) = self.arena.first_touch(&self.props, sky, Vec3Fp::up(-SKY - fp_int(80))) else {
+            let Some((share, _)) = self.first_touch(sky, Vec3Fp::up(-SKY - fp_int(80))) else {
                 return;
             };
             sky - Vec3Fp::up(mul(SKY + fp_int(80), share))

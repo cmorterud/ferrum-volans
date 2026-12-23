@@ -687,7 +687,7 @@ impl World {
     /// Where a shot leaves the body: `at`, or held back to the middle if that is inside a wall.
     pub(crate) fn clear_of_walls(&self, index: usize, at: Vec3Fp) -> Vec3Fp {
         let middle = self.mechs[index].middle();
-        if self.arena.first_touch_nearby(&self.props, middle, at - middle).is_some() { middle } else { at }
+        if self.first_touch_nearby(middle, at - middle).is_some() { middle } else { at }
     }
 
     /// The way to shoot from `from`: ahead of a locked target by as far as it will move, or else
@@ -735,7 +735,7 @@ impl World {
         let side = self.side(index);
         let foes = self.units().map(|(_, unit)| unit).filter(|unit| unit.side != side && unit.alive);
         let foes = foes.filter_map(|unit| touch(eye - unit.position, way, unit.size, Fp::ONE));
-        let wall = if walls { self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share) } else { None };
+        let wall = if walls { self.first_touch(eye, way).map(|(share, _)| share) } else { None };
         let share = foes.chain(wall).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)))
@@ -855,7 +855,7 @@ impl World {
             let side = self.side(usize::from(projectile.owner));
             let drone = self.drone_on(side, from, way, projectile.weapon.radius());
             loop {
-                let wall = self.arena.first_touch_nearby(&self.props, from, way);
+                let wall = self.first_touch_nearby(from, way);
                 let first = struck.map(|(share, _)| share).into_iter().chain(wall.map(|(share, _)| share)).min();
                 if let Some((share, drone)) = drone.filter(|(share, _)| first.is_none_or(|first| *share <= first))
                     && self.drones[drone].armor > 0

@@ -7,10 +7,11 @@
 use crate::arena::Place;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
+use crate::giant::{self, Giant};
 use crate::great_shot::GreatShot;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
-use crate::places::{cape, gravamen};
+use crate::places::{cape, gravamen, outskirts};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
@@ -21,6 +22,8 @@ pub enum MissionKind {
     Landfall,
     /// Through a fortress ship on its way down on a planet, to break its drives and then what is left of it.
     Perigee,
+    /// Under, onto and into a fortress that walks toward a city.
+    Aftershock,
 }
 
 /// What has to be done.
@@ -32,6 +35,9 @@ pub enum Objective {
     Destroy(FixtureKind),
     /// Get this near to the great cannon, which waits in front of what falls.
     Take(i32),
+    /// Get into the fortress that walks, and then well away from it.
+    Board,
+    GetClear,
 }
 
 /// A time that can be tuned.
@@ -167,14 +173,29 @@ const PERIGEE: &[Goal] = &[
     },
 ];
 
+const AFTERSHOCK: &[Goal] = &[
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Ankle),
+        order: "BREAK THREE OF ITS LEGS",
+        spare: 3,
+        gap: Some(105),
+        ..PLAIN
+    },
+    Goal { objective: Objective::Destroy(FixtureKind::Lock), order: "CLIMB IT AND BREAK THE LOCKS", gap: Some(130), ..PLAIN },
+    Goal { objective: Objective::Board, order: "DROP IN THROUGH THE TOP", gap: Some(130), ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Furnace), order: "PUT OUT ITS FURNACE", gap: Some(170), ..PLAIN },
+    Goal { objective: Objective::GetClear, order: "GET OUT OF THERE", tanks: true, ..PLAIN },
+];
+
 impl MissionKind {
-    pub const ALL: [Self; 2] = [Self::Landfall, Self::Perigee];
+    pub const ALL: [Self; 3] = [Self::Landfall, Self::Perigee, Self::Aftershock];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Landfall => "landfall",
             Self::Perigee => "perigee",
+            Self::Aftershock => "aftershock",
         }
     }
 
@@ -190,6 +211,7 @@ impl MissionKind {
         match self {
             Self::Landfall => LANDFALL,
             Self::Perigee => PERIGEE,
+            Self::Aftershock => AFTERSHOCK,
         }
     }
 
@@ -198,6 +220,7 @@ impl MissionKind {
         match self {
             Self::Landfall => cape::SHORE,
             Self::Perigee => gravamen::BOW,
+            Self::Aftershock => outskirts::LINE,
         }
     }
 
@@ -219,6 +242,15 @@ impl MissionKind {
                 rival: (gravamen::RIVAL, 0x8000),
                 fixtures: gravamen::fixtures(),
                 height: Some(420),
+            },
+            Self::Aftershock => Plan {
+                place: Place::Outskirts,
+                start: (outskirts::START, 0),
+                light: 0,
+                rival: (Vec3Fp::ints(0, 0, -2_300), 0x8000),
+                // Where they are on the fortress. It puts them where it is.
+                fixtures: outskirts::fixtures(),
+                height: None,
             },
         }
     }
@@ -281,7 +313,8 @@ impl World {
         }
         let first = &kind.goals()[0];
         world.mechs[0].tanks = first.tanks.then(|| ticks(tuning.tank_burn));
-        let fixtures = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
+        let mut fixtures: Vec<_> = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
+        world.giant = (kind == MissionKind::Aftershock).then(|| Giant::new(&mut fixtures, 2));
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         world.mission = Some(Mission {
             kind,
@@ -327,11 +360,15 @@ impl World {
         let reached = match goals[mission.goal].objective {
             Objective::Reach(z) => me.position.z <= fp_int(z),
             Objective::Destroy(_) => mission.left().is_some_and(|(_, left)| left == 0),
-            Objective::Take(_) => self.way_to_go().is_some_and(|way| way == 0),
+            Objective::Take(_) | Objective::Board | Objective::GetClear => self.way_to_go().is_some_and(|way| way == 0),
         };
-        // It is down.
-        let too_late = mission.fall.is_some_and(|fall| fall.left == 0) && !reached;
+        // It is down, or in the city, or has gone up.
+        let there = self.giant.as_ref().is_some_and(|giant| giant.arrived() || giant.fuse == Some(0));
+        let too_late = (there || mission.fall.is_some_and(|fall| fall.left == 0)) && !reached;
         if !me.alive() || too_late {
+            if self.giant.as_ref().is_some_and(|giant| giant.fuse == Some(0)) {
+                self.blow_the_giant();
+            }
             self.decide(Outcome::Lost);
             return;
         }
@@ -343,6 +380,7 @@ impl World {
         self.tell(0, EventKind::GoalReached { goal });
         let Some(next) = goals.get(goal + 1) else {
             self.decide(Outcome::Won);
+            self.blow_the_giant();
             return;
         };
         let (tick, tuning) = (self.tick, self.tuning);
@@ -361,6 +399,9 @@ impl World {
         }
         if next.tanks {
             self.mechs[0].tanks = Some(ticks(self.tuning.tank_burn));
+        }
+        if let Some(giant) = self.giant.as_mut().filter(|_| next.objective == Objective::GetClear) {
+            giant.fuse = Some(giant::fuse(&tuning));
         }
         if next.breaks_up && !goals[goal].breaks_up {
             // Everybody else goes with the place.
@@ -406,6 +447,8 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) => None,
+            Objective::Board => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),
+            Objective::GetClear => self.giant.as_ref().map(|giant| giant.way_out(self.mechs[0].position)),
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }
     }

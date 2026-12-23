@@ -143,11 +143,13 @@ pub enum Place {
     Cape,
     /// A fortress ship on its way down from orbit. Only a mission goes there, and everybody flies.
     Gravamen,
+    /// The outskirts of a city, with a fortress that walks through them. Only a mission goes there.
+    Outskirts,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 2] = [Self::Cape, Self::Gravamen];
+    pub const OF_MISSIONS: [Self; 3] = [Self::Cape, Self::Gravamen, Self::Outskirts];
 
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
@@ -183,6 +185,7 @@ impl Place {
             Self::Drift => "drift",
             Self::Cape => "cape",
             Self::Gravamen => "gravamen",
+            Self::Outskirts => "outskirts",
         }
     }
 
@@ -196,7 +199,7 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
-            Self::Cape | Self::Gravamen => false,
+            Self::Cape | Self::Gravamen | Self::Outskirts => false,
         }
     }
 
@@ -214,6 +217,7 @@ impl Place {
             Self::Drift => crate::places::drift(),
             Self::Cape => crate::places::cape(),
             Self::Gravamen => crate::places::gravamen(),
+            Self::Outskirts => crate::places::outskirts(),
         }
     }
 }

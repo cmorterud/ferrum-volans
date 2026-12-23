@@ -74,11 +74,17 @@ pub struct Options {
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
 pub const NAME: &str = "ferrum volans";
 
-const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
+/// scripts/gpu_profile.sh reads the arenas from it.
+fn usage() -> String {
+    let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
+    format!(
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
     [--roam] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
     [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]";
+       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]"
+    )
+}
 
 impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
@@ -172,7 +178,7 @@ fn main() {
     let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
-            eprintln!("{why}\n{USAGE}");
+            eprintln!("{why}\n{}", usage());
             std::process::exit(2);
         }
     };

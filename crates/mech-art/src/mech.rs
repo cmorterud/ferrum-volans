@@ -1,7 +1,7 @@
 //! The mech's joints: how it stands, and how each part follows with its own weight.
 
 use crate::blade::{self, Held};
-use crate::cloak::{Around, Drape, Solid, Wash};
+use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::kit::{GREAT, HOOP};
 use crate::scars::{Scar, Scars};
@@ -640,6 +640,19 @@ impl Mech {
             m.step(1.0 / 60.0);
         }
         m
+    }
+
+    /// Says what one of its parts is drawn as, and where its scars are kept.
+    pub(crate) fn make_of(&mut self, part: &str, entity: Entity, scars: u32) {
+        for node in self.nodes.iter_mut().filter(|node| node.name == part) {
+            (node.entity, node.scars) = (entity, scars);
+        }
+    }
+
+    /// A cloak that has hung from its shoulders for a while.
+    pub(crate) fn hang_cloak(&self, cuts: &[Cut]) -> Drape {
+        let still = Moves { going: Vec3::ZERO, change: Vec3::ZERO, fall: FALLS, time: self.time };
+        Drape::new(cuts, &self.around(still))
     }
 
     /// Goes on from the stance and the state another body is in, so that one can take its place

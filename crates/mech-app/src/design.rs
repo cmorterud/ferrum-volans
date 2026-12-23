@@ -65,6 +65,9 @@ pub struct Designs {
 /// What the player keeps in each place, or why it can't be read.
 pub type Garage = [Result<Option<Design>, String>; PLACES];
 
+/// What each side wears where a design doesn't say.
+pub const SIDES: [&Livery; 2] = [&LIONFISH, &RIVAL];
+
 impl Designs {
     /// What the picked mech of a side looks like at the moment.
     pub fn shown(&self, side: usize) -> &Design {
@@ -86,7 +89,7 @@ impl Designs {
 
     /// The kit of any full mech, and the paint of each of its parts.
     pub fn of(&self, role: Role) -> (Kit, [Livery; ZONES]) {
-        let base = [&LIONFISH, &RIVAL][role.side];
+        let base = SIDES[role.side];
         match self.design(role) {
             Some(design) => (design.kit(), design.paint.over(base)),
             None => (hired(role).kit(), [*base; ZONES]),

@@ -11,7 +11,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::Sides;
 use crate::cuts;
 use crate::descent;
-use crate::design::{Design, Designs, Paint};
+use crate::design::{Design, Designs, Paint, SIDES};
 use crate::editor::{Editor, Pose, Stage};
 use crate::firebrand::swing_of;
 use crate::fortress;
@@ -44,7 +44,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Ace, Blow, CoreKind, EventKind, Loadout, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -158,7 +158,9 @@ fn bring_in(
     match (models, root) {
         (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
         (Some(mut models), None) => {
-            let crew = (0..CREW).map(|mech| designs.of(sim.fight().role(mech)).0).chain(guests(&sim).map(Design::kit));
+            let crew = (0..CREW)
+                .map(|mech| designs.of(sim.fight().role(mech)).0)
+                .chain(aces::to_come(&sim).map(|guest| guest.design().kit()));
             // Counted, so that all of them are asked for and load at once.
             let late = crew.filter(|kit| !models.fetch(&assets, kit)).count();
             if late == 0 && models.is_ready() {
@@ -213,6 +215,7 @@ fn build(
     commands.run_system_cached(fortress::dress);
     commands.run_system_cached(light::rehearse);
     scenery.workshop.rehearse(&mut commands, root);
+    foresee(&mut scenery.workshop, &sim);
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
 }
 
@@ -339,6 +342,12 @@ struct Made {
 }
 
 impl Made {
+    /// Of a design that somebody on this side has, and who has no marks for victories.
+    fn by(design: &Design, side: usize) -> Self {
+        let marks = Marks { wins: 0, ..design.marks.clone() };
+        Self { kit: design.kit(), liveries: design.paint.over(SIDES[side]), marks, extras: design.extras }
+    }
+
     fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
         let role = fight.role(mech);
         let (kit, liveries) = designs.of(role);
@@ -346,9 +355,16 @@ impl Made {
     }
 }
 
-/// The mechs that an ace may bring into the middle of this fight.
-fn guests(sim: &Sim) -> impl Iterator<Item = &'static Design> {
-    sim.to_come().into_iter().flat_map(|(ace, forms)| forms.into_iter().map(move |form| &aces::mechs(ace)[form]))
+/// Whatever an ace may still come in is put together during the fight, so all that takes long about it is done as the
+/// fight begins. Says no as long as some of it is still being loaded.
+fn foresee(workshop: &mut Workshop, sim: &Sim) -> bool {
+    let coming: Vec<_> = aces::to_come(sim).map(|guest| Made::by(guest.design(), 1)).collect();
+    // Counted, so that all of them are asked for and load at once.
+    let late = coming.iter().filter(|made| !workshop.fetch(&made.kit)).count();
+    if late == 0 {
+        coming.iter().for_each(|made| workshop.foresee(&made.liveries, &made.kit, &made.marks, &made.extras));
+    }
+    late == 0
 }
 
 /// Puts a mech together again when it is to be made of something else, in the stance it was in. A battle
@@ -361,20 +377,12 @@ fn rebuild(
     mut workshop: Workshop,
     mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
     mut fought: Local<Option<Fight>>,
-    mut foreseen: Local<Vec<&'static Design>>,
+    mut foreseen: Local<Option<(Option<(Ace, Vec<usize>)>, Loadout)>>,
 ) {
     let fight = sim.fight();
-    // Whatever an ace comes in is put together during the fight, so what takes long about it is done now, as the
-    // fight begins. All of it is asked for at once, and in a rematch it may take a moment to load.
-    if sim.world.tick < 5 {
-        foreseen.clear();
-    }
-    let coming: Vec<_> = guests(&sim).filter(|form| !foreseen.contains(form)).collect();
-    if coming.iter().filter(|form| !workshop.fetch(&form.kit())).count() == 0 {
-        for form in coming {
-            workshop.foresee(&form.kit(), &form.marks);
-            foreseen.push(form);
-        }
+    let coming = Some((sim.to_come(), sim.player().loadout));
+    if *foreseen != coming && foresee(&mut workshop, &sim) {
+        *foreseen = coming;
     }
     if !designs.is_changed() && *fought == Some(fight) {
         return;
@@ -1261,6 +1269,7 @@ pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::Role;
     use mech_art::models::block_name;
 
     /// The names in a file of models, which are in the text at its front.
@@ -1268,6 +1277,25 @@ mod tests {
         let file = std::fs::read(format!("{}/../mech-art/assets/models/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         String::from_utf8(file[20..20 + length].to_vec()).unwrap()
+    }
+
+    /// Or it would be worked out all over again in the middle of the fight.
+    #[test]
+    fn an_ace_is_foreseen_as_they_come() {
+        let undertow = Design::find("undertow").unwrap().loadout;
+        for (ace, beaten) in Ace::ALL.into_iter().flat_map(|ace| (0..3).map(move |beaten| (ace, beaten))) {
+            let sim = Sim::new(default(), Fight::BATTLE, default(), &[undertow, default()]).against(Some(ace), beaten);
+            let coming: Vec<_> = aces::to_come(&sim).map(|guest| Made::by(guest.design(), 1)).collect();
+            for place in [0, 1] {
+                let mut designs = Designs::named(&[None, None]);
+                designs.wins = 5;
+                let mut guest = aces::to_come(&sim).next().unwrap();
+                guest.role = Role { side: 1, place };
+                designs.guest = Some(guest);
+                let mech = Fight::BATTLE.lead(1) + place;
+                assert!(coming == [Made::of(&designs, Fight::BATTLE, mech)], "{ace:?} after {beaten}");
+            }
+        }
     }
 
     #[test]

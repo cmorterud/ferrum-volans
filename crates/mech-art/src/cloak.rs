@@ -190,6 +190,8 @@ pub(crate) struct Around {
 struct Sheet {
     left: bool,
     pins: Vec<Vec3>,
+    /// Its shoulder isn't anywhere yet. Until then the places are counted from that.
+    new: bool,
     at: Vec<Vec3>,
     speed: Vec<Vec3>,
     /// How long the threads are: down, and across in each row.
@@ -210,8 +212,6 @@ pub struct Drape {
     sheets: Vec<Sheet>,
     /// How much of it is gone, 0 to 1, and whether that is growing.
     burnt: f32,
-    /// It has never been moved.
-    new: bool,
 }
 
 fn index(row: usize, column: usize) -> usize {
@@ -233,6 +233,7 @@ impl Sheet {
         let mut sheet = Self {
             left: cut.left,
             pins: cut.pins.clone(),
+            new: false,
             speed: vec![Vec3::ZERO; at.len()],
             life: vec![1.0; at.len()],
             whole: Vec::new(),
@@ -436,20 +437,36 @@ impl Sheet {
 }
 
 impl Drape {
-    pub(crate) fn new(entity: Entity, mesh: Handle<Mesh>, cuts: &[Cut]) -> Self {
+    /// One that has hung on a mech in this stance for a while. That takes long to work out, so it is done before
+    /// there is anything to draw.
+    pub(crate) fn new(cuts: &[Cut], still: &Around) -> Self {
         let mut dice = Dice(41);
-        let sheets = cuts.iter().map(|cut| Sheet::new(cut, &mut dice)).collect();
-        Self { entity, mesh, sheets, burnt: WORN, new: true }
+        let mut sheets: Vec<_> = cuts.iter().map(|cut| Sheet::new(cut, &mut dice)).collect();
+        for sheet in &mut sheets {
+            (0..90).for_each(|_| sheet.step(still, 1.0 / 60.0));
+            sheet.speed.fill(Vec3::ZERO);
+            let back = still.shoulders[usize::from(sheet.left)].inverse();
+            sheet.at.iter_mut().for_each(|at| *at = back.transform_point3(*at));
+            sheet.new = true;
+        }
+        Self { entity: Entity::PLACEHOLDER, mesh: Handle::default(), sheets, burnt: WORN }
+    }
+
+    /// Says what it is drawn as.
+    pub(crate) fn make_of(&mut self, entity: Entity, mesh: Handle<Mesh>) {
+        (self.entity, self.mesh) = (entity, mesh);
+    }
+
+    /// A mesh for it, with nothing in it yet.
+    pub(crate) fn empty(&self) -> Mesh {
+        mesh(self.sheets.len())
     }
 
     pub(crate) fn step(&mut self, around: &Around, dt: f32) {
-        if std::mem::take(&mut self.new) {
-            // It has hung there for a while.
-            let still = Around { moves: Moves { going: Vec3::ZERO, change: Vec3::ZERO, ..around.moves }, ..around.clone() };
-            for sheet in &mut self.sheets {
-                (0..90).for_each(|_| sheet.step(&still, 1.0 / 60.0));
-                sheet.speed.fill(Vec3::ZERO);
-            }
+        for sheet in self.sheets.iter_mut().filter(|sheet| sheet.new) {
+            let shoulder = around.shoulders[usize::from(sheet.left)];
+            sheet.at.iter_mut().for_each(|at| *at = shoulder.transform_point3(*at));
+            sheet.new = false;
         }
         // What is left of a wreck's cloak is a few scraps on the clasps.
         let want = WORN + around.damage * 1.3;
@@ -479,7 +496,7 @@ impl Drape {
             if let Some(same) = other.sheets.iter().find(|same| same.left == sheet.left && same.down == sheet.down) {
                 (sheet.at, sheet.speed) = (same.at.clone(), same.speed.clone());
                 (sheet.life, sheet.ember) = (same.life.clone(), same.ember.clone());
-                self.new = false;
+                sheet.new = same.new;
             }
         }
         self.burnt = other.burnt;
@@ -635,7 +652,7 @@ pub(crate) mod tests {
         let shoulder = Mesh::from(Cuboid::new(3.6, 3.0, 3.8));
         let shape = Shape::new(std::iter::once(&shoulder));
         let cuts: Vec<_> = [false, true].into_iter().filter_map(|left| Cut::of(style, left, &shape)).collect();
-        Drape::new(Entity::PLACEHOLDER, Handle::default(), &cuts)
+        Drape::new(&cuts, &around(Vec3::ZERO, Vec3::ZERO, 0.0, 0.0))
     }
 
     fn after(cloak: &mut Drape, seconds: f32, going: Vec3, change: Vec3, thrust: f32) {
@@ -723,6 +740,26 @@ pub(crate) mod tests {
         assert_eq!(left(&cloak), whole);
         cloak.scorch(cloak.sheets[0].at[100], 2.0);
         assert!(left(&cloak) < whole);
+    }
+
+    #[test]
+    fn it_hangs_from_wherever_the_shoulders_are_when_it_is_first_seen() {
+        let still = around(Vec3::ZERO, Vec3::ZERO, 0.0, 0.0);
+        let turned = Affine3A::from_rotation_translation(Quat::from_rotation_y(2.0), Vec3::new(3.0, 1.0, 0.0));
+        let mut there = still.clone();
+        there.shoulders = still.shoulders.map(|shoulder| turned * shoulder);
+        there.solids.clear();
+        there.right = turned.transform_vector3(Vec3::X);
+        for wash in &mut there.washes {
+            wash.mouth = turned.transform_point3(wash.mouth);
+        }
+        let mut cloaks = [&still, &there].map(|around| {
+            let mut cloak = hung(extras::Cloak::Full);
+            cloak.step(around, 1.0 / 60.0);
+            cloak
+        });
+        let [here, there] = cloaks.each_mut().map(|cloak| hem(cloak));
+        assert!(turned.transform_point3(here).distance(there) < 0.3, "{here} {there}");
     }
 
     /// The fight's clock stands still until everything is ready to be drawn.

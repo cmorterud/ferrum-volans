@@ -226,7 +226,7 @@ impl Mech {
             self.velocity = self.dash(going, push, tuning, event);
             return;
         }
-        let top = if self.charging {
+        let top = if self.braced() {
             tuning.burn_brace_speed
         } else if self.boosting {
             tuning.boost_speed
@@ -238,7 +238,7 @@ impl Mech {
         self.coasting &= extra;
         let mut rate = if extra {
             if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake }
-        } else if self.charging {
+        } else if self.braced() {
             tuning.burn_brace_brake
         } else if push == Vec3Fp::ZERO {
             tuning.space_brake

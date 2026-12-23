@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod forge;
+pub mod refinery;
 pub mod shipfall;
 
 use crate::colony;
@@ -26,6 +27,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
     /// A foundry on a platform beside a red star.
     Forge,
 }
@@ -36,6 +39,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Forge => (Some("forge.glb"), &[(forge::FIRE, Kind::Numbers)]),
         };
         Own {
@@ -49,6 +53,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Refinery => refinery::sun(),
             Self::Forge => forge::sun(),
         }
     }
@@ -78,6 +83,8 @@ pub struct Arena {
     pub half: f32,
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
+    /// How high the storm clouds reach, where there are any instead of a ground.
+    pub storm: Option<f32>,
     pub melts: Vec<forge::Melt>,
 }
 
@@ -182,6 +189,7 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     star: ResMut<'w, Assets<forge::StarMaterial>>,
     heat: ResMut<'w, Assets<forge::HeatMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
@@ -190,7 +198,7 @@ pub struct Scenery<'w> {
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, melts } = arena;
+        let Arena { half, blocks, vents, storm, melts } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -201,6 +209,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
         };
         commands.insert_resource(backdrop);

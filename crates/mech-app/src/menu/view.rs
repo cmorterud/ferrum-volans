@@ -35,6 +35,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/colony.jpg"),
             card: include_bytes!("../../assets/places/colony-card.jpg"),
         },
+        Place::Refinery => Showing {
+            name: "Refinery",
+            about: "Decks on stilts over the storms of a giant planet. Whoever falls into the clouds is struck by lightning and thrown back up.",
+            from: Vec3::new(-640.0, 330.0, 880.0),
+            to: Vec3::new(60.0, 170.0, 0.0),
+            picture: include_bytes!("../../assets/places/refinery.jpg"),
+            card: include_bytes!("../../assets/places/refinery-card.jpg"),
+        },
         Place::Shipfall => Showing {
             name: "Shipfall",
             about: "A warship 1.4 km long that broke its back on an ice moon. Steam vents throw up any mech that stands in them.",

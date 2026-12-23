@@ -410,6 +410,7 @@ fn rumble(
             EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),
             EventKind::PropBroken { at, .. } if vec3(at).distance(feet) < 24.0 => (0.8, 0.7, 0.16),
             EventKind::Staggered => (1.0, 1.0, 0.5),
+            EventKind::Struck { .. } => (1.0, 1.0, 0.7),
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
             _ => continue,
         };

@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::effects::soft_spot;
+use crate::look::{self, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -31,13 +32,13 @@ fn trail_life(weapon: Weapon) -> f32 {
 }
 
 /// The colours of each side: what is yours is blue, and what is coming for you is red.
-struct Side {
-    hot: Vec3,
-    plasma: Vec3,
+pub struct Side {
+    pub hot: Vec3,
+    pub plasma: Vec3,
     smoke: Vec3,
 }
 
-fn side(owner: usize) -> Side {
+pub fn side(owner: usize) -> Side {
     if owner == PLAYER {
         Side { hot: Vec3::new(0.5, 1.7, 4.6), plasma: Vec3::new(0.25, 3.0, 2.2), smoke: Vec3::new(0.62, 0.7, 0.82) }
     } else {
@@ -147,7 +148,7 @@ fn build(
     }
     for index in 0..LIGHTS {
         let light = PointLight { intensity: 0.0, range: 220.0, radius: 2.0, ..default() };
-        commands.spawn((FlashLight(index), light, Transform::default()));
+        commands.spawn((FlashLight(index), light, Transform::default(), Visibility::Hidden));
     }
 }
 
@@ -369,9 +370,12 @@ fn glowing(mech: &Mech, shown: Vec3) -> impl Iterator<Item = (Slot, Vec3)> {
 /// Burning powder, whoever fires it.
 const POWDER: Vec3 = Vec3::new(3.2, 1.9, 0.7);
 
-fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>) {
+fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>, look: Res<look::Look>) {
+    // The detailed look has its own for each weapon and surface, in strikes.rs.
+    let detailed = look.shown == Style::Art;
     for Happened(event) in happened.read() {
         match event.kind {
+            EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } if detailed => {}
             EventKind::Launched { weapon, at, direction, .. } => {
                 let (at, way) = (vec3(at), vec3(direction));
                 let colors = side(event.mech);
@@ -781,14 +785,14 @@ fn draw_particle(particle: &Particle, view: &Transform, glow: &mut Quads, smoke:
     }
 }
 
-fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform)>) {
-    for (FlashLight(index), mut light, mut at) in &mut lights {
+fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform, &mut Visibility)>) {
+    for (FlashLight(index), mut light, mut at, mut visibility) in &mut lights {
         let Some(flash) = combat.flashes.get(*index) else {
-            if light.intensity != 0.0 {
-                light.intensity = 0.0;
-            }
+            // One that is dark still costs time on everything in its reach.
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
+        visibility.set_if_neq(Visibility::Inherited);
         let left = 1.0 - flash.age / flash.life;
         at.translation = flash.at;
         light.intensity = flash.strength * left * left;

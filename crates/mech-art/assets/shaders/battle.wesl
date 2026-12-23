@@ -1,7 +1,8 @@
 // The mech's surface. On top of Bevy's own material it adds the things a fight changes:
 // plates that break off, scorching, bare metal, hot edges, and engine parts that glow.
 //
-// Each part carries one number, its tag: damage, heat and hit flash, a byte each.
+// Each part carries one number, its tag: damage, heat, hit flash, and which list of wounds is its own,
+// a byte each.
 
 import bevy_pbr::render::mesh_functions;
 
@@ -19,6 +20,11 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
 };
 
+@if(!PREPASS_PIPELINE)
+import mech_art::shaders::scars::{Skin, add_scar, scarred, slot_of, unmarked, word};
+@if(!PREPASS_PIPELINE && BINDLESS)
+import mech_art::shaders::scars::settings_of;
+
 struct Battle {
     // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking.
     kind: u32,
@@ -28,7 +34,13 @@ struct Battle {
     pad: f32,
 }
 
-@group(3) @binding(100) var<uniform> battle: Battle;
+@if(BINDLESS)
+@group(3) @binding(101) var<storage> battles: array<Battle>;
+@else
+@group(3) @binding(50) var<uniform> only_battle: Battle;
+
+// Wounds in each part's list. This matches scars.rs.
+const PER_PART: u32 = 16u;
 
 fn tag_damage(tag: u32) -> f32 { return f32(tag & 255u) / 255.0; }
 fn tag_heat(tag: u32) -> f32 { return f32((tag >> 8u) & 255u) / 255.0; }
@@ -90,10 +102,17 @@ fn cloud(p: vec3<f32>) -> f32 {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
+    let slot = slot_of(in.instance_index);
+    @if(BINDLESS)
+    let battle = battles[settings_of(slot)];
+    @else
+    let battle = only_battle;
     let tag = mesh_functions::get_tag(in.instance_index);
     let damage = tag_damage(tag);
     let heat = tag_heat(tag);
     let local = (mesh_functions::get_local_from_world(in.instance_index) * in.world_position).xyz;
+    let wide = fwidth(local);
+    let px = max(wide.x, max(wide.y, wide.z));
     var color = pbr.material.base_color.rgb;
     var alpha = 1.0;
     var rough = pbr.material.perceptual_roughness;
@@ -143,12 +162,38 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color *= mix(1.0, 0.12, soot);
         rough = mix(rough, 0.9, soot);
     }
+
+    // Wounds, where each shot struck this part.
+    let part = tag >> 24u;
+    if part != 0u && battle.kind != 2u && battle.kind != 5u && word(slot, part * PER_PART * 12u + 3u) != 0u {
+        let to_world = mesh_functions::get_world_from_local(in.instance_index);
+        let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
+        let n = normalize(pbr.world_normal * turn);
+        let v = normalize(pbr.V * turn);
+        var marks = unmarked();
+        for (var i = 0u; i < PER_PART; i++) {
+            // The list has no gaps.
+            if !add_scar(&marks, slot, part * PER_PART + i, local, n, v, px, globals.time, false) {
+                break;
+            }
+        }
+        let now = scarred(marks, Skin(color, rough, metal, light), 1.0);
+        color = now.color;
+        rough = now.rough;
+        metal = now.metal;
+        light = now.light;
+        alpha *= 1.0 - step(0.5, marks.bare);
+        pbr.N = normalize(pbr.N + turn * marks.bump);
+    }
     light += vec3(9.0, 6.0, 3.5) * tag_flash(tag) * (0.3 + 0.7 * noise(local * 2.0));
 
     pbr.material.base_color = vec4(color, alpha);
     pbr.material.perceptual_roughness = clamp(rough, 0.06, 1.0);
     pbr.material.metallic = metal;
     pbr.material.emissive = vec4(light, pbr.material.emissive.a);
+    // Only in the markings' own shader: one that may throw away a pixel, for whatever reason, has
+    // every hidden surface worked out in full.
+    @if(MAY_DISCARD)
     if battle.kind == 4u && alpha < 0.5 {
         discard;
     }

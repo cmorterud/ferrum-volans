@@ -159,7 +159,7 @@ fn build_arena(
 fn blow(sim: Res<Sim>, mut columns: Query<(&Steam, &mut Transform)>) {
     for (Steam(vent), mut place) in &mut columns {
         // The fight may have gone somewhere else since these were built.
-        let force = if *vent < sim.world.arena.vents.len() { sim.force(*vent) } else { 0.0 };
+        let force = sim.force(*vent);
         place.set_if_neq(place.with_scale(if force > 0.0 { Vec3::new(1.0, force, 1.0) } else { Vec3::ZERO }));
     }
 }

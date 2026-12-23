@@ -19,6 +19,9 @@ use std::time::Duration;
 
 enum Step {
     Press(KeyCode),
+    /// Holds a key down until it is let go.
+    Hold(KeyCode),
+    Free(KeyCode),
     /// Goes on for so many seconds.
     Rest(f32),
     /// Until the place is there to look at.
@@ -29,8 +32,8 @@ enum Step {
     Card(Place),
 }
 
-use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyH, KeyP, Tab};
-use Step::{Card, Press, Ready, Rest, Shot};
+use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyC, KeyD, KeyE, KeyH, KeyP, KeyW, ShiftLeft, Space, Tab};
+use Step::{Card, Free, Hold, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
@@ -45,8 +48,30 @@ fn steps() -> Vec<Step> {
         }
     }
     steps.extend([Press(ArrowDown), Rest(0.4), Press(ArrowRight), Rest(0.4), Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
-    steps.extend([Press(Enter), Rest(1.4), Shot("free-roam"), Press(KeyP), Rest(0.4), Shot("free-camera"), Press(KeyH)]);
-    steps.extend([Rest(0.4), Shot("nothing-but-the-picture"), Press(KeyH), Press(KeyP), Press(Escape), Rest(1.0), Shot("pause")]);
+    // A short run and a launch, and then the camera goes up by itself.
+    steps.extend([
+        Press(Enter),
+        Rest(1.4),
+        Shot("free-roam"),
+        Hold(KeyW),
+        Rest(1.0),
+        Hold(KeyE),
+        Rest(1.0),
+        Free(KeyE),
+        Rest(1.6),
+    ]);
+    steps.extend([
+        Free(KeyW),
+        Press(KeyP),
+        Hold(Space),
+        Hold(KeyD),
+        Hold(ShiftLeft),
+        Rest(1.2),
+        Shot("free-camera"),
+        Press(KeyH),
+    ]);
+    steps.extend([Rest(1.0), Shot("nothing-but-the-picture"), Free(Space), Free(KeyD), Hold(KeyC), Rest(0.6), Free(KeyC)]);
+    steps.extend([Free(ShiftLeft), Press(KeyH), Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
     steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Escape), Rest(0.8), Shot("back-from-the-hangar")]);
     steps
 }
@@ -122,6 +147,14 @@ fn walk(
         Some(Press(key)) => {
             keys.press(*key);
             tour.pressed = Some(*key);
+            true
+        }
+        Some(Hold(key)) => {
+            keys.press(*key);
+            true
+        }
+        Some(Free(key)) => {
+            keys.release(*key);
             true
         }
         Some(Rest(seconds)) => tour.spent >= *seconds,

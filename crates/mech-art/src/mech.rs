@@ -44,6 +44,11 @@ pub struct Drive {
     pub open: f32,
     /// How far it has been pushed back, in metres.
     pub kick: f32,
+    /// How far the gates in the torso are open, how fast the guns behind them turn, both 0 to 1, and how hard
+    /// those kick.
+    pub gates: f32,
+    pub chest: f32,
+    pub chest_kick: f32,
 }
 
 type Joint = (&'static str, [f32; 3]);
@@ -247,6 +252,7 @@ pub struct Mech {
     spin: f32,
     time: f32,
     turned: f32,
+    chest_turned: f32,
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
     planted: f32,
     /// How the engines are swung from where the stance has them, right and left.
@@ -363,6 +369,7 @@ impl Mech {
             spin: 0.0,
             time: 0.0,
             turned: 0.0,
+            chest_turned: 0.0,
             planted: 1.0,
             swing: [Quat::IDENTITY; 2],
         };
@@ -383,7 +390,8 @@ impl Mech {
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
         self.points = other.points;
-        (self.planted, self.swing, self.turned) = (other.planted, other.swing, other.turned);
+        (self.planted, self.swing) = (other.planted, other.swing);
+        (self.turned, self.chest_turned) = (other.turned, other.chest_turned);
     }
 
     fn want(&self, n: &Node) -> Vec3 {
@@ -399,6 +407,9 @@ impl Mech {
         }
         if let Some(jaw) = n.base.strip_prefix("jaw") {
             return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
+        }
+        if n.base.starts_with("gate") {
+            return Vec3::ZERO;
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
         for (pose, w) in [
@@ -440,6 +451,13 @@ impl Mech {
                 _ => {}
             }
         }
+        // It puts its chest out and its arms aside for the guns in there.
+        match n.base.as_str() {
+            "torso" => a.x += 5.0 * d.gates,
+            "head" => a.x -= 5.0 * d.gates,
+            "upper_arm" => a.z += if n.left { -9.0 } else { 9.0 } * d.gates,
+            _ => {}
+        }
         // It is never quite still: slow breathing, and a shudder when the engines strain.
         let t = self.time;
         let k = n.rest.x * 1.7 + n.rest.y;
@@ -458,6 +476,7 @@ impl Mech {
     pub fn step(&mut self, dt: f32) {
         self.time += dt;
         self.turned = (self.turned + dt * 26.0 * self.drive.barrels) % std::f32::consts::TAU;
+        self.chest_turned = (self.chest_turned + dt * 34.0 * self.drive.chest) % std::f32::consts::TAU;
         self.flash = (self.flash - dt * 5.0).max(0.0);
         self.spin += dt * (2.0 + 70.0 * self.drive.thrust.max(self.drive.charge * 0.7).min(1.4));
         for i in 0..self.nodes.len() {
@@ -506,7 +525,7 @@ impl Mech {
             let n = &self.nodes[i];
             let r = self.local(n);
             let up = n.parent.map_or(root, |p| self.nodes[p].world);
-            self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest);
+            self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest + self.slid(n));
             if self.nodes[i].base == "engine" {
                 self.aim_engine(i, dt);
             }
@@ -592,7 +611,20 @@ impl Mech {
         match n.base.as_str() {
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
             "barrels" => Quat::from_rotation_z(self.turned),
+            // Two bundles that turn against each other.
+            "chestgun" => Quat::from_rotation_z(if n.left { -self.chest_turned } else { self.chest_turned }),
+            "gate_upper" => Quat::from_rotation_x(UPPER_GATE * swung(self.drive.gates)),
+            "gate_lower" => Quat::from_rotation_x(-LOWER_GATE * swung(self.drive.gates)),
             _ => quat(n.angle),
+        }
+    }
+
+    /// How far a piece has moved from its place on whatever carries it.
+    fn slid(&self, n: &Node) -> Vec3 {
+        match n.base.as_str() {
+            // They come out once the gates are out of their way.
+            "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
+            _ => Vec3::ZERO,
         }
     }
 
@@ -723,6 +755,17 @@ impl Mech {
         (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
 
+    /// The same for one of the guns in its torso.
+    pub fn chest_gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
+        let side = if left { -1.0 } else { 1.0 };
+        let gun = self.nodes.iter().find(|n| n.left == left && n.base == "chestgun");
+        let muzzle = gun.and_then(|n| Some(n.drawn().transform_point3(n.shape.front()?)));
+        // The casings drop out from under the gates.
+        let port = self.point("torso", Vec3::new(0.8 * side, 10.4, -2.4));
+        let way = self.direction("torso", Vec3::new(0.7 * side, -0.5, -0.5));
+        (muzzle.unwrap_or_else(|| self.point("torso", Vec3::new(0.9 * side, 11.6, -3.2))), (port, way))
+    }
+
     /// Takes all its scars away.
     pub fn heal(&self, scars: &mut Scars) {
         self.nodes.iter().for_each(|n| scars.heal(n.scars));
@@ -746,6 +789,21 @@ impl Mech {
     }
 }
 
+/// How far the gates swing, in radians, and how far the guns behind them come out, in metres.
+const UPPER_GATE: f32 = 1.75;
+const LOWER_GATE: f32 = 1.4;
+const GUNS_OUT: f32 = 0.7;
+
+/// They drop open with some weight, go a little too far and settle.
+fn swung(open: f32) -> f32 {
+    smooth(0.0, 1.0, open) + 0.09 * (open * std::f32::consts::PI).sin() * open
+}
+
+fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let x = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
 /// Where the elbow of an arm this long goes to reach from the shoulder to the wrist, as far to the side
 /// of `out` as it can.
 fn bend(shoulder: Vec3, wrist: Vec3, long: f32, short: f32, out: Vec3) -> Vec3 {
@@ -765,7 +823,7 @@ fn place(part: &str) -> usize {
     let is = |names: &[&str]| names.iter().any(|name| part.starts_with(name));
     if is(&["head"]) {
         0
-    } else if is(&["torso"]) {
+    } else if is(&["torso", "gate", "chestgun"]) {
         1
     } else if is(&["pelvis", "skirt"]) {
         2

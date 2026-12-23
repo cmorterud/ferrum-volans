@@ -40,6 +40,7 @@ place picked last, are kept in `garage/settings.toml`.
 | Plasma volley | Q | Y |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
+| Open or close the chest, with a `portcullis` torso | G | D-pad left |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -152,13 +153,13 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith` and `lamplighter`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter` and `gatekeeper`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
 | --- | --- |
 | `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round; `portcullis` has a pair of rotary cannons behind doors in its chest |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
@@ -170,6 +171,11 @@ the path of your file instead of a name.
 braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
 masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
 hand's trigger fires single heavy bolts from the same gun.
+
+`portcullis` is a torso that opens. Press G, or left on the D-pad, and the doors swing apart, two rotary cannons come out
+and spin up, and three quarters of a second later they empty 60 rounds in two seconds at whatever you lock. Then the doors
+close by themselves, and the drums take 16 seconds to change. While they are open every hit does half as much damage again,
+so press once more to close them early. A stagger slams them shut. What was left in the drums is lost either way.
 
 `flares` need no button. When a mech fires missiles at you, twelve white-hot flares shoot out of your back, and about 65 in 100 of
 the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.

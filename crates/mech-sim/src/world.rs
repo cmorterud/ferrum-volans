@@ -54,6 +54,10 @@ pub enum EventKind {
     BeamFired,
     /// This mech began to throw its flares.
     Flares,
+    /// The gates in this mech's torso began to open, or to close.
+    Gates {
+        open: bool,
+    },
     /// This mech fired. The projectile is in [`World::projectiles`] under this id from now until
     /// a `Hit` or `Burst` names it.
     Launched {
@@ -187,8 +191,9 @@ impl World {
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
-        let pressed = |(mech, input): (&Mech, &Input)| input.buttons.has(Buttons::SWITCH) && !mech.held.has(Buttons::SWITCH);
-        let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed).collect();
+        let pressed = |button| move |(mech, input): (&Mech, &Input)| input.buttons.has(button) && !mech.held.has(button);
+        let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
+        let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
@@ -226,7 +231,7 @@ impl World {
         self.burn();
         self.march();
         self.earth(&before);
-        self.fight(inputs, &switches, &before);
+        self.fight(inputs, &switches, &gates, &before);
         self.tick += 1;
     }
 
@@ -244,11 +249,13 @@ impl World {
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
         let beams = self.mechs.iter().any(|mech| mech.loadout.weapon(Slot::RightHand) == Weapon::Beam);
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
+        let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let counts = |group: &str| match group {
             "ice" => thin,
             "battle" => self.battle.is_some(),
             "beam" => beams,
             "flares" => flares,
+            "gates" => gates,
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -319,6 +326,7 @@ impl World {
                 locked,
                 weapons,
                 flares,
+                chest,
                 beam,
                 loadout,
                 quick_pressed,
@@ -339,6 +347,11 @@ impl World {
             }
             if loadout.has_flares() {
                 for value in [flares.wait, flares.left, flares.next] {
+                    sum.add(i64::from(value));
+                }
+            }
+            if loadout.has_chest_guns() {
+                for value in [chest.wait, chest.windup, chest.left, chest.next] {
                     sum.add(i64::from(value));
                 }
             }

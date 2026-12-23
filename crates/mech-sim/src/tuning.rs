@@ -196,6 +196,9 @@ tuning! {
         flare_burn = "3.2", "0.5" ..= "15" by "0.1" "s", "FLARES: how long each burns";
         flare_fools = "65", "0" ..= "100" by "5" "% of missiles", "FLARES: how many missiles go after them. The rest must be dodged";
     }
+    gates {
+        gates_weak = "150", "100" ..= "300" by "5" "% of normal", "CHEST GUNS: what a hit does while the gates are open";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";

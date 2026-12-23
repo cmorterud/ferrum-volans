@@ -33,6 +33,8 @@ pub enum Slot {
 pub const SLOTS: usize = 10;
 /// How many of the slots hold a weapon.
 pub const MOUNTS: usize = 3;
+/// Where the guns in a torso come after those: in [`Rig::weapons`], and as the mount of what they fire.
+pub const CHEST: usize = MOUNTS;
 
 /// What kind of slot an item is made for. Either hand takes any hand weapon, and one for both hands
 /// takes up the two of them.
@@ -138,6 +140,8 @@ pub struct Item {
     pub weight: i32,
     /// What it changes. A weapon's changes are its own, and a part's are the whole mech's, weapons included.
     pub changes: &'static [Change],
+    /// What makes a rotary cannon into the guns inside this torso, if it has some behind its gates.
+    pub chest: Option<&'static [Change]>,
 }
 
 /// One number that an item changes.
@@ -233,6 +237,11 @@ impl Loadout {
         fires.expect("a slot for a weapon")
     }
 
+    /// Whether there are guns in its torso.
+    pub fn has_chest_guns(&self) -> bool {
+        self.get(Slot::Torso).chest.is_some()
+    }
+
     /// Tons, all together.
     pub fn weight(&self) -> i32 {
         // What both hands hold is one thing.
@@ -260,13 +269,13 @@ impl Loadout {
                 param.set(&mut body, longer);
             }
         }
-        let weapons = Slot::MOUNTS.map(|slot| {
+        let with = |changes: &[Change]| {
             let mut weapon = body;
-            for change in self.get(slot).changes {
-                change.apply(&mut weapon);
-            }
+            changes.iter().for_each(|change| change.apply(&mut weapon));
             weapon
-        });
+        };
+        let [right, shoulders, left] = Slot::MOUNTS.map(|slot| with(self.get(slot).changes));
+        let weapons = [right, shoulders, left, with(self.get(Slot::Torso).chest.unwrap_or_default())];
         Rig { body, weapons, weight, lightness }
     }
 }
@@ -277,8 +286,8 @@ pub struct Rig {
     /// How it moves and what it can take.
     pub body: Tuning,
     /// The same with one weapon's changes on top, by [`Slot::mount`]. Only what belongs to how that
-    /// weapon fires means anything here.
-    pub weapons: [Tuning; MOUNTS],
+    /// weapon fires means anything here. At [`CHEST`] are the guns in its torso.
+    pub weapons: [Tuning; MOUNTS + 1],
     /// Tons.
     pub weight: Fp,
     /// 1 for the default mech, and more for a lighter one. How far a hit shoves it.

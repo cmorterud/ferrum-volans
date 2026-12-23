@@ -7,7 +7,7 @@ use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
-use mech_sim::{Loadout, Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{CHEST, Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
 const HELP: &str = "\
@@ -18,7 +18,7 @@ Right click / X        {}
 Q / Y                  {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
-
+{gates}
 Space / LB or A        jump, hold to climb
 Shift / LT             quick boost
 E / RB (hold)          charge the afterburner, let go to launch
@@ -45,7 +45,30 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
-const FLARES: Color = Color::srgb(1.0, 0.85, 0.55);
+/// What a mech may have on top of its three weapons. Each has a bar like theirs.
+#[derive(Clone, Copy, PartialEq)]
+enum Extra {
+    Chest,
+    Flares,
+}
+
+impl Extra {
+    const ALL: [Self; 2] = [Self::Chest, Self::Flares];
+
+    fn label(self) -> (&'static str, Color) {
+        match self {
+            Self::Chest => ("CHEST", Color::srgb(1.0, 0.6, 0.3)),
+            Self::Flares => ("FLARES", Color::srgb(1.0, 0.85, 0.55)),
+        }
+    }
+
+    fn is_on(self, loadout: &Loadout) -> bool {
+        match self {
+            Self::Chest => loadout.has_chest_guns(),
+            Self::Flares => loadout.has_flares(),
+        }
+    }
+}
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -54,9 +77,9 @@ enum Piece {
     /// How near a weapon is to ready.
     Loaded(Slot),
     WeaponName(Slot),
-    /// The same for the flares, and the whole of that, which is only there if the mech carries any.
-    Flares,
-    FlaresColumn,
+    /// The same for what only some mechs have, and the whole of that, name and all.
+    Extra(Extra),
+    ExtraColumn(Extra),
     Score,
     Energy,
     Charge,
@@ -124,13 +147,16 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         let name = (Piece::WeaponName(slot), Text::new(name), small(13.0), grey);
         (column.clone(), children![name, load(Piece::Loaded(slot), color)])
     };
-    let flares = (
-        Piece::FlaresColumn,
-        Node { display: Display::None, ..column.clone() },
-        // `bars` colors what has a background.
-        BackgroundColor(Color::NONE),
-        children![(Text::new("FLARES"), small(13.0), grey), load(Piece::Flares, FLARES)],
-    );
+    let extra = |extra: Extra| {
+        let (name, color) = extra.label();
+        (
+            Piece::ExtraColumn(extra),
+            Node { display: Display::None, ..column.clone() },
+            // `bars` colors what has a background.
+            BackgroundColor(Color::NONE),
+            children![(Text::new(name), small(13.0), grey), load(Piece::Extra(extra), color)],
+        )
+    };
     let weapons = Node {
         position_type: PositionType::Absolute,
         bottom: px(84),
@@ -139,7 +165,13 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         column_gap: px(9),
         ..default()
     };
-    commands.spawn((weapons, children![weapon(Slot::RightHand), weapon(Slot::Shoulders), weapon(Slot::LeftHand), flares]));
+    commands.spawn((weapons, children![weapon(Slot::RightHand), weapon(Slot::Shoulders), weapon(Slot::LeftHand)])).with_children(
+        |row| {
+            for one in Extra::ALL {
+                row.spawn(extra(one));
+            }
+        },
+    );
     let top = Node {
         position_type: PositionType::Absolute,
         top: px(34),
@@ -173,7 +205,9 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
 }
 
 fn help(loadout: &Loadout) -> String {
-    Slot::MOUNTS.iter().fold(HELP.to_string(), |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
+    let gates = if loadout.has_chest_guns() { "G / D-pad left         open the chest guns, or close them\n" } else { "" };
+    let text = HELP.replace("{gates}", gates);
+    Slot::MOUNTS.iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
 }
 
 fn above_middle() -> Node {
@@ -212,9 +246,19 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                 node.width = percent(left * 100.0);
                 color.0 = if left < 0.3 { Color::srgb(1.0, 0.25, 0.15) } else { Color::srgb(0.85, 0.9, 0.8) };
             }
-            Piece::Flares => (node.width, color.0) = load(mech.flares.wait, tuning.flare_reload, FLARES),
-            Piece::FlaresColumn => {
-                let display = if mech.loadout.has_flares() { Display::Flex } else { Display::None };
+            Piece::Extra(extra) => {
+                let (guns, (_, bright)) = (&rig.weapons[CHEST], extra.label());
+                (node.width, color.0) = match extra {
+                    // While they fire, what is left in the drums.
+                    Extra::Chest if mech.gates_open() => {
+                        (percent(f32::from(mech.chest.left) / guns.rotary_rounds.to_num::<f32>() * 100.0), bright)
+                    }
+                    Extra::Chest => load(mech.chest.wait, guns.rotary_reload, bright),
+                    Extra::Flares => load(mech.flares.wait, tuning.flare_reload, bright),
+                };
+            }
+            Piece::ExtraColumn(extra) => {
+                let display = if extra.is_on(&mech.loadout) { Display::Flex } else { Display::None };
                 if node.display != display {
                     node.display = display;
                 }
@@ -282,6 +326,8 @@ fn words(
                     "STAGGERED: QUICK BOOST OUT"
                 } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
                     "THIN ICE: KEEP MOVING"
+                } else if mech.gates_open() {
+                    "CHEST OPEN: HITS HURT MORE"
                 } else if mech.burnout {
                     "BURNOUT"
                 } else if mech.burn_ticks > 0 {

@@ -386,6 +386,10 @@ fn dress_camera(
     }
 }
 
+/// Seconds that the gates in a torso take.
+const GATES_OPEN: f32 = 0.42;
+const GATES_CLOSE: f32 = 0.55;
+
 /// How strongly each stance shows, carried from frame to frame so that one runs into the next.
 #[derive(Default)]
 struct Act {
@@ -493,6 +497,14 @@ impl Act {
         });
         toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
 
+        // The gates are heavy, and swing at one pace. The guns behind them spin up as they come out.
+        let chest = mech.chest;
+        let way = if mech.gates_open() { seconds / GATES_OPEN } else { -seconds / GATES_CLOSE };
+        d.gates = (d.gates + way).clamp(0.0, 1.0);
+        toward(&mut d.chest, if mech.gates_open() { 1.0 } else { 0.0 }, 6.0, 2.2, seconds);
+        let firing = chest.left > 0 && chest.windup == 0;
+        d.chest_kick = if firing { f32::from(chest.left % 4) / 3.0 } else { 0.0 };
+
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
@@ -500,6 +512,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        if firing {
+            d.shake += 0.3;
+        }
         if mech.beam.is_some() {
             d.shake += 0.45 * d.open;
         }

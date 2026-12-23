@@ -21,7 +21,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
+use mech_sim::{CHEST, EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -283,10 +283,14 @@ fn strike(
                 // From the drawn gun. A light mech is drawn as the simulation has it, and missiles leave the rack one by one, from where the simulation says.
                 let from = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.0[event.mech].position;
                 let hand = [Slot::RightHand, Slot::LeftHand].into_iter().find(|hand| hand.mount() == usize::from(mount));
-                let (at, port) = body.zip(hand).map_or((from, None), |((_, _, body), hand)| {
-                    let (muzzle, port) = body.gun(hand == Slot::LeftHand);
-                    (muzzle, Some(port))
-                });
+                let gun = |body: &Body| match hand {
+                    Some(hand) => Some(body.gun(hand == Slot::LeftHand)),
+                    // One of the two in the chest: the one on this side.
+                    None if usize::from(mount) == CHEST => Some(body.chest_gun((from - body.at).dot(body.turn * Vec3::X) < 0.0)),
+                    None => None,
+                };
+                let gun = body.and_then(|(_, _, body)| gun(body));
+                let (at, port) = gun.map_or((from, None), |(muzzle, port)| (muzzle, Some(port)));
                 let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Shell));
                 let floor = art::floor_under(&sim, at);
                 let icy = sim.world.arena.ground == Stuff::Ice;

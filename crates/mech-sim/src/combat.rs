@@ -5,7 +5,7 @@ use crate::loadout::{Rig, Slot};
 use crate::math::{
     Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul, yaw_of,
 };
-use crate::mech::{self, Input, Mech, Part, look};
+use crate::mech::{self, Input, Mech, Mount, Part, look};
 use crate::props::Ground;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
@@ -108,14 +108,17 @@ const TOO_HIGH: Fp = fp_int(3_000);
 
 impl World {
     /// Everything about a step that isn't a mech moving by itself. `before` is where each was.
-    /// `switches` says which mechs asked for the next target.
-    pub(crate) fn fight(&mut self, inputs: &[Input], switches: &[bool], before: &[Vec3Fp]) {
+    /// `switches` says which mechs asked for the next target, and `gates` which for their gates to move.
+    pub(crate) fn fight(&mut self, inputs: &[Input], switches: &[bool], gates: &[bool], before: &[Vec3Fp]) {
         self.push_apart();
         for (index, input) in inputs.iter().enumerate() {
             self.wear_off(index);
             if self.mechs[index].alive() {
                 self.lock_on(index, switches[index]);
                 self.shoot(index, *input);
+                if self.mechs[index].loadout.has_chest_guns() {
+                    self.fire_chest(index, gates[index]);
+                }
             }
         }
         self.flare_up();
@@ -344,6 +347,12 @@ impl World {
         mount.left -= 1;
         mount.next = ticks(tuning.rotary_gap).max(1);
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+        self.fire_loosely(index, slot.mount(), from);
+    }
+
+    /// A round from a rotary cannon.
+    pub(crate) fn fire_loosely(&mut self, index: usize, mount: usize, from: Vec3Fp) {
+        let tuning = self.rigs[index].weapons[mount];
         // Off its line by its number, so that it is the same every time and still looks like chance.
         let mut dice = self.next_id.wrapping_mul(2_654_435_769);
         let mut off = || {
@@ -353,7 +362,9 @@ impl World {
         };
         let wide = mul(tuning.rotary_spread, Fp::lit("0.01745"));
         let way = self.aim(index, from, tuning.rotary_speed) + Vec3Fp::new(off(), off(), off()).scaled(wide);
-        self.fire_round(index, slot, from, way.normalized(), tuning.rotary_speed, tuning.rotary_recoil);
+        let way = way.normalized();
+        self.send_off(index, Weapon::Rotary, mount as u8, from, way.scaled(tuning.rotary_speed));
+        self.kick(index, way, tuning.rotary_recoil);
     }
 
     fn launch_shell(&mut self, index: usize, slot: Slot) {
@@ -367,6 +378,11 @@ impl World {
     /// Fires straight along `way`, and is shoved the other way for it.
     fn fire_round(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp, speed: Fp, recoil: Fp) {
         self.launch(index, slot, from, way.scaled(speed));
+        self.kick(index, way, recoil);
+    }
+
+    /// A shot along `way` shoves its shooter the other way.
+    fn kick(&mut self, index: usize, way: Vec3Fp, recoil: Fp) {
         let mech = &mut self.mechs[index];
         mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(recoil));
     }
@@ -733,6 +749,7 @@ impl World {
         if !mech.alive() {
             return;
         }
+        let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
         mech.armor = (mech.armor - damage).max(Fp::ZERO);
         // However much lands at once, it is still thrown and not teleported.
         let thrown = mech.velocity.flat() + push.scaled(lightness);
@@ -744,6 +761,7 @@ impl World {
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
             mech.beam = None;
+            mech.chest = Mount::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.count_kill(victim, by);
             self.tell(victim, EventKind::Destroyed { by });

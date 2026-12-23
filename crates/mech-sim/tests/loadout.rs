@@ -365,11 +365,13 @@ fn every_item_wins_fights_and_loses_some() {
 }
 
 #[test]
-#[ignore = "prints how each item fares against the default mech, to tune by"]
+#[ignore = "prints how each item fares against the default mech, to tune by. ONLY=stampede,thresher picks some"]
 fn balance_table() {
     let rows: Vec<_> = std::thread::scope(|scope| {
         let whole = [("(heavy)", heavy()), ("(light)", light()), ("(two cannons)", two_cannons()), ("(gunner)", gunner())];
+        let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))
+            .filter(|(name, _)| only.is_empty() || only.split(',').any(|one| one == *name))
             .map(|(name, made)| {
                 scope.spawn(move || {
                     let mut score = [0, 0];

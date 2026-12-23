@@ -1,7 +1,7 @@
 //! What a choice in the editor changes, in numbers a player can use: each one for the mech as it
 //! is and as it would be, and which way is better.
 
-use mech_sim::{Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
+use mech_sim::{CHEST, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Better {
@@ -64,7 +64,11 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
     (("Armor", "AP", 0, Better::More), |rig, _| rig.body.armor_max.to_num()),
     (("Staggers after", "", 0, Better::More), |rig, _| rig.body.stagger_limit.to_num()),
     (("Firepower, all weapons", "/s", 0, Better::More), |rig, loadout| {
-        Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot).each_second()).sum()
+        let held: f32 = Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot).each_second()).sum();
+        held + Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.each_second())
+    }),
+    (("Chest guns, all hits", "AP", 0, Better::More), |rig, loadout| {
+        Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.shots * volley.damage)
     }),
     (("Boost speed", "m/s", 0, Better::More), |rig, _| rig.body.boost_speed.to_num()),
     (("Boost push", "m/s2", 0, Better::More), |rig, _| rig.body.boost_accel.to_num()),
@@ -122,10 +126,19 @@ struct Volley {
 
 impl Volley {
     fn of(rig: &Rig, loadout: &Loadout, slot: Slot) -> Self {
-        let own: &Tuning = &rig.weapons[slot.mount()];
+        Self::from(&rig.weapons[slot.mount()], loadout.weapon(slot))
+    }
+
+    /// Of the guns in the torso, if it has any.
+    fn of_chest(rig: &Rig, loadout: &Loadout) -> Option<Self> {
+        loadout.has_chest_guns().then(|| Self::from(&rig.weapons[CHEST], Weapon::Rotary))
+    }
+
+    /// What a weapon with these numbers does.
+    fn from(own: &Tuning, weapon: Weapon) -> Self {
         // The simulation fires whole shots only.
         let whole = |count: Fp| count.to_num::<i32>() as f32;
-        let (shots, damage, impact, reload, speed, windup, recoil) = match loadout.weapon(slot) {
+        let (shots, damage, impact, reload, speed, windup, recoil) = match weapon {
             Weapon::Cannon => (
                 1.0,
                 own.cannon_damage,

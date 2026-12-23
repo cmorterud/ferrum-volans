@@ -33,6 +33,8 @@ pub struct Bot {
     target_ticks: u16,
     /// Ticks each weapon stays quiet once it is loaded, by mount.
     patience: [u16; MOUNTS],
+    /// The same for the guns in its torso.
+    gates_wait: u16,
 }
 
 impl Bot {
@@ -52,6 +54,7 @@ impl Bot {
             target: None,
             target_ticks: 0,
             patience: [40, 90, 60],
+            gates_wait: 60,
         }
     }
 
@@ -89,6 +92,7 @@ impl Bot {
         }
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
+            self.open_gates(world, me, far, &mut input);
         }
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }
@@ -215,6 +219,21 @@ impl Bot {
             if self.roll(100) < 40 {
                 self.strafe = -self.strafe;
             }
+        }
+    }
+
+    /// Opens its torso when the guns in there would hit, and nothing is on its way that would hurt more then.
+    fn open_gates(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+        const NEAR: Fp = fp_int(380);
+        let mech = &world.mechs[me];
+        if !mech.loadout.has_chest_guns() || mech.chest.wait > 0 || !mech.locked || far > NEAR || threatened(world, me) {
+            return;
+        }
+        self.gates_wait = self.gates_wait.saturating_sub(1);
+        // A press, so it has to have been up before.
+        if self.gates_wait == 0 && !mech.held.has(Buttons::GATES) {
+            input.buttons = input.buttons.with(Buttons::GATES);
+            self.gates_wait = 20 + self.roll(60);
         }
     }
 

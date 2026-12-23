@@ -108,6 +108,7 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Rotary, .. } => chase.trauma += 0.08,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::Gates { open } => chase.trauma += if open { 0.3 } else { 0.2 },
             EventKind::Flares => chase.trauma += 0.22,
             // Twelve a second.
             EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,

@@ -161,6 +161,8 @@ impl Director {
             EventKind::BeamCharging => Vec::new(),
             EventKind::BeamFired => vec![place(Sound::Ray)],
             EventKind::Flares => vec![place(Sound::Flares)],
+            EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
+            EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
             // Twelve of these a second. It hisses through armor rather than ringing it.
             EventKind::Hit { weapon: Weapon::Beam, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]

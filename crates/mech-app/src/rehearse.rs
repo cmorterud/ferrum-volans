@@ -100,3 +100,35 @@ fn readouts(mut commands: Commands, root: Res<Root>, mut done: Local<Option<Enti
     let dot = Node { position_type: PositionType::Absolute, display: Display::Block, width: px(1), height: px(1), ..default() };
     commands.spawn((Rehearsal, dot, BackgroundGradient(vec![edge.into()])));
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// The names of all paints that have shaders of their own, by where they are made known to Bevy.
+    fn paints(folder: &Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                paints(&path, found);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let names = text.split(concat!("MaterialPlugin", "::<")).skip(1).filter_map(|rest| rest.split_once('>'));
+                found.extend(names.map(|(name, _)| name.rsplit("::").next().unwrap().to_string()));
+            }
+        }
+    }
+
+    #[test]
+    fn every_paint_is_made_ready_while_the_game_loads() {
+        let mut found = Vec::new();
+        for folder in ["src", "../mech-art/src"] {
+            paints(&Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), &mut found);
+        }
+        assert!(found.len() > 15, "{found:?}");
+        let here = include_str!("rehearse.rs");
+        for name in found {
+            assert!(here.contains(&format!("{name}>")), "rehearse.rs needs all::<{name}>, or a Mac freezes when it first shows");
+        }
+    }
+}

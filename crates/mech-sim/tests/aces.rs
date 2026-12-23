@@ -107,7 +107,7 @@ fn watch(
     seconds: u32,
     mut each: impl FnMut(&World),
 ) -> Look {
-    let mut world = World::with_loadouts(place.arena(), Tuning::default(), &[Loadout::default(), made]);
+    let mut world = World::with_loadouts(place.arena(), tuning(), &[Loadout::default(), made]);
     if let Some(ace) = ace {
         world.cast(1, ace, &[made], 0);
     }
@@ -496,13 +496,24 @@ fn battle_table() {
     }
 }
 
+/// Numbers to try in a table, as in `SET=nerve_on=1`. Whoever plays has that one switched on.
+fn tuning() -> Tuning {
+    let mut tuning = Tuning::default();
+    for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').expect("NAME=VALUE");
+        Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
+    }
+    tuning
+}
+
 /// How many of so many tries at a mission a simple pilot wins, against an ace or whoever else is there.
 fn missions_won(kind: MissionKind, ace: Option<Ace>, tries: u32) -> usize {
     let won = |seed: u32| {
-        let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
+        let mut world = World::for_mission(kind, tuning(), Loadout::default(), Loadout::default());
         if let Some(ace) = ace {
             world.expect(1..2, ace, &forms(ace), seed, 0);
         }
+        world.set_rewards(1, Level::Normal);
         world.mechs[0].position.x += fp_int((seed % 9) as i32 * 11 - 44);
         let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
         while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 5 {

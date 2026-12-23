@@ -176,6 +176,7 @@ fn follow(
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::WellTimed => chase.trauma += 0.4,
             EventKind::HitWall { .. } => chase.trauma += 0.9,
+            EventKind::Engulfed => chase.trauma += 1.0,
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
             EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
             EventKind::Launched { weapon: Weapon::Rotary, .. } => chase.trauma += 0.08,

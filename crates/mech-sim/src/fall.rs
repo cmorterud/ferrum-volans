@@ -62,7 +62,43 @@ const CHUNKS: u32 = 44;
 /// Ticks that the fall takes longer for every drive that goes.
 pub(crate) const SLOWER: u32 = 10 * 60;
 
+/// Ticks from the heart's end until the front of its blast is on its way out of the ship, how far out it begins,
+/// how far it gets in a tick, and how far in all.
+const FRONT: (u32, Fp, Fp, Fp) = (100, fp_int(500), fp_int(32), fp_int(6_500));
+
 impl World {
+    /// The blast that the last great shot sets off: its middle, the ticks since then, and how far out the wall of
+    /// fire at its front is.
+    pub fn last_blast(&self) -> Option<(Vec3Fp, u32, Fp)> {
+        let mission = self.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won))?;
+        let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart)?;
+        let ticks = self.tick.saturating_sub(mission.ended);
+        let (begins, least, step, most) = FRONT;
+        let out = ticks.checked_sub(begins).map_or(Fp::ZERO, |ticks| least + step * ticks.min(200) as i32);
+        Some((heart.muzzle(), ticks, out.min(most)))
+    }
+
+    /// The front of the last blast takes the player along as it goes by. It does no harm: the fight is over.
+    fn sweep_along(&mut self) {
+        /// How fast it throws a mech.
+        const THROWN: Fp = fp_int(330);
+        /// It lets go of it once it is this far ahead, which takes a second.
+        const LETS_GO: Fp = fp_int(1_600);
+        let Some((heart, _, out)) = self.last_blast().filter(|(_, _, out)| *out > 0) else { return };
+        let mech = &mut self.mechs[0];
+        let off = mech.middle() - heart;
+        let far = off.length();
+        if !mech.alive() || far > out || far <= out - LETS_GO {
+            return;
+        }
+        let first = far > out - FRONT.2;
+        mech.velocity = off.normalized().scaled(THROWN);
+        (mech.burn_ticks, mech.dash_ticks, mech.coasting) = (0, 0, true);
+        if first {
+            self.tell(0, EventKind::Engulfed);
+        }
+    }
+
     /// The sections of the place, if it has any. Their blocks are the first of the arena's props, in this order.
     pub fn sections(&self) -> &'static [Section] {
         match self.mission.as_ref().map(|mission| mission.kind) {
@@ -106,6 +142,7 @@ impl World {
             self.mission = Some(mission);
             self.burn_in_the_plumes();
             self.meet_the_chunks();
+            self.sweep_along();
             return;
         }
         self.mission = Some(mission);

@@ -442,6 +442,11 @@ impl Director {
             EventKind::GreatShotFired => {
                 vec![Play::here(Sound::Ray).level(1.4).pitch(0.55), Play::here(Sound::Discharge).pitch(0.75)]
             }
+            EventKind::Engulfed => vec![
+                Play::here(Sound::BigBlast).level(1.5).pitch(0.45),
+                Play::here(Sound::FuelTank).level(1.4).pitch(0.35),
+                Play::here(Sound::Launch).level(1.2).pitch(0.5),
+            ],
             EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {

@@ -1,5 +1,6 @@
 //! The whole simulated state and its one operation: step.
 
+use crate::aces::Rival;
 use crate::arena::Arena;
 use crate::beam::Beam;
 use crate::combat::Presses;
@@ -169,6 +170,10 @@ pub enum EventKind {
     Destroyed {
         by: usize,
     },
+    /// This mech is an ace's. It took what would have destroyed another, and gets away instead.
+    Withdrew {
+        by: usize,
+    },
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
@@ -208,6 +213,8 @@ pub struct World {
     pub(crate) levels: Vec<Level>,
     /// The levels that speed and reprisals pay some of them by, where that isn't how well they are played.
     pub(crate) rewards: Vec<Option<Level>>,
+    /// The aces among them, if there are any. See [`World::cast`].
+    pub(crate) rivals: Vec<Rival>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -248,6 +255,7 @@ impl World {
             mechs,
             levels: Vec::new(),
             rewards: Vec::new(),
+            rivals: Vec::new(),
             battle: None,
             mission: None,
             props,
@@ -316,6 +324,7 @@ impl World {
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
         }
+        self.get_away();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.strike_the_fallen();
@@ -379,6 +388,7 @@ impl World {
         if paid {
             self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
+        self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
             let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power, passed } =
@@ -495,10 +505,7 @@ impl World {
                     sum.add(i64::from(*value));
                 }
             }
-            // By name, so that a new item doesn't change the sum of a mech that hasn't got it.
-            for item in Slot::ALL.map(|slot| loadout.get(slot).id).into_iter().filter(|id| *id != EMPTY) {
-                sum.name(item);
-            }
+            sum.loadout(loadout);
             if loadout.has_flares() {
                 for value in [flares.wait, flares.left, flares.next] {
                     sum.add(i64::from(value));
@@ -610,6 +617,13 @@ impl Checksum {
     fn name(&mut self, value: &str) {
         self.add(value.len() as i64);
         value.bytes().for_each(|byte| self.add(i64::from(byte)));
+    }
+
+    /// By name, so that a new item doesn't change the sum of a mech that hasn't got it.
+    pub fn loadout(&mut self, loadout: &Loadout) {
+        for item in Slot::ALL.map(|slot| loadout.get(slot).id).into_iter().filter(|id| *id != EMPTY) {
+            self.name(item);
+        }
     }
 
     pub fn vec3(&mut self, value: Vec3Fp) {

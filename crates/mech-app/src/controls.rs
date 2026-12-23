@@ -98,6 +98,16 @@ impl Controls {
         self.stale = Buttons(!0);
     }
 
+    #[cfg(test)]
+    pub fn tap(&mut self, button: Buttons) {
+        self.tapped = self.tapped.with(button);
+    }
+
+    /// Whether the player wants to get on with it. A scripted run always sees all there is.
+    pub fn cuts_short(&self, pressed: Buttons) -> bool {
+        !self.scripted && pressed != Buttons::default()
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {

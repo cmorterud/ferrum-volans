@@ -5,6 +5,7 @@
 //! [`World::checksum`], and a [`World`] can be cloned and stepped again from the copy, which is
 //! what rollback needs if online play ever comes.
 
+mod aces;
 mod arcs;
 pub mod arena;
 mod beam;
@@ -36,6 +37,7 @@ mod rail;
 mod salvo;
 mod space;
 mod storm;
+mod style;
 mod surge;
 mod threat;
 mod troops;
@@ -45,6 +47,7 @@ mod vents;
 mod ward;
 mod world;
 
+pub use aces::{Ace, Rival};
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use beam::{BITE, Beam};
 pub use bot::Bot;

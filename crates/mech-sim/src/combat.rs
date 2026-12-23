@@ -272,20 +272,29 @@ impl World {
     }
 
     fn wear_off(&mut self, index: usize) {
+        let leaves = u16::from(self.is_leaving(index));
+        // An ace doesn't come back in what they were beaten in.
+        let returns = self.rival(index).map(|rival| rival.loadout());
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
             // Once a battle is decided, nobody comes back.
             if self.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
+                // Whoever is on the way out still goes.
+                mech.down_ticks -= leaves;
                 return;
             }
             mech.down_ticks -= 1;
             if mech.down_ticks == 0 {
                 let (at, yaw) = self.battle.as_ref().map_or(self.arena.spawns[index % 2], |battle| battle.starts[index]);
-                let fresh = Mech::with_loadout(at, yaw, &self.tuning, mech.loadout);
+                let fresh = Mech::with_loadout(at, yaw, &self.tuning, returns.unwrap_or(mech.loadout));
                 // What its pilot has been through isn't lost with it.
                 let nerve = Nerve { charge: mech.nerve.charge, ..Nerve::default() };
                 *mech = Mech { kills: mech.kills, held: mech.held, nerve, ..fresh };
+                if returns.is_some() {
+                    self.rigs[index] = self.rig(index);
+                    self.drop_in(index);
+                }
                 self.tell(index, EventKind::Respawned);
             }
             return;
@@ -989,7 +998,9 @@ impl World {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
         if mech.armor == 0 {
-            mech.down_ticks = ticks(tuning.respawn_time).max(1);
+            let away = self.beat(victim);
+            let mech = &mut self.mechs[victim];
+            mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
             mech.beam = None;
@@ -1000,7 +1011,7 @@ impl World {
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.feed_core(by, taken);
             self.count_kill(victim, by);
-            self.tell(victim, EventKind::Destroyed { by });
+            self.tell(victim, if away.is_some() { EventKind::Withdrew { by } } else { EventKind::Destroyed { by } });
             self.lose(victim);
             return;
         }

@@ -26,10 +26,15 @@ for fight in "" --battle; do
 done
 
 # The same fight with the picture always whole, and shrinking while frames run late as it does in play.
-for way in "" --keep-up --battle "--battle --keep-up"; do
+# The mission goes through the fortress's gate, behind which much shows up for the first time.
+for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
   log="fight${way// /}.txt"
+  seconds=30
+  [[ "$way" == *mission* ]] && seconds=60
   # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest 30 $way > "$log" 2>&1 || true
+  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
   echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
   grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
+  # A Mac stops the game for each thing that is only prepared then.
+  grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
 done

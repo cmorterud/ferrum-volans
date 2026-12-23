@@ -9,6 +9,7 @@ use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn
 use crate::mech::{Buttons, Input, Mech, forward};
 use crate::space;
 use crate::storm;
+use crate::style::{Manner, Mind};
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
@@ -20,8 +21,8 @@ pub struct Bot {
     yaw: u16,
     pitch: i16,
     /// The side it is circling to, and ticks until it thinks again.
-    strafe: i8,
-    strafe_ticks: u16,
+    pub(crate) strafe: i8,
+    pub(crate) strafe_ticks: u16,
     /// Ticks to go on climbing.
     climb_ticks: u16,
     /// Ticks since it last saw its target.
@@ -50,6 +51,8 @@ pub struct Bot {
     lull: u16,
     /// Ticks until it uses the reprisal it has ready, once it has one.
     nerve_in: Option<u16>,
+    /// What only an ace has on their mind.
+    pub(crate) mind: Mind,
 }
 
 impl Bot {
@@ -77,11 +80,12 @@ impl Bot {
             attack: 0,
             lull: 0,
             nerve_in: None,
+            mind: Mind::default(),
         }
     }
 
     /// 0 to `most` - 1.
-    fn roll(&mut self, most: u16) -> u16 {
+    pub(crate) fn roll(&mut self, most: u16) -> u16 {
         self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         ((self.dice >> 16) % u32::from(most.max(1))) as u16
     }
@@ -103,7 +107,9 @@ impl Bot {
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
-        let habits = &world.level(me).habits(&world.tuning);
+        let ace = world.rival(me).map(|rival| rival.ace);
+        let manner = &Manner::of(ace, &world.tuning);
+        let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
         let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
@@ -114,17 +120,20 @@ impl Bot {
         self.look_at(target, mech, turn_per_tick(habits.aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if tuning.bot_moves > 0 {
-            self.move_about(world, tuning, mech, target, far, &mut input);
+            self.move_about(world, tuning, manner, mech, target, far, &mut input);
+            if let Some(ace) = ace {
+                self.play(ace, world, me, target, far, &mut input);
+            }
             self.dodge(world, me, habits, &mut input);
             self.keep_dashing(mech, &mut input);
             keep_out_of_the_fire(world, mech, &mut input);
             leap(world, me, &mut input);
         }
-        if tuning.bot_fights > 0 && sight {
+        if tuning.bot_fights > 0 && sight && far < manner.reach && !self.holds_fire(world, me) {
             self.pace(mech, habits);
             self.shoot(world, me, far, habits, &mut input);
             if self.lull == 0 {
-                self.open_gates(world, me, far, &mut input);
+                self.open_gates(world, me, far, manner, &mut input);
             }
             Self::spend_core(world, me, far, &mut input);
             self.strike_back(world, me, far, habits, &mut input);
@@ -175,21 +184,31 @@ impl Bot {
         self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
     }
 
-    fn move_about(&mut self, world: &World, tuning: &Tuning, mech: &Mech, target: &Unit, far: Fp, input: &mut Input) {
+    #[allow(clippy::too_many_arguments)]
+    fn move_about(
+        &mut self,
+        world: &World,
+        tuning: &Tuning,
+        manner: &Manner,
+        mech: &Mech,
+        target: &Unit,
+        far: Fp,
+        input: &mut Input,
+    ) {
         let sight = self.lost_ticks == 0;
         // A scatter cannon is no use from further off.
         let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
-        let range = if close { tuning.bot_range.min(fp_int(75)) } else { tuning.bot_range };
+        let range = if close { manner.range.min(fp_int(75)) } else { manner.range };
         if self.strafe_ticks == 0 {
-            self.strafe = if self.roll(100) < 65 { -self.strafe } else { self.strafe };
-            self.strafe_ticks = 45 + self.roll(100);
+            self.strafe = if self.roll(100) < manner.turns { -self.strafe } else { self.strafe };
+            self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
             // Now and then it takes to the air.
-            if self.roll(100) < 30 && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
+            if self.roll(100) < manner.climbs && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
                 self.climb_ticks = 25 + self.roll(50);
             }
             // Or changes sides in a dash. Its aim suffers, so it doesn't do that all the time.
             let rested = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && !mech.charging && mech.burn_ticks == 0;
-            if tuning.dash_holds > 0 && rested && self.roll(100) < 25 {
+            if tuning.dash_holds > 0 && rested && self.roll(100) < manner.slides {
                 let ahead = if far > range { 90 } else { -60 };
                 let ticks = 24 + self.roll(36);
                 self.dash((self.strafe * 127, ahead), ticks);
@@ -231,7 +250,7 @@ impl Bot {
 
         // A long way off, it comes in on the afterburner.
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
-        let from_far = far > range + fp_int(330);
+        let from_far = far > range + manner.comes_in;
         if mech.charging {
             if mech.charge < Fp::ONE || mech.full_ticks < self.launch_late {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
@@ -249,7 +268,7 @@ impl Bot {
         // Close enough: break out of it to one side.
         if mech.burn_ticks > 0 {
             input.move_right = 0;
-            if far < range {
+            if far < range && manner.breaks_off {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
                 input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
             }
@@ -261,6 +280,20 @@ impl Bot {
     /// is going on.
     pub(crate) fn dash(&mut self, way: (i8, i8), ticks: u16) {
         (self.dash_way, self.dash_left) = (way, ticks);
+    }
+
+    /// The same where a dash can't be held, which makes it a tap.
+    pub(crate) fn burst(&mut self, tuning: &Tuning, way: (i8, i8), ticks: u16, input: &mut Input) {
+        if tuning.dash_holds > 0 {
+            self.dash(way, ticks);
+        } else {
+            (input.move_right, input.move_forward) = way;
+            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+        }
+    }
+
+    pub(crate) fn let_go(&mut self) {
+        self.dash_left = 0;
     }
 
     /// Makes up its mind about a launch: out of a dash or from where it stands, and let go in time or late.
@@ -327,7 +360,7 @@ impl Bot {
     }
 
     /// Opens its torso when the guns in there would hit, and nothing is on its way that would hurt more then.
-    fn open_gates(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+    fn open_gates(&mut self, world: &World, me: usize, far: Fp, manner: &Manner, input: &mut Input) {
         const NEAR: Fp = fp_int(380);
         let mech = &world.mechs[me];
         if !mech.loadout.has_chest_guns() || mech.chest.wait > 0 || !mech.locked || far > NEAR || threatened(world, me) {
@@ -337,7 +370,7 @@ impl Bot {
         // A press, so it has to have been up before.
         if self.gates_wait == 0 && !mech.held.has(Buttons::GATES) {
             input.buttons = input.buttons.with(Buttons::GATES);
-            self.gates_wait = 20 + self.roll(60);
+            self.gates_wait = manner.gates + self.roll(60);
         }
     }
 

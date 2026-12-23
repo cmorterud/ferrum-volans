@@ -18,6 +18,8 @@ const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45
 const TOP: Val = Val::Px(58.0);
 /// Under what each side has left, in a battle.
 const UNDER: Val = Val::Px(84.0);
+/// And under the orders of a mission, a new one included, and the warnings under those.
+const ORDERED: Val = Val::Percent(28.5);
 const LOW: Val = Val::Percent(76.0);
 
 /// The line for a side's first mech.
@@ -75,6 +77,7 @@ fn announce(
     let top = match sim.fight() {
         _ if sim.watching().is_some() => LOW,
         Fight::Battle { .. } => UNDER,
+        Fight::Mission(_) => ORDERED,
         _ => TOP,
     };
     names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);

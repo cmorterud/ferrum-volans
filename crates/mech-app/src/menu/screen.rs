@@ -534,19 +534,21 @@ fn plate(
     [rest, lit]: [Color; 2],
     width: f32,
 ) {
+    // A whole name fits on one line of a narrow one, too.
+    let (size, inset) = if width > ACE { (26.0, 16.0) } else { (22.0, 13.0) };
     let node = Node {
         width: px(width),
         height: px(78),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
-        padding: UiRect::horizontal(px(16)),
+        padding: UiRect::horizontal(px(inset)),
         border: UiRect::all(px(3)),
         ..default()
     };
     let ink = Part { fill: None, edge: None, ..part }.ink(rest, lit);
     let part = part.edge(NOTHING, BONE);
     plates.spawn((press, node, part, BackgroundColor(NOTHING), BorderColor::all(NOTHING))).with_children(|plate| {
-        plate.spawn((Text::new(name.to_uppercase()), letters.strong(26.0), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
+        plate.spawn((Text::new(name.to_uppercase()), letters.strong(size), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
         plate.spawn((Text::new(about), letters.plain(17.0), TextColor(NOTHING), ink));
     });
 }

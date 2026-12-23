@@ -82,7 +82,7 @@ fn every_item_is_sound() {
     ids.dedup();
     assert_eq!(ids.len(), ITEMS.len(), "two items share an id");
     for item in ITEMS {
-        assert!(item.weight > 0 && !item.name.is_empty() && !item.about.is_empty(), "{}", item.id);
+        assert!((item.weight > 0 || item.id == "empty") && !item.name.is_empty() && !item.about.is_empty(), "{}", item.id);
         assert!(Slot::ALL.iter().any(|slot| slot.choices().any(|choice| choice.id == item.id)), "{} fits nowhere", item.id);
         for change in item.changes {
             let (name, group) = (change.param.name, change.param.group);

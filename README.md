@@ -137,7 +137,7 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
 
 ## Build a mech
 
-A mech is a part or weapon in each of eight slots. Heavier ones speed up, turn and stop slower, and hits shove them less.
+A mech is a part or weapon in each of eight slots, and room for two small fittings. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
 Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
 left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
@@ -164,15 +164,17 @@ the path of your file instead of a name.
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
+| `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a fifth more energy; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 
 `solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
 braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
 masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
 hand's trigger fires single heavy bolts from the same gun.
 
+`flares` need no button. When a mech fires missiles at you, twelve white-hot flares shoot out of your back, and about 65 in 100 of
+the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.
+
 `[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
-The heads, `stonemason`, `crucible`, `breakwater` and `landslide` have no models of their own yet: they are the default ones,
-some made larger or smaller.
 
 ## Tune it
 

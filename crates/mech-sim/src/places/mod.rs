@@ -4,5 +4,7 @@
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
 mod shipfall;
+mod tether;
 
 pub(crate) use shipfall::shipfall;
+pub(crate) use tether::tether;

@@ -78,6 +78,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, &mut input);
+            leap(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
@@ -200,6 +201,20 @@ impl Bot {
             input.buttons = input.buttons.with(slot.button());
             self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
         }
+    }
+}
+
+/// Jumps the ring of a surge, if there is one coming. Now and then it comes too late.
+fn leap(world: &World, me: usize, input: &mut Input) {
+    let Some(surge) = world.arena.surge else { return };
+    let mech = &world.mechs[me];
+    if mech.position.y > 8 || (surge.number(world.tick) + me as u32).is_multiple_of(4) {
+        return;
+    }
+    if surge.arrives(world.tick, mech.position, mech.velocity).is_some_and(|ticks| (0..24).contains(&ticks)) {
+        // A jump takes a new press, and braced for a launch it would stay down.
+        let buttons = input.buttons.without(Buttons::JUMP).without(Buttons::AFTERBURNER);
+        input.buttons = if mech.grounded && mech.held.has(Buttons::JUMP) { buttons } else { buttons.with(Buttons::JUMP) };
     }
 }
 

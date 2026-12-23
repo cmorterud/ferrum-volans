@@ -3,6 +3,7 @@
 
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
+use crate::surge::Surge;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -116,16 +117,19 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// A flooded plain round the foot of a cable to orbit.
+    Tether,
 }
 
 impl Place {
-    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Tether];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Tether => "tether",
         }
     }
 
@@ -137,6 +141,7 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Tether => crate::places::tether(),
         }
     }
 }
@@ -147,6 +152,8 @@ pub enum Stuff {
     #[default]
     Metal,
     Ice,
+    /// Only ever the ground. It is shallow enough to stand in.
+    Water,
 }
 
 /// The floor is y = 0. The play area is a square around the middle.
@@ -164,6 +171,8 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// The current that runs out over the ground now and then.
+    pub surge: Option<Surge>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -243,10 +252,16 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            surge: None,
             props: Vec::new(),
             spawns,
             grid,
         }
+    }
+
+    /// The same arena by another name.
+    pub(crate) fn in_place(self, place: Place) -> Self {
+        Self { place, ..self }
     }
 
     /// The same arena in a place of ice, with these blocks of it and these vents.

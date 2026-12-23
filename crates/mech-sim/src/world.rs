@@ -72,6 +72,10 @@ pub enum EventKind {
         damage: Fp,
         by: usize,
     },
+    /// This mech stood in the water when a surge went by.
+    Shocked {
+        damage: Fp,
+    },
     Staggered,
     Destroyed {
         by: usize,
@@ -167,6 +171,7 @@ impl World {
             self.break_prop(prop, way, by);
         }
         self.burn_fuses();
+        self.earth(&before);
         self.fight(inputs, &before);
         self.tick += 1;
     }

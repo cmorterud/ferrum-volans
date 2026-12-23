@@ -174,5 +174,24 @@ fn a_battle_here_ends_and_reaches_the_known_checksum() {
     let battle = world.battle.as_ref().unwrap();
     println!("over after {} s, {kills} lost, {:?} left", world.tick / 60, battle.strength);
     assert!(battle.winner.is_some(), "nobody wins");
-    assert_eq!(known, "56ea88f0087c87a5");
+    assert_eq!(known, "7e2f7e23f4810fd8");
+}
+
+#[test]
+fn a_launch_straight_from_the_start_crosses_the_harbour() {
+    for (index, ahead) in [(0, -1), (1, 1)] {
+        let mut world = World::new(Place::Drift.arena(), Tuning::default(), 2);
+        let mut fastest = Fp::ZERO;
+        for tick in 0..300 {
+            let buttons = if tick < 90 { Buttons::AFTERBURNER } else { Buttons::default() };
+            let mut inputs = [Input::default(), Input { yaw: 0x8000, ..Input::default() }];
+            inputs[index].buttons = buttons;
+            world.step(&inputs);
+            if world.mechs[index].position.z * ahead > 0 {
+                fastest = fastest.max(world.mechs[index].velocity.length());
+                break;
+            }
+        }
+        assert!(fastest > 200, "it got to the middle at {fastest} m/s");
+    }
 }

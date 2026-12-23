@@ -258,7 +258,8 @@ pub(crate) fn drift() -> Arena {
     hulks.extend(near.iter().map(Hulk::across_the_middle));
     let far = LOOSE.iter().map(|prop| Prop { solid: prop.solid.across_the_middle(), ..*prop });
     let props = LOOSE.iter().copied().chain(far).collect();
-    let spawns = [(Vec3Fp::ints(0, LEVEL, 440), 0), (Vec3Fp::ints(0, LEVEL, -440), 0x8000)];
+    // High enough that a launch straight ahead goes over the harbour's deck, between its towers.
+    let spawns = [(Vec3Fp::ints(0, LEVEL + 30, 440), 0), (Vec3Fp::ints(0, LEVEL + 30, -440), 0x8000)];
     Arena::new(fp_int(940), fp_int(2 * LEVEL), Vec::new(), spawns)
         .in_space(Place::Drift, Space { edge: fp_int(150) }, hulks)
         .with_props(props)

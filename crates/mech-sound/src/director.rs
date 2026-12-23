@@ -1,7 +1,7 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
-use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{Event, EventKind, Fp, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
 
 /// Metres walked from one footfall to the next.
 const PACE: f32 = 6.5;
@@ -82,11 +82,13 @@ pub struct Director {
     next_warning: f32,
     /// The dodge cue has been given for what is coming, and may be again after this many seconds.
     dodge_wait: f32,
+    /// What the forge's ladle was doing.
+    pour: Pour,
 }
 
 impl Director {
     pub fn new(me: usize) -> Self {
-        Self { me, walked: Vec::new(), spinning: Vec::new(), next_warning: 0.0, dodge_wait: 0.0 }
+        Self { me, walked: Vec::new(), spinning: Vec::new(), next_warning: 0.0, dodge_wait: 0.0, pour: Pour::Quiet }
     }
 
     /// What one event sounds like, from here.
@@ -196,6 +198,16 @@ impl Director {
             }
             self.spinning[index] = spins;
         }
+
+        let pour = if world.arena.melts.is_empty() { Pour::Quiet } else { Pour::at(world.tick) };
+        // It hangs high over the middle, and all of the forge has to hear it.
+        let ladle = |sound| Play::at(sound, ears.offset(Vec3Fp::ints(0, 110, 0)));
+        match (self.pour, pour) {
+            (Pour::Quiet, Pour::Glows(_)) => plays.push(ladle(Sound::Bell)),
+            (Pour::Quiet | Pour::Glows(_), Pour::Falls(_)) => plays.push(ladle(Sound::Pour)),
+            _ => {}
+        }
+        self.pour = pour;
 
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;

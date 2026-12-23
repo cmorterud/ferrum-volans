@@ -13,7 +13,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{EventKind, PropKind, Weapon};
+use mech_sim::{EventKind, Pour, PropKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -149,6 +149,9 @@ fn follow(
         sim.force(index).sqrt() * 0.55 * (1.0 - away / 130.0).max(0.0)
     });
     let rumble = vents.fold(rumble, f32::max);
+    // And the forge's ladle, for as long as it pours.
+    let pours = !sim.world.arena.melts.is_empty() && matches!(Pour::at(sim.world.tick), Pour::Falls(_));
+    let rumble = if pours { rumble.max(0.42 * (1.0 - shown.position.length() / 330.0).max(0.0)) } else { rumble };
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);

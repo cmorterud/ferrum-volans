@@ -4,9 +4,10 @@ use super::photo::Photo;
 use super::{Editor, Mark, Worn, open};
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::design::Designs;
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::Slot;
+use mech_sim::{Loadout, Slot, Weapon};
 
 /// Up and down no further than this, in radians.
 const STEEPEST: f32 = 1.2;
@@ -61,6 +62,28 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
     }
 }
 
+/// The same for a mech that is larger than others: with a coil over its shoulder, or with a mast, a dome
+/// or long legs, or hanging in the air.
+fn fitting(slot: Option<Slot>, loadout: &Loadout) -> [f32; 4] {
+    let coil = loadout.weapon(Slot::RightHand) == Weapon::Coil;
+    let (mast, long) = (loadout.get(Slot::Head).id == "masthead", loadout.get(Slot::Legs).id == "outrigger");
+    let (dome, storm) = (loadout.get(Slot::Torso).id == "canopy", loadout.weapon(Slot::RightHand) == Weapon::Sting);
+    // As high as it hangs over the ground.
+    let up = if loadout.floats() { 2.7 } else { 0.0 };
+    let [yaw, pitch, distance, height] = match slot {
+        Some(Slot::Torso) if dome => [28.0, 4.0, 46.0, 14.0],
+        Some(Slot::RightHand | Slot::LeftHand) if storm => [34.0, 5.0, 46.0, 9.6],
+        None if dome => [32.0, 4.0, 56.0, 10.4],
+        Some(Slot::RightHand | Slot::LeftHand) if coil => [64.0, 9.0, 40.0, 14.0],
+        None if coil => [36.0, 5.0, 44.0, 11.8],
+        Some(Slot::Head) if mast => [24.0, 4.0, 22.0, 16.8],
+        Some(Slot::Legs) if long => [38.0, 7.0, 36.0, 6.0],
+        None if mast || long => [36.0, 7.0, 45.0, 9.8],
+        slot => best(slot),
+    };
+    [yaw, pitch, distance, height + up]
+}
+
 /// The same for a mark.
 fn close(mark: Mark) -> [f32; 4] {
     match mark {
@@ -87,6 +110,7 @@ fn beside(worn: Worn) -> [f32; 4] {
 fn orbit(
     time: Res<Time<Real>>,
     editor: Res<Editor>,
+    designs: Res<Designs>,
     stage: Res<Stage>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut view: Local<View>,
@@ -94,7 +118,7 @@ fn orbit(
     let [yaw, pitch, distance, height] = match (editor.mark(), editor.worn()) {
         (Some(mark), _) => close(mark),
         (_, Some(worn)) => beside(worn),
-        _ => best(editor.slot()),
+        _ => fitting(editor.slot(), &designs.shown(editor.who).loadout),
     };
     let goal = View {
         yaw: yaw.to_radians() + editor.orbit.x,

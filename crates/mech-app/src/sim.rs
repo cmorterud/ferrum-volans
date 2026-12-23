@@ -7,8 +7,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND,
-    Troop, Tuning, Unit, World as SimWorld,
+    Ace, Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge,
+    TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -115,6 +115,10 @@ pub struct Sim {
     fight: Fight,
     /// How well the bot plays in a duel.
     level: Level,
+    /// What the picked mech of each side was made of, whoever flies it by now.
+    built: Vec<Loadout>,
+    /// The ace who was to come, and how often they had been beaten before.
+    guest: Option<(Ace, u32)>,
     /// The mechs one tick earlier, to draw between.
     before: Vec<Mech>,
     light_before: Vec<Troop>,
@@ -128,6 +132,8 @@ pub struct Sim {
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
 const OPENING: u32 = 135;
+/// How many ticks into a battle an ace may turn up.
+const TURNS_UP: u32 = 30 * TICKS_PER_SECOND as u32;
 
 impl Sim {
     /// The player's mech is made of the first loadout and the rival's of the second, and bots drive all but
@@ -159,6 +165,8 @@ impl Sim {
             world,
             fight,
             level: Level::Hard,
+            built: loadouts.to_vec(),
+            guest: None,
             bots,
             kept: None,
             opens: false,
@@ -171,19 +179,48 @@ impl Sim {
         self
     }
 
-    /// The same with this ace in the bot's place, who has been beaten so many times before. Only in a duel.
+    /// The same with this ace, who has been beaten so many times before. In a duel they are there in the bot's place
+    /// from the start. In a battle and in a mission they turn up in the middle of it, once.
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
-        if let (Some(ace), Fight::Duel) = (ace, self.fight) {
-            self.world.cast(1, ace, &aces::loadouts(ace), beaten);
-            self.before.clone_from(&self.world.mechs);
-            self.opens = true;
+        let Some(ace) = ace else { return self };
+        self.guest = Some((ace, beaten));
+        let mechs = aces::loadouts(ace, self.player().loadout);
+        match self.fight {
+            Fight::Duel => {
+                self.world.cast(1, ace, &mechs, beaten);
+                self.before.clone_from(&self.world.mechs);
+                self.opens = true;
+            }
+            // Not in the place of the one whose design was picked, where there is another.
+            Fight::Battle { full, .. } => {
+                let (first, full) = (self.fight.lead(1), usize::from(full));
+                self.world.expect(first + usize::from(full > 1)..first + full, ace, &mechs, beaten, TURNS_UP);
+            }
+            Fight::Mission(_) => {
+                self.world.expect(1..2, ace, &mechs, beaten, 0);
+                // Whoever rains fire from above makes a coast full of guns harder, and an ace is not meant to.
+                if ace == Ace::Merrin {
+                    self.world.set_level(1, Level::Normal);
+                }
+            }
+            Fight::Roam => {}
         }
         self
     }
 
-    /// The ace who is there in the bot's place, and how often they have been beaten.
-    pub fn ace(&self) -> Option<(Ace, u32)> {
-        self.world.rival(self.fight.lead(1)).map(|rival| (rival.ace, rival.beaten))
+    /// The ace who is there, if one is.
+    pub fn ace(&self) -> Option<&Rival> {
+        self.world.aces().next()
+    }
+
+    /// An ace who is there or on the way.
+    fn cast(&self) -> Option<&Rival> {
+        self.ace().or_else(|| self.world.expected().next())
+    }
+
+    /// Whose mechs may have to be put together in the middle of this fight, and which of theirs.
+    pub fn to_come(&self) -> Option<(Ace, Vec<usize>)> {
+        self.cast().map(|rival| (rival.ace, rival.to_come().collect()))
     }
 
     /// The mech of the ace who is being looked at as they arrive, and how much of that is over, from 0 to 1.
@@ -211,13 +248,13 @@ impl Sim {
 
     /// Back to the start, with the tuning as it stands.
     pub fn restart(&mut self) {
-        let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
-        let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
-        self.start_over(&loadouts);
+        self.start_over(&self.built.clone());
     }
 
     fn start_over(&mut self, loadouts: &[Loadout]) {
-        let (ace, beaten) = self.ace().unzip();
+        // Whoever came and has got away for good was beaten once more.
+        let beaten = |before: u32| self.cast().map_or(before + 1, |rival| rival.beaten);
+        let (ace, beaten) = self.guest.map(|(ace, before)| (ace, beaten(before))).unzip();
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level).against(ace, beaten.unwrap_or(0));
     }
 
@@ -300,10 +337,8 @@ impl Sim {
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
     /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
-        let lead = |side: usize| self.world.mechs.get(self.fight.lead(side));
-        let sides = if self.ace().is_some() { 1 } else { loadouts.len() };
-        let mut sides = loadouts.iter().enumerate().take(sides);
-        let changed = sides.any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
+        let sides = if self.fight == Fight::Duel && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
+        let changed = self.built.iter().zip(loadouts).take(sides).any(|(is, wanted)| is != wanted);
         if changed {
             self.start_over(loadouts);
         }
@@ -347,7 +382,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
-            .against(options.ace, 0),
+            .against(options.ace, options.beaten),
     )
     .insert_resource(designs)
     .init_resource::<Shown>()
@@ -456,6 +491,27 @@ mod tests {
         app.world_mut().resource_mut::<Controls>().tap(mech_sim::Buttons::BOOST);
         app.update();
         assert!(app.world().resource::<Sim>().watching().is_none());
+    }
+
+    #[test]
+    fn an_ace_comes_into_a_battle_once_and_into_the_next_one_in_another_mech() {
+        let gunsmith = crate::design::Design::find("gunsmith").unwrap().loadout;
+        // Where there is nobody else, it is in the place of the one whose design was picked.
+        for fight in [Fight::Battle { full: 1, light: 2 }, Fight::BATTLE, Fight::Mission(MissionKind::Landfall)] {
+            let place = if let Fight::Mission(kind) = fight { kind.place() } else { default() };
+            let mut sim = Sim::new(place, fight, default(), &[default(), gunsmith]).against(Some(Ace::Marrow), 4);
+            assert!(sim.ace().is_none() && sim.to_come() == Some((Ace::Marrow, vec![1])));
+            assert!(!sim.refit(&[default(), gunsmith]));
+            sim.restart();
+            assert_eq!(sim.to_come(), Some((Ace::Marrow, vec![1])), "they haven't been there yet");
+            let picked = sim.world.mechs[sim.fight().lead(1)].loadout;
+            assert_eq!(picked, gunsmith);
+            // As if they had come and gone.
+            sim.world = Sim::new(place, fight, default(), &[default(), gunsmith]).world;
+            assert_eq!(sim.to_come(), None);
+            sim.restart();
+            assert_eq!(sim.to_come(), Some((Ace::Marrow, vec![2])));
+        }
     }
 
     #[test]

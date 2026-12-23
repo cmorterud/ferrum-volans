@@ -80,6 +80,34 @@ pub static ITEMS: &[Item] = &[
         "Locks from much farther and sooner, but only near the middle of the view",
         changes![lock_range * "1.4", lock_time * "0.7", lock_cone * "0.7"],
     ),
+    part(
+        Fits::Head,
+        ("anchorite", "Anchorite"),
+        7,
+        "A thick hood with one slit: hard to daze, and it sees far, but it is slow to find a target",
+        changes![stagger_limit * "1.12", lock_range * "1.2", lock_time * "1.25"],
+    ),
+    part(
+        Fits::Head,
+        ("masthead", "Masthead"),
+        8,
+        "A battleship's conning tower with a range finder: it locks from the horizon, in its own time",
+        changes![lock_range * "1.5", lock_cone * "1.1", lock_time * "1.2"],
+    ),
+    part(
+        Fits::Head,
+        ("gimlet", "Gimlet"),
+        5,
+        "Eyes on stalks that see to all sides at once: whatever comes near is locked before it knows",
+        changes![lock_cone * "1.7", lock_time * "0.65", lock_range * "0.7"],
+    ),
+    part(
+        Fits::Head,
+        ("ocelli", "Ocelli"),
+        4,
+        "A ring of small eyes without a face: it sees all round and locks at once, but not far",
+        changes![lock_cone * "2", lock_time * "0.6", lock_range * "0.75"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -103,6 +131,41 @@ pub static ITEMS: &[Item] = &[
             boost_accel * "1.15",
             quick_cooldown * "0.85",
             armor_max * "0.88"
+        ],
+    ),
+    part(
+        Fits::Torso,
+        ("whorl", "Whorl"),
+        36,
+        "A round boiler of a hull: shots glance off, and its tank is deep but slow to fill",
+        changes![armor_max * "1.14", energy_max * "1.2", stagger_limit * "1.1", regen_ground * "0.85", regen_boost * "0.85"],
+    ),
+    part(
+        Fits::Torso,
+        ("barbette", "Barbette"),
+        42,
+        "A dead ship's gun turret: walls of armor and a hoist that feeds shells faster, with little room for a tank",
+        changes![armor_max * "1.2", energy_max * "0.88", shell_reload * "0.92", mortar_reload * "0.92", cluster_reload * "0.92"],
+    ),
+    part(
+        Fits::Torso,
+        ("hogback", "Hogback"),
+        34,
+        "Shells that slide over one another, from the neck down: it takes a beating and keeps coming",
+        changes![armor_max * "1.12", stagger_limit * "1.35", energy_max * "0.95"],
+    ),
+    part(
+        Fits::Torso,
+        ("canopy", "Canopy"),
+        21,
+        "A slim body under a dome that catches the air: it sinks where others fall and fills its tank up there, behind thin armor",
+        changes![
+            gravity * "0.7",
+            fall_speed * "0.6",
+            regen_air * "2.5",
+            energy_max * "1.1",
+            armor_max * "0.92",
+            stagger_limit * "0.95"
         ],
     ),
     Item {
@@ -146,6 +209,49 @@ pub static ITEMS: &[Item] = &[
             beam_vent * "0.88"
         ],
     ),
+    part(
+        Fits::Arms,
+        ("stevedore", "Stevedore"),
+        19,
+        "A dock worker's arms: they swing a great beam round sooner, and brace it so that the mech still moves",
+        changes![
+            coil_turn * "1.2",
+            beam_turn * "1.2",
+            coil_brace * "1.15",
+            beam_brace * "1.15",
+            coil_recoil * "0.6",
+            beam_recoil * "0.6",
+            armor_max * "1.03"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("bosun", "Bosun"),
+        17,
+        "Arms that pass ammunition: whatever sits on the shoulders is loaded again sooner",
+        changes![missile_reload * "0.86", volley_reload * "0.86", mortar_reload * "0.86", drone_reload * "0.86"],
+    ),
+    part(
+        Fits::Arms,
+        ("pugilist", "Pugilist"),
+        18,
+        "A boxer's arms: they draw a hammer's springs sooner, and shrug at the kick of what is fired close by",
+        changes![hammer_draw * "0.85", hammer_reload * "0.9", scatter_recoil * "0.4", scatter_reload * "0.9", armor_max * "1.04"],
+    ),
+    part(
+        Fits::Arms,
+        ("palps", "Palps"),
+        12,
+        "Long arms full of coils: lightning gathers in them sooner, they hold a little more energy, and there is less armor round it",
+        changes![
+            arc_reload * "0.85",
+            arc_windup * "0.85",
+            sting_windup * "0.8",
+            sting_reload * "0.92",
+            energy_max * "1.04",
+            armor_max * "0.97"
+        ],
+    ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
     part(
@@ -186,6 +292,74 @@ pub static ITEMS: &[Item] = &[
             turn_speed * "0.8",
         ],
     ),
+    part(
+        Fits::Legs,
+        ("pedestal", "Pedestal"),
+        44,
+        "Piers to stand on under anything: the most armor of all legs, and the slowest walk",
+        changes![
+            armor_max * "1.16",
+            stagger_limit * "1.25",
+            heavy_landing * "1.6",
+            walk_speed * "0.8",
+            jump_speed * "0.8",
+            ground_brake * "1.3"
+        ],
+    ),
+    part(
+        Fits::Legs,
+        ("outrigger", "Outrigger"),
+        50,
+        "Four long legs with their knees up: hardly any gun moves it and it steps over low walls, but it turns and jumps like a ship",
+        changes![
+            cannon_recoil * "0.25",
+            rotary_recoil * "0.25",
+            shell_recoil * "0.25",
+            beam_recoil * "0.25",
+            scatter_recoil * "0.25",
+            cluster_recoil * "0.25",
+            stagger_limit * "1.3",
+            ground_brake * "1.8",
+            heavy_landing * "1.5",
+            step_height * "1.8",
+            walk_speed * "1.35",
+            walk_accel * "1.3",
+            jump_speed * "0.65",
+            climb_speed * "0.8",
+            climb_drain * "1.25",
+            turn_speed * "0.75",
+        ],
+    ),
+    part(
+        Fits::Legs,
+        ("hobnail", "Hobnail"),
+        36,
+        "Short, thick legs with cleats, and a tail to lean on: quick off the mark and hard to push over, but they hardly climb",
+        changes![
+            boost_accel * "1.15",
+            walk_accel * "1.3",
+            ground_brake * "1.6",
+            stagger_limit * "1.1",
+            armor_max * "1.05",
+            climb_speed * "0.8",
+            jump_speed * "0.9"
+        ],
+    ),
+    part(
+        Fits::Legs,
+        ("pendant", "Pendant"),
+        18,
+        "Blades that never touch the ground: it hangs over it, glides on when others stop, and stays in the air for next to nothing",
+        changes![
+            hover_drain * "0.2",
+            climb_drain * "0.6",
+            air_boost_drain * "0.4",
+            walk_speed * "1.8",
+            ground_brake * "0.55",
+            landing_time * "0.2",
+            armor_max * "0.94"
+        ],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -215,6 +389,55 @@ pub static ITEMS: &[Item] = &[
             boost_spool * "0.7",
             burn_speed * "0.88",
             burn_time * "0.8"
+        ],
+    ),
+    part(
+        Fits::Engines,
+        ("bellows", "Bellows"),
+        22,
+        "Low on the sides, they breathe deep: strong lift and a cheap climb, a modest top speed",
+        changes![
+            climb_speed * "1.25",
+            climb_accel * "1.2",
+            climb_drain * "0.75",
+            boost_accel * "1.15",
+            boost_speed * "0.95",
+            burn_speed * "0.95"
+        ],
+    ),
+    part(
+        Fits::Engines,
+        ("stokehold", "Stokehold"),
+        26,
+        "Two ship's furnaces under funnels: slow to answer a dash, but they burn long and fill the tank quickly",
+        changes![regen_ground * "1.2", regen_boost * "1.2", burn_time * "1.25", boost_accel * "1.1", quick_cooldown * "1.15"],
+    ),
+    part(
+        Fits::Engines,
+        ("catapult", "Catapult"),
+        22,
+        "Square ducts that only know straight ahead: a dash like a kick, and soon the next, but they burn dirty in the air",
+        changes![
+            quick_speed * "1.1",
+            quick_cooldown * "0.85",
+            dash_speed * "1.08",
+            dash_turn * "0.8",
+            climb_drain * "1.2",
+            regen_air * "0.8"
+        ],
+    ),
+    part(
+        Fits::Engines,
+        ("siphon", "Siphon"),
+        17,
+        "It draws in and lets go, like something that swims: strong upward and in the air, slow to get going on the ground",
+        changes![
+            climb_speed * "1.25",
+            climb_accel * "1.2",
+            air_accel * "1.2",
+            boost_accel * "0.88",
+            quick_speed * "1.05",
+            quick_cooldown * "1.1"
         ],
     ),
     //
@@ -286,6 +509,38 @@ pub static ITEMS: &[Item] = &[
         18,
         "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
         changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
+    ),
+    great_weapon(
+        (Weapon::Coil, Weapon::Cannon),
+        ("volute", "Volute"),
+        34,
+        "A coil on the back and a cannon over the shoulder. Hold it to wind up a colossal beam, let go and it burns for as long as you wound it. \
+         The left trigger fires a heavy bolt",
+        changes![cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.7", cannon_windup * "1.5"],
+    ),
+    great_weapon(
+        (Weapon::Shell, Weapon::Scatter),
+        ("epitaph", "Epitaph"),
+        36,
+        "The three guns of a battleship, bolted to the chest. They fire one after another, each shell as heavy as a truck. The left trigger \
+         empties grapeshot from the middle one",
+        changes![shell_count + "2", shell_reload * "2.5", scatter_reload * "1.5"],
+    ),
+    great_weapon(
+        (Weapon::Hammer, Weapon::Scatter),
+        ("haymaker", "Haymaker"),
+        26,
+        "A hammer on a spring over each fist. Hold it to draw the springs, let go to leap at your target and hit it so hard that the air bursts. \
+         The left trigger empties the stub guns over the knuckles",
+        changes![scatter_slugs + "2", scatter_spread * "1.3", scatter_damage * "0.8"],
+    ),
+    great_weapon(
+        (Weapon::Sting, Weapon::Arc),
+        ("medusa", "Medusa"),
+        24,
+        "Ten cables on a hoop, and a storm in them. Hold it, and lightning strikes at everybody who is near, all round, and harder at \
+         whoever is below. It strikes missiles and plasma out of the air too. The left trigger throws one great bolt",
+        changes![arc_reload * "1.05", arc_damage * "0.85"],
     ),
     weapon(
         Weapon::Ward,
@@ -365,6 +620,13 @@ pub static ITEMS: &[Item] = &[
         9,
         "Six small jets that circle whoever you lock and fire in turn. They can be shot down, or left behind",
         &[],
+    ),
+    weapon(
+        Weapon::Drone,
+        ("brood", "Brood"),
+        8,
+        "Six small bells that drift after whoever you lock: slower than jets and easier to shoot, but they stay close, and for longer",
+        changes![drone_life * "1.4", drone_speed * "0.88", drone_circle * "0.7", drone_armor * "0.8", drone_reload * "1.1"],
     ),
     //
     part(Fits::Nothing, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),

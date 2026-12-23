@@ -250,6 +250,11 @@ impl Loadout {
         self.get(Slot::Torso).chest.is_some()
     }
 
+    /// Whether it only ever hangs over the ground, and has no feet to stand on. It is no faster or slower for it.
+    pub fn floats(&self) -> bool {
+        self.get(Slot::Legs).id == "pendant"
+    }
+
     /// Tons, all together.
     pub fn weight(&self) -> i32 {
         // What both hands hold is one thing.

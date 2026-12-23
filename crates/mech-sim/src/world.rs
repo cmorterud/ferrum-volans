@@ -50,6 +50,8 @@ pub enum EventKind {
     },
     /// That launch was let go just as its charge was full. It comes right after it.
     WellTimed,
+    /// It cut its engines at speed, to glide.
+    EnginesCut,
     /// An afterburner ended against something, losing this much speed.
     HitWall {
         speed: Fp,
@@ -141,6 +143,21 @@ pub enum EventKind {
         mount: u8,
         at: Vec3Fp,
         direction: Vec3Fp,
+    },
+    /// This mech let go of the springs of its hammers, and leaps.
+    Leapt {
+        direction: Vec3Fp,
+    },
+    /// One of its cables struck a foe there, or a shot in the air.
+    Stung {
+        to: Vec3Fp,
+        foe: bool,
+    },
+    /// Its hammers went off, and the air burst this far in front of them.
+    Hammered {
+        at: Vec3Fp,
+        direction: Vec3Fp,
+        reach: Fp,
     },
     /// This mech was struck by a projectile, which is gone, or burnt by a beam.
     Hit {
@@ -336,7 +353,7 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let rig = &self.rigs[index];
                 let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
-                let braced = (mech.beam.is_some() || holds).then(|| rig.braced());
+                let braced = (mech.beam.is_some() || holds).then(|| rig.braced(mech.loadout.weapon(Slot::RightHand)));
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -400,6 +417,10 @@ impl World {
             "battle" => self.battle.is_some(),
             "mission" => self.mission.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
+            "coil" => carried(Weapon::Coil),
+            "hammer" => carried(Weapon::Hammer),
+            "sting" => carried(Weapon::Sting),
+            "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
             "fan" => carried(Weapon::Fan),
@@ -503,6 +524,8 @@ impl World {
                 sway,
                 charging,
                 full_ticks,
+                gliding,
+                carried,
                 burst_ticks,
                 charge,
                 burn_ticks,
@@ -534,6 +557,7 @@ impl World {
                 jump_pressed,
                 ledge_grace,
                 climb_wait,
+                cut_wait,
                 regen_wait,
                 held,
             } = mech;
@@ -592,6 +616,9 @@ impl World {
                 sum.fp(*sway);
                 sum.add(i64::from(*full_ticks));
                 sum.add(i64::from(*burst_ticks));
+                sum.add(i64::from(*gliding));
+                sum.fp(*carried);
+                sum.add(i64::from(*cut_wait));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

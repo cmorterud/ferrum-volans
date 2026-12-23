@@ -37,6 +37,9 @@ pub struct Bot {
     dash_left: u16,
     /// Ticks that it holds a full charge for before it lets go.
     launch_late: u16,
+    /// Whether it means to end its launch in a glide, and ticks left of the one it is in.
+    goes_past: bool,
+    glides: u16,
     dash_way: (i8, i8),
     /// Whom it is after in a battle, and ticks until it looks for somebody else.
     target: Option<u8>,
@@ -75,6 +78,8 @@ impl Bot {
             dodge_rest: 0,
             dash_left: 0,
             launch_late: 0,
+            goes_past: false,
+            glides: 0,
             dash_way: (0, 0),
             target: None,
             target_ticks: 0,
@@ -88,6 +93,25 @@ impl Bot {
             nerve_in: None,
             mind: Mind::default(),
         }
+    }
+
+    /// Whether something is in its way that it has to get over.
+    pub(crate) fn climbs_over(&self) -> bool {
+        self.climb_ticks > 20
+    }
+
+    pub(crate) fn has_sight(&self) -> bool {
+        self.lost_ticks == 0
+    }
+
+    /// Whether it hasn't seen its target for a while.
+    pub(crate) fn has_lost_sight(&self) -> bool {
+        self.lost_ticks > 90
+    }
+
+    /// It stands where it wants to be, and nothing is in its way.
+    pub(crate) fn settle(&mut self) {
+        (self.stuck_ticks, self.climb_ticks) = (0, 0);
     }
 
     /// One that draws its blade this readily, from 0 for never to 100 for whenever it could.
@@ -119,7 +143,12 @@ impl Bot {
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
         let ace = world.rival(me).map(|rival| rival.ace);
-        let manner = &Manner::of(ace, &world.tuning);
+        let mut manner = Manner::of(ace, &world.tuning);
+        if self.is_busy() {
+            // Not coming in at all.
+            manner.comes_in = world.arena.half * 4;
+        }
+        let manner = &manner;
         let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
         let foe = target;
@@ -134,7 +163,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, manner, mech, target, far, &mut input);
             if let Some(ace) = ace {
-                self.play(ace, world, me, target, far, &mut input);
+                self.play(ace, world, me, foe, far, &mut input);
             }
             self.dodge(world, me, habits, &mut input);
             self.keep_dashing(mech, &mut input);
@@ -149,6 +178,13 @@ impl Bot {
             }
             Self::spend_core(world, me, far, &mut input);
             self.strike_back(world, me, far, habits, &mut input);
+        }
+        if mech.winds() {
+            // The afterburner would cost it what is in the coil, and out of sight there is nothing to let it go at.
+            input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+            if !sight {
+                input.buttons = input.buttons.with(Slot::RightHand.button());
+            }
         }
         if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
             self.duel(world, me, foe, sight, habits, &mut input);
@@ -214,6 +250,11 @@ impl Bot {
         // A scatter cannon is no use from further off.
         let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
         let range = if close { manner.range.min(fp_int(75)) } else { manner.range };
+        // And hammers are none at all.
+        let range = if mech.loadout.weapon(Slot::RightHand) == Weapon::Hammer { fp_int(45) } else { range };
+        // A storm has to be right among them.
+        let storm = mech.loadout.weapon(Slot::RightHand) == Weapon::Sting;
+        let range = if storm { fp_int(38) } else { range };
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < manner.turns { -self.strafe } else { self.strafe };
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
@@ -263,6 +304,13 @@ impl Bot {
             input.buttons = input.buttons.with(Buttons::JUMP);
         }
 
+        // With a storm to spend it dashes in, a little to one side.
+        let gathered = storm && mech.weapons[Slot::RightHand.mount()].wait == 0;
+        let idle = self.dash_left == 0 && self.dodge_rest == 0 && !mech.charging && mech.burn_ticks == 0;
+        if gathered && sight && idle && far > range * 2 && mech.energy > mul(tuning.energy_max, Fp::lit("0.5")) {
+            self.dash((self.strafe * 45, 127), 36);
+        }
+
         // A long way off, it comes in on the afterburner.
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
         let from_far = far > range + manner.comes_in;
@@ -280,10 +328,19 @@ impl Bot {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
             }
         }
-        // Close enough: break out of it to one side.
-        if mech.burn_ticks > 0 {
+        // Close enough: break out of it to one side, or fly on past and turn round to shoot.
+        self.glides = self.glides.saturating_sub(1);
+        if mech.gliding && (self.glides == 0 || !sight) {
+            // It takes its speed along.
+            self.dash((self.strafe * 127, 60), 30);
+        } else if mech.burn_ticks > 0 {
             input.move_right = 0;
-            if far < range && manner.breaks_off {
+            let passes = far < range + range / 2 && mech.velocity.length() > tuning.glide_from + fp_int(40);
+            if self.goes_past && passes && !mech.fed() {
+                self.goes_past = false;
+                self.glides = 50 + self.roll(60);
+                input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            } else if far < range && manner.breaks_off {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
                 input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
             }
@@ -315,6 +372,7 @@ impl Bot {
     fn come_in(&mut self, tuning: &Tuning) {
         let in_time = fp_int(i32::from(self.roll(100))) < tuning.burst_bot;
         self.launch_late = if in_time { 0 } else { ticks(tuning.burst_window) + 2 + self.roll(10) };
+        self.goes_past = fp_int(i32::from(self.roll(100))) < tuning.glide_bot;
         if self.roll(100) < 60 {
             // Longer than it takes to charge: the launch ends it.
             self.dash((self.strafe * 60, 127), 90);
@@ -449,6 +507,7 @@ impl Bot {
     fn shoot(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
         /// Ticks before it notices a shield.
         const NOTICES: u16 = 25;
+        const HALF: Fp = Fp::lit("0.5");
         let mech = &world.mechs[me];
         // Whatever it fires at a shield comes back.
         let other = mech.lock_target.and_then(|target| world.mechs.get(usize::from(target)).zip(Some(usize::from(target))));
@@ -468,6 +527,35 @@ impl Bot {
             };
             // A shield goes up when something is coming.
             let reaches = far < weapon.range() && (weapon != Weapon::Ward || threatened(world, me));
+            if weapon == Weapon::Coil && mech.beam.is_some() {
+                // Lets go when no more goes in, or when its target can't get out of the way.
+                let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);
+                if !(mech.locked && !shut && (mech.is_wound_up() || caught)) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
+            if weapon == Weapon::Hammer && mech.weapons[index].windup > 0 {
+                // It waits until the leap gets there, and comes nearer meanwhile.
+                let ready = mech.drawn(&world.rig(me)) == Some(Fp::ONE);
+                if !(ready && mech.locked && !shut && far < 115) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
+            if weapon == Weapon::Sting {
+                // Nothing to aim, and so no lock to wait for: it begins on the way in, and goes on until its target is gone.
+                let state = mech.weapons[index];
+                let reach = world.rig(me).weapons[index].sting_reach;
+                let going = state.windup > 0 || state.left > 0 && far < reach + reach / 4;
+                if self.patience[index] > 0 && !going {
+                    self.patience[index] -= 1;
+                } else if going || state.wait == 0 && far < reach + reach / 4 {
+                    input.buttons = input.buttons.with(slot.button());
+                    self.patience[index] = self.roll(habits.wait.saturating_add(1));
+                }
+                continue;
+            }
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {

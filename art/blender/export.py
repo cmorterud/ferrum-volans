@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -138,7 +138,7 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
-        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "shipfall", "drum", "refinery", "forge",
+        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "shipfall", "drum", "refinery", "forge",
         "tether", "headlong", "drift", "cape", "gravamen", "bolt_ons",
     ]
     if "mech" in what:
@@ -179,6 +179,26 @@ if __name__ == "__main__":
         import trestle
         reset()
         export(trestle.build_parts(), out / "trestle.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "ammonite" in what:
+        import ammonite
+        import mech
+        reset()
+        export(ammonite.build_parts(), out / "ammonite.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "hermit" in what:
+        import hermit
+        import mech
+        reset()
+        export(hermit.build_parts(), out / "hermit.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "thumbsplitter" in what:
+        import mech
+        import thumbsplitter
+        reset()
+        export(thumbsplitter.build_parts(), out / "thumbsplitter.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "man_o_war" in what:
+        import mech
+        import man_o_war
+        reset()
+        export(man_o_war.build_parts(), out / "man_o_war.glb", 1.6, 24, 1.1, mech=mech.build_parts())
     if "shipfall" in what:
         import shipfall
         reset()

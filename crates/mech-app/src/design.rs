@@ -3,7 +3,7 @@
 //! The parts go to the simulation as a [`Loadout`]. The paint stays here: the simulation has no place
 //! for it, so how a mech looks can't change how it plays.
 
-use crate::aces;
+use crate::aces::Guest;
 use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
@@ -12,7 +12,7 @@ use mech_art::kit::{Kit, ZONES, Zone};
 use mech_art::marks::{Emblem, Marks, Spot};
 use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
 use mech_sim::loadout::Misfit;
-use mech_sim::{Ace, Loadout, Slot};
+use mech_sim::{Loadout, Slot};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -33,6 +33,10 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("undertow", include_str!("../../../designs/undertow.toml")),
     ("highwayman", include_str!("../../../designs/highwayman.toml")),
     ("portcrane", include_str!("../../../designs/portcrane.toml")),
+    ("ammonite", include_str!("../../../designs/ammonite.toml")),
+    ("hermit", include_str!("../../../designs/hermit.toml")),
+    ("thumbsplitter", include_str!("../../../designs/thumbsplitter.toml")),
+    ("man_o_war", include_str!("../../../designs/man_o_war.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -49,7 +53,7 @@ pub struct Designs {
     /// Looked at in the editor and not chosen yet, in place of that mech's.
     pub tried: Option<(usize, Design)>,
     /// The ace who is there in place of the bot's mech, and which of theirs they have.
-    pub guest: Option<(Ace, usize)>,
+    pub guest: Option<Guest>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
     pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
@@ -64,41 +68,44 @@ impl Designs {
     pub fn shown(&self, side: usize) -> &Design {
         match &self.tried {
             Some((whose, design)) if *whose == side => design,
-            _ => match self.guest {
-                Some((ace, form)) if side == 1 => &aces::mechs(ace)[form],
+            _ => match &self.guest {
+                Some(guest) if guest.role == (Role { side, place: 0 }) => guest.design(),
                 _ => &self.chosen[side],
             },
         }
     }
 
+    /// What a full mech was built from, unless it is one of the hired ones, which wear nothing but the colors of their
+    /// side: to be told apart from the other's, and so that a large battle draws no more than it has to.
+    fn design(&self, role: Role) -> Option<&Design> {
+        let guest = self.guest.as_ref().filter(|guest| guest.role == role && role.place > 0).map(Guest::design);
+        guest.or_else(|| (role.place == 0).then(|| self.shown(role.side)))
+    }
+
     /// The kit of any full mech, and the paint of each of its parts.
     pub fn of(&self, role: Role) -> (Kit, [Livery; ZONES]) {
         let base = [&LIONFISH, &RIVAL][role.side];
-        match role.place {
-            0 => (self.shown(role.side).kit(), self.shown(role.side).paint.over(base)),
-            // In the plain colors of its side, to be told apart from the other's.
-            _ => (hired(role).kit(), [*base; ZONES]),
+        match self.design(role) {
+            Some(design) => (design.kit(), design.paint.over(base)),
+            None => (hired(role).kit(), [*base; ZONES]),
         }
     }
 
     /// The paint of a full mech, unless it only wears the colors of its side.
     pub fn paint(&self, role: Role) -> Option<&Paint> {
-        (role.place == 0).then(|| &self.shown(role.side).paint)
+        self.design(role).map(|design| &design.paint)
     }
 
     /// What is written on a full mech.
     pub fn marks(&self, role: Role) -> Marks {
-        if role.place > 0 {
-            return Marks::default();
-        }
-        let design = self.shown(role.side);
+        let Some(design) = self.design(role) else { return Marks::default() };
         let wins = if role.side == 0 && design.victories { self.wins } else { 0 };
         Marks { wins, ..design.marks.clone() }
     }
 
-    /// What a full mech wears. The hired ones wear nothing, so that a large battle draws no more than it has to.
+    /// What a full mech wears.
     pub fn extras(&self, role: Role) -> Extras {
-        if role.place > 0 { Extras::default() } else { self.shown(role.side).extras }
+        self.design(role).map_or_else(Extras::default, |design| design.extras)
     }
 
     pub fn loadouts(&self) -> [Loadout; 2] {
@@ -176,6 +183,9 @@ pub fn hired(role: Role) -> Design {
     let (_, text) = BUILT_IN.iter().find(|(known, _)| *known == name).expect("one of those above");
     Design::read(text).expect("a test reads every one of them")
 }
+
+/// Those among them whose every piece was made for them, around one idea.
+const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War"];
 
 /// The designs that come with the game.
 pub fn built_in() -> impl Iterator<Item = Design> {
@@ -432,6 +442,10 @@ impl Coat {
 }
 
 impl Design {
+    pub fn is_signature(&self) -> bool {
+        SIGNATURE.contains(&self.name.as_str())
+    }
+
     /// The design that comes with the game under this name, or else the file at this path.
     pub fn find(name: &str) -> Result<Self, String> {
         if let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == name) {
@@ -608,7 +622,8 @@ mod tests {
         let designs: Vec<Design> = BUILT_IN.iter().map(|(name, _)| Design::find(name).unwrap()).collect();
         assert_eq!((designs[0].loadout, &designs[0].paint), (Loadout::default(), &Paint::default()));
         for (index, design) in designs.iter().enumerate() {
-            assert_eq!(design.name.to_lowercase(), BUILT_IN[index].0);
+            let file = design.name.to_lowercase().replace('-', "_").replace('\'', "");
+            assert_eq!(file, BUILT_IN[index].0);
             assert!(designs[..index].iter().all(|other| other.loadout != design.loadout));
         }
     }

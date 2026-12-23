@@ -1,0 +1,165 @@
+//! The signature mechs, one at a time and from several sides: `shot ammonite`, `shot hermit` or `shot thumbsplitter`, and then with
+//! `-behind`, `-left`, `-above`, `-carried` (at rest) or `-half` (half wound, from behind) after the name. The last one has
+//! `-drawn`, `-leap` and `-struck`, for its hammers.
+//! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
+//! `-blade`, `-lunge` and `-cut` show it with its firebrand.
+
+use bevy::prelude::*;
+use mech_art::{
+    blade::Swing,
+    extras::Extras,
+    kit::{Kit, ZONES, Zone},
+    marks::Marks,
+    mech::{Drive, Mech},
+    surfaces::{LIONFISH, Livery},
+};
+
+use crate::paints::Look;
+
+pub fn look(name: &str) -> Option<Look> {
+    match name.split('-').next()? {
+        "ammonite" => {
+            let livery = Livery {
+                armor: Vec3::new(0.159, 0.130, 0.084),
+                accent: Vec3::new(0.102, 0.018, 0.007),
+                bone: Vec3::new(0.584, 0.503, 0.332),
+                sensor: Vec3::new(6.5, 2.1, 0.15),
+                wear: 0.6,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "anchorite",
+                torso: "whorl",
+                arms: "stevedore",
+                legs: "pedestal",
+                engines: "bellows",
+                right_hand: "volute",
+                left_hand: "volute",
+                ..default()
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "hermit" => {
+            let paint = |armor: [f32; 3], accent: [f32; 3], bone: [f32; 3]| Livery {
+                armor: armor.into(),
+                accent: accent.into(),
+                bone: bone.into(),
+                sensor: Vec3::new(2.0, 5.2, 6.5),
+                wear: 0.7,
+                ..LIONFISH
+            };
+            let crab = paint([0.195, 0.034, 0.009], [0.546, 0.323, 0.098], [0.361, 0.397, 0.347]);
+            let ship = paint([0.105, 0.138, 0.156], [0.258, 0.028, 0.008], [0.27, 0.319, 0.328]);
+            let mut paint = [crab; ZONES];
+            for zone in [Zone::Head, Zone::Torso, Zone::RightHand, Zone::Shoulders] {
+                paint[zone as usize] = ship;
+            }
+            let kit = Kit {
+                head: "masthead",
+                torso: "barbette",
+                arms: "bosun",
+                legs: "outrigger",
+                engines: "stokehold",
+                right_hand: "epitaph",
+                left_hand: "epitaph",
+                shoulders: "carillon",
+            };
+            Some(Look { paint, kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "thumbsplitter" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0137, 0.0497, 0.0452),
+                accent: Vec3::new(0.479, 0.0887, 0.0103),
+                bone: Vec3::new(0.397, 0.418, 0.262),
+                sensor: Vec3::new(6.5, 0.66, 0.15),
+                wear: 0.75,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "gimlet",
+                torso: "hogback",
+                arms: "pugilist",
+                legs: "hobnail",
+                engines: "catapult",
+                right_hand: "haymaker",
+                left_hand: "haymaker",
+                shoulders: "stampede",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "man_o_war" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0232, 0.0296, 0.0931),
+                accent: Vec3::new(0.2541, 0.0232, 0.1022),
+                bone: Vec3::new(0.485, 0.509, 0.604),
+                sensor: Vec3::new(3.0, 1.7, 6.5),
+                wear: 0.35,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "ocelli",
+                torso: "canopy",
+                arms: "palps",
+                legs: "pendant",
+                engines: "siphon",
+                right_hand: "medusa",
+                left_hand: "medusa",
+                shoulders: "brood",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        _ => None,
+    }
+}
+
+/// Aims, wound up and with its jaws open, unless the name says otherwise.
+pub fn pose(name: &str, m: &mut Mech) {
+    let drive = &mut m.drive;
+    (drive.aim, drive.open, drive.wound) = match name.split_once('-') {
+        Some((_, "carried")) => (0.0, 0.0, 0.0),
+        Some((_, "half")) => (1.0, 0.12, 0.5),
+        _ => (1.0, 1.0, 1.0),
+    };
+    m.drive.great = Some(Vec3::NEG_Z);
+    (m.drive.drawn, m.drive.leap, m.drive.struck) = match name.split_once('-') {
+        Some((_, "drawn")) => (1.0, 0.0, 0.0),
+        Some((_, "leap")) => (1.0, 1.0, 0.0),
+        Some((_, "struck")) => (0.0, 0.6, 1.0),
+        _ => (0.0, 0.0, 0.0),
+    };
+    if name.starts_with("man_o_war") {
+        m.drive.aim = if name.ends_with("-throw") { 1.0 } else { 0.0 };
+        m.drive.storm = if name.contains("-storm") { 1.0 } else { 0.0 };
+        if name.ends_with("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 80.0);
+            (m.drive.boost, m.drive.thrust) = (1.0, 1.0);
+        }
+    }
+    if name.ends_with("-leap") {
+        (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 200.0);
+    }
+    let swing = match name.split_once('-') {
+        Some((_, "blade")) => Some(Swing::Low),
+        Some((_, "lunge")) => Some(Swing::Lunge),
+        Some((_, "cut")) => Some(Swing::Through(0.55)),
+        _ => None,
+    };
+    if let Some(swing) = swing {
+        m.drive = Drive { bare: 1.0, heat: 0.7, swing, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
+    }
+    (0..240).for_each(|_| m.step(mech_art::moves::STEP));
+}
+
+pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
+    let (from, to) = match name.split_once('-').map_or("", |(_, side)| side) {
+        "behind" | "half" | "storm-behind" => (Vec3::new(9.0, 14.0, 31.0), Vec3::new(0.5, 10.5, 0.0)),
+        "drawn" | "leap" | "struck" => (Vec3::new(30.0, 11.0, -22.0), Vec3::new(0.0, 10.0, -3.0)),
+        "left" => (Vec3::new(-31.0, 13.0, -14.0), Vec3::new(0.0, 10.5, -3.0)),
+        "above" => (Vec3::new(10.0, 36.0, -12.0), Vec3::new(0.5, 11.0, -2.0)),
+        "carried" => (Vec3::new(-13.0, 7.0, -34.0), Vec3::new(0.5, 10.8, 0.0)),
+        _ => (Vec3::new(22.0, 10.0, -33.0), Vec3::new(0.5, 11.0, -3.0)),
+    };
+    // Its legs reach further than those of others.
+    let lens = if name.starts_with("hermit") || name.starts_with("man_o_war") { 54.0 } else { 46.0 };
+    (at + from, at + to, lens)
+}

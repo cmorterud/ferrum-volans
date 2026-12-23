@@ -1,0 +1,36 @@
+# A swarm of its own, and a core that never lets it down. Nearly never.
+name = "No Ceiling"
+
+[parts]
+legs = "heron"
+right_hand = "stormglass"
+shoulders = "wolfpack"
+left_hand = "chandelier"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+core = "floodtide"
+
+[paint]
+armor = "#8d74c4"
+accent = "#d8dce6"
+bone = "#4c4668"
+second = "#b9a7dc"
+pattern = "faded"
+sensor = "#ffffff"
+flame = "#f0ddff"
+shots = "#ffffff"
+wear = 0.3
+finish = "pearl"
+
+[marks]
+name = "Merrin Gale"
+number = 7
+emblem = "moth"
+emblem_on = "both"
+color = "#e6e9f2"
+
+[extras]
+fins = "blades"
+crest = "quills"
+cloak = "tails"
+cloth = "#d8dce6"

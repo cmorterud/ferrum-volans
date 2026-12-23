@@ -48,6 +48,65 @@ fn heavy() -> Loadout {
     ])
 }
 
+/// As in designs/ammonite.toml.
+fn ammonite() -> Loadout {
+    made_of(&[
+        (Slot::Head, "anchorite"),
+        (Slot::Torso, "whorl"),
+        (Slot::Arms, "stevedore"),
+        (Slot::Legs, "pedestal"),
+        (Slot::Engines, "bellows"),
+        (Slot::RightHand, "volute"),
+        (Slot::Fitting1, "gyros"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
+/// As in designs/hermit.toml.
+fn hermit() -> Loadout {
+    made_of(&[
+        (Slot::Head, "masthead"),
+        (Slot::Torso, "barbette"),
+        (Slot::Arms, "bosun"),
+        (Slot::Legs, "outrigger"),
+        (Slot::Engines, "stokehold"),
+        (Slot::RightHand, "epitaph"),
+        (Slot::Shoulders, "carillon"),
+        (Slot::Fitting1, "range_finder"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
+/// As in designs/thumbsplitter.toml.
+fn thumbsplitter() -> Loadout {
+    made_of(&[
+        (Slot::Head, "gimlet"),
+        (Slot::Torso, "hogback"),
+        (Slot::Arms, "pugilist"),
+        (Slot::Legs, "hobnail"),
+        (Slot::Engines, "catapult"),
+        (Slot::RightHand, "haymaker"),
+        (Slot::Shoulders, "stampede"),
+        (Slot::Fitting1, "gyros"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
+/// As in designs/man_o_war.toml.
+fn man_o_war() -> Loadout {
+    made_of(&[
+        (Slot::Head, "ocelli"),
+        (Slot::Torso, "canopy"),
+        (Slot::Arms, "palps"),
+        (Slot::Legs, "pendant"),
+        (Slot::Engines, "siphon"),
+        (Slot::RightHand, "medusa"),
+        (Slot::Shoulders, "brood"),
+        (Slot::Fitting1, "spare_tank"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -96,6 +155,9 @@ fn every_item_is_sound() {
                     Weapon::Rotary => "rotary_",
                     Weapon::Shell => "shell_",
                     Weapon::Beam => "beam_",
+                    Weapon::Coil => "coil_",
+                    Weapon::Hammer => "hammer_",
+                    Weapon::Sting => "sting_",
                     Weapon::Scatter => "scatter_",
                     Weapon::Rocket => "volley_",
                     Weapon::Rail => "rail_",
@@ -280,7 +342,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "f3975f3b3371c24e");
+    assert_eq!(sum([heavy(), gunner()]), "99450de9d785d977");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 
@@ -379,7 +441,16 @@ fn every_item_wins_fights_and_loses_some() {
 #[ignore = "prints how each item fares against the default mech, to tune by. ONLY=stampede,thresher picks some"]
 fn balance_table() {
     let rows: Vec<_> = std::thread::scope(|scope| {
-        let whole = [("(heavy)", heavy()), ("(light)", light()), ("(two cannons)", two_cannons()), ("(gunner)", gunner())];
+        let whole = [
+            ("(heavy)", heavy()),
+            ("(light)", light()),
+            ("(two cannons)", two_cannons()),
+            ("(gunner)", gunner()),
+            ("(ammonite)", ammonite()),
+            ("(hermit)", hermit()),
+            ("(thumbsplitter)", thumbsplitter()),
+            ("(man_o_war)", man_o_war()),
+        ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))
             .filter(|(name, _)| only.is_empty() || only.split(',').any(|one| one == *name))

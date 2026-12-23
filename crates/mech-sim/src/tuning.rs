@@ -84,6 +84,13 @@ tuning! {
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
         burst_cost = "50", "0" ..= "100" by "5" "% of the usual", "BURST: what the launch costs";
         burst_bot = "50", "0" ..= "100" by "5" "%", "BURST: how often the bot gets it right";
+        glide_from = "110", "80" ..= "400" by "5" "m/s", "GLIDE: pressing the afterburner's button again at this speed or faster cuts the engines and keeps the speed";
+        glide_brake = "35", "0" ..= "500" by "5" "m/s2", "GLIDE: how fast the speed bleeds off. A third of that in space";
+        glide_steer = "20", "0" ..= "360" by "5" "deg/s", "GLIDE: how far the stick can still bend its way";
+        glide_fall = "35", "0" ..= "100" by "5" "% of gravity", "GLIDE: how hard it falls";
+        glide_turn = "200", "100" ..= "500" by "10" "% of the usual", "GLIDE: how fast it turns to face where you look, and how fast its aim settles";
+        glide_regen = "60", "0" ..= "500" by "2" "energy/s", "GLIDE: refill while the engines rest";
+        glide_bot = "40", "0" ..= "100" by "5" "%", "GLIDE: how often the bot ends a launch with one";
         dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
     }
     movement {
@@ -206,6 +213,32 @@ tuning! {
         beam_brace = "55", "5" ..= "100" by "5" "% of normal", "BEAM CANNON: how fast the shooter still moves";
         beam_recoil = "50", "0" ..= "500" by "5" "m/s2", "BEAM CANNON: how hard it pushes the shooter back";
     }
+    coil {
+        coil_wind = "3", "0.2" ..= "15" by "0.1" "s", "COIL: held this long, all of it is wound. It waits like that";
+        coil_fuse = "0.3", "0" ..= "3" by "0.05" "s", "COIL: from letting go to the beam. This is the warning";
+        coil_burn = "2.6", "0.1" ..= "10" by "0.1" "s", "COIL: how long the beam burns if all of it was wound";
+        coil_vent = "5", "0.1" ..= "30" by "0.1" "s", "COIL: how long it cools after that, and less if less was wound";
+        coil_damage = "56", "0" ..= "1000" by "2" "armor", "COIL: damage, 12 times a second";
+        coil_impact = "9", "0" ..= "500" by "1" "impact", "COIL: how far each of those goes toward a stagger";
+        coil_push = "5", "0" ..= "200" by "1" "m/s", "COIL: how hard each of those shoves the target";
+        coil_turn = "16", "0" ..= "720" by "1" "deg/s", "COIL: how fast the beam swings to the aim. Lower is easier to dodge";
+        coil_reach = "1800", "50" ..= "2000" by "50" "m", "COIL: how far it reaches";
+        coil_brace = "70", "5" ..= "100" by "5" "% of normal", "COIL: how fast the shooter still moves";
+        coil_recoil = "80", "0" ..= "500" by "5" "m/s2", "COIL: how hard it pushes the shooter back";
+    }
+    hammer {
+        hammer_draw = "0.8", "0.1" ..= "5" by "0.05" "s", "HAMMERS: held this long, the springs are drawn all the way. They wait like that";
+        hammer_leap = "0.42", "0.05" ..= "3" by "0.02" "s", "HAMMERS: how long the leap lasts if nobody is in the way";
+        hammer_speed = "290", "20" ..= "800" by "10" "m/s", "HAMMERS: how fast it leaps with the springs drawn all the way";
+        hammer_turn = "110", "0" ..= "720" by "10" "deg/s", "HAMMERS: how fast the leap bends after its target. Lower is easier to dodge";
+        hammer_seeks = "170", "10" ..= "600" by "10" "m", "HAMMERS: a locked target this near is leapt at";
+        hammer_reach = "42", "5" ..= "300" by "1" "m", "HAMMERS: how far in front of them the air bursts";
+        hammer_arc = "95", "10" ..= "360" by "5" "deg", "HAMMERS: how wide it bursts";
+        hammer_damage = "560", "0" ..= "3000" by "10" "armor", "HAMMERS: damage of both, close by";
+        hammer_impact = "85", "0" ..= "500" by "5" "impact", "HAMMERS: how far that goes toward a stagger";
+        hammer_push = "110", "0" ..= "400" by "5" "m/s", "HAMMERS: how hard it throws its target";
+        hammer_reload = "1.7", "0.1" ..= "30" by "0.1" "s", "HAMMERS: from one strike until they can be drawn again";
+    }
     flares {
         flare_count = "12", "2" ..= "60" by "2" "", "FLARES: how many in a salvo";
         flare_gap = "0.07", "0" ..= "1" by "0.01" "s", "FLARES: from one pair to the next";
@@ -234,6 +267,10 @@ tuning! {
         volley_impact = "6", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
         volley_push = "5", "0" ..= "200" by "1" "m/s", "ROCKETS: how hard each shoves the target";
         volley_blast = "11", "0" ..= "60" by "1" "m", "ROCKETS: reach of a blast on a wall or the ground";
+    }
+    salvo {
+        shell_count = "1", "1" ..= "12" by "1" "", "SHELL CANNON: barrels that fire one after another on one pull";
+        shell_gap = "0.24", "0.0167" ..= "2" by "0.0167" "s", "SHELL CANNON: from one barrel to the next";
     }
     mortar {
         mortar_count = "8", "1" ..= "40" by "1" "", "MORTARS: shells in a salvo";
@@ -318,6 +355,20 @@ tuning! {
         arc_damage = "250", "0" ..= "2000" by "10" "armor", "LIGHTNING: damage to the first";
         arc_impact = "30", "0" ..= "500" by "1" "impact", "LIGHTNING: how far that goes toward a stagger";
         arc_drain = "28", "0" ..= "100" by "1" "energy", "LIGHTNING: what it takes out of the target's tank";
+    }
+    sting {
+        sting_windup = "0.5", "0" ..= "5" by "0.05" "s", "STORM: it gathers this long before it strikes, which is the warning";
+        sting_time = "2.8", "0.1" ..= "20" by "0.1" "s", "STORM: how long it can go on without a pause";
+        sting_gap = "0.2", "0.05" ..= "3" by "0.0167" "s", "STORM: from one strike at everybody near to the next";
+        sting_reload = "3.4", "0.1" ..= "30" by "0.1" "s", "STORM: how long it rests after all of it, and less after a part";
+        sting_reach = "85", "5" ..= "500" by "1" "m", "STORM: how near they have to be";
+        sting_cables = "8", "0" ..= "30" by "1" "", "STORM: how many it strikes at once. Those that find nobody strike missiles, shells and plasma";
+        sting_damage = "66", "0" ..= "1000" by "2" "armor", "STORM: damage of each strike";
+        sting_impact = "8", "0" ..= "500" by "1" "impact", "STORM: how far each goes toward a stagger";
+        sting_drain = "5", "0" ..= "100" by "1" "energy", "STORM: what each takes out of the target's tank";
+        sting_pull = "18", "0" ..= "200" by "1" "m/s", "STORM: how hard each draws the target in";
+        sting_height = "18", "0" ..= "300" by "1" "m", "STORM: this far below it, a target gets all of it";
+        sting_above = "140", "100" ..= "500" by "5" "% of the damage", "STORM: what all of it is";
     }
     fan {
         fan_windup = "0.35", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns";

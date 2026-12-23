@@ -429,6 +429,11 @@ fn hold(
             EventKind::Launched { weapon: Weapon::Scatter, .. } => pose.lean_forward.speed -= 0.45 * view.lean,
             EventKind::Launched { weapon: Weapon::Cluster, .. } => pose.lean_forward.speed -= 4.2 * view.lean,
             EventKind::Launched { weapon: Weapon::Rocket, .. } => pose.lean_forward.speed -= 0.35 * view.lean,
+            EventKind::Leapt { .. } => pose.lean_forward.speed += 6.0 * view.lean,
+            EventKind::Hammered { .. } => {
+                pose.lean_forward.speed -= 7.0 * view.lean;
+                pose.squat.speed += 8.0 * view.squat;
+            }
             EventKind::Lobbed { .. } => pose.squat.speed += 5.0 * view.squat,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
             EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
@@ -437,7 +442,9 @@ fn hold(
             EventKind::Released { .. } => pose.squat.speed += 1.6 * view.squat,
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Fan, .. } => pose.lean_forward.speed -= 0.3 * view.lean,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, .. } => {
+                pose.lean_forward.speed -= 0.3 * view.lean
+            }
             EventKind::Hit { damage, .. } => {
                 pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;
                 pose.squat.speed += (damage.to_num::<f32>() * 0.05).min(6.0) * view.squat;
@@ -465,6 +472,10 @@ fn hold(
     } else if mech.quick_ticks > 0 {
         forward = -quick.z * 0.42;
         right = quick.x * 0.42;
+    } else if mech.gliding {
+        // Nothing pushes: it hangs loose, whichever way it faces.
+        forward = -going.z / boost_speed * 0.06;
+        right = going.x / boost_speed * 0.06;
     } else if mech.dash_ticks > 0 {
         // Lying into it for as long as it burns, and further into a curve or a reversal.
         forward = -quick.z * 0.5 - push.z / 1_100.0;
@@ -595,6 +606,9 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
         (-quick - push / 900.0, 0.7 + 0.35 * turns + 0.25 * charge * charge)
     } else if mech.quick_windup > 0 {
         (-quick, 0.3)
+    } else if mech.gliding {
+        // Dark, but for what a charge draws in.
+        (back - Vec3::Y * 0.3, 0.4 * charge * charge)
     } else if mech.braced() {
         (back - Vec3::Y * 0.15, 0.15 + 0.5 * charge * charge)
     } else if in_space && !mech.grounded {

@@ -189,9 +189,15 @@ impl Volley {
                 own.rotary_windup,
                 own.rotary_recoil,
             ),
-            Weapon::Shell => {
-                (1.0, own.shell_damage, own.shell_impact, own.shell_reload, own.shell_speed, Fp::ZERO, own.shell_recoil)
-            }
+            Weapon::Shell => (
+                whole(own.shell_count),
+                own.shell_damage,
+                own.shell_impact,
+                own.shell_reload,
+                own.shell_speed,
+                Fp::ZERO,
+                own.shell_recoil,
+            ),
             Weapon::Scatter => (
                 whole(own.scatter_slugs),
                 own.scatter_damage,
@@ -268,6 +274,36 @@ impl Volley {
                 own.ward_speed,
                 Fp::ZERO,
                 own.ward_recoil,
+            ),
+            // Wound up all the way.
+            Weapon::Coil => (
+                (own.coil_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).ceil(),
+                own.coil_damage,
+                own.coil_impact,
+                own.coil_wind + own.coil_fuse + own.coil_burn + own.coil_vent,
+                Fp::ZERO,
+                own.coil_wind,
+                Fp::ZERO,
+            ),
+            // Drawn all the way, from right in front of whoever gets it.
+            Weapon::Hammer => (
+                1.0,
+                own.hammer_damage,
+                own.hammer_impact,
+                own.hammer_draw + own.hammer_leap + own.hammer_reload,
+                Fp::ZERO,
+                own.hammer_draw,
+                Fp::ZERO,
+            ),
+            // All of it, for one that stays there from first to last.
+            Weapon::Sting => (
+                (own.sting_time.to_num::<f32>() / own.sting_gap.to_num::<f32>()).round(),
+                own.sting_damage,
+                own.sting_impact,
+                own.sting_windup + own.sting_time + own.sting_reload,
+                Fp::ZERO,
+                own.sting_windup,
+                Fp::ZERO,
             ),
             // Nobody carries it: every mech has it in it.
             Weapon::Spear => (
@@ -417,7 +453,8 @@ mod tests {
                 let loadout = with(&[(slot, item.id)]);
                 let figures = weapon(slot, &loadout, &loadout, &Tuning::default());
                 // The other one stands in front of it.
-                let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -300), 0x8000)];
+                let far = if loadout.weapon(slot) == Weapon::Sting { 60 } else { 300 };
+                let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
                 let arena = Arena::new(fp_int(1_000), fp_int(1_000), Vec::new(), spawns);
                 let mut world = World::with_loadouts(arena, Tuning::default(), &[loadout, Loadout::default()]);
                 let button = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][slot.mount()];
@@ -425,7 +462,11 @@ mod tests {
                 // Held for as long as it takes to start again.
                 let ticks = (find(&figures, "Loads in").now * TICKS_PER_SECOND as f32).round() as u32;
                 for _ in 0..ticks {
-                    world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
+                    // A coil and a hammer only go off once they are let go.
+                    let wound = loadout.weapon(slot) == Weapon::Coil && world.charge(0) == Some(Fp::ONE)
+                        || world.mechs[0].drawn(&world.rig(0)) == Some(Fp::ONE);
+                    let buttons = if wound { Buttons::default() } else { button };
+                    world.step(&[Input { buttons, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
                     let shell = |kind| {
                         matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
@@ -437,10 +478,12 @@ mod tests {
                                 kind,
                                 EventKind::Launched { .. }
                                     | EventKind::Lobbed { .. }
-                                    | EventKind::Hit { weapon: Weapon::Beam, .. }
+                                    | EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. }
                                     | EventKind::Pierced { .. }
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }
+                                    | EventKind::Hammered { .. }
+                                    | EventKind::Stung { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();

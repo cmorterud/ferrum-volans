@@ -46,7 +46,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
 | Reprisal, once near misses have filled your nerve | V | L3 and R3 at once |
 | Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
-| Afterburner: hold to charge, let go to launch | E | RB |
+| Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
 | Restart | R | |
@@ -83,6 +83,12 @@ bracing. Let go, and the dash flows into the launch.
 
 Let go of any charge just as it is full and the launch is a **burst**: faster for a moment, at half the cost. The bar over the
 energy lights up and a tone sounds while it is time.
+
+**Glide** by cutting the engines: tap the afterburner's button again in the middle of a launch. The mech keeps its speed and
+its way, sinks slowly, turns twice as fast to face where you look, and its aim settles twice as fast. So fly past somebody
+and shoot behind you. The engines rest and the energy comes back. A dash out of a glide swings all of that speed round to
+where you push, and holding the afterburner's button winds up the next launch in the glide. A jump lights the engines again.
+The line you glide along is easy to lead a shot on.
 
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
 it takes time to charge and hardly turns.
@@ -158,16 +164,24 @@ in the section `nerve` of the tuning panel.
 
 ### Rival aces
 
-A duel can also be against somebody with a name. Pick them in the row under the fights, or with `--ace marrow`:
+There are six rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
 
 | | How they fight | Colors |
 |---|---|---|
 | **Marrow** | Launches straight at you and past you, and shoots only from close by. After a charge there are nearly two seconds of nothing: that is the moment | Oxide red and bone, antlers |
 | **Odile Tarn** | Circles far off, always the same way round, and gives ground as soon as you come closer | Navy and yellow, a compass |
+| **Hush** | Stays behind something until everything is loaded, comes out, spends it all at once, and dashes back out of sight. Find them while they load | Soot and dull teal, an owl |
+| **Anneke Twice** | Does what you did about half a second ago, shots included. Do something that you can answer. If you do nothing for five seconds, they start by themselves | Black and white, an eclipse |
+| **Merrin Gale** | Hardly ever lands. When the tank is empty they have to, and stand there without a shot until it is nearly full | Violet and silver, a moth |
+| **Old Patience** | Walks up to you behind a shield and never shoots first. Every shot of yours has an answer, so make it one that counts | Deep green and brass, an hourglass |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
-their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten.
+their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten. The first of Anneke's is a copy
+of yours. `--beaten 2` with `--ace` shows the third.
+
+One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
+minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
 ### What breaks
 
@@ -290,18 +304,21 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman` and `portcrane`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter` and `man_o_war`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
+
+`ammonite`, `hermit`, `thumbsplitter` and `man_o_war` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
+and their pieces go on any other mech too.
 
 | Slot | Choices, the default first |
 | --- | --- |
-| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest |
-| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
-| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
+| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin |
+| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing |
+| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, and `medusa`, a storm on cables |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
@@ -313,6 +330,28 @@ hand's trigger fires single heavy bolts from the same gun.
 `plumbline` takes both hands too. Hold the trigger for 1.2 seconds, while a thin line shows where it points, and one slug goes
 through everything on that line: walls, and everybody behind them. The line follows the aim slowly and stands still at the end,
 which is the moment to get off it. The left hand's trigger is a small rotary cannon beside the barrel.
+
+`volute` is a coil on the back and a cannon over the shoulder, and takes both hands. Hold the trigger to wind it up, three
+seconds for all of it: its chambers light up one after another, from the middle out. It stays wound for as long as you hold on. Let
+go, and after a third of a second a beam as wide as a mech burns for as long as you have wound it, up to two and a half
+seconds, and nothing calls it back. The afterburner or a stagger costs you all that is in it. The left hand's trigger fires heavy bolts.
+
+`epitaph` is three guns of a battleship, fixed to the chest, and takes both hands. One pull of the trigger fires them one after
+another, a quarter of a second apart, and each is aimed anew. Then all three are loaded, which takes a while. The left hand's
+trigger empties grapeshot from the middle one.
+
+`haymaker` is a hammer on a spring over each fist. Hold the trigger to draw the springs, which takes less than a second, and
+they stay drawn for as long as you hold on. Let go, and the mech leaps at its locked target from up to 170 m, bending after it a
+little, and strikes as soon as it is near enough, or at the end of the leap. Close by nothing hits harder, and the air in front of
+the hammers bursts for another 40 m: whoever stands in it is thrown back, and missiles and shells are swept out of it. Then
+the springs need two seconds. The left hand's trigger fires the stub guns over the knuckles. Without a
+lock it leaps where you look, which also gets you out of trouble.
+
+`medusa` is a hoop with ten cables that hang down all round. Hold the trigger, and after half a second lightning strikes from
+them five times a second for almost three seconds, at everybody within 85 m and on every side. Nobody has to aim it. It drains
+their tanks and draws them in, and it hurts more from high above, where all of it goes to ground through them. The cables that
+have nobody to strike go for missiles, shells and plasma on their way to you. What you didn't use you don't have to gather
+again. The left hand's trigger throws a single bolt of lightning a long way.
 
 `stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
 boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close
@@ -382,7 +421,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain and no burst. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst and no glide. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.

@@ -28,6 +28,10 @@ pub struct Swing {
     calms: f32,
     /// How far it can go, in radians.
     most: f32,
+    /// The way out from what it hangs round, which it doesn't swing into, and how much it is flung out that way: as
+    /// seen from what it hangs from.
+    out: Vec3,
+    pub(crate) flung: Vec3,
     /// Where it points in the world, and how fast that changes.
     way: Vec3,
     speed: Vec3,
@@ -42,6 +46,8 @@ impl Swing {
         catches: 0.0,
         calms: 1.0,
         most: 1.0,
+        out: Vec3::ZERO,
+        flung: Vec3::ZERO,
         way: Vec3::ZERO,
         speed: Vec3::ZERO,
     };
@@ -61,9 +67,26 @@ impl Swing {
         Self { about: Some(Vec3::Z), most: 0.7, stiff: 6.0, weight: 0.3, ..Self::hose() }
     }
 
+    /// The upper or the lower half of a heavy cable, one of many round a mech.
+    pub(crate) fn cable(out: Vec3, lower: bool) -> Self {
+        let out = out.with_y(0.0).normalize_or_zero();
+        let (catches, most) = if lower { (0.12, 1.1) } else { (0.085, 0.95) };
+        Self { stiff: 2.0, catches, calms: 1.5, most, out, ..Self::hose() }
+    }
+
+    /// Something that hangs from the hips, too heavy to go far.
+    pub(crate) fn keel() -> Self {
+        Self { stiff: 22.0, catches: 0.09, calms: 2.4, most: 0.7, ..Self::hose() }
+    }
+
+    /// Strikes at something that way, in the world.
+    pub(crate) fn lash(&mut self, way: Vec3) {
+        self.speed += way * 15.0;
+    }
+
     /// Moves it on by one step, and says how it is turned next to what it hangs from, which is turned like `body`.
     pub(crate) fn step(&mut self, body: Quat, moves: &Moves, dt: f32) -> Quat {
-        let rest = body * self.rest;
+        let rest = body * (self.rest + self.flung).normalize_or(self.rest);
         if self.way == Vec3::ZERO {
             self.way = rest;
         }
@@ -71,13 +94,20 @@ impl Swing {
         // It flutters in the wind.
         let wind = -moves.going + gust * (2.0 + 0.16 * moves.going.length());
         let push = (wind * self.catches).clamp_length_max(60.0) - (moves.change * 0.4).clamp_length_max(70.0);
-        let pull = push + Vec3::NEG_Y * moves.fall * self.weight + rest * self.stiff;
+        let pull = push + Vec3::NEG_Y * moves.fall * self.weight + rest * (self.stiff + 70.0 * self.flung.length());
         // Only what is across it turns it.
         self.speed += pull.reject_from_normalized(self.way) * dt;
         self.speed *= (-self.calms * dt).exp();
         self.way = (self.way + self.speed * dt).normalize_or(rest);
         if let Some(about) = self.about {
             self.way = self.way.reject_from_normalized(body * about).normalize_or(rest);
+        }
+        // Not into what it hangs round.
+        let out = body * self.out;
+        let inward = -self.way.dot(out) - 0.2;
+        if inward > 0.0 {
+            self.way = (self.way + out * inward).normalize_or(rest);
+            self.speed += out * (-self.speed.dot(out)).max(0.0);
         }
         let far = rest.angle_between(self.way);
         if far > self.most {

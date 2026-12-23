@@ -2,6 +2,7 @@
 //! moment is the readouts over a black screen, and in a scripted run whole seconds of it. The
 //! detailed look also has models to load, and each look has its own things to prepare.
 
+use crate::Options;
 use crate::look::Look;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PipelineCache, PipelineDescriptor};
@@ -54,11 +55,13 @@ pub fn plugin(app: &mut App) {
 }
 
 fn count(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>, mut known: Local<usize>) {
+    // A profile leaves things out on purpose, and what is left then needs steps that play never does.
+    let profile = main.resource::<Options>().profile;
     let mut loading = main.resource_mut::<Loading>();
     loading.waiting = pipelines.waiting_pipelines().count();
     // Each of these is missing from the picture for as long as it takes, which can be most of a second. Whatever
     // is named here should be among what `rehearse.rs` draws while the game loads.
-    if loading.ready && loading.played {
+    if loading.ready && loading.played && !profile {
         for late in pipelines.pipelines().skip(*known) {
             info!("prepared in the middle of a game: {}", described(&late.descriptor));
         }

@@ -30,10 +30,15 @@ fn input(tick: u32, mech: u32) -> Input {
     }
 }
 
-/// The arena with nothing in it that breaks, as it was when moving and fighting were approved.
+/// The arena with nothing in it that breaks, and the dash that was a burst for each press, as it was when moving
+/// and fighting were approved.
 fn bare_colony() -> World {
     let Arena { half, ceiling, solids, spawns, .. } = Arena::colony();
-    World::new(Arena::new(half, ceiling, solids, spawns), Tuning::default(), 2)
+    World::new(Arena::new(half, ceiling, solids, spawns), the_old_dash(), 2)
+}
+
+fn the_old_dash() -> Tuning {
+    Tuning { dash_holds: fp_int(0), ..Tuning::default() }
 }
 
 fn play(world: &mut World, ticks: u32) {
@@ -49,7 +54,7 @@ fn colony() -> World {
 
 /// The game as it was before a dash could be held. With that switched off it still has to play exactly the same.
 fn colony_with_the_old_dash() -> World {
-    World::new(Arena::colony(), Tuning { dash_holds: fp_int(0), ..Tuning::default() }, 2)
+    World::new(Arena::colony(), the_old_dash(), 2)
 }
 
 fn fight(mut world: World) -> String {
@@ -76,13 +81,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "0555bbc774bb632c");
+    assert_eq!(format!("{:016x}", world.checksum()), "5f5e51b7039aac51");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "78358a94f698fceb");
+    assert_eq!(fight(colony()), "69395814b1d5bd1d");
 }
 
 #[test]

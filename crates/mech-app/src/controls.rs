@@ -341,6 +341,45 @@ mod tests {
     }
 
     #[test]
+    fn both_sticks_clicked_let_a_reprisal_go_and_one_alone_still_does_what_it_did() {
+        const STICKS: [GamepadButton; 2] = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
+        for on in [true, false] {
+            let mut app = App::new();
+            app.insert_resource(Controls { playing: true, ..default() })
+                .insert_resource(Sim::new(default(), default(), crate::nerve::tuning(on), &[default(); 2]))
+                .init_resource::<ViewTuning>()
+                .init_resource::<Time<Real>>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<AccumulatedMouseMotion>()
+                .init_resource::<AccumulatedMouseScroll>()
+                .add_systems(Update, read);
+            let pad = app.world_mut().spawn(Gamepad::default()).id();
+            // What the simulation gets while these are down, and after that.
+            let mut click = |down: &[GamepadButton]| {
+                let mut got = Buttons::default();
+                for step in 0..3 {
+                    let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+                    pad.digital_mut().clear();
+                    match step {
+                        0 => down.iter().for_each(|button| pad.digital_mut().press(*button)),
+                        _ => down.iter().for_each(|button| pad.digital_mut().release(*button)),
+                    }
+                    app.update();
+                    let world = app.world().resource::<Sim>().world.clone();
+                    got = got.with(app.world_mut().resource_mut::<Controls>().take(&world).buttons);
+                }
+                (got, app.world().resource::<Controls>().tracking)
+            };
+            assert_eq!(click(&STICKS[..1]), (Buttons::BOOST, false), "{on}");
+            assert_eq!(click(&STICKS[1..]), (Buttons::default(), true), "{on}");
+            // It goes back only where both of them mean nothing else.
+            let both = if on { (Buttons::REPRISAL, true) } else { (Buttons::BOOST, false) };
+            assert_eq!(click(&STICKS), both, "{on}");
+        }
+    }
+
+    #[test]
     fn angles_reach_the_simulation_the_same_way_round() {
         let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
         let input = controls.take(&Sim::new(default(), default(), default(), &[default(); 2]).world);

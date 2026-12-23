@@ -15,7 +15,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{Blow, EventKind, Pour, PropKind, Weapon};
+use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -38,6 +38,10 @@ const SWING: f32 = 7.0;
 const SETTLES: f32 = 0.5;
 /// How far to the right it goes while a beam burns, which is the side the gun is on.
 const ASIDE: f32 = 6.5;
+/// The same with a coil on the mech's back, which hides more: to the right, and up.
+const PAST_COIL: Vec2 = Vec2::new(15.0, 5.0);
+/// `CLOSE_UP` with a coil, so that the camera goes over it and not into it.
+const OVER_COIL: f32 = 27.0;
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -159,7 +163,7 @@ fn follow(
             EventKind::Arced { .. } => chase.trauma += 0.3,
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
-            EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             // A shot that goes by is felt, the nearer the more.
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
@@ -175,7 +179,7 @@ fn follow(
 
     // A beam shakes whoever holds it for as long as it burns, and before that harder and harder.
     if let Some(full) = sim.world.charge(PLAYER).map(|full| full.to_num::<f32>()) {
-        chase.trauma = chase.trauma.max(if full >= 1.0 { 0.42 } else { 0.24 * full });
+        chase.trauma = chase.trauma.max(if sim.world.mechs[PLAYER].burns() { 0.42 } else { 0.24 * full });
     }
     if sim.world.beams.iter().any(|beam| usize::from(beam.owner) == PLAYER) {
         chase.trauma = chase.trauma.max(0.22);
@@ -281,23 +285,26 @@ fn follow(
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // The mech's own back would hide its beam.
-    let aside = if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) {
+    let coil = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
+    let aside = match (coil, mech.beam.is_some()) {
         // The great shot is as wide as a street.
-        2.6
-    } else if mech.beam.is_some() {
-        1.0
-    } else {
-        0.0
+        _ if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) => 2.6,
+        (_, false) => 0.0,
+        // Only half the way while it is wound, which can take as long as the pilot likes.
+        (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,
+        _ => 1.0,
     };
     chase.aside += (aside - chase.aside) * ease(if aside > chase.aside { 5.0 } else { 2.0 });
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
     let floor = sim.world.arena.floor.to_num::<f32>();
+    let (close_up, past) = if coil { (OVER_COIL, PAST_COIL) } else { (CLOSE_UP, Vec2::X * ASIDE) };
+    let past = past * chase.aside;
     let place = |share: f32| {
-        let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
+        let up = close_up + (view.camera_up - close_up) * share;
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
-            + look * Vec3::new(view.camera_side + ASIDE * chase.aside, 0.0, view.camera_back) * share;
+            + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back) * share;
         at.y = at.y.max(floor + CLEAR);
         at
     };

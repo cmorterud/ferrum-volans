@@ -134,7 +134,9 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                     flights.ways.insert(id, way);
                 }
             }
-            EventKind::Hit { id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Fan, by, .. } => {
+            EventKind::Hit {
+                id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan, by, ..
+            } => {
                 let guns = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == by);
                 let guns = guns.map(|ray| (vec3(ray.to) - vec3(ray.from)).normalize_or(Vec3::NEG_Z));
                 let own = flights.burns.iter().rev().filter(|burn| burn.owner == by).map(|burn| burn.way);
@@ -158,7 +160,7 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
-        mech_sim::Weapon::Beam | mech_sim::Weapon::Fan => Weapon::Ray,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone => Weapon::Rotary,

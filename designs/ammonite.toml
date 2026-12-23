@@ -1,0 +1,23 @@
+# It winds up one colossal beam in the coil on its back. Watch the coil: once it glows all the way round,
+# all of it comes out at once.
+name = "Ammonite"
+
+[parts]
+head = "anchorite"
+torso = "whorl"
+arms = "stevedore"
+legs = "pedestal"
+engines = "bellows"
+right_hand = "volute"
+shoulders = "hailstorm"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+
+[paint]
+armor = "#6f6552"
+accent = "#5a2414"
+bone = "#c9bc9c"
+sensor = "#ff9a2a"
+wear = 0.6
+flame = "#ffb45a"
+shots = "#ff9a2a"

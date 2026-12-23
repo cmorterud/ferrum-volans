@@ -51,6 +51,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/shipfall.jpg"),
             card: include_bytes!("../../assets/places/shipfall-card.jpg"),
         },
+        Place::Glacier => Showing {
+            name: "Glacier",
+            about: "Crevasses 56 m deep under an endless dusk, and thin ice over many of them. Keep moving, or it gives way.",
+            from: Vec3::new(330.0, 190.0, 620.0),
+            to: Vec3::new(20.0, 20.0, 30.0),
+            picture: include_bytes!("../../assets/places/glacier.jpg"),
+            card: include_bytes!("../../assets/places/glacier-card.jpg"),
+        },
         Place::Tether => Showing {
             name: "The Tether",
             about: "A flooded plain under a cable to orbit. When the foot of it lights up, get off the water: a surge runs out over it.",

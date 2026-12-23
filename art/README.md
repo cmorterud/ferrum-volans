@@ -29,7 +29,7 @@ It can also draw without a window, which works on a machine with no graphics car
 scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that one.
 `ice` and `ice-wall` are only drawn by name, because they are in another place.
 
-Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
+Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Of the glacier: glacier-start, glacier-edge, glacier-below, glacier-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
 Shots of places that are only ideas so far: drum, tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
 
     python export.py ../viewer/assets ideas
@@ -51,7 +51,8 @@ Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blend
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the
-game starts, and so new blocks of ice need no Blender.
+game starts, and so new blocks of ice need no Blender. The glacier is all made that way, with the help of
+`crates/mech-art/src/glacier.rs`: its ground, thin ice, icicles and mountains.
 
 The model files are large, so commit them only when a shape has really changed.
 

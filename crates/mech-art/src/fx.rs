@@ -162,6 +162,8 @@ pub struct Fx {
     puffs: Vec<Puff>,
     /// Toward the sun, which is drawn along with everything else that glows.
     pub sun: Vec3,
+    /// How far down the crevasses go, in a place that has some.
+    pub floor: f32,
 }
 
 impl Fx {
@@ -360,7 +362,8 @@ impl Fx {
             let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
             let fade = 1.0 - t;
             // Clouds roll over the ground instead of being cut off by it.
-            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire) { at.with_y(at.y.max(grown * 0.55)) } else { at };
+            let ground = if p.at.y < -1.0 { self.floor } else { 0.0 };
+            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire) { at.with_y(at.y.max(ground + grown * 0.55)) } else { at };
             match p.kind {
                 Kind::Smoke => {
                     let show = p.hide * fade.powf(1.2) * (a * 9.0).min(1.0);

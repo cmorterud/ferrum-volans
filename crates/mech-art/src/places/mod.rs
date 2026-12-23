@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod glacier;
 pub mod refinery;
 pub mod shipfall;
 pub mod tether;
@@ -29,6 +30,8 @@ pub enum Place {
     Shipfall,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
+    /// A glacier split by crevasses, in the dusk under an aurora.
+    Glacier,
     /// A flooded plain at sunset, round the foot of a cable to orbit.
     Tether,
 }
@@ -40,6 +43,7 @@ impl Place {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
+            Self::Glacier => (None, &[]),
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
         };
         Own {
@@ -54,6 +58,7 @@ impl Place {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
             Self::Refinery => refinery::sun(),
+            Self::Glacier => glacier::sun(),
             Self::Tether => tether::sun(),
         }
     }
@@ -189,6 +194,7 @@ pub struct Scenery<'w> {
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
+    dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     tether: ResMut<'w, Assets<tether::TetherMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
@@ -208,6 +214,7 @@ impl Scenery<'_> {
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
+            Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
         };
         commands.insert_resource(backdrop);

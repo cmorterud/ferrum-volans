@@ -11,7 +11,7 @@
 //! Each side begins with some strength, and every loss costs it some. What is destroyed comes back from
 //! above in waves, until one side has no strength left and has lost.
 
-use crate::arena::Arena;
+use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::combat::{Weapon, degrees, lead};
 use crate::loadout::Loadout;
@@ -159,11 +159,20 @@ impl Troop {
         self.position + Vec3Fp::up(up).with_flat(right.scaled(side) + ahead.scaled(front))
     }
 
-    /// Goes one tick along its heading, and falls if there is nothing under it.
-    fn walk(&mut self, tuning: &Tuning, ground: &mut Ground) -> Option<Fp> {
+    /// Goes one tick along its heading, and falls if there is nothing under it. Down in a crevasse its thrusters
+    /// lift it out, unless its target is down there too: `follows` is that.
+    fn walk(&mut self, tuning: &Tuning, ground: &mut Ground, follows: bool) -> Option<Fp> {
+        /// How fast it rises, and how high over the edge.
+        const RISE: Fp = fp_int(26);
+        const OVER: Fp = fp_int(8);
+        let sunk = self.position.y < 0 || self.velocity.y > 0 && self.position.y < OVER;
+        let rises = ground.arena.floor < 0 && sunk && !follows;
+        self.grounded &= !rises;
         let flat = self.velocity.flat().approach(self.heading.scaled(tuning.troop_speed), per_tick(tuning.troop_accel));
         self.velocity = self.velocity.with_flat(flat);
-        if !self.grounded {
+        if rises {
+            self.velocity.y = approach(self.velocity.y, RISE, per_tick(tuning.gravity));
+        } else if !self.grounded {
             // It brakes on its thrusters for the last of the way down.
             let most = if self.position.y > 45 { DROP_SPEED } else { DROP_SPEED / 3 };
             self.velocity.y = approach(self.velocity.y, -most, per_tick(tuning.gravity * 3 / 2));
@@ -203,7 +212,9 @@ fn muster(arena: &Arena, side: usize, full: usize, light: usize) -> [Vec<Vec3Fp>
         let clear = |at: &Vec2Fp| {
             let room = fp_int(6);
             let inside = at.x.abs().max(at.z.abs()) < arena.half - room;
-            inside && !arena.standing(&whole).any(|(solid, _)| solid.under(*at, room))
+            // The ground may be made of blocks too, with holes between them. Thin ice is no place to wait.
+            let taken = |(solid, prop): (&Solid, Option<usize>)| (prop.is_some() || solid.max.y > 0) && solid.under(*at, room);
+            inside && arena.ground_at(*at) == 0 && !arena.standing(&whole).any(taken)
         };
         let mut found: Vec<Vec3Fp> = places.filter(clear).take(count).map(|at| Vec3Fp::ZERO.with_flat(at)).collect();
         // No arena is this full, but nobody may be left without a place.
@@ -296,7 +307,8 @@ impl World {
                 surge.hop(self.tick, at, velocity, grounded);
             }
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
-            if let Some(speed) = troop.walk(&self.tuning, &mut ground) {
+            let follows = troop.target.is_some_and(|target| units[usize::from(target)].position.y < 0);
+            if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });
             }
             smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, me)));

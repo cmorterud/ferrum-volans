@@ -33,8 +33,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var color = vec3(0.004, 0.008, 0.021);
     // What is ahead crowds together and turns blue, and what is astern spreads out and turns red.
-    color += vec3(0.09, 0.2, 0.42) * exp(-ahead * 2.6) + vec3(0.35, 0.72, 1.0) * exp(-ahead * 11.0) * 0.9;
-    color += vec3(0.2, 0.066, 0.02) * exp(-astern * 2.7) + vec3(1.0, 0.45, 0.16) * exp(-astern * 9.0) * 0.55;
+    color += vec3(0.045, 0.11, 0.25) * exp(-ahead * 2.9) + vec3(0.35, 0.72, 1.0) * exp(-ahead * 11.0) * 0.9;
+    color += vec3(0.12, 0.036, 0.014) * exp(-astern * 2.6) + vec3(1.0, 0.45, 0.16) * exp(-astern * 9.0) * 0.55;
 
     let still = textureSampleLevel(stars, stars_sampler, vec3(d.x, d.y, -d.z), 0.0).rgb;
     color += still * mix(vec3(0.55, 0.36, 0.28), vec3(0.6, 0.8, 1.05), smoothstep(-0.7, 0.7, -d.z)) * 0.7;

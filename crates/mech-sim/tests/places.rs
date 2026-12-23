@@ -152,13 +152,23 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    let mut world = world(Place::Shipfall);
+    assert_eq!(fought(Place::Shipfall), "1713d0530b9bea2c");
+}
+
+#[test]
+fn a_fight_on_the_starship_reaches_the_known_checksum() {
+    assert_eq!(fought(Place::Headlong), "7a38b88b56fc38e5");
+}
+
+/// The checksum after two minutes of two bots.
+fn fought(place: Place) -> String {
+    let mut world = world(place);
     let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
     for _ in 0..7_200 {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "1713d0530b9bea2c");
+    format!("{:016x}", world.checksum())
 }
 
 /// The place is part of the arena, so two worlds in different places are different.

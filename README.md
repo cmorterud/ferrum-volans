@@ -2,8 +2,8 @@
 
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
-Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, or in the wreck
-of a warship on an ice moon. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
+of a warship on an ice moon, or on the back of a starship at full speed. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 
 ## Play it
 
@@ -85,6 +85,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **headlong**: the back of a starship at full speed, with the stars racing by. **Cargo tracks** run the length of its
+  hull and carry whoever is on them, or low over them, at 100 m/s: the blue ones to the bow, the amber ones to the
+  engines. Boosting along one adds up, and an afterburner on one is the fastest there is. Your speed stays with you for
+  a moment when you leave it. The one on your right at the start goes your way.
 
 ## Build a mech
 
@@ -181,7 +185,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
-- An arena is a list of blocks, props and vents. The colony's is in `mech-sim/src/arena.rs` and each other place
+- An arena is a list of blocks, props, vents and lanes. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models
   and pictures that only it needs, which are loaded when a fight goes there, and `paint` there has its materials.

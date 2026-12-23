@@ -12,9 +12,10 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
     shader::ShaderRef,
 };
 use std::f32::consts::PI;
@@ -110,6 +111,16 @@ impl Material for StreakMaterial {
     }
     fn enable_shadows() -> bool {
         false
+    }
+    /// A ribbon turns to the camera with either side.
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
     }
 }
 
@@ -269,7 +280,7 @@ fn track(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lane: &
         part(scenery, commands, parent, "liner_track", Transform::from_xyz(middle.x, 0.0, along), false);
     }
     // Cold light runs to the bow, and warm light to the engines.
-    let color = if lane.flow < 0.0 { Vec3::new(0.16, 0.62, 1.15) } else { Vec3::new(1.15, 0.5, 0.12) };
+    let color = if lane.flow < 0.0 { Vec3::new(0.16, 0.62, 1.15) } else { Vec3::new(1.0, 0.43, 0.1) };
     let sheet = Rectangle::new(size.x, size.y).mesh().build().rotated_by(Quat::from_rotation_x(-PI / 2.0));
     commands.spawn((
         Mesh3d(scenery.workshop.meshes.add(sheet)),
@@ -280,6 +291,13 @@ fn track(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lane: &
         NotShadowReceiver,
         ChildOf(parent),
     ));
+}
+
+/// Whether something that flies along z here would meet the ship, or whoever fights on it.
+fn through_the_ship(x: f32, y: f32) -> bool {
+    // Its tail fins stand higher than anybody can fly.
+    let top = if (400.0..750.0).contains(&x.abs()) { 780.0 } else { 540.0 };
+    x.abs() < 1_400.0 && y > -650.0 && y < top
 }
 
 /// Flat ribbons that lie along z and turn to the camera. streaks.wesl has the other end of this.
@@ -305,22 +323,22 @@ impl Ribbons {
     }
 
     fn stars(&mut self) {
-        const COUNT: usize = 11_000;
+        const COUNT: usize = 24_000;
         let mut dice = Dice(77);
         while self.points.len() < COUNT * 4 {
             // As many between 1 and 2 km off as between 10 and 20.
-            let off = 1_050.0 * (dice.unit() * 28.0_f32.ln()).exp();
+            let off = 600.0 * (dice.unit() * 40.0_f32.ln()).exp();
             let (sin, cos) = (dice.unit() * PI * 2.0).sin_cos();
             let (x, y) = (cos * off, sin * off);
             // Not through the ship, and not through where the fight is.
-            if x.abs() < 1_450.0 && y > -700.0 && y < 1_000.0 {
+            if through_the_ship(x, y) {
                 continue;
             }
             let z = dice.spread(12.0 * off);
-            let bright = 0.12 + 0.75 * dice.unit().powi(5);
+            let bright = 0.26 + 0.95 * dice.unit().powi(5);
             let tint = Vec3::new(0.62, 0.8, 1.0).lerp(Vec3::new(1.0, 0.86, 0.7), dice.unit().powi(3));
-            let long = dice.range(170.0, 420.0) * (off / 1_500.0).powf(0.35);
-            let wide = off * dice.range(0.0006, 0.0013) * (0.7 + bright);
+            let long = dice.range(230.0, 520.0) * (off / 1_500.0).powf(0.8);
+            let wide = off * dice.range(0.0007, 0.0013) * (0.7 + bright);
             self.add(Vec3::new(x, y, z), Vec2::new(long, wide), (tint * bright).extend(1.0));
         }
     }
@@ -358,6 +376,6 @@ mod tests {
     fn no_star_flies_through_the_fight() {
         let mut ribbons = Ribbons::default();
         ribbons.stars();
-        assert!(ribbons.points.iter().all(|at| at.x.abs() >= 1_450.0 || at.y <= -700.0 || at.y >= 1_000.0));
+        assert!(ribbons.points.iter().all(|at| at.x.abs() > 1_000.0 || at.y < 0.0 || at.y > 450.0));
     }
 }

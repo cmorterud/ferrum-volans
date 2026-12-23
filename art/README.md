@@ -38,11 +38,11 @@ Shots of places that are only ideas so far: drum, tether, forge, cloud. Their sh
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py` and `blender/shipfall.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/shipfall.py` and `blender/headlong.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall headlong
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
 

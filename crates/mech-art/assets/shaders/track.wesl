@@ -9,6 +9,7 @@ import bevy_pbr::render::mesh_view_bindings::globals;
 // From one mark to the next, in metres.
 const APART: f32 = 25.0;
 
+// Its color is light, and is added to what little the dark bed lets through.
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let way = sign(light.w);
@@ -25,5 +26,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Every fourth one is brighter, which can be seen from the other end of the ship.
     let fourth = select(0.7, 1.5, fract(floor(s) / 4.0) < 0.2);
     let rail = smoothstep(0.05, 0.0, abs(x - 0.9)) * 1.1;
-    return vec4(light.rgb * (arrows * mix(1.0, fourth, clear) + rail + 0.05), 1.0);
+    return vec4(light.rgb * (arrows * mix(1.0, fourth, clear) + rail + 0.03), 0.8);
 }

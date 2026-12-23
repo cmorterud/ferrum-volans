@@ -90,18 +90,33 @@ def strakes(p, quad, tall, long, paint, h=0.5, gap=0.3, other=None, odds=0.12):
                     p.plate(inner, "liner_dark", 0.12, 0, 0.05, n=n)
 
 
-def band(p, half, y, z0, z1, every=5.0, dark=0.25):
-    """A row of windows on a face toward +y, set back behind a sill."""
-    block_box(p, -half, half, y - 0.4, y + 0.7, z0 - 0.8, z0, "liner_dark", 0.12)
-    block_box(p, -half, half, y - 0.4, y + 0.7, z1, z1 + 0.8, "liner_dark", 0.12)
+def band(p, half, y, z0, z1, every=14.0, dark=0.35):
+    """A row of long windows on a face toward +y, set back behind a sill."""
+    middle, tall = (z0 + z1) / 2, min(2.6, z1 - z0) / 2
+    p.add(out(-half, half, z0, z1, y - 0.1), [(0, 1, 2, 3)], "liner_dark", solid=False)
+    face_out(p)
     n = max(1, round(2 * half / every))
     for i in range(n):
         a, b = -half + 2 * half * i / n, -half + 2 * half * (i + 1) / n
+        block_box(p, b - 0.5, b + 0.5, y - 0.4, y + 1.0, z0, z1, "liner", 0.12)
         if p.rng.random() < dark:
-            p.plate(out(a + 0.2, b - 0.2, z0, z1, y), "recess", 0.1, 0.05, 0.03)
             continue
-        p.add(out(a + 0.3, b - 0.3, z0, z1, y + 0.1), [(0, 1, 2, 3)], "liner_lit", solid=False)
+        p.add(out(a + 1.4, b - 1.4, middle - tall, middle + tall, y + 0.1), [(0, 1, 2, 3)], "liner_lit", solid=False)
         face_out(p)
+
+
+def ribs(p, half, y, z0, z1):
+    """A deep band of machinery on a face toward +y: ribs, pipes behind them, and some of it hot."""
+    p.add(out(-half, half, z0, z1, y - 1.2), [(0, 1, 2, 3)], "recess", solid=False)
+    face_out(p)
+    for f in (0.28, 0.7):
+        p.cyl((-half, y - 0.4, z0 + (z1 - z0) * f), (half, y - 0.4, z0 + (z1 - z0) * f), min(1.1, (z1 - z0) * 0.13), "steel", 8, ch=0)
+    n = max(2, round(half / 4.5))
+    for i in range(n + 1):
+        x = -half + 2 * half * i / n
+        block_box(p, x - 0.6, x + 0.6, y - 1.2, y + 1.3, z0, z1, "liner_dark", 0.2)
+        if i < n and p.rng.random() < 0.3:
+            block_box(p, x + 1.4, x + 2 * half / n - 1.4, y - 1.2, y - 0.2, z0 + 0.8, z1 - 0.8, "liner_heat", 0.1)
 
 
 def lights(p, x0, x1, y0, y1, z, paint="liner_glow", wide=0.5):
@@ -111,23 +126,35 @@ def lights(p, x0, x1, y0, y1, z, paint="liner_glow", wide=0.5):
 
 def flat_top(p, w, d, h, cut):
     """A roof to land on, with its long plates along the ship and an edge of light."""
-    e = 2.4
+    e = 2.4 if cut < 5 else cut * 0.8
+    if cut >= 5:
+        # The long corners, which the rows of plates leave out.
+        p.add([q + V(0, 0, -0.25) for q in outline(w, d, 2.6, cut, h)], [tuple(range(8))], "liner_deck", solid=False)
+        if normal_of([p.v[i] for i in p.f[-1]]).z < 0:
+            p.f[-1] = tuple(reversed(p.f[-1]))
     strakes(p, [V(w / 2 - e, -d / 2 + e, h - 0.5), V(w / 2 - e, d / 2 - e, h - 0.5), V(-w / 2 + e, d / 2 - e, h - 0.5), V(-w / 2 + e, -d / 2 + e, h - 0.5)],
             min(13, max(6, w / 5)), 34, "liner_deck", 0.45, 0.35, "liner", 0.12)
     for s in (1, -1):
         if d > 40:
-            lights(p, s * (w / 2 - 1.7), s * (w / 2 - 1.7), -d / 2 + cut + 2, d / 2 - cut - 2, h, wide=0.45)
+            run = min(cut * 2.4, d * 0.3)
+            lights(p, s * (w / 2 - 2.6), s * (w / 2 - 2.6), -d / 2 + run + 1, d / 2 - run - 1, h, wide=0.45)
+
+
+def outline(w, d, i, cut, z):
+    """A slice of something drawn out along the ship: its corners are cut off long, like a boat's."""
+    a, b, run = w / 2 - i, d / 2 - i, min(cut * 2.4, d * 0.3)
+    return [V(a - cut, b, z), V(cut - a, b, z), V(-a, b - run, z), V(-a, run - b, z), V(cut - a, -b, z), V(a - cut, -b, z), V(a, run - b, z), V(a, b - run, z)]
 
 
 def skin(p, w, d, h, bands=(), stripe=None, cut=None, low="liner_dark", tall=9.0, lean=2.2):
     """The ship's outside: rows of long white plates over a dark skirt, corners cut off, windows in
-    `bands`, given as (from, to) heights, and a painted stripe."""
-    cut = cut or min(11.0, min(w, d) * 0.22)
+    `bands`, given as (from, to, what is in them), and a painted stripe."""
+    cut = cut or min(9.0, w * 0.16)
     skirt = min(7.0, h * 0.2)
     top = h - 0.5
     block_box(p, -w / 2 + 2.6, w / 2 - 2.6, -d / 2 + 2.6, d / 2 - 2.6, 0, h - 1, "recess", 0.1)
     levels = [(0.0, skirt, 1.8, 0.6, low)]
-    marks = sorted([(a, b, None) for a, b in bands] + ([(*stripe, "liner_band")] if stripe else []))
+    marks = sorted([(a, b, what) for a, b, what in bands] + ([(*stripe, "liner_band")] if stripe else []))
     z = skirt
     for a, b, paint in marks:
         if a > z + 1.5:
@@ -140,12 +167,13 @@ def skin(p, w, d, h, bands=(), stripe=None, cut=None, low="liner_dark", tall=9.0
         z = shoulder
     levels.append((z, top, 0.6, lean, "liner"))
     for z0, z1, i0, i1, paint in levels:
-        rings = [rect_ring(w - 2 * i, w - 2 * i, d / 2 - i, i - d / 2, cut, z) for i, z in ((i0, z0), (i1, z1))]
-        if paint is None:
-            # Windows, behind the plates over and under them.
+        rings = [outline(w, d, i, cut, z) for i, z in ((i0, z0), (i1, z1))]
+        if paint in (band, ribs):
+            # Behind the plates over and under it.
+            run = min(cut * 2.4, d * 0.3)
             for turn, far, width in sides(w, d):
                 with p.at(rot=(0, 0, -turn)), p.at((0, far, 0)):
-                    band(p, width / 2 - cut, -2.3, z0 + 0.8, z1 - 0.8)
+                    paint(p, width / 2 - (cut if turn in (0, 180) else run), -2.3, z0, z1)
             continue
         for i in range(8):
             q = [rings[0][i], rings[0][(i + 1) % 8], rings[1][(i + 1) % 8], rings[1][i]]
@@ -154,9 +182,9 @@ def skin(p, w, d, h, bands=(), stripe=None, cut=None, low="liner_dark", tall=9.0
                 q = [q[1], q[0], q[3], q[2]]
             if (q[1] - q[0]).length < 1.0:
                 continue
-            strakes(p, q, tall, 26 if paint == "liner" else 18, paint, 0.6, 0.3, "liner_dark" if paint == "liner" else None, 0.08)
+            strakes(p, q, tall, 44 if paint == "liner" else 24, paint, 0.6, 0.3, "liner_dark" if paint == "liner" else None, 0.03)
     # The rim that carries the roof.
-    p.loft([rect_ring(w - 2 * i, w - 2 * i, d / 2 - i, i - d / 2, cut, z) for i, z in ((lean + 1, h - 1.4), (lean + 0.2, h - 0.2), (lean + 0.9, h - 0.1))], "liner_dark")
+    p.loft([outline(w, d, i, cut, z) for i, z in ((lean + 1, h - 1.4), (lean + 0.2, h - 0.2), (lean + 0.9, h - 0.1))], "liner_dark")
     flat_top(p, w, d, h, cut)
 
 
@@ -170,12 +198,11 @@ def works(p, w, d, h):
         return
     bands, z = [], 0.0
     if h > 30:
-        z = h * rng.uniform(0.34, 0.42)
-        bands.append((z, z + 5.0))
+        z = h * rng.uniform(0.3, 0.4)
+        kinds = [band, ribs] if rng.random() < 0.5 else [ribs, band]
+        bands.append((z, z + (5.0 if kinds[0] is band else min(11.0, h * 0.18)), kinds[0]))
         if h > 66:
-            bands.append((z + 11, z + 16))
-        if h > 110:
-            bands.append((h * 0.72, h * 0.72 + 5))
+            bands.append((h * 0.68, h * 0.68 + (5.0 if kinds[1] is band else h * 0.12), kinds[1]))
     stripe = (h * 0.86, h * 0.86 + min(5, h * 0.08)) if h > 40 else None
     if stripe and bands and stripe[0] < bands[-1][1] + 2:
         stripe = None
@@ -311,7 +338,7 @@ def hangar_wall(p, w, d, h):
     for s in (1, -1):
         with p.at(rot=(0, 0, 90 if s < 0 else -90)), p.at((0, w / 2 - 1.2, 0)):
             strakes(p, out(-d / 2 + 1, d / 2 - 1, 8, 24, 0), 8, 26, "liner", 0.7, 0.3, "liner_dark", 0.1)
-            band(p, d / 2 - 5, -0.6, 27, 32, 6, 0.35)
+            band(p, d / 2 - 5, -0.6, 26, 33, 10, 0.35)
             strakes(p, out(-d / 2 + 1, d / 2 - 1, 35, h, 0), 7, 30, "liner", 0.7, 0.3, "liner_dark", 0.1)
             strakes(p, out(-d / 2 + 1, d / 2 - 1, 0, 8, 0), 8, 14, "liner_dark", 0.6, 0.3)
             for i in range(n + 1):
@@ -369,7 +396,7 @@ def barrel(p, w, d, h):
 def tower(p, w, d, h):
     """The two upper parts of the citadel. From the top one the ship is flown."""
     if w > 40:
-        skin(p, w, d, h, bands=[(14, 19), (28, 33), (42, 47)], stripe=(62, 66), cut=11, tall=8)
+        skin(p, w, d, h, bands=[(16, 20, band), (30, 40, ribs), (48, 52, band)], stripe=(62, 66), tall=8)
         for s in (1, -1):
             for x in (-15, 15):
                 block_box(p, x - 1, x + 1, s * (d / 2 - 1) - 1, s * (d / 2 - 1) + 0.9, 6, 60, "liner_dark", 0.4)
@@ -380,7 +407,7 @@ def tower(p, w, d, h):
     p.armor([ring(35.5, 0.6), ring(42, 0.6), ring(h - 0.6, 3)], "liner", 13, 0.6, 0.3, calm=0.7, extra=0.15, caps=("liner_dark", "liner_deck"), mats={(0, 0): "liner_band", (0, 4): "liner_band"})
     for turn, far, width in sides(w, d):
         with p.at(rot=(0, 0, -turn)), p.at((0, far, 0)):
-            band(p, width / 2 - 7.4, -2.6, 29, 34.6, 4.0, 0.0)
+            band(p, width / 2 - 7.4, -2.6, 28.4, 35.2, 8.0, 0.0)
     p.cyl((0, -8, h - 1), (0, -8, h + 40), 1.3, "liner", 12, r2=0.4)
     for z, r in ((h + 10, 9), (h + 20, 6.5), (h + 30, 4)):
         p.beam((-r, -8, z), (r, -8, z), 0.7, 0.7, "steel", 0.08)
@@ -396,7 +423,7 @@ def block(w, d, h):
         radiator(p, w, d, h)
     elif w == 14:
         fin(p, w, d, h)
-    elif w == 9:
+    elif w == 8:
         barrel(p, w, d, h)
     elif (w, d) == (20, 30):
         leg(p, w, d, h)
@@ -580,7 +607,7 @@ def stern():
                 block_box(p, x - 4, x + 4, -62, -24, 6 + k * 9, 9 + k * 9, "liner_heat", 0.3)
         for x, z, r in ((250, 190, 170), (690, 130, 190)):
             y = -400
-            p.lathe((s * x, y, z), (s * x, y - 1500, z), [(0, r * 0.3, "liner_glow"), (12, r * 0.46, "liner_glow"), (14, r * 0.5, "liner_dark"), (40, r * 0.8, "liner"), (110, r, "liner"), (170, r * 1.03, "liner"), (172, r * 0.96, "liner_heat"), (196, r * 0.96, "liner_heat"), (198, r * 1.04, "liner_band"), (260, r * 1.05, "liner"),
+            p.lathe((s * x, y, z), (s * x, y - 1500, z), [(0, r * 0.06, "liner_dark"), (18, r * 0.3, "liner_dark"), (60, r * 0.44, "steel"), (92, r * 0.5, "recess"), (92, r * 0.74, "liner_glow"), (84, r * 0.77, "liner_dark"), (20, r * 0.82, "liner"), (110, r, "liner"), (170, r * 1.03, "liner"), (172, r * 0.96, "liner_heat"), (196, r * 0.96, "liner_heat"), (198, r * 1.04, "liner_band"), (260, r * 1.05, "liner"),
                     (560, r * 1.06, "liner"), (562, r * 0.97, "liner_heat"), (600, r * 0.97, "liner_heat"), (602, r * 1.05, "liner"), (960, r * 0.96, "liner_dark"), (1010, r * 0.8, "liner_dark"), (1020, r * 0.84, "steel"), (1500, r * 1.12, "burnt"), (1490, r * 1.05, "liner_glow"), (1040, r * 0.6, "liner_glow")], "liner", 40)
             for i in range(10):
                 t = 2 * math.pi * i / 10

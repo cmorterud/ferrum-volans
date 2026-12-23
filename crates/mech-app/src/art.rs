@@ -163,7 +163,8 @@ fn build(
         height: vent.height.to_num(),
     });
     let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
-    let lanes = arena.lanes.iter().map(|lane| places::Lane { min: flat(lane.min), max: flat(lane.max), flow: lane.flow.z.to_num() });
+    let lanes =
+        arena.lanes.iter().map(|lane| places::Lane { min: flat(lane.min), max: flat(lane.max), flow: lane.flow.z.to_num() });
     let arena =
         places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect(), lanes: lanes.collect() };
     scenery.raise(&mut commands, root, place, &arena);

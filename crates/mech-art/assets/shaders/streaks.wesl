@@ -32,7 +32,7 @@ fn vertex(v: Vertex) -> Ribbon {
         p.z = z - floor(z / turn) * turn - turn * 0.5;
         // Gone before it gets so far ahead or astern that all of them would run together.
         let share = off / max(abs(p.z), 1.0);
-        glow *= smoothstep(0.09, 0.3, share);
+        glow *= smoothstep(0.045, 0.14, share);
         // Blue ahead and red astern.
         glow *= mix(vec3(0.75, 0.95, 1.2), vec3(1.2, 0.85, 0.7), smoothstep(-2.0, 2.0, p.z / off));
         p.z -= long * corner.y;
@@ -55,15 +55,16 @@ fn vertex(v: Vertex) -> Ribbon {
     return out;
 }
 
+// No alpha: it only adds light.
 @fragment
 fn fragment(in: Ribbon) -> @location(0) vec4<f32> {
     let across = 1.0 - in.at.x * in.at.x;
     if in.star > 0.5 {
         // Bright at its head, and drawn out behind.
         let tail = (1.0 - in.at.y) * smoothstep(0.0, 0.04, in.at.y);
-        return vec4(in.color * across * tail, 1.0);
+        return vec4(in.color * across * tail, 0.0);
     }
     let fade = pow(1.0 - in.at.y, 2.2);
     let flicker = 0.93 + 0.07 * sin(globals.time * 31.0 + in.at.y * 40.0);
-    return vec4(in.color * across * across * fade * flicker, 1.0);
+    return vec4(in.color * across * across * fade * flicker, 0.0);
 }

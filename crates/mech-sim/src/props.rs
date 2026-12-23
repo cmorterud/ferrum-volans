@@ -27,6 +27,9 @@ pub enum PropKind {
     /// A block of a ship's section. Nothing that anybody carries breaks it: it goes when its section does, and
     /// that is up to the mission.
     Section,
+    /// A girder that hangs in a roof and may come down. Until it has it counts as broken, and nothing touches it.
+    /// Once it lies there it can be cut in two, or gone through.
+    Girder,
 }
 
 /// Something that breaks, as it stands when a game starts.
@@ -61,6 +64,7 @@ impl PropKind {
             Self::Gate => tuning.gate_armor,
             Self::House => tuning.house_armor,
             Self::Section => Fp::MAX,
+            Self::Girder => tuning.girder_armor,
         }
     }
 
@@ -68,7 +72,7 @@ impl PropKind {
     pub fn smash_speed(self, tuning: &Tuning) -> Fp {
         match self {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
-            Self::Barrier | Self::Gate | Self::House => tuning.smash_wall_speed,
+            Self::Barrier | Self::Gate | Self::Girder | Self::House => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
             Self::Section => Fp::MAX,
         }
@@ -378,11 +382,11 @@ mod tests {
                 wrong.push(format!("{prop:?} is in {other:?}"));
             }
             let under = arena.solids.iter().chain(props.iter().map(|prop| &prop.solid));
-            // Thin ice lies between what it is frozen to.
+            // Thin ice lies between what it is frozen to, and a plate of a deck between beams.
             // In space everything floats.
             let stands = arena.space.is_some()
                 || prop.solid.min.y == 0
-                || prop.kind == PropKind::Crust && prop.solid.max.y == 0
+                || matches!(prop.kind, PropKind::Crust | PropKind::Section) && prop.solid.max.y == 0
                 || under.into_iter().any(|under| under.max.y == prop.solid.min.y && prop.solid.overlaps_from_above(under));
             if !stands {
                 wrong.push(format!("{prop:?} hangs in the air"));

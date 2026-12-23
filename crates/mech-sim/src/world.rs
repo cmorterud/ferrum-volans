@@ -260,6 +260,23 @@ pub enum EventKind {
     BrokeAway {
         section: usize,
     },
+    /// This hall of a burning ship has had enough: its gate blows open and the fire comes, by its place in
+    /// [`crate::HALLS`].
+    HallGoes {
+        hall: usize,
+    },
+    /// A girder of its roof or a plate of its deck begins to give way, and then it is down. They are counted as in
+    /// [`crate::Blaze::loose`].
+    GivesWay {
+        loose: usize,
+    },
+    CameDown {
+        loose: usize,
+    },
+    /// A girder came down on this mech.
+    Crushed {
+        damage: Fp,
+    },
     /// A spar of the fortress that walks is lifted, or shot through at its joint.
     SparLifts {
         spar: usize,
@@ -274,7 +291,7 @@ pub enum EventKind {
     },
     /// Too many are gone, and it is about to go down. Then it does, onto this place.
     Groans,
-    CameDown {
+    GiantDown {
         at: Vec3Fp,
     },
     /// It is about to heave, and does.
@@ -398,6 +415,7 @@ impl World {
         self.beams.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        self.slow_the_rival();
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
         let pressed = |button| move |(mech, input): (&Mech, &Input)| input.buttons.has(button) && !mech.held.has(button);
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
@@ -457,6 +475,7 @@ impl World {
         self.march();
         self.earth(&before);
         self.fall();
+        self.burn_down();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
@@ -491,6 +510,7 @@ impl World {
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
             "mission" => self.mission.is_some(),
+            "blaze" => self.blaze().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

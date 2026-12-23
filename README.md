@@ -242,9 +242,9 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one, and `--mission perigee` the other. What to do is at the top of the screen, and
-orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from the last
-goal, or start over.
+`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee` and
+`--mission flashover`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
+of your armor. Once you are destroyed you can go on from the last goal, or start over.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -258,6 +258,12 @@ goal, or start over.
   afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
   in the middle of the head's face, so stand straight in front of that, hold the trigger until it is charged, and let go.
   The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
+- **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
+  firebrand, which never goes out in here. The view follows your rival, so that your blade is between you and theirs. Look at them
+  and you catch what they strike with, until **GUARD** runs out. The same goes for them: keep at them until their guard breaks,
+  or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
+  time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
+  out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
 
 ## Where you fight
 
@@ -563,6 +569,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
   `mech-art/src/places/gravamen.rs`, which moves the sections, the fire on the hull and the sky.
+- The duel of flashover is a mission as well. `mech-sim/src/blaze.rs` has how the halls burn and what comes down when, and
+  `fencer.rs` how a bot fights where there is nothing but blades; their numbers are the `[blaze]` part of the tuning.
+  `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
+  material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
+  with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

@@ -3,10 +3,12 @@
 
 use crate::arrival::Names;
 use crate::bindings::{Act, Bindings};
+use crate::candlemas;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::hands::Hands;
 use crate::menu::Menu;
+use crate::mission;
 use crate::panel;
 use crate::resolution::Backdrop;
 use crate::sim::Sim;
@@ -48,13 +50,19 @@ fn put_away(
     bare: Res<Bare>,
     controls: Res<Controls>,
     sim: Option<Res<Sim>>,
-    mut others: Query<(Entity, &mut Node, Option<&PutAway>, Has<Names>), (Without<ChildOf>, Without<Cover>, Without<Backdrop>)>,
+    mut others: Query<
+        (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
+        (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
+    >,
 ) {
     let away = editor.is_open() || menu.is_open() || controls.away || bare.0;
     // Only who it is, while an ace arrives.
-    let watching = sim.is_some_and(|sim| sim.watching().is_some());
-    for (entity, mut node, put, names) in &mut others {
-        let away = away || (watching && !names);
+    let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
+    // And only how it ended, once there is no mech left to look at.
+    let outside = sim.as_ref().is_some_and(|sim| candlemas::is_outside(sim));
+    let told = sim.is_some_and(|sim| mission::told(&sim));
+    for (entity, mut node, put, names, verdict) in &mut others {
+        let away = away || (watching && !names) || (outside && !(verdict && told));
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

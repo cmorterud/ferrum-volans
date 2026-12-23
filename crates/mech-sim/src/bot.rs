@@ -4,6 +4,7 @@
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
 use crate::duelist::Duelist;
+use crate::fencer::Fencer;
 use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
@@ -54,6 +55,7 @@ pub struct Bot {
     /// How readily it draws its blade, from 0 for never to 100.
     pub(crate) blade: u8,
     pub(crate) duelist: Duelist,
+    pub(crate) fencer: Fencer,
     /// Ticks until it opens fire with another weapon, until it stops attacking, and until it goes on. Only on the
     /// lower levels: see [`crate::Level`].
     gap: u16,
@@ -90,6 +92,7 @@ impl Bot {
             gates_wait: 60,
             blade: 0,
             duelist: Duelist::default(),
+            fencer: Fencer::default(),
             gap: 0,
             attack: 0,
             lull: 0,
@@ -148,6 +151,9 @@ impl Bot {
 
     /// The same, against this unit and no other.
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
+        if world.blades_only() {
+            return self.fence(world, me, target);
+        }
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
         let ace = world.rival(me).map(|rival| rival.ace);
@@ -235,7 +241,12 @@ impl Bot {
         best
     }
 
-    fn look_at(&mut self, target: &Unit, mech: &Mech, most: i32) {
+    /// Which way it looks.
+    pub(crate) fn aim(&self) -> (u16, i16) {
+        (self.yaw, self.pitch)
+    }
+
+    pub(crate) fn look_at(&mut self, target: &Unit, mech: &Mech, most: i32) {
         // From where the view looks from, so that the target ends up in the middle of it.
         let way = target.middle() - (mech.position + Vec3Fp::up(fp_int(20)));
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);

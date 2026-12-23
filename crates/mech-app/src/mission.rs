@@ -1,8 +1,10 @@
 //! What the screen shows of a mission: what to do, how far it is, where it stands, and how it ended.
 
 use crate::Draw;
+use crate::aces::billing;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
+use crate::candlemas;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
@@ -29,7 +31,7 @@ const EDGE: f32 = 46.0;
 
 /// The one parent of all of this.
 #[derive(Component)]
-struct Readouts;
+pub struct Readouts;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -55,6 +57,13 @@ struct Gathers;
 #[derive(Component)]
 struct Bar;
 
+/// How much armor the rival has left, where a mission is a duel with one: what holds the bar, and the bar.
+#[derive(Component)]
+struct Foe;
+
+#[derive(Component)]
+struct FoeBar;
+
 /// The words at the end, and what darkens the picture behind them.
 #[derive(Component)]
 struct End;
@@ -69,7 +78,7 @@ struct Diamond;
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build)
         .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
-        .add_systems(Update, (tell, gather, mark).in_set(Draw::Hud));
+        .add_systems(Update, (tell, gather, weigh, mark).in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
@@ -85,10 +94,21 @@ fn build(mut commands: Commands) {
     };
     let words = |piece: Piece, size: f32, color: Color| (piece, Text::default(), small(size), TextColor(color));
     commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
-        all.spawn((
-            across(px(30)),
-            children![words(Piece::Order, 22.0, GOLD), words(Piece::Left, 18.0, PALE), words(Piece::Height, 18.0, PALE)],
-        ));
+        all.spawn(across(px(30))).with_children(|column| {
+            column.spawn(words(Piece::Order, 22.0, GOLD));
+            let track = Node { width: px(520), height: px(11), padding: UiRect::all(px(2)), display: Display::None, ..default() };
+            column.spawn((Foe, track, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)))).with_children(|track| {
+                let bar = Node { width: percent(100), height: percent(100), ..default() };
+                track.spawn((FoeBar, bar, BackgroundColor(LOST)));
+                // Where they fall back to the next hall.
+                for part in [25, 50, 75] {
+                    let node = Node { position_type: PositionType::Absolute, left: percent(part), top: px(0), ..default() };
+                    track.spawn((Node { width: px(2), height: px(11), ..node }, BackgroundColor(Color::BLACK)));
+                }
+            });
+            column.spawn(words(Piece::Left, 18.0, PALE));
+            column.spawn(words(Piece::Height, 18.0, PALE));
+        });
         all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
         let track = Node { width: px(420), height: px(12), padding: UiRect::all(px(2)), ..default() };
         let bar = (Bar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(WON));
@@ -128,7 +148,17 @@ fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
 /// Whether it ended long enough ago for the words about it.
 fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
-    ended(sim, mission).is_some_and(|since| since > if great { AFTER_GREAT_SHOT } else { AFTER })
+    let after = match sim.world.ship_goes() {
+        Some(_) => candlemas::ENDS,
+        None if great => AFTER_GREAT_SHOT,
+        None => AFTER,
+    };
+    ended(sim, mission).is_some_and(|since| since > after)
+}
+
+/// Whether the words about how it ended are up.
+pub fn told(sim: &Sim) -> bool {
+    sim.world.mission.as_ref().is_some_and(|mission| is_over(sim, mission))
 }
 
 /// Once it is over: from the last goal, or all of it once more.
@@ -197,7 +227,16 @@ fn tell(
                     let time = if counts { format!("   impact in {}:{:02}", left / 60, left % 60) } else { String::new() };
                     format!("{height:.0} km up{time}")
                 }
-                None => String::new(),
+                // How long the hall holds, whoever is winning.
+                None => match sim.world.blaze().filter(|blaze| blaze.going == 0 && new <= 0.0) {
+                    Some(blaze) => {
+                        let left = blaze.left.div_ceil(TICKS_PER_SECOND as u32);
+                        color.set_if_neq(TextColor(if left <= 10 { LOST } else { PALE }));
+                        let what = if blaze.is_last() { "the ship goes" } else { "the hall goes" };
+                        format!("{what} in {}:{:02}", left / 60, left % 60)
+                    }
+                    None => String::new(),
+                },
             },
             Piece::Shot if running && sim.world.has_great_shot() => {
                 if mission.shot.burning > 0 {
@@ -243,12 +282,32 @@ fn gather(
     color.set_if_neq(BackgroundColor(if shot.charge >= 1 { Color::WHITE } else { WON }));
 }
 
+/// The bar of the rival.
+fn weigh(sim: Res<Sim>, mut track: Single<&mut Node, With<Foe>>, mut bar: Single<&mut Node, (With<FoeBar>, Without<Foe>)>) {
+    let running = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none());
+    let duel = sim.world.duel_with().filter(|_| running);
+    let shown = if duel.is_some() { Display::Flex } else { Display::None };
+    if track.display != shown {
+        track.display = shown;
+    }
+    let width = percent(duel.map_or(0.0, |(_, left)| left.to_num::<f32>()) * 100.0);
+    if bar.width != width {
+        bar.width = width;
+    }
+}
+
 fn tally(sim: &Sim, mission: &Mission) -> String {
     let seconds = mission.ended / TICKS_PER_SECOND as u32;
     let mech = sim.player();
     let armor = mech.armor.to_num::<f32>() / sim.world.tuning_of(PLAYER).armor_max.to_num::<f32>() * 100.0;
-    let (down, guns) = mission.guns_down();
-    format!("Time   {}:{:02}\nArmor left   {armor:.0}%\nGuns destroyed   {down} of {guns}", seconds / 60, seconds % 60)
+    let rest = match (sim.world.duel_with(), mission.guns_down()) {
+        (Some((rival, left)), _) => {
+            let who = sim.world.rival(rival).map_or("Rival", |rival| billing(rival.ace).name);
+            format!("{who}'s armor   {:.0}%", left.to_num::<f32>() * 100.0)
+        }
+        (_, (down, guns)) => format!("Guns destroyed   {down} of {guns}"),
+    };
+    format!("Time   {}:{:02}\nArmor left   {armor:.0}%\n{rest}", seconds / 60, seconds % 60)
 }
 
 /// Puts a mark on everything that the goal is about. What is out of sight has its mark at the edge of the screen.
@@ -264,7 +323,7 @@ fn mark(
     if mission.outcome.is_none() {
         match mission.kind.goals().get(mission.goal).map(|goal| goal.objective) {
             // Through a ship, that is through one opening after another.
-            Some(Objective::Reach(z)) => goals.push(match sim.world.next_opening() {
+            Some(Objective::Reach(z)) => goals.push(match sim.world.next_door().or(sim.world.next_opening()) {
                 Some(at) => vec3(at) + Vec3::Y * 9.0,
                 None => Vec3::new(0.0, 60.0, z as f32),
             }),
@@ -273,7 +332,8 @@ fn mark(
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
             }
-            None => {}
+            // They are locked on already.
+            Some(Objective::Beat(_)) | None => {}
         }
     }
     let (camera, view, projection) = *camera;

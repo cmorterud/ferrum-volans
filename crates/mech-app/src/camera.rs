@@ -2,6 +2,7 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
+use crate::candlemas;
 use crate::controls::Controls;
 use crate::entrance;
 use crate::menu;
@@ -45,6 +46,8 @@ const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
+/// `CLOSE_UP` in a duel of blades between walls: whoever has their back to one looks out over their own head.
+const OVER_HEAD: f32 = 27.0;
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -72,6 +75,8 @@ struct Chase {
     /// A dip on landing, and its speed.
     dip: f32,
     dip_speed: f32,
+    /// How much of the way over the mech's head it goes when it is close, 0 to 1.
+    over: f32,
     /// How far it has moved to the side to see past the mech, 0 to 1.
     aside: f32,
 }
@@ -79,7 +84,9 @@ struct Chase {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,
-        follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching))),
+        follow.in_set(Draw::Camera).run_if(
+            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(candlemas::outside)),
+        ),
     );
 }
 
@@ -132,6 +139,7 @@ fn follow(
             let away = vec3(sim.world.sections()[section].at).distance(shown.position);
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
         }
+        chase.trauma += candlemas::shakes(&sim.world, &event.kind, shown.position);
         if event.mech != PLAYER {
             continue;
         }
@@ -183,7 +191,7 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Spear, .. } => chase.trauma += 0.07,
             EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
             EventKind::Staggered => chase.trauma += 0.6,
-            EventKind::Struck { .. } => chase.trauma += 1.0,
+            EventKind::Struck { .. } | EventKind::Crushed { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } | EventKind::GreatShotFired => chase.trauma += 1.0,
             _ => {}
         }
@@ -312,10 +320,16 @@ fn follow(
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
     let floor = sim.world.arena.floor.to_num::<f32>();
     let dome = mech.loadout.get(Slot::Torso).id == "canopy";
+    // Not under something low.
+    let head = shown.position + Vec3::Y * OVER_HEAD;
+    let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
+    let chest = shown.position + Vec3::Y * 11.0;
+    let over = sim.world.blades_only() && !blocked(&sim, &wrecks, chest, head);
+    chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
         (true, _) => (OVER_COIL, PAST_COIL),
         (_, true) => (OVER_DOME, Vec2::X * ASIDE),
-        _ => (CLOSE_UP, Vec2::X * ASIDE),
+        _ => (CLOSE_UP + (OVER_HEAD - CLOSE_UP) * chase.over, Vec2::X * ASIDE),
     };
     let camera_up = view.camera_up + if dome { DOME } else { 0.0 };
     let past = past * chase.aside;
@@ -329,8 +343,6 @@ fn follow(
     };
     // The furthest back that still sees the mech. It moves there quickly but not in one frame,
     // unless that would leave it inside a wall.
-    let chest = shown.position + Vec3::Y * 11.0;
-    let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
     let in_sight = |share: &f32| !blocked(&sim, &wrecks, chest, place(*share));
     let seen = (1..=STEPS).rev().map(|step| step as f32 / STEPS as f32).find(in_sight).unwrap_or(1.0 / STEPS as f32);
     chase.share += (seen - chase.share) * ease(if seen < chase.share { 20.0 } else { 5.0 });

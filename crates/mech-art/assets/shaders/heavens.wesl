@@ -4,7 +4,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 
 struct Heavens {
-    // Toward the sun. w is which sky it is.
+    // Toward the sun. w is which sky it is: 2 is one without any air.
     sun: vec4<f32>,
     // Toward the giant's middle. w is the sine of half its width.
     giant: vec4<f32>,
@@ -104,6 +104,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color = moon(d, normalize(vec3(-0.34, 0.46, -1.0)), 0.021, vec3(0.8, 0.72, 0.62), color);
     color = moon(d, normalize(vec3(-0.1, 0.3, -1.0)), 0.009, vec3(0.75, 0.8, 0.86), color);
     // Ice crystals in what little air there is, low over the ground.
-    color += vec3(0.05, 0.085, 0.115) * exp(-max(d.y, 0.0) * 15.0);
+    color += vec3(0.05, 0.085, 0.115) * exp(-max(d.y, 0.0) * 15.0) * step(sky.sun.w, 1.5);
     return vec4(color, 1.0);
 }

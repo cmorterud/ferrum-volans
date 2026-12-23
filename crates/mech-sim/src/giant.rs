@@ -835,7 +835,7 @@ impl Giant {
                     self.heave = Some(HEAVES);
                     let at = Vec3Fp::new(Fp::ZERO, Fp::ZERO, self.along);
                     self.rings.push(Ring { at, ticks: 60, reach: fp_int(420), caught: 0 });
-                    told.push(EventKind::CameDown { at });
+                    told.push(EventKind::GiantDown { at });
                 }
             }
             Gait::Drags => {

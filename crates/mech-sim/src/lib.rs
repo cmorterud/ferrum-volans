@@ -8,6 +8,7 @@
 pub mod arena;
 mod body;
 mod bot;
+mod breach;
 mod combat;
 mod crust;
 pub mod loadout;
@@ -27,6 +28,7 @@ mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use bot::Bot;
+pub use breach::Breach;
 pub use combat::{Projectile, Weapon};
 pub use loadout::{Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};

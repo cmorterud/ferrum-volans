@@ -1,8 +1,14 @@
 //! The star forge. A foundry on a platform in open space, so near a red star that it fills a third
 //! of the sky. Molten channels cut through the deck, and light up as the wave of a pour runs by.
 
-use super::{Backdrop, Block, Scenery};
-use crate::{fx::Dice, heavens, models::block_name, shadows, surfaces::ColonyMaterial, surfaces::Textures};
+use super::{Backdrop, Block, Picture, Scenery};
+use crate::{
+    fx::Dice,
+    heavens,
+    models::block_name,
+    shadows,
+    surfaces::{ColonyMaterial, Kind, Textures},
+};
 use bevy::{
     asset::RenderAssetUsages,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
@@ -22,7 +28,9 @@ pub fn sun() -> Vec3 {
 /// Half the star's width, in radians.
 const STAR: f32 = 0.6;
 /// The picture that everything hot is made of.
-pub(super) const FIRE: &str = "fire.png";
+const FIRE: &str = "fire.png";
+/// What only this place needs.
+pub(super) const PICTURES: [Picture; 1] = [(FIRE, Kind::Numbers)];
 /// The metal lies this far over the deck, which is not quite flat.
 const SHEET: f32 = 0.35;
 /// The ladle is two blocks and one model.

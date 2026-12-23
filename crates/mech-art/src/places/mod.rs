@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod drum;
 pub mod forge;
 pub mod glacier;
 pub mod refinery;
@@ -28,6 +29,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A city inside a turning colony, with a hole torn in the hull under it.
+    Drum,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
     /// A glacier split by crevasses, in the dusk under an aurora.
@@ -42,9 +45,10 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Drum => (Some("drum.glb"), &drum::PICTURES),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
-            Self::Forge => (Some("forge.glb"), &[(forge::FIRE, Kind::Numbers)]),
+            Self::Forge => (Some("forge.glb"), &forge::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -57,6 +61,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Drum => drum::sun(),
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
@@ -67,7 +72,14 @@ impl Place {
 /// A place's own material for one of the names in its models, if it has one. The colony's paints
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
-    forge::paint(name, textures)
+    // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
+    if textures.has(&drum::PICTURES) {
+        drum::paint(name, textures)
+    } else if textures.has(&forge::PICTURES) {
+        forge::paint(name, textures)
+    } else {
+        None
+    }
 }
 
 /// The name of a picture in `assets/textures`, and what is in it.
@@ -88,6 +100,7 @@ pub struct Arena {
     pub half: f32,
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
+    pub breach: Option<Breach>,
     /// How high the storm clouds reach, where there are any instead of a ground.
     pub storm: Option<f32>,
     pub melts: Vec<forge::Melt>,
@@ -120,6 +133,13 @@ pub struct Vent {
     pub at: Vec3,
     pub radius: f32,
     pub height: f32,
+}
+
+/// A hole in the ground that pulls in the air, and what is in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Breach {
+    pub at: Vec3,
+    pub radius: f32,
 }
 
 /// A vent's column of steam. The game says how hard it blows.
@@ -194,6 +214,8 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    drums: ResMut<'w, Assets<drum::DrumMaterial>>,
+    gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     star: ResMut<'w, Assets<forge::StarMaterial>>,
@@ -204,7 +226,7 @@ pub struct Scenery<'w> {
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, storm, melts } = arena;
+        let Arena { half, blocks, vents, breach, storm, melts } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -215,6 +237,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),

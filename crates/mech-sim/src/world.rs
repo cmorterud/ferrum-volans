@@ -178,6 +178,10 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let tuning = &self.rigs[index].body;
+                if let Some(breach) = &self.arena.breach {
+                    let (at, velocity) = (&mut mech.position, &mut mech.velocity);
+                    breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
+                }
                 mech.step(input, tuning, &mut ground, |kind| {
                     if let EventKind::Landed { speed } = kind {
                         landed.push((index, speed));

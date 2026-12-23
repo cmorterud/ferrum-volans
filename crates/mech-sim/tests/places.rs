@@ -1,6 +1,6 @@
 //! Every place has to be fair, free of traps, and somewhere the bots can fight.
 
-use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Pour, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Pour, Tuning, Vec2Fp, Vec3Fp, World, fp_int};
 
 fn world(place: Place) -> World {
     World::new(place.arena(), Tuning::default(), 2)
@@ -38,6 +38,9 @@ fn neither_side_starts_with_the_better_ground() {
         for melt in &arena.melts {
             let twin = arena.melts.iter().find(|other| other.min == -melt.max && other.max == -melt.min);
             assert!(twin.is_some_and(|other| other.begins == melt.begins && other.level == melt.level), "{melt:?} has no twin");
+        }
+        if let Some(breach) = &arena.breach {
+            assert_eq!(breach.at, Vec2Fp::ZERO, "it would be nearer to one side");
         }
         let [(near, _), (far, _)] = arena.spawns;
         assert_eq!(near, turned(far));
@@ -115,6 +118,51 @@ fn an_afterburner_goes_through_the_wreck() {
     assert!(went > 500, "it only went {went} m");
 }
 
+/// What the hole in the drum does to a mech that hangs in the air at `height`, or stands.
+fn dragged(height: i32, buttons: Buttons) -> (Fp, Fp) {
+    let mut world = world(Place::Drum);
+    let breach = world.arena.breach.expect("the drum has a hole");
+    world.tick = breach.first - 1;
+    world.mechs[0].position = Vec3Fp::ints(0, height, 170);
+    for _ in 0..240 {
+        world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+        assert_eq!(world.mechs[0].velocity.flat().length(), 0, "it drifts, and its own speed stays what it was");
+    }
+    (fp_int(170) - world.mechs[0].position.z, world.mechs[0].position.y)
+}
+
+/// The rushing air carries off what flies. What stands only slides a little.
+#[test]
+fn the_hole_drags_in_what_flies() {
+    let (flying, _) = dragged(60, Buttons::JUMP);
+    let (standing, height) = dragged(0, Buttons::default());
+    assert!(flying > 100, "it was only dragged {flying} m");
+    assert!(standing > 15 && standing < 60, "it slid {standing} m");
+    assert_eq!(height, 0);
+}
+
+/// A mech can always walk out against it, and climb out of it.
+#[test]
+fn nobody_is_stuck_in_the_hole() {
+    let mut world = world(Place::Drum);
+    let breach = world.arena.breach.expect("the drum has a hole");
+    world.tick = breach.first;
+    world.mechs[0].position = Vec3Fp::ints(0, 0, 30);
+    for _ in 0..300 {
+        world.step(&[Input { move_forward: -127, ..Input::default() }, Input::default()]);
+    }
+    let walked = world.mechs[0].position.z - fp_int(30);
+    assert!(walked > 40, "it only got {walked} m away");
+
+    world.tick = breach.first + 60;
+    world.mechs[0].position = Vec3Fp::ints(0, 0, 60);
+    for _ in 0..120 {
+        world.step(&[Input { buttons: Buttons::JUMP, ..Input::default() }, Input::default()]);
+    }
+    let height = world.mechs[0].position.y;
+    assert!(height > 25, "it only got {height} m up");
+}
+
 /// What a fight between two bots is like in each place, over a few seeds.
 #[test]
 fn bots_can_fight_everywhere() {
@@ -174,10 +222,22 @@ fn after_two_minutes(place: Place) -> String {
     format!("{:016x}", world.checksum())
 }
 
+#[test]
+fn a_fight_in_the_drum_reaches_the_known_checksum() {
+    let mut world = world(Place::Drum);
+    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+    for _ in 0..7_200 {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+    }
+    assert_eq!(format!("{:016x}", world.checksum()), "a3a504c806b4963e");
+}
+
 /// The place is part of the arena, so two worlds in different places are different.
 #[test]
 fn the_colony_has_no_vents_and_no_ice() {
     let arena = Arena::colony();
+    assert!(arena.breach.is_none());
     assert!(arena.vents.is_empty() && arena.melts.is_empty());
     assert!((0..arena.solids.len()).all(|solid| arena.stuff(solid) == mech_sim::Stuff::Metal));
 }

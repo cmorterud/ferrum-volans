@@ -146,6 +146,15 @@ fn build_arena(
         cull_mode: None,
         ..default()
     });
+    // The hole in the hull: how wide it is, and how far out it takes hold.
+    if let Some(breach) = &arena.breach {
+        let flat = Transform::from_xyz(breach.at.x.to_num(), 0.12, breach.at.z.to_num())
+            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        for (radius, wide) in [(breach.radius.to_num::<f32>(), 3.0), (breach.reach.to_num(), 0.8)] {
+            let ring = meshes.add(Annulus::new(radius - wide, radius).mesh().resolution(96));
+            commands.spawn((Mesh3d(ring), MeshMaterial3d(warning.clone()), flat, NotShadowCaster, ChildOf(root)));
+        }
+    }
     for (index, vent) in arena.vents.iter().enumerate() {
         let at = Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num());
         let (radius, height): (f32, f32) = (vent.radius.to_num(), vent.height.to_num());

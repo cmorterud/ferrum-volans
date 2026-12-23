@@ -43,7 +43,15 @@ pub struct BattleSettings {
     pub wear: f32,
     pub glow: f32,
     pub pad: f32,
+    /// For joined pieces, two for each name in [`MECH_PAINTS`]: its color and how rough it is, and
+    /// then its metal, kind and glow.
+    pub paints: [Vec4; MECH_PAINTS.len() * 2],
 }
+
+/// The materials of a mech that differ only in paint. Pieces made of them are joined.
+pub(crate) const MECH_PAINTS: [&str; 9] = ["armor", "accent", "bone", "dark", "hazard", "frame", "steel", "chrome", "burnt"];
+/// The name of the material that joined pieces of a mech are made of.
+pub(crate) const MECH_PAINTED: &str = "painted";
 
 impl MaterialExtension for Battle {
     fn vertex_shader() -> ShaderRef {
@@ -308,8 +316,27 @@ fn marking(t: &Textures) -> StandardMaterial {
 
 /// A mech's material for one of the names in the model.
 pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMaterial {
+    let mut settings = BattleSettings { wear: l.wear, ..default() };
+    let mut base = if name == MECH_PAINTED {
+        for (name, two) in MECH_PAINTS.iter().zip(settings.paints.as_chunks_mut::<2>().0) {
+            let (paint, kind, glow) = mech_paint(name, l, t);
+            let color = paint.base_color.to_linear().to_vec3();
+            *two = [color.extend(paint.perceptual_roughness), Vec4::new(paint.metallic, kind as f32, glow, 0.0)];
+        }
+        joined::unpainted(mech_paint(MECH_PAINTS[0], l, t).0)
+    } else {
+        let (base, kind, glow) = mech_paint(name, l, t);
+        (settings.kind, settings.glow) = (kind, glow);
+        base
+    };
+    base.emissive_exposure_weight = 0.0;
+    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
+}
+
+/// What a material is made of, its kind as battle.wesl has it, and how much it glows with heat.
+fn mech_paint(name: &str, l: &Livery, t: &Textures) -> (StandardMaterial, u32, f32) {
     let grey = |g: f32| Vec3::splat(g);
-    let (base, kind, glow) = match name {
+    match name {
         "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
         "accent" => (surface(&t.armor, l.accent, 0.58, 0.2), 0, 0.0),
         "bone" => (surface(&t.armor, l.bone, 0.6, 0.1), 0, 0.0),
@@ -324,11 +351,7 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
         "decal" => (marking(t), 4, 0.0),
         "sensor" => (lit(l.sensor), 5, 0.0),
         _ => (surface(&t.armor, grey(0.3), 0.6, 0.5), 0, 0.0),
-    };
-    let mut base = base;
-    base.emissive_exposure_weight = 0.0;
-    let settings = BattleSettings { kind, wear: l.wear, glow, pad: 0.0 };
-    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
+    }
 }
 
 /// Bare ice, for the ground and for blocks of it.

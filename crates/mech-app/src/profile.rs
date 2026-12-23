@@ -25,7 +25,6 @@ use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{TextureFormat, WgpuFeatures};
 use bevy::render::renderer::{RenderAdapter, RenderDevice};
-use bevy::render::view::NoIndirectDrawing;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::time::TimeUpdateStrategy;
@@ -83,7 +82,6 @@ enum Cut {
     LessSmoothing,
     DepthFirst,
     TwoPasses,
-    ProcessorCulls,
     Bloom,
     Shots,
     Flames,
@@ -115,7 +113,7 @@ enum Part {
     All,
 }
 
-const CUTS: [(Cut, &str); 32] = [
+const CUTS: [(Cut, &str); 31] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -124,8 +122,6 @@ const CUTS: [(Cut, &str); 32] = [
     (Cut::LessSmoothing, "half the edge smoothing"),
     (Cut::DepthFirst, "depth drawn first, or not if it is"),
     (Cut::TwoPasses, "solid and see-through drawn apart"),
-    // One draw call for each shape in sight, where the card would work out for itself what that is.
-    (Cut::ProcessorCulls, "the processor picks what to draw"),
     (Cut::Bloom, "no bloom"),
     (Cut::Shots, "no shots, smoke, explosions"),
     (Cut::Flames, "no engine flames, dust, fire"),
@@ -503,13 +499,6 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         Cut::TwoPasses => {
             world.insert_resource(OnePass(false));
             undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
-        }
-        Cut::ProcessorCulls => {
-            let Some(camera) = camera(world) else { return };
-            world.entity_mut(camera).insert(NoIndirectDrawing);
-            undo.push(Box::new(move |world| {
-                world.entity_mut(camera).remove::<NoIndirectDrawing>();
-            }));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),

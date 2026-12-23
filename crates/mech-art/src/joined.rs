@@ -13,12 +13,13 @@ use bevy::{
 /// What two materials have to share for their pieces to be joined: color, roughness and bumps.
 pub(crate) type Pictures = [AssetId<Image>; 3];
 
-/// All that a joined material may differ in.
+/// All that joined pieces may differ in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Paint {
     pub color: Vec3,
-    pub rough: f32,
-    pub metal: f32,
+    /// For a building how rough and how metallic it is. For a mech, whose paints can be changed, the
+    /// number of the paint in its material, and nothing.
+    pub more: [f32; 2],
 }
 
 /// The pictures and the paint of a material, unless there is more to it than that.
@@ -37,11 +38,8 @@ pub(crate) fn paint_of(material: &StandardMaterial) -> Option<(Pictures, Paint)>
         && material.uv_transform == Affine2::IDENTITY;
     let pictures = [&material.base_color_texture, &material.metallic_roughness_texture, &material.normal_map_texture];
     let [Some(color), Some(rough), Some(bumps)] = pictures else { return None };
-    let paint = Paint {
-        color: material.base_color.to_linear().to_vec3(),
-        rough: material.perceptual_roughness,
-        metal: material.metallic,
-    };
+    let paint =
+        Paint { color: material.base_color.to_linear().to_vec3(), more: [material.perceptual_roughness, material.metallic] };
     nothing_more.then_some(([color.id(), rough.id(), bumps.id()], paint))
 }
 
@@ -50,9 +48,8 @@ pub(crate) fn unpainted(material: StandardMaterial) -> StandardMaterial {
     StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, metallic: 1.0, ..material }
 }
 
-/// One mesh of several, each in its paint: its color goes over the colors of the corners, and its
-/// roughness and metal into the second texture coordinates, where colony.wesl and frost.wesl look
-/// for them. Nothing if one is not the kind of mesh our models have.
+/// One mesh of several, each in its paint: its color goes over the colors of the corners, and the
+/// rest into the second texture coordinates, where the shaders look for it. Nothing if one is not the kind of mesh our models have.
 pub(crate) fn join(pieces: &[(Mesh, Paint)]) -> Option<Mesh> {
     let (mut at, mut out, mut uv) = (Vec::<[f32; 3]>::new(), Vec::<[f32; 3]>::new(), Vec::<[f32; 2]>::new());
     let (mut colors, mut own, mut index) = (Vec::<[f32; 4]>::new(), Vec::<[f32; 2]>::new(), Vec::<u32>::new());
@@ -73,7 +70,7 @@ pub(crate) fn join(pieces: &[(Mesh, Paint)]) -> Option<Mesh> {
             let [r, g, b] = (Vec3::new(r, g, b) * paint.color).to_array();
             [r, g, b, a]
         }));
-        own.resize(at.len(), [paint.rough, paint.metal]);
+        own.resize(at.len(), paint.more);
         index.extend(mesh.indices()?.iter().map(|corner| first + corner as u32));
     }
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -98,8 +95,8 @@ mod tests {
 
     #[test]
     fn each_piece_keeps_its_paint() {
-        let red = Paint { color: Vec3::new(1.0, 0.2, 0.0), rough: 0.8, metal: 0.25 };
-        let steel = Paint { color: Vec3::splat(0.6), rough: 0.55, metal: 1.5 };
+        let red = Paint { color: Vec3::new(1.0, 0.2, 0.0), more: [0.8, 0.25] };
+        let steel = Paint { color: Vec3::splat(0.6), more: [0.55, 1.5] };
         let joined = join(&[(piece(0.0), red), (piece(5.0), steel)]).unwrap();
         let half = piece(0.0).count_vertices();
         assert_eq!(joined.count_vertices(), half * 2);

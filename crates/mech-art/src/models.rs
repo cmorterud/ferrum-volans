@@ -35,8 +35,8 @@ pub struct Models {
     work: Option<Work>,
     /// Made as they are first needed, and then shared, so that things of one kind draw together.
     paints: HashMap<String, Handle<ColonyMaterial>>,
-    /// The meshes of each thing in a file but the mechs', with the names of their materials, after
-    /// those that differ only in paint were joined. And the file it is in.
+    /// The meshes of each thing in a file, with the names of their materials, after those
+    /// that differ only in paint were joined. And the file it is in.
     built: HashMap<AssetId<GltfMesh>, (AssetId<Gltf>, Vec<(Handle<Mesh>, String)>)>,
     /// The name of the material for joined pieces with these pictures.
     painted: HashMap<Pictures, String>,
@@ -131,14 +131,13 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let whole = [&models.mech, &models.parts].iter().any(|mech| mech.id() == *id);
+            let mech = [&models.mech, &models.parts].iter().any(|mech| mech.id() == *id);
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
                 let mut pieces: Vec<_> = primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect();
-                if !whole {
-                    for (mesh, joined) in join(&mut pieces, &models.textures, &mut models.painted, &mut meshes) {
-                        work.push((mesh, finish(joined)));
-                    }
+                let alike = if mech { alike_on_a_mech(&pieces) } else { alike(&pieces, &models.textures, &mut models.painted) };
+                for (mesh, joined) in join(&mut pieces, alike, &mut meshes) {
+                    work.push((mesh, finish(joined)));
                 }
                 work.extend(pieces.iter().filter_map(|(mesh, _)| Some((mesh.id(), finish(meshes.get(mesh)?.clone())))));
                 models.built.insert(thing.id(), (*id, pieces));
@@ -168,30 +167,47 @@ pub fn prepare(
     }
 }
 
-/// Joins those pieces of one thing that differ only in how they are painted. In the list the joined
-/// piece takes their place. Gives back the new meshes.
-fn join(
-    pieces: &mut Vec<(Handle<Mesh>, String)>,
-    textures: &Textures,
-    painted: &mut HashMap<Pictures, String>,
-    meshes: &mut Assets<Mesh>,
-) -> Vec<(AssetId<Mesh>, Mesh)> {
-    let mut alike: HashMap<Pictures, Vec<(usize, Paint)>> = HashMap::default();
+/// Pieces to join, by their places in a list, with the paint of each and the name of the material that
+/// they share from then on.
+type Alike = Vec<(String, Vec<(usize, Paint)>)>;
+
+/// Which pieces of a building or a prop differ only in how they are painted.
+fn alike(pieces: &[(Handle<Mesh>, String)], textures: &Textures, painted: &mut HashMap<Pictures, String>) -> Alike {
+    let mut all: HashMap<Pictures, Vec<(usize, Paint)>> = HashMap::default();
     for (index, (_, slot)) in pieces.iter().enumerate() {
         if let Some((pictures, paint)) = joined::paint_of(&surfaces::plain_colony(slot, textures)) {
-            alike.entry(pictures).or_default().push((index, paint));
+            all.entry(pictures).or_default().push((index, paint));
         }
     }
+    let named = all.into_iter().filter(|(_, all)| all.len() > 1).map(|(pictures, all)| {
+        let name = painted.entry(pictures).or_insert_with(|| format!("{}{}", surfaces::PAINTED, pieces[all[0].0].1));
+        (name.clone(), all)
+    });
+    named.collect()
+}
+
+/// The same for a part of a mech. Its paints depend on whose it is, so it only gets their numbers.
+/// Even one piece alone does, so that all parts of a mech share a material.
+fn alike_on_a_mech(pieces: &[(Handle<Mesh>, String)]) -> Alike {
+    let numbered = pieces.iter().enumerate().filter_map(|(index, (_, slot))| {
+        let number = surfaces::MECH_PAINTS.iter().position(|name| name == slot)?;
+        Some((index, Paint { color: Vec3::ONE, more: [number as f32, 0.0] }))
+    });
+    let numbered: Vec<_> = numbered.collect();
+    if numbered.is_empty() { Vec::new() } else { vec![(surfaces::MECH_PAINTED.to_string(), numbered)] }
+}
+
+/// Joins pieces of one thing. In the list the joined piece takes their place. Gives back the new meshes.
+fn join(pieces: &mut Vec<(Handle<Mesh>, String)>, alike: Alike, meshes: &mut Assets<Mesh>) -> Vec<(AssetId<Mesh>, Mesh)> {
     let (mut made, mut gone) = (Vec::new(), Vec::new());
-    for (pictures, all) in alike.into_iter().filter(|(_, all)| all.len() > 1) {
+    for (name, all) in alike {
         let whole: Option<Vec<_>> =
             all.iter().map(|(index, paint)| Some((meshes.get(&pieces[*index].0)?.clone(), *paint))).collect();
         let Some(mesh) = whole.and_then(|whole| joined::join(&whole)) else { continue };
-        let name = painted.entry(pictures).or_insert_with(|| format!("{}{}", surfaces::PAINTED, pieces[all[0].0].1));
         let handle = meshes.reserve_handle();
         made.push((handle.id(), mesh));
         gone.extend(all.iter().map(|(index, _)| *index));
-        pieces.push((handle, name.clone()));
+        pieces.push((handle, name));
     }
     let mut index = 0;
     pieces.retain(|(mesh, _)| {
@@ -219,7 +235,6 @@ pub struct Workshop<'w> {
     pub models: ResMut<'w, Models>,
     gltfs: Res<'w, Assets<Gltf>>,
     nodes: Res<'w, Assets<GltfNode>>,
-    gmeshes: Res<'w, Assets<GltfMesh>>,
     pub meshes: ResMut<'w, Assets<Mesh>>,
     colony: ResMut<'w, Assets<ColonyMaterial>>,
     battle: ResMut<'w, Assets<BattleMaterial>>,
@@ -254,7 +269,6 @@ impl Workshop<'_> {
     /// A mech, under `parent`, made of these parts. Its [`Mech`] is on the entity that comes back.
     pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery, kit: &Kit) -> Entity {
         let files = [&self.models.mech, &self.models.parts].map(|file| self.gltfs.get(file).expect("loaded"));
-        let known = files.map(names);
         let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
         let mut parents: [HashMap<String, String>; 2] = default();
@@ -272,24 +286,23 @@ impl Workshop<'_> {
             let from = usize::from(own);
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
-            for p in node.mesh.as_ref().and_then(|m| self.gmeshes.get(m)).into_iter().flat_map(|m| &m.primitives) {
-                let slot = slot(&known[from], p);
+            let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
+            let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
+            for (mesh, slot) in &made {
                 let paint = paints
                     .entry(slot.to_string())
                     .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures, &self.scars)))
                     .clone();
-                let mut e = commands.spawn((Mesh3d(p.mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
+                let mut e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
                 if slot == "decal" {
                     e.insert(NotShadowCaster);
                 }
             }
-            let solid = |p: &&bevy::gltf::GltfPrimitive| !matches!(slot(&known[from], p), "decal" | "heat");
+            let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
             let shape = self.models.shapes.entry((own, model.clone())).or_insert_with(|| {
-                let mesh = node.mesh.as_ref().and_then(|m| self.gmeshes.get(m));
-                let primitives = mesh.into_iter().flat_map(|m| &m.primitives).filter(solid);
                 // What spins or flutters is too small to be worth a list of its own.
                 let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
-                Arc::new(Shape::new(primitives.filter(|_| still).filter_map(|p| self.meshes.get(&p.mesh))))
+                Arc::new(Shape::new(solid.filter(|_| still).filter_map(|(mesh, _)| self.meshes.get(mesh))))
             });
             pieces.push(Piece {
                 scars: if shape.is_empty() { 0 } else { self.scars.new_part() },

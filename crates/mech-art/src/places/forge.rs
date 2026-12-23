@@ -250,11 +250,12 @@ pub(super) fn raise(
     Backdrop {
         stars: None,
         light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 3000.0, ..default() },
+        // One color all round. The engine takes a light's part out of the haze where its shadow falls, and what stands
+        // against the star is dark up to where the shadows end and red behind it.
         haze: Some(DistanceFog {
-            color: Color::linear_rgb(0.03, 0.014, 0.011),
-            directional_light_color: Color::linear_rgb(0.11, 0.03, 0.009),
-            directional_light_exponent: 5.0,
+            color: Color::linear_rgb(0.062, 0.021, 0.011),
             falloff: FogFalloff::Exponential { density: 0.00022 },
+            ..default()
         }),
     }
 }

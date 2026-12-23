@@ -1,6 +1,7 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
+use crate::detail::{self, Details};
 use crate::joined::{self, Paint, Pictures};
 use crate::kit::{Kit, Wanted};
 use crate::mech::{Drive, Mech, Piece};
@@ -57,7 +58,7 @@ pub struct Models {
 
 /// Slow preparation, done beside the game rather than in the middle of a frame.
 struct Work {
-    meshes: Vec<(AssetId<Mesh>, Task<Mesh>)>,
+    meshes: Vec<(AssetId<Mesh>, Task<(Mesh, Vec<(f32, Mesh)>)>)>,
     images: Vec<(AssetId<Image>, Task<Image>)>,
 }
 
@@ -114,6 +115,7 @@ pub fn prepare(
     gmeshes: Res<Assets<GltfMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
+    mut details: ResMut<Details>,
 ) {
     let (Some(mut models), Some(mut sky)) = (models, sky) else { return };
     if models.ready {
@@ -130,14 +132,17 @@ pub fn prepare(
             return;
         }
         let pool = AsyncComputeTaskPool::get();
-        let finish = |mut mesh: Mesh| {
+        let finish = |mut mesh: Mesh, simplify: bool| {
             pool.spawn(async move {
                 if let Err(why) = mesh.generate_tangents() {
                     warn!("a model is left without a normal map: {why}");
                 }
-                mesh
+                let simpler = if simplify { detail::simpler(&mesh) } else { Vec::new() };
+                (mesh, simpler)
             })
         };
+        // A mech is never far off for long, and lights are seen from farther than anything else.
+        let simplify = |slot: &str| !matches!(slot, "lamp" | "lit" | "heat" | "sensor" | "decal" | "molten" | "ember");
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
@@ -148,9 +153,13 @@ pub fn prepare(
                 let alike = if mech { alike_on_a_mech(&pieces) } else { alike(&pieces, &models.textures, &mut models.painted) };
                 for (mesh, joined, of) in join(&mut pieces, alike, &mut meshes) {
                     models.made_of.insert(mesh, of);
-                    work.push((mesh, finish(joined)));
+                    work.push((mesh, finish(joined, !mech)));
                 }
-                work.extend(pieces.iter().filter_map(|(mesh, _)| Some((mesh.id(), finish(meshes.get(mesh)?.clone())))));
+                work.extend(
+                    pieces
+                        .iter()
+                        .filter_map(|(mesh, slot)| Some((mesh.id(), finish(meshes.get(mesh)?.clone(), !mech && simplify(slot))))),
+                );
                 models.built.insert(thing.id(), (*id, pieces));
             }
         }
@@ -169,8 +178,13 @@ pub fn prepare(
         models.pictures = true;
         return;
     };
-    take_finished(&mut work.meshes, &mut meshes);
-    take_finished(&mut work.images, &mut images);
+    take_finished(&mut work.meshes, |id, (mesh, simpler)| {
+        let _ = meshes.insert(id, mesh);
+        details.add(id, simpler, &mut meshes);
+    });
+    take_finished(&mut work.images, |id, image| {
+        let _ = images.insert(id, image);
+    });
     if work.meshes.is_empty() && work.images.is_empty() {
         models.work = None;
         // The fight may have gone to another place meanwhile, whose own models are then next.
@@ -238,10 +252,10 @@ fn join(pieces: &mut Vec<(Handle<Mesh>, String)>, alike: Alike, meshes: &mut Ass
     made
 }
 
-fn take_finished<A: Asset>(waiting: &mut Vec<(AssetId<A>, Task<A>)>, assets: &mut Assets<A>) {
+fn take_finished<A: Asset, Done>(waiting: &mut Vec<(AssetId<A>, Task<Done>)>, mut take: impl FnMut(AssetId<A>, Done)) {
     waiting.retain_mut(|(id, task)| {
         let Some(done) = block_on(poll_once(task)) else { return true };
-        let _ = assets.insert(*id, done);
+        take(*id, done);
         false
     });
 }

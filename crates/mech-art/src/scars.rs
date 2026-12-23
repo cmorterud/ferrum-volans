@@ -252,6 +252,11 @@ impl Scars {
         }
     }
 
+    /// The pictures that hold the lists.
+    pub fn lists(&self) -> [AssetId<Image>; 2] {
+        [self.colony.id(), self.wounds.id()]
+    }
+
     /// Everything on the colony, for a new game.
     pub fn clear(&mut self) {
         self.great.clear();

@@ -2,17 +2,39 @@
 //! 1080p one, so close together that few eyes can tell them apart, and each costs time. So the
 //! fight is drawn to a picture of its own, no bigger than need be, and that is stretched over the
 //! screen. Readouts and menus are drawn on top of it with every pixel the screen has.
+//!
+//! When frames run late, as in a big blast close by, the picture is made smaller until they don't.
 
+use crate::Options;
 use crate::camera::ChaseCamera;
+use crate::loading::Loading;
 use crate::offscreen::Offscreen;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, visibility::RenderLayers};
+use bevy::camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, Viewport, visibility::RenderLayers};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::window::PrimaryWindow;
+use std::time::{Duration, Instant};
 
 /// The most pixels the 3D picture has, and what F6 changes to next.
 const MOST: [(f32, &str); 3] = [(1920.0 * 1200.0, "balanced"), (f32::INFINITY, "every pixel"), (1600.0 * 900.0, "fastest")];
+
+/// How much of each side is left at each step down.
+const STEPS: [f32; 4] = [1.0, 0.86, 0.73, 0.62];
+/// A frame that takes longer than this is late. 60 a second leaves 16.7 ms, and no two are the same.
+const LATE: Duration = Duration::from_micros(18_500);
+/// One that takes longer than this is very late.
+const VERY_LATE: Duration = Duration::from_millis(28);
+/// Frames until one with a new size comes through: some are always on their way.
+const ON_THEIR_WAY: u32 = 4;
+/// How long nothing has to be late before the picture grows again, at first and at most.
+const CALM: [Duration; 2] = [Duration::from_millis(1500), Duration::from_secs(12)];
+/// Being late again within so many frames of growing means that it was too early.
+const TOO_EARLY: u32 = 90;
+/// If the smallest picture is late for so long, then its size is not what takes the time.
+const NO_USE: Duration = Duration::from_secs(3);
+/// It is then left whole for this long.
+const GIVE_UP: Duration = Duration::from_secs(20);
 
 #[derive(Resource, Default)]
 pub struct Resolution {
@@ -21,6 +43,89 @@ pub struct Resolution {
     pub less: Option<f32>,
     /// What is drawn now.
     pub size: UVec2,
+    /// The whole picture, of which that may be a part.
+    whole: UVec2,
+}
+
+/// Finds the largest picture that keeps up.
+struct Pace {
+    step: usize,
+    /// Frames since the last change.
+    since: u32,
+    /// That change was to a larger picture.
+    grew: bool,
+    /// The last eight frames, a bit each: which were late.
+    late: u8,
+    calm: Duration,
+    /// How long it has to be calm, which grows each time that growing turns out to be too early.
+    needed: Duration,
+    /// How long it has been late at the last step.
+    in_vain: Duration,
+    rest: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        let none = Duration::ZERO;
+        Self { step: 0, since: 0, grew: false, late: 0, calm: none, needed: CALM[0], in_vain: none, rest: none }
+    }
+}
+
+impl Pace {
+    /// Takes in how long a frame took, and says how much of each side to draw.
+    fn next(&mut self, took: Duration) -> f32 {
+        if self.rest > Duration::ZERO {
+            self.rest = self.rest.saturating_sub(took);
+            return STEPS[0];
+        }
+        self.since += 1;
+        if self.since <= ON_THEIR_WAY {
+            return STEPS[self.step];
+        }
+        let late = took > LATE;
+        self.late = self.late << 1 | u8::from(late);
+        self.calm = if late { Duration::ZERO } else { self.calm + took };
+        // One late frame is a hiccup, which fewer pixels wouldn't have helped.
+        let down = if took > VERY_LATE && self.late & 0b11 == 0b11 { 2 } else { usize::from(self.late.count_ones() >= 4) };
+        let last = STEPS.len() - 1;
+        if down > 0 && self.step == last {
+            self.in_vain += took;
+            if self.in_vain > NO_USE {
+                *self = Self { rest: GIVE_UP, ..default() };
+            }
+        } else if down > 0 {
+            if self.grew && self.since < TOO_EARLY {
+                self.needed = (self.needed * 2).min(CALM[1]);
+            }
+            self.change((self.step + down).min(last));
+        } else if self.calm > self.needed {
+            self.in_vain = Duration::ZERO;
+            if self.step == 0 {
+                self.needed = CALM[0];
+            } else {
+                self.change(self.step - 1);
+            }
+        }
+        STEPS[self.step]
+    }
+
+    fn change(&mut self, step: usize) {
+        self.grew = step < self.step;
+        (self.step, self.since, self.late, self.calm) = (step, 0, 0, Duration::ZERO);
+    }
+}
+
+impl Resolution {
+    /// How sharp the picture is asked to be, in words, one for each choice.
+    pub const NAMES: [&str; MOST.len()] = [MOST[0].1, MOST[1].1, MOST[2].1];
+
+    pub fn chosen(&self) -> usize {
+        self.chosen
+    }
+
+    pub fn choose(&mut self, which: usize) {
+        self.chosen = which.min(MOST.len() - 1);
+    }
 }
 
 /// The 3D picture as it lies on the screen, behind everything else there.
@@ -29,7 +134,7 @@ pub struct Backdrop;
 
 /// The picture the 3D camera draws to.
 #[derive(Resource)]
-struct Picture(Handle<Image>);
+pub struct Picture(pub Handle<Image>);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Resolution>()
@@ -83,15 +188,21 @@ fn share(screen: UVec2, most: f32) -> f32 {
     (most / screen.as_vec2().element_product().max(1.0)).sqrt().min(1.0)
 }
 
-/// Keeps the picture the size it should be, as the window changes.
+/// Keeps the picture the size it should be, as the window and the time that frames take change.
+/// Growing and shrinking with the time only uses more or less of it: making a new one takes time too.
 fn fit(
     window: Query<&Window, With<PrimaryWindow>>,
     offscreen: Option<Res<Offscreen>>,
+    (options, loading): (Res<Options>, Res<Loading>),
     picture: Res<Picture>,
     mut resolution: ResMut<Resolution>,
     mut images: ResMut<Assets<Image>>,
-    mut camera: Single<&mut RenderTarget, With<ChaseCamera>>,
+    camera: Single<(&mut Camera, &mut RenderTarget), With<ChaseCamera>>,
+    mut backdrop: Single<&mut ImageNode, With<Backdrop>>,
+    (mut pace, mut last): (Local<Pace>, Local<Option<Instant>>),
 ) {
+    let now = Instant::now();
+    let took = last.replace(now).map(|last| now - last);
     let (screen, scale) = match (window.single(), offscreen) {
         (Ok(window), _) => (window.physical_size(), window.scale_factor()),
         (_, Some(offscreen)) => (offscreen.size, 1.0),
@@ -101,21 +212,38 @@ fn fit(
     if screen.min_element() == 0 {
         return;
     }
-    let share = share(screen, MOST[resolution.chosen].0) * resolution.less.unwrap_or(1.0);
-    let size = (screen.as_vec2() * share).round().as_uvec2().max(UVec2::ONE);
-    if size == resolution.size {
+    let (most, name) = MOST[resolution.chosen];
+    let whole = (screen.as_vec2() * share(screen, most)).round().as_uvec2().max(UVec2::ONE);
+    // Scripted runs are for comparing, a tour is for looking at, and whoever wants every pixel gets it at any speed.
+    let keep_up = most.is_finite() && loading.ready && (options.keep_up || !(options.scripted() || options.tour.is_some()));
+    let part = match (keep_up, took) {
+        (true, Some(took)) => pace.next(took),
+        _ => {
+            *pace = Pace::default();
+            1.0
+        }
+    };
+    let size = (whole.as_vec2() * part * resolution.less.unwrap_or(1.0)).round().as_uvec2().max(UVec2::ONE);
+    if whole != resolution.whole {
+        if resolution.whole != UVec2::ZERO {
+            info!("the 3D picture is {} by {} ({name})", whole.x, whole.y);
+        }
+        if let Some(mut image) = images.get_mut(&picture.0) {
+            image.resize(Extent3d { width: whole.x, height: whole.y, ..default() });
+        }
+    } else if size == resolution.size {
         return;
+    } else if options.keep_up {
+        info!("the 3D picture is drawn {} by {}", size.x, size.y);
     }
-    if resolution.size != UVec2::ZERO {
-        info!("the 3D picture is {} by {} ({})", size.x, size.y, MOST[resolution.chosen].1);
-    }
-    resolution.size = size;
-    if let Some(mut image) = images.get_mut(&picture.0) {
-        image.resize(Extent3d { width: size.x, height: size.y, ..default() });
-    }
+    (resolution.whole, resolution.size) = (whole, size);
+    let (mut camera, mut target) = camera.into_inner();
+    camera.viewport = Some(Viewport { physical_size: size, ..default() });
+    // What lies outside is left over from larger pictures, and must not bleed in at the edge.
+    backdrop.rect = Some(Rect { min: Vec2::ZERO, max: size.as_vec2() - 0.5 });
     // With its scale changed along, places on the picture are still places on the screen.
-    let target = ImageRenderTarget { handle: picture.0.clone(), scale_factor: scale * size.x as f32 / screen.x as f32 };
-    **camera = RenderTarget::Image(target);
+    let scale_factor = scale * size.x as f32 / screen.x as f32;
+    *target = RenderTarget::Image(ImageRenderTarget { handle: picture.0.clone(), scale_factor });
 }
 
 #[cfg(test)]
@@ -131,5 +259,52 @@ mod tests {
         assert!((kept.element_product() - most).abs() < 10.0);
         assert!((kept.x / kept.y - 16.0 / 9.0).abs() < 0.001);
         assert_eq!(share(mac, f32::INFINITY), 1.0);
+    }
+    /// Frames of a card that needs `whole` milliseconds for the whole picture, a tenth of it for
+    /// other things than pixels, until `time` has passed. Gives the last step.
+    fn play(pace: &mut Pace, whole: f32, time: Duration) -> usize {
+        let mut played = Duration::ZERO;
+        while played < time {
+            let took = Duration::from_secs_f32(whole * (0.1 + 0.9 * STEPS[pace.step].powi(2)) / 1000.0);
+            pace.next(took);
+            played += took;
+        }
+        pace.step
+    }
+
+    #[test]
+    fn a_blast_shrinks_the_picture_and_it_grows_back() {
+        let mut pace = Pace::default();
+        assert_eq!(play(&mut pace, 15.0, Duration::from_secs(5)), 0);
+        // It keeps up again within a fifth of a second.
+        let step = play(&mut pace, 30.0, Duration::from_millis(400));
+        assert!(step > 0 && 30.0 * (0.1 + 0.9 * STEPS[step].powi(2)) < 18.5, "step {step}");
+        assert_eq!(play(&mut pace, 15.0, Duration::from_secs(8)), 0);
+    }
+
+    #[test]
+    fn a_slow_card_settles_instead_of_going_back_and_forth() {
+        let mut pace = Pace::default();
+        play(&mut pace, 22.0, Duration::from_secs(60));
+        let mut changes = 0;
+        for _ in 0..600 {
+            let before = pace.step;
+            play(&mut pace, 22.0, Duration::from_millis(100));
+            changes += usize::from(pace.step != before);
+        }
+        assert!(changes <= 12, "{changes} changes in a minute");
+    }
+
+    #[test]
+    fn a_single_hiccup_changes_nothing_and_pixels_are_kept_if_they_are_not_what_is_slow() {
+        let mut pace = Pace::default();
+        play(&mut pace, 15.0, Duration::from_secs(1));
+        pace.next(Duration::from_millis(90));
+        assert_eq!(play(&mut pace, 15.0, Duration::from_secs(1)), 0);
+        // Always 33 ms, however few pixels there are.
+        for _ in 0..200 {
+            pace.next(Duration::from_millis(33));
+        }
+        assert_eq!((pace.step, pace.rest > Duration::ZERO), (0, true));
     }
 }

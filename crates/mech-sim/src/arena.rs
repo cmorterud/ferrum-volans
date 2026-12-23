@@ -249,11 +249,16 @@ impl Arena {
         }
     }
 
+    /// The same arena as part of this place. One of metal needs nothing else.
+    pub(crate) fn in_place(self, place: Place) -> Self {
+        Self { place, ..self }
+    }
+
     /// The same arena in a place of ice, with these blocks of it and these vents.
     pub(crate) fn on_ice(self, place: Place, ice: Vec<Solid>, vents: Vec<Vent>) -> Self {
         let first_ice = self.solids.len();
         let solids: Vec<Solid> = self.solids.into_iter().chain(ice).collect();
-        Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, place, vents, ..self }
+        Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, vents, ..self }.in_place(place)
     }
 
     /// What one of the solid blocks is made of.

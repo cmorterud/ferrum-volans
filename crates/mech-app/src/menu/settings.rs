@@ -1,0 +1,363 @@
+//! What the settings page shows, and the file it is kept in. Whatever is on that page is kept
+//! however it was changed: there, with a key in the middle of a fight, or in the tuning panel.
+
+use super::Menu;
+use crate::Options;
+use crate::controls::Controls;
+use crate::editor::Editor;
+use crate::look::{Look, Style};
+use crate::resolution::Resolution;
+use crate::sim::Fight;
+use crate::view_tuning::{ViewParam, ViewTuning};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
+use mech_sim::Place;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+const FILE: &str = "settings.toml";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// One of the numbers of [`ViewTuning`], by its name there.
+    Number(&'static str),
+    Invert,
+    Detail,
+    Sharpness,
+    FullScreen,
+    Vsync,
+}
+
+/// In the order of the page, with what each is called.
+pub const ALL: &[(Setting, &str)] = &[
+    (Setting::Number("volume"), "Volume"),
+    (Setting::Number("engine_volume"), "Engines"),
+    (Setting::Number("warning_volume"), "Warnings"),
+    (Setting::Number("mouse_speed"), "Mouse speed"),
+    (Setting::Number("pad_speed"), "Stick speed"),
+    (Setting::Invert, "Up and down"),
+    (Setting::Number("shake"), "Camera shake"),
+    (Setting::Detail, "Look"),
+    (Setting::Sharpness, "Sharpness"),
+    (Setting::FullScreen, "Screen"),
+    (Setting::Vsync, "Vertical sync"),
+];
+
+/// A setting as it stands: in words, and as a share of the most it can be if it is an amount.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    pub words: String,
+    pub share: Option<f32>,
+}
+
+/// Everything the settings turn.
+#[derive(SystemParam)]
+pub struct Knobs<'w, 's> {
+    view: ResMut<'w, ViewTuning>,
+    look: ResMut<'w, Look>,
+    resolution: ResMut<'w, Resolution>,
+    window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
+}
+
+fn param(name: &str) -> &'static ViewParam {
+    ViewTuning::PARAMS.iter().find(|param| param.name == name).expect("a test reads every setting")
+}
+
+/// Steps as large as a list wants them: the panel's are for fine tuning.
+fn step(param: &ViewParam) -> f32 {
+    param.step.max(0.1)
+}
+
+impl Knobs<'_, '_> {
+    /// Where the mouse is, in the window's own pixels.
+    pub fn cursor(&self) -> Option<Vec2> {
+        self.window.single().ok()?.physical_cursor_position()
+    }
+
+    pub fn read(&self, setting: Setting) -> Reading {
+        let window = self.window.single().ok();
+        let words = match setting {
+            Setting::Number(name) => {
+                let (param, value) = (param(name), param(name).get(&self.view));
+                let share = (value - param.min) / (param.max - param.min);
+                return Reading { words: format!("{:.0}%", value * 100.0), share: Some(share) };
+            }
+            Setting::Invert if self.view.invert_y > 0.5 => "Turned round",
+            Setting::Invert => "Normal",
+            Setting::Detail if self.look.wanted == Style::Art => "Detailed",
+            Setting::Detail => "Plain blocks",
+            Setting::Sharpness => return Reading { words: capital(Resolution::NAMES[self.resolution.chosen()]), share: None },
+            Setting::FullScreen if window.is_some_and(|window| window.mode != WindowMode::Windowed) => "Full screen",
+            Setting::FullScreen => "Window",
+            Setting::Vsync if window.is_none_or(|window| window.present_mode == PresentMode::AutoVsync) => "On",
+            Setting::Vsync => "Off",
+        };
+        Reading { words: words.into(), share: None }
+    }
+
+    /// Turns it up or down by so many steps. What has only a few choices goes round.
+    pub fn turn(&mut self, setting: Setting, steps: i32) {
+        match setting {
+            Setting::Number(name) => {
+                let (param, step) = (param(name), step(param(name)));
+                // Onto the next whole step, so that it never shows 83%.
+                let now = (param.get(&self.view) / step).round();
+                param.set(&mut self.view, (now + steps as f32) * step);
+            }
+            Setting::Invert => self.view.invert_y = 1.0 - self.view.invert_y.round(),
+            Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
+            Setting::Sharpness => {
+                let next = (self.resolution.chosen() as i32 + steps).rem_euclid(Resolution::NAMES.len() as i32);
+                self.resolution.choose(next as usize);
+            }
+            Setting::FullScreen => {
+                if let Ok(mut window) = self.window.single_mut() {
+                    let windowed = window.mode == WindowMode::Windowed;
+                    window.mode = screen(windowed);
+                }
+            }
+            Setting::Vsync => {
+                if let Ok(mut window) = self.window.single_mut() {
+                    let on = window.present_mode == PresentMode::AutoVsync;
+                    window.present_mode = present(!on);
+                }
+            }
+        }
+    }
+
+    /// Sets an amount to a share of the most it can be, for a click on its bar.
+    pub fn set(&mut self, setting: Setting, share: f32) {
+        if let Setting::Number(name) = setting {
+            let (param, step) = (param(name), step(param(name)));
+            let value = param.min + (param.max - param.min) * share.clamp(0.0, 1.0);
+            param.set(&mut self.view, (value / step).round() * step);
+        }
+    }
+
+    fn as_table(&self) -> toml::Table {
+        let mut table = toml::Table::new();
+        for (setting, _) in ALL {
+            let (name, value): (_, toml::Value) = match *setting {
+                // Through text, or 0.8 would be saved as 0.800000011920929.
+                Setting::Number(name) => {
+                    (name, format!("{:.3}", param(name).get(&self.view)).parse::<f64>().expect("a number").into())
+                }
+                Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
+                Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
+                Setting::Sharpness => ("sharpness", Resolution::NAMES[self.resolution.chosen()].into()),
+                Setting::FullScreen | Setting::Vsync => {
+                    let Ok(window) = self.window.single() else { continue };
+                    match setting {
+                        Setting::FullScreen => ("full_screen", (window.mode != WindowMode::Windowed).into()),
+                        _ => ("vsync", (window.present_mode == PresentMode::AutoVsync).into()),
+                    }
+                }
+            };
+            table.insert(name.into(), value);
+        }
+        table
+    }
+
+    /// Takes over what was kept, and says what it could not use.
+    fn take(&mut self, table: &toml::Table, options: &Options) -> Vec<String> {
+        let mut trouble = Vec::new();
+        for (name, value) in table {
+            let number = value.as_float().or(value.as_integer().map(|whole| whole as f64)).filter(|number| number.is_finite());
+            let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
+            match (name.as_str(), value.as_bool(), number) {
+                // The fight's, read elsewhere.
+                ("arena" | "enemy", ..) => {}
+                ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
+                // What the command line asks for wins.
+                ("detailed", Some(on), _) => {
+                    self.look.wanted = if on && !options.plain { Style::Art } else { Style::Plain };
+                }
+                ("sharpness", ..) => match Resolution::NAMES.iter().position(|known| value.as_str() == Some(known)) {
+                    Some(which) => self.resolution.choose(which),
+                    None => trouble.push(format!("sharpness is one of: {}", Resolution::NAMES.join(", "))),
+                },
+                ("full_screen", Some(on), _) => {
+                    if let Ok(mut window) = self.window.single_mut() {
+                        window.mode = screen(on);
+                    }
+                }
+                ("vsync", Some(on), _) => {
+                    if let Ok(mut window) = self.window.single_mut() {
+                        window.present_mode = present(on && !options.no_vsync);
+                    }
+                }
+                (_, _, Some(number)) if own => param(name).set(&mut self.view, number as f32),
+                _ => trouble.push(format!("{name} is not a setting, or not in the right form")),
+            }
+        }
+        trouble
+    }
+}
+
+/// The name as the list of settings has it, or nothing it could have.
+fn param_name(name: &str) -> &'static str {
+    ViewTuning::PARAMS.iter().find(|param| param.name == name).map_or("", |param| param.name)
+}
+
+fn screen(full: bool) -> WindowMode {
+    if full { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed }
+}
+
+fn present(vsync: bool) -> PresentMode {
+    if vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync }
+}
+
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// Where it is all kept, and what was last written there.
+#[derive(Resource, Default)]
+pub struct Kept {
+    /// None in a scripted run, which reads and keeps nothing.
+    path: Option<PathBuf>,
+    table: toml::Table,
+}
+
+impl Kept {
+    pub fn in_folder(folder: &Path) -> Self {
+        Self { path: Some(folder.join(FILE)), table: default() }
+    }
+
+    fn write(&mut self, table: toml::Table) {
+        let Some(path) = &self.path else { return };
+        if table == self.table {
+            return;
+        }
+        let folder = path.parent().unwrap_or(Path::new("."));
+        if let Err(why) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(path, table.to_string())) {
+            warn!("could not save {}: {why}", path.display());
+        }
+        self.table = table;
+    }
+}
+
+/// At the start, after the tuning panel has read its own file.
+pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut menu: ResMut<Menu>) {
+    let Some(path) = &kept.path else { return };
+    let read = match std::fs::read_to_string(path) {
+        Ok(text) => text.parse::<toml::Table>().map_err(|why| why.to_string()),
+        Err(why) if why.kind() == ErrorKind::NotFound => Ok(default()),
+        Err(why) => Err(why.to_string()),
+    };
+    match read {
+        Ok(table) => {
+            knobs.take(&table, &options).iter().for_each(|trouble| warn!("{}: {trouble}", path.display()));
+            if !options.straight() {
+                let place = table.get("arena").and_then(|name| name.as_str()).and_then(Place::named);
+                menu.place = place.unwrap_or(menu.place);
+                let fight = table.get("fight").and_then(|name| name.as_str()).and_then(Fight::named);
+                menu.fight = fight.unwrap_or(menu.fight);
+            }
+        }
+        Err(why) => warn!("{}: {why}", path.display()),
+    }
+    // What is there now is no news.
+    kept.table = all(&knobs, &menu);
+}
+
+fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
+    let mut table = knobs.as_table();
+    table.insert("arena".into(), menu.place.name().into());
+    table.insert("fight".into(), menu.fight.name().into());
+    table
+}
+
+/// Whenever play starts or stops, and on the way out.
+pub fn keep(
+    knobs: Knobs,
+    menu: Res<Menu>,
+    editor: Res<Editor>,
+    controls: Res<Controls>,
+    mut exit: MessageReader<AppExit>,
+    mut kept: ResMut<Kept>,
+    mut was: Local<(bool, bool)>,
+) {
+    let now = (controls.playing, menu.in_settings());
+    let leaving = exit.read().count() > 0;
+    // The editor always shows the detailed look, whatever was chosen.
+    if (now != *was || leaving) && !editor.is_open() {
+        *was = now;
+        kept.write(all(&knobs, &menu));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn world(folder: &Path) -> World {
+        let mut world = World::new();
+        world.insert_resource(Kept::in_folder(folder));
+        world.insert_resource(Look { wanted: Style::Art, shown: Style::Plain });
+        world.init_resource::<ViewTuning>();
+        world.init_resource::<Resolution>();
+        world.init_resource::<Options>();
+        world.init_resource::<Menu>();
+        world.init_resource::<Editor>();
+        world.init_resource::<Controls>();
+        world.init_resource::<Messages<AppExit>>();
+        world.spawn((Window::default(), PrimaryWindow));
+        world
+    }
+
+    #[test]
+    fn what_is_set_is_there_at_the_next_start() {
+        let folder = std::env::temp_dir().join(format!("ferrum-volans-{}-settings", std::process::id()));
+        let mut first = world(&folder);
+        first.run_system_once(load).unwrap();
+        let turn_all = |mut knobs: Knobs| ALL.iter().for_each(|(setting, _)| knobs.turn(*setting, 1));
+        first.run_system_once(turn_all).unwrap();
+        first.resource_mut::<Menu>().place = Place::Shipfall;
+        first.resource_mut::<Menu>().fight = Fight::Roam;
+        first.resource_mut::<Controls>().playing = true;
+        first.run_system_once(keep).unwrap();
+
+        let read_all = |knobs: Knobs| ALL.iter().map(|(setting, _)| knobs.read(*setting).words).collect::<Vec<_>>();
+        let set = first.run_system_once(read_all).unwrap();
+        let mut second = world(&folder);
+        let before = second.run_system_once(read_all).unwrap();
+        second.run_system_once(load).unwrap();
+        let after = second.run_system_once(read_all).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(after, set);
+        for ((before, after), (setting, _)) in before.iter().zip(&after).zip(ALL) {
+            assert_ne!(before, after, "{setting:?} did not change");
+        }
+        let menu = second.resource::<Menu>();
+        assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam);
+    }
+
+    #[test]
+    fn a_bad_file_is_reported_and_the_rest_of_it_used() {
+        let mut world = world(Path::new("nowhere"));
+        let table: toml::Table = "volume = 0.3\nwings = 2\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90".parse().unwrap();
+        let take = move |mut knobs: Knobs, options: Res<Options>| knobs.take(&table, &options).len();
+        assert_eq!(world.run_system_once(take).unwrap(), 4);
+        assert_eq!(world.resource::<ViewTuning>().volume, 0.3);
+        assert_eq!(world.resource::<ViewTuning>().fov, ViewTuning::default().fov);
+    }
+
+    #[test]
+    fn an_amount_goes_in_whole_steps_and_stops_at_its_ends() {
+        let mut world = world(Path::new("nowhere"));
+        world.resource_mut::<ViewTuning>().volume = 0.83;
+        let volume = Setting::Number("volume");
+        let mut turn = |steps: i32| {
+            let turned = move |mut knobs: Knobs| {
+                knobs.turn(volume, steps);
+                knobs.read(volume).words
+            };
+            world.run_system_once(turned).unwrap()
+        };
+        assert_eq!([turn(1), turn(1), turn(1), turn(-20), turn(1)], ["90%", "100%", "100%", "0%", "10%"]);
+    }
+}

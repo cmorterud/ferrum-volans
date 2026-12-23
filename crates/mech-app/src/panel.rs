@@ -1,7 +1,7 @@
 //! The tuning panel: every number that shapes how the mechs move, fight and feel, changed while playing.
 //! F5 saves the ones that were changed to `tuning.toml`, which is read at the start.
 
-use crate::editor;
+use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::Sim;
 use crate::view_tuning::{ViewParam, ViewTuning};
@@ -76,7 +76,7 @@ impl Row {
 }
 
 #[derive(Resource, Default)]
-struct Panel {
+pub struct Panel {
     open: bool,
     row: usize,
     /// How long an arrow has been held, to repeat it.
@@ -92,7 +92,12 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Panel>()
         .init_resource::<ViewTuning>()
         .add_systems(Startup, (load, build))
-        .add_systems(Update, (drive.run_if(not(editor::open)), draw).chain());
+        .add_systems(Update, (drive.run_if(|controls: Res<Controls>| controls.playing), draw).chain());
+}
+
+/// A run condition. The panel is worked with the arrows and the D-pad.
+pub fn open(panel: Res<Panel>) -> bool {
+    panel.open
 }
 
 fn build(mut commands: Commands) {
@@ -292,7 +297,7 @@ mod tests {
     #[test]
     fn a_tap_shorter_than_a_frame_still_counts_once() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(default(), Tuning::default(), &[default(); 2]))
+        app.insert_resource(Sim::new(default(), default(), Tuning::default(), &[default(); 2]))
             .init_resource::<ViewTuning>()
             .init_resource::<Time<Real>>()
             .init_resource::<ButtonInput<KeyCode>>()

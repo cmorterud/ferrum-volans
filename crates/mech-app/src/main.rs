@@ -16,20 +16,25 @@ mod editor;
 mod effects;
 mod frame_stats;
 mod gpu_times;
+mod hands;
 mod hud;
+mod interface;
 mod loading;
 mod look;
+mod menu;
 mod offscreen;
 mod panel;
 mod profile;
 mod props;
 mod props_art;
 mod resolution;
+mod roam;
 mod scene;
 mod sim;
 mod sound;
 mod strikes;
 mod targeting;
+mod tour;
 mod view_tuning;
 
 use bevy::prelude::*;
@@ -45,24 +50,48 @@ pub struct Options {
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
-    /// Where the first fight is.
+    /// Where the first fight is. Naming one goes straight there, past the menu.
     pub arena: mech_sim::Place,
+    arena_named: bool,
+    /// Goes through the menu by itself and saves what it shows here, every frame of it with `film`.
+    pub tour: Option<std::path::PathBuf>,
+    pub film: bool,
+    /// What kind of match it starts with.
+    pub fight: sim::Fight,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
+    /// With `autotest`, lets the picture shrink while frames run late, as in play. Otherwise it stays
+    /// as it is, so that times compare.
+    pub keep_up: bool,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
 }
 
-const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
-    [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
-    [--no-window WIDTHxHEIGHT]]
-       mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
+/// What the game is called, in the window's title and in large letters in the menu. Only a working name.
+pub const NAME: &str = "ferrum volans";
+
+/// scripts/gpu_profile.sh reads the arenas from it.
+fn usage() -> String {
+    let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
+    format!(
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
+    [--roam] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
+    [--no-window WIDTHxHEIGHT] [--keep-up]]
+       mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
+       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]"
+    )
+}
 
 impl Options {
+    /// Whether it starts with a fight and not with the menu: somebody said which.
+    pub fn straight(&self) -> bool {
+        self.arena_named || self.fight != sim::Fight::default() || self.designs.iter().any(Option::is_some)
+    }
+
     /// Whether it plays by itself.
     pub fn scripted(&self) -> bool {
         self.autotest.is_some() || self.profile
@@ -77,9 +106,13 @@ impl Options {
                     options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
                 }
                 "--plain" => options.plain = true,
+                "--roam" => options.fight = sim::Fight::Roam,
+                "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
+                "--film" => options.film = true,
                 "--no-vsync" => options.no_vsync = true,
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
+                    options.arena_named = true;
                     options.arena = place.ok_or_else(|| {
                         let names = mech_sim::Place::ALL.map(mech_sim::Place::name);
                         format!("--arena needs one of: {}", names.join(", "))
@@ -92,6 +125,7 @@ impl Options {
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
+                "--keep-up" => options.keep_up = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -100,10 +134,13 @@ impl Options {
             }
         }
         if options.profile {
-            if options.autotest.is_some() || options.only_shots || options.plain {
+            if options.autotest.is_some() || options.only_shots || options.plain || options.keep_up {
                 return Err("--profile goes with --no-window and --shots only".into());
             }
             return Ok(options);
+        }
+        if options.fight == sim::Fight::Roam && options.scripted() {
+            return Err("--roam is for a player: a scripted run needs somebody to fight".into());
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
@@ -111,8 +148,17 @@ impl Options {
         if options.only_shots && options.shots.is_none() {
             return Err("--only-shots only works with --shots".into());
         }
-        if options.no_window.is_some() && options.autotest.is_none() {
-            return Err("--no-window only works with --autotest: nobody could play it".into());
+        if options.tour.is_some() && (options.scripted() || options.straight()) {
+            return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
+        }
+        if options.film && options.tour.is_none() {
+            return Err("--film only works with --tour".into());
+        }
+        if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
+            return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
+        }
+        if options.keep_up && options.autotest.is_none() {
+            return Err("--keep-up only works with --autotest: play always does".into());
         }
         Ok(options)
     }
@@ -132,11 +178,11 @@ fn main() {
     let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
-            eprintln!("{why}\n{USAGE}");
+            eprintln!("{why}\n{}", usage());
             std::process::exit(2);
         }
     };
-    if let Some(folder) = &options.shots
+    if let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())
         && let Err(why) = std::fs::create_dir_all(folder)
     {
         eprintln!("could not make {}: {why}", folder.display());
@@ -146,7 +192,7 @@ fn main() {
         options.no_window = Some(profile::size_last_played(std::fs::read_to_string(frame_stats::FILE).ok().as_deref()));
     }
     let window = Window {
-        title: "ferrum volans".into(),
+        title: NAME.into(),
         resolution: (1600, 900).into(),
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
@@ -162,15 +208,15 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, art::plugin),
-            (camera::plugin, resolution::plugin),
+            (camera::plugin, resolution::plugin, roam::plugin),
             effects::plugin,
             (combat::plugin, strikes::plugin),
             (props::plugin, props_art::plugin),
             targeting::plugin,
             hud::plugin,
-            (panel::plugin, editor::plugin),
+            (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
-            (autotest::plugin, gpu_times::plugin, profile::plugin),
+            (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
         .add_plugins(sound::plugin)
         .run();
@@ -192,6 +238,10 @@ mod tests {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
+        for (line, straight) in [("", false), ("--plain --no-vsync", false), ("--arena colony", true), ("--roam", true)] {
+            assert_eq!(read(line).unwrap().straight(), straight, "{line}");
+        }
+        assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
         for wrong in [
             "--mech",
@@ -200,11 +250,16 @@ mod tests {
             "--arena moon",
             "--autotest",
             "--autotest x",
+            "--keep-up",
             "--shots out",
             "--autotest 1 --only-shots",
             "--no-window 1920x1080",
             "--fly",
             "--profile --autotest 30",
+            "--film",
+            "--tour",
+            "--tour out --arena colony",
+            "--roam --autotest 30",
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }

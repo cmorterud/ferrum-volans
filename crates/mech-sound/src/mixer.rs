@@ -347,11 +347,15 @@ impl Mixer {
         let rate = self.rate;
         self.volume += (self.levels.volume - self.volume) * fade(0.03, rate);
         self.awake += (f32::from(u8::from(self.levels.running)) - self.awake) * fade(0.06, rate);
-        if self.awake < 0.001 && !self.levels.running {
-            return [0.0; 2];
-        }
         for (ago, _) in self.since.as_flattened_mut() {
             *ago += 1.0 / rate;
+        }
+        // The menu is heard over a fight that stands still, and never waits for it.
+        let mut menu = [0.0_f32; 2];
+        self.clips(&mut menu, &mut 0.0, 1.0, true);
+        let menu = menu.map(limit);
+        if self.awake < 0.001 && !self.levels.running {
+            return menu.map(|sample| sample * self.volume);
         }
         // Quickly under, slowly back.
         self.dip += (self.dip_to - self.dip) * if self.dip_to < self.dip { fade(0.006, rate) } else { fade(0.05, rate) };
@@ -364,7 +368,7 @@ impl Mixer {
         let mut send = 0.0;
         self.engines(&mut out, &mut send);
         self.swarm(&mut out, &mut send, hush);
-        self.clips(&mut out, &mut send, under);
+        self.clips(&mut out, &mut send, under, false);
         let back = self.echo.run(send);
         out[0] += back[0] * 0.7;
         out[1] += back[1] * 0.7;
@@ -375,7 +379,8 @@ impl Mixer {
         let hold = CEILING / self.heard.max(CEILING);
         // The volume comes after the limit, so turning it down doesn't change how it sounds.
         let volume = self.volume * self.awake;
-        out.map(|sample| limit(sample * hold) * volume)
+        let fight = out.map(|sample| limit(sample * hold) * volume);
+        [fight[0] + menu[0] * self.volume, fight[1] + menu[1] * self.volume].map(|sample| sample.clamp(-1.0, 1.0))
     }
 
     fn engines(&mut self, out: &mut [f32; 2], send: &mut f32) {
@@ -417,10 +422,15 @@ impl Mixer {
         *send += made * 0.1;
     }
 
-    fn clips(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32) {
+    /// Moves on the sounds of the menu, or those of the fight.
+    fn clips(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32, menu: bool) {
         let Some(bank) = &self.bank else { return };
         let leave = 1.0 / (0.012 * self.rate);
         self.voices.retain_mut(|voice| {
+            let manner = voice.sound.manner();
+            if manner.menu != menu {
+                return true;
+            }
             let clip = &bank.versions(voice.sound)[voice.version];
             voice.at += voice.step;
             if voice.leaving {
@@ -435,13 +445,12 @@ impl Mixer {
             }
             let part = (voice.at - index as f64) as f32;
             let sample = clip[index] + (clip[index + 1] - clip[index]) * part;
-            let manner = voice.sound.manner();
             let under = if manner.cue || manner.dips.is_some() { 1.0 } else { under };
             let made = voice.dull.run(sample, voice.dull_share)
                 * voice.level
                 * voice.held
                 * under
-                * if manner.cue { self.levels.cue_volume } else { 1.0 };
+                * if manner.cue && !manner.menu { self.levels.cue_volume } else { 1.0 };
             out[0] += made * voice.place.left;
             out[1] += made * voice.place.right;
             if !manner.cue {

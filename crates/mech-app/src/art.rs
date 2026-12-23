@@ -8,11 +8,12 @@ use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::design::Designs;
-use crate::editor::{self, Editor, Stage};
+use crate::editor::{Editor, Stage};
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
+use crate::menu;
 use crate::props_art;
-use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
+use crate::sim::{CREW, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
@@ -63,8 +64,8 @@ pub fn plugin(app: &mut App) {
             Update,
             (
                 rebuild.run_if(resource_changed::<Designs>),
-                pose.run_if(not(editor::open)),
-                stand.run_if(editor::open),
+                pose.run_if(not(menu::on_stage)),
+                stand.run_if(menu::on_stage),
                 place,
                 blow,
             )
@@ -104,7 +105,7 @@ fn move_on(
         commands.remove_resource::<Root>();
     }
     if let Some(mut models) = models {
-        models.go_to(art_of(sim.place()).models(&assets));
+        models.go_to(art_of(sim.place()).own(&assets));
     }
     *light = SkyLight::default();
     look.shown = Style::Plain;
@@ -132,7 +133,7 @@ fn bring_in(
         return;
     }
     match (models, root) {
-        (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).models(&assets)),
+        (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
         (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
         (_, Some(_)) => look.shown = Style::Art,
         _ => {}
@@ -155,16 +156,15 @@ fn build(
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut scenery.workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
-    let blocks = blocks(arena);
     let vents = arena.vents.iter().map(|vent| places::Vent {
         at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    let vents: Vec<_> = vents.collect();
-    scenery.raise(&mut commands, root, place, arena.half.to_num(), &blocks, &vents);
+    let arena = places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect() };
+    scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
-    for mech in 0..sim.world.mechs.len() {
+    for mech in 0..CREW {
         let made = Made::of(&designs, mech);
         let body = scenery.workshop.mech(&mut commands, root, &made.livery, &made.kit);
         commands.entity(body).insert(made).insert(Drawn {
@@ -433,6 +433,11 @@ fn pose(
     let steps = (owed.0 / STEP) as u32;
     owed.0 -= steps as f32 * STEP;
     for (mut drawn, mut body) in &mut bodies {
+        if drawn.mech >= sim.world.mechs.len() {
+            // Nobody drives it at the moment.
+            drawn.present = false;
+            continue;
+        }
         // A pause holds everything still, but there has to be something to hold.
         if seconds == 0.0 && drawn.posed {
             continue;
@@ -522,12 +527,13 @@ fn pose(
     }
 }
 
-/// In the editor, the one that is worked on stands still, and shows off what is being picked.
+/// Behind the menu the player's mech stands still. In the editor it is the one that is worked on, and it
+/// shows off what is being picked.
 fn stand(time: Res<Time<Real>>, editor: Res<Editor>, stage: Res<Stage>, mut bodies: Query<(&mut Drawn, &mut Body)>) {
     let seconds = time.delta_secs().min(0.05);
-    let slot = editor.slot();
+    let (who, slot) = if editor.is_open() { (editor.who(), editor.slot()) } else { (PLAYER, None) };
     for (mut drawn, mut body) in &mut bodies {
-        drawn.present = drawn.mech == editor.who();
+        drawn.present = drawn.mech == who;
         // The fight has to put it back where it was.
         drawn.posed = false;
         if !drawn.present {

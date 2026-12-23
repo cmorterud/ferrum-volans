@@ -4,6 +4,7 @@ use bevy::{
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
     pbr::{ExtendedMaterial, MaterialExtension},
+    platform::collections::HashMap,
     prelude::*,
     render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
@@ -168,6 +169,25 @@ pub struct Textures {
     /// The mouth of a vent, and what glows in it.
     pub vent: [Handle<Image>; 2],
     pub rings: Handle<Image>,
+    /// What only the place being fought in needs, by the names of the files.
+    pub(crate) owned: HashMap<&'static str, Handle<Image>>,
+}
+
+/// What is in a picture that a place brings along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Colors that repeat.
+    Color,
+    /// Colors that end at the edge.
+    Sheet,
+    /// Numbers that repeat: bumps, roughness, masks.
+    Numbers,
+}
+
+impl Kind {
+    pub(crate) fn load(self, assets: &AssetServer, name: &str) -> Handle<Image> {
+        load(assets, name, self != Self::Numbers, self != Self::Sheet)
+    }
 }
 
 fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Image> {
@@ -187,7 +207,7 @@ fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Im
 }
 
 impl Textures {
-    pub fn new(assets: &AssetServer) -> Self {
+    pub fn new(assets: &AssetServer, own: Vec<(&'static str, Handle<Image>)>) -> Self {
         let set = |n: &str| {
             [
                 load(assets, &format!("{n}_color.png"), true, true),
@@ -205,6 +225,7 @@ impl Textures {
             giant: load(assets, "giant.jpg", true, true),
             rings: load(assets, "rings.png", true, false),
             steam: load(assets, "steam.png", false, true),
+            owned: own.into_iter().collect(),
             vent: [load(assets, "vent.png", true, false), load(assets, "vent_glow.png", true, false)],
         }
     }
@@ -215,7 +236,18 @@ impl Textures {
         v.extend(self.ice.iter().cloned());
         v.extend([self.rings.clone(), self.steam.clone()]);
         v.extend(self.vent.iter().cloned());
+        v.extend(self.owned.values().cloned());
         v
+    }
+
+    /// One of the pictures that the place being fought in brought along.
+    pub fn own(&self, name: &str) -> Handle<Image> {
+        self.owned.get(name).unwrap_or_else(|| panic!("{name} is not in the place's list of pictures")).clone()
+    }
+
+    /// Its color, roughness and bumps, for [`surface`]: `NAME_color.png`, `NAME_orm.png` and `NAME_normal.png`.
+    pub fn own_set(&self, name: &str) -> [Handle<Image>; 3] {
+        ["color", "orm", "normal"].map(|part| self.own(&format!("{name}_{part}.png")))
     }
 }
 
@@ -224,7 +256,8 @@ fn paint(c: Vec3) -> Color {
     Color::linear_rgb(c.x, c.y, c.z)
 }
 
-fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
+/// A surface with a picture of its color, its roughness and its bumps.
+pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
     StandardMaterial {
         base_color: paint(color),
         base_color_texture: Some(maps[0].clone()),
@@ -236,8 +269,20 @@ fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> St
     }
 }
 
+/// Something with a picture on it and no bumps.
+#[expect(dead_code, reason = "for places that are on their way")]
+pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: paint(color),
+        base_color_texture: Some(map.clone()),
+        perceptual_roughness: rough,
+        reflectance: 0.3,
+        ..default()
+    }
+}
+
 /// Light that a surface gives off, set directly in screen brightness.
-fn lit(color: Vec3) -> StandardMaterial {
+pub(crate) fn lit(color: Vec3) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::BLACK,
         emissive: LinearRgba::rgb(color.x, color.y, color.z),
@@ -308,6 +353,9 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
 }
 
 fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+    if let Some(own) = crate::places::paint(name, t) {
+        return own;
+    }
     let grey = |g: f32| Vec3::splat(g);
     match name {
         "hull" => surface(&t.hull, Vec3::new(0.46, 0.465, 0.47), 0.8, 0.25),

@@ -43,3 +43,4 @@ codegen-units = 1
 # See vendor/README.md.
 [patch.crates-io]
 bevy_render = { path = "vendor/bevy_render" }
+wgpu-hal = { path = "vendor/wgpu-hal" }

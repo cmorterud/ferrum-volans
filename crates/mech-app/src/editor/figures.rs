@@ -256,14 +256,14 @@ impl Volley {
                     Fp::ZERO,
                 )
             }
-            // The most it can throw back.
+            // The most it can throw back. It goes when the trigger is let go.
             Weapon::Ward => (
                 1.0,
                 own.ward_least + own.ward_most,
                 own.ward_impact + own.ward_most / 10,
                 own.ward_reload,
                 own.ward_speed,
-                own.ward_time,
+                Fp::ZERO,
                 own.ward_recoil,
             ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.

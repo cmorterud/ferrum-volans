@@ -11,7 +11,8 @@ use crate::world::{EventKind, World};
 /// What a mech can have in its core.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CoreKind {
-    /// Its energy doesn't run dry for a while.
+    /// Its energy doesn't run dry for a while, its engines push harder than they are made for,
+    /// and its weapons load sooner.
     Floodtide,
     /// Every weapon is loaded at once, and they all fire.
     Broadside,
@@ -56,7 +57,21 @@ impl Mech {
 
     /// Its own numbers, as it is now: without the armor it has thrown off.
     pub(crate) fn rig(&self, game: &Tuning) -> Rig {
-        if self.core.molted { self.loadout.rig_without(game, game.molt_weight.to_num()) } else { self.loadout.rig(game) }
+        let mut rig =
+            if self.core.molted { self.loadout.rig_without(game, game.molt_weight.to_num()) } else { self.loadout.rig(game) };
+        if self.runs(CoreKind::Floodtide) {
+            let (body, more) = (&mut rig.body, game.flood_speed / 100);
+            let faster = [
+                &mut body.boost_speed,
+                &mut body.boost_accel,
+                &mut body.climb_speed,
+                &mut body.quick_speed,
+                &mut body.turn_speed,
+            ];
+            faster.into_iter().for_each(|value| *value = mul(*value, more));
+            body.quick_cooldown = mul(body.quick_cooldown, game.flood_quick / 100);
+        }
+        rig
     }
 }
 
@@ -98,7 +113,15 @@ impl World {
             return;
         }
         match kind {
-            CoreKind::Floodtide => (mech.energy, mech.burnout, mech.regen_wait) = (tuning.energy_max, false, 0),
+            CoreKind::Floodtide => {
+                (mech.energy, mech.burnout, mech.regen_wait) = (tuning.energy_max, false, 0);
+                // In some ticks the weapons load twice, spread evenly.
+                let sooner = tuning.flood_load.to_num::<u32>();
+                if (self.tick * sooner) % 100 < sooner {
+                    let mounts = mech.weapons.iter_mut().chain([&mut mech.chest]);
+                    mounts.for_each(|mount| mount.wait = mount.wait.saturating_sub(1));
+                }
+            }
             CoreKind::Broadside => {}
             CoreKind::Molt => self.throw_off(index, whole),
         }

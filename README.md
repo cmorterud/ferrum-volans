@@ -182,13 +182,13 @@ the path of your file instead of a name.
 | Slot | Choices, the default first |
 | --- | --- |
 | `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round; `portcullis` has a pair of rotary cannons behind doors in its chest |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
-| `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a fifth more energy; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
+| `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
 `solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
@@ -204,8 +204,8 @@ which is the moment to get off it. The left hand's trigger is a small rotary can
 boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close
 again. They lie flat and are slow to follow upward, so the way out is up.
 
-`floodgate` holds up a shield for three seconds that swallows all fire from the front, beams and blasts too, and then throws it
-back as one great wave: up to 900 damage more than the 120 it has by itself. Whoever sees it go up should hold their fire, or get
+Hold `floodgate`'s trigger and a shield swallows all fire from the front, beams and blasts too. Let go, or wait for three
+seconds, and it throws that back as one great wave: up to 900 damage more than the 150 it has by itself. Whoever sees it go up should hold their fire, or get
 behind it. A stagger lets all of it go for nothing.
 
 `wolfpack` sends up six small jets that circle whoever you lock for twelve seconds and fire in turn. Anything that hits one brings
@@ -224,7 +224,8 @@ at arm's length and does next to nothing past a hundred metres.
 the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.
 
 A core is one great thing that a mech can do once or twice in a fight. All damage it deals or takes fills it, and Z, or up on the
-D-pad, spends it. `floodtide` keeps the energy full for eight seconds, and the engines burn white. `broadside` loads every
+D-pad, spends it. `floodtide` keeps the energy full for eight seconds, in which the engines burn white, everything about them is a third faster, quick
+boosts are ready twice as soon, and weapons load half as fast again. `broadside` loads every
 weapon at once and fires them all together. `molt` throws off the outer armor in all directions, which sets off missiles and
 strikes whoever is near. From then on the mech is lighter, faster and easier to destroy, until it is.
 

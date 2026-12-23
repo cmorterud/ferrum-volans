@@ -85,6 +85,7 @@ impl Bot {
             self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, &mut input);
             keep_out_of_the_fire(world, mech, &mut input);
+            leap(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
@@ -272,6 +273,20 @@ fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
         let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
         input.move_forward = part(out.dot(ahead));
         input.move_right = part(out.dot(Vec2Fp::new(-ahead.z, ahead.x)));
+    }
+}
+
+/// Jumps the ring of a surge, if there is one coming. Now and then it comes too late.
+fn leap(world: &World, me: usize, input: &mut Input) {
+    let Some(surge) = world.arena.surge else { return };
+    let mech = &world.mechs[me];
+    if mech.position.y > 8 || (surge.number(world.tick) + me as u32).is_multiple_of(4) {
+        return;
+    }
+    if surge.arrives(world.tick, mech.position, mech.velocity).is_some_and(|ticks| (0..24).contains(&ticks)) {
+        // A jump takes a new press, and braced for a launch it would stay down.
+        let buttons = input.buttons.without(Buttons::JUMP).without(Buttons::AFTERBURNER);
+        input.buttons = if mech.grounded && mech.held.has(Buttons::JUMP) { buttons } else { buttons.with(Buttons::JUMP) };
     }
 }
 

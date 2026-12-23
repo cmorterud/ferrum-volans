@@ -62,7 +62,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour))
+            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -79,6 +79,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Refinery => Place::Refinery,
         mech_sim::Place::Glacier => Place::Glacier,
         mech_sim::Place::Forge => Place::Forge,
+        mech_sim::Place::Tether => Place::Tether,
     }
 }
 
@@ -251,6 +252,11 @@ fn pull(time: Res<Time>, sim: Res<Sim>, mut holes: Query<&mut Hole>) {
         }
         hole.warns = blow != Blow::Quiet;
     }
+}
+
+/// Says how far the surge has come, a little further on than the last tick.
+fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
+    commands.insert_resource(sim.surge(fixed.overstep_fraction()));
 }
 
 /// Puts together the body of a mech that hasn't had one.
@@ -556,6 +562,7 @@ fn pose(
                     }
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
+                EventKind::Shocked { .. } => body.flash = 0.5,
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Struck { .. } => {
                     body.flash = 0.6;
@@ -610,6 +617,7 @@ fn pose(
         spray.now = fx.now;
         spray.velocity = shown.velocity;
         spray.floor = floor_under(&sim, shown.position);
+        spray.wet = spray.floor < 0.5 && sim.world.arena.ground == Stuff::Water;
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Afterburner { charge } => {
@@ -761,6 +769,14 @@ mod tests {
             let Some(name) = forge::part_name(block.size()) else { continue };
             let made = own.contains(&format!("\"{name}\"")) || colony.contains(&format!("\"{}\"", block_name(block.size())));
             assert!(made, "art/blender/forge.py has to make {name}");
+        }
+        // The foot of the cable is one model, and the town is made of the colony's houses.
+        let tether = names("tether.glb");
+        assert!(tether.contains("\"foot\"") && tether.contains("\"climber\""));
+        for block in blocks(&mech_sim::Place::Tether.arena()).iter().filter(|block| !places::tether::is_foot(block)) {
+            let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
+            let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
+            assert!(made, "art/blender/tether.py has to make {own}");
         }
     }
 

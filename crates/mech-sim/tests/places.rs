@@ -391,3 +391,55 @@ fn bots_keep_out_of_the_fire() {
     println!("{burnt} armor burnt off in six minutes, and {lost} destroyed by it");
     assert!(burnt > 0 && burnt < 12_000 && lost < 5);
 }
+
+/// Whoever stands in the water is struck when the ring gets there, and whoever jumps or stands on something is not.
+#[test]
+fn a_surge_strikes_what_touches_the_water() {
+    let first = Place::Tether.arena().surge.expect("the cable has one").first;
+    let struck = |at: Vec3Fp, jump: Option<u32>| {
+        let mut world = world(Place::Tether);
+        world.mechs[0].position = at;
+        let mut when = None;
+        for tick in 0..first + 300 {
+            let buttons = if jump == Some(tick) { Buttons::JUMP } else { Buttons::default() };
+            world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+            if world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::Shocked { .. })) {
+                assert_eq!(when, None, "once is enough");
+                when = Some(tick);
+            }
+        }
+        (when, world.mechs[0].armor)
+    };
+    let full = Tuning::default().armor_max;
+    let start = Vec3Fp::ints(0, 0, 440);
+    let (when, armor) = struck(start, None);
+    assert_eq!(when, Some(first + 440 / 5 + 1));
+    assert!(armor < full && armor > full / 2);
+    assert_eq!(struck(start, Some(first + 440 / 5 - 20)), (None, full), "it jumped");
+    assert_eq!(struck(Vec3Fp::ints(-132, 9, 300), None), (None, full), "it stood on a barge");
+}
+
+/// Under the foot of the cable from one start to the other, between its legs.
+#[test]
+fn an_afterburner_goes_under_the_foot_of_the_cable() {
+    let mut world = world(Place::Tether);
+    world.mechs[0].position = Vec3Fp::ints(0, 0, 340);
+    world.mechs[1].position = Vec3Fp::ints(700, 0, -700);
+    for tick in 0..240 {
+        let buttons = if tick < 60 { Buttons::AFTERBURNER } else { Buttons::default() };
+        world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+        assert!(!world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::HitWall { .. })));
+    }
+    assert!(world.mechs[0].position.z < -150, "it only got to {}", world.mechs[0].position.z);
+}
+
+#[test]
+fn a_fight_at_the_tether_reaches_the_known_checksum() {
+    let mut world = world(Place::Tether);
+    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+    for _ in 0..7_200 {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+    }
+    assert_eq!(format!("{:016x}", world.checksum()), "209c0009f385d855");
+}

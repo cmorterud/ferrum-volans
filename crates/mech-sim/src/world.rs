@@ -3,6 +3,7 @@
 use crate::aces::Rival;
 use crate::arena::Arena;
 use crate::beam::Beam;
+use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
@@ -105,6 +106,26 @@ pub enum EventKind {
         mount: u8,
         at: Vec3Fp,
     },
+    /// This mech began to stow its guns and open its armor, and then its blade lit up.
+    BladeDrawn,
+    BladeLit,
+    /// The blade went out, because it was put away or got too hot, and then the guns were back.
+    BladeOut {
+        overheated: bool,
+    },
+    BladeStowed,
+    /// It winds up for a strike, and then the blade comes down.
+    BladeRaised {
+        strike: Strike,
+    },
+    BladeSwung {
+        strike: Strike,
+    },
+    /// This mech's blade met another's at this place, and both were thrown back.
+    Clash {
+        with: usize,
+        at: Vec3Fp,
+    },
     /// This mech began to throw its flares.
     Flares,
     /// The gates in this mech's torso began to open, or to close.
@@ -148,6 +169,23 @@ pub enum EventKind {
     /// This mech stood in the water when a surge went by.
     Shocked {
         damage: Fp,
+    },
+    /// Something of somebody else's only just missed this mech, which was moving, and went by here. `close` is 1 for
+    /// what grazed the armor, down to 0.
+    NearMiss {
+        at: Vec3Fp,
+        way: Vec3Fp,
+        close: Fp,
+    },
+    /// This mech's nerve is full.
+    NerveFull,
+    /// It spends that: in a moment its spears leave.
+    Reprisal,
+    /// This mech ran into another, or into a light one, at this speed.
+    Rammed {
+        other: usize,
+        at: Vec3Fp,
+        speed: Fp,
     },
     Staggered,
     Destroyed {
@@ -201,6 +239,8 @@ pub struct World {
     pub mechs: Vec<Mech>,
     /// How well each of them is played, by [`World::level`]. Empty if nobody was given a level.
     pub(crate) levels: Vec<Level>,
+    /// The levels that speed and reprisals pay some of them by, where that isn't how well they are played.
+    pub(crate) rewards: Vec<Option<Level>>,
     /// The aces among them, if there are any. See [`World::cast`].
     pub(crate) rivals: Vec<Rival>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
@@ -242,6 +282,7 @@ impl World {
             arena: Arc::new(arena),
             mechs,
             levels: Vec::new(),
+            rewards: Vec::new(),
             rivals: Vec::new(),
             battle: None,
             mission: None,
@@ -279,9 +320,14 @@ impl World {
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
         let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
         let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
+        let reprisals: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::REPRISAL)).collect();
+        let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() {
+            if mech.alive() && mech.blade.still > 0 {
+                // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
+                mech.hang(input, &self.rigs[index].body);
+            } else if mech.alive() {
                 self.arena
                     .vents
                     .iter()
@@ -320,7 +366,7 @@ impl World {
         self.earth(&before);
         self.fall();
         self.fire_guns();
-        let presses = Presses { switches, gates, cores };
+        let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
         self.judge();
         self.tick += 1;
@@ -342,10 +388,13 @@ impl World {
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
+        let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
+        let paid = self.tuning.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
+            "blade" => blades,
             "dash" => self.tuning.dash_holds > 0,
-            "levels" => eased,
+            "levels" => eased || paid,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
@@ -363,6 +412,7 @@ impl World {
             "flares" => flares,
             "gates" => gates,
             "cores" => cores,
+            "nerve" => self.tuning.rewards_nerve(),
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -371,10 +421,13 @@ impl World {
         if eased {
             self.levels.iter().for_each(|level| sum.add(*level as i64));
         }
+        if paid {
+            self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
+        }
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power } =
+            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power, passed } =
                 projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
@@ -387,6 +440,9 @@ impl World {
             }
             if *power > 0 {
                 sum.fp(*power);
+            }
+            if *passed > 0 {
+                sum.add(i64::from(*passed));
             }
             if *fuse > 0 {
                 sum.add(i64::from(*fuse));
@@ -469,6 +525,8 @@ impl World {
                 chest,
                 fans,
                 core,
+                nerve,
+                blade,
                 wards,
                 beam,
                 loadout,
@@ -499,6 +557,27 @@ impl World {
                 sum.fp(core.charge);
                 sum.add(i64::from(core.left));
                 sum.add(i64::from(core.molted));
+            }
+            if self.tuning.rewards_nerve() {
+                sum.fp(nerve.charge);
+                sum.fp(nerve.momentum);
+                sum.add(i64::from(nerve.windup));
+                sum.add(i64::from(nerve.left));
+                sum.add(i64::from(nerve.dashed));
+            }
+            if *blade != Blade::default() {
+                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, cut } = blade;
+                sum.add(*stance as i64);
+                sum.add(strike.map_or(-1, |strike| strike as i64));
+                sum.add(target.map_or(-1, i64::from));
+                for value in [shift, windup, left, wait, still] {
+                    sum.add(i64::from(*value));
+                }
+                sum.fp(*heat);
+                sum.fp(*rush);
+                sum.vec3(*way);
+                sum.add(cut.len() as i64);
+                cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

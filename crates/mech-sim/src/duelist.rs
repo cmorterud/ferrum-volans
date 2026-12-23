@@ -1,0 +1,148 @@
+//! How a bot uses its blade, and what it does about somebody else's.
+
+use crate::blade::{Stance, Strike};
+use crate::bot::{Bot, threatened};
+use crate::level::{Habits, Level};
+use crate::math::{Fp, fp_int, mul, ticks};
+use crate::mech::{Buttons, Input};
+use crate::world::World;
+
+/// What a bot has on its mind about blades, besides [`Bot::blade`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Duelist {
+    /// Ticks until it thinks about drawing again.
+    rest: u16,
+    /// Ticks it lets a chance to strike go by, as a person would.
+    patience: u16,
+}
+
+/// Whether anybody near by has drawn on this mech.
+fn faced(world: &World, target: usize) -> bool {
+    world.mechs.get(target).is_some_and(|mech| mech.blade.open())
+}
+
+impl Bot {
+    /// Draws, strikes and puts away, or gets out of reach of a blade. Comes after everything else it decided on.
+    pub(crate) fn duel(&mut self, world: &World, me: usize, target: usize, sight: bool, habits: &Habits, input: &mut Input) {
+        /// It doesn't draw from further off than this, or it would be shot to pieces on the way.
+        const DRAWS: Fp = fp_int(230);
+        let mech = &world.mechs[me];
+        let own = world.tuning_of(me);
+        let other = world.unit(target);
+        // With many on each side, blades from everywhere would be more than one can answer.
+        let habits = if world.battle.is_some() { &Level::Normal.habits(&world.tuning) } else { habits };
+        let far = (other.middle() - mech.middle()).length();
+        self.duelist.rest = self.duelist.rest.saturating_sub(1);
+        match mech.blade.stance {
+            Stance::Guns => {
+                if faced(world, target) {
+                    self.back_off(world, me, target, far, input);
+                }
+                // An ace has a way of their own to win, and keeps to it.
+                let ace = world.rival(me).is_some();
+                if ace
+                    || self.blade == 0
+                    || self.lull > 0
+                    || self.duelist.rest > 0
+                    || !mech.blade_ready(&own)
+                    || !sight
+                    || far > DRAWS
+                {
+                    return;
+                }
+                self.duelist.rest = 50 + self.roll(50);
+                // Light mechs are better shot, unless there are many of them round it.
+                let near = |unit: &crate::Unit| (unit.middle() - mech.middle()).length() < 60;
+                let side = world.side(me);
+                let crowd = world.units().filter(|(_, unit)| unit.alive && unit.side != side && near(unit)).count();
+                let worth = world.is_mech(target) || crowd >= 3;
+                let fit = mech.armor > mul(own.armor_max, Fp::lit("0.3")) && mech.energy > own.energy_max / 3;
+                // One that reels, or has just spent its fire, can't do much about it.
+                let open = world.mechs.get(target).is_some_and(|other| {
+                    other.stagger_ticks > 20 || other.burnout || other.weapons.iter().all(|mount| mount.wait > 40)
+                });
+                let eager = u16::from(self.blade) * if open { 3 } else { 1 } * habits.blade / 100;
+                if worth && fit && !threatened(world, me) && self.roll(100) < eager {
+                    input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
+                }
+            }
+            Stance::Drawing => {}
+            Stance::Stowing => self.duelist.rest = ticks(own.blade_rest),
+            Stance::Drawn => {
+                // The clicks mean something else now, and there is no braking to charge.
+                let clear = Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA).with(Buttons::AFTERBURNER);
+                input.buttons = input.buttons.without(clear);
+                let hot = mech.blade.heat > Fp::lit("0.86");
+                let beaten = mech.armor < own.armor_max / 5 && far > 90;
+                if (hot || beaten) && mech.blade.strike.is_none() {
+                    input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
+                    return;
+                }
+                self.close_in(world, me, far, sight, habits, input);
+            }
+        }
+    }
+
+    /// With the blade out there is only one way to go. It weaves on the way in, and dashes the last of it.
+    fn close_in(&mut self, world: &World, me: usize, far: Fp, sight: bool, habits: &Habits, input: &mut Input) {
+        let mech = &world.mechs[me];
+        let own = world.tuning_of(me);
+        let dodging = input.buttons.has(Buttons::QUICK_BOOST);
+        if !dodging {
+            input.move_forward = 127;
+            input.move_right /= if far > 60 { 2 } else { 4 };
+        }
+        if mech.blade.strike.is_some() || mech.blade.wait > 0 {
+            self.duelist.patience = self.roll((habits.hesitate * 2).max(1));
+            return;
+        }
+        let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
+        // Out of a dash a strike does more, so it starts one just out of reach of a lunge.
+        if sight && !dodging && dash && far > mul(own.lunge_reach, Fp::lit("0.75")) && !mech.held.has(Buttons::QUICK_BOOST) {
+            self.dash_off(world, (0, 127), input);
+        }
+        // While it holds its fire it doesn't strike either.
+        if self.duelist.patience > 0 || self.lull > 0 {
+            self.duelist.patience = self.duelist.patience.saturating_sub(1);
+            return;
+        }
+        let side = world.side(me);
+        let near = |unit: &crate::Unit| (unit.middle() - mech.middle()).length() < own.sweep_reach;
+        let round = world.units().filter(|(_, unit)| unit.alive && unit.side != side && near(unit)).count();
+        if round >= 2 || (round == 1 && self.roll(100) < 45) {
+            input.buttons = input.buttons.with(Buttons::MISSILES);
+        } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+            input.buttons = input.buttons.with(Buttons::CANNON);
+        }
+    }
+
+    /// A gun is better than a blade for as long as there is room between them.
+    fn back_off(&mut self, world: &World, me: usize, target: usize, far: Fp, input: &mut Input) {
+        const ROOM: Fp = fp_int(210);
+        let mech = &world.mechs[me];
+        if far > ROOM || mech.burn_ticks > 0 || input.buttons.has(Buttons::QUICK_BOOST) {
+            return;
+        }
+        input.move_forward = -127;
+        // A lunge that missed leaves it standing there: that is when to stay and shoot.
+        let spent = world.mechs[target].blade.wait > 20 && world.mechs[target].blade.strike != Some(Strike::Lunge);
+        let ready = mech.quick_cooldown == 0 && mech.energy > world.tuning_of(me).energy_max / 3;
+        if far < 110 && ready && !spent && !mech.held.has(Buttons::QUICK_BOOST) && self.roll(100) < 5 {
+            self.dash_off(world, (input.move_right / 2, -127), input);
+        }
+    }
+
+    /// Dashes this way, and holds it for a while where that does anything.
+    fn dash_off(&mut self, world: &World, way: (i8, i8), input: &mut Input) {
+        input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+        if world.tuning.dash_holds > 0 {
+            let ticks = 18 + self.roll(24);
+            self.dash(way, ticks);
+        }
+    }
+}
+
+/// A press takes a button that was up.
+fn press(buttons: Buttons, held: Buttons, button: Buttons) -> Buttons {
+    if held.has(button) { buttons.without(button) } else { buttons.with(button) }
+}

@@ -335,6 +335,45 @@ tuning! {
     gates {
         gates_weak = "150", "100" ..= "300" by "5" "% of normal", "CHEST GUNS: what a hit does while the gates are open";
     }
+    blade {
+        blade_draw = "0.55", "0.05" ..= "5" by "0.05" "s", "BLADE: from the press to the blade burning";
+        blade_stow = "0.6", "0.05" ..= "5" by "0.05" "s", "BLADE: from the press to the guns being back";
+        blade_time = "10", "0.5" ..= "120" by "0.5" "s", "BLADE: how long it burns until it is too hot, if it cuts nothing";
+        blade_vent = "1.8", "0.05" ..= "10" by "0.05" "s", "BLADE: how long the armor stays open once it got too hot";
+        blade_cool = "14", "0.5" ..= "120" by "0.5" "s", "BLADE: how long it takes to cool down, put away";
+        blade_ready = "35", "0" ..= "100" by "5" "% of the heat", "BLADE: it can be drawn once there is no more than this left";
+        blade_fill = "50", "0" ..= "100" by "5" "% of the tank", "BLADE: energy that it brings when it lights up";
+        blade_relief = "20", "0" ..= "100" by "2" "% of the heat", "BLADE: what cutting a full mech takes off, and a light one a quarter of";
+        blade_speed = "145", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast the mech boosts, turns and climbs with its armor open";
+        blade_quick = "130", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast it dashes, and how hard it turns in one";
+        blade_quick_wait = "60", "10" ..= "100" by "5" "% of the usual", "BLADE: time from one dash to the next";
+        blade_quick_cost = "60", "0" ..= "100" by "5" "% of the usual", "BLADE: what a dash costs, held or not";
+        blade_weak = "160", "100" ..= "500" by "5" "% of the damage", "BLADE: what a hit does to the mech while its armor is open";
+        blade_rush = "50", "0" ..= "300" by "5" "% more", "BLADE: damage on top for a strike out of a dash";
+        blade_stop = "0.0834", "0" ..= "0.5" by "0.0167" "s", "BLADE: how long both hang there when it goes in";
+        blade_hesitate = "0.18", "0" ..= "5" by "0.05" "s", "BLADE: how long a hard bot lets a chance to strike go by, on average";
+        blade_rest = "8", "0" ..= "60" by "0.5" "s", "BLADE: how long a bot keeps to its guns, at least, once it has put it away";
+        lunge_reach = "130", "10" ..= "500" by "5" "m", "LUNGE: how near an enemy has to be for it to go after them";
+        lunge_windup = "0.2", "0" ..= "2" by "0.0167" "s", "LUNGE: from the press to the mech flying at them. This is the warning";
+        lunge_speed = "430", "50" ..= "600" by "10" "m/s", "LUNGE: how fast it flies";
+        lunge_time = "0.35", "0.05" ..= "2" by "0.0167" "s", "LUNGE: how long it flies at most";
+        lunge_turn = "100", "0" ..= "720" by "5" "deg/s", "LUNGE: how fast it follows. Lower is easier to dodge";
+        lunge_wait = "0.95", "0" ..= "10" by "0.05" "s", "LUNGE: from one strike to the next";
+        lunge_miss = "0.45", "0" ..= "5" by "0.05" "s", "LUNGE: how long the mech slides if it cut nobody";
+        lunge_damage = "390", "0" ..= "5000" by "10" "armor", "LUNGE: damage";
+        lunge_impact = "70", "0" ..= "500" by "2" "impact", "LUNGE: how far it goes toward a stagger";
+        lunge_push = "80", "0" ..= "200" by "2" "m/s", "LUNGE: how hard it shoves the target";
+        sweep_reach = "24", "5" ..= "100" by "1" "m", "SWEEP: how far it cuts";
+        sweep_arc = "230", "10" ..= "360" by "10" "deg", "SWEEP: how far round it cuts";
+        sweep_windup = "0.1334", "0" ..= "2" by "0.0167" "s", "SWEEP: from the press to the blade coming round";
+        sweep_time = "0.2", "0.0167" ..= "2" by "0.0167" "s", "SWEEP: how long it takes to come round. It cuts missiles out of the air for as long";
+        sweep_wait = "0.75", "0" ..= "10" by "0.05" "s", "SWEEP: from one strike to the next";
+        sweep_damage = "270", "0" ..= "5000" by "10" "armor", "SWEEP: damage";
+        sweep_impact = "45", "0" ..= "500" by "2" "impact", "SWEEP: how far it goes toward a stagger";
+        sweep_push = "60", "0" ..= "200" by "2" "m/s", "SWEEP: how hard it shoves whom it cuts";
+        clash_push = "150", "0" ..= "390" by "5" "m/s", "BLADES THAT MEET: how hard both mechs are thrown back";
+        clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";
@@ -363,6 +402,29 @@ tuning! {
         space_drain = "0", "0" ..= "200" by "1" "energy/s", "IN SPACE: cost of flying. 0 is free";
         space_troop_speed = "46", "0" ..= "150" by "2" "m/s", "IN SPACE: how fast a light mech flies";
     }
+    nerve {
+        nerve_on = "0", "0" ..= "1" by "1" "", "NEAR MISSES AND SPEED: 1 rewards both, 0 plays without them";
+        near_reach = "15", "1" ..= "60" by "1" "m", "NEAR MISSES: how near a shot has to go by the armor";
+        near_cools = "3", "0" ..= "100" by "1" "% of the heat", "NEAR MISSES: what the nearest takes off a blade that burns";
+        near_speed = "35", "0" ..= "200" by "5" "m/s", "NEAR MISSES: how fast you have to be for one to count";
+        nerve_need = "600", "50" ..= "20000" by "50" "armor", "NEAR MISSES: damage dodged, all in all, that fills the nerve. Less than a graze counts for less";
+        reprisal_windup = "0.3", "0" ..= "3" by "0.05" "s", "REPRISAL: it flares up this long before the first spear leaves, which is the warning";
+        reprisal_spears = "24", "2" ..= "80" by "2" "", "REPRISAL: how many spears";
+        reprisal_damage = "38", "0" ..= "1000" by "2" "armor", "REPRISAL: damage of each";
+        reprisal_impact = "7", "0" ..= "500" by "1" "impact", "REPRISAL: how far each goes toward a stagger";
+        reprisal_push = "5", "0" ..= "200" by "1" "m/s", "REPRISAL: how hard each shoves the target";
+        reprisal_speed = "430", "50" ..= "2000" by "10" "m/s", "REPRISAL: how fast they fly";
+        reprisal_turn = "240", "0" ..= "1440" by "10" "deg/s", "REPRISAL: how fast they turn. Lower is easier to dodge";
+        reprisal_fan = "0.2", "0" ..= "3" by "0.05" "s", "REPRISAL: how long they fan out before they home";
+        reprisal_blast = "9", "0" ..= "60" by "1" "m", "REPRISAL: reach of a blast on a wall or the ground";
+        momentum_most = "60", "0" ..= "300" by "5" "% more", "SPEED: what a shot at afterburner speed adds to its damage. A third of that at boost speed";
+        momentum_builds = "0.5", "0" ..= "5" by "0.05" "s", "SPEED: how long the whole of it takes to build up";
+        momentum_fades = "0.35", "0" ..= "5" by "0.05" "s", "SPEED: how long it takes to go, after slowing down or in a dash";
+        ram_speed = "130", "20" ..= "600" by "10" "m/s", "RAMMING: two mechs that meet this fast are both staggered. A dash alone does not do it";
+        ram_damage = "420", "0" ..= "5000" by "10" "armor", "RAMMING: damage to the other one at afterburner speed";
+        ram_costs = "35", "0" ..= "200" by "5" "% of that", "RAMMING: damage to the one that rams";
+        ram_push = "90", "0" ..= "200" by "5" "m/s", "RAMMING: how hard it throws the other one";
+    }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";
         bot_moves = "1", "0" ..= "1" by "1" "", "0 makes the bot stand still";
@@ -380,6 +442,10 @@ tuning! {
         normal_gap = "0.4", "0" ..= "5" by "0.05" "s", "NORMAL: at least this long between opening fire with two weapons";
         normal_attack = "9", "0.5" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it attacks before it holds its fire";
         normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
+        normal_nerve = "4", "0" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it takes to use the reprisal it has ready";
+        normal_reprisal = "30", "0" ..= "200" by "5" "%", "NORMAL: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
+        normal_blade = "12", "0" ..= "100" by "1" "%", "NORMAL: how readily it draws its blade, next to a hard one";
+        normal_hesitate = "4", "0" ..= "10" by "0.1" "s", "NORMAL: how long it lets a chance to strike with its blade go by, on average";
         easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
         easy_aim = "80", "10" ..= "1000" by "10" "deg/s", "EASY: how fast the bot turns its aim";
         easy_dodge = "15", "0" ..= "100" by "5" "%", "EASY: how often it tries to dodge";
@@ -388,6 +454,10 @@ tuning! {
         easy_gap = "0.8", "0" ..= "5" by "0.05" "s", "EASY: at least this long between opening fire with two weapons";
         easy_attack = "7", "0.5" ..= "60" by "0.5" "s", "EASY: how long, on average, it attacks before it holds its fire";
         easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
+        easy_nerve = "9", "0" ..= "60" by "0.5" "s", "EASY: how long, on average, it takes to use the reprisal it has ready";
+        easy_reprisal = "10", "0" ..= "200" by "5" "%", "EASY: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
+        easy_blade = "6", "0" ..= "100" by "1" "%", "EASY: how readily it draws its blade, next to a hard one";
+        easy_hesitate = "5", "0" ..= "10" by "0.1" "s", "EASY: how long it lets a chance to strike with its blade go by, on average";
     }
     battle {
         battle_strength = "200", "1" ..= "2000" by "5" "", "What each side can lose before it has lost: a full mech is 4 and a light one 1. From the next restart";

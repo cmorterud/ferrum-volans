@@ -27,6 +27,12 @@ pub(crate) struct Habits {
     /// Ticks that it attacks for and then holds its fire for. A lull of 0 is none.
     pub attack: u16,
     pub lull: u16,
+    /// Ticks that it takes, on average, to think of the reprisal it has ready.
+    pub nerve: u16,
+    /// Percent as eager to draw its blade as it could be.
+    pub blade: u16,
+    /// Ticks that it lets a chance to strike with it go by, on average.
+    pub hesitate: u16,
 }
 
 impl Level {
@@ -54,6 +60,9 @@ impl Level {
                 gap: ticks(tuning.easy_gap),
                 attack: ticks(tuning.easy_attack),
                 lull: ticks(tuning.easy_lull),
+                nerve: ticks(tuning.easy_nerve),
+                blade: tuning.easy_blade.to_num(),
+                hesitate: ticks(tuning.easy_hesitate),
             },
             Self::Normal => Habits {
                 aim: tuning.normal_aim,
@@ -63,6 +72,9 @@ impl Level {
                 gap: ticks(tuning.normal_gap),
                 attack: ticks(tuning.normal_attack),
                 lull: ticks(tuning.normal_lull),
+                nerve: ticks(tuning.normal_nerve),
+                blade: tuning.normal_blade.to_num(),
+                hesitate: ticks(tuning.normal_hesitate),
             },
             Self::Hard => Habits {
                 aim: tuning.bot_aim,
@@ -72,6 +84,9 @@ impl Level {
                 gap: 0,
                 attack: 0,
                 lull: 0,
+                nerve: 0,
+                blade: 100,
+                hesitate: ticks(tuning.blade_hesitate),
             },
         }
     }
@@ -84,9 +99,34 @@ impl Level {
             Self::Hard => Fp::ZERO,
         }
     }
+
+    /// How much of a reprisal's damage one from a bot of this level does, as a share.
+    fn rewards(self, tuning: &Tuning) -> Fp {
+        match self {
+            Self::Easy => tuning.easy_reprisal / 100,
+            Self::Normal => tuning.normal_reprisal / 100,
+            Self::Hard => Fp::ONE,
+        }
+    }
 }
 
 impl World {
+    /// What share of its damage a reprisal of this mech does.
+    pub(crate) fn rewarded(&self, mech: usize) -> Fp {
+        self.pay(mech).rewards(&self.tuning)
+    }
+
+    /// The level that decides what speed and reprisals do for this mech.
+    pub fn pay(&self, mech: usize) -> Level {
+        self.rewards.get(mech).copied().flatten().unwrap_or(self.level(mech))
+    }
+
+    /// Has speed and reprisals do as much for this mech as for a bot of this level, however well it is played.
+    pub fn set_rewards(&mut self, mech: usize, level: Level) {
+        self.rewards.resize(self.mechs.len(), None);
+        self.rewards[mech] = Some(level);
+    }
+
     /// How well this mech is played, if by a bot.
     pub fn level(&self, mech: usize) -> Level {
         self.levels.get(mech).copied().unwrap_or_default()

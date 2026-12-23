@@ -91,15 +91,21 @@ fn slow_down(ground: &Ground, velocity: &mut Vec3Fp) {
     }
 }
 
+/// Nobody sees a body that is this deep in a wall.
+const SETTLED: Fp = Fp::lit("0.005");
+
 /// Pushes a body out of whatever walls it is in, and takes out its speed into them.
 pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp, step_height: Fp) {
     let mut at = position.flat();
     let mut heading = velocity.flat();
     let size = ground.size;
-    // Twice, so that being pushed off one wall into another in a corner settles.
-    for _ in 0..2 {
+    // Twice, so that being pushed off one wall into another in a corner settles. Between two blocks that leave
+    // less room than it needs it can still be in one of them, and that takes a few more.
+    for pass in 1..=8 {
+        let least = if pass > 2 { SETTLED } else { Fp::ZERO };
+        let mut furthest = Fp::ZERO;
         for solid in &ground.arena.solids {
-            push_out(solid, size, position.y, step_height, &mut at, &mut heading);
+            furthest = furthest.max(push_out(solid, size, position.y, step_height, least, &mut at, &mut heading));
         }
         for (index, prop) in ground.arena.props().iter().enumerate() {
             if ground.props[index].broken || !in_the_way(&prop.solid, size, position.y, step_height, at) {
@@ -108,8 +114,11 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
             // The speed straight into it is what counts, so that a mech can slide along a stack.
             let into = heading.dot((prop.solid.nearest(at) - at).normalized());
             if !ground.smash(Some(index), into, velocity.with_flat(heading)) {
-                push_out(&prop.solid, size, position.y, step_height, &mut at, &mut heading);
+                furthest = furthest.max(push_out(&prop.solid, size, position.y, step_height, least, &mut at, &mut heading));
             }
+        }
+        if pass >= 2 && furthest <= SETTLED {
+            break;
         }
     }
     keep_inside(ground.arena, size.radius, &mut at, &mut heading);
@@ -133,10 +142,13 @@ fn in_the_way(solid: &Solid, size: Size, feet: Fp, step_height: Fp, at: Vec2Fp) 
     !passes_over && !passes_under && solid.under(at, size.radius)
 }
 
-fn push_out(solid: &Solid, size: Size, feet: Fp, step_height: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) {
-    if !in_the_way(solid, size, feet, step_height, *at) {
-        return;
+/// Says how far it had to push. Leaves a body alone that is no deeper in than `least`.
+fn push_out(solid: &Solid, size: Size, feet: Fp, step_height: Fp, least: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) -> Fp {
+    let deep = Size { radius: size.radius - least, ..size };
+    if !in_the_way(solid, deep, feet, step_height, *at) {
+        return Fp::ZERO;
     }
+    let before = *at;
     let nearest = solid.nearest(*at);
     let gap = *at - nearest;
     let normal = if gap == Vec2Fp::ZERO {
@@ -156,6 +168,7 @@ fn push_out(solid: &Solid, size: Size, feet: Fp, step_height: Fp, at: &mut Vec2F
         normal
     };
     stop_into(normal, heading);
+    (*at - before).length()
 }
 
 fn keep_inside(arena: &Arena, radius: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) {

@@ -31,6 +31,8 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyT, Buttons::SWITCH),
     (KeyCode::KeyG, Buttons::GATES),
     (KeyCode::KeyZ, Buttons::CORE),
+    (KeyCode::KeyV, Buttons::REPRISAL),
+    (KeyCode::Tab, Buttons::BLADE),
 ];
 
 const MOUSE: &[(MouseButton, Buttons)] =
@@ -47,13 +49,13 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::LeftTrigger2, Buttons::QUICK_BOOST),
     (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
     (GamepadButton::East, Buttons::HOVER),
-    (GamepadButton::LeftThumb, Buttons::BOOST),
     (GamepadButton::RightTrigger2, Buttons::CANNON),
     (GamepadButton::West, Buttons::MISSILES),
     (GamepadButton::North, Buttons::PLASMA),
     (GamepadButton::DPadRight, Buttons::SWITCH),
     (GamepadButton::DPadLeft, Buttons::GATES),
     (GamepadButton::DPadUp, Buttons::CORE),
+    (GamepadButton::DPadDown, Buttons::BLADE),
 ];
 
 #[derive(Resource, Default)]
@@ -82,7 +84,11 @@ pub struct Controls {
     pub tracking: bool,
     /// What was already down when play started. It picked something in the menu, and isn't an order.
     stale: Buttons,
+    /// Both sticks were clicked together, and neither has a click of its own until both are up again.
+    both_sticks: bool,
     scripted: bool,
+    /// It goes straight to the fight, and for its blade.
+    blades: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -113,11 +119,12 @@ impl Controls {
                 // One that gets to the end.
                 let seed = if mission.kind == MissionKind::Perigee { 9 } else { 1 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
-            } else if world.tick < autotest::SCRIPT && world.battle.is_none() {
+            } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades {
                 autotest::script(world.tick)
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;
-                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw)).think(world, PLAYER)
+                let eager = if self.blades { 100 } else { 0 };
+                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw).with_blade(eager)).think(world, PLAYER)
             };
             self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
             self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
@@ -138,10 +145,12 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
-        RunFixedMainLoop,
-        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-    );
+    app.insert_resource(Controls { scripted, blades: options.blades, playing: scripted, ..default() })
+        .add_systems(PreUpdate, set_up_pads)
+        .add_systems(
+            RunFixedMainLoop,
+            (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        );
 }
 
 /// Bevy's own dead zone works on each axis alone, which pulls a stick toward the cross. Ours is
@@ -198,7 +207,7 @@ fn window_keys(
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
 ) {
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(KeyCode::F7) {
         let on = window.present_mode == PresentMode::AutoVsync;
         window.present_mode = if on { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
     }
@@ -263,9 +272,24 @@ fn read(
     if wheel.delta.y != 0.0 {
         tapped = tapped.with(Buttons::SWITCH);
     }
-    let pad_tapped = |button| pads.iter().any(|pad| pad.just_pressed(button));
-    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || pad_tapped(GamepadButton::RightThumb) {
+    // The sticks clicked together let a reprisal go. So while there are any, one alone counts when it comes up.
+    let sticks = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
+    let together = sim.world.tuning.rewards_nerve();
+    if together && pads.iter().any(|pad| pad.all_pressed(sticks)) {
+        controls.both_sticks = true;
+        held = held.with(Buttons::REPRISAL);
+    }
+    let alone = !controls.both_sticks;
+    let clicked =
+        |button| pads.iter().any(|pad| if together { alone && pad.just_released(button) } else { pad.just_pressed(button) });
+    if clicked(GamepadButton::LeftThumb) {
+        tapped = tapped.with(Buttons::BOOST);
+    }
+    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || clicked(GamepadButton::RightThumb) {
         controls.tracking = !controls.tracking;
+    }
+    if !pads.iter().any(|pad| pad.any_pressed(sticks)) {
+        controls.both_sticks = false;
     }
     for pad in &pads {
         stick += dead_zone(pad.left_stick(), view.pad_dead_zone);
@@ -347,6 +371,45 @@ mod tests {
         let world = Sim::new(default(), default(), default(), &[default(); 2]).world;
         assert!(controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
         assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
+    }
+
+    #[test]
+    fn both_sticks_clicked_let_a_reprisal_go_and_one_alone_still_does_what_it_did() {
+        const STICKS: [GamepadButton; 2] = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
+        for on in [true, false] {
+            let mut app = App::new();
+            app.insert_resource(Controls { playing: true, ..default() })
+                .insert_resource(Sim::new(default(), default(), crate::nerve::tuning(on), &[default(); 2]))
+                .init_resource::<ViewTuning>()
+                .init_resource::<Time<Real>>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<AccumulatedMouseMotion>()
+                .init_resource::<AccumulatedMouseScroll>()
+                .add_systems(Update, read);
+            let pad = app.world_mut().spawn(Gamepad::default()).id();
+            // What the simulation gets while these are down, and after that.
+            let mut click = |down: &[GamepadButton]| {
+                let mut got = Buttons::default();
+                for step in 0..3 {
+                    let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+                    pad.digital_mut().clear();
+                    match step {
+                        0 => down.iter().for_each(|button| pad.digital_mut().press(*button)),
+                        _ => down.iter().for_each(|button| pad.digital_mut().release(*button)),
+                    }
+                    app.update();
+                    let world = app.world().resource::<Sim>().world.clone();
+                    got = got.with(app.world_mut().resource_mut::<Controls>().take(&world).buttons);
+                }
+                (got, app.world().resource::<Controls>().tracking)
+            };
+            assert_eq!(click(&STICKS[..1]), (Buttons::BOOST, false), "{on}");
+            assert_eq!(click(&STICKS[1..]), (Buttons::default(), true), "{on}");
+            // It goes back only where both of them mean nothing else.
+            let both = if on { (Buttons::REPRISAL, true) } else { (Buttons::BOOST, false) };
+            assert_eq!(click(&STICKS), both, "{on}");
+        }
     }
 
     #[test]

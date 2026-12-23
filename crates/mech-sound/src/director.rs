@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop,
-    TroopKind, Tuning, Vec3Fp, Weapon, World,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, Strike, TICKS_PER_SECOND,
+    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World,
 };
 
 /// Metres walked from one footfall to the next.
@@ -66,6 +66,9 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Fan => (Sound::Fan, Sound::Sear),
         Weapon::Drone => (Sound::Sting, Sound::Round),
         Weapon::Ward => (Sound::Wave, Sound::BigBlast),
+        // All of them leave in one sound.
+        Weapon::Spear => (Sound::Reprisal, Sound::Blast),
+        Weapon::Blade => (Sound::Slash, Sound::Rend),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -91,6 +94,8 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Fan => tuning.fan_damage,
             Weapon::Drone => tuning.drone_damage,
             Weapon::Ward => tuning.ward_least,
+            Weapon::Spear => tuning.reprisal_damage,
+            Weapon::Blade => tuning.lunge_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
@@ -244,11 +249,23 @@ impl Director {
             }
             EventKind::Released { at } => vec![there(Sound::Release, at)],
             EventKind::DroneDown { at } => vec![there(Sound::Blast, at).level(0.7).pitch(1.3)],
+            EventKind::BladeDrawn => vec![place(Sound::Bared)],
+            EventKind::BladeLit => vec![place(Sound::Ignite)],
+            EventKind::BladeOut { overheated } => vec![place(Sound::Gutter).level(if overheated { 1.4 } else { 0.7 })],
+            EventKind::BladeStowed => vec![place(Sound::GatesClose).level(0.7).pitch(1.2)],
+            // The engines are what is heard of a lunge that is about to come.
+            EventKind::BladeRaised { strike: Strike::Lunge } => vec![place(Sound::Crackle).pitch(1.5)],
+            EventKind::BladeRaised { strike: Strike::Sweep } => Vec::new(),
+            EventKind::BladeSwung { strike: Strike::Lunge } => {
+                vec![place(Sound::QuickBoost).level(1.15).pitch(0.8), place(Sound::Slash).pitch(0.8)]
+            }
+            EventKind::BladeSwung { strike: Strike::Sweep } => vec![place(Sound::Slash).level(1.2)],
+            EventKind::Clash { at, .. } => vec![there(Sound::Clash, at)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
             // From where the drone is, even one's own.
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],
-            // Heard when it was thrown, or when what it was in burst open.
-            EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => Vec::new(),
+            // Heard when it was thrown, or when what it was in burst open, or with all the others.
+            EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Spear, .. } => Vec::new(),
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
@@ -264,6 +281,20 @@ impl Director {
             EventKind::Burned { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
+            // From where it went by, sharper the nearer that was.
+            EventKind::NearMiss { at, close, .. } if mine => {
+                let close = float(close);
+                vec![there(Sound::Whip, at).level(0.7 + 0.6 * close).pitch(0.85 + 0.35 * close)]
+            }
+            EventKind::NearMiss { .. } => Vec::new(),
+            EventKind::NerveFull => only_mine(Sound::Nerve),
+            EventKind::Reprisal => vec![place(Sound::Reprisal)],
+            EventKind::Rammed { other, at, .. } => {
+                // A light one gives way.
+                let whole = world.is_mech(other);
+                let play = if mine { Play::here(Sound::Ram) } else { there(Sound::Ram, at) };
+                vec![if whole { play } else { play.level(0.6).pitch(1.3) }]
+            }
             EventKind::Staggered => vec![place(Sound::Stagger)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],
             // A light mech goes up in one blast, not in a row of them.
@@ -390,7 +421,7 @@ impl Director {
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;
         self.next_warning -= seconds;
-        if threats.iter().any(|threat| threat.dodge_now()) {
+        if threats.iter().any(|threat| threat.dodge_now()) || world.blade_after(self.me).is_some() {
             if self.dodge_wait <= 0.0 {
                 plays.push(Play::here(Sound::Dodge));
             }
@@ -491,6 +522,10 @@ fn ray(world: &World, index: usize) -> RayLevel {
     }
     let (mech, hand) = (&world.mechs[index], Slot::RightHand.mount());
     let mount = &mech.weapons[hand];
+    if mech.blade.lit() && mech.alive() {
+        // A lit blade hums like a beam that is held back, and higher as it heats up.
+        return RayLevel { charge: 0.16 + 0.4 * float(mech.blade.heat).powi(2), burn: 0.0 };
+    }
     if mech.beam.is_none() || !mech.alive() {
         RayLevel::default()
     } else if mount.windup > 0 {

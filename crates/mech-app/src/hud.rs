@@ -21,7 +21,7 @@ Right click / X        {}
 Q / side button / Y    {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
-{gates}{core}
+{gates}{core}V / L3 and R3 at once   reprisal, once near misses fill NERVE
 Space / LB or A        {up}
 C / B                  {down}
 Shift / LT             dash, hold to keep burning and steer it
@@ -31,10 +31,12 @@ E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
                        dash or pull back to break off
 X / L3                 boost on and off
+Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
+                       left click lunges, right click sweeps
 R restart   N next arena   Esc menu
-H / D-pad down         hide everything but the picture
+H                      hide everything but the picture
 P / D-pad up           free camera, in free roam
-F11 full screen   V vsync
+F11 full screen   F7 vsync   F3 near misses and speed on and off
 M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look   F6 sharpness";
 

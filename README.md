@@ -180,6 +180,10 @@ look at them coming down, which any button cuts short. A beaten ace isn't destro
 their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten. The first of Anneke's is a copy
 of yours. `--beaten 2` with `--ace` shows the third.
 
+The third is where they stop holding back. For four of them so far it is a signature mech in their own colors, with one other
+weapon on its shoulders: Marrow comes in the Thumbsplitter, Odile in the Hermit, Merrin in the Man-o'-War, and Old Patience in the
+Ammonite. Old Patience has no shield then. The coil is wound from the start, you can see it glow, and it waits for your first shot.
+
 One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
 minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 

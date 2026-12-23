@@ -6,7 +6,9 @@
 
 use crate::aces::Ace;
 use crate::bot::{Bot, threatened};
+use crate::combat::Weapon;
 use crate::level::{Habits, Level};
+use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
 use crate::mech::{Buttons, Input, Mech, forward};
 use crate::tuning::Tuning;
@@ -383,6 +385,11 @@ impl Bot {
         self.mind.armor = mech.armor;
         if self.mind.strikes == 0 {
             self.mind.spent = 2;
+        }
+        // A coil is wound before anybody asks for it, for all to see, and then waits for the first shot like its pilot.
+        let ready = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil && mech.weapons[Slot::RightHand.mount()].wait == 0;
+        if ready && (self.mind.strikes == 0 || !mech.winds()) && world.rival(me).is_none_or(|rival| rival.arrives == 0) {
+            input.buttons = input.buttons.with(Slot::RightHand.button());
         }
         // At a walk, and straight there.
         if self.climbs_over() || self.has_lost_sight() {

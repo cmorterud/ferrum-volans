@@ -354,6 +354,11 @@ fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
     file.named_materials.iter().map(|(name, h)| (h.id(), name.to_string())).collect()
 }
 
+/// The names of the things in a file.
+fn things(file: &Gltf) -> impl Iterator<Item = &str> + Clone {
+    file.named_nodes.keys().map(|name| &**name)
+}
+
 fn slot<'a>(known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>, primitive: &bevy::gltf::GltfPrimitive) -> &'a str {
     &known[&primitive.material.as_ref().expect("every material in our files has a name").id()]
 }
@@ -452,12 +457,8 @@ impl Workshop<'_> {
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
-        fn named(file: &Gltf) -> impl Iterator<Item = &str> {
-            file.named_nodes.keys().map(|name| &**name)
-        }
         let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
-        let others: Vec<_> = files[1..].iter().flat_map(|file| named(file)).collect();
-        let wanted = kit.pieces(named(files[0]), others.iter().copied());
+        let wanted = kit.pieces(things(files[0]), files[1..].iter().flat_map(|file| things(file)));
         let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
         let bare = *extras == Extras::default();
         let joints: Vec<_> = files.iter().map(|file| (!bare).then(|| pivots(file, &self.nodes))).collect();
@@ -601,16 +602,14 @@ impl Workshop<'_> {
     }
 
     /// Gets everything ready that takes long about putting this mech together, for one that is needed in the middle
-    /// of a fight.
+    /// of a fight. [`Workshop::fetch`] has to say yes first.
     pub fn foresee(&mut self, kit: &Kit, marks: &Marks) {
         if let Some(stencils) = self.models.stencils.as_mut() {
             stencils.picture(marks, &self.assets);
         }
         let models = &mut *self.models;
-        let files =
-            [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
-        let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        for Wanted { own, model, name, .. } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+        let files: Vec<_> = models.of_mechs().filter_map(|file| self.gltfs.get(file)).collect();
+        for Wanted { own, model, name, .. } in kit.pieces(things(files[0]), files[1..].iter().flat_map(|file| things(file))) {
             let from = if own { &files[1..] } else { &files[..1] };
             let node = from.iter().find_map(|file| file.named_nodes.get(model.as_str())).and_then(|h| self.nodes.get(h));
             let made = node.and_then(|node| node.mesh.as_ref()).and_then(|mesh| models.built.get(&mesh.id()));

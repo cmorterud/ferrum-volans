@@ -1,12 +1,14 @@
-# The door is back, and there is something behind it.
+# The door is gone. What was behind it has two hammers.
 name = "Open House"
 
 [parts]
-torso = "portcullis"
-engines = "thunderhead"
-right_hand = "sunspear"
+head = "gimlet"
+torso = "hogback"
+arms = "pugilist"
+legs = "hobnail"
+engines = "catapult"
+right_hand = "haymaker"
 shoulders = "hammerfall"
-left_hand = "thresher"
 fitting_1 = "gyros"
 fitting_2 = "flares"
 
@@ -35,4 +37,3 @@ color = "#d8cdb4"
 
 [extras]
 plates = "barbs"
-crest = "quills"

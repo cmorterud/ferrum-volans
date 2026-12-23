@@ -49,7 +49,8 @@ impl Plugin for ArtPlugin {
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
-            "models/tether.glb" "shaders/tether.wesl"
+            "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
+            "models/tether.glb" "shaders/tether.wesl" "models/headlong.glb"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -74,6 +75,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::FrostMaterial>::default(),
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
+            places::headlong::materials,
             MaterialPlugin::<places::drum::DrumMaterial>::default(),
             MaterialPlugin::<places::drum::GaleMaterial>::default(),
             MaterialPlugin::<places::refinery::CloudMaterial>::default(),
@@ -104,5 +106,20 @@ impl Plugin for ArtPlugin {
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
         app.insert_resource(Shared(shared));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// One that isn't in the list is never found, and the place that needs it stays empty.
+    #[test]
+    fn every_asset_is_built_in() {
+        let list = include_str!("lib.rs");
+        for folder in ["models", "shaders", "textures"] {
+            for file in std::fs::read_dir(format!("{}/assets/{folder}", env!("CARGO_MANIFEST_DIR"))).unwrap() {
+                let name = format!("\"{folder}/{}\"", file.unwrap().file_name().display());
+                assert!(list.contains(&name), "{name} is not in the list at the top of lib.rs");
+            }
+        }
     }
 }

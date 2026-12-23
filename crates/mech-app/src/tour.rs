@@ -2,6 +2,8 @@
 //! it shows. That is how to see the menu on a machine with nobody at it, and where the pictures of the
 //! places in the menu come from: it saves those without any words on them, as `place-NAME.png`.
 //!
+//! It starts as if the game had never been played, and leaves `garage/` alone.
+//!
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -29,11 +31,13 @@ enum Step {
     /// Saves the screen under this name.
     Shot(&'static str),
     /// Saves the picture of the place, without what lies on top.
-    Card(Place),
+    Card,
+    /// Saves the screen with the place on it, as `deploy-NAME.png`.
+    Page,
 }
 
 use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
-use Step::{Card, Free, Hold, Press, Ready, Rest, Shot};
+use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
@@ -41,11 +45,8 @@ fn steps() -> Vec<Step> {
     steps.extend([Press(Escape), Rest(0.8), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(0.3), Press(Enter)]);
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
-    for index in 1..=Place::ALL.len() {
-        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card(Place::ALL[index % Place::ALL.len()]), Rest(1.0)]);
-        if index == 1 {
-            steps.push(Shot("deploy-other"));
-        }
+    for _ in Place::ALL {
+        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(1.0), Page]);
     }
     steps.extend([
         Press(ArrowDown),
@@ -110,6 +111,7 @@ fn walk(
     options: Res<Options>,
     time: Res<Time<Real>>,
     menu: Res<Menu>,
+    sim: Res<Sim>,
     offscreen: Option<Res<Offscreen>>,
     picture: Res<Picture>,
     saving: Query<(), With<Capturing>>,
@@ -128,7 +130,7 @@ fn walk(
         tour.frame += 1;
     }
     // Only what is saved has to be drawn, which is far quicker without a graphics card.
-    let seen = options.film || menu.is_waiting() || matches!(tour.now, Some(Ready | Shot(_) | Card(_)));
+    let seen = options.film || menu.is_waiting() || matches!(tour.now, Some(Ready | Shot(_) | Card | Page));
     if camera.is_active != seen {
         camera.is_active = seen;
     }
@@ -166,8 +168,14 @@ fn walk(
             }
             true
         }
-        Some(Card(place)) => {
-            save(Screenshot::image(picture.0.clone()), format!("place-{}.png", place.name()));
+        Some(Page) => {
+            if !options.film {
+                save(screen(), format!("deploy-{}.png", sim.place().name()));
+            }
+            true
+        }
+        Some(Card) => {
+            save(Screenshot::image(picture.0.clone()), format!("place-{}.png", sim.place().name()));
             true
         }
     };

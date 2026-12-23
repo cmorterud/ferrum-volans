@@ -1,7 +1,7 @@
 //! What a choice in the editor changes, in numbers a player can use: each one for the mech as it
 //! is and as it would be, and which way is better.
 
-use mech_sim::{Fp, Loadout, Rig, Slot, Tuning, Weapon};
+use mech_sim::{Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Better {
@@ -91,10 +91,13 @@ const WEAPON: &[(Kind, fn(&Volley) -> f32)] = &[
     (("Damage over time", "/s", 0, Better::More), Volley::each_second),
     (("Toward a stagger", "", 0, Better::More), |volley| volley.shots * volley.impact),
     (("Loads in", "s", 2, Better::Less), |volley| volley.reload),
-    (("Speed of a shot", "m/s", 0, Better::More), |volley| volley.speed),
+    ((SPEED, "m/s", 0, Better::More), |volley| volley.speed),
     (("Fires after", "s", 2, Better::Less), |volley| volley.windup),
     (("Kick", "m/s", 1, Better::Less), |volley| volley.recoil),
 ];
+
+/// A beam has none: it is there at once.
+const SPEED: &str = "Speed of a shot";
 
 /// What one pull of a trigger does.
 struct Volley {
@@ -154,6 +157,16 @@ impl Volley {
             Weapon::Shell => {
                 (1.0, own.shell_damage, own.shell_impact, own.shell_reload, own.shell_speed, Fp::ZERO, own.shell_recoil)
             }
+            // All of it on one mech, and each bite counted as a shot. It is there at once.
+            Weapon::Beam => (
+                (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
+                own.beam_damage,
+                own.beam_impact,
+                own.beam_charge + own.beam_burn + own.beam_vent,
+                Fp::ZERO,
+                own.beam_charge,
+                Fp::ZERO,
+            ),
         };
         Self {
             shots,
@@ -206,13 +219,14 @@ pub fn weapon(slot: Slot, now: &Loadout, then: &Loadout, game: &Tuning) -> Vec<F
         let top = others.iter().map(read).fold(read(&now), f32::max);
         Figure { name, unit, digits, better, now: read(&now), then: read(&then), top }
     };
-    WEAPON.iter().map(figure).collect()
+    let beam = now.speed == 0.0 || then.speed == 0.0;
+    WEAPON.iter().filter(|((name, ..), _)| !(beam && *name == SPEED)).map(figure).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mech_sim::{Arena, Buttons, EventKind, Input, TICKS_PER_SECOND, World};
+    use mech_sim::{Arena, Buttons, EventKind, Input, Vec3Fp, World, fp_int};
 
     fn with(changes: &[(Slot, &str)]) -> Loadout {
         let mut loadout = Loadout::default();
@@ -276,14 +290,19 @@ mod tests {
             for item in slot.choices() {
                 let loadout = with(&[(slot, item.id)]);
                 let figures = weapon(slot, &loadout, &loadout, &Tuning::default());
-                let mut world = World::with_loadouts(Arena::flat(1000), Tuning::default(), &[loadout, Loadout::default()]);
+                // The other one stands in front of it.
+                let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -300), 0x8000)];
+                let arena = Arena::new(fp_int(1_000), fp_int(1_000), Vec::new(), spawns);
+                let mut world = World::with_loadouts(arena, Tuning::default(), &[loadout, Loadout::default()]);
                 let button = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][slot.mount()];
                 let mut fired = 0;
                 // Held for as long as it takes to start again.
                 let ticks = (find(&figures, "Loads in").now * TICKS_PER_SECOND as f32).round() as u32;
                 for _ in 0..ticks {
                     world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
-                    fired += world.events.iter().filter(|event| matches!(event.kind, EventKind::Launched { .. })).count();
+                    // Each bite of a beam counts as one.
+                    let counts = |kind| matches!(kind, EventKind::Launched { .. } | EventKind::Hit { weapon: Weapon::Beam, .. });
+                    fired += world.events.iter().filter(|event| counts(event.kind)).count();
                 }
                 assert_eq!(fired as f32, find(&figures, "Shots").now, "{} in {}", item.id, slot.id());
             }

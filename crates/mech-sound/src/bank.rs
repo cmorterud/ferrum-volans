@@ -50,6 +50,8 @@ pub enum Sound {
     Destroyed,
     /// A fuel tank going up.
     FuelTank,
+    /// Lightning, striking a mech.
+    Thunder,
     /// Things breaking: sheet metal, a mast, a wall.
     Crumple,
     Snap,
@@ -70,7 +72,16 @@ pub enum Sound {
     /// Thin ice: a crack that runs away through it, and a plate of it giving way.
     IceCrack,
     IceBreak,
+    /// A beam cannon letting go, what it burns boiling away, and the barrel venting after it.
+    Ray,
+    Sear,
+    Vent,
+    /// Something vast going by, loudest [`PASSING`] seconds in.
+    Passing,
 }
+
+/// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
+pub const PASSING: f32 = 1.4;
 
 /// How one kind of sound behaves in the mix.
 pub(crate) struct Manner {
@@ -106,7 +117,8 @@ const fn menu(level: f32) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 42] = [
+    /// A slice, so that nobody has to count: two sounds added side by side don't conflict over a number.
+    pub const ALL: &'static [Self] = &[
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -134,6 +146,7 @@ impl Sound {
         Self::Stagger,
         Self::Destroyed,
         Self::FuelTank,
+        Self::Thunder,
         Self::Crumple,
         Self::Snap,
         Self::Rubble,
@@ -149,6 +162,10 @@ impl Sound {
         Self::Shock,
         Self::IceCrack,
         Self::IceBreak,
+        Self::Ray,
+        Self::Sear,
+        Self::Vent,
+        Self::Passing,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -172,6 +189,9 @@ impl Sound {
             Self::Round => manner(0.42, 0.03, 6, 0.8),
             Self::SpinUp => manner(0.4, 0.1, 2, 1.5),
             Self::Shell => Manner { dips: Some((0.5, 0.25)), ..manner(1.2, 0.05, 3, 4.5) },
+            Self::Ray => great(1.35, 2, (0.4, 0.6)),
+            Self::Sear => manner(0.5, 0.07, 5, 1.2),
+            Self::Vent => manner(0.4, 0.2, 2, 1.0),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -179,12 +199,15 @@ impl Sound {
             Self::Stagger => manner(0.85, 0.2, 2, 3.0),
             Self::Destroyed => great(1.45, 2, (0.3, 1.4)),
             Self::FuelTank => great(1.2, 4, (0.45, 0.6)),
+            Self::Thunder => great(1.4, 2, (0.35, 1.0)),
             Self::Crumple => manner(0.6, 0.04, 6, 1.2),
             Self::Snap => manner(0.5, 0.05, 3, 1.0),
             Self::Rubble => manner(0.75, 0.06, 3, 1.4),
             Self::IceCrack => manner(0.6, 0.05, 4, 1.6),
             Self::IceBreak => manner(0.95, 0.09, 3, 2.2),
             Self::PowerUp => manner(0.5, 0.2, 2, 2.0),
+            // Under the fight, never over it.
+            Self::Passing => manner(0.4, 1.0, 1, 0.6),
             Self::Gather => manner(0.8, 1.0, 1, 5.0),
             Self::Discharge => great(1.2, 1, (0.5, 0.8)),
             Self::Shock => manner(0.9, 0.08, 3, 3.0),
@@ -199,9 +222,15 @@ impl Sound {
     /// How many versions of it there are.
     fn versions(self) -> u32 {
         match self {
-            Self::Missile | Self::Gun | Self::Round | Self::Armor | Self::Blast | Self::Crumple | Self::Step | Self::IceCrack => {
-                5
-            }
+            Self::Missile
+            | Self::Gun
+            | Self::Round
+            | Self::Armor
+            | Self::Blast
+            | Self::Crumple
+            | Self::Step
+            | Self::IceCrack
+            | Self::Sear => 5,
             Self::Cannon
             | Self::Shell
             | Self::QuickBoost
@@ -209,7 +238,7 @@ impl Sound {
             | Self::BigBlast
             | Self::FuelTank
             | Self::IceBreak => 3,
-            Self::Landing | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
+            Self::Landing | Self::Thunder | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
         }
     }
@@ -236,6 +265,9 @@ impl Sound {
             Self::Round => 0.6,
             Self::SpinUp => 0.5,
             Self::Shell => 2.4,
+            Self::Ray => 3.0,
+            Self::Sear => 0.6,
+            Self::Vent => 2.2,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -243,10 +275,12 @@ impl Sound {
             Self::Stagger => 1.4,
             Self::Destroyed => 5.0,
             Self::FuelTank => 3.4,
+            Self::Thunder => 5.0,
             Self::Crumple => 1.3,
             Self::Snap => 1.1,
             Self::Rubble => 1.6,
             Self::PowerUp => 1.4,
+            Self::Passing => 4.0,
             Self::Gather => 3.4,
             Self::Discharge => 3.2,
             Self::Shock => 1.0,
@@ -399,6 +433,30 @@ impl Sound {
                     sheet.lay(&casing, after, level);
                 }
             }
+            Self::Ray => {
+                // Only the blow of it. The beam goes on by itself (ray.rs).
+                sheet.crack(1.1, 0.014);
+                sheet.tone(1.1, |age| slide(age, 900.0, 38.0, 0.09), (0.002, 0.3), 3.0);
+                sheet.drop(1.9, (135.0, 23.0, 0.14), (0.002, 0.7));
+                sheet.rush(2.0, (6_000.0, 300.0, 0.25), (0.003, 0.5));
+                sheet.rumble(1.2, 0.9);
+                sheet.drive(3.0);
+                sheet.echo(0.24, 0.32);
+            }
+            Self::Sear => {
+                sheet.crack(0.5, 0.006);
+                sheet.rush(1.3, (5_200.0 * tone, 1_300.0, 0.15), (0.01, 0.16));
+                sheet.drop(0.8, (120.0 * tone, 52.0, 0.05), (0.003, 0.1));
+                sheet.crackle(1.2, 240.0, 0.2);
+                sheet.drive(1.7);
+            }
+            Self::Vent => {
+                // Steam under pressure, and the housing ticking as it cools.
+                sheet.crack(0.5, 0.004);
+                sheet.rush(1.1, (7_000.0, 1_500.0, 0.6), (0.03, 0.5));
+                sheet.ring(0.2, 260.0, 7, 0.12);
+                sheet.crackle(0.35, 16.0, 1.2);
+            }
             Self::Armor => {
                 sheet.crack(0.6, 0.004);
                 sheet.ring(0.8, 165.0 * tone, 11, 0.24);
@@ -439,6 +497,19 @@ impl Sound {
                 sheet.rise(1.4, (180.0, 1_300.0, 0.12), (0.09, 0.5));
                 sheet.ring(0.2, 118.0 * tone, 9, 0.3);
                 sheet.drive(1.3);
+            }
+            Self::Thunder => {
+                // Torn air: a few cracks close on each other, then the clap, and the roll that goes on after it.
+                sheet.crackle(1.6, 420.0, 0.09);
+                sheet.explosion(1.6, tone * 1.15);
+                for (after, size) in [(0.05, 0.4), (0.12, 0.7), (0.31, 0.9)] {
+                    let mut again = Sheet::new(self.seconds() - after, 1_300 + (after * 100.0) as u32 + version * 17);
+                    again.explosion(size, tone * 1.3);
+                    sheet.lay(&again, after, 0.6);
+                }
+                sheet.rumble(1.5, 1.7);
+                sheet.drive(1.5);
+                sheet.echo(0.43, 0.35);
             }
             Self::Crumple => {
                 sheet.crack(0.5, 0.006);
@@ -490,6 +561,21 @@ impl Sound {
                 sheet.tone(0.8, |age| slide(age, 38.0, 110.0, 0.4), (0.3, 0.6), 0.8);
                 sheet.rise(0.5, (120.0, 1_100.0, 0.5), (0.4, 0.4));
                 sheet.drop(0.7, (80.0, 45.0, 0.1), (0.01, 0.2));
+            }
+            Self::Passing => {
+                // It swells as it comes, goes over with a thud, and draws its roar away with it.
+                let swell = |age: f32| (age / PASSING).min(1.0).powi(2) + 0.2 * (age / 0.05).min(1.0);
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| {
+                    let cutoff = 160.0 + 900.0 * swell(age);
+                    let gone = if age > PASSING { (-(age - PASSING) / 0.5).exp() } else { 1.0 };
+                    2.0 * swell(age) * gone * soft.run(noise.next(), share(cutoff, RATE))
+                });
+                let mut over = Sheet::new(2.6, 1_300);
+                over.drop(1.2, (74.0, 30.0, 0.3), (0.05, 0.5));
+                over.rush(1.1, (700.0, 120.0, 0.6), (0.04, 0.6));
+                sheet.lay(&over, 1.36, 0.8);
+                sheet.drive(1.5);
             }
             Self::Gather => {
                 // Three seconds of current looking for a way down: it climbs, and buzzes harder as it does.
@@ -763,7 +849,7 @@ impl Bank {
     /// Takes a moment: do it on a thread of its own.
     pub fn new() -> Self {
         let make = |sound: Sound| (0..sound.versions()).map(|version| sound.make(version)).collect();
-        Self { clips: Sound::ALL.into_iter().map(make).collect() }
+        Self { clips: Sound::ALL.iter().copied().map(make).collect() }
     }
 
     /// The versions of one sound.

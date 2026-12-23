@@ -44,6 +44,14 @@ impl World {
             // Nobody's kill, like a mech that blows itself up.
             self.hurt(index, index, DAMAGE, Fp::ZERO, Vec2Fp::ZERO);
         }
+        // It is more than a light mech can take.
+        for index in self.mechs.len()..self.crowd() {
+            let unit = self.unit(index);
+            if unit.alive && unit.position.y <= storm.strikes {
+                self.tell(index, EventKind::Struck { damage: self.tuning.troop_armor });
+                self.hurt(index, index, Fp::MAX, Fp::ZERO, Vec2Fp::ZERO);
+            }
+        }
     }
 }
 
@@ -52,6 +60,60 @@ impl Arena {
     pub fn deck_under(&self, at: Vec2Fp, from: Fp) -> Option<Fp> {
         let tops = self.solids.iter().filter(|solid| solid.max.y <= from && solid.under(at, Fp::ONE)).map(|solid| solid.max.y);
         tops.max().or(if self.storm.is_none() { Some(Fp::ZERO) } else { None })
+    }
+
+    /// Whether there is deck at this height under all of a place `room` wide each way. The ground always is.
+    pub(crate) fn holds(&self, at: Vec2Fp, height: Fp, room: Fp) -> bool {
+        let corners = [(room, room), (room, -room), (-room, room), (-room, -room)];
+        let deck = |(x, z)| self.deck_under(at + Vec2Fp::new(x, z), height + Fp::ONE).is_some_and(|top| top > height - fp_int(4));
+        self.storm.is_none() || corners.into_iter().all(deck)
+    }
+
+    /// Where to walk next on the way from `from` to `goal`, by the bridges between the decks. Nothing where
+    /// there is ground, and the nearest place to the goal that can be walked to if it can't.
+    pub(crate) fn next_deck(&self, from: Vec3Fp, goal: Vec2Fp) -> Option<Vec2Fp> {
+        self.storm?;
+        // All that is as high as what it stands on and joins it.
+        let level = |solid: &&Solid| (solid.max.y - from.y).abs() < 2;
+        let decks: Vec<&Solid> = self.solids.iter().filter(level).collect();
+        let start = decks.iter().position(|deck| deck.under(from.flat(), Fp::ONE))?;
+        let joined = |a: &Solid, b: &Solid| {
+            let (x, z) = (a.max.x.min(b.max.x) - a.min.x.max(b.min.x), a.max.z.min(b.max.z) - a.min.z.max(b.min.z));
+            x >= 0 && z >= 0 && x.max(z) > 10
+        };
+        // Where each was come to from, the nearest first.
+        let mut before = vec![None; decks.len()];
+        before[start] = Some(start);
+        let mut found = vec![start];
+        let mut next = 0;
+        while let Some(&deck) = found.get(next) {
+            next += 1;
+            for other in 0..decks.len() {
+                if before[other].is_none() && joined(decks[deck], decks[other]) {
+                    before[other] = Some(deck);
+                    found.push(other);
+                }
+            }
+        }
+        let far = |deck: &usize| (decks[*deck].nearest(goal) - goal).length_squared();
+        let last = found.into_iter().min_by_key(far)?;
+        const EDGE: Fp = fp_int(8);
+        let mut deck = last;
+        if deck == start {
+            return Some(inward(decks[start], goal, EDGE));
+        }
+        while let Some(from) = before[deck].filter(|from| *from != start) {
+            deck = from;
+        }
+        // Into the next one by where they meet, and once there straight on.
+        let (here, there) = (decks[start], decks[deck]);
+        let meet = Solid {
+            min: Vec3Fp::new(here.min.x.max(there.min.x), Fp::ZERO, here.min.z.max(there.min.z)),
+            max: Vec3Fp::new(here.max.x.min(there.max.x), Fp::ZERO, here.max.z.min(there.max.z)),
+        };
+        let door = inward(&meet, from.flat(), fp_int(12));
+        let near = (door - from.flat()).length() < 20;
+        Some(if near { inward(there, door, fp_int(24)) } else { door })
     }
 }
 

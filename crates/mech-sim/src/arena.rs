@@ -2,6 +2,7 @@
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
 use crate::breach::Breach;
+use crate::lanes::Lane;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::melts::Melt;
 use crate::props::{self, Prop, PropState};
@@ -120,6 +121,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// The back of a starship at full speed.
+    Headlong,
     /// A city inside a turning colony, with a hole torn in the hull under it.
     Drum,
     /// A refinery on stilts over the storms of a giant planet.
@@ -133,14 +136,15 @@ pub enum Place {
 }
 
 impl Place {
-    pub const ALL: [Self; 7] =
-        [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier, Self::Forge, Self::Tether];
+    pub const ALL: [Self; 8] =
+        [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier, Self::Forge, Self::Tether, Self::Headlong];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Headlong => "headlong",
             Self::Drum => "drum",
             Self::Refinery => "refinery",
             Self::Glacier => "glacier",
@@ -156,9 +160,8 @@ impl Place {
     /// Whether it has room for a battle. One that hasn't is for duels.
     pub fn holds_battles(self) -> bool {
         match self {
-            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier | Self::Forge | Self::Tether => true,
-            // Light mechs don't mind edges yet.
-            Self::Refinery => false,
+            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
+            Self::Forge | Self::Tether | Self::Refinery | Self::Headlong => true,
         }
     }
 
@@ -166,6 +169,7 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Headlong => crate::places::headlong(),
             Self::Drum => crate::places::drum(),
             Self::Refinery => crate::places::refinery(),
             Self::Glacier => crate::places::glacier(),
@@ -203,6 +207,8 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// Strips of deck that carry a mech along.
+    pub lanes: Vec<Lane>,
     pub breach: Option<Breach>,
     /// Clouds in place of ground. The floor is still there, under them, but no mech gets that far.
     pub storm: Option<Storm>,
@@ -290,6 +296,7 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            lanes: Vec::new(),
             breach: None,
             storm: None,
             melts: Vec::new(),
@@ -298,6 +305,11 @@ impl Arena {
             spawns,
             grid,
         }
+    }
+
+    /// The same arena with these lanes in its deck.
+    pub(crate) fn with_lanes(self, lanes: Vec<Lane>) -> Self {
+        Self { lanes, ..self }
     }
 
     /// The same arena as part of this place. One of metal needs nothing else.

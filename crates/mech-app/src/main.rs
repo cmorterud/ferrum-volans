@@ -102,6 +102,11 @@ impl Options {
         self.arena_named || self.fight != sim::Fight::default() || self.designs.iter().any(Option::is_some)
     }
 
+    /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
+    pub fn as_new(&self) -> bool {
+        self.scripted() || self.tour.is_some()
+    }
+
     /// Whether it plays by itself.
     pub fn scripted(&self) -> bool {
         self.autotest.is_some() || self.profile

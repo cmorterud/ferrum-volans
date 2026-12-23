@@ -3,8 +3,9 @@
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
-of a warship on an ice moon, on a refinery over a storm, on a glacier that breaks underfoot, or in a foundry beside
-a star. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+of a warship on an ice moon, in a city inside a turning colony, on a refinery over a storm, on a glacier that breaks
+underfoot, in a foundry beside a star, or on the back of a starship at full speed. You move, lock on, fire a laser
+cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
@@ -105,6 +106,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **headlong**: the back of a starship at full speed, with the stars racing by. **Cargo tracks** run the length of its
+  hull and carry whoever is on them, or low over them, at 100 m/s: the blue ones to the bow, the amber ones to the
+  engines. Boosting along one adds up, and an afterburner on one is the fastest there is. Your speed stays with you for
+  a moment when you leave it. The one on your right at the start goes your way.
 - **drum**: a city inside a turning colony. The land closes 6 km overhead, with a lamp down the middle of it.
   Fight in the streets, on the roofs, or over them. A **hole in the hull** in the square opens every 22 seconds. Lamps
   flash round it for a moment first, and then the air rushes out: it drags in whatever flies, and bends missiles off
@@ -147,7 +152,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel` and `gunsmith`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith` and `lamplighter`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -157,8 +162,13 @@ the path of your file instead of a name.
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater` |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
+
+`solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
+braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
+masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
+hand's trigger fires single heavy bolts from the same gun.
 
 `[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
 The heads, `stonemason`, `crucible`, `breakwater` and `landslide` have no models of their own yet: they are the default ones,
@@ -231,7 +241,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
-- An arena is a list of blocks, props, and what is dangerous: vents or molten metal. With a floor below 0 (`Arena::with_floor`) its ground is made of
+- An arena is a list of blocks, props, and what is dangerous: vents or molten metal. It can have lanes, which carry a mech along. With a floor below 0 (`Arena::with_floor`) its ground is made of
   blocks too, and has holes between them. Thin ice is a prop, and its rules are in `mech-sim/src/crust.rs`. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models

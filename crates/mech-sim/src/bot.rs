@@ -258,6 +258,9 @@ impl Bot {
         // A storm has to be right among them.
         let storm = mech.loadout.weapon(Slot::RightHand) == Weapon::Sting;
         let range = if storm { fp_int(38) } else { range };
+        // The flying cuts of a sword fade soon, and from this far off hardly anybody gets round them.
+        let cuts = mech.loadout.weapon(Slot::RightHand) == Weapon::Crescent;
+        let range = if cuts { range.min(fp_int(110)) } else { range };
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < manner.turns { -self.strafe } else { self.strafe };
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
@@ -575,6 +578,8 @@ impl Bot {
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
                 Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
+                // One cut after another, for as long as there is somebody to cut.
+                Weapon::Crescent => (state.windup > 0 || state.left > 0) && mech.locked && !shut && far < 260,
                 // Let go once there is something to throw back, and nothing more is coming.
                 Weapon::Ward if state.left > 0 => {
                     let hand = usize::from(slot == Slot::LeftHand);

@@ -31,6 +31,7 @@ mod hud;
 mod interface;
 mod light;
 
+mod cuts;
 mod loading;
 mod look;
 mod menu;
@@ -313,6 +314,7 @@ fn main() {
                 combat::plugin,
                 firebrand::plugin,
                 tempest::plugin,
+                cuts::plugin,
                 strikes::plugin,
                 barrage::plugin,
                 (fortress::plugin, mission::plugin, descent::plugin),

@@ -9,6 +9,7 @@ use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
+use crate::cuts;
 use crate::descent;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
@@ -619,7 +620,10 @@ impl Act {
             // The blade is slow to go through what it cuts.
             *ago += if blade.still > 0 { seconds * 0.6 } else { seconds };
         }
-        d.swing = swing_of(mech, own.sweep_time.to_num(), self.struck, past);
+        d.swing = match mech.carving(rig) {
+            Some(carving) => cuts::swing_of(carving),
+            None => swing_of(mech, own.sweep_time.to_num(), self.struck, past),
+        };
         toward(&mut d.fast, (over.length() / top).min(1.0), 5.0, 5.0, seconds);
         let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
         if blade.open() {

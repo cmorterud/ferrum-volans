@@ -7,6 +7,7 @@ use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
 use crate::camera::ChaseCamera;
+use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
 use crate::firebrand::{self, Edges};
@@ -50,6 +51,7 @@ fn trail_life(weapon: Weapon) -> f32 {
         | Weapon::Fan
         | Weapon::Hammer
         | Weapon::Sting
+        | Weapon::Crescent
         | Weapon::Blade => 0.0,
     }
 }
@@ -742,6 +744,7 @@ fn react(
                     | Weapon::Fan
                     | Weapon::Hammer
                     | Weapon::Sting
+                    | Weapon::Crescent
                     | Weapon::Blade => {}
                 }
             }
@@ -749,6 +752,7 @@ fn react(
                 let colors = sides.of(by, combat.mount_of(id));
                 blast(&mut combat, weapon, vec3(at), &colors, 1.0);
             }
+            EventKind::Burst { weapon: Weapon::Crescent, .. } => {}
             EventKind::Burst { id, weapon, at } => {
                 let colors = sides.of(event.mech, combat.mount_of(id));
                 blast(&mut combat, weapon, vec3(at), &colors, 0.75);
@@ -862,6 +866,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Sting => combat.explode(at, 0.6 * size, colors.hot),
         Weapon::Drone => combat.explode(at, 0.4 * size, colors.hot),
         Weapon::Ward | Weapon::Blade => combat.explode(at, 3.0 * size, colors.hot),
+        // One that fades makes no noise about it.
+        Weapon::Crescent => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Spear => combat.explode(at, 0.9 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
@@ -1371,6 +1377,11 @@ pub(crate) fn draw(
                 glow.stripe(tail, at + way * 5.0, (0.8, 3.2), (0.1, 0.9), view, (hot * 0.3, hot * 0.9));
                 glow.stripe(tail, at + way * 4.0, (0.3, 1.0), (0.2, 0.9), view, (hot * 0.5, Vec4::splat(6.0)));
             }
+            Weapon::Crescent => {
+                let (age, left) = (seconds(shot.age.into()) - behind, cuts::left(shot, behind));
+                let (edge, half) = (vec3(shot.edge()), sim.world.half_edge(shot).to_num());
+                cuts::draw(&Cut { at, way, edge, half, age: age.max(0.0), left }, colors.hot, now, view, &mut glow);
+            }
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
             Weapon::Beam
             | Weapon::Coil
@@ -1551,6 +1562,7 @@ fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &m
             | Weapon::Fan
             | Weapon::Hammer
             | Weapon::Sting
+            | Weapon::Crescent
             | Weapon::Blade => (0.0, Vec4::ZERO),
         }
     };

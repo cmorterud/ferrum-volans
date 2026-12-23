@@ -168,7 +168,7 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
 /// How the art names what the simulation fires.
 fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
-        mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade => Weapon::Beam,
+        mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade | mech_sim::Weapon::Crescent => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
@@ -365,7 +365,8 @@ fn strike(
         match event.kind {
             // Those come out of the sky, or out of another shell, or out of thin air.
             EventKind::Launched {
-                weapon: mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear,
+                weapon:
+                    mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear | mech_sim::Weapon::Crescent,
                 ..
             } => {}
             EventKind::Launched { weapon: mech_sim::Weapon::Scatter, mount, .. } if flashed.contains(&(event.mech, mount)) => {}
@@ -510,6 +511,10 @@ fn strike(
                 let colors = colors_of(event.mech, id);
                 let (weapon, at, way) = (weapon(fired, &colors), vec3(at), way_of(id));
                 let (surface, at, out, there) = landing(at, way, &loose);
+                if fired == mech_sim::Weapon::Crescent && !there {
+                    // It has only faded.
+                    continue;
+                }
                 let tint = tint(weapon, &colors);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);

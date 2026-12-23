@@ -71,7 +71,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Ward => (Sound::Wave, Sound::BigBlast),
         // All of them leave in one sound.
         Weapon::Spear => (Sound::Reprisal, Sound::Blast),
-        Weapon::Blade => (Sound::Slash, Sound::Rend),
+        Weapon::Blade | Weapon::Crescent => (Sound::Slash, Sound::Rend),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -102,6 +102,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Ward => tuning.ward_least,
             Weapon::Spear => tuning.reprisal_damage,
             Weapon::Blade => tuning.lunge_damage,
+            Weapon::Crescent => tuning.crescent_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,

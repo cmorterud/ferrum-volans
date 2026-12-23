@@ -1,0 +1,23 @@
+# All sword arm. Where the other arm would be it has an engine, and nothing on it is as long as the blade.
+# Its cuts fly on as edges of light: over the flat one, round the upright one, and then hope.
+name = "Fiddler"
+
+[parts]
+head = "lorgnette"
+torso = "doublet"
+arms = "braggart"
+legs = "fleche"
+engines = "coattails"
+right_hand = "estoc"
+shoulders = "quiver"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+
+[paint]
+armor = "#2c2742"
+accent = "#c2491e"
+bone = "#c9bc9d"
+sensor = "#ffd27a"
+wear = 0.3
+flame = "#ffb070"
+shots = "#ffa24a"

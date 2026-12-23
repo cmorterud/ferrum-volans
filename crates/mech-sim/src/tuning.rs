@@ -387,6 +387,19 @@ tuning! {
         sting_height = "18", "0" ..= "300" by "1" "m", "STORM: this far below it, a target gets all of it";
         sting_above = "140", "100" ..= "500" by "5" "% of the damage", "STORM: what all of it is";
     }
+    crescent {
+        crescent_windup = "0.3", "0" ..= "3" by "0.0167" "s", "FLYING CUT: the sword is drawn back this long before the first, which is the warning";
+        crescent_cuts = "3", "1" ..= "9" by "1" "", "FLYING CUT: how many in a row. The first is flat, the next upright, and the last both";
+        crescent_gap = "0.42", "0.05" ..= "3" by "0.0167" "s", "FLYING CUT: from one to the next";
+        crescent_reload = "2.2", "0.1" ..= "30" by "0.1" "s", "FLYING CUT: how long the arm rests after all of them, and less after fewer";
+        crescent_speed = "330", "50" ..= "1000" by "10" "m/s", "FLYING CUT: how fast they fly";
+        crescent_reach = "260", "20" ..= "1000" by "10" "m", "FLYING CUT: how far they fly until they fade";
+        crescent_width = "34", "2" ..= "120" by "2" "m", "FLYING CUT: how wide each is, from one end of its edge to the other";
+        crescent_damage = "215", "0" ..= "2000" by "5" "armor", "FLYING CUT: damage of each";
+        crescent_impact = "26", "0" ..= "500" by "1" "impact", "FLYING CUT: how far each goes toward a stagger";
+        crescent_push = "26", "0" ..= "200" by "2" "m/s", "FLYING CUT: how hard each shoves the target";
+        crescent_step = "26", "0" ..= "200" by "2" "m/s", "FLYING CUT: how far into each the mech steps";
+    }
     fan {
         fan_windup = "0.35", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns";
         fan_burn = "1.7", "0.1" ..= "10" by "0.1" "s", "FAN: from burning as one beam, to wide open, to one again";

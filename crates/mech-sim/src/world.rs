@@ -430,6 +430,7 @@ impl World {
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),
             "sting" => carried(Weapon::Sting),
+            "crescent" => carried(Weapon::Crescent),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
@@ -458,8 +459,22 @@ impl World {
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power, passed } =
-                projectile;
+            let Projectile {
+                id,
+                weapon,
+                mount,
+                owner,
+                target,
+                decoy,
+                committed,
+                position,
+                velocity,
+                age,
+                fuse,
+                power,
+                passed,
+                upright,
+            } = projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
             sum.add(*weapon as i64);
@@ -477,6 +492,9 @@ impl World {
             }
             if *fuse > 0 {
                 sum.add(i64::from(*fuse));
+            }
+            if *upright {
+                sum.add(1);
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

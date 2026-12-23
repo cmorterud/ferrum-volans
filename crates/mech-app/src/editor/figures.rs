@@ -305,6 +305,16 @@ impl Volley {
                 own.sting_windup,
                 Fp::ZERO,
             ),
+            // The last one is two at once.
+            Weapon::Crescent => (
+                whole(own.crescent_cuts) + 1.0,
+                own.crescent_damage,
+                own.crescent_impact,
+                own.crescent_windup + own.crescent_gap * (own.crescent_cuts.to_num::<i32>() - 1) + own.crescent_reload,
+                own.crescent_speed,
+                own.crescent_windup,
+                Fp::ZERO,
+            ),
             // Nobody carries it: every mech has it in it.
             Weapon::Spear => (
                 whole(own.reprisal_spears),

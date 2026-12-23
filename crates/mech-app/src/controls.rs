@@ -27,7 +27,7 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyE, Buttons::AFTERBURNER),
     (KeyCode::KeyC, Buttons::HOVER),
     (KeyCode::KeyX, Buttons::BOOST),
-    (KeyCode::KeyQ, Buttons::PLASMA),
+    (KeyCode::KeyQ, Buttons::MISSILES),
     (KeyCode::KeyT, Buttons::SWITCH),
     (KeyCode::KeyG, Buttons::GATES),
     (KeyCode::KeyZ, Buttons::CORE),
@@ -35,10 +35,11 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::Tab, Buttons::BLADE),
 ];
 
+/// Each hand has the button on its side.
 const MOUSE: &[(MouseButton, Buttons)] =
-    &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES), (NEAR_SIDE, Buttons::PLASMA)];
+    &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::PLASMA), (NEAR_SIDE, Buttons::MISSILES)];
 
-/// The thumb's buttons on the side of a mouse that has them. The near one is another trigger for the left hand, and the
+/// The thumb's buttons on the side of a mouse that has them. The near one is another trigger for the shoulders, and the
 /// far one for what a mech has on top of its three weapons: its core, or else the guns in its chest.
 const NEAR_SIDE: MouseButton = MouseButton::Back;
 const FAR_SIDE: MouseButton = MouseButton::Forward;
@@ -252,6 +253,9 @@ fn read(
     let mut look = -motion.delta * MOUSE_TURN * view.mouse_speed;
     let mut held = Buttons::default();
     let mut tapped = controls.tapped;
+    // The blade is worked with the two buttons of the mouse, too, and it sweeps where a gamepad launches missiles.
+    let blade = sim.player().blade.open();
+    let meant = |button| if blade && button == Buttons::PLASMA { Buttons::MISSILES } else { button };
     for &(key, button) in KEYS {
         if keys.pressed(key) {
             held = held.with(button);
@@ -262,6 +266,7 @@ fn read(
     }
     let extra = if sim.player().loadout.core().is_some() { Buttons::CORE } else { Buttons::GATES };
     for &(key, button) in MOUSE.iter().chain(&[(FAR_SIDE, extra)]) {
+        let button = meant(button);
         if mouse.pressed(key) {
             held = held.with(button);
         }
@@ -373,20 +378,50 @@ mod tests {
         assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
     }
 
+    /// Only what reads the hands, in the middle of a fight.
+    fn playing(nerve: bool) -> App {
+        let mut app = App::new();
+        app.insert_resource(Controls { playing: true, ..default() })
+            .insert_resource(Sim::new(default(), default(), crate::nerve::tuning(nerve), &[default(); 2]))
+            .init_resource::<ViewTuning>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .add_systems(Update, read);
+        app
+    }
+
+    #[test]
+    fn each_hand_has_its_side_of_the_mouse_and_the_blade_has_both() {
+        let mut app = playing(false);
+        let mut hold = |button: MouseButton, key: KeyCode| {
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(button);
+            app.update();
+            let mouse = app.world().resource::<Controls>().held;
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            app.update();
+            let keys = app.world().resource::<Controls>().held;
+            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            // On with the fight, for as long as the blade takes.
+            let mut sim = app.world_mut().resource_mut::<Sim>();
+            (0..60).for_each(|_| sim.world.step(&[Input { buttons: keys, ..default() }, default()]));
+            (mouse, keys)
+        };
+        assert_eq!(hold(MouseButton::Left, KeyCode::KeyQ), (Buttons::CANNON, Buttons::MISSILES));
+        assert_eq!(hold(NEAR_SIDE, KeyCode::KeyC), (Buttons::MISSILES, Buttons::HOVER));
+        assert_eq!(hold(MouseButton::Right, KeyCode::Tab), (Buttons::PLASMA, Buttons::BLADE));
+        assert_eq!(hold(MouseButton::Right, KeyCode::KeyC).0, Buttons::MISSILES, "it sweeps");
+        assert_eq!(hold(MouseButton::Left, KeyCode::KeyC).0, Buttons::CANNON, "it lunges");
+    }
+
     #[test]
     fn both_sticks_clicked_let_a_reprisal_go_and_one_alone_still_does_what_it_did() {
         const STICKS: [GamepadButton; 2] = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
         for on in [true, false] {
-            let mut app = App::new();
-            app.insert_resource(Controls { playing: true, ..default() })
-                .insert_resource(Sim::new(default(), default(), crate::nerve::tuning(on), &[default(); 2]))
-                .init_resource::<ViewTuning>()
-                .init_resource::<Time<Real>>()
-                .init_resource::<ButtonInput<KeyCode>>()
-                .init_resource::<ButtonInput<MouseButton>>()
-                .init_resource::<AccumulatedMouseMotion>()
-                .init_resource::<AccumulatedMouseScroll>()
-                .add_systems(Update, read);
+            let mut app = playing(on);
             let pad = app.world_mut().spawn(Gamepad::default()).id();
             // What the simulation gets while these are down, and after that.
             let mut click = |down: &[GamepadButton]| {

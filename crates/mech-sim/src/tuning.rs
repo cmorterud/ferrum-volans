@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, battle or mission.
+    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, battle, mission or blaze.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -626,6 +626,24 @@ tuning! {
         shot_burn = "2.2", "0.2" ..= "10" by "0.1" "s", "THE GREAT SHOT: how long it burns";
         heart_holds = "1.2", "0.1" ..= "10" by "0.1" "s", "THE HEART: how long it stands up to the great shot";
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
+    }
+    blaze {
+        duel_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival";
+        duel_player = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player";
+        duel_windup = "0.4", "0.05" ..= "2" by "0.05" "s", "DUEL OF BLADES: how long the rival winds up. That is the warning";
+        hall_time = "50", "5" ..= "600" by "5" "s", "BURNING SHIP: how long a hall holds if nobody has lost enough before that";
+        last_hall_time = "85", "10" ..= "600" by "5" "s", "BURNING SHIP: and the last one, which is all the time there is";
+        front_waits = "1.2", "0" ..= "20" by "0.1" "s", "WALL OF FIRE: how long it waits once a hall goes";
+        front_speed = "72", "5" ..= "400" by "2" "m/s", "WALL OF FIRE: how fast it comes";
+        front_burn = "420", "0" ..= "20000" by "20" "armor/s", "WALL OF FIRE: what it does to whoever is in it";
+        ring_burn = "180", "0" ..= "20000" by "10" "armor/s", "RING OF FIRE: the same for the last hall";
+        vent_burn = "150", "0" ..= "20000" by "10" "armor/s", "ENGINES: what the fire from the deck does";
+        well_burn = "200", "0" ..= "20000" by "10" "armor", "THE WELL: what falling into it costs";
+        girder_damage = "380", "0" ..= "20000" by "10" "armor", "GIRDERS: what it costs to be under one";
+        girder_impact = "100", "0" ..= "500" by "5" "impact", "GIRDERS: how far that goes toward a stagger";
+        girder_armor = "300", "1" ..= "5000" by "10" "armor", "GIRDERS: what cuts through one that lies there";
+        girder_gap = "3.2", "0.2" ..= "60" by "0.1" "s", "GIRDERS: from one to the next, on average";
+        plate_gap = "1.7", "0.1" ..= "60" by "0.1" "s", "THE WELL: from one plate of its deck to the next, on average";
     }
     launch {
         rocket_armor = "9000", "100" ..= "30000" by "500" "armor", "THE ROCKET: what its hull takes. From the next restart";

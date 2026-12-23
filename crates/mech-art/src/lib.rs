@@ -76,6 +76,7 @@ impl Plugin for ArtPlugin {
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
             "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "textures/descent.jpg"
+            "models/candlemas.glb" "shaders/blaze.wesl" "textures/blaze.jpg"
             "models/spaceport.glb" "shaders/ascent.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
@@ -106,7 +107,8 @@ impl Plugin for ArtPlugin {
         ))
         .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
-        .add_plugins((places::gravamen::materials, places::spaceport::materials))
+        .add_plugins(places::gravamen::materials)
+        .add_plugins((places::candlemas::materials, places::spaceport::materials))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

@@ -49,12 +49,16 @@ impl Pilot {
         if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
+        if world.blades_only() {
+            return self.bot.think(world, 0);
+        }
         if world.has_great_shot() {
             return self.end_it(world);
         }
         match mission.kind.goals()[mission.goal].objective {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
+            Objective::Beat(_) => self.bot.think(world, 0),
             Objective::Take(_) => self.overtake(world),
             Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {

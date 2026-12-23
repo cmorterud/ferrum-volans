@@ -285,7 +285,7 @@ pub fn wave(parts: &Parts, long: f32, seed: u32) -> Mesh {
                 place.x += inward * (0.9 + 0.6 * slow + 0.45 * quick).clamp(0.0, 2.0);
             }
             if front && at.y < under + 3.0 {
-                place.y -= (quick * at.z * 3.4).max(0.0).min(DEEP);
+                place.y -= (quick * at.z * 3.4).clamp(0.0, DEEP);
             }
             // Spray froze along the crest, too thin to stand on.
             let crest = 1.0 - ((at.x - (lip.y - 3.0)) / 4.5).abs();

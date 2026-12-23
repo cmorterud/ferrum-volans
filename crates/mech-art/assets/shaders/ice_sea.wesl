@@ -13,10 +13,10 @@ import mech_art::shaders::scars::{ICE, Skin, cell_at, marks_at, scarred_ice, wor
 struct Sea {
     // Toward the star, and 0 for the ground or 1 for a wave.
     star: vec4<f32>,
-    // Toward the hole, and how many boxes stand on the ice.
+    // Toward the hole, and how many things stand on the ice.
     hole: vec4<f32>,
-    // Two corners of each.
-    boxes: array<vec4<f32>, 48>,
+    // Two corners of a box, or the middle of a dome with 1 and how far it reaches each way.
+    solids: array<vec4<f32>, 32>,
 }
 
 @group(3) @binding(50) var<uniform> sea: Sea;
@@ -33,12 +33,28 @@ fn blocked(p: vec3<f32>, d: vec3<f32>) -> f32 {
     let over = 1.0 / d;
     var hit = 0.0;
     for (var i = 0u; i < u32(sea.hole.w); i++) {
-        let a = (sea.boxes[i * 2u].xyz - p) * over;
-        let b = (sea.boxes[i * 2u + 1u].xyz - p) * over;
-        let lo = min(a, b);
-        let hi = max(a, b);
-        let near = max(lo.x, max(lo.y, lo.z));
-        let last = min(hi.x, min(hi.y, hi.z));
+        let one = sea.solids[i * 2u];
+        let two = sea.solids[i * 2u + 1u];
+        var near = 0.0;
+        var last = -1.0;
+        if one.w > 0.5 {
+            // A dome, for a wave.
+            let start = (p - one.xyz) / two.xyz;
+            let way = d / two.xyz;
+            let a = dot(way, way);
+            let b = dot(start, way);
+            let left = b * b - a * (dot(start, start) - 1.0);
+            if left <= 0.0 { continue; }
+            near = (-b - sqrt(left)) / a;
+            last = (-b + sqrt(left)) / a;
+        } else {
+            let a = (one.xyz - p) * over;
+            let b = (two.xyz - p) * over;
+            let lo = min(a, b);
+            let hi = max(a, b);
+            near = max(lo.x, max(lo.y, lo.z));
+            last = min(hi.x, min(hi.y, hi.z));
+        }
         // Its edges are soft, more so the further off it is.
         hit = max(hit, smoothstep(0.0, 0.08, (last - max(near, 0.0)) / max(near, 8.0)));
     }

@@ -34,18 +34,18 @@ pub fn sun() -> Vec3 {
 /// The ice of the sea: the ground, and the waves on it.
 pub type SeaMaterial = ExtendedMaterial<StandardMaterial, Sea>;
 
-/// The most blocks that the ground mirrors.
-const MIRRORED: usize = 24;
+/// The most things that the ground mirrors, apart from mechs.
+const MIRRORED: usize = 16;
 
 /// Matches `Sea` in ice_sea.wesl.
 #[derive(ShaderType, Reflect, Debug, Clone)]
 pub struct SeaSettings {
     /// Toward the star, and 0 for the ground or 1 for a wave.
     star: Vec4,
-    /// Toward the hole, and how many blocks the ground mirrors.
+    /// Toward the hole, and how many things the ground mirrors.
     hole: Vec4,
-    /// Two corners of each.
-    boxes: [Vec4; MIRRORED * 2],
+    /// Two corners of a box, or the middle of a dome with 1 and how far it reaches each way.
+    solids: [Vec4; MIRRORED * 2],
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
@@ -69,19 +69,19 @@ impl MaterialExtension for Sea {
     }
 }
 
-/// The ground if it is given what stands on it, and otherwise a wave.
-fn water(mirrors: Option<&[Block]>, t: &Textures, scars: &Scars) -> SeaMaterial {
-    let mut boxes = [Vec4::ZERO; MIRRORED * 2];
-    let blocks = mirrors.unwrap_or_default();
-    debug_assert!(blocks.len() <= MIRRORED, "there is no room for all {} blocks in the ice", blocks.len());
-    for (corners, block) in boxes.chunks_mut(2).zip(blocks) {
-        (corners[0], corners[1]) = (block.min.extend(0.0), block.max.extend(0.0));
+/// The ground if it is given what it mirrors, and otherwise a wave.
+fn water(mirrors: Option<&[[Vec4; 2]]>, t: &Textures, scars: &Scars) -> SeaMaterial {
+    let mut solids = [Vec4::ZERO; MIRRORED * 2];
+    let seen = mirrors.unwrap_or_default();
+    debug_assert!(seen.len() <= MIRRORED, "there is no room for all {} solids in the ice", seen.len());
+    for (to, solid) in solids.chunks_mut(2).zip(seen) {
+        to.copy_from_slice(solid);
     }
     let wave = if mirrors.is_some() { 0.0 } else { 1.0 };
     let settings = SeaSettings {
         star: black_hole::star().extend(wave),
-        hole: black_hole::hole().extend(blocks.len().min(MIRRORED) as f32),
-        boxes,
+        hole: black_hole::hole().extend(seen.len().min(MIRRORED) as f32),
+        solids,
     };
     ExtendedMaterial {
         // The ground works out its own reflections, and so has none here.
@@ -284,21 +284,16 @@ fn lie(wave: &[&Block]) -> Option<(Transform, Vec<(Vec2, swell::Parts)>)> {
     Some((stand, stretches.collect()))
 }
 
-/// What the ice mirrors of a wave: three boxes, each lower and longer than the one before.
-fn mirrored(wave: &[&Block]) -> Vec<Block> {
-    let mut tops: Vec<f32> = wave.iter().map(|block| block.max.y).collect();
-    tops.sort_by(f32::total_cmp);
-    let highest = tops.last().copied().unwrap_or_default();
-    [(0.8, 1.0), (0.55, 0.62), (0.3, 0.36)]
-        .into_iter()
-        .filter_map(|(from, high)| {
-            let tall = wave.iter().filter(|block| block.max.y >= highest * from);
-            let hangs = from > 0.7;
-            tall.filter(|block| !hangs || block.min.y > 0.0)
-                .map(|block| Block { min: block.min, max: block.max.with_y(highest * high), ice: true })
-                .reduce(|a, b| Block { min: a.min.min(b.min), max: a.max.max(b.max), ice: true })
-        })
-        .collect()
+/// A wave as the ice mirrors it: a dome over all of it but its ends and its lowest terrace.
+fn dome(wave: &[&Block]) -> [Vec4; 2] {
+    let box_of = |low: f32| {
+        let tall = wave.iter().filter(|block| block.min.y == 0.0 && block.max.y >= low);
+        tall.fold((Vec3::MAX, Vec3::MIN), |(min, max), block| (min.min(block.min), max.max(block.max)))
+    };
+    let highest = wave.iter().map(|block| block.max.y).fold(0.0, f32::max);
+    let (min, max) = box_of(highest * 0.3);
+    let reach = ((max - min) / 2.0 * Vec3::new(1.12, 0.0, 1.12)).with_y(highest);
+    [((min + max) / 2.0).with_y(0.0).extend(1.0), reach.extend(0.0)]
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &Arena) -> Backdrop {
@@ -309,7 +304,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
     let (textures, scars) = (&scenery.workshop.models.textures, &scenery.workshop.scars);
     let (waves, rest) = sort(&arena.blocks);
-    let mirrored: Vec<Block> = waves.iter().flat_map(|wave| mirrored(wave)).chain(rest.iter().map(|block| **block)).collect();
+    let boxes = rest.iter().map(|block| [block.min.extend(0.0), block.max.extend(0.0)]);
+    let mirrored: Vec<_> = waves.iter().map(|wave| dome(wave)).chain(boxes).collect();
     let ground = scenery.sea.add(water(Some(&mirrored), textures, scars));
     let water = scenery.sea.add(water(None, textures, scars));
     let ice = scenery.frost.add(surfaces::ice(textures, scars));

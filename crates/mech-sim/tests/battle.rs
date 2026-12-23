@@ -502,6 +502,30 @@ fn what_a_battle_costs() {
     }
 }
 
+#[test]
+fn light_mechs_keep_to_the_decks_and_cross_the_bridges() {
+    let side = [Loadout::default(); 3];
+    let mut world = World::for_battle(Place::Refinery.arena(), Tuning::default(), [&side, &side], 15);
+    let start = world.arena.spawns[0].0;
+    assert!(troops(&world).iter().all(|troop| troop.position.y == start.y && troop.grounded));
+    let mut bots = Bots::new(&world, 5);
+    let (mut fell, mut lost, mut crossed) = (0, 0, 0);
+    for tick in 0..60 * 120 {
+        bots.step(&mut world);
+        for event in world.events.iter().filter(|event| !world.is_mech(event.mech)) {
+            fell += usize::from(matches!(event.kind, EventKind::Struck { .. }));
+            lost += usize::from(matches!(event.kind, EventKind::Destroyed { .. }));
+        }
+        // They begin more than 300 m from the middle.
+        if tick % 60 == 0 {
+            crossed += troops(&world).iter().filter(|one| one.alive() && one.position.z.abs() < 150).count();
+        }
+    }
+    println!("{lost} lost, {fell} of them over an edge, {crossed} seconds spent near the middle");
+    assert!(crossed > 200, "they don't get to the middle: {crossed}");
+    assert!(fell * 3 < lost, "{fell} of {lost} fell");
+}
+
 /// Everybody starts on firm ice, and nobody stays down in a crevasse without somebody to fight there.
 #[test]
 fn a_battle_on_the_glacier_goes_on_above_and_below() {

@@ -194,8 +194,11 @@ def march(rows):
                     lit = 0.62 * np.exp(-depth) + 0.27 * np.exp(-depth * 0.32) + 0.11 * np.exp(-depth * 0.09)
                     edge = 1 - 0.55 * np.exp(-np.clip(-near[here] + 0.25, 0, 1) * 7.0)
                     above = density(q + np.array([0, 0.22, 0], np.float32), fine=False)
+                    # What is in the shade still has a shape: it opens to the sky here and folds in there.
+                    fold = density(q + np.array([0, 0.07, 0], np.float32))
+                    back = density(q - SUN.astype(np.float32) * np.array([1, -1, 1], np.float32) * 0.11)
                     height = np.clip(q[:, 1] / 4.0, 0, 1)
-                    shade = (np.array([0.135, 0.125, 0.205]) * (1 - height)[:, None] + np.array([0.15, 0.2, 0.31]) * height[:, None]) * (1 - 0.45 * above)[:, None]
+                    shade = (np.array([0.135, 0.125, 0.205]) * (1 - height)[:, None] + np.array([0.15, 0.2, 0.31]) * height[:, None]) * ((1.3 - 0.45 * above) * (1.0 - 0.38 * fold) * (1.0 - 0.3 * back))[:, None]
                     glow = np.array([1.0, 0.8, 0.59]) * (lit * ahead[who] * edge * 1.3)[:, None] + shade
                     air = 1 - np.exp(-np.maximum(t[who] - 2.0, 0) * 0.052 * np.exp(-q[:, 1] * 0.22))
                     glow = glow * (1 - air)[:, None] + haze[who] * air[:, None]

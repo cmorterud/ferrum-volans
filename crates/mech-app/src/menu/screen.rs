@@ -262,7 +262,7 @@ fn shade(page: Page) -> BackgroundGradient {
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 90.0)],
         Page::Pause => vec![left(0.94, 72.0)],
-        Page::Deploy | Page::Starting => vec![left(0.72, 60.0), up(0.92, 62.0)],
+        Page::Deploy | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
 

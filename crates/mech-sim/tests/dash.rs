@@ -122,7 +122,7 @@ fn pressed_too_early_and_held_it_still_comes() {
     let mut count = 0;
     for tick in 0..90 {
         // Taps, lets go, and then holds while it still has to wait.
-        world.step(&[steer(127, 0, tick < 3 || tick > 14)]);
+        world.step(&[steer(127, 0, !(3..=14).contains(&tick))]);
         count += bursts(&world);
     }
     assert_eq!(count, 2);

@@ -1,5 +1,6 @@
 //! The mech's joints: how it stands, and how each part follows with its own weight.
 
+use crate::kit::GREAT;
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use bevy::{math::Affine3A, prelude::*};
@@ -37,6 +38,12 @@ pub struct Drive {
     pub look: f32,
     /// The way the main engines should blow, in the world. They swing as far toward it as they can.
     pub exhaust: Option<Vec3>,
+    /// The way a weapon in both hands points while it aims, in the world.
+    pub great: Option<Vec3>,
+    /// How far that weapon's jaws are open and how brightly it glows, 0 to 1.
+    pub open: f32,
+    /// How far it has been pushed back, in metres.
+    pub kick: f32,
 }
 
 type Joint = (&'static str, [f32; 3]);
@@ -197,6 +204,12 @@ const LAND: &[Joint] = &[
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
 
+/// Where the fists hold a weapon for both hands, from its own middle: right, then left. As in
+/// art/blender/great.py.
+const GRIPS: [Vec3; 2] = [Vec3::new(1.55, -0.45, -0.35), Vec3::new(-1.5, -0.35, -3.1)];
+/// How far the chest turns to bring the left shoulder forward for one, in degrees.
+const TWIST: f32 = -28.0;
+
 /// How far the petals of the default engine are from its middle.
 const RING: f32 = 1.1;
 
@@ -238,6 +251,10 @@ pub struct Mech {
     planted: f32,
     /// How the engines are swung from where the stance has them, right and left.
     swing: [Quat; 2],
+    /// Which part is a weapon that both hands hold.
+    great: Option<usize>,
+    /// The way that points now.
+    points: Quat,
 }
 
 /// The parts of a model: name, parent, place relative to the parent, and entity.
@@ -334,6 +351,8 @@ impl Mech {
             assert!(pieces.len() < before, "a part names a parent that is not there");
         }
         let mut m = Self {
+            great: nodes.iter().position(|n| n.name == GREAT),
+            points: Quat::IDENTITY,
             nodes,
             drive: Drive::default(),
             at: Vec3::ZERO,
@@ -363,6 +382,7 @@ impl Mech {
         }
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
+        self.points = other.points;
         (self.planted, self.swing, self.turned) = (other.planted, other.swing, other.turned);
     }
 
@@ -376,6 +396,9 @@ impl Mech {
             let i = n.base.as_bytes()[4] - b'0';
             let open = (d.vanes * 1.5 - 0.25 * i as f32).clamp(0.0, 1.0);
             return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
+        }
+        if let Some(jaw) = n.base.strip_prefix("jaw") {
+            return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
         for (pose, w) in [
@@ -409,6 +432,13 @@ impl Mech {
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
             a = a.lerp(b, d.aim);
+        }
+        if self.great.is_some() {
+            match n.base.as_str() {
+                "torso" => a.y += TWIST,
+                "head" => a.y -= TWIST,
+                _ => {}
+            }
         }
         // It is never quite still: slow breathing, and a shudder when the engines strain.
         let t = self.time;
@@ -481,6 +511,9 @@ impl Mech {
                 self.aim_engine(i, dt);
             }
         }
+        if let Some(great) = self.great {
+            self.hold(great, dt);
+        }
         if self.planted > 0.0 {
             // The lowest corner of either sole sits on the deck.
             let mut low = f32::MAX;
@@ -503,6 +536,52 @@ impl Mech {
             for n in &mut self.nodes {
                 n.world.translation.y -= (low - self.at.y) * planted;
             }
+        }
+    }
+
+    /// Puts a weapon that takes both hands in front of the chest, and both hands on it.
+    fn hold(&mut self, great: usize, dt: f32) {
+        /// Carried, it hangs down a little and across.
+        const CARRIED: Vec3 = Vec3::new(-13.0, 9.0, 0.0);
+        let Some(chest) = self.nodes[great].parent else { return };
+        // It goes with the chest wherever that leans, but not where it twists.
+        let untwisted = Quat::from_rotation_y(-self.nodes[chest].angle.y.to_radians());
+        let (_, body, at) = (self.nodes[chest].world * Affine3A::from_quat(untwisted)).to_scale_rotation_translation();
+        let carried = body * quat(CARRIED);
+        let want = self.drive.great.map_or(carried, |way| {
+            let aimed = Transform::default().looking_to(way, body * Vec3::Y).rotation;
+            carried.slerp(aimed, self.drive.aim.clamp(0.0, 1.0))
+        });
+        // Something this heavy doesn't snap round.
+        self.points = if self.time < 0.1 { want } else { self.points.slerp(want, 1.0 - (-18.0 * dt).exp()) };
+        let turn = self.points;
+        let middle = at + body * self.nodes[great].rest + turn * Vec3::Z * self.drive.kick;
+        let gun = Affine3A::from_rotation_translation(turn, middle);
+        self.nodes[great].world = gun;
+        for i in 0..self.nodes.len() {
+            if self.nodes[i].parent == Some(great) {
+                self.nodes[i].world = gun * Affine3A::from_rotation_translation(self.local(&self.nodes[i]), self.nodes[i].rest);
+            }
+        }
+
+        for (left, grip, out) in [(false, GRIPS[0], 1.0), (true, GRIPS[1], -1.0)] {
+            let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
+            let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { continue };
+            // The wrist is above and behind what the fist closes round.
+            let fist = turn * Quat::from_rotation_x(0.45);
+            let wrist = gun.transform_point3(grip) - fist * Vec3::new(0.0, -0.7, -0.45);
+            let shoulder = Vec3::from(self.nodes[upper].world.translation);
+            let (long, short) = (self.nodes[fore].rest.length(), self.nodes[hand].rest.length());
+            let elbow = bend(shoulder, wrist, long, short, body * Vec3::new(out * 0.9, -0.7, 0.5));
+            let hinge = (elbow - shoulder).cross(wrist - elbow).normalize_or(body * Vec3::X);
+            // Both hang down from their joints when nothing turns them.
+            let along = |way: Vec3| {
+                let up = -way.normalize_or(Vec3::NEG_Y);
+                Quat::from_mat3(&Mat3::from_cols(hinge, up, hinge.cross(up)))
+            };
+            self.nodes[upper].world = Affine3A::from_rotation_translation(along(elbow - shoulder), shoulder);
+            self.nodes[fore].world = Affine3A::from_rotation_translation(along(wrist - elbow), elbow);
+            self.nodes[hand].world = Affine3A::from_rotation_translation(fist, wrist);
         }
     }
 
@@ -635,7 +714,7 @@ impl Mech {
     pub fn gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
         let side = if left { -1.0 } else { 1.0 };
         let find = |bases: &[&str]| self.nodes.iter().find(|n| n.left == left && bases.contains(&n.base.as_str()));
-        let body = find(&["gun", "rotary", "lance"]);
+        let body = self.great.map(|great| &self.nodes[great]).or_else(|| find(&["gun", "rotary", "lance"]));
         let place = |n: Option<&Node>, spot: &dyn Fn(&Shape) -> Option<Vec3>| {
             n.and_then(|n| Some(n.drawn().transform_point3(spot(&n.shape)?))).unwrap_or(self.at + Vec3::Y * 9.0)
         };
@@ -653,11 +732,28 @@ impl Mech {
     pub fn tag(&self, part: &str) -> u32 {
         let d = &self.drive;
         let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
-        let heat = if hot { d.heat } else { d.thrust.min(1.0) * 0.7 };
+        let great = part == GREAT || part.starts_with("jaw");
+        let heat = if great {
+            d.open * 0.6
+        } else if hot {
+            d.heat
+        } else {
+            d.thrust.min(1.0) * 0.7
+        };
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
         let scars = self.nodes.iter().find(|n| n.name == part).map_or(0, |n| n.scars);
         byte(self.damage(part)) | (byte(heat) << 8) | (byte(self.flash) << 16) | (scars << 24)
     }
+}
+
+/// Where the elbow of an arm this long goes to reach from the shoulder to the wrist, as far to the side
+/// of `out` as it can.
+fn bend(shoulder: Vec3, wrist: Vec3, long: f32, short: f32, out: Vec3) -> Vec3 {
+    let way = (wrist - shoulder).normalize_or(Vec3::NEG_Y);
+    let far = shoulder.distance(wrist).clamp((long - short).abs() + 0.05, long + short - 0.02);
+    let along = (long * long - short * short + far * far) / (2.0 * far);
+    let off = (long * long - along * along).max(0.0).sqrt();
+    shoulder + way * along + out.reject_from_normalized(way).normalize_or(Vec3::Y) * off
 }
 
 /// Head, torso, hips, then arm, leg and engine, each left before right.
@@ -770,6 +866,18 @@ mod tests {
                 assert!(moved < 1.6, "the hips moved {moved} m in one step");
             }
         }
+    }
+
+    #[test]
+    fn an_elbow_is_where_both_halves_of_the_arm_reach() {
+        for wrist in [Vec3::new(1.0, -3.0, -3.0), Vec3::new(-3.0, -2.0, -4.0), Vec3::new(0.2, -1.0, 0.0)] {
+            let elbow = bend(Vec3::ZERO, wrist, 3.2, 3.0, Vec3::X);
+            assert!((elbow.length() - 3.2).abs() < 0.01 && (elbow.distance(wrist) - 3.0).abs() < 0.01, "{wrist}: {elbow}");
+            assert!(elbow.x > 0.0 || wrist.x < 0.0);
+        }
+        // Out of reach, the arm is straight.
+        let elbow = bend(Vec3::ZERO, Vec3::NEG_Z * 9.0, 3.2, 3.0, Vec3::X);
+        assert!(elbow.is_finite() && elbow.distance(Vec3::NEG_Z * 3.2) < 0.4, "{elbow}");
     }
 
     #[test]

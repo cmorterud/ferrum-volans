@@ -1,0 +1,155 @@
+//! The beam cannon: it charges while its mech braces, and then burns everything along a line, which
+//! swings to the aim slowly. What stands behind something solid is safe.
+
+use crate::combat::{Blow, Weapon, part_at, touch};
+use crate::loadout::{Rig, Slot};
+use crate::math::{Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
+use crate::tuning::Tuning;
+use crate::world::{EventKind, World};
+
+/// A beam that burnt during the last step.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Beam {
+    /// Whose it is, by place in [`World::mechs`].
+    pub owner: u8,
+    /// Which of its weapons, by [`Slot::mount`].
+    pub mount: u8,
+    pub from: Vec3Fp,
+    /// Where it ends.
+    pub to: Vec3Fp,
+    /// Whether that is on something, and not just as far as it reaches.
+    pub lands: bool,
+}
+
+/// Ticks from one bite of a beam to the next. In between, it only moves.
+pub const BITE: u16 = 5;
+/// How many times more a prop takes from it than a mech does.
+const CUTS: i32 = 4;
+/// Ticks until it can be charged again after it was let go before it fired.
+const LET_GO: u16 = 30;
+/// While it charges, it swings this many times faster than while it burns.
+const LOOSE: i32 = 4;
+/// So fast that there is no use in aiming ahead of anything.
+const AT_ONCE: Fp = fp_int(30_000);
+
+impl Rig {
+    /// How a mech moves with a beam cannon charging or burning in its hands.
+    pub(crate) fn braced(&self) -> Tuning {
+        /// It slides to that speed, where a mech that is too fast would otherwise brake hard.
+        const SLIDE: Fp = fp_int(220);
+        let mut body = self.body;
+        let share = self.weapons[Slot::RightHand.mount()].beam_brace / 100;
+        for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
+            *speed = mul(*speed, share);
+        }
+        body.quick_brake = body.quick_brake.min(SLIDE);
+        body
+    }
+}
+
+impl World {
+    pub(crate) fn fire_beam(&mut self, index: usize, slot: Slot, pulled: bool) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+        let mech = &mut self.mechs[index];
+        // The afterburner puts it out.
+        let held = pulled && !mech.charging && mech.burn_ticks == 0;
+        let other = slot.other_hand().map_or(0, |other| mech.weapons[other.mount()].windup);
+        let mount = &mut mech.weapons[slot.mount()];
+        if !held {
+            (mount.windup, mount.left) = (0, 0);
+            mech.beam = None;
+            return;
+        }
+        let whole = ticks(tuning.beam_burn).max(1);
+        if mech.beam.is_none() {
+            if mount.wait > 0 || other > 0 {
+                return;
+            }
+            mount.windup = ticks(tuning.beam_charge).max(1);
+            mount.left = whole;
+            mount.next = 0;
+            self.tell(index, EventKind::BeamCharging);
+        }
+
+        let want = self.aim(index, from, AT_ONCE);
+        let mech = &mut self.mechs[index];
+        let mount = &mut mech.weapons[slot.mount()];
+        let charging = mount.windup > 0;
+        let turn = radians_per_tick(tuning.beam_turn) * if charging { LOOSE } else { 1 };
+        let way = mech.beam.map_or(want, |way| way.turned_toward(want, turn));
+        mech.beam = Some(way);
+        // Whatever ends it from here on, it cools for as long as it has burnt.
+        let vent = ticks(tuning.beam_vent);
+        let burnt = u32::from(whole.saturating_sub(mount.left));
+        mount.wait = LET_GO.min(vent) + (u32::from(vent.saturating_sub(LET_GO)) * burnt / u32::from(whole)) as u16;
+        if charging {
+            mount.windup -= 1;
+            if mount.windup == 0 {
+                self.tell(index, EventKind::BeamFired);
+            }
+            return;
+        }
+        mount.left = mount.left.saturating_sub(1);
+        let bites = mount.next == 0;
+        if bites {
+            mount.next = BITE;
+        }
+        if mount.left == 0 {
+            mount.wait = vent;
+            mech.beam = None;
+        }
+        mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(per_tick(tuning.beam_recoil)));
+        self.burn_along(index, slot, from, way, bites);
+    }
+
+    /// Everything on the line up to the first thing that holds, which is all of it when it `bites`.
+    fn burn_along(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp, bites: bool) {
+        let tuning = &self.rigs[index].weapons[slot.mount()];
+        let Blow { damage, impact, push, .. } = Weapon::Beam.blow(tuning);
+        let line = way.scaled(tuning.beam_reach);
+        let wall = loop {
+            let wall = self.arena.first_touch(&self.props, from, line);
+            let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
+            if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
+                break wall;
+            }
+        };
+        let share = wall.map_or(Fp::ONE, |(share, _)| share);
+        let to = from + line.scaled(share);
+        self.beams.push(Beam { owner: index as u8, mount: slot.mount() as u8, from, to, lands: wall.is_some() });
+        if !bites {
+            return;
+        }
+        for victim in 0..self.mechs.len() {
+            let mech = &self.mechs[victim];
+            if victim == index || !mech.alive() {
+                continue;
+            }
+            let Some(there) = touch(from - mech.position, line, Weapon::Beam.radius()).filter(|there| *there <= share) else {
+                continue;
+            };
+            let at = from + line.scaled(there);
+            let part = part_at(mech, at);
+            self.mechs[victim].part_damage[part as usize] += damage;
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            self.tell(victim, EventKind::Hit { id, weapon: Weapon::Beam, at, part, damage, by: index });
+            self.hurt(victim, index, damage, impact, way.flat().normalized().scaled(push));
+        }
+    }
+}
+
+/// Whether somebody's beam burns close by this mech, or is about to.
+pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
+    /// Nobody gets out of the way of it sooner than this, in ticks.
+    const SOON: u16 = 12;
+    const CLOSE: Fp = fp_int(9);
+    let here = &world.mechs[me];
+    world.mechs.iter().enumerate().filter(|(index, _)| *index != me).any(|(index, mech)| {
+        let Some(way) = mech.beam else { return false };
+        let from = mech.muzzle(Slot::RightHand);
+        let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| rig.weapons[0].beam_reach));
+        mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, CLOSE).is_some()
+    })
+}

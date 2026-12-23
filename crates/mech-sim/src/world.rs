@@ -1,6 +1,7 @@
 //! The whole simulated state and its one operation: step.
 
 use crate::arena::Arena;
+use crate::beam::Beam;
 use crate::combat::{Projectile, Weapon};
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
@@ -42,6 +43,10 @@ pub enum EventKind {
     },
     /// This mech's laser cannon began to glow, and fires when it is done.
     CannonWindup,
+    /// This mech's beam cannon began to charge.
+    BeamCharging,
+    /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
+    BeamFired,
     /// This mech fired. The projectile is in [`World::projectiles`] under this id from now until
     /// a `Hit` or `Burst` names it.
     Launched {
@@ -52,7 +57,7 @@ pub enum EventKind {
         at: Vec3Fp,
         direction: Vec3Fp,
     },
-    /// This mech was struck by a projectile, which is gone.
+    /// This mech was struck by a projectile, which is gone, or burnt by a beam.
     Hit {
         id: u32,
         weapon: Weapon,
@@ -104,6 +109,8 @@ pub struct World {
     pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
+    /// Every beam that burnt in the last step. Worked out anew each time, like `events`.
+    pub beams: Vec<Beam>,
     pub(crate) next_id: u32,
     /// What each mech makes of `tuning`, worked out again at the start of every step.
     pub(crate) rigs: Vec<Rig>,
@@ -129,6 +136,7 @@ impl World {
             mechs,
             props,
             projectiles: Vec::new(),
+            beams: Vec::new(),
             next_id: 0,
             rigs: Vec::new(),
             events: Vec::new(),
@@ -149,6 +157,7 @@ impl World {
     pub fn step(&mut self, inputs: &[Input]) {
         assert_eq!(inputs.len(), self.mechs.len(), "one input per mech");
         self.events.clear();
+        self.beams.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
@@ -158,7 +167,9 @@ impl World {
                 self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, mech));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
-                let tuning = &self.rigs[index].body;
+                let rig = &self.rigs[index];
+                let braced = mech.beam.map(|_| rig.braced());
+                let tuning = braced.as_ref().unwrap_or(&rig.body);
                 mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
@@ -180,7 +191,9 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        for param in Tuning::PARAMS {
+        // What nobody carries changes nothing.
+        let beams = self.mechs.iter().any(|mech| mech.loadout.weapon(Slot::RightHand) == Weapon::Beam);
+        for param in Tuning::PARAMS.iter().filter(|param| beams || param.group != "beam") {
             sum.fp(param.get(&self.tuning));
         }
         sum.add(i64::from(self.next_id));
@@ -236,6 +249,7 @@ impl World {
                 lock,
                 locked,
                 weapons,
+                beam,
                 loadout,
                 quick_pressed,
                 jump_pressed,
@@ -252,6 +266,9 @@ impl World {
             // By name, so that a new item doesn't change the sum of a mech that hasn't got it.
             for slot in Slot::ALL {
                 sum.name(loadout.get(slot).id);
+            }
+            if let Some(way) = beam {
+                sum.vec3(*way);
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

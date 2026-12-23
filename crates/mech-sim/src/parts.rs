@@ -29,7 +29,7 @@ const fn part(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits, fires: None, weight, changes }
+    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes }
 }
 
 const fn weapon(
@@ -40,7 +40,18 @@ const fn weapon(
     changes: &'static [Change],
 ) -> Item {
     let fits = if matches!(fires, Weapon::Missile) { Fits::Shoulders } else { Fits::Hand };
-    Item { id, name, about, fits, fires: Some(fires), weight, changes }
+    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes }
+}
+
+/// One weapon in both hands: `fires` on the right hand's trigger, and `also_fires` on the left's.
+const fn great_weapon(
+    (fires, also_fires): (Weapon, Weapon),
+    (id, name): (&'static str, &'static str),
+    weight: i32,
+    about: &'static str,
+    changes: &'static [Change],
+) -> Item {
+    Item { id, name, about, fits: Fits::BothHands, fires: Some(fires), also_fires: Some(also_fires), weight, changes }
 }
 
 pub static ITEMS: &[Item] = &[
@@ -80,10 +91,12 @@ pub static ITEMS: &[Item] = &[
             cannon_recoil * "0.5",
             rotary_recoil * "0.5",
             shell_recoil * "0.5",
+            beam_recoil * "0.5",
             cannon_reload * "0.88",
             plasma_reload * "0.88",
             rotary_reload * "0.88",
-            shell_reload * "0.88"
+            shell_reload * "0.88",
+            beam_vent * "0.88"
         ],
     ),
     //
@@ -173,6 +186,13 @@ pub static ITEMS: &[Item] = &[
         10,
         "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
         &[],
+    ),
+    great_weapon(
+        (Weapon::Beam, Weapon::Cannon),
+        ("solstice", "Solstice"),
+        18,
+        "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
+        changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
     ),
     //
     weapon(Weapon::Missile, ("hailstorm", "Hailstorm"), 4, "Sixteen missiles that arrive together", &[]),

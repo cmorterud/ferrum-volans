@@ -405,6 +405,8 @@ fn hold(
             EventKind::Launched { weapon: Weapon::Rotary, .. } => pose.lean_forward.speed -= 0.4 * view.lean,
             EventKind::Launched { weapon: Weapon::Shell, .. } => pose.lean_forward.speed -= 5.5 * view.lean,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
+            EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
+            EventKind::Hit { weapon: Weapon::Beam, .. } => pose.lean_forward.speed -= 0.3 * view.lean,
             EventKind::Hit { damage, .. } => {
                 pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;
                 pose.squat.speed += (damage.to_num::<f32>() * 0.05).min(6.0) * view.squat;

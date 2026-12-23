@@ -28,7 +28,7 @@ It can also draw without a window, which works on a machine with no graphics car
 `range` fires every weapon at a mech, a wall and the deck and saves pictures of the hits and of the
 scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that one.
 
-Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
+Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, great, great-left, great-above, great-behind, great-carried, launch1, launch2, launch3, land.
 Shots of places that are only ideas so far: drum, tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
 
     python export.py ../viewer/assets ideas
@@ -38,11 +38,11 @@ Shots of places that are only ideas so far: drum, tether, forge, cloud. Their sh
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py` and `blender/shipfall.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py`, `blender/great.py` and `blender/shipfall.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great shipfall
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
 

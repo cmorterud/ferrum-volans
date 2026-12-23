@@ -26,9 +26,22 @@ use mech_sim::{EventKind, Place, Slot, TICKS_PER_SECOND};
 #[derive(Resource, Default)]
 struct Flights {
     ways: HashMap<u32, Vec3>,
+    /// Where beams have burnt since the last frame.
+    burns: Vec<Burn>,
+    /// The last place each mech's beam left a mark, and the way out of the surface there.
+    trench: HashMap<usize, (Vec3, Vec3)>,
     last_tick: u32,
     place: Place,
     restarted: bool,
+}
+
+/// One tick of a beam.
+struct Burn {
+    owner: usize,
+    at: Vec3,
+    way: Vec3,
+    lands: bool,
+    tick: u32,
 }
 
 pub fn plugin(app: &mut App) {
@@ -47,6 +60,8 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
     let world = &sim.world;
     if world.tick < flights.last_tick || world.arena.place != flights.place {
         flights.ways.clear();
+        flights.burns.clear();
+        flights.trench.clear();
         flights.restarted = true;
     }
     (flights.last_tick, flights.place) = (world.tick, world.arena.place);
@@ -54,9 +69,29 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
     if flights.ways.len() > 4_000 {
         flights.ways.clear();
     }
+    let burns = world.beams.iter().map(|beam| Burn {
+        owner: usize::from(beam.owner),
+        at: vec3(beam.to),
+        way: (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z),
+        lands: beam.lands,
+        tick: world.tick,
+    });
+    // While the plain look is on nobody takes them.
+    if flights.burns.len() > 600 {
+        flights.burns.clear();
+    }
+    flights.burns.extend(burns);
     for event in &world.events {
-        if let EventKind::Launched { id, direction, .. } = event.kind {
-            flights.ways.insert(id, vec3(direction));
+        match event.kind {
+            EventKind::Launched { id, direction, .. } => {
+                flights.ways.insert(id, vec3(direction));
+            }
+            EventKind::Hit { id, weapon: mech_sim::Weapon::Beam, by, .. } => {
+                if let Some(way) = flights.burns.iter().rev().find(|burn| burn.owner == by).map(|burn| burn.way) {
+                    flights.ways.insert(id, way);
+                }
+            }
+            _ => {}
         }
     }
     for shot in &world.projectiles {
@@ -72,6 +107,7 @@ fn weapon(of: mech_sim::Weapon, owner: usize) -> Weapon {
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: owner != PLAYER },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
+        mech_sim::Weapon::Beam => Weapon::Ray,
     }
 }
 
@@ -79,7 +115,7 @@ fn mark(weapon: Weapon) -> Mark {
     match weapon {
         Weapon::Rotary => Mark::Bullet,
         Weapon::Shell => Mark::Shell,
-        Weapon::Beam => Mark::Beam,
+        Weapon::Beam | Weapon::Ray => Mark::Beam,
         Weapon::Missile => Mark::Blast,
         Weapon::Plasma { warm: false } => Mark::PlasmaCool,
         Weapon::Plasma { warm: true } => Mark::PlasmaWarm,
@@ -124,6 +160,22 @@ fn from_feet(at: Vec3, now: Vec3, velocity: Vec3) -> Vec3 {
     let miss = |share: &f32| (off(*share).xz().length() - reach - 1.0).abs();
     let shares = [0.0, 0.25, 0.5, 0.75, 1.0];
     off(shares.into_iter().min_by(|a, b| miss(a).total_cmp(&miss(b))).unwrap_or(1.0))
+}
+
+/// Where a beam that now burns here has left marks since the last one, so close together that they run
+/// into one. None, if it has hardly moved.
+fn along_the_trench(last: Option<(Vec3, Vec3)>, at: Vec3, out: Vec3) -> Vec<Vec3> {
+    /// Metres from one to the next.
+    const APART: f32 = 3.2;
+    /// Most in one tick. A beam that skims the ground goes too far in one to fill it all.
+    const MOST: f32 = 4.0;
+    match last {
+        Some((from, same)) if same.dot(out) > 0.99 && (at - from).dot(out).abs() < 0.5 && from.distance(at) < 120.0 => {
+            let steps = (from.distance(at) / APART).floor().min(MOST) as u32;
+            (1..=steps).map(|step| from.lerp(at, step as f32 / steps as f32)).collect()
+        }
+        _ => vec![at],
+    }
 }
 
 fn corners(solid: &mech_sim::Solid) -> (Vec3, Vec3) {
@@ -180,6 +232,14 @@ fn strike(
                 let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, tint: tint(weapon, event.mech) };
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
+            EventKind::BeamFired => {
+                let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
+                let (at, _) = body.gun(false);
+                let way = sim.world.mechs[event.mech].beam.map_or(body.turn * Vec3::NEG_Z, vec3);
+                let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
+                let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, event.mech));
+                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, tint });
+            }
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let weapon = weapon(fired, by);
@@ -234,6 +294,27 @@ fn strike(
     if !broken.is_empty() {
         loose.set_solids(sim.world.solids().map(corners));
     }
+    let Flights { burns, trench, .. } = &mut *flights;
+    for Burn { owner, at, way, lands, tick } in burns.drain(..) {
+        let found = if lands { surface_at(at, way, loose.solids()) } else { None };
+        let Some((surface, out)) = found else {
+            trench.remove(&owner);
+            continue;
+        };
+        let weapon = Weapon::Ray;
+        if tick % u32::from(mech_sim::BITE) == 0 {
+            let tint = tint(weapon, owner);
+            let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
+            impacts.strike(&mut fx, &mut loose, &all, &impact);
+        }
+        let mark = mark(weapon);
+        for at in along_the_trench(trench.get(&owner).copied(), at, out) {
+            let seed = seed((at.x * 8.0) as i32 as u32 ^ ((at.z * 8.0) as i32 as u32).rotate_left(16));
+            let reach = mark.reach(false) * (1.05 + 0.25 * seed);
+            scars.add(Scar { at, out, way, reach, mark, seed, born });
+            trench.insert(owner, (at, out));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -252,6 +333,18 @@ mod tests {
         // On the edge between two sides, the one that faced the shot.
         assert_eq!(at(10.0, 12.0, 10.0, Vec3::new(-1.0, 0.0, 0.2)), Some((Surface::Plating, Vec3::X)));
         assert_eq!(at(10.0, 12.0, 10.0, Vec3::new(0.2, 0.0, -1.0)), Some((Surface::Plating, Vec3::Z)));
+    }
+
+    #[test]
+    fn a_beam_that_moves_leaves_one_long_mark() {
+        let (from, up) = (Vec3::ZERO, Vec3::Y);
+        assert_eq!(along_the_trench(None, from, up), [from]);
+        assert!(along_the_trench(Some((from, up)), Vec3::X * 2.0, up).is_empty(), "it has hardly moved");
+        let marks = along_the_trench(Some((from, up)), Vec3::X * 10.0, up);
+        assert!(marks.len() == 3 && marks[2] == Vec3::X * 10.0, "{marks:?}");
+        assert!(along_the_trench(Some((from, up)), Vec3::X * 100.0, up).len() <= 4);
+        // Onto the side of a building it starts again.
+        assert_eq!(along_the_trench(Some((from, up)), Vec3::X * 10.0, Vec3::Z), [Vec3::X * 10.0]);
     }
 
     #[test]

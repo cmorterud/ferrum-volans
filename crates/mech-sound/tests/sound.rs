@@ -1,7 +1,7 @@
 //! Measures what the mixer makes. Nothing here can tell whether it sounds good.
 
 use mech_sim::{Arena, Bot, Buttons, Input, Loadout, Slot, TICKS_PER_SECOND, Tuning, World};
-use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, Sound};
+use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, RayLevel, Sound};
 use std::sync::{Arc, LazyLock};
 
 const RATE: f32 = 48_000.0;
@@ -211,18 +211,20 @@ fn a_fight_asks_for_every_kind_of_sound_it_should() {
     let mut guns = Loadout::default();
     guns.set(Slot::RightHand, "millstone").unwrap();
     guns.set(Slot::LeftHand, "bellringer").unwrap();
-    let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[Loadout::default(), guns]);
-    let mut bots: Vec<_> = (0..2).map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw)).collect();
-    let mut director = Director::new(0);
+    let mut great = Loadout::default();
+    great.set(Slot::RightHand, "solstice").unwrap();
     let mut counts = [0; Sound::ALL.len()];
-    for _ in 0..90 * TICKS_PER_SECOND {
-        let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
-        world.step(&inputs);
-        for play in world.events.iter().flat_map(|event| director.hear(&world, event, &EARS)) {
-            counts[play.sound as usize] += 1;
-        }
-        for play in director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32) {
-            counts[play.sound as usize] += 1;
+    for pair in [[Loadout::default(), guns], [great, Loadout::default()]] {
+        let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &pair);
+        let mut bots = [0, 1].map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw));
+        let mut director = Director::new(0);
+        for _ in 0..90 * TICKS_PER_SECOND {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            let heard: Vec<_> = world.events.iter().flat_map(|event| director.hear(&world, event, &EARS)).collect();
+            for play in heard.into_iter().chain(director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32)) {
+                counts[play.sound as usize] += 1;
+            }
         }
     }
     for sound in [
@@ -243,6 +245,9 @@ fn a_fight_asks_for_every_kind_of_sound_it_should() {
         Sound::Round,
         Sound::SpinUp,
         Sound::Shell,
+        Sound::Ray,
+        Sound::Sear,
+        Sound::Vent,
         Sound::Armor,
         Sound::Blast,
         Sound::BigBlast,
@@ -271,4 +276,36 @@ fn the_engines_follow_a_charge_and_a_launch() {
         launched |= engine.after > 0.9 && engine.charge == 0.0;
     }
     assert!(charge > 0.9 && launched, "{charge} {launched}");
+}
+
+#[test]
+fn a_beam_cannon_hums_louder_until_it_roars_and_then_stops() {
+    let mut loadout = Loadout::default();
+    loadout.set(Slot::RightHand, "solstice").unwrap();
+    let mut world = World::with_loadouts(Arena::flat(1_000), Tuning::default(), &[loadout]);
+    let director = Director::new(0);
+    let (mut charge, mut burnt) = (0.0, 0);
+    for _ in 0..5 * TICKS_PER_SECOND {
+        world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }]);
+        let ray = director.levels(&world, &EARS).rays[0];
+        if burnt == 0 && ray.burn == 0.0 {
+            assert!(ray.charge >= charge);
+            charge = ray.charge;
+        }
+        burnt += u32::from(ray.burn > 0.0);
+    }
+    assert!(charge > 0.9 && (100..150).contains(&burnt), "{charge} {burnt}");
+
+    let ray = |charge, burn| Levels { rays: [RayLevel { charge, burn }, RayLevel::default()], ..Levels::default() };
+    let mut mixer = ready();
+    mixer.set(ray(0.3, 0.0));
+    run(&mut mixer, 0.3);
+    let hum = loudness(&run(&mut mixer, 0.4));
+    mixer.set(ray(0.0, 1.0));
+    run(&mut mixer, 0.1);
+    let roar = loudness(&run(&mut mixer, 0.5));
+    mixer.set(Levels::default());
+    run(&mut mixer, 1.5);
+    let after = loudness(&run(&mut mixer, 0.3));
+    assert!(hum > 0.01 && roar > 2.0 * hum && after < 0.002, "{hum} {roar} {after}");
 }

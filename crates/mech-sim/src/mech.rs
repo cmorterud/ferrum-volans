@@ -150,6 +150,8 @@ pub struct Mech {
     pub locked: bool,
     /// What each weapon is doing, by [`Slot::mount`].
     pub weapons: [Mount; MOUNTS],
+    /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
+    pub beam: Option<Vec3Fp>,
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -203,6 +205,7 @@ impl Mech {
             lock: Fp::ZERO,
             locked: false,
             weapons: Default::default(),
+            beam: None,
             loadout,
             quick_pressed: 0,
             jump_pressed: 0,
@@ -232,6 +235,9 @@ impl Mech {
 
     /// Where a hand weapon's shots leave it.
     pub fn muzzle(&self, hand: Slot) -> Vec3Fp {
+        if self.loadout.two_handed() {
+            return self.place(Fp::lit("2.5"), Fp::lit("9"), fp_int(-11));
+        }
         let right = if hand == Slot::LeftHand { Fp::lit("-3.7") } else { Fp::lit("3.7") };
         self.place(right, Fp::lit("9"), fp_int(-6))
     }
@@ -248,6 +254,7 @@ impl Mech {
         for mount in &mut self.weapons {
             (mount.windup, mount.left) = (0, 0);
         }
+        self.beam = None;
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {

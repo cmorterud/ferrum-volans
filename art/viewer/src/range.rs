@@ -140,7 +140,7 @@ fn mark(weapon: Weapon) -> Mark {
     match weapon {
         Weapon::Rotary => Mark::Bullet,
         Weapon::Shell => Mark::Shell,
-        Weapon::Beam => Mark::Beam,
+        Weapon::Beam | Weapon::Ray => Mark::Beam,
         Weapon::Missile => Mark::Blast,
         Weapon::Plasma { warm: false } => Mark::PlasmaCool,
         Weapon::Plasma { warm: true } => Mark::PlasmaWarm,

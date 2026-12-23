@@ -1,6 +1,6 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
-use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
+use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, Sound};
 use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Tuning, Vec3Fp, Weapon, World};
 
 /// Metres walked from one footfall to the next.
@@ -29,6 +29,11 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// The square of how far off something is.
+fn far(at: &Offset) -> f32 {
+    dot(*at, *at)
+}
+
 fn floats(v: Vec3Fp) -> [f32; 3] {
     [float(v.x), float(v.y), float(v.z)]
 }
@@ -46,6 +51,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Plasma => (Sound::Plasma, Sound::PlasmaBlast),
         Weapon::Rotary => (Sound::Gun, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
+        Weapon::Beam => (Sound::Ray, Sound::Sear),
     }
 }
 
@@ -58,6 +64,7 @@ fn heaviness(world: &World, mech: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Plasma => tuning.plasma_damage,
             Weapon::Rotary => tuning.rotary_damage,
             Weapon::Shell => tuning.shell_damage,
+            Weapon::Beam => tuning.beam_damage,
         })
     };
     let ratio = damage(&world.rig(mech).weapons[mount]) / damage(&world.tuning).max(1.0);
@@ -71,6 +78,10 @@ pub struct Director {
     walked: Vec<f32>,
     /// Whether each mech's rotary cannon was already spinning up.
     spinning: Vec<bool>,
+    /// Whether each mech's beam already burned.
+    burning: Vec<bool>,
+    /// Seconds until the next hiss of something under a beam.
+    next_sear: f32,
     /// Seconds until the next tick of the missile warning.
     next_warning: f32,
     /// The dodge cue has been given for what is coming, and may be again after this many seconds.
@@ -79,7 +90,15 @@ pub struct Director {
 
 impl Director {
     pub fn new(me: usize) -> Self {
-        Self { me, walked: Vec::new(), spinning: Vec::new(), next_warning: 0.0, dodge_wait: 0.0 }
+        Self {
+            me,
+            walked: Vec::new(),
+            spinning: Vec::new(),
+            burning: Vec::new(),
+            next_sear: 0.0,
+            next_warning: 0.0,
+            dodge_wait: 0.0,
+        }
     }
 
     /// What one event sounds like, from here.
@@ -112,6 +131,13 @@ impl Director {
                     .map(|(_, mount)| f32::from(mount.windup) / TICKS_PER_SECOND as f32)
                     .fold(0.05, f32::max);
                 vec![place(Sound::CannonCharge).pitch((0.27 / cannon).clamp(0.3, 2.0))]
+            }
+            // The hum that goes with it is in `levels`.
+            EventKind::BeamCharging => Vec::new(),
+            EventKind::BeamFired => vec![place(Sound::Ray)],
+            // Twelve of these a second. It hisses through armor rather than ringing it.
+            EventKind::Hit { weapon: Weapon::Beam, at, .. } => {
+                vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
@@ -174,6 +200,22 @@ impl Director {
             self.spinning[index] = spins;
         }
 
+        self.burning.resize(world.mechs.len(), false);
+        for (index, mech) in world.mechs.iter().enumerate() {
+            let burns = ray(world, index).burn > 0.0;
+            if self.burning[index] && !burns && mech.alive() {
+                let vent = Sound::Vent;
+                plays.push(if index == self.me { Play::here(vent) } else { Play::at(vent, ears.offset(mech.middle())) });
+            }
+            self.burning[index] = burns;
+        }
+        self.next_sear -= seconds;
+        if self.next_sear <= 0.0 && !world.beams.is_empty() {
+            self.next_sear = 0.11;
+            let ends = world.beams.iter().filter(|beam| beam.lands);
+            plays.extend(ends.map(|beam| Play::at(Sound::Sear, ears.offset(beam.to))));
+        }
+
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;
         self.next_warning -= seconds;
@@ -201,7 +243,6 @@ impl Director {
             .filter(|(index, _)| *index != self.me)
             .map(|(index, mech)| (engine(world, index), ears.offset(mech.middle())))
             .collect();
-        let far = |offset: &Offset| dot(*offset, *offset);
         others.sort_by(|a, b| far(&a.1).total_cmp(&far(&b.1)));
         levels.engines[0] = (engine(world, self.me), None);
         for (slot, (level, offset)) in levels.engines[1..MOST_ENGINES].iter_mut().zip(others) {
@@ -222,7 +263,28 @@ impl Director {
         }
         // Sixteen are louder than one, but not sixteen times.
         levels.swarm = (rush / (rush + 1.0), side.map(|part| part / rush.max(1e-6)));
+        levels.rays[0] = ray(world, self.me);
+        let others = (world.mechs.iter().enumerate()).filter(|(index, _)| *index != self.me);
+        let others = others.map(|(index, mech)| (ray(world, index), ears.offset(mech.middle())));
+        let going = others.filter(|(level, _)| *level != RayLevel::default());
+        if let Some((level, at)) = going.min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))) {
+            (levels.rays[1], levels.ray_at) = (level, at);
+        }
         levels
+    }
+}
+
+/// What a mech's beam cannon is doing, if it carries one.
+fn ray(world: &World, index: usize) -> RayLevel {
+    let (mech, hand) = (&world.mechs[index], Slot::RightHand.mount());
+    let mount = &mech.weapons[hand];
+    if mech.beam.is_none() || !mech.alive() {
+        RayLevel::default()
+    } else if mount.windup > 0 {
+        let whole = float(world.rig(index).weapons[hand].beam_charge) * TICKS_PER_SECOND as f32;
+        RayLevel { charge: (1.0 - f32::from(mount.windup) / whole.max(1.0)).clamp(0.05, 1.0), burn: 0.0 }
+    } else {
+        RayLevel { charge: 0.0, burn: 1.0 }
     }
 }
 

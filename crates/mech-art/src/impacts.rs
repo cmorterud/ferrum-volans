@@ -18,6 +18,8 @@ pub enum Weapon {
     Shell,
     /// The laser cannon.
     Beam,
+    /// The great beam, which burns on and on. What it touches is struck again about twelve times a second.
+    Ray,
     Missile,
     /// Each side's burns in its own color.
     Plasma {
@@ -334,6 +336,44 @@ impl Impacts {
                 self.flash(now, i.at + i.out * 4.0, (i.tint * 0.2 + 0.6).normalize_or_zero(), 1.6e8, 0.3);
                 self.keep_burning(now, i, mechs, 4.6);
             }
+            Weapon::Ray => {
+                // One bite of many: together they are a fountain of what was metal.
+                let (drops, sparks, soot) = (near(9.0), near(9.0), near(if on_mech { 1.0 } else { 2.0 }));
+                let white = Vec3::splat(3.0) + i.tint * 1.3;
+                fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.16, Vec2::new(15.0, 9.0), white) });
+                fx.puff(Puff {
+                    velocity: i.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, i.at + i.out, 0.12, Vec2::new(13.0, 20.0), Vec3::splat(3.0) + i.tint * 1.4)
+                });
+                for _ in 0..drops {
+                    let way = self.cone(i.out + bounce * 0.4 + Vec3::Y * 0.4, 0.7);
+                    let (life, size) = (self.dice.range(0.6, 1.8), self.dice.range(0.2, 0.46));
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(18.0, 75.0) + i.carried * 0.7,
+                        drag: 0.5,
+                        weight: 30.0,
+                        ..puff(
+                            Kind::Streak,
+                            now,
+                            i.at + i.out * 0.3,
+                            life,
+                            Vec2::new(size, size * 0.35),
+                            MOLTEN * self.dice.range(1.0, 1.8),
+                        )
+                    });
+                }
+                self.sparks(fx, i, bounce, 0.7, sparks, Vec2::new(90.0, 260.0), 0.16, SPARK + i.tint);
+                let grey = if deck { DUST * 0.6 } else { Vec3::splat(0.3) };
+                self.smoke(fx, i, soot, Vec2::new(16.0, 46.0), Vec2::new(1.8, 8.0), 1.6, grey, 0.45);
+                if self.dice.unit() < 0.35 {
+                    self.debris(fx, loose, i, 1, Vec2::new(18.0, 60.0), Vec2::new(0.25, 0.8), true);
+                }
+                self.flash(now, i.at + i.out * 5.0, (i.tint * 0.2 + 0.6).normalize_or_zero(), 1.7e8, 0.13);
+                if self.dice.unit() < 0.4 {
+                    self.keep_burning(now, i, mechs, 4.0);
+                }
+            }
             Weapon::Missile => {
                 let size = if on_mech { 6.4 } else { 7.6 };
                 let (soot, sparks, bits) = (near(7.0), near(12.0), near(6.0));
@@ -535,6 +575,53 @@ impl Impacts {
                 }
                 self.flash(now, s.at + s.way * 4.0, s.tint.normalize_or_zero(), 6.0e7, 0.16);
             }
+            Weapon::Ray => {
+                let (sparks, haze) = (near(34.0), near(9.0));
+                let white = Vec3::splat(4.0) + s.tint * 1.4;
+                for (kind, life, size) in [
+                    (Kind::Star, 0.16, Vec2::new(22.0, 34.0)),
+                    (Kind::Glow, 0.26, Vec2::new(22.0, 9.0)),
+                    (Kind::Glow, 0.1, Vec2::new(36.0, 26.0)),
+                ] {
+                    let color = if size.x > 30.0 { white * 0.15 } else { white * 0.7 };
+                    let seed = self.dice.unit();
+                    fx.puff(Puff { velocity: s.carried, seed, ..puff(kind, now, s.at + s.way * 2.0, life, size, color) });
+                }
+                // Rings that open one after another along the line it takes.
+                for (away, wide, late) in [(3.0, 17.0, 0.0), (13.0, 12.0, 0.04), (26.0, 8.0, 0.08)] {
+                    let at = s.at + s.way * away;
+                    fx.puff(Puff {
+                        born: now + late,
+                        velocity: s.way,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Ring, now, at, 0.4, Vec2::new(1.5, wide), s.tint * 1.3 + 0.8)
+                    });
+                }
+                for _ in 0..sparks {
+                    let life = self.dice.range(0.15, 0.5);
+                    fx.puff(Puff {
+                        velocity: self.cone(s.way, 0.8) * self.dice.range(60.0, 190.0) + s.carried,
+                        drag: 2.6,
+                        ..puff(Kind::Streak, now, s.at, life, Vec2::new(0.18, 0.05), s.tint * 2.0 + 1.0)
+                    });
+                }
+                // The barrel's own gas goes out sideways, and lifts the dust.
+                for k in 0..haze {
+                    let out = if k % 2 == 0 { side } else { -side };
+                    let way = self.cone(out - s.way * 0.3, 0.3);
+                    fx.puff(Puff {
+                        velocity: way * self.dice.range(20.0, 60.0) + s.carried * 0.6,
+                        drag: 2.6,
+                        hide: 0.35,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Smoke, now, s.at - s.way * 2.0, 1.4, Vec2::new(1.4, 7.0), Vec3::splat(0.6))
+                    });
+                }
+                if s.at.y - s.floor < 22.0 {
+                    self.ring(fx, s.at.with_y(s.floor + 0.6), Vec3::Y, Vec2::new(4.0, 34.0), 0.6, Vec3::splat(0.8), 0.35);
+                }
+                self.flash(now, s.at + s.way * 5.0, s.tint.normalize_or_zero() + 0.3, 2.4e8, 0.3);
+            }
             Weapon::Missile => {
                 fx.puff(jet(-s.way * 6.0, 1.3, 0.16, 1.8, self.dice.unit()));
                 for _ in 0..self.count(4.0, s.at) {
@@ -612,7 +699,7 @@ impl Impacts {
                     )
                 };
                 match ember.weapon {
-                    Weapon::Beam => {
+                    Weapon::Beam | Weapon::Ray => {
                         fx.puff(Puff { color: Vec3::splat(0.3), hide: smoke.hide * 0.7, ..smoke });
                         if self.dice.unit() < left {
                             // Still running.

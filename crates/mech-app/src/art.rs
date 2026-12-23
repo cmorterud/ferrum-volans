@@ -75,6 +75,7 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Refinery => Place::Refinery,
     }
 }
 
@@ -155,7 +156,12 @@ fn build(
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    let arena = places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect() };
+    let arena = places::Arena {
+        half: arena.half.to_num(),
+        blocks: blocks(arena),
+        vents: vents.collect(),
+        storm: arena.storm.map(|storm| storm.top.to_num()),
+    };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
@@ -457,6 +463,10 @@ fn pose(
                 EventKind::Landed { speed } => act.land(speed.to_num()),
                 EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
+                EventKind::Struck { .. } => {
+                    body.flash = 0.6;
+                    places::refinery::strike(fx, shown.position, &mut spray.dice);
+                }
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {
@@ -630,7 +640,7 @@ mod tests {
 
     #[test]
     fn every_block_in_every_arena_has_a_model() {
-        let (colony, shipfall) = (names("arena.glb"), names("shipfall.glb"));
+        let (colony, shipfall, refinery) = (names("arena.glb"), names("shipfall.glb"), names("refinery.glb"));
         for block in blocks(&mech_sim::Place::Colony.arena()) {
             let name = block_name(block.size());
             assert!(colony.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
@@ -639,6 +649,10 @@ mod tests {
         for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
+        }
+        for block in blocks(&mech_sim::Place::Refinery.arena()) {
+            let name = places::refinery::part_name(&block);
+            assert!(refinery.contains(&format!("\"{name}\"")), "art/blender/refinery.py has to make {name}");
         }
     }
 

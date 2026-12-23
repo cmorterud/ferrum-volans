@@ -2,7 +2,8 @@
 //! It is put together anew whenever something changes, which only happens when somebody moves.
 
 use super::figures::{self, Figure};
-use super::{Choice, Editor, Pane, Press, ROWS, Row};
+use super::palette::{self, Paintable};
+use super::{Choice, Editor, PAGES, Pane, Press, Row};
 use crate::Draw;
 use crate::design::Designs;
 use crate::hud::small;
@@ -27,6 +28,7 @@ const HELP: &str = "\
 Arrows, D-pad, mouse    choose
 Enter, A, click         fit it
 Esc, B                  back
+Left, D-pad left        the next page
 Drag, right stick       turn the view
 Wheel, triggers         closer
 Q, E, bumpers           the other mech";
@@ -117,19 +119,31 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
             ));
         }
     });
-    for (index, row) in ROWS.iter().enumerate() {
+    pane.spawn(Node { column_gap: px(6), margin: UiRect::bottom(px(6)), ..default() }).with_children(|tabs| {
+        for (page, (name, _)) in PAGES.iter().enumerate() {
+            let on = page == editor.page;
+            tabs.spawn(line(Press::Page(page), 28.0, on.then_some(DIM_LIT))).with_child((
+                Text::new(*name),
+                small(15.0),
+                TextColor(if on { TEXT } else { FAINT }),
+            ));
+        }
+    });
+    for (index, row) in editor.rows().enumerate() {
         match row {
             Row::Part(Slot::Head) => drop(pane.spawn(heading("PARTS"))),
             Row::Part(Slot::RightHand) => drop(pane.spawn(heading("WEAPONS"))),
             Row::Part(Slot::Fitting1) => drop(pane.spawn(heading("FITTINGS AND CORE"))),
-            Row::Paint(super::Paintable::Armor) => drop(pane.spawn(heading("PAINT"))),
+            Row::Pattern => drop(pane.spawn(heading("HOW IT IS PUT ON"))),
+            Row::Paint(Paintable::Flame) => drop(pane.spawn(heading("WHAT IT BURNS"))),
+            Row::Paint(Paintable::Shots) if editor.part.is_some() => drop(pane.spawn(heading("WHAT IT FIRES"))),
             Row::Keep => drop(pane.spawn(heading(""))),
             _ => {}
         }
         let here = index == editor.row;
         let lit = here.then_some(if editor.trying.is_some() { DIM_LIT } else { LIT });
         pane.spawn(line(Press::Row(index), 30.0, lit)).with_children(|line| {
-            let (name, value, color) = described(*row, design);
+            let (name, value, color) = described(row, editor, design);
             let wide = Node { width: px(112), ..default() };
             line.spawn((Text::new(name), small(14.0), TextColor(if here { TEXT } else { FAINT }), wide));
             if let Some(color) = color {
@@ -141,27 +155,34 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
 }
 
 /// What a row is called, and what the mech has there.
-fn described(row: Row, design: &crate::design::Design) -> (&'static str, String, Option<Color>) {
+fn described(row: Row, editor: &Editor, design: &crate::design::Design) -> (&'static str, String, Option<Color>) {
+    let coat = design.paint.at(editor.part);
     match row {
         Row::Design => ("Design", design.name.clone(), None),
         Row::Part(slot) => (slot_name(slot), design.loadout.get(slot).name.into(), None),
-        Row::Paint(place) => match place.of(&design.paint) {
-            None => (place.name(), "As it comes".into(), None),
+        Row::Where => ("Paint", editor.part.map_or("The whole mech", slot_name).into(), None),
+        Row::Paint(place) => match place.of(coat) {
+            None => (place.name(), editor.or_the_rest("As it comes"), None),
             Some(color) => {
                 let known = place.colors().find(|(_, known)| *known == color);
                 (place.name(), known.map_or("Its own", |(name, _)| name).into(), Some(color.into()))
             }
         },
-        Row::Wear => {
-            let known = super::palette::WEAR.iter().find(|(.., wear)| *wear == design.paint.wear);
-            ("Wear", known.map_or("Its own", |(name, ..)| name).into(), None)
-        }
+        Row::Pattern => ("Pattern", known(editor, palette::PATTERNS, coat.pattern), None),
+        Row::Finish => ("Finish", known(editor, palette::FINISHES, coat.finish), None),
+        Row::Wear => ("Wear", known(editor, palette::WEAR, coat.wear), None),
+        Row::Weather => ("Weather", known(editor, palette::WEATHERS, coat.weather), None),
         Row::Keep => ("Save", "in the garage".into(), None),
         Row::Fight => ("Fight", "with these mechs".into(), None),
     }
 }
 
-fn slot_name(slot: Slot) -> &'static str {
+/// The name of what is picked from a few kinds.
+fn known<T: PartialEq>(editor: &Editor, all: &[(&str, &str, Option<T>)], picked: Option<T>) -> String {
+    all.iter().find(|(.., kind)| *kind == picked).map_or("Its own".into(), |(name, ..)| editor.or_the_rest(name))
+}
+
+pub(super) fn slot_name(slot: Slot) -> &'static str {
     match slot {
         Slot::Head => "Head",
         Slot::Torso => "Torso",
@@ -178,8 +199,11 @@ fn slot_name(slot: Slot) -> &'static str {
 }
 
 fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice]) {
-    let about = match ROWS[editor.row] {
+    let about = match editor.row() {
         Row::Design => "Start from a whole design",
+        Row::Where => "What the paint goes on",
+        Row::Weather => "How much of it there is, the wear says",
+        Row::Paint(Paintable::Shots) => "Beams and plasma. Bullets and shells burn powder, whoever fires them",
         Row::Keep => "Save this mech in one of these places",
         Row::Fight => "Starts the fight. It starts over if a mech was changed",
         _ => "",
@@ -203,7 +227,7 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice]) {
             });
             if choice.chosen {
                 line.spawn((
-                    Text::new(if ROWS[editor.row] == Row::Keep { "THIS ONE" } else { "FITTED" }),
+                    Text::new(if editor.row() == Row::Keep { "THIS ONE" } else { "FITTED" }),
                     small(12.0),
                     TextColor(AMBER),
                 ));
@@ -218,7 +242,7 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice]) {
 /// The mech as it is, and what the choice that is being tried would make of it.
 fn numbers(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs, sim: &Sim) {
     let (now, then) = (&designs.chosen[editor.who].loadout, &designs.shown(editor.who).loadout);
-    let slot = match ROWS[editor.row] {
+    let slot = match editor.row() {
         Row::Part(slot) => Some(slot),
         Row::Design | Row::Fight => None,
         _ => return,

@@ -110,8 +110,8 @@ pub(crate) fn apart(joined: &Mesh) -> Vec<(usize, Mesh)> {
     let Some(index) = joined.indices() else { return Vec::new() };
     let index: Vec<_> = index.iter().collect();
     let (mut pieces, mut first) = (Vec::new(), 0);
-    // The corners of a piece lie side by side, and so do its triangles.
-    for corners in own.chunk_by(|a, b| a == b) {
+    // The corners of a piece lie side by side, and so do its triangles. The rest of the number is a place.
+    for corners in own.chunk_by(|a, b| a[0].round() == b[0].round()) {
         let range = first..first + corners.len();
         first = range.end;
         let mut piece = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
@@ -125,9 +125,25 @@ pub(crate) fn apart(joined: &Mesh) -> Vec<(usize, Mesh)> {
             piece.insert_attribute(*attribute, values);
         }
         let its = index.iter().filter(|corner| range.contains(corner)).map(|corner| (corner - range.start) as u32);
-        pieces.push((corners[0][0] as usize, piece.with_inserted_indices(Indices::U32(its.collect()))));
+        pieces.push((corners[0][0].round() as usize, piece.with_inserted_indices(Indices::U32(its.collect()))));
     }
     pieces
+}
+
+/// How many meters to the side one whole number of a paint stands for. This matches battle.wesl.
+const ACROSS: f32 = 40.0;
+
+/// Tells every corner of a joined piece of a mech where it is on the whole mech, as that stands unposed,
+/// so that a pattern runs on from part to part. How far to the right goes into the fraction of the
+/// paint's number, and how high up takes the place of the nothing after it.
+pub(crate) fn place_on_mech(mesh: &mut Mesh, pivot: Vec3) {
+    let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return };
+    let at: Vec<Vec3> = at.iter().map(|at| pivot + Vec3::from(*at)).collect();
+    let Some(VertexAttributeValues::Float32x2(own)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1) else { return };
+    for (own, at) in own.iter_mut().zip(at) {
+        // Less than half a number, or it would be taken for the next one.
+        *own = [own[0] + (at.x / ACROSS).clamp(-0.45, 0.45), at.y];
+    }
 }
 
 #[cfg(test)]
@@ -152,16 +168,42 @@ mod tests {
         assert_eq!((colors[0], colors[half]), ([0.5, 0.1, 0.05, 0.25], [0.3, 0.3, 0.3, 0.25]));
         let Some(VertexAttributeValues::Float32x2(own)) = joined.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!() };
         assert_eq!((own[0], own[half]), ([0.8, 0.25], [0.55, 1.5]));
-        let again: Vec<_> = apart(&joined);
-        assert_eq!(again.len(), 2);
-        assert_eq!(again[1].1.attribute(Mesh::ATTRIBUTE_POSITION), piece(5.0).attribute(Mesh::ATTRIBUTE_POSITION));
-        let corners = |mesh: &Mesh| mesh.indices().unwrap().iter().collect::<Vec<_>>();
-        assert_eq!(corners(&again[1].1), corners(&piece(5.0)));
         let mut other = join(&[(piece(0.0), red), (piece(5.0), red)]).unwrap();
         repaint(&mut other, &[(half, red, red), (half, red, steel)]);
         let Some(VertexAttributeValues::Float32x2(own)) = other.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!() };
         assert_eq!((own[0], own[half]), ([0.8, 0.25], [0.55, 1.5]));
         assert!(join(&[(Mesh::from(Cuboid::from_length(1.0)), red)]).is_none(), "it has no colors to paint over");
+    }
+
+    #[test]
+    fn a_corner_knows_its_paint_and_its_place() {
+        let paint = |number: f32| Paint { color: Vec3::ONE, more: [number, 0.0] };
+        for pivot in [Vec3::new(-4.1, 13.0, 0.0), Vec3::new(4.1, 1.0, 0.0), Vec3::X * 90.0] {
+            let mut mesh = join(&[(piece(0.0), paint(0.0)), (piece(0.0), paint(8.0))]).unwrap();
+            place_on_mech(&mut mesh, pivot);
+            let Some(VertexAttributeValues::Float32x2(own)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!() };
+            let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            for (index, (own, at)) in own.iter().zip(at).enumerate() {
+                let number = (own[0] + 0.5).floor();
+                assert_eq!(number, if index < mesh.count_vertices() / 2 { 0.0 } else { 8.0 });
+                if pivot.x < 18.0 {
+                    assert!(((own[0] - number) * ACROSS - (pivot.x + at[0])).abs() < 0.001);
+                }
+                assert_eq!(own[1], pivot.y + at[1]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_mech_comes_apart_into_the_pieces_it_was_made_of() {
+        let paint = |number: f32| Paint { color: Vec3::ONE, more: [number, 0.0] };
+        let mut mesh = join(&[(piece(0.0), paint(3.0)), (piece(5.0), paint(4.0))]).unwrap();
+        place_on_mech(&mut mesh, Vec3::new(-4.1, 13.0, 0.0));
+        let again = apart(&mesh);
+        assert_eq!(again.iter().map(|(number, _)| *number).collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(again[1].1.attribute(Mesh::ATTRIBUTE_POSITION), piece(5.0).attribute(Mesh::ATTRIBUTE_POSITION));
+        let corners = |mesh: &Mesh| mesh.indices().unwrap().iter().collect::<Vec<_>>();
+        assert_eq!(corners(&again[1].1), corners(&piece(5.0)));
     }
 
     #[test]

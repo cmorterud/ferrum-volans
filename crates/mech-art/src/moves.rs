@@ -1,7 +1,7 @@
 //! What a moving mech throws off: jets, dust, sparks and shock rings. Whoever moves the mech says
 //! what it is doing; this says what that looks like.
 
-use crate::fx::{Dice, Fx, Kind, Puff};
+use crate::fx::{Burns, Dice, Fx, Kind, Puff};
 use crate::mech::Mech;
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -22,6 +22,8 @@ pub struct Spray {
     pub floor: f32,
     /// Whether that is water. It flies up as spray, and falls back.
     pub wet: bool,
+    /// What its engines burn in.
+    pub burns: Burns,
     owed: f32,
 }
 
@@ -36,7 +38,7 @@ fn loosened(wet: bool, puff: Puff) -> Puff {
 
 impl Spray {
     pub fn new(seed: u32) -> Self {
-        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, wet: false, owed: 0.0 }
+        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, wet: false, burns: Burns::default(), owed: 0.0 }
     }
 
     fn puff(&self, kind: Kind, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
@@ -61,7 +63,7 @@ impl Spray {
             for _ in 0..(1.0 + 4.0 * pull) as usize {
                 let o = self.dice.ball().normalize_or(Vec3::Y) * self.dice.range(4.0, 11.0);
                 let life = 0.45 - 0.2 * pull;
-                let light = Vec3::new(2.0, 3.2, 6.0) * pull * 1.6;
+                let light = self.burns.light(Vec3::new(2.0, 3.2, 6.0)) * pull * 1.6;
                 fx.puff(Puff {
                     velocity: -o / life * 0.95 + self.velocity,
                     ..self.puff(Kind::Streak, p + o, life, Vec2::new(0.1, 0.05), light)
@@ -98,7 +100,7 @@ impl Spray {
             seed: 0.2,
             ..self.puff(Kind::Ring, c, 0.75, Vec2::new(6.0, 85.0) * power, white)
         });
-        let orange = Vec3::new(5.0, 3.0, 1.4);
+        let orange = self.burns.light(Vec3::new(5.0, 3.0, 1.4));
         fx.puff(Puff {
             velocity: across,
             hide: 0.1,
@@ -112,7 +114,7 @@ impl Spray {
             if low { c + Vec3::Y * 4.0 } else { middle },
             0.26,
             Vec2::new(46.0, 20.0) * power,
-            Vec3::new(5.0, 2.9, 1.4),
+            self.burns.light(Vec3::new(5.0, 2.9, 1.4)),
         ));
         for _ in 0..46 {
             let way = away + self.dice.ball() * 0.8 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
@@ -124,7 +126,7 @@ impl Spray {
                 drag: 2.6,
                 hide: 0.85,
                 seed: self.dice.unit(),
-                ..self.puff(Kind::Fire, at, life, size, Vec3::ONE)
+                ..self.puff(Kind::Fire, at, life, size, self.burns.fire(1.0))
             });
         }
         for _ in 0..140 {
@@ -138,7 +140,7 @@ impl Spray {
                 velocity: way.normalize_or(away) * self.dice.range(30.0, 150.0) * power,
                 drag: 1.0,
                 weight: 22.0,
-                ..self.puff(Kind::Streak, c, life, Vec2::new(0.17, 0.05), Vec3::new(8.0, 3.6, 1.0))
+                ..self.puff(Kind::Streak, c, life, Vec2::new(0.17, 0.05), self.burns.light(Vec3::new(8.0, 3.6, 1.0)))
             });
         }
         if !low {
@@ -183,14 +185,14 @@ impl Spray {
                     drag: 3.0,
                     hide: 0.5,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6), Vec3::splat(1.8))
+                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6), self.burns.fire(1.8))
                 });
             }
             let ring = Vec3::new(2.0, 2.2, 2.8);
             fx.puff(Puff { velocity: away, seed: 0.3, ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0), ring) });
             fx.puff(Puff {
                 velocity: self.velocity,
-                ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), Vec3::new(3.0, 2.4, 2.2))
+                ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), self.burns.light(Vec3::new(3.0, 2.4, 2.2)))
             });
         }
         if self.near_floor(m, 6.0) {
@@ -336,7 +338,7 @@ impl Spray {
                     drag: 1.0,
                     hide: 0.25,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6), Vec3::ONE)
+                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6), self.burns.fire(1.0))
                 });
             }
         }
@@ -389,16 +391,16 @@ impl Spray {
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
         let (p, c) = (m.drive.thrust, m.drive.charge);
         for (at, way, bore) in m.exhausts() {
-            fx.flame(at, way, bore, p.min(1.5), m.drive.white, self.now);
+            fx.flame(at, way, bore, p.min(1.5), m.drive.white, self.now, self.burns);
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
-                fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, Vec3::new(2.4, 3.6, 7.0) * c);
-                fx.glow(at, 6.5 * c * throb, Vec3::new(0.5, 0.7, 1.6) * c * c);
+                fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, self.burns.light(Vec3::new(2.4, 3.6, 7.0)) * c);
+                fx.glow(at, 6.5 * c * throb, self.burns.light(Vec3::new(0.5, 0.7, 1.6)) * c * c);
             }
         }
         if p > 0.1 {
             for (at, way, bore) in m.jets() {
-                fx.flame(at, way, bore, (p * 0.62).min(0.8), m.drive.white, self.now + at.x);
+                fx.flame(at, way, bore, (p * 0.62).min(0.8), m.drive.white, self.now + at.x, self.burns);
             }
         }
     }

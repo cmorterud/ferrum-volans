@@ -25,13 +25,23 @@ import mech_art::shaders::scars::{METAL, Skin, add_scar, scarred, slot_of, unmar
 @if(!PREPASS_PIPELINE && BINDLESS)
 import mech_art::shaders::scars::settings_of;
 
+@if(!PREPASS_PIPELINE)
+import mech_art::shaders::coats::{cloud, noise};
+@if(COATED)
+import mech_art::shaders::coats::{Weathered, patterned, pearly, weathered};
+
 struct Battle {
     // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking.
     kind: u32,
     // How worn the paint is before any fight, from 0 to 1.
     wear: f32,
     glow: f32,
-    pad: f32,
+    // The pattern on armor and trim, as coats.wesl has them.
+    pattern: u32,
+    // Its second color, and in w what the weather left.
+    second: vec4<f32>,
+    // How pearly the paint is. The rest is unused.
+    more: vec4<f32>,
     // For joined pieces, two for each paint: its color and how rough it is, then its metal, kind and glow.
     paints: array<vec4<f32>, 18>,
 }
@@ -48,8 +58,26 @@ struct Surface {
 @else
 @group(3) @binding(50) var<uniform> only_battle: Battle;
 
+// What only a mech with a pattern, a finish or the weather on it has. Others are drawn without any of it.
+struct Coat {
+    pattern: u32,
+    weather: u32,
+    second: vec3<f32>,
+    pearl: f32,
+}
+
+@if(COATED)
+fn coat_of(settings: u32) -> Coat {
+    @if(BINDLESS)
+    return Coat(battles[settings].pattern, u32(battles[settings].second.w), battles[settings].second.rgb, battles[settings].more.x);
+    @else
+    return Coat(only_battle.pattern, u32(only_battle.second.w), only_battle.second.rgb, only_battle.more.x);
+}
+
 // Wounds in each part's list. This matches scars.rs.
 const PER_PART: u32 = 16u;
+// How many meters to the side one whole number of a paint stands for. This matches joined.rs.
+const ACROSS: f32 = 40.0;
 
 fn tag_damage(tag: u32) -> f32 { return f32(tag & 255u) / 255.0; }
 fn tag_heat(tag: u32) -> f32 { return f32((tag >> 8u) & 255u) / 255.0; }
@@ -87,42 +115,38 @@ fn vertex(v: Vertex) -> VertexOutput {
     return out;
 }
 
-// In whole numbers, so that every graphics card gives neighboring cells the same shared corner.
-fn hash(p: vec3<f32>) -> f32 {
-    var h = u32(i32(p.x)) * 0x8da6b343u + u32(i32(p.y)) * 0xd8163841u + u32(i32(p.z)) * 0xcb1ab31fu;
-    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
-    h = (h ^ (h >> 12u)) * 0x297a2d39u;
-    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
-}
-
-fn noise(x: vec3<f32>) -> f32 {
-    let i = floor(x);
-    let f = fract(x);
-    let u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), u.x), mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), u.x), u.y),
-        mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), u.x), mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0)), u.x), u.y),
-        u.z);
-}
-
-fn cloud(p: vec3<f32>) -> f32 {
-    return noise(p) * 0.55 + noise(p * 2.3 + 5.0) * 0.28 + noise(p * 5.1 + 9.0) * 0.17;
-}
-
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
     let slot = slot_of(in.instance_index);
+    let local = (mesh_functions::get_local_from_world(in.instance_index) * in.world_position).xyz;
+    let wide = fwidth(local);
+    let px = max(wide.x, max(wide.y, wide.z));
     @if(BINDLESS)
     let settings = settings_of(slot);
+    @else
+    let settings = 0u;
     @if(BINDLESS)
     var battle = Surface(battles[settings].kind, battles[settings].wear, battles[settings].glow);
     @else
     var battle = Surface(only_battle.kind, only_battle.wear, only_battle.glow);
+    @if(COATED)
+    let coat = coat_of(settings);
+    // How far it faces up on the unposed part.
+    @if(COATED)
+    let up = dot(normalize(in.world_normal), normalize(mesh_functions::get_world_from_local(in.instance_index)[1].xyz));
+    @if(COATED)
+    var spot = local;
+    @if(COATED)
+    var pearl = 0.0;
 @if(VERTEX_UVS_B) {
-    // Joined pieces: every corner has the number of its paint. See joined.rs.
-    let number = 2u * u32(in.uv_b.x + 0.5);
+    // Joined pieces: every corner has the number of its paint, and in the fraction how far to the right it is
+    // on the unposed mech. y is how high up. See joined.rs.
+    let which = floor(in.uv_b.x + 0.5);
+    let number = 2u * u32(which);
+    @if(COATED)
+    spot = vec3((in.uv_b.x - which) * ACROSS, in.uv_b.y, local.z);
     @if(BINDLESS)
     let paint = battles[settings].paints[number];
     @else
@@ -131,7 +155,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let more = battles[settings].paints[number + 1u];
     @else
     let more = only_battle.paints[number + 1u];
-    pbr.material.base_color = vec4(pbr.material.base_color.rgb * paint.rgb, pbr.material.base_color.a);
+    var tint = paint.rgb;
+@if(COATED) {
+    // On the armor and the trim, which are the first paint and the third. The accent stays as it is.
+    if number == 0u || number == 4u {
+        tint = patterned(coat.pattern, tint, coat.second, spot, px, up);
+    }
+    // And only on the three that a mech is known by.
+    if number < 6u {
+        pearl = coat.pearl;
+    }
+}
+    pbr.material.base_color = vec4(pbr.material.base_color.rgb * tint, pbr.material.base_color.a);
     pbr.material.perceptual_roughness *= paint.a;
     pbr.material.metallic *= more.x;
     battle.kind = u32(more.y);
@@ -140,9 +175,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tag = mesh_functions::get_tag(in.instance_index);
     let damage = tag_damage(tag);
     let heat = tag_heat(tag);
-    let local = (mesh_functions::get_local_from_world(in.instance_index) * in.world_position).xyz;
-    let wide = fwidth(local);
-    let px = max(wide.x, max(wide.y, wide.z));
     var color = pbr.material.base_color.rgb;
     var alpha = 1.0;
     var rough = pbr.material.perceptual_roughness;
@@ -156,14 +188,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let n = cloud(local * 2.1 + 3.0);
         let fine = noise(local * 13.0);
         let edge = smoothstep(0.64, 0.95, shade);
-        let bare = smoothstep(0.66, 0.7, n * 0.62 + fine * 0.2 + edge * 0.34 + battle.wear * 0.12 + damage * 0.07);
+        let rubbed = n * 0.62 + fine * 0.2 + edge * 0.34 + battle.wear * 0.12 + damage * 0.07;
+        let bare = smoothstep(0.66, 0.7, rubbed);
         // Damage: soot in patches that spread.
         let patches = cloud(local * 0.75 + 11.0);
         let soot = smoothstep(0.78, 0.5, patches + (1.0 - damage) * 0.5 + (fine - 0.5) * 0.12);
         if battle.kind == 0u {
+            @if(COATED)
+            if pearl > 0.0 {
+                let slant = 1.0 - clamp(abs(dot(normalize(in.world_normal), pbr.V)), 0.0, 1.0);
+                color = pearly(color / shade, slant * pearl) * shade;
+            }
             color = mix(color, vec3(0.3, 0.29, 0.28) * shade * 1.5, bare * 0.85);
             metal = mix(metal, 0.95, bare);
             rough = mix(rough, 0.42, bare);
+            @if(COATED)
+            if coat.weather != 0u {
+                let now = weathered(coat.weather, battle.wear, Weathered(color, rough, metal), spot, rubbed, patches, fine, up);
+                color = now.color;
+                rough = now.rough;
+                metal = now.metal;
+            }
         } else {
             alpha = pbr.material.base_color.a / max(in.color.a, 0.01) * (1.0 - bare * 0.9);
         }
@@ -188,6 +233,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else if battle.kind == 3u {
         // Bare metal picks up heat from the engine it is part of, and soot from hits.
         light += vec3(1.1, 0.12, 0.012) * battle.glow * smoothstep(0.55, 1.0, heat);
+        @if(COATED)
+        if coat.weather != 0u {
+            let now = weathered(coat.weather, battle.wear * 0.8, Weathered(color, rough, metal), spot, 0.62, cloud(local * 1.1 + 11.0), noise(local * 9.0), up);
+            color = now.color;
+            rough = now.rough;
+            metal = now.metal;
+        }
         let soot = smoothstep(0.8, 0.5, cloud(local * 0.75 + 11.0) + (1.0 - damage) * 0.5);
         color *= mix(1.0, 0.12, soot);
         rough = mix(rough, 0.9, soot);

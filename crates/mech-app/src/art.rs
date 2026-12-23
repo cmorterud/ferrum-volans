@@ -40,7 +40,7 @@ use mech_art::{
     loose::{self, Loose},
     marks::Marks,
     mech::{Drive, Jet, Mech as Body, PLACES},
-    models::{self, Models, Rehearsal, Workshop},
+    models::{self, Models, Rehearsal, Workshop, Worn},
     moves::{STEP, Spray},
     places::{self, Backdrop, Block, Column, Place, Scenery, drift, drum::Hole, forge},
     sky,
@@ -217,7 +217,7 @@ fn build(
     commands.run_system_cached(fortress::dress);
     commands.run_system_cached(light::rehearse);
     scenery.workshop.rehearse(&mut commands, root);
-    foresee(&mut scenery.workshop, &sim);
+    scenery.workshop.foresee(&needed(&designs, &sim));
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
 }
 
@@ -357,16 +357,21 @@ impl Made {
     }
 }
 
-/// Whatever an ace may still come in is put together during the fight, so all that takes long about it is done as the
-/// fight begins. Says no as long as some of it is still being loaded.
-fn foresee(workshop: &mut Workshop, sim: &Sim) -> bool {
-    let coming: Vec<_> = aces::to_come(sim).map(|guest| Made::by(guest.design(), 1)).collect();
-    // Counted, so that all of them are asked for and load at once.
-    let late = coming.iter().filter(|made| !workshop.fetch(&made.kit)).count();
-    if late == 0 {
-        coming.iter().for_each(|made| workshop.foresee(&made.liveries, &made.kit, &made.marks, &made.extras));
+/// All that this fight may need a mech to be put together from: what everybody is made of, whatever an ace may still
+/// come in, and what stands there again once the ace is gone.
+fn needed(designs: &Designs, sim: &Sim) -> Vec<Worn> {
+    let (fight, usual) = (sim.fight(), designs.without_guest());
+    let all =
+        [designs, &usual].into_iter().flat_map(|designs| (0..sim.world.mechs.len()).map(|mech| Made::of(designs, fight, mech)));
+    let coming = aces::to_come(sim).map(|guest| Made::by(guest.design(), 1));
+    let mut needed: Vec<Worn> = Vec::new();
+    for made in all.chain(coming) {
+        let worn = (made.kit, made.liveries, made.marks, made.extras);
+        if !needed.contains(&worn) {
+            needed.push(worn);
+        }
     }
-    late == 0
+    needed
 }
 
 /// Puts a mech together again when it is to be made of something else, in the stance it was in. A battle
@@ -383,8 +388,8 @@ fn rebuild(
 ) {
     let fight = sim.fight();
     let coming = Some((sim.to_come(), sim.player().loadout));
-    if *foreseen != coming && foresee(&mut workshop, &sim) {
-        *foreseen = coming;
+    if designs.is_changed() || *fought != Some(fight) || *foreseen != coming {
+        *foreseen = if workshop.foresee(&needed(&designs, &sim)) { coming } else { None };
     }
     if !designs.is_changed() && *fought == Some(fight) {
         return;
@@ -1339,6 +1344,23 @@ mod tests {
                 designs.guest = Some(guest);
                 let mech = Fight::BATTLE.lead(1) + place;
                 assert!(coming == [Made::of(&designs, Fight::BATTLE, mech)], "{ace:?} after {beaten}");
+            }
+        }
+    }
+
+    /// Once an ace is gone, whoever they stood in for is put together again.
+    #[test]
+    fn who_an_ace_stands_in_for_is_foreseen_too() {
+        let sim = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).against(Some(Ace::Hush), 0);
+        let mut designs = Designs::named(&[None, None]);
+        let before: Vec<_> = (0..sim.world.mechs.len()).map(|mech| Made::of(&designs, Fight::BATTLE, mech)).collect();
+        for place in 0..3 {
+            let mut guest = aces::to_come(&sim).next().unwrap();
+            guest.role = Role { side: 1, place };
+            designs.guest = Some(guest);
+            let needed = needed(&designs, &sim);
+            for made in before.iter().cloned().chain([Made::of(&designs, Fight::BATTLE, Fight::BATTLE.lead(1) + place)]) {
+                assert!(needed.contains(&(made.kit, made.liveries, made.marks, made.extras)), "with the ace in place {place}");
             }
         }
     }

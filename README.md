@@ -4,8 +4,8 @@ A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
 of a warship on an ice moon, in a city inside a turning colony, on a refinery over a storm, on a glacier that breaks
-underfoot, in a foundry beside a star, or on the back of a starship at full speed. You move, lock on, fire a laser
-cannon, missile barrages and plasma, and dodge the same.
+underfoot, in a foundry beside a star, on the back of a starship at full speed, or on a frozen sea under a black hole.
+You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
@@ -134,6 +134,9 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   the cable. The water under the foot lights up for three seconds, and then a ring of current runs out over the whole
   plain. It hurts and staggers whoever touches the water as it goes by. Jump over it, or stand on something. A
   mech that boosts over the water throws up spray, which gives it away.
+- **frozen-sea**: made for duels. Open ice with six great waves on it that froze as they broke, and nothing in the
+  middle. There is hardly anything to hide behind, so keep moving. Overhead a black hole pulls a star apart, and the
+  ice mirrors it. No battles are fought here.
 - **drift**: a fleet that died in orbit over a green planet, and the harbour it was defending. There is no ground and
   **no gravity**: see [below](#without-gravity). Made for a battle.
 

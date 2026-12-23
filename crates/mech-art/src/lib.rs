@@ -10,6 +10,7 @@ pub mod glacier;
 pub mod heavens;
 pub mod ice;
 pub mod impacts;
+mod joined;
 pub mod kit;
 pub mod loose;
 pub mod mech;
@@ -50,6 +51,7 @@ impl Plugin for ArtPlugin {
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
             "models/tether.glb" "shaders/tether.wesl" "models/headlong.glb"
+            "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -83,6 +85,11 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::forge::StarMaterial>::default(),
             MaterialPlugin::<places::forge::HeatMaterial>::default(),
             MaterialPlugin::<places::tether::TetherMaterial>::default(),
+        ))
+        // Bevy takes no more than 15 at a time.
+        .add_plugins((
+            MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
+            MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))
         .add_plugins(MaterialPlugin::<places::drift::OrbitMaterial>::default())
         .init_resource::<fx::Fx>()

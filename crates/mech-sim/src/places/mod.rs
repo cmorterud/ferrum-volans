@@ -6,6 +6,7 @@
 mod drift;
 mod drum;
 mod forge;
+mod frozen_sea;
 mod glacier;
 mod headlong;
 mod refinery;
@@ -15,6 +16,7 @@ mod tether;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;
 pub(crate) use forge::forge;
+pub(crate) use frozen_sea::frozen_sea;
 pub(crate) use glacier::glacier;
 pub(crate) use headlong::headlong;
 pub(crate) use refinery::refinery;

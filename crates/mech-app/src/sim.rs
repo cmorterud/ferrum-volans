@@ -338,6 +338,8 @@ mod tests {
     #[test]
     fn a_fight_is_kept_under_a_name_that_finds_it_again() {
         assert!(Fight::ALL.into_iter().all(|fight| Fight::named(fight.name()) == Some(fight)));
+        let on_the_sea: Vec<_> = Fight::ALL.into_iter().filter(|fight| fight.fits(Place::FrozenSea)).collect();
+        assert_eq!(on_the_sea, [Fight::Duel, Fight::Roam], "it is for duels");
     }
 
     #[test]

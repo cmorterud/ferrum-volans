@@ -135,12 +135,14 @@ pub enum Place {
     Forge,
     /// A flooded plain round the foot of a cable to orbit.
     Tether,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
     /// What is left of a fleet and its harbour, in orbit. There is no ground, and everybody flies.
     Drift,
 }
 
 impl Place {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Colony,
         Self::Shipfall,
         Self::Drum,
@@ -149,6 +151,7 @@ impl Place {
         Self::Forge,
         Self::Tether,
         Self::Headlong,
+        Self::FrozenSea,
         Self::Drift,
     ];
 
@@ -163,6 +166,7 @@ impl Place {
             Self::Glacier => "glacier",
             Self::Forge => "forge",
             Self::Tether => "tether",
+            Self::FrozenSea => "frozen-sea",
             Self::Drift => "drift",
         }
     }
@@ -176,6 +180,7 @@ impl Place {
         match self {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
+            Self::FrozenSea => false,
         }
     }
 
@@ -189,6 +194,7 @@ impl Place {
             Self::Glacier => crate::places::glacier(),
             Self::Forge => crate::places::forge(),
             Self::Tether => crate::places::tether(),
+            Self::FrozenSea => crate::places::frozen_sea(),
             Self::Drift => crate::places::drift(),
         }
     }

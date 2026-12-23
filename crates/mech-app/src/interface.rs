@@ -2,6 +2,7 @@
 //! or the editor. The readouts can also be put away to see nothing but the picture.
 
 use crate::arrival::Names;
+use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::hands::Hands;
@@ -31,10 +32,10 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Bare>().add_systems(Update, (bare.run_if(not(panel::open)), put_away, fit_window).chain());
 }
 
-fn bare(hands: Hands, controls: Res<Controls>, mut bare: ResMut<Bare>) {
+fn bare(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut bare: ResMut<Bare>) {
     // On a gamepad only while the camera flies by itself: a mech draws its blade with that button.
     let pad: &[GamepadButton] = if controls.away { &[GamepadButton::DPadDown] } else { &[] };
-    if controls.playing && hands.tapped(&[KeyCode::KeyH], pad) {
+    if controls.playing && (hands.does(&bindings, Act::Hide) || hands.tapped(&[], pad)) {
         bare.0 = !bare.0;
     }
 }

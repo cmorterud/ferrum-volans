@@ -2,6 +2,7 @@
 //! one for what near misses have filled, the left one for what speed adds to every shot. And the switch for it all.
 
 use crate::Draw;
+use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::small;
 use crate::panel;
@@ -252,8 +253,8 @@ fn show(
     }
 }
 
-fn name_key(controls: Res<Controls>, mut name: Single<&mut Text, With<KeyName>>) {
-    let words = if controls.on_pad { "L3 + R3" } else { "V" };
+fn name_key(controls: Res<Controls>, bindings: Res<Bindings>, mut name: Single<&mut Text, With<KeyName>>) {
+    let words = if controls.on_pad { "L3 + R3" } else { bindings.label(Act::Reprisal).unwrap_or("NO KEY") };
     if name.0 != words {
         name.0 = words.into();
     }

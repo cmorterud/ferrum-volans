@@ -2,6 +2,7 @@
 //! whether it would tell if it were fired now. What is ready and forgotten gets a word.
 
 use crate::Draw;
+use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{PLAYER, Sim};
@@ -85,23 +86,22 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
-/// The key for a place in the row, on what was touched last. `blade` says whether the guns are put away for it.
-fn key(spot: Spot, on_pad: bool, blade: bool) -> Option<&'static str> {
-    let [keys, pad] = match spot {
-        Spot::Arm(Slot::RightHand) => ["L-CLICK", "RT"],
-        Spot::Arm(Slot::LeftHand) if blade => ["R-CLICK", "X"],
-        Spot::Arm(Slot::LeftHand) => ["R-CLICK", "Y"],
-        Spot::Arm(_) => ["Q", "X"],
-        Spot::Blade => ["TAB", "DOWN"],
-        Spot::Core => ["Z", "UP"],
-        Spot::Chest => ["G", "LEFT"],
+/// The key for a place in the row, or without `bindings` its button on a gamepad. `blade` says whether the guns are put away for it.
+fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static str> {
+    let (act, pad) = match spot {
+        Spot::Arm(Slot::RightHand) => (Act::RightHand, "RT"),
+        Spot::Arm(Slot::LeftHand) => (Act::LeftHand, if blade { "X" } else { "Y" }),
+        Spot::Arm(_) => (Act::Shoulders, "X"),
+        Spot::Blade => (Act::Blade, "DOWN"),
+        Spot::Core => (Act::Core, "UP"),
+        Spot::Chest => (Act::Chest, "LEFT"),
         Spot::Flares => return None,
     };
-    Some(if on_pad { pad } else { keys })
+    bindings.map_or(Some(pad), |bindings| bindings.label(act))
 }
 
 /// What the player's mech has there, if it has anything.
-fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
+fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     let mech = sim.player();
     let rig = sim.world.rig(PLAYER);
     let seconds = |ticks: u16| f32::from(ticks) / TICKS_PER_SECOND as f32;
@@ -248,7 +248,7 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
     let able = mech.alive() && mech.stagger_ticks == 0;
     Some(Entry {
         name,
-        key: key(spot, on_pad, mech.blade.open()),
+        key: key(spot, bindings, mech.blade.open()),
         color,
         full: full.clamp(0.0, 1.0),
         ready,
@@ -368,6 +368,7 @@ fn show(
     time: Res<Time>,
     sim: Res<Sim>,
     controls: Res<Controls>,
+    bindings: Res<Bindings>,
     view: Res<ViewTuning>,
     mut pieces: Query<(
         &Piece,
@@ -381,7 +382,7 @@ fn show(
     mut flash: Local<[f32; SPOTS.len()]>,
     mut before: Local<[bool; SPOTS.len()]>,
 ) {
-    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.on_pad));
+    let entries = SPOTS.map(|spot| entry(&sim, spot, (!controls.on_pad).then_some(&*bindings)));
     let seconds = time.delta_secs();
     for (at, entry) in entries.iter().enumerate() {
         let ready = entry.is_some_and(|entry| entry.ready);
@@ -472,6 +473,14 @@ mod tests {
     use crate::design::Design;
     use crate::sim::Fight;
     use mech_sim::{Buttons, Input};
+    use std::sync::LazyLock;
+
+    static AS_NEW: LazyLock<Bindings> = LazyLock::new(Bindings::default);
+
+    /// The keys as they are in a new game.
+    fn keys() -> Option<&'static Bindings> {
+        Some(&AS_NEW)
+    }
 
     fn facing(design: &str) -> Sim {
         let own = Design::find(design).unwrap().loadout;
@@ -490,7 +499,7 @@ mod tests {
     #[test]
     fn a_weapon_is_ready_then_it_would_tell_and_once_fired_it_loads() {
         let mut sim = facing("standard");
-        let left = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), false).unwrap();
+        let left = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), keys()).unwrap();
         assert!(left(&sim).ready && !left(&sim).tells, "nothing is locked yet");
         hold(&mut sim, Buttons::default(), 60);
         assert!(sim.player().locked && left(&sim).ready && left(&sim).tells);
@@ -499,7 +508,7 @@ mod tests {
         assert!(!left(&sim).ready && left(&sim).full < 0.1);
         hold(&mut sim, Buttons::default(), 90);
         assert!((0.3..0.8).contains(&left(&sim).full));
-        assert!([Spot::Core, Spot::Chest, Spot::Flares].iter().all(|spot| entry(&sim, *spot, false).is_none()));
+        assert!([Spot::Core, Spot::Chest, Spot::Flares].iter().all(|spot| entry(&sim, *spot, keys()).is_none()));
     }
 
     #[test]
@@ -507,7 +516,7 @@ mod tests {
         for (design, spots) in [("gatekeeper", vec![Spot::Chest]), ("undertow", vec![Spot::Core]), ("standard", vec![])] {
             let sim = facing(design);
             for spot in SPOTS.into_iter().take(3).chain(spots) {
-                let [keys, pad] = [false, true].map(|on_pad| entry(&sim, spot, on_pad).unwrap());
+                let [keys, pad] = [keys(), None].map(|keys| entry(&sim, spot, keys).unwrap());
                 assert!(keys.key.is_some() && pad.key.is_some() && keys.key != pad.key, "{design}: {spot:?}");
             }
         }
@@ -516,14 +525,14 @@ mod tests {
     #[test]
     fn the_blade_takes_the_place_of_the_guns() {
         let mut sim = facing("standard");
-        let names = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, false).map_or("", |entry| entry.name));
+        let names = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, keys()).map_or("", |entry| entry.name));
         assert_eq!(names(&sim)[..4], ["CANNON", "PLASMA", "MISSILES", "FIREBRAND"]);
         hold(&mut sim, Buttons::BLADE, 1);
         hold(&mut sim, Buttons::default(), 60);
         assert_eq!(names(&sim)[..4], ["LUNGE", "SWEEP", "", "FIREBRAND"]);
-        assert!(entry(&sim, Spot::Arm(Slot::RightHand), false).unwrap().ready);
-        assert_eq!([false, true].map(|on_pad| entry(&sim, SPOTS[1], on_pad).unwrap().key), [Some("R-CLICK"), Some("X")]);
-        assert!(entry(&sim, Spot::Blade, false).unwrap().full < 1.0, "it heats up");
+        assert!(entry(&sim, Spot::Arm(Slot::RightHand), keys()).unwrap().ready);
+        assert_eq!([keys(), None].map(|keys| entry(&sim, SPOTS[1], keys).unwrap().key), [Some("R-CLICK"), Some("X")]);
+        assert!(entry(&sim, Spot::Blade, keys()).unwrap().full < 1.0, "it heats up");
     }
 
     #[test]

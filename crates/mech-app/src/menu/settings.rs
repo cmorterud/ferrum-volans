@@ -3,6 +3,7 @@
 
 use super::Menu;
 use crate::Options;
+use crate::bindings::Bindings;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::look::{Look, Style};
@@ -61,6 +62,7 @@ pub struct Knobs<'w, 's> {
     view: ResMut<'w, ViewTuning>,
     look: ResMut<'w, Look>,
     resolution: ResMut<'w, Resolution>,
+    pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
 }
@@ -168,6 +170,10 @@ impl Knobs<'_, '_> {
             };
             table.insert(name.into(), value);
         }
+        let keys = self.bindings.as_table();
+        if !keys.is_empty() {
+            table.insert("keys".into(), keys.into());
+        }
         table
     }
 
@@ -180,6 +186,11 @@ impl Knobs<'_, '_> {
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
                 ("arena" | "enemy" | "fight" | "level" | "rival", ..) => {}
+                ("keys", ..) if value.is_table() => {
+                    let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
+                    *self.bindings = bindings;
+                    trouble.extend(wrong);
+                }
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
@@ -323,6 +334,7 @@ mod tests {
         world.insert_resource(Look { wanted: Style::Art, shown: Style::Plain });
         world.init_resource::<ViewTuning>();
         world.init_resource::<Resolution>();
+        world.init_resource::<Bindings>();
         world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();
         world.init_resource::<Menu>();
@@ -344,6 +356,8 @@ mod tests {
         first.resource_mut::<Menu>().fight = Fight::Roam;
         first.resource_mut::<Menu>().level = Level::Easy;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
+        let kick = crate::bindings::Key::Board(KeyCode::KeyK);
+        first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
         first.resource_mut::<Controls>().playing = true;
         first.run_system_once(keep).unwrap();
 
@@ -361,17 +375,19 @@ mod tests {
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!(menu.rival, Some(Ace::Odile));
+        assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
+        assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }
 
     #[test]
     fn a_bad_file_is_reported_and_the_rest_of_it_used() {
         let mut world = world(Path::new("nowhere"));
         let table: toml::Table =
-            "fight = \"duel\"\nlevel = \"hard\"\nvolume = 0.3\nwings = 2\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90"
+            "fight = \"duel\"\nlevel = \"hard\"\nvolume = 0.3\nwings = 2\nkeys = { wing = [\"Q\"] }\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90"
                 .parse()
                 .unwrap();
         let take = move |mut knobs: Knobs, options: Res<Options>| knobs.take(&table, &options).len();
-        assert_eq!(world.run_system_once(take).unwrap(), 4);
+        assert_eq!(world.run_system_once(take).unwrap(), 5);
         assert_eq!(world.resource::<ViewTuning>().volume, 0.3);
         assert_eq!(world.resource::<ViewTuning>().fov, ViewTuning::default().fov);
     }

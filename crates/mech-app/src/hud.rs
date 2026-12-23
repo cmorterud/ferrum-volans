@@ -5,41 +5,13 @@ use crate::Draw;
 use crate::Options;
 use crate::aces::billing;
 use crate::arms::label;
+use crate::bindings::{Act, Bindings};
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
 use mech_sim::{Loadout, Slot};
-
-/// `{}` stands for what is in the right hand, in the left hand and on the shoulders.
-const HELP: &str = "\
-WASD / left stick      {move}
-Mouse / right stick    look and aim
-Left click / RT        {}
-Right click / Y        {}
-Q / side button / X    {}
-F / R3                 view follows the target
-T / wheel / D-pad right  next target
-{gates}{core}V / L3 and R3 at once   reprisal, once near misses fill NERVE
-Space / LB or A        {up}
-C / B                  {down}
-Shift / LT             dash, hold to keep burning and steer it
-                       it throws your aim off
-E / RB (hold)          charge the afterburner, let go to launch
-                       just as it is full: a burst. Also in a dash
-                       it goes where you look: up too
-                       press again in flight: cut the engines and glide
-                       dash or pull back to break off
-X / L3                 boost on and off
-Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
-                       left click / RT lunges, right click / X sweeps
-R restart   N next arena   Esc menu
-H                      hide everything but the picture
-P / D-pad up           free camera, in free roam
-F11 full screen   F7 vsync   F3 near misses and speed on and off
-M sound on and off   - and = volume
-F1 hide this   F2 tuning   F4 plain look   F6 sharpness";
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -67,7 +39,7 @@ pub fn small(size: f32) -> (TextFont, TextShadow) {
     (TextFont { font_size: FontSize::Px(size), ..default() }, shadow)
 }
 
-fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
+fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings: Res<Bindings>) {
     let loadout = &sim.player().loadout;
     let grey = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.85));
     // Everything around the middle of the screen hangs from one centred column.
@@ -129,23 +101,65 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
     let keys = if options.scripted() { Visibility::Hidden } else { Visibility::Inherited };
-    commands.spawn((keys, Piece::Help, Text::new(help(loadout, sim.in_space())), small(14.0), grey, corner(auto(), px(14))));
+    commands.spawn((
+        keys,
+        Piece::Help,
+        Text::new(help(loadout, sim.in_space(), &bindings)),
+        small(14.0),
+        grey,
+        corner(auto(), px(14)),
+    ));
     let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
     commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
 }
 
-fn help(loadout: &Loadout, in_space: bool) -> String {
+/// The list of keys at the edge, for this mech and with the keys that the player picked.
+fn help(loadout: &Loadout, in_space: bool, bindings: &Bindings) -> String {
     let (ahead, up, down) = if in_space {
         ("fly, and forward is where you look", "straight up", "straight down")
     } else {
         ("move", "jump, hold to climb", "hover on and off, in the air")
     };
-    let gates = if loadout.has_chest_guns() { "G / D-pad left         open the chest guns, or close them\n" } else { "" };
-    let core = if loadout.core().is_some() { "Z / D-pad up           spend the core, once it is full\n" } else { "" };
-    let text = HELP.replace("{gates}", gates).replace("{core}", core);
-    let text = text.replace("{move}", ahead).replace("{up}", up).replace("{down}", down);
-    let arms = [Slot::RightHand, Slot::LeftHand, Slot::Shoulders];
-    arms.into_iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(slot)).1, 1))
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = |keys: &str, does: &str| lines.push(format!("{keys:<24} {does}"));
+    let of = |act, more: &str| format!("{} / {more}", bindings.labels(act));
+    line(&format!("{} / left stick", bindings.moves()), ahead);
+    line("Mouse / right stick", "look and aim");
+    let arms =
+        [(Act::RightHand, Slot::RightHand, "RT"), (Act::LeftHand, Slot::LeftHand, "Y"), (Act::Shoulders, Slot::Shoulders, "X")];
+    for (act, slot, pad) in arms {
+        line(&of(act, pad), label(loadout.weapon(slot)).1);
+    }
+    line(&of(Act::Follow, "R3"), "view follows the target");
+    line(&of(Act::Target, "wheel / D-pad right"), "next target");
+    if loadout.has_chest_guns() {
+        line(&of(Act::Chest, "D-pad left"), "open the chest guns, or close them");
+    }
+    if loadout.core().is_some() {
+        line(&of(Act::Core, "D-pad up"), "spend the core, once it is full");
+    }
+    line(&of(Act::Reprisal, "L3 and R3"), "reprisal, once near misses fill NERVE");
+    line(&of(Act::Jump, "LB or A"), up);
+    line(&of(Act::Hover, "B"), down);
+    line(&of(Act::Dash, "LT"), "dash, hold to keep burning and steer it");
+    line("", "it throws your aim off");
+    line(&of(Act::Afterburner, "RB"), "hold to charge the afterburner, let go to launch");
+    line("", "just as it is full: a burst. Also in a dash");
+    line("", "it goes where you look: up too");
+    line("", "press again in flight: cut the engines and glide");
+    line("", "dash or pull back to break off");
+    line(&of(Act::Boost, "L3"), "boost on and off");
+    line(&of(Act::Blade, "D-pad down"), "firebrand: far faster and easier to hurt, no guns");
+    line(&of(Act::RightHand, "RT"), "with it: lunge");
+    line(&of(Act::LeftHand, "X"), "with it: sweep");
+    line(&bindings.labels(Act::Hide), "hide everything but the picture");
+    line(&of(Act::FreeCamera, "D-pad up"), "free camera, in free roam");
+    let [restart, next, mute] = [Act::Restart, Act::NextPlace, Act::Mute].map(|act| bindings.labels(act));
+    lines.push(format!("{restart} restart   {next} next arena   Esc menu, and keys in the settings"));
+    lines.push(format!("{mute} sound on and off   - and = volume"));
+    lines.push("F11 full screen   F7 vsync   F3 near misses and speed on and off".into());
+    lines.push("F1 hide this   F2 tuning   F4 plain look   F6 sharpness".into());
+    lines.join("\n")
 }
 
 fn above_middle() -> Node {
@@ -210,6 +224,7 @@ fn words(
     shown: Res<Shown>,
     stats: Res<FrameStats>,
     look: Res<Look>,
+    bindings: Res<Bindings>,
     loading: Res<Loading>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
@@ -287,7 +302,7 @@ fn words(
                 let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
                 format!("you {} : {lost} {who}", mech.kills)
             }
-            Piece::Help => help(&mech.loadout, sim.in_space()),
+            Piece::Help => help(&mech.loadout, sim.in_space(), &bindings),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };
@@ -308,14 +323,16 @@ fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, mut pieces: Query<(&Piece, &mut
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bindings::Key;
 
     #[test]
     fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
-        let (ground, space) = (help(&Loadout::default(), false), help(&Loadout::default(), true));
-        assert!(ground.contains("C / B                  hover on and off") && ground.contains("laser cannon"));
-        assert!(space.contains("C / B                  straight down") && !space.contains("hover"));
-        for text in [ground, space] {
-            assert!(!text.contains(['{', '}']), "{text}");
-        }
+        let mut keys = Bindings::default();
+        let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, &keys));
+        assert!(ground.contains("C / B                    hover on and off") && ground.contains("laser cannon"));
+        assert!(space.contains("C / B                    straight down") && !space.contains("hover"));
+        assert!(ground.contains("R-CLICK / Y              plasma volley"), "{ground}");
+        keys.put(Act::LeftHand, 0, Key::Board(KeyCode::KeyJ));
+        assert!(help(&Loadout::default(), false, &keys).contains("J / Y                    plasma volley"));
     }
 }

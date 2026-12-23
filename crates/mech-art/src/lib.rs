@@ -15,6 +15,7 @@ pub mod impacts;
 mod joined;
 pub mod kit;
 pub mod loose;
+pub mod marks;
 pub mod mech;
 pub mod models;
 pub mod moves;
@@ -57,7 +58,7 @@ impl Plugin for ArtPlugin {
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
-            "textures/windows.png" "textures/decals.png" "textures/sky.png" "textures/probe.png"
+            "textures/windows.png" "textures/decals.png" "textures/marks.png" "textures/sky.png" "textures/probe.png"
             "textures/earth_day.jpg" "textures/earth_clouds.jpg"
             "textures/ice_maps.png" "textures/ice_normal.png" "textures/giant.jpg" "textures/rings.png"
             "textures/steam.png" "textures/vent.png" "textures/vent_glow.png"

@@ -1,9 +1,14 @@
-//! Looks up the light from the sky directly.
+//! Spares every pixel two things that Bevy's shaders do and this game has no use for. Both functions
+//! are replaced as soon as Bevy's are loaded.
 //!
-//! Where a card can hold many skies at once, Bevy's shader walks through a list of the ones around
-//! a point for every pixel, in case rooms have their own. This game has one sky for all of an
-//! arena, and the walk alone took a twelfth of a frame on an Apple chip. So that one function of
-//! Bevy's shader is replaced as soon as it is loaded; the light that comes out is the same.
+//! **Light from the sky.** Where a card can hold many skies at once, Bevy's shader walks through a
+//! list of the ones around a point for every pixel, in case rooms have their own. This game has one sky for all of an
+//! arena, and the walk alone took a twelfth of a frame on an Apple chip. The light that comes out of
+//! the direct lookup is the same.
+//!
+//! **Haze.** Where it glows toward the sun, Bevy looks up the sun's shadow a second time, to take the
+//! glow off what lies in shadow. But haze glows all along the way there, and the shadows end 1,500 m
+//! out, so that things far off against the sun changed color at a line.
 
 use bevy::prelude::*;
 use bevy::shader::{Shader, Source};
@@ -44,16 +49,24 @@ pub fn plugin(app: &mut App) {
     app.add_systems(PreUpdate, replace);
 }
 
+const SHADED_HAZE: &str =
+    "shadow = shadows::fetch_directional_shadow(i, fragment_world_position_vec4, view_direction_normal, view_z, frag_coord_xy);";
+
 fn replace(mut loaded: MessageReader<AssetEvent<Shader>>, mut shaders: ResMut<Assets<Shader>>) {
     for event in loaded.read() {
         let AssetEvent::Added { id } = event else { continue };
-        let Some(shader) = shaders.get(*id).filter(|s| s.path.ends_with("light_probe/environment_map.wesl")) else {
+        let Some(shader) = shaders.get(*id) else { continue };
+        let Source::Wesl(source) = &shader.source else { continue };
+        let new = if shader.path.ends_with("light_probe/environment_map.wesl") {
+            plain(source)
+        } else if shader.path.ends_with("render/pbr_functions.wesl") {
+            source.contains(SHADED_HAZE).then(|| source.replace(SHADED_HAZE, ""))
+        } else {
             continue;
         };
-        let Source::Wesl(source) = &shader.source else { continue };
-        match plain(source) {
-            Some(plain) => shaders.get_mut(*id).expect("it was there").source = Source::Wesl(plain.into()),
-            None => warn!("Bevy's light from the sky has changed, so it stays as Bevy has it"),
+        match new {
+            Some(new) => shaders.get_mut(*id).expect("it was there").source = Source::Wesl(new.into()),
+            None => warn!("Bevy has changed {}, so it stays as Bevy has it", shader.path),
         }
     }
 }

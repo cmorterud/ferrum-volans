@@ -91,7 +91,7 @@ fn a_shield_swallows_fire_and_throws_it_back() {
     let mut world = facing(Slot::RightHand, "floodgate", 200, Vec::new());
     let (mut swallowed, mut most, mut wave, mut struck) = (0, Fp::ZERO, None, 0.0);
     for tick in 0..340 {
-        let up = if tick == 60 { Buttons::CANNON } else { Buttons::default() };
+        let up = if tick >= 60 { Buttons::CANNON } else { Buttons::default() };
         let fires = if (70..200).contains(&tick) { Buttons::CANNON.with(Buttons::MISSILES) } else { Buttons::default() };
         world.step(&[hold(up), other(fires)]);
         most = most.max(world.mechs[0].wards[0]);
@@ -112,6 +112,30 @@ fn a_shield_swallows_fire_and_throws_it_back() {
     let least = world.tuning.ward_least;
     assert!((struck - (least + most).to_num::<f64>()).abs() < 2.0, "{struck} from {most}");
     assert_eq!(world.mechs[0].wards, [Fp::ZERO; 2]);
+}
+
+#[test]
+fn letting_go_throws_it_back_at_once() {
+    let mut world = facing(Slot::RightHand, "floodgate", 200, Vec::new());
+    let mut waves = Vec::new();
+    for tick in 0..300 {
+        // A long hold, and then a tap.
+        let up = if (60..150).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+        world.step(&[hold(up), other(Buttons::CANNON)]);
+        let thrown = |event: &mech_sim::Event| matches!(event.kind, EventKind::Launched { weapon: Weapon::Ward, .. });
+        waves.extend(world.events.iter().any(thrown).then_some(tick));
+    }
+    assert_eq!(waves, [150]);
+    let mut world = facing(Slot::RightHand, "floodgate", 200, Vec::new());
+    for _ in 0..60 {
+        world.step(&[Input::default(), other(Buttons::default())]);
+    }
+    let tap = |tick: i32| hold(if tick == 0 { Buttons::CANNON } else { Buttons::default() });
+    let up = (0..60).filter(|tick| {
+        world.step(&[tap(*tick), other(Buttons::default())]);
+        world.mechs[0].ward().is_some()
+    });
+    assert_eq!(up.count(), 15, "a quarter of a second at least");
 }
 
 #[test]

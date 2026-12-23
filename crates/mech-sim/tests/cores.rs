@@ -168,3 +168,26 @@ fn a_mech_that_comes_back_is_whole_again() {
     }
     panic!("it never came back");
 }
+
+#[test]
+fn a_floodtide_drives_engines_and_loads_weapons_harder() {
+    // How far it gets in five seconds, and how often it fires.
+    let run = |core: bool| {
+        let mut world = facing("floodtide", 900);
+        play(&mut world, 60, Buttons::default());
+        if core {
+            fill(&mut world);
+            play(&mut world, 1, Buttons::CORE);
+        }
+        let from = world.mechs[0].position;
+        let mut shots = 0;
+        for _ in 0..300 {
+            world.step(&[Input { move_right: 127, buttons: Buttons::CANNON, ..Input::default() }, Input::default()]);
+            shots += world.events.iter().filter(|event| matches!(event.kind, EventKind::Launched { .. })).count();
+        }
+        ((world.mechs[0].position - from).length().to_num::<f64>(), shots)
+    };
+    let ((usual, few), (far, many)) = (run(false), run(true));
+    assert!(far > usual * 1.2, "{far} m, and {usual} m");
+    assert!(many > few, "{many} shots, and {few}");
+}

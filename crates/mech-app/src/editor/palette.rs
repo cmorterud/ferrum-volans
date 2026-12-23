@@ -3,6 +3,7 @@
 use crate::design::Coat;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
+use mech_art::marks::{Emblem, Spot};
 
 /// What can be painted a color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +99,66 @@ pub const WEATHERS: Kinds<Weather> = &[
     ("Dust", "kicked up from the ground", Some(Weather::Dust)),
 ];
 
+pub const EMBLEMS: Kinds<Emblem> = &[
+    ("As it comes", "", None),
+    ("Lionfish", "", Some(Emblem::Lionfish)),
+    ("Anvil", "", Some(Emblem::Anvil)),
+    ("Comet", "", Some(Emblem::Comet)),
+    ("Eclipse", "", Some(Emblem::Eclipse)),
+    ("Hare", "", Some(Emblem::Hare)),
+    ("Spade", "", Some(Emblem::Spade)),
+    ("Bolt", "", Some(Emblem::Bolt)),
+    ("Wrenches", "", Some(Emblem::Wrenches)),
+    ("Lighthouse", "", Some(Emblem::Lighthouse)),
+    ("Breaker", "", Some(Emblem::Breaker)),
+    ("Beetle", "", Some(Emblem::Beetle)),
+    ("Hourglass", "", Some(Emblem::Hourglass)),
+    ("Owl", "", Some(Emblem::Owl)),
+    ("Compass", "", Some(Emblem::Compass)),
+    ("Serpent", "", Some(Emblem::Serpent)),
+    ("Summit", "", Some(Emblem::Summit)),
+    ("Lantern", "", Some(Emblem::Lantern)),
+    ("Fluke", "", Some(Emblem::Fluke)),
+    ("Antlers", "", Some(Emblem::Antlers)),
+    ("Moth", "", Some(Emblem::Moth)),
+    ("None", "", Some(Emblem::Blank)),
+];
+
+pub const SPOTS: &[(&str, &str, Spot)] = &[
+    ("Shoulders", "the number stays on the chest", Spot::Shoulders),
+    ("Chest", "in place of the number there", Spot::Chest),
+    ("Both", "", Spot::Both),
+];
+
+/// Names to pick for those who don't want to type one.
+pub const NAMES: &[&str] = &[
+    "Old Thunder",
+    "Second Wind",
+    "Night Ferry",
+    "Paper Tiger",
+    "Iron Lullaby",
+    "Slow Burn",
+    "Last Word",
+    "Mother Hen",
+    "Cold Supper",
+    "Loose Change",
+    "Plan B",
+    "Overtime",
+    "Tin Choir",
+    "Copper Kettle",
+    "Big Weather",
+    "Good Neighbor",
+    "Small Mercy",
+    "Undertow",
+    "Bad Penny",
+    "Storm Cellar",
+];
+
+/// The colors the marks can have, which are those of any other paint.
+pub fn inks() -> impl Iterator<Item = (&'static str, [u8; 3])> {
+    PAINTS.iter().map(|(name, hex)| (*name, Srgba::hex(hex).expect("a test reads them all").to_u8_array_no_alpha()))
+}
+
 impl Paintable {
     pub fn name(self) -> &'static str {
         match self {
@@ -138,6 +199,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_name_fits_and_there_is_a_stencil_for_all_of_it() {
+        for name in NAMES {
+            assert_eq!(mech_art::marks::Marks::stenciled(name), name.to_uppercase());
+        }
+    }
+
+    #[test]
     fn every_kind_can_be_picked() {
         fn all<T: Copy + PartialEq + std::fmt::Debug>(kinds: Kinds<T>, known: &[T]) {
             let picks: Vec<T> = kinds.iter().filter_map(|(.., kind)| *kind).collect();
@@ -147,6 +215,8 @@ mod tests {
         all(PATTERNS, Pattern::ALL);
         all(FINISHES, Finish::ALL);
         all(WEATHERS, Weather::ALL);
+        all(EMBLEMS, Emblem::ALL);
+        assert_eq!(SPOTS.iter().map(|(.., spot)| *spot).collect::<Vec<_>>(), Spot::ALL);
     }
 
     #[test]

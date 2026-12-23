@@ -95,6 +95,25 @@ fn hangar() -> Vec<Step> {
     steps.extend(next(3).chain(down(3)));
     steps.extend([Press(Enter), Rest(0.2)].into_iter().chain(down(1)).chain([Press(ArrowRight), Rest(0.1)]));
     steps.extend(down(4).chain([Rest(1.0), Shot("hangar-part")]));
+
+    // On to the marks. What is about to be picked is on the mech already.
+    let page = || [Press(Escape), Rest(0.1), Press(ArrowLeft), Rest(0.2)];
+    steps.extend(page());
+    steps.extend([Press(ArrowRight), Rest(0.1)].into_iter().chain(down(5)).chain([
+        Rest(1.4),
+        Shot("hangar-number"),
+        Press(Enter),
+    ]));
+    steps.extend(next(2).chain(down(2)).chain([Rest(1.4), Shot("hangar-name"), Press(Enter)]));
+    steps.extend(next(1).chain(down(13)).chain([Rest(1.4), Shot("hangar-emblem"), Press(Enter)]));
+    steps.extend(next(1).chain(down(2)).chain([Rest(1.4), Shot("hangar-emblem-on-chest"), Press(Enter)]));
+    steps.extend(next(1).chain(down(19)).chain([Rest(1.4), Shot("hangar-ink"), Press(Escape)]));
+    steps.extend(down(1).chain([Rest(1.4), Shot("hangar-victories"), Press(ArrowLeft), Rest(0.2)]));
+    // And to the poses.
+    for name in ["pose-aim", "pose-landed", "pose-boost", "pose-launch", "pose-hover", "pose-flight"] {
+        steps.extend([Press(ArrowRight), Rest(0.1)].into_iter().chain(down(1)).chain([Rest(2.2), Shot(name), Press(Enter)]));
+        steps.push(Rest(0.1));
+    }
     steps
 }
 

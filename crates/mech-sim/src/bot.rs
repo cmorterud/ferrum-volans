@@ -221,6 +221,9 @@ impl Bot {
         }
         // One decision for everything that arrives together.
         self.dodge_rest = 40 + self.roll(25);
+        if world.mechs[me].runs(CoreKind::Floodtide) {
+            self.dodge_rest /= 3;
+        }
         if fp_int(i32::from(self.roll(100))) < world.tuning.bot_dodge {
             self.dodge_in = 1 + self.roll(7);
             // The way it is already going is quicker to follow, so sometimes it goes the other.
@@ -253,7 +256,8 @@ impl Bot {
         }
         let body = world.tuning_of(me);
         let now = match mech.loadout.core() {
-            Some(CoreKind::Floodtide) => mech.energy < body.energy_max / 3,
+            // To get out of the way of what a fight has become, or to stay in it.
+            Some(CoreKind::Floodtide) => mech.energy < body.energy_max / 3 || (mech.locked && far < 400 && threatened(world, me)),
             Some(CoreKind::Broadside) => mech.locked && far < 350 && mech.weapons.iter().all(|mount| mount.windup == 0),
             // Its armor is worth least when there is little of it.
             Some(CoreKind::Molt) => (mech.armor < body.armor_max / 3 && far < 60) || mech.armor < body.armor_max / 5,
@@ -302,6 +306,12 @@ impl Bot {
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
                 Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
+                // Let go once there is something to throw back, and nothing more is coming.
+                Weapon::Ward if state.left > 0 => {
+                    let hand = usize::from(slot == Slot::LeftHand);
+                    let full = mech.wards[hand] > if far < 150 { 200 } else { 450 };
+                    !(full && mech.locked && !threatened(world, me))
+                }
                 _ => false,
             };
             if busy {
@@ -311,7 +321,8 @@ impl Bot {
             if mech.weapons[index].wait > 0 || !mech.locked || !reaches || shut {
                 continue;
             }
-            if self.patience[index] > 0 {
+            // A shield goes up when something comes, or not at all.
+            if self.patience[index] > 0 && mech.loadout.weapon(slot) != Weapon::Ward {
                 self.patience[index] -= 1;
                 continue;
             }

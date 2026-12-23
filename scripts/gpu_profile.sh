@@ -109,6 +109,8 @@ grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
   for size in 1920x1080 3024x1890; do
     for what in "" $arenas ${battle:+battle}; do
+      # The 3D picture is no larger there, so once is enough for the others.
+      if [[ -n "$what" && "$size" != 1920x1080 ]]; then continue; fi
       echo "Profile at $size ${what:+of $what}"
       folder="$out/profile-$size${what:+-$what}"
       case "$what" in

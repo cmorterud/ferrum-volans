@@ -91,6 +91,7 @@ enum Cut {
     Flames,
     Scars,
     SkyLight,
+    Haze,
     Lamps,
     FillLights,
     Shading,
@@ -123,7 +124,7 @@ enum Part {
     All,
 }
 
-const CUTS: [(Cut, &str); 35] = [
+const CUTS: [(Cut, &str); 36] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -137,6 +138,7 @@ const CUTS: [(Cut, &str); 35] = [
     (Cut::Flames, "no engine flames, dust, fire"),
     (Cut::Scars, "no scars"),
     (Cut::SkyLight, "no light from the sky"),
+    (Cut::Haze, "no haze"),
     (Cut::Lamps, "no lamps and flashes"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
@@ -515,6 +517,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
+        Cut::Haze => take::<DistanceFog>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),
         Cut::Flames => hide::<With<FxMesh>>(world, undo),

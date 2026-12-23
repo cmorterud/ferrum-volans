@@ -1,6 +1,6 @@
 //! Every place has to be fair, free of traps, and somewhere the bots can fight.
 
-use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Tuning, Vec2Fp, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Pour, Tuning, Vec2Fp, Vec3Fp, World, fp_int};
 
 fn world(place: Place) -> World {
     World::new(place.arena(), Tuning::default(), 2)
@@ -34,6 +34,10 @@ fn neither_side_starts_with_the_better_ground() {
         }
         for vent in &arena.vents {
             assert!(arena.vents.iter().any(|other| other.at == -vent.at && other.first == vent.first), "{vent:?} has no twin");
+        }
+        for melt in &arena.melts {
+            let twin = arena.melts.iter().find(|other| other.min == -melt.max && other.max == -melt.min);
+            assert!(twin.is_some_and(|other| other.begins == melt.begins && other.level == melt.level), "{melt:?} has no twin");
         }
         if let Some(breach) = &arena.breach {
             assert_eq!(breach.at, Vec2Fp::ZERO, "it would be nearer to one side");
@@ -200,13 +204,22 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    let mut world = world(Place::Shipfall);
+    assert_eq!(after_two_minutes(Place::Shipfall), "1713d0530b9bea2c");
+}
+
+#[test]
+fn a_fight_in_the_forge_reaches_the_known_checksum() {
+    assert_eq!(after_two_minutes(Place::Forge), "5682cca105b32798");
+}
+
+fn after_two_minutes(place: Place) -> String {
+    let mut world = world(place);
     let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
     for _ in 0..7_200 {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "1713d0530b9bea2c");
+    format!("{:016x}", world.checksum())
 }
 
 #[test]
@@ -225,7 +238,7 @@ fn a_fight_in_the_drum_reaches_the_known_checksum() {
 fn the_colony_has_no_vents_and_no_ice() {
     let arena = Arena::colony();
     assert!(arena.breach.is_none());
-    assert!(arena.vents.is_empty());
+    assert!(arena.vents.is_empty() && arena.melts.is_empty());
     assert!((0..arena.solids.len()).all(|solid| arena.stuff(solid) == mech_sim::Stuff::Metal));
 }
 
@@ -300,4 +313,81 @@ fn a_fight_over_the_storm_reaches_the_known_checksum() {
         world.step(&inputs);
     }
     assert_eq!(format!("{:016x}", world.checksum()), "e4cb31577902f7e2");
+}
+
+/// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.
+#[test]
+fn the_channels_burn_whoever_stands_in_them() {
+    let mut world = world(Place::Forge);
+    let channel = world.arena.melts[2];
+    let burnt = |world: &mut World, at: Vec3Fp| {
+        world.mechs[0].position = at;
+        let before = world.mechs[0].armor;
+        (0..60).for_each(|_| world.step(&[Input::default(); 2]));
+        before - world.mechs[0].armor
+    };
+    let middle = Vec3Fp::ZERO.with_flat(channel.min + (channel.max - channel.min).scaled(Fp::lit("0.5")));
+    assert_eq!(burnt(&mut world, middle), 260);
+    let beside = middle.with_flat(mech_sim::Vec2Fp::new(channel.min.x - fp_int(6), middle.z));
+    assert_eq!(burnt(&mut world, beside), 0);
+    world.mechs[0].position = middle;
+    (0..1_000).for_each(|_| world.step(&[Input::default(); 2]));
+    assert_eq!(world.mechs[1].kills, 0);
+}
+
+/// One jump at a run gets a mech over a channel without a burn.
+#[test]
+fn a_jump_clears_a_channel() {
+    let mut world = world(Place::Forge);
+    let channel = world.arena.melts[3];
+    world.mechs[0].position = Vec3Fp::new(fp_int(300), Fp::ZERO, channel.max.z + fp_int(100));
+    for _ in 0..180 {
+        let near = world.mechs[0].position.z < channel.max.z + fp_int(12);
+        let buttons = if near { Buttons::JUMP } else { Buttons::default() };
+        world.step(&[Input { move_forward: 127, buttons, ..Input::default() }, Input::default()]);
+        assert!(!world.events.iter().any(|event| matches!(event.kind, EventKind::Burned { .. })));
+    }
+    assert!(world.mechs[0].position.z < channel.min.z);
+}
+
+/// The wave comes down the channel after the pour, and reaches a mech that is low over it.
+#[test]
+fn the_wave_burns_who_is_low_over_a_channel() {
+    let mut world = world(Place::Forge);
+    let channel = world.arena.melts[2];
+    let mut when = Vec::new();
+    for tick in 0..1_500 {
+        world.mechs[0].position = Vec3Fp::new(fp_int(60), fp_int(15), channel.max.z - fp_int(20));
+        world.mechs[0].velocity = Vec3Fp::ZERO;
+        world.step(&[Input::default(); 2]);
+        if world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::Burned { .. })) {
+            when.push(tick);
+        }
+    }
+    let poured = (0..1_500).find(|tick| matches!(Pour::at(*tick), Pour::Falls(_))).unwrap();
+    let (first, last) = (when[0], *when.last().unwrap());
+    assert!(first > poured + 60 && last < poured + 240, "it burned from {first} to {last}, and the ladle opened at {poured}");
+}
+
+/// What the heat costs two bots. They should mind it, and not die of it.
+#[test]
+fn bots_keep_out_of_the_fire() {
+    let (mut burnt, mut lost) = (Fp::ZERO, 0);
+    for seed in 0..3_u32 {
+        let mut world = world(Place::Forge);
+        let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
+        for _ in 0..7_200 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            for event in &world.events {
+                match event.kind {
+                    EventKind::Burned { damage } => burnt += damage,
+                    EventKind::Destroyed { by } if by == event.mech => lost += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    println!("{burnt} armor burnt off in six minutes, and {lost} destroyed by it");
+    assert!(burnt > 0 && burnt < 12_000 && lost < 5);
 }

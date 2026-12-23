@@ -277,6 +277,11 @@ pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal:
     }
 }
 
+/// Plates like the colony's in another color, for the works of a place.
+pub(crate) fn works(t: &Textures, color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
+    surface(&t.hull, color, rough, metal)
+}
+
 /// Something with a picture on it and no bumps.
 pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
     StandardMaterial {

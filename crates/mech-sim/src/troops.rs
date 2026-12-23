@@ -539,6 +539,12 @@ impl Battle {
         /// This much deck has to be round every place it goes to.
         const SURE: Fp = fp_int(4);
         let troop = &mut self.troops[index];
+        // Out of a channel first, if the forge's wave is on its way.
+        if world.wave_comes(troop.position) {
+            let out = world.arena.melts.iter().find_map(|melt| melt.way_out(troop.position.flat()));
+            troop.heading = out.unwrap_or_default();
+            return;
+        }
         // Without a line to its target it has to come closer, whatever its post is.
         let middle = troop.unit().middle();
         let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
@@ -556,9 +562,11 @@ impl Battle {
         let from = troop.position + Vec3Fp::up(fp_int(4));
         let ways = TRIES.map(|off| turned(way, degrees(fp_int(off * hand)) as u16));
         let clear = |way: &Vec2Fp| {
-            let ahead = way.scaled(FEELER);
-            world.arena.first_touch_nearby(&world.props, from, Vec3Fp::ZERO.with_flat(ahead)).is_none()
-                && world.arena.holds(troop.position.flat() + ahead.scaled(Fp::ONE / 2), troop.position.y, SURE)
+            let step = Vec3Fp::ZERO.with_flat(way.scaled(FEELER));
+            let near = troop.position.flat() + way.scaled(FEELER / 2);
+            world.arena.first_touch_nearby(&world.props, from, step).is_none()
+                && world.arena.holds(near, troop.position.y, SURE)
+                && !world.wave_comes(troop.position + step)
         };
         let back = if world.arena.storm.is_none() { -way } else { Vec2Fp::ZERO };
         troop.heading = ways.into_iter().find(clear).unwrap_or(back);

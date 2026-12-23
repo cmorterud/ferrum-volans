@@ -67,6 +67,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/glacier.jpg"),
             card: include_bytes!("../../assets/places/glacier-card.jpg"),
         },
+        Place::Forge => Showing {
+            name: "Star Forge",
+            about: "A foundry beside a red star. Molten channels burn any mech that stands in them, and each pour sends a wave of fire down them.",
+            from: Vec3::new(-250.0, 250.0, 780.0),
+            to: Vec3::new(30.0, 90.0, 0.0),
+            picture: include_bytes!("../../assets/places/forge.jpg"),
+            card: include_bytes!("../../assets/places/forge-card.jpg"),
+        },
     }
 }
 

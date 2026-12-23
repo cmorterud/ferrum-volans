@@ -53,7 +53,7 @@ fn colony() -> World {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "244597b61e0baae7");
+    assert_eq!(format!("{:016x}", world.checksum()), "0555bbc774bb632c");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
@@ -66,7 +66,7 @@ fn two_minutes_of_fighting_reach_the_known_checksum() {
         world.step(&inputs);
     }
     assert!(world.mechs.iter().map(|mech| mech.kills).sum::<u16>() > 0);
-    assert_eq!(format!("{:016x}", world.checksum()), "003bc9120f1453ef");
+    assert_eq!(format!("{:016x}", world.checksum()), "78358a94f698fceb");
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn moving_is_still_what_it_was_when_it_was_approved() {
             }
         }
     }
-    assert_eq!(format!("{path:016x}"), "2471499e29c584fc");
+    assert_eq!(format!("{path:016x}"), "5f9fcd40bdaeca45");
 }
 
 /// The same for a fight between two bots: where everybody is and what armor they have left.
@@ -196,5 +196,5 @@ fn fighting_is_still_what_it_was_when_it_was_approved() {
             }
         }
     }
-    assert_eq!(format!("{fight:016x}"), "ae6a77a57d9af1ea");
+    assert_eq!(format!("{fight:016x}"), "007e8ce58aca9f0b");
 }

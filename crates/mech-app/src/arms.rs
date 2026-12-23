@@ -115,7 +115,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let near = |reach: mech_sim::Fp| sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= reach);
             let (name, wait, tells) = match slot {
                 Slot::RightHand => ("LUNGE", own.lunge_wait, near(own.lunge_reach)),
-                Slot::LeftHand => ("SWEEP", own.sweep_wait, near(own.sweep_reach)),
+                Slot::LeftHand => ("SWEEP", own.sweep_wait, sim.world.sweep_connects(PLAYER)),
                 _ => return None,
             };
             let ready = mech.blade.lit() && mech.blade.strike.is_none() && mech.blade.wait == 0;

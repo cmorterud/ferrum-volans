@@ -76,7 +76,8 @@ impl Bot {
                 input.buttons = input.buttons.without(clear);
                 let endless = own.blade_endless > 0;
                 let hot = mech.blade.heat > Fp::lit("0.86") && !endless;
-                let beaten = mech.armor < own.armor_max / 5 && far > 90;
+                // With no guns to go back to, there is nothing for it but to fight on.
+                let beaten = mech.armor < own.armor_max / 5 && far > 90 && !endless;
                 if (hot || beaten) && mech.blade.strike.is_none() {
                     input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
                     return;

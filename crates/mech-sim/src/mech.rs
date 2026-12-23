@@ -148,6 +148,10 @@ pub struct Mech {
     pub gliding: bool,
     /// The speed that a dash took over from a glide, for as long as its first burst lasts.
     pub carried: Fp,
+    /// How hot its engines are, 0 to 1. Dashes and the afterburner heat them.
+    pub heat: Fp,
+    /// They got too hot and went out, and nothing burns until they have cooled down.
+    pub overheated: bool,
     /// How far dashing has thrown its aim off, 0 to 1.
     pub sway: Fp,
     /// Charging the afterburner: braced, or in the middle of a held dash.
@@ -244,6 +248,8 @@ impl Mech {
             dash_ticks: 0,
             gliding: false,
             carried: Fp::ZERO,
+            heat: Fp::ZERO,
+            overheated: false,
             sway: Fp::ZERO,
             charging: false,
             charge: Fp::ZERO,
@@ -291,6 +297,21 @@ impl Mech {
     /// In the burst that a dash begins with, or holding one.
     pub fn dashing(&self) -> bool {
         self.quick_ticks > 0 || self.dash_ticks > 0
+    }
+
+    /// Its engines are as hot as it takes to push harder.
+    pub fn runs_hot(&self, tuning: &Tuning) -> bool {
+        tuning.dash_holds > 0 && !self.overheated && self.heat >= tuning.heat_hot / 100
+    }
+
+    /// Nothing that burns works, for want of energy or because the engines are too hot.
+    pub fn engines_out(&self) -> bool {
+        self.burnout || self.overheated
+    }
+
+    /// What dashes and the afterburner push with, as a share of the usual.
+    pub(crate) fn heat_share(&self, tuning: &Tuning) -> Fp {
+        if self.runs_hot(tuning) { Fp::ONE + tuning.heat_push / 100 } else { Fp::ONE }
     }
 
     /// Bracing itself to charge the afterburner, which it doesn't have to in a held dash or a glide.
@@ -414,6 +435,7 @@ impl Mech {
             self.move_up_or_down(input, tuning, &mut event);
         }
         self.throw_off_aim(before, tuning);
+        self.heat_engines(tuning, &mut event);
 
         let was_grounded = self.grounded;
         // In space, up and down count as much.
@@ -481,7 +503,7 @@ impl Mech {
             self.boosting = !self.boosting;
         }
         if pressed.has(Buttons::HOVER) {
-            self.hovering = !self.hovering && !self.grounded && !self.burnout;
+            self.hovering = !self.hovering && !self.grounded && !self.engines_out();
         }
         pressed
     }
@@ -543,7 +565,7 @@ impl Mech {
     fn hold_dash(&mut self, bursts: bool, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         let burned = self.dash_ticks > 0;
         let goes_on = (burned || bursts && self.quick_ticks == 0) && self.held.has(Buttons::QUICK_BOOST);
-        if tuning.dash_holds > 0 && goes_on && !self.burnout {
+        if tuning.dash_holds > 0 && goes_on && !self.engines_out() {
             self.dash_ticks = self.dash_ticks.saturating_add(1);
             self.landing_ticks = 0;
             self.spend(per_tick(tuning.dash_drain), tuning, event);
@@ -561,15 +583,17 @@ impl Mech {
         /// The cosine of the sharpest change that is still a curve: about 107 degrees.
         const SHARP: Fp = Fp::lit("-0.3");
         let push = if push == Vec3Fp::ZERO { self.dash_way() } else { push.normalized() };
+        let (top, turns_back) =
+            (mul(tuning.dash_speed, self.heat_share(tuning)), mul(tuning.dash_reverse, self.heat_share(tuning)));
         if self.dash_way().dot(push) < SHARP {
             event(EventKind::Reversed { direction: push });
         }
         let (speed, ahead) = (going.length(), going.normalized());
-        let (way, next) = if speed < tuning.dash_speed / 2 || ahead.dot(push) < SHARP {
-            (push, space::toward(going, push.scaled(tuning.dash_speed), per_tick(tuning.dash_reverse)))
+        let (way, next) = if speed < top / 2 || ahead.dot(push) < SHARP {
+            (push, space::toward(going, push.scaled(top), per_tick(turns_back)))
         } else {
             let way = ahead.turned_toward(push, radians_per_tick(tuning.dash_turn));
-            (way, way.scaled(approach(speed, tuning.dash_speed, per_tick(tuning.quick_brake))))
+            (way, way.scaled(approach(speed, top, per_tick(tuning.quick_brake))))
         };
         (self.quick_direction, self.quick_rise) = (way.flat(), way.y);
         next
@@ -598,6 +622,45 @@ impl Mech {
         }
     }
 
+    /// Burning heats the engines, and they cool the rest of the time, fastest while they are cut. Too hot, they go
+    /// out: it has to do with the speed it has until they have cooled.
+    fn heat_engines(&mut self, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        if tuning.dash_holds == 0 {
+            (self.heat, self.overheated) = (Fp::ZERO, false);
+            return;
+        }
+        let change = if self.overheated {
+            -tuning.heat_vent
+        } else if self.burn_ticks > 0 && !self.fed() {
+            tuning.heat_burn
+        } else if self.dash_ticks > 0 && !self.fed() {
+            tuning.heat_dash
+        } else if self.gliding && !self.charging {
+            -tuning.heat_glide
+        } else if self.quick_ticks > 0 {
+            Fp::ZERO
+        } else {
+            -tuning.heat_cool
+        };
+        let hot = self.runs_hot(tuning);
+        self.heat = (self.heat + per_tick(change / 100)).clamp(Fp::ZERO, Fp::ONE);
+        if self.overheated {
+            self.overheated = self.heat > tuning.heat_back / 100;
+            if !self.overheated {
+                event(EventKind::Recovered);
+            }
+        } else if self.heat == Fp::ONE {
+            self.overheated = true;
+            self.charging = false;
+            // Dead, they leave it the speed it had.
+            (self.burn_ticks, self.burst_ticks, self.dash_ticks, self.quick_pressed) = (0, 0, 0, 0);
+            (self.gliding, self.coasting, self.hovering) = (true, true, false);
+            event(EventKind::Overheated);
+        } else if self.runs_hot(tuning) && !hot {
+            event(EventKind::RunsHot);
+        }
+    }
+
     /// Starts one on a press, and fires it once its wind-up is over.
     /// `push` is the way it is told to fly, if it does.
     fn quick_boost(
@@ -612,7 +675,7 @@ impl Mech {
         if self.quick_windup > 0 {
             self.quick_windup -= 1;
             fires = self.quick_windup == 0;
-        } else if self.quick_pressed > 0 && self.quick_cooldown == 0 && !self.burnout {
+        } else if self.quick_pressed > 0 && self.quick_cooldown == 0 && !self.engines_out() {
             self.quick_pressed = 0;
             // The way is chosen at the press. With the stick let go it is straight ahead.
             self.quick_direction = if stick == Vec2Fp::ZERO { forward(input.yaw) } else { stick.normalized() };
@@ -639,6 +702,9 @@ impl Mech {
                 (self.burn_ticks, self.burst_ticks) = (0, 0);
                 self.coasting = false;
             }
+            if tuning.dash_holds > 0 && !self.fed() {
+                self.heat += tuning.heat_quick / 100;
+            }
             event(EventKind::QuickBoost { direction: self.quick_direction });
             self.spend(tuning.quick_cost, tuning, event);
         }
@@ -660,7 +726,7 @@ impl Mech {
             self.cut_wait = if held { self.cut_wait - 1 } else { 0 };
             return;
         }
-        if self.burnout {
+        if self.engines_out() {
             self.charging = false;
         } else if held && !self.charging {
             self.charging = true;
@@ -738,6 +804,9 @@ impl Mech {
         if self.burst_ticks > 0 {
             (speed, step) = (mul(speed, tuning.burst_speed / 100), mul(step, tuning.burst_speed / 100));
         }
+        if !fed {
+            (speed, step) = (mul(speed, self.heat_share(tuning)), mul(step, self.heat_share(tuning)));
+        }
         let (mut flat, mut kick) = (ahead.scaled(mul(level, speed)), step);
         if fed && self.quick_ticks > 0 {
             (flat, kick) = (flat + self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
@@ -779,7 +848,8 @@ impl Mech {
     fn build_thrust(&mut self, pushed: bool, free: bool, tuning: &Tuning) {
         /// How long thrust takes to die away.
         const FADE: Fp = Fp::lit("0.25");
-        let pushing = self.boosting && !self.gliding && (free || !self.burnout) && self.stagger_ticks == 0 && pushed;
+        let pushing =
+            self.boosting && !self.gliding && !self.overheated && (free || !self.burnout) && self.stagger_ticks == 0 && pushed;
         let (target, seconds) = if pushing { (Fp::ONE, tuning.boost_spool) } else { (Fp::ZERO, FADE) };
         self.thrust = approach(self.thrust, target, Fp::ONE / i32::from(ticks(seconds).max(1)));
     }
@@ -787,7 +857,7 @@ impl Mech {
     fn move_flat(&mut self, stick: Vec2Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         let heading = self.velocity.flat();
         if self.quick_ticks > 0 {
-            let speed = tuning.quick_speed.max(self.carried);
+            let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
             let next = heading.approach(self.quick_direction.scaled(speed), per_tick(tuning.quick_accel));
             self.velocity = self.velocity.with_flat(next);
             return;
@@ -805,7 +875,7 @@ impl Mech {
             self.velocity = self.velocity.with_flat(next.flat());
             return;
         }
-        let boosting = self.boosting && !self.burnout;
+        let boosting = self.boosting && !self.engines_out();
         let top = if self.braced() {
             tuning.burn_brace_speed
         } else if boosting {
@@ -864,7 +934,7 @@ impl Mech {
         self.velocity.y = if self.quick_ticks > 0 {
             // A quick boost is flat: it stops a fall or a climb for as long as it burns.
             approach(vertical, Fp::ZERO, per_tick(tuning.quick_accel))
-        } else if input.buttons.has(Buttons::JUMP) && self.climb_wait == 0 && !self.burnout {
+        } else if input.buttons.has(Buttons::JUMP) && self.climb_wait == 0 && !self.engines_out() {
             self.climbing = true;
             self.spend(per_tick(tuning.climb_drain), tuning, event);
             approach(vertical, tuning.climb_speed, per_tick(tuning.climb_accel))

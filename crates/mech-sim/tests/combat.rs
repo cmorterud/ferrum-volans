@@ -426,7 +426,7 @@ fn dodge_table() {
 #[ignore = "prints how the dash changes a fight, to tune by"]
 fn dash_table() {
     println!(
-        "place  dash  a minute each: damage, kills, staggers, dashes, launches, bursts, glides; share of time dashing, burnt out, locked, gliding"
+        "place  dash  a minute each: damage, kills, staggers, dashes, launches, bursts, glides, overheats; share of time dashing, burnt out, locked, gliding, hot"
     );
     let set = std::env::var("SET").unwrap_or_default();
     for place in [Place::Colony, Place::Drift] {
@@ -438,24 +438,26 @@ fn dash_table() {
                     Tuning::param(name).unwrap().set(&mut world.tuning, value.parse().unwrap());
                 }
                 let mut bots = [Bot::new(seed, 0), Bot::new(seed + 77, 0x8000)];
-                let mut sums = [0.0_f64; 11];
+                let mut sums = [0.0_f64; 13];
                 for _ in 0..180 * 60 {
                     step_bots(&mut world, &mut bots);
                     for event in &world.events {
                         match event.kind {
-                            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } => {
-                                sums[0] += damage.to_num::<f64>()
-                            }
+                            EventKind::Hit { damage, .. }
+                            | EventKind::Blasted { damage, .. }
+                            | EventKind::Singed { damage, .. } => sums[0] += damage.to_num::<f64>(),
                             EventKind::Destroyed { .. } => sums[1] += 1.0,
                             EventKind::Staggered => sums[2] += 1.0,
                             EventKind::QuickBoost { .. } => sums[3] += 1.0,
                             EventKind::Afterburner { .. } => sums[8] += 1.0,
                             EventKind::WellTimed => sums[9] += 1.0,
                             EventKind::EnginesCut => sums[10] += 1.0,
+                            EventKind::Overheated => sums[12] += 1.0,
                             _ => {}
                         }
                     }
-                    for mech in &world.mechs {
+                    for (index, mech) in world.mechs.iter().enumerate() {
+                        sums[11] += f64::from(u8::from(mech.runs_hot(&world.tuning_of(index)))) / 60.0;
                         for (sum, on) in sums[4..].iter_mut().zip([mech.dashing(), mech.burnout, mech.locked, mech.gliding]) {
                             *sum += f64::from(u8::from(on)) / 60.0;
                         }
@@ -467,18 +469,19 @@ fn dash_table() {
             let sums = std::thread::scope(|scope| {
                 let all: Vec<_> = (0..count).map(|seed| scope.spawn(move || fight(seed * 7 + 1))).collect();
                 let all = all.into_iter().map(|one| one.join().unwrap());
-                all.fold([0.0; 11], |sums, one| std::array::from_fn(|index| sums[index] + one[index]))
+                all.fold([0.0; 13], |sums, one| std::array::from_fn(|index| sums[index] + one[index]))
             });
             let minutes = f64::from(count) * 3.0 * 2.0;
-            let [damage, kills, staggers, dashes, dashing, burnt, locked, gliding, launches, bursts, glides] =
+            let [damage, kills, staggers, dashes, dashing, burnt, locked, gliding, launches, bursts, glides, hot, overheats] =
                 sums.map(|sum| sum / minutes);
             println!(
-                "{:7} {holds}  {damage:5.0} {kills:5.2} {staggers:5.2} {dashes:5.1} {launches:4.1} {bursts:4.1} {glides:4.1}  {:.2} {:.2} {:.2} {:.2}",
+                "{:7} {holds}  {damage:5.0} {kills:5.2} {staggers:5.2} {dashes:5.1} {launches:4.1} {bursts:4.1} {glides:4.1} {overheats:4.1}  {:.2} {:.2} {:.2} {:.2} {:.2}",
                 place.name(),
                 dashing / 60.0,
                 burnt / 60.0,
                 locked / 60.0,
-                gliding / 60.0
+                gliding / 60.0,
+                hot / 60.0
             );
         }
     }

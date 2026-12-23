@@ -342,7 +342,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "99450de9d785d977");
+    assert_eq!(sum([heavy(), gunner()]), "da9bde9d95f3dc23");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 
@@ -429,7 +429,8 @@ fn every_item_wins_fights_and_loses_some() {
     std::thread::scope(|scope| {
         for (item, made) in each_change() {
             scope.spawn(move || {
-                let fights = [13, 26, 39, 52].map(|seed| duel([made, Loadout::default()], seed, 120).0);
+                // Fewer than this and chance decides.
+                let fights: Vec<_> = (1..9).map(|seed| duel([made, Loadout::default()], seed * 13, 120).0).collect();
                 let [won, lost] = [0, 1].map(|side| fights.iter().map(|kills| kills[side]).sum::<u32>());
                 assert!(won * 4 > lost && lost * 4 > won, "{}: {won} to {lost}", item.id);
             });

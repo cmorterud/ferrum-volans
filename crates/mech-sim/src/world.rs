@@ -52,6 +52,10 @@ pub enum EventKind {
     WellTimed,
     /// It cut its engines at speed, to glide.
     EnginesCut,
+    /// Its engines are now hot enough to push harder.
+    RunsHot,
+    /// They got too hot, and are out until they have cooled down.
+    Overheated,
     /// An afterburner ended against something, losing this much speed.
     HitWall {
         speed: Fp,
@@ -176,6 +180,11 @@ pub enum EventKind {
     },
     /// This mech was caught by a burst that didn't strike it.
     Blasted {
+        damage: Fp,
+        by: usize,
+    },
+    /// This mech is in the flame of another's engines. It comes several times a second.
+    Singed {
         damage: Fp,
         by: usize,
     },
@@ -375,6 +384,7 @@ impl World {
             self.break_prop(prop, way, by);
         }
         self.get_away();
+        self.blow_back();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.strike_the_fallen();
@@ -526,6 +536,8 @@ impl World {
                 full_ticks,
                 gliding,
                 carried,
+                heat,
+                overheated,
                 burst_ticks,
                 charge,
                 burn_ticks,
@@ -618,6 +630,8 @@ impl World {
                 sum.add(i64::from(*burst_ticks));
                 sum.add(i64::from(*gliding));
                 sum.fp(*carried);
+                sum.fp(*heat);
+                sum.add(i64::from(*overheated));
                 sum.add(i64::from(*cut_wait));
             }
             sum.vec3(*position);

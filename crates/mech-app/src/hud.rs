@@ -11,7 +11,7 @@ use mech_sim::{CHEST, Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
 const HELP: &str = "\
-WASD / left stick      move
+WASD / left stick      {move}
 Mouse / right stick    look and aim
 Left click / RT        {}
 Right click / X        {}
@@ -19,12 +19,12 @@ Q / Y                  {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
 {gates}
-Space / LB or A        jump, hold to climb
+Space / LB or A        {up}
+C / B                  {down}
 Shift / LT             quick boost
 E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
                        quick boost or pull back to break off
-C / B                  hover on and off, in the air
 X / L3                 boost on and off
 R restart   N next arena   Esc menu
 H / D-pad down         hide everything but the picture
@@ -203,14 +203,19 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
     let keys = if options.scripted() { Visibility::Hidden } else { Visibility::Inherited };
-    commands.spawn((keys, Piece::Help, Text::new(help(loadout)), small(14.0), grey, corner(auto(), px(14))));
+    commands.spawn((keys, Piece::Help, Text::new(help(loadout, sim.in_space())), small(14.0), grey, corner(auto(), px(14))));
     let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
     commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
 }
 
-fn help(loadout: &Loadout) -> String {
+fn help(loadout: &Loadout, in_space: bool) -> String {
+    let (ahead, up, down) = if in_space {
+        ("fly, and forward is where you look", "straight up", "straight down")
+    } else {
+        ("move", "jump, hold to climb", "hover on and off, in the air")
+    };
     let gates = if loadout.has_chest_guns() { "G / D-pad left         open the chest guns, or close them\n" } else { "" };
-    let text = HELP.replace("{gates}", gates);
+    let text = HELP.replace("{gates}", gates).replace("{move}", ahead).replace("{up}", up).replace("{down}", down);
     Slot::MOUNTS.iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
 }
 
@@ -368,7 +373,7 @@ fn words(
                 format!("you {} : {lost} bot", mech.kills)
             }
             Piece::WeaponName(slot) => label(mech.loadout.weapon(*slot)).0.into(),
-            Piece::Help => help(&mech.loadout),
+            Piece::Help => help(&mech.loadout, sim.in_space()),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };
@@ -382,6 +387,21 @@ fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, mut pieces: Query<(&Piece, &mut
     for (piece, mut visibility) in &mut pieces {
         if *piece == Piece::Help && keys.just_pressed(KeyCode::F1) {
             *visibility = if *visibility == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
+        let (ground, space) = (help(&Loadout::default(), false), help(&Loadout::default(), true));
+        assert!(ground.contains("C / B                  hover on and off") && ground.contains("laser cannon"));
+        assert!(space.contains("C / B                  straight down") && !space.contains("hover"));
+        for text in [ground, space] {
+            assert!(!text.contains(['{', '}']), "{text}");
         }
     }
 }

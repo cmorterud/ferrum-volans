@@ -8,10 +8,12 @@
 use crate::camera::ChaseCamera;
 use crate::combat::{Batch, Combat};
 use crate::frame_stats::Summary;
+use crate::light::Piece;
 use crate::offscreen::{Offscreen, Waited};
 use crate::resolution::{Backdrop, Resolution};
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
+use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::query::QueryFilter;
@@ -86,6 +88,7 @@ enum Cut {
     SlantedTextures,
     Buildings,
     Mechs,
+    LightMechs,
     Words,
     HalfPixels,
     QuarterPixels,
@@ -93,7 +96,7 @@ enum Cut {
     Everything,
 }
 
-const CUTS: [(Cut, &str); 25] = [
+const CUTS: [(Cut, &str); 26] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -113,6 +116,7 @@ const CUTS: [(Cut, &str); 25] = [
     (Cut::SlantedTextures, "textures less sharp at a slant"),
     (Cut::Buildings, "no buildings, deck, props"),
     (Cut::Mechs, "no mechs"),
+    (Cut::LightMechs, "no light mechs"),
     (Cut::Words, "no readouts"),
     (Cut::HalfPixels, "half the pixels"),
     (Cut::QuarterPixels, "a quarter of the pixels"),
@@ -289,7 +293,10 @@ impl Profile {
 
     fn finish(&self, world: &mut World) {
         let size = world.resource::<Offscreen>().size;
-        let report = self.report(world.resource::<Sim>().place().name(), size, world.resource::<Resolution>().size);
+        let sim = world.resource::<Sim>();
+        let of =
+            if sim.world.battle.is_some() { format!("a battle in {}", sim.place().name()) } else { sim.place().name().into() };
+        let report = self.report(&of, size, world.resource::<Resolution>().size);
         println!("{report}");
         let file = format!("logs/profile-{}x{}", size.x, size.y);
         let saved = std::fs::create_dir_all("logs")
@@ -301,9 +308,8 @@ impl Profile {
         world.write_message(AppExit::Success);
     }
 
-    fn report(&self, place: &str, size: UVec2, drawn: UVec2) -> String {
-        let mut out =
-            format!("==== profile in {place} at {}x{}, the fight drawn at {}x{} ====\n", size.x, size.y, drawn.x, drawn.y);
+    fn report(&self, of: &str, size: UVec2, drawn: UVec2) -> String {
+        let mut out = format!("==== profile of {of} at {}x{}, the fight drawn at {}x{} ====\n", size.x, size.y, drawn.x, drawn.y);
         let times: Vec<_> = self.run.iter().map(|(_, took, _)| *took).collect();
         let _ = writeln!(out, "whole run: {}", Summary::of(&times));
         let mut worst: Vec<_> = self.run.iter().collect();
@@ -464,12 +470,28 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             hide::<Or<(With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<FrostMaterial>>, With<Column>)>>(world, undo);
         }
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
+        Cut::LightMechs => {
+            // Whether they show is said anew each frame, so they go where no camera and no light looks.
+            let all: Vec<_> = world.query_filtered::<Entity, With<Piece>>().iter(world).collect();
+            for &piece in &all {
+                world.entity_mut(piece).insert(RenderLayers::none());
+            }
+            undo.push(Box::new(move |world| {
+                for piece in all {
+                    if let Ok(mut piece) = world.get_entity_mut(piece) {
+                        piece.remove::<RenderLayers>();
+                    }
+                }
+            }));
+        }
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
         Cut::FewPixels => shrink(world, 0.1, undo),
         Cut::Everything => {
-            for cut in [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::Words, Cut::Shadows, Cut::Lamps] {
+            for cut in
+                [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::LightMechs, Cut::Words, Cut::Shadows, Cut::Lamps]
+            {
                 leave_out(world, cut, undo);
             }
         }

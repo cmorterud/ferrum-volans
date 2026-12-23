@@ -11,8 +11,8 @@
 # The branch's other arenas are timed after that, twice each, to compare with its first one, and then a battle, for
 # a minute: it takes that long to get going.
 #
-# Then the branch profiles itself in each arena (`--profile`): what a frame's time goes on in a few heavy moments,
-# at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
+# Then the branch profiles itself in each arena and in a battle (`--profile`): what a frame's time goes on in a few
+# heavy moments, at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
 # "run" line that `--autotest` adds to logs/frame-times.csv.
@@ -108,11 +108,16 @@ grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
   for size in 1920x1080 3024x1890; do
-    for arena in "" $arenas; do
-      echo "Profile at $size ${arena:+in $arena}"
-      folder="$out/profile-$size${arena:+-$arena}"
+    for what in "" $arenas ${battle:+battle}; do
+      echo "Profile at $size ${what:+of $what}"
+      folder="$out/profile-$size${what:+-$what}"
+      case "$what" in
+        "") how=() ;;
+        battle) how=(--battle) ;;
+        *) how=(--arena "$what") ;;
+      esac
       mkdir -p "$folder/pictures"
-      play branch "$folder" --profile --shots pictures ${arena:+--arena "$arena"} || true
+      play branch "$folder" --profile --shots pictures "${how[@]}" || true
       if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile in $folder is not complete."; tail -20 "$folder/log.txt"; fi
       { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
     done

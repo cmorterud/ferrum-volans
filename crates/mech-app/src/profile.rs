@@ -26,10 +26,9 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::detail::Details;
 use mech_art::fx::FxMesh;
-use mech_art::shadows::Caster;
-use mech_art::surfaces::BattleMaterial;
+use mech_art::surfaces::{BattleMaterial, ColonyMaterial};
 use mech_sim::{Event, EventKind, PropKind};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -412,12 +411,10 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             hide_these(world, fill, undo);
         }
         Cut::Shading => {
-            let mut drawn = world.query_filtered::<&MeshMaterial3d<StandardMaterial>, Without<Batch>>();
-            let used: HashSet<_> = drawn.iter(world).map(|material| material.0.id()).collect();
-            change::<StandardMaterial>(world, |id, _| used.contains(&id), |material| material.unlit = true, undo);
+            change::<ColonyMaterial>(world, |_, _| true, |material| material.base.unlit = true, undo);
         }
         Cut::Bumps => {
-            change::<StandardMaterial>(world, |_, _| true, |material| material.normal_map_texture = None, undo);
+            change::<ColonyMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
             change::<BattleMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
         }
         Cut::SlantedTextures => {
@@ -432,10 +429,10 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             };
             change::<Image>(world, |_, image| image.data.is_some() && slanted(image), how, undo);
             // These hold on to the pictures as they were until they are made again.
-            change::<StandardMaterial>(world, |_, _| true, |_| (), undo);
+            change::<ColonyMaterial>(world, |_, _| true, |_| (), undo);
             change::<BattleMaterial>(world, |_, _| true, |_| (), undo);
         }
-        Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
+        Cut::Buildings => hide::<With<MeshMaterial3d<ColonyMaterial>>>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
         Cut::Distance => {
             world.resource_mut::<Details>().full = true;

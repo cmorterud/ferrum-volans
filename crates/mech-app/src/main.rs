@@ -28,6 +28,7 @@ mod resolution;
 mod scene;
 mod sim;
 mod sound;
+mod strikes;
 mod targeting;
 mod view_tuning;
 
@@ -160,7 +161,7 @@ fn main() {
             (animate::plugin, art::plugin),
             (camera::plugin, resolution::plugin),
             effects::plugin,
-            combat::plugin,
+            (combat::plugin, strikes::plugin),
             (props::plugin, props_art::plugin),
             targeting::plugin,
             hud::plugin,

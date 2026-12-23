@@ -1,17 +1,21 @@
 //! The look of the game: the mech, the colony, the sky, and everything that burns or blows up.
 //!
 //! It knows nothing of the simulation. The game tells a [`mech::Mech`] where it is and how it is
-//! driven, and a [`moves::Spray`] what just happened to it. Models, pictures and shaders are built
+//! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
 //! into the program, so it runs from anywhere.
 
 pub mod colony;
 pub mod detail;
 pub mod fx;
+pub mod impacts;
 pub mod kit;
+pub mod loose;
 pub mod mech;
 pub mod models;
 pub mod moves;
+pub mod scars;
 pub mod shadows;
+pub mod shape;
 pub mod sky;
 pub mod surfaces;
 
@@ -25,6 +29,10 @@ macro_rules! built_in {
     ($($file:literal)*) => { [$(($file, include_bytes!(concat!("../assets/", $file)).as_slice())),*] };
 }
 
+/// Keeps a shader that only other shaders use.
+#[derive(Resource)]
+struct Shared(#[expect(dead_code)] Handle<Shader>);
+
 /// Gets everything ready to be loaded and drawn. Nothing is loaded until [`models::load`] asks.
 pub struct ArtPlugin;
 
@@ -33,7 +41,7 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "shaders/battle.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
+            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -44,14 +52,22 @@ impl Plugin for ArtPlugin {
         }
         app.add_plugins((
             MaterialPlugin::<surfaces::BattleMaterial>::default(),
+            MaterialPlugin::<surfaces::ColonyMaterial>::default(),
             MaterialPlugin::<sky::EarthMaterial>::default(),
             MaterialPlugin::<fx::FxMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
+        .init_resource::<scars::Scars>()
+        .init_resource::<impacts::Impacts>()
+        .init_resource::<loose::Loose>()
         .init_resource::<detail::Details>()
         .add_systems(Update, (models::prepare, shadows::take_over, detail::begin))
         // Where everything is in this frame is known by then, and what can be seen isn't yet.
-        .add_systems(PostUpdate, detail::choose.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds));
+        .add_systems(PostUpdate, detail::choose.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds))
+        .add_systems(PostUpdate, scars::upload);
+        // Two other shaders are written with this one. It is found by name, once it is loaded.
+        let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
+        app.insert_resource(Shared(shared));
     }
 }

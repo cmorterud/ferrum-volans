@@ -3,7 +3,9 @@
 //!     cargo run --release -p art-viewer                          look round it yourself
 //!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
+//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck
 
+mod range;
 mod show;
 
 use bevy::{
@@ -29,7 +31,9 @@ use std::time::Duration;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
+    impacts,
     kit::Kit,
+    loose::{self, Loose},
     mech::Mech,
     models::{self, Models, Workshop},
     moves::STEP,
@@ -58,6 +62,7 @@ fn main() {
     let job = match args.first().map(String::as_str) {
         Some("shot") => Some((args[1].clone(), args[2].clone())),
         Some("clip") => Some(("clip".into(), args[1].clone())),
+        Some("range") => Some((args.get(2).map_or("range".into(), |scene| format!("range {scene}")), args[1].clone())),
         _ => None,
     };
     let mut app = App::new();
@@ -80,11 +85,20 @@ fn main() {
         )
         .add_plugins((MeshPickingPlugin, DefaultPanOrbitCameraPlugins, FrameTimeDiagnosticsPlugin::default()));
     }
+    if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("range")) {
+        range::plugin(&mut app);
+    }
     app.add_plugins(ArtPlugin)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
         .add_systems(Startup, setup)
-        .add_systems(Update, (build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
+        .add_systems(
+            Update,
+            (
+                build,
+                (keys, play, record, range::run, place, loose::tumble, impacts::carry_on, sky::follow, fx::draw, readout).chain(),
+            ),
+        )
         .run();
 }
 
@@ -102,7 +116,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         ))
         .id();
     if let Some(mut job) = job {
-        let (w, h) = if job.name == "clip" { (1280, 720) } else { (1920, 1080) };
+        let (w, h) = if job.name == "clip" || job.name.starts_with("range") { (1280, 720) } else { (1920, 1080) };
         let image = images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None));
         job.image = image.clone();
         commands.entity(camera).insert(RenderTarget::Image(image.into()));
@@ -146,17 +160,32 @@ fn furnish(
     camera: Single<Entity, With<Camera3d>>,
     mut earth: ResMut<Assets<sky::EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut paints: ResMut<Assets<StandardMaterial>>,
+    mut debris: ResMut<Loose>,
     job: Option<Res<Job>>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.entity(*camera).insert(sky.camera());
     sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
+    impacts::spawn(&mut commands, root);
+    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     workshop.colony(&mut commands, root, colony::surroundings(1000.0));
-    workshop.colony(&mut commands, root, colony::landmarks());
-    workshop.mech(&mut commands, root, &LIONFISH, &Kit::default());
+    if job.as_ref().is_some_and(|j| j.name.starts_with("range")) {
+        let (foot, size) = range::WALL;
+        let wall = (foot - size * Vec3::new(0.5, 0.0, 0.5), foot + size * Vec3::new(0.5, 1.0, 0.5));
+        workshop.arena(&mut commands, root, [wall].into_iter());
+        debris.set_solids([wall].into_iter());
+    } else {
+        workshop.colony(&mut commands, root, colony::landmarks());
+    }
+    // On the range it has the guns that throw out casings.
+    let on_range = job.as_ref().is_some_and(|j| j.name.starts_with("range"));
+    let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
+    workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
     let name = job.as_ref().map_or("", |j| j.name.as_str());
-    if matches!(name, "" | "duel" | "wear" | "barrage") {
+    if matches!(name, "" | "duel" | "wear" | "barrage") || name.starts_with("range") {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
@@ -246,6 +275,9 @@ fn record(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (Some(mut job), Some(_)) = (job, built) else { return };
+    if job.name.starts_with("range") {
+        return;
+    }
     let Ok(mut m) = mech.single_mut() else { return };
     let mut look = |eye: Vec3, at: Vec3, lens: f32| {
         *camera.0 = Transform::from_translation(eye).looking_at(at, Vec3::Y);

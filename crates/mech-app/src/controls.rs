@@ -33,7 +33,13 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyZ, Buttons::CORE),
 ];
 
-const MOUSE: &[(MouseButton, Buttons)] = &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES)];
+const MOUSE: &[(MouseButton, Buttons)] =
+    &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES), (NEAR_SIDE, Buttons::PLASMA)];
+
+/// The thumb's buttons on the side of a mouse that has them. The near one is another trigger for the left hand, and the
+/// far one for what a mech has on top of its three weapons: its core, or else the guns in its chest.
+const NEAR_SIDE: MouseButton = MouseButton::Back;
+const FAR_SIDE: MouseButton = MouseButton::Forward;
 
 const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::South, Buttons::JUMP),
@@ -70,6 +76,8 @@ pub struct Controls {
     pub away: bool,
     /// What the sticks and the mouse say meanwhile: right and forward, and how far to turn.
     pub fly: (Vec2, Vec2),
+    /// Whether a gamepad was touched last, and not the keys or the mouse.
+    pub on_pad: bool,
     /// Whether the view turns to follow what is locked.
     pub tracking: bool,
     /// What was already down when play started. It picked something in the menu, and isn't an order.
@@ -203,9 +211,15 @@ fn read(
     motion: Res<AccumulatedMouseMotion>,
     wheel: Res<AccumulatedMouseScroll>,
     pads: Query<&Gamepad>,
+    sim: Res<Sim>,
 ) {
     if controls.scripted {
         return;
+    }
+    if keys.get_just_pressed().len() + mouse.get_just_pressed().len() > 0 || motion.delta != Vec2::ZERO {
+        controls.on_pad = false;
+    } else if pads.iter().any(|pad| pad.get_just_pressed().next().is_some() || pad.left_stick().length() > 0.5) {
+        controls.on_pad = true;
     }
     if !controls.playing {
         controls.stick = Vec2::ZERO;
@@ -227,7 +241,8 @@ fn read(
             tapped = tapped.with(button);
         }
     }
-    for &(key, button) in MOUSE {
+    let extra = if sim.player().loadout.core().is_some() { Buttons::CORE } else { Buttons::GATES };
+    for &(key, button) in MOUSE.iter().chain(&[(FAR_SIDE, extra)]) {
         if mouse.pressed(key) {
             held = held.with(button);
         }

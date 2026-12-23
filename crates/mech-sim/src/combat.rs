@@ -93,6 +93,21 @@ impl Weapon {
         }
     }
 
+    /// How far off its target may be for it to be worth firing.
+    pub(crate) fn range(self) -> Fp {
+        match self {
+            Self::Scatter => fp_int(120),
+            Self::Arc => fp_int(260),
+            Self::Fan => fp_int(300),
+            Self::Plasma | Self::Rocket => fp_int(420),
+            Self::Ward => fp_int(450),
+            Self::Rotary | Self::Drone => fp_int(600),
+            Self::Mortar => fp_int(700),
+            Self::Beam => fp_int(800),
+            Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet => Fp::MAX,
+        }
+    }
+
     fn life(self, tuning: &Tuning) -> u16 {
         match self {
             Self::Cannon => 90,
@@ -603,6 +618,13 @@ impl World {
         let share = foes.chain(wall).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)))
+    }
+
+    /// Whether this mech has something locked that is near enough for the weapon at `slot`.
+    pub fn in_reach(&self, index: usize, slot: Slot) -> bool {
+        let mech = &self.mechs[index];
+        let target = mech.lock_target.filter(|_| mech.locked).map(|target| self.unit(usize::from(target)).middle());
+        target.is_some_and(|target| (target - mech.middle()).length() < mech.loadout.weapon(slot).range())
     }
 
     /// Where the shots of this mech's slowest hand weapon would meet what it is locking, if it carries a range

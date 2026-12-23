@@ -85,11 +85,10 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sky::follow, flames, show_shots.run_if(crate::editor::open), fx::draw)
-                .chain()
-                .in_set(Draw::Effects)
-                .run_if(art_shows),
-        );
+            (sky::follow, flames, show_shots.run_if(crate::editor::open)).chain().in_set(Draw::Effects).run_if(art_shows),
+        )
+        // Whatever shines for this one frame has to be in by then, or it would flicker.
+        .add_systems(Update, fx::draw.after(Draw::Effects).before(Draw::Hud).run_if(art_shows));
 }
 
 /// What the art calls a place of the simulation's.

@@ -898,3 +898,19 @@ impl Workshop<'_> {
 pub fn block_name(size: Vec3) -> String {
     format!("block_{}x{}x{}", size.x.round(), size.z.round(), size.y.round())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first win brings a marking that the arm didn't have, and only later ones are just another picture.
+    #[test]
+    fn only_a_later_win_is_just_another_picture() {
+        let worn = |wins, number| -> Worn {
+            (Kit::default(), [surfaces::LIONFISH; ZONES], Marks { wins, number, ..default() }, Extras::default())
+        };
+        assert!(only_won_more(&worn(1, None), &worn(2, None)));
+        assert!(!only_won_more(&worn(0, None), &worn(1, None)));
+        assert!(!only_won_more(&worn(1, None), &worn(2, Some(7))));
+    }
+}

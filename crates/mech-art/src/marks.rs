@@ -721,4 +721,27 @@ mod tests {
         assert!(star(Vec2::ZERO) && star(Vec2::Y * 0.95) && !star(Vec2::NEG_Y * 0.5) && star(Vec2::NEG_Y * 0.38));
         assert!(chevron(Vec2::Y * 0.5) && !chevron(Vec2::NEG_Y * 0.5));
     }
+
+    /// What a mech gets in the middle of a fight has to be what it would have been built with.
+    #[test]
+    fn a_picture_painted_later_is_the_same() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let marks = Marks { number: Some(42), wins: 4, ..default() };
+        let mut stencils = stencils();
+        let wanted = stencils.sheets.image(&marks);
+        let made = stencils.picture_later(&marks, &assets).unwrap();
+        assert_eq!(stencils.picture(&marks, &assets), Some(made.clone()), "nobody paints it twice");
+        for _ in 0..1000 {
+            app.update();
+            if let Some(image) = app.world().resource::<Assets<Image>>().get(&made) {
+                assert!(image.data == wanted.data);
+                assert_eq!(image.texture_descriptor.mip_level_count, wanted.texture_descriptor.mip_level_count);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("it never came");
+    }
 }

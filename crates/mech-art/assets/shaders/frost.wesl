@@ -57,6 +57,11 @@ fn lay(p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
+@if(VERTEX_UVS_B) {
+    // Joined pieces, each with its own paint. See joined.rs.
+    pbr.material.perceptual_roughness *= in.uv_b.x;
+    pbr.material.metallic *= in.uv_b.y;
+}
     let slot = slot_of(in.instance_index);
     @if(BINDLESS)
     let frost = frosts[kept[slot].settings];

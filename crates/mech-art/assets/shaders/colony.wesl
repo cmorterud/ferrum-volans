@@ -27,6 +27,11 @@ struct Surface {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
+@if(VERTEX_UVS_B) {
+    // Joined pieces, each with its own paint. See joined.rs.
+    pbr.material.perceptual_roughness *= in.uv_b.x;
+    pbr.material.metallic *= in.uv_b.y;
+}
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
     let wide = fwidth(p);

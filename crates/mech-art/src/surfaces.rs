@@ -10,6 +10,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
+use crate::joined;
 use crate::scars::Scars;
 
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
@@ -383,7 +384,14 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     ExtendedMaterial { base: plain_colony(name, t), extension }
 }
 
-fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+/// The start of the names of materials that take their paint from the corners of a joined mesh. After it
+/// comes the name of one of those that were joined.
+pub(crate) const PAINTED: &str = "painted ";
+
+pub(crate) fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+    if let Some(name) = name.strip_prefix(PAINTED) {
+        return joined::unpainted(plain_colony(name, t));
+    }
     if let Some(own) = crate::places::paint(name, t) {
         return own;
     }

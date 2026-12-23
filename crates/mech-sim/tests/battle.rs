@@ -121,7 +121,7 @@ fn everyone_starts_on_clear_ground_with_room_around_them() {
 }
 
 #[test]
-fn a_battle_can_be_fought_in_every_place_that_holds_them() {
+fn a_battle_can_be_fought_in_every_place() {
     for place in Place::ALL.into_iter().filter(|place| place.holds_battles()) {
         let side = [Loadout::default(); 3];
         let mut world = World::for_battle(place.arena(), Tuning::default(), [&side, &side], 15);

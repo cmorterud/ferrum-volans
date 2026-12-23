@@ -560,7 +560,7 @@ pub fn look(yaw: u16, pitch: i16) -> Vec3Fp {
 }
 
 /// The stick turned to the world, no longer than 1.
-fn stick_direction(input: Input) -> Vec2Fp {
+pub(crate) fn stick_direction(input: Input) -> Vec2Fp {
     let part = |value: i8| Fp::from_bits(i32::from(value.max(-127)) * 65_536 / 127);
     let ahead = forward(input.yaw);
     let right = Vec2Fp::new(-ahead.z, ahead.x);

@@ -74,6 +74,10 @@ pub enum EventKind {
         damage: Fp,
         by: usize,
     },
+    /// Lightning struck this mech, which had sunk into a storm, and threw it back up.
+    Struck {
+        damage: Fp,
+    },
     Staggered,
     Destroyed {
         by: usize,
@@ -177,6 +181,7 @@ impl World {
             self.break_prop(prop, way, by);
         }
         self.burn_fuses();
+        self.strike_the_fallen();
         self.march();
         self.fight(inputs, &switches, &before);
         self.tick += 1;

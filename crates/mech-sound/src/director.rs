@@ -1,7 +1,7 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
-use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
-use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Tuning, Vec3Fp, Weapon, World};
+use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, ShipLevel, Sound};
+use mech_sim::{Event, EventKind, Fp, LANE_REACH, PropKind, Slot, TICKS_PER_SECOND, Tuning, Vec3Fp, Weapon, World};
 
 /// Metres walked from one footfall to the next.
 const PACE: f32 = 6.5;
@@ -222,8 +222,21 @@ impl Director {
         }
         // Sixteen are louder than one, but not sixteen times.
         levels.swarm = (rush / (rush + 1.0), side.map(|part| part / rush.max(1e-6)));
+        levels.ship = ship(world, self.me);
         levels
     }
+}
+
+/// The ship underfoot. Only a ship under way has tracks that run.
+fn ship(world: &World, me: usize) -> ShipLevel {
+    let (lanes, at) = (&world.arena.lanes, floats(world.mechs[me].position));
+    let track = |lane: &mech_sim::Lane| {
+        let past = |at: f32, min: Fp, max: Fp| (float(min) - at).max(at - float(max)).max(0.0);
+        let beside = past(at[0], lane.min.x, lane.max.x).hypot(past(at[2], lane.min.z, lane.max.z));
+        // As far up as it carries a mech, and a little to each side.
+        (1.0 - at[1] / float(LANE_REACH)).clamp(0.0, 1.0) * (1.0 - beside / 25.0).max(0.0)
+    };
+    ShipLevel { drive: f32::from(u8::from(!lanes.is_empty())), track: lanes.iter().map(track).fold(0.0, f32::max) }
 }
 
 /// What a mech's engines are doing.

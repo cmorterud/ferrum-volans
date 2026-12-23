@@ -2,7 +2,10 @@
 //! ribbons in one mesh, which the vertex shader keeps moving, so the processor does nothing for them.
 //! They stay outside the space that is fought in, and are cool and dim next to anything that is shot.
 
-use super::{Backdrop, Block, Lane, Scenery};
+use super::{
+    Backdrop, Block, Lane, Scenery,
+    gates::{self, Glow},
+};
 use crate::{
     fx::Dice,
     heavens, shadows,
@@ -155,7 +158,8 @@ pub(crate) fn materials(app: &mut App) {
         MaterialPlugin::<RushMaterial>::default(),
         MaterialPlugin::<StreakMaterial>::default(),
         MaterialPlugin::<TrackMaterial>::default(),
-    ));
+    ))
+    .add_systems(Update, gates::pass);
 }
 
 pub(super) fn raise(
@@ -185,6 +189,7 @@ pub(super) fn raise(
         Transform::default(),
         ChildOf(parent),
     ));
+    gates::raise(scenery, commands, parent);
     lights(commands, parent);
 
     for block in blocks {
@@ -224,8 +229,9 @@ fn lights(commands: &mut Commands, parent: Entity) {
     ));
     // The glow ahead, which draws a cold edge round everything seen against it.
     commands.spawn((
-        DirectionalLight { color: Color::srgb(0.62, 0.82, 1.0), illuminance: 3_000.0, ..default() },
-        Transform::default().looking_to(-Vec3::new(0.25, 0.4, -1.0), Vec3::Y),
+        Glow { toward: Vec3::new(0.25, 0.4, -1.0).normalize(), color: Vec3::new(0.34, 0.64, 1.0), lux: 3_000.0 },
+        DirectionalLight::default(),
+        Transform::default(),
         ChildOf(parent),
     ));
 }

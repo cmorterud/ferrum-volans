@@ -3,6 +3,7 @@
 use crate::bank::{Bank, Manner, Sound};
 use crate::dsp::{Noise, Soft, fade, share};
 use crate::engine::{Engine, EngineLevel};
+use crate::ship::{Ship, ShipLevel};
 use crate::{BANK_RATE, dsp::Cut};
 use std::f32::consts::FRAC_PI_4;
 use std::sync::Arc;
@@ -65,6 +66,8 @@ pub struct Levels {
     pub engines: [(EngineLevel, Option<Offset>); MOST_ENGINES],
     /// Missiles rushing past, 0 to 1, and from where.
     pub swarm: (f32, Offset),
+    /// The ship underfoot, if there is one.
+    pub ship: ShipLevel,
 }
 
 impl Default for Levels {
@@ -76,6 +79,7 @@ impl Default for Levels {
             running: true,
             engines: Default::default(),
             swarm: (0.0, [0.0; 3]),
+            ship: ShipLevel::default(),
         }
     }
 }
@@ -194,6 +198,7 @@ pub struct Mixer {
     engines: Vec<(Engine, Place, f32)>,
     engine_dull: [Soft; MOST_ENGINES],
     swarm: Swarm,
+    ship: Ship,
     noise: Noise,
     echo: Echo,
     levels: Levels,
@@ -235,6 +240,7 @@ impl Mixer {
                 rough: Soft::default(),
                 cut: Cut::default(),
             },
+            ship: Ship::new(41),
             noise: Noise::new(5),
             echo: Echo::new(rate),
             levels: Levels { running: false, ..Levels::default() },
@@ -369,6 +375,9 @@ impl Mixer {
         self.engines(&mut out, &mut send);
         self.swarm(&mut out, &mut send, hush);
         self.clips(&mut out, &mut send, under, false);
+        let ship = self.ship.next(&self.levels.ship, rate);
+        out[0] += ship[0] * under;
+        out[1] += ship[1] * under;
         let back = self.echo.run(send);
         out[0] += back[0] * 0.7;
         out[1] += back[1] * 0.7;

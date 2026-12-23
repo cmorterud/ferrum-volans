@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod gates;
 pub mod headlong;
 pub mod shipfall;
 

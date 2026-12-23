@@ -15,11 +15,13 @@ mod director;
 mod dsp;
 mod engine;
 mod mixer;
+mod ship;
 
-pub use bank::{Bank, Sound};
+pub use bank::{Bank, PASSING, Sound};
 pub use director::{Director, Ears};
 pub use engine::EngineLevel;
 pub use mixer::{Levels, MOST_ENGINES, MOST_VOICES, Mixer, Offset, Play};
+pub use ship::ShipLevel;
 
 /// What the bank is worked out at. The mixer plays it at any rate.
 pub const BANK_RATE: f32 = 48_000.0;

@@ -188,9 +188,52 @@ def skin(p, w, d, h, bands=(), stripe=None, cut=None, low="liner_dark", tall=9.0
     flat_top(p, w, d, h, cut)
 
 
+def tanks(p, w, d, h):
+    """Great tanks that lie along the ship in a frame, with a deck over them. What it burns is in there."""
+    columns, rows = max(1, round(w / 42)), max(1, round(h / 44))
+    foot, roof = 3.0, 5.0
+    wide, tall = (w - 3) / columns, (h - foot - roof) / rows
+    block_box(p, -w / 2, w / 2, -d / 2, d / 2, 0, foot, "liner_dark", 0.6)
+    block_box(p, -w / 2 + 6, w / 2 - 6, -d / 2 + 12, d / 2 - 12, foot, h - roof, "recess", 0.1)
+
+    def ring(x, z, y, f):
+        return [V(x + math.cos(t) * wide * 0.475 * f, y, z + math.sin(t) * tall * 0.475 * f) for t in (math.pi * i / 12 for i in range(24))]
+
+    # Its ends are domes, and bands go round it.
+    line = [(0.0, 0.3, "liner_dark"), (0.5, 0.52, "liner"), (3, 0.78, "liner"), (7, 0.93, "liner"), (13, 1.0, "liner_band"), (19, 1.0, "liner")]
+    for i in range(columns):
+        for j in range(rows):
+            x, z = -w / 2 + 1.5 + wide * (i + 0.5), foot + tall * (j + 0.5)
+            profile = [(1 - d / 2 + a, f, paint) for a, f, paint in line] + [(d / 2 - 1 - a, f, paint) for a, f, paint in reversed(line)]
+            for (y0, f0, paint), (y1, f1, after) in zip(profile, profile[1:]):
+                p.loft([ring(x, z, y0, f0), ring(x, z, y1, f1)], paint if y0 < 0 else after)
+            for s in (1, -1):
+                p.cyl((x, s * (d / 2 - 2.6), z), (x, s * (d / 2 - 0.4), z), min(wide, tall) * 0.12, "steel", 14)
+    # The frame that holds them, which is as wide as what a mech runs into.
+    n = max(2, round(d / 36))
+    for i in range(n + 1):
+        y = -d / 2 + 14 + (d - 28) * i / n
+        for s in (1, -1):
+            block_box(p, s * (w / 2 - 1.6) - 1.6, s * (w / 2 - 1.6) + 1.6, y - 2, y + 2, 0, h - 2, "liner", 0.5)
+            if i % 2:
+                block_box(p, s * (w / 2 - 0.2) - 0.2, s * (w / 2 - 0.2) + 0.2, y - 0.5, y + 0.5, 8, h - 12, "liner_glow", 0.05)
+        for j in range(1, rows):
+            block_box(p, -w / 2 + 1, w / 2 - 1, y - 1.4, y + 1.4, foot + tall * j - 1.2, foot + tall * j + 1.2, "liner_dark", 0.3)
+    # Feed pipes along the long sides.
+    for s in (1, -1):
+        for j in range(rows):
+            z = foot + tall * (j + 0.12)
+            p.cyl((s * (w / 2 - 2.6), 10 - d / 2, z), (s * (w / 2 - 2.6), d / 2 - 10, z), 1.1, "steel", 10, ch=0)
+    block_box(p, -w / 2, w / 2, -d / 2, d / 2, h - roof, h - 1.2, "liner_dark", 0.8)
+    strakes(p, [V(w / 2 - 1, -d / 2 + 1, h - 1.3), V(w / 2 - 1, d / 2 - 1, h - 1.3), V(1 - w / 2, d / 2 - 1, h - 1.3), V(1 - w / 2, 1 - d / 2, h - 1.3)], 12, 34, "liner_deck", 1.2, 0.35, "liner", 0.12)
+
+
 def works(p, w, d, h):
     """Everything on the hull that has no better name: stores, machinery, quarters."""
     rng = p.rng
+    if h > 48 and d > 1.45 * w:
+        tanks(p, w, d, h)
+        return
     if h < 14:
         skin(p, w, d, h, tall=6, cut=4)
         for y in range(int(-d / 2) + 9, int(d / 2) - 6, 12):
@@ -199,7 +242,8 @@ def works(p, w, d, h):
     bands, z = [], 0.0
     if h > 30:
         z = h * rng.uniform(0.3, 0.4)
-        kinds = [band, ribs] if rng.random() < 0.5 else [ribs, band]
+        # Somebody lives in the highest of them. The rest is machinery.
+        kinds = [ribs, band] if h > 105 else [ribs, ribs]
         bands.append((z, z + (5.0 if kinds[0] is band else min(11.0, h * 0.18)), kinds[0]))
         if h > 66:
             bands.append((h * 0.68, h * 0.68 + (5.0 if kinds[1] is band else h * 0.12), kinds[1]))

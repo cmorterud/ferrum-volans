@@ -58,6 +58,6 @@ impl Plugin for ArtPlugin {
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
-        .add_systems(Update, (models::prepare, places::blow, shadows::take_over));
+        .add_systems(Update, (models::prepare, shadows::take_over, places::blow));
     }
 }

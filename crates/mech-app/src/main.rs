@@ -73,7 +73,7 @@ pub const NAME: &str = "ferrum volans";
 const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
     [--roam] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
     [--no-window WIDTHxHEIGHT]]
-       mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]
+       mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]";
 
 impl Options {

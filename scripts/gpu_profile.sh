@@ -9,7 +9,8 @@
 # both, and the table can say how much one build differs from itself.
 #
 # The branch's other arenas are timed after that, twice each, to compare with its first one.
-# Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments,
+#
+# Then the branch profiles itself in each arena (`--profile`): what a frame's time goes on in a few heavy moments,
 # at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
@@ -99,12 +100,14 @@ grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
   for size in 1920x1080 3024x1890; do
-    echo "Profile at $size"
-    folder="$out/profile-$size"
-    mkdir -p "$folder/pictures"
-    play branch "$folder" --profile --shots pictures || true
-    if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile at $size is not complete."; tail -20 "$folder/log.txt"; fi
-    { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
+    for arena in "" $arenas; do
+      echo "Profile at $size ${arena:+in $arena}"
+      folder="$out/profile-$size${arena:+-$arena}"
+      mkdir -p "$folder/pictures"
+      play branch "$folder" --profile --shots pictures ${arena:+--arena "$arena"} || true
+      if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile in $folder is not complete."; tail -20 "$folder/log.txt"; fi
+      { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
+    done
   done
   size="${GPU_PROFILE_SIZE:-1920x1080}"
 fi

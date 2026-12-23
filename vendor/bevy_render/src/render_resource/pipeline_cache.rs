@@ -203,6 +203,12 @@ impl BindGroupLayoutCache {
     }
 }
 
+/// Ferrum volans: how many new pipelines one frame may bring in at most to draw with. The first time that one is used
+/// takes the graphics chip of a Mac a good while: with 27 at once, as they come when they are prepared side by side,
+/// GitHub's M1 took 3.8 seconds over a single pass. macOS stops work that takes too long, and after a few times it
+/// ignores whatever else the program wants to draw. Elsewhere there is no such limit.
+const NEW_IN_A_FRAME: usize = if cfg!(target_os = "macos") { 2 } else { usize::MAX };
+
 /// Cache for render and compute pipelines.
 ///
 /// The cache stores existing render and compute pipelines allocated on the GPU, as well as
@@ -223,6 +229,13 @@ pub struct PipelineCache {
     device: RenderDevice,
     pipelines: Vec<CachedPipeline>,
     waiting_pipelines: HashSet<CachedPipelineId>,
+    /// Ferrum volans: how many more may be drawn with from this frame on. See [`NEW_IN_A_FRAME`].
+    left_this_frame: usize,
+    /// Ferrum volans: compute pipelines that are done, while others are not. They come into use together, because some
+    /// only make sense together: `bevy_pbr` draws meshes once its own have come, but forgets to ask for those that
+    /// allocate the uniforms ("bin unpacking" and "uniform allocation"). Until these come too, the numbers of instances
+    /// to draw are never set back, only added to, and a graphics chip can hang on what that makes it draw.
+    held: HashMap<CachedPipelineId, Pipeline>,
     new_pipelines: Mutex<Vec<CachedPipeline>>,
     global_shader_defs: Vec<ShaderDefVal>,
     /// If `true`, disables asynchronous pipeline compilation.
@@ -279,6 +292,8 @@ impl PipelineCache {
             layout_cache: default(),
             bindgroup_layout_cache: default(),
             waiting_pipelines: default(),
+            left_this_frame: 0,
+            held: default(),
             new_pipelines: default(),
             pipelines: default(),
             global_shader_defs,
@@ -876,16 +891,27 @@ impl PipelineCache {
             }
         }
 
+        self.left_this_frame = NEW_IN_A_FRAME;
         for id in waiting_pipelines {
             self.process_pipeline(&mut pipelines[id], id);
+        }
+
+        let compute =
+            |id: &CachedPipelineId| matches!(pipelines[*id].descriptor, PipelineDescriptor::ComputePipelineDescriptor(_));
+        if !self.held.is_empty() && !self.waiting_pipelines.iter().any(compute) {
+            for (id, pipeline) in self.held.drain() {
+                pipelines[id].state = CachedPipelineState::Ok(pipeline);
+            }
         }
 
         self.pipelines = pipelines;
     }
 
     fn process_pipeline(&mut self, cached_pipeline: &mut CachedPipeline, id: usize) {
+        let compute = matches!(cached_pipeline.descriptor, PipelineDescriptor::ComputePipelineDescriptor(_));
         match &mut cached_pipeline.state {
             CachedPipelineState::Queued => {
+                self.held.remove(&id);
                 cached_pipeline.state = match &cached_pipeline.descriptor {
                     PipelineDescriptor::RenderPipelineDescriptor(descriptor) => {
                         self.start_create_render_pipeline(id, *descriptor.clone())
@@ -899,8 +925,16 @@ impl PipelineCache {
                 };
             }
 
+            // It stays among those that are waited for.
+            CachedPipelineState::Creating(_) if !compute && self.left_this_frame == 0 => (),
+
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
+                    if compute {
+                        self.held.insert(id, pipeline);
+                        return;
+                    }
+                    self.left_this_frame -= 1;
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;
                 }

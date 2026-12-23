@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use mech_art::{
     coats::{Finish, Pattern, Weather},
+    extras::{Antennas, Cables, Cloak, Crest, Extras, Fins, Plates, Skirts},
     kit::{Kit, ZONES},
     marks::{Emblem, Marks, Spot},
     mech::Mech,
@@ -19,6 +20,7 @@ pub struct Look {
     pub paint: [Livery; ZONES],
     pub kit: Kit,
     pub marks: Marks,
+    pub extras: Extras,
 }
 
 /// The mechs in the picture of this name, from left to right, or none if it is of something else.
@@ -34,18 +36,57 @@ pub fn row(name: &str) -> Vec<Look> {
             ink: None,
             wins: 23,
         },
+        extras: Extras::default(),
     };
-    match name {
+    let plain = |paint| Look { paint, kit: Kit::default(), marks: Marks::default(), extras: Extras::default() };
+    let wears = |extras| Look { extras, ..plain([LIONFISH; ZONES]) };
+    let fitted = |kit| Look { kit, ..wears(worn()[2]) };
+    match name.trim_end_matches("-back") {
+        "extras" => worn().map(wears).into(),
+        "extras-1" => vec![wears(worn()[0])],
+        "extras-2" => vec![wears(worn()[1])],
+        "extras-3" => vec![wears(worn()[2])],
+        "extras-4" => vec![wears(worn()[3])],
+        // The same things on every other part they can be fixed to.
+        "fit-heads" => Slot::Head.choices().map(|item| fitted(Kit { head: item.id, ..default() })).collect(),
+        "fit-torsos" => Slot::Torso.choices().map(|item| fitted(Kit { torso: item.id, ..default() })).collect(),
+        "fit-arms" => Slot::Arms.choices().map(|item| fitted(Kit { arms: item.id, ..default() })).collect(),
+        "fit-legs" => Slot::Legs.choices().map(|item| fitted(Kit { legs: item.id, ..default() })).collect(),
+        "fit-engines" => Slot::Engines.choices().map(|item| fitted(Kit { engines: item.id, ..default() })).collect(),
+        "cloaks" => Cloak::ALL[1..].iter().map(|&cloak| wears(Extras { cloak, ..default() })).collect(),
+        "burning" => [Cloak::Full; 4].map(|cloak| wears(Extras { cloak, ..default() })).into(),
         "marks" => {
             let torsos = Slot::Torso.choices().map(|item| Kit { torso: item.id, ..default() });
             torsos.enumerate().map(marked).collect()
         }
         "wins" => Slot::Arms.choices().map(|item| Kit { arms: item.id, ..default() }).enumerate().map(marked).collect(),
-        _ => {
-            let plain = |paint| Look { paint, kit: Kit::default(), marks: Marks::default() };
-            painted(name).into_iter().map(plain).collect()
-        }
+        _ => painted(name).into_iter().map(plain).collect(),
     }
+}
+
+/// Sets that show every piece there is.
+fn worn() -> [Extras; 4] {
+    let one = Extras {
+        crest: Crest::Keel,
+        fins: Fins::Blades,
+        antennas: Antennas::Whips,
+        plates: Plates::Slabs,
+        skirts: Skirts::Tassets,
+        cables: Cables::Loops,
+        ..default()
+    };
+    let (barbs, tails) = (Plates::Barbs, Skirts::Tails);
+    let two = Extras { crest: Crest::Quills, fins: Fins::Strakes, plates: barbs, skirts: tails, antennas: Antennas::Bare, ..one };
+    let three = Extras {
+        crest: Crest::Hood,
+        fins: Fins::Heels,
+        antennas: Antennas::Both,
+        skirts: Skirts::Both,
+        cables: Cables::Torn,
+        ..one
+    };
+    let four = Extras { plates: Plates::Door, cloak: Cloak::Tails, crest: Crest::Bare, fins: Fins::Bare, ..three };
+    [one, two, three, four]
 }
 
 fn painted(name: &str) -> Vec<[Livery; ZONES]> {
@@ -75,11 +116,16 @@ fn painted(name: &str) -> Vec<[Livery; ZONES]> {
 pub fn line_up<'a>(name: &str, mechs: impl Iterator<Item = Mut<'a, Mech>>) {
     // The wins are on the outside of the right arm.
     let turn = if name == "wins" { -1.85 } else { 2.65 };
+    let turn = if name.ends_with("-back") { turn + 2.9 } else { turn };
     let mut mechs: Vec<_> = mechs.collect();
     let middle = (mechs.len() as f32 - 1.0) / 2.0;
     for (index, mech) in mechs.iter_mut().enumerate() {
         mech.at = Vec3::X * (index as f32 - middle) * APART;
         mech.turn = Quat::from_rotation_y(turn);
+        if name.starts_with("burning") {
+            mech.drive.damage = 0.18 * index as f32;
+            (0..500).for_each(|_| mech.step(1.0 / 60.0));
+        }
         (0..200).for_each(|_| mech.step(1.0 / 60.0));
     }
 }

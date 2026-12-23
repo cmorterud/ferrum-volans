@@ -35,6 +35,7 @@ use std::time::Duration;
 
 use mech_art::{
     ArtPlugin, colony,
+    extras::{Cloak, Extras},
     fx::{self, Fx, FxMaterial},
     impacts,
     kit::{Kit, ZONES},
@@ -203,11 +204,11 @@ fn furnish(
     let kit = if on_range { guns } else { great };
     let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
     let row = paints::row(name);
-    let plain = paints::Look { paint: [LIONFISH; ZONES], kit, marks: Marks::default() };
+    let plain = paints::Look { paint: [LIONFISH; ZONES], kit, marks: Marks::default(), extras: worn_by(name) };
     let own = row.first().unwrap_or(&plain);
-    workshop.mech(&mut commands, root, &own.paint, &own.kit, &own.marks);
+    workshop.mech(&mut commands, root, &own.paint, &own.kit, &own.marks, &own.extras);
     for look in row.iter().skip(1) {
-        let other = workshop.mech(&mut commands, root, &look.paint, &look.kit, &look.marks);
+        let other = workshop.mech(&mut commands, root, &look.paint, &look.kit, &look.marks, &look.extras);
         commands.entity(other).insert(Extra);
     }
     if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || place_of(name) != Place::Colony {
@@ -217,6 +218,7 @@ fn furnish(
             &[if name == "wear" { LIONFISH } else { RIVAL }; ZONES],
             &Kit::default(),
             &Marks::default(),
+            &Extras::default(),
         );
         commands.entity(other).insert(Extra);
     }
@@ -224,6 +226,16 @@ fn furnish(
         PointLight { intensity: 0.0, range: 160.0, color: Color::srgb(1.0, 0.6, 0.32), radius: 1.0, ..default() },
         EngineLight,
     ));
+}
+
+/// Pictures with a cloak in them say so: `boost-cloak`, `hero-half`.
+fn worn_by(name: &str) -> Extras {
+    let cloak = match name.rsplit_once('-') {
+        Some((_, "cloak")) => Cloak::Full,
+        Some((_, style)) => Cloak::named(style).unwrap_or_default(),
+        None => Cloak::Bare,
+    };
+    Extras { cloak, ..default() }
 }
 
 /// The place a picture is of.
@@ -411,14 +423,14 @@ fn record(
     }
 
     if job.warm == 0 {
-        pose(&job.name, &mut stage, &mut m, &mut fx, extra.single_mut().ok());
+        pose(scene(&job.name), &mut stage, &mut m, &mut fx, extra.single_mut().ok());
         if !paints::row(&job.name).is_empty() {
             paints::line_up(&job.name, std::iter::once(m.reborrow()).chain(extra.iter_mut()));
         }
     }
     job.warm += 1;
     stage.draw(&m, &mut fx);
-    let (eye, at, lens) = view(&job.name, &stage, &m);
+    let (eye, at, lens) = view(scene(&job.name), &stage, &m);
     look(eye, at, lens);
     if job.warm == 5 {
         commands.spawn(Screenshot::image(job.image.clone())).observe(save_to_disk(job.out.clone()));
@@ -437,6 +449,11 @@ fn run(stage: &mut Stage, m: &mut Mech, fx: &mut Fx, until: f32) {
             fx.forget();
         }
     }
+}
+
+/// The name of a picture without what is worn in it.
+fn scene(name: &str) -> &str {
+    if worn_by(name) == Extras::default() { name } else { name.rsplit_once('-').map_or(name, |(scene, _)| scene) }
 }
 
 fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<Mut<Mech>>) {

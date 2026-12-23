@@ -39,11 +39,11 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Quick boost | Shift | LT |
 | Laser cannon | Left click | RT |
 | Missile barrage | Right click | X |
-| Plasma volley | Q | Y |
+| Plasma volley | Q, or the near button on the side of the mouse | Y |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
-| Open or close the chest, with a `portcullis` torso | G | D-pad left |
-| Spend the core, once it is full | Z | D-pad up |
+| Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
+| Spend the core, once it is full | Z, or the far side button | D-pad up |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -69,6 +69,10 @@ down with C (or the triggers), four times as fast with Shift (or RB). The wheel,
 
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
+
+The row over the bars has every weapon with its key. The key lights up when the weapon is loaded, something is locked, and that is near
+enough for it to tell. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the
+F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: quick boost on `DODGE`.
@@ -192,7 +196,7 @@ left, and what could go there on the right. Point at a choice to try it: the num
 and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
-and it is shown when the mech arrives. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
+and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
 `Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
@@ -203,7 +207,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer` and `undertow`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman` and `portcrane`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -277,6 +281,20 @@ strikes whoever is near. From then on the mech is lighter, faster and easier to 
 | `emblem_on` | `shoulders`, `chest` or `both` |
 | `color` | What all of them are painted in |
 | `victories` | `false` leaves the marks for wins off. The wins themselves are in `garage/record.toml` |
+
+`[extras]` is for looks alone. None of it weighs anything, stops a shot or changes how a mech plays. The mechs of a
+large battle, but for yours, do without.
+
+| In `[extras]` | What it takes |
+| --- | --- |
+| `crest` | `keel`, a tall blade on the head, `quills` or `hood` |
+| `antennas` | `whips`, long rods that bend as the mech goes, `mast` or `both` |
+| `plates` | On the shoulders: `slabs`, `door`, a shield over the left arm, or `barbs` |
+| `cables` | `loops` from chest to back, or `torn`, hoses that swing loose |
+| `fins` | `blades` or `strakes` on the engines, or `heels` on the legs |
+| `skirts` | `tassets` in front and at the hips, `tails` behind, or `both` |
+| `cloak` | `half`, over the left arm, `full`, over both, or `tails` from the backs of the shoulders. It is torn cloth that whips in the wind and in the wash of the engines, and burns away as the mech is hurt |
+| `cloth` | The color of the cloak. Left out, it goes with the paint |
 
 ## Tune it
 
@@ -371,6 +389,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
   says what flies when each weapon strikes each kind of surface.
+- The row of weapons over the bars is `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place in it: a name, a key,
+  how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may

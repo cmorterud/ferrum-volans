@@ -80,6 +80,10 @@ fn all<M: Material>(
     things: Query<Drawn<M>, Without<Rehearsal>>,
     mut known: Local<(Option<Entity>, HashSet<Known<M>>)>,
 ) {
+    let skip = std::env::var("FV_SKIP").unwrap_or_default();
+    if skip.split(',').any(|name| !name.is_empty() && std::any::type_name::<M>().contains(name)) {
+        return;
+    }
     if known.0 != Some(root.0) {
         *known = (Some(root.0), HashSet::default());
     }

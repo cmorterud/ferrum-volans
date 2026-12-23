@@ -23,22 +23,24 @@ for name in sys.argv[1:]:
     before = now
 P
 export RUST_LOG=info,wgpu=warn RUST_BACKTRACE=1
-play() { # name, seconds, mission, settings
-  local name=$1 long=$2 mission=$3; shift 3
-  env "$@" "$program" --mission "$mission" > "$name.txt" 2>&1 &
-  local game=$!
-  for shot in $(seq -w 1 $((long / 6))); do
-    sleep 6
-    screencapture -x -t jpg "$name-$shot.jpg" || true
-    kill -0 "$game" 2> /dev/null || { echo "$name: gone after $shot"; break; }
-  done
-  kill "$game" 2> /dev/null; wait "$game"; echo "=== $name: exit $?"
-  python3 see.py "$name"-*.jpg
-  grep -v 'un-applied' "$name.txt" | cut -c1-3000 | head -30
-  echo ...; grep -v 'un-applied' "$name.txt" | cut -c1-3000 | tail -25
-  echo "gave up: $(grep -c 'gave up' "$name.txt")"
+play() { # name, mission, settings
+  local name=$1 mission=$2; shift 2
+  env "$@" "$program" --mission "$mission" --no-window 2024x1138 --autotest 6 > "$name.txt" 2>&1
+  echo "=== $name: exit $?"
+  grep 'ready to draw\|gave up\|ERROR' "$name.txt" | cut -c1-400 | head -8
+  local ready; ready=$(grep -n 'ready to draw' "$name.txt" | cut -d: -f1)
+  echo "slow while loading, by step: times, worst, sum in ms"
+  head -"${ready:-9999}" "$name.txt" | sed -n 's/.*SLOW Some("\(.*\)") \([0-9]*\) ms/\2 \1/p' | awk '{t=$1;$1="";n[$0]++;s[$0]+=t;if(t>m[$0])m[$0]=t} END{for(k in n)print m[k],n[k],s[k],k}' | sort -rn | head -8
+  echo "and after"
+  tail -n +"${ready:-9999}" "$name.txt" | sed -n 's/.*SLOW Some("\(.*\)") \([0-9]*\) ms/\2 \1/p' | awk '{t=$1;$1="";n[$0]++;s[$0]+=t;if(t>m[$0])m[$0]=t} END{for(k in n)print m[k],n[k],s[k],k}' | sort -rn | head -5
 }
-play plain 110 flashover A=1
-play checked 170 flashover MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog MTL_DEBUG_LAYER_WARNING_MODE=nslog
-play shaders 420 flashover MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_FAIL_MODE=zerofill
+play warm flashover A=1
+play flashover flashover A=1
+play perigee perigee A=1
+play no-blaze flashover FV_SKIP=BlazeMaterial
+play no-battle flashover FV_SKIP=Battle
+play no-colony flashover FV_SKIP=Scarred
+play nothing flashover FV_SKIP=Material
+play landfall landfall A=1
+grep -v "un-applied" flashover.txt | cut -c1-200 | head -120
 exit 0

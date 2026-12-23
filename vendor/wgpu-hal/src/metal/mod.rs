@@ -849,6 +849,10 @@ fn report_failure(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
         |done: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
             // Metal hands over the buffer it has just finished with.
             let done = unsafe { done.as_ref() };
+            let took = done.GPUEndTime() - done.GPUStartTime();
+            if took > 0.06 {
+                log::warn!("SLOW {:?} {:.0} ms", done.label(), took * 1000.0);
+            }
             if done.status() == MTLCommandBufferStatus::Error {
                 log::error!(
                     "The graphics chip gave up on {:?}: {:?}",

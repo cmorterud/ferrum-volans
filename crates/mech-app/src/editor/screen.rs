@@ -294,34 +294,59 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice], em
     }
     // Long lists have low lines, or they wouldn't fit.
     let low = choices.len() > 16 || choices.iter().any(|choice| choice.color.is_some());
-    for (index, choice) in choices.iter().enumerate() {
-        let lit = (editor.trying == Some(index)).then_some(LIT);
-        pane.spawn(line(Press::Choice(index), if low { 26.0 } else { 42.0 }, lit)).with_children(|line| {
-            if let Some(color) = choice.color {
-                line.spawn(swatch(color));
-            }
-            if let Some((emblem, picture)) = choice.emblem.zip(emblems) {
-                line.spawn(icon(emblem, picture));
-            }
-            let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() };
-            line.spawn(words).with_children(|words| {
-                words.spawn((Text::new(&choice.name), small(16.0), TextColor(if choice.chosen { AMBER } else { TEXT })));
-                if !choice.about.is_empty() {
-                    words.spawn((Text::new(&choice.about), small(12.0), TextColor(FAINT)));
+    // There are many designs, and little to say about each: two columns, one read after the other.
+    let beside = editor.row() == Row::Design;
+    let rows = if beside { choices.len().div_ceil(2) } else { choices.len() };
+    let columns = Node { column_gap: px(6), ..default() };
+    pane.spawn(columns).with_children(|columns| {
+        for (column, some) in choices.chunks(rows.max(1)).enumerate() {
+            let node = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() };
+            columns.spawn(node).with_children(|pane| {
+                for (index, choice) in some.iter().enumerate() {
+                    let height = if low || beside { 26.0 } else { 42.0 };
+                    one(pane, editor, column * rows + index, choice, height, emblems);
                 }
             });
-            if choice.chosen {
-                line.spawn((
-                    Text::new(if editor.row() == Row::Keep { "THIS ONE" } else { "FITTED" }),
-                    small(12.0),
-                    TextColor(AMBER),
-                ));
-            }
-        });
-    }
+        }
+    });
     if !editor.note.is_empty() {
         pane.spawn((Text::new(&editor.note), small(14.0), TextColor(AMBER), Node { margin: UiRect::top(px(6)), ..default() }));
     }
+}
+
+/// One line of a list.
+fn one(
+    pane: &mut ChildSpawnerCommands,
+    editor: &Editor,
+    index: usize,
+    choice: &Choice,
+    height: f32,
+    emblems: Option<&Handle<Image>>,
+) {
+    let beside = editor.row() == Row::Design;
+    let lit = (editor.trying == Some(index)).then_some(LIT);
+    pane.spawn(line(Press::Choice(index), height, lit)).with_children(|line| {
+        if let Some(color) = choice.color {
+            line.spawn(swatch(color));
+        }
+        if let Some((emblem, picture)) = choice.emblem.zip(emblems) {
+            line.spawn(icon(emblem, picture));
+        }
+        let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() };
+        let words =
+            if beside { Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, ..words } } else { words };
+        line.spawn(words).with_children(|words| {
+            let wide = Node { flex_grow: if beside { 1.0 } else { 0.0 }, ..default() };
+            words.spawn((Text::new(&choice.name), small(16.0), TextColor(if choice.chosen { AMBER } else { TEXT }), wide));
+            if !choice.about.is_empty() {
+                words.spawn((Text::new(&choice.about), small(12.0), TextColor(FAINT)));
+            }
+        });
+        // Beside each other there is no room for it, and the color says it too.
+        if choice.chosen && !beside {
+            line.spawn((Text::new(if editor.row() == Row::Keep { "THIS ONE" } else { "FITTED" }), small(12.0), TextColor(AMBER)));
+        }
+    });
 }
 
 /// The mech as it is, and what the choice that is being tried would make of it.

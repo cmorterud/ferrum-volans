@@ -2,6 +2,7 @@
 
 use crate::blade::Blade;
 use crate::body;
+use crate::combat::Weapon;
 use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{
@@ -345,6 +346,19 @@ impl Mech {
 
     /// Where a hand weapon's shots leave it.
     pub fn muzzle(&self, hand: Slot) -> Vec3Fp {
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Coil {
+            // Over the shoulder.
+            return self.place(Fp::lit("3.2"), Fp::lit("18.4"), fp_int(-11));
+        }
+        if self.loadout.two_handed() && self.loadout.weapon(Slot::RightHand) == Weapon::Shell {
+            // Three barrels in front of the chest: the outer two fire first, and grapeshot comes from the middle.
+            let right = match self.weapons[Slot::RightHand.mount()].left {
+                2 if hand == Slot::RightHand => Fp::lit("-1.9"),
+                1 if hand == Slot::RightHand => Fp::lit("1.9"),
+                _ => Fp::ZERO,
+            };
+            return self.place(right, Fp::lit("11.8"), fp_int(-13));
+        }
         if self.loadout.two_handed() {
             return self.place(Fp::lit("2.5"), Fp::lit("9"), fp_int(-11));
         }

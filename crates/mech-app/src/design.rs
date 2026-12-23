@@ -33,6 +33,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("undertow", include_str!("../../../designs/undertow.toml")),
     ("highwayman", include_str!("../../../designs/highwayman.toml")),
     ("portcrane", include_str!("../../../designs/portcrane.toml")),
+    ("ammonite", include_str!("../../../designs/ammonite.toml")),
+    ("hermit", include_str!("../../../designs/hermit.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -179,6 +181,9 @@ pub fn hired(role: Role) -> Design {
     let (_, text) = BUILT_IN.iter().find(|(known, _)| *known == name).expect("one of those above");
     Design::read(text).expect("a test reads every one of them")
 }
+
+/// Those among them whose every piece was made for them, around one idea.
+const SIGNATURE: &[&str] = &["Ammonite", "Hermit"];
 
 /// The designs that come with the game.
 pub fn built_in() -> impl Iterator<Item = Design> {
@@ -435,6 +440,10 @@ impl Coat {
 }
 
 impl Design {
+    pub fn is_signature(&self) -> bool {
+        SIGNATURE.contains(&self.name.as_str())
+    }
+
     /// The design that comes with the game under this name, or else the file at this path.
     pub fn find(name: &str) -> Result<Self, String> {
         if let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == name) {

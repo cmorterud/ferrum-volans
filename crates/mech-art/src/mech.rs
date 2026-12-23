@@ -50,6 +50,8 @@ pub struct Drive {
     pub open: f32,
     /// How far it has been pushed back, in metres.
     pub kick: f32,
+    /// How much of the coil on its back is wound, 0 to 1. Its chambers light up one after another.
+    pub wound: f32,
     /// How far it has lost its footing, 0 to 1. Only four legs show it.
     pub stagger: f32,
     /// How far the gates in the torso are open, how fast the guns behind them turn, both 0 to 1, and how hard
@@ -61,6 +63,8 @@ pub struct Drive {
     /// shoulders are pushed down, 0 to 1.
     pub recoil: [f32; 2],
     pub tubes: f32,
+    /// The same for the barrels of a gun that has three side by side, from left to right.
+    pub bores: [f32; 3],
     /// How fast the drums on the shoulders turn, 0 to 1.
     pub drums: f32,
     /// How far the bolt of a rail gun has slid back, 0 to 1.
@@ -267,6 +271,16 @@ const BARED: &[Joint] = &[
 const GRIPS: [Vec3; 2] = [Vec3::new(1.55, -0.45, -0.35), Vec3::new(-1.5, -0.35, -3.1)];
 /// How far the chest turns to bring the left shoulder forward for one, in degrees.
 const TWIST: f32 = -28.0;
+/// The same for a cannon that rests on the shoulder. Only the right hand is on it.
+const SHOULDER_GRIP: Vec3 = Vec3::new(0.5, -2.7, -4.6);
+/// What such a cannon draws on, behind the back.
+const COIL: &str = "coil";
+/// The barrels of three guns in one cradle, which is bolted to the chest. No hand is on it.
+const BORE: &str = "bore";
+/// How many pieces of a coil light up in turn.
+const LIGHTS: f32 = 8.0;
+/// How much further back it all hangs where engines are in its way, and how far up from the waist those are.
+const CLEAR: (f32, f32) = (2.9, 1.0);
 
 /// Where the lift jets under four legs' hips blow, one ahead of the other. As in art/blender/trestle.py.
 const BELLY: Vec3 = Vec3::new(0.0, 6.0, 1.0);
@@ -345,6 +359,10 @@ pub struct Mech {
     /// The way that points now.
     points: Quat,
     /// Four legs, and which parts are the thigh, the shin and the foot of each.
+    /// Its great weapon is a cannon on the shoulder, fed by a coil on the back.
+    coiled: bool,
+    /// Its great weapon is fixed to the chest.
+    chested: bool,
     four: Option<(Four, [[usize; 3]; 4])>,
 }
 
@@ -456,7 +474,13 @@ impl Mech {
             }
             assert!(pieces.len() < before, "a part names a parent that is not there");
         }
+        let coiled = nodes.iter().any(|n| n.base == COIL);
+        if coiled && nodes.iter().any(|n| n.base == "engine" && n.rest.y > CLEAR.1) {
+            nodes.iter_mut().filter(|n| n.base == COIL || n.base == GREAT).for_each(|n| n.rest.z += CLEAR.0);
+        }
         let mut m = Self {
+            coiled,
+            chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
             four: four_legs(&nodes),
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
@@ -531,11 +555,12 @@ impl Mech {
             let open = (d.vanes * 1.5 - 0.25 * i as f32).clamp(0.0, 1.0);
             return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
         }
-        if let Some(jaw) = n.base.strip_prefix("jaw") {
-            return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
+        if n.base.starts_with("jaw") {
+            // Away from the barrel, whichever side of it they are on.
+            return Vec3::X * d.open * if self.coiled { 11.0 } else { 7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill"]
+        if ["gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill"]
             .iter()
             .any(|part| n.base.starts_with(part))
         {
@@ -572,12 +597,14 @@ impl Mech {
             "head" => a += Vec3::X * (d.look * 0.6).clamp(-14.0, 26.0) - lean * 0.7,
             _ => {}
         }
+        // Empty hands have nothing to aim.
         if d.aim > 0.0
+            && !(self.chested && n.base != "torso")
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
             a = a.lerp(b, d.aim);
         }
-        if self.great.is_some() {
+        if self.great.is_some() && !self.coiled && !self.chested {
             match n.base.as_str() {
                 "torso" => a.y += TWIST,
                 "head" => a.y -= TWIST,
@@ -906,11 +933,20 @@ impl Mech {
     fn hold(&mut self, great: usize, dt: f32) {
         /// Carried, it hangs down a little and across.
         const CARRIED: Vec3 = Vec3::new(-13.0, 9.0, 0.0);
+        /// On the shoulder it looks up a little instead.
+        const SHOULDERED: Vec3 = Vec3::new(8.0, 0.0, 0.0);
+        const CHESTED: Vec3 = Vec3::new(-3.0, 0.0, 0.0);
         let Some(chest) = self.nodes[great].parent else { return };
         // It goes with the chest wherever that leans, but not where it twists.
-        let untwisted = Quat::from_rotation_y(-self.nodes[chest].angle.y.to_radians());
+        let untwisted = if self.coiled || self.chested { 0.0 } else { -self.nodes[chest].angle.y.to_radians() };
+        let untwisted = Quat::from_rotation_y(untwisted);
         let (_, body, at) = (self.nodes[chest].world * Affine3A::from_quat(untwisted)).to_scale_rotation_translation();
-        let carried = body * quat(CARRIED);
+        let carried = match (self.coiled, self.chested) {
+            (true, _) => SHOULDERED,
+            (_, true) => CHESTED,
+            _ => CARRIED,
+        };
+        let carried = body * quat(carried);
         let want = self.drive.great.map_or(carried, |way| {
             let aimed = Transform::default().looking_to(way, body * Vec3::Y).rotation;
             carried.slerp(aimed, self.drive.aim.clamp(0.0, 1.0))
@@ -920,9 +956,10 @@ impl Mech {
         let turn = self.points;
         let middle = at + body * self.nodes[great].rest + turn * Vec3::Z * self.drive.kick;
         let gun = Affine3A::from_rotation_translation(turn, middle);
-        // On the way to the hips the hands let go of it.
+        // On the way to the hips the hands let go of it. What is built into the mech stays where it is.
         let away = blade::stowed(self.drive.bare);
-        let gun = if away > 0.0 { mix(gun, self.on_the_hips(false), away) } else { gun };
+        let built_in = self.coiled || self.chested;
+        let gun = if away > 0.0 && !built_in { mix(gun, self.on_the_hips(false), away) } else { gun };
         self.nodes[great].world = gun;
         for i in 0..self.nodes.len() {
             if self.nodes[i].parent == Some(great) {
@@ -933,7 +970,14 @@ impl Mech {
             }
         }
 
-        for (left, grip, out) in [(false, GRIPS[0], 1.0), (true, GRIPS[1], -1.0)] {
+        if self.chested {
+            return;
+        }
+        // A cannon on the shoulder is only held while it aims, and the left arm stays free.
+        let (hands, held) = if self.coiled { (1, self.drive.aim.clamp(0.0, 1.0)) } else { (2, 1.0) };
+        let grips = if self.coiled { [SHOULDER_GRIP, GRIPS[1]] } else { GRIPS };
+        let loose = away.max(1.0 - held);
+        for (left, grip, out) in [(false, grips[0], 1.0), (true, grips[1], -1.0)].into_iter().take(hands) {
             let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
             let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { continue };
             // The wrist is above and behind what the fist closes round.
@@ -941,7 +985,7 @@ impl Mech {
             let wrist = gun.transform_point3(grip) - fist * FIST;
             let places = self.arm([upper, fore, hand], wrist, fist, out, body);
             for (part, place) in [upper, fore, hand].into_iter().zip(places) {
-                self.nodes[part].world = if away > 0.0 { mix(place, self.nodes[part].world, away) } else { place };
+                self.nodes[part].world = if loose > 0.0 { mix(place, self.nodes[part].world, loose) } else { place };
             }
         }
     }
@@ -949,6 +993,10 @@ impl Mech {
     fn local(&self, n: &Node) -> Quat {
         if let Some(out) = n.out {
             return Quat::from_axis_angle(out.cross(Vec3::Y).normalize_or(Vec3::X), n.angle.x.to_radians());
+        }
+        if n.base.starts_with("jaw") {
+            let axis = Vec3::NEG_Z.cross(n.rest.with_z(0.0)).normalize_or(Vec3::X);
+            return Quat::from_axis_angle(axis, n.angle.x.to_radians());
         }
         match n.base.as_str() {
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
@@ -973,6 +1021,9 @@ impl Mech {
             // They come out once the gates are out of their way.
             "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
+            "bore0" => Vec3::Z * BORE_KICK * self.drive.bores[0],
+            "bore1" => Vec3::Z * BORE_KICK * self.drive.bores[1],
+            "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
             "leaf0" => Vec3::Y * LEAVES * self.drive.leaves[usize::from(n.left)],
@@ -1159,7 +1210,12 @@ impl Mech {
         let place = |n: Option<&Node>, spot: &dyn Fn(&Shape) -> Option<Vec3>| {
             n.and_then(|n| Some(n.drawn().transform_point3(spot(&n.shape)?))).unwrap_or(self.at + Vec3::Y * 9.0)
         };
-        let muzzle = place(find(&["barrels", "barrel"]).or(body), &Shape::front);
+        // Of three barrels it is the one that has just fired, or the middle one.
+        let kicks = |n: &&Node| self.drive.bores[usize::from(n.base.as_bytes()[BORE.len()] - b'0')];
+        let bores = self.nodes.iter().filter(|n| self.chested && n.base.starts_with(BORE));
+        let bore =
+            bores.max_by(|a, b| (kicks(a), a.name == "bore1").partial_cmp(&(kicks(b), b.name == "bore1")).expect("no NaN"));
+        let muzzle = place(bore.or_else(|| find(&["barrels", "barrel"])).or(body), &Shape::front);
         let way = (Vec3::Y * 0.8 + self.direction("torso", Vec3::X * side)).normalize();
         (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
@@ -1213,7 +1269,11 @@ impl Mech {
         let d = &self.drive;
         let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
         let great = part == GREAT || part.starts_with("jaw");
-        let heat = if great {
+        let heat = if let Some(light) = part.strip_prefix("light").and_then(|light| light.parse::<f32>().ok()) {
+            (d.wound * LIGHTS - light).clamp(0.0, 1.0) * 0.7
+        } else if part == COIL {
+            0.0
+        } else if great {
             d.open * 0.6
         } else if blade::HIDDEN.iter().any(|hidden| part.starts_with(hidden)) {
             // They glow brighter the hotter the blade runs.
@@ -1260,6 +1320,7 @@ const GUNS_OUT: f32 = 1.1;
 /// How far a barrel slides back, and mortar tubes down along their own axis, in metres.
 const BARREL_KICK: f32 = 0.85;
 const TUBES_KICK: f32 = 0.8;
+const BORE_KICK: f32 = 1.7;
 /// How far the bolt of a rail gun slides back, in metres, and how far the arms of a fan open, in radians.
 const BOLT: f32 = 1.2;
 const FAN_ARMS: f32 = 0.489;

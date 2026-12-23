@@ -1,0 +1,40 @@
+# A crab that moved into the gun turret of a dead battleship. It has the ship's three guns, its siege mortars
+# and its range finder, and it knows how to use them from very far away.
+name = "Hermit"
+
+[parts]
+head = "masthead"
+torso = "barbette"
+arms = "bosun"
+legs = "outrigger"
+engines = "stokehold"
+right_hand = "epitaph"
+shoulders = "carillon"
+fitting_1 = "range_finder"
+fitting_2 = "flares"
+
+[paint]
+armor = "#7a3417"
+accent = "#c39a58"
+bone = "#a2a99f"
+sensor = "#9fe6ff"
+wear = 0.7
+flame = "#ffa25a"
+shots = "#ffd9a0"
+
+# The ship keeps its own gray.
+[paint.torso]
+armor = "#5b686e"
+accent = "#8b2f16"
+bone = "#8e999b"
+
+[paint.head]
+armor = "#5b686e"
+bone = "#8e999b"
+
+[paint.right_hand]
+armor = "#4c575c"
+accent = "#8b2f16"
+
+[paint.shoulders]
+armor = "#5b686e"

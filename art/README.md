@@ -41,11 +41,11 @@ Shots of places that are only ideas so far: tether, forge, cloud. Their shapes a
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/blade.py`, `blender/trestle.py`, `blender/bolt_ons.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py`, `blender/drift.py`, `blender/cape.py` and `blender/gravamen.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/blade.py`, `blender/trestle.py`, `blender/ammonite.py`, `blender/hermit.py`, `blender/bolt_ons.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py`, `blender/drift.py`, `blender/cape.py` and `blender/gravamen.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great blade trestle shipfall drum refinery forge tether headlong drift cape gravamen bolt_ons
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great blade trestle ammonite hermit shipfall drum refinery forge tether headlong drift cape gravamen bolt_ons
     python textures.py ../../crates/mech-art/assets/textures
     python marks.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
@@ -61,6 +61,10 @@ The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the
 game starts, and so new blocks of ice need no Blender. The glacier is all made that way, with the help of
 `crates/mech-art/src/glacier.rs`: its ground, thin ice, icicles and mountains.
+
+A signature mech, such as Ammonite, has its pieces in a file of its own. It is named in `APART` in
+`crates/mech-art/src/kit.rs` with the items in it, and loaded beside the game the first time somebody wears one of those.
+`cargo run --release -p art-viewer -- shot ammonite out.png` draws it.
 
 The model files are large, so commit them only when a shape has really changed.
 

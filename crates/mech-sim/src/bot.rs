@@ -182,6 +182,13 @@ impl Bot {
             Self::spend_core(world, me, far, &mut input);
             self.strike_back(world, me, far, habits, &mut input);
         }
+        if mech.winds() {
+            // The afterburner would cost it what is in the coil, and out of sight there is nothing to let it go at.
+            input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+            if !sight {
+                input.buttons = input.buttons.with(Slot::RightHand.button());
+            }
+        }
         if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
             self.duel(world, me, foe, sight, habits, &mut input);
         }
@@ -502,6 +509,7 @@ impl Bot {
     fn shoot(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
         /// Ticks before it notices a shield.
         const NOTICES: u16 = 25;
+        const HALF: Fp = Fp::lit("0.5");
         let mech = &world.mechs[me];
         // Whatever it fires at a shield comes back.
         let other = mech.lock_target.and_then(|target| world.mechs.get(usize::from(target)).zip(Some(usize::from(target))));
@@ -521,6 +529,14 @@ impl Bot {
             };
             // A shield goes up when something is coming.
             let reaches = far < weapon.range() && (weapon != Weapon::Ward || threatened(world, me));
+            if weapon == Weapon::Coil && mech.beam.is_some() {
+                // Lets go when no more goes in, or when its target can't get out of the way.
+                let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);
+                if !(mech.locked && !shut && (mech.is_wound_up() || caught)) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {

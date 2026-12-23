@@ -74,6 +74,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
+        Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
@@ -150,6 +151,12 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
                 Weapon::Beam | Weapon::Rail if mech.beam.is_some() && state.windup > 0 => {
                     (sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>()), Color::WHITE)
                 }
+                // White while it is wound, and then it runs out.
+                Weapon::Coil if mech.beam.is_some() => {
+                    let full = sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>());
+                    (full, if state.left > 0 { color } else { Color::WHITE })
+                }
+                Weapon::Coil => (loaded(state.wait, own.coil_vent), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
@@ -170,6 +177,8 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
             };
             // The two ways that a great gun fires share its barrel.
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
+            // It says when to let go.
+            let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
             (name, color, full, ready, sim.world.in_reach(PLAYER, slot))
         }
         Spot::Core => {

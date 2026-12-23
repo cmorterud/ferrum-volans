@@ -5,7 +5,7 @@ use crate::cloak::{self, ClothMaterial, Cut, Drape};
 use crate::coats::Pattern;
 use crate::extras::{self, Extras, Fixed};
 use crate::joined::{self, Paint, Pictures};
-use crate::kit::{Kit, Wanted, ZONES, Zone};
+use crate::kit::{self, Kit, Wanted, ZONES, Zone};
 use crate::marks::{self, Marks, Stencils};
 use crate::mech::{Drive, Mech, Piece};
 use crate::places::Own;
@@ -42,6 +42,8 @@ pub struct Models {
     blade: Handle<Gltf>,
     /// What can be fixed to any of these for its looks.
     bolt_ons: Handle<Gltf>,
+    /// Those of [`kit::APART`] that somebody has asked for.
+    apart: [Option<Handle<Gltf>>; kit::APART.len()],
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
@@ -83,13 +85,30 @@ impl Models {
         self.emblems.as_ref()
     }
 
-    /// The files that mechs are made of. The first has the default one.
-    fn of_mechs(&self) -> [&Handle<Gltf>; 5] {
-        [&self.mech, &self.parts, &self.great, &self.trestle, &self.blade]
-    }
-
     pub fn is_ready(&self) -> bool {
         self.ready
+    }
+
+    /// Whether a mech of this kit can be put together. If not, what it takes is loaded beside the game, so ask
+    /// again. Ask early for a mech that comes in the middle of a fight.
+    pub fn fetch(&mut self, assets: &AssetServer, kit: &Kit) -> bool {
+        let mut here = true;
+        for index in kit.apart() {
+            let file = self.apart[index].get_or_insert_with(|| assets.load(format!("{ROOT}/models/{}.glb", kit::APART[index].0)));
+            // What has begun to be prepared is only done once all of the work is.
+            here &= self.work.is_none() && self.prepared.contains(&file.id());
+        }
+        here
+    }
+
+    /// The files that pieces of mechs are in, and the default mech's first.
+    fn of_mechs(&self) -> impl Iterator<Item = &Handle<Gltf>> {
+        [&self.mech, &self.parts, &self.great, &self.trestle, &self.blade].into_iter().chain(self.apart.iter().flatten())
+    }
+
+    /// Whether there is nothing to prepare, and nothing being prepared.
+    fn is_idle(&self) -> bool {
+        self.ready && self.work.is_none() && self.apart.iter().flatten().all(|file| self.prepared.contains(&file.id()))
     }
 
     /// Goes to another place: lets go of what only the last one needed.
@@ -114,6 +133,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         parts: assets.load(format!("{ROOT}/models/parts.glb")),
         great: assets.load(format!("{ROOT}/models/great.glb")),
         trestle: assets.load(format!("{ROOT}/models/trestle.glb")),
+        apart: default(),
         blade: assets.load(format!("{ROOT}/models/blade.glb")),
         bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
@@ -148,14 +168,15 @@ pub fn prepare(
     mut images: ResMut<Assets<Image>>,
 ) {
     let (Some(mut models), Some(mut sky)) = (models, sky) else { return };
-    if models.ready {
+    if models.is_idle() {
         return;
     }
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let files = models.of_mechs().into_iter().chain([&models.bolt_ons, &models.colony, &models.arena, &models.props]);
-        let ids: Vec<_> = files.chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
+        let files =
+            models.of_mechs().chain([&models.bolt_ons, &models.colony, &models.arena, &models.props]).chain(&models.place);
+        let ids: Vec<_> = files.map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
             return;
@@ -180,7 +201,7 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let mech = models.of_mechs().into_iter().chain([&models.bolt_ons]).any(|mech| mech.id() == *id);
+            let mech = models.of_mechs().chain([&models.bolt_ons]).any(|mech| mech.id() == *id);
             let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
@@ -398,6 +419,11 @@ fn add_to(made: &mut Vec<(Handle<Mesh>, String)>, new: Vec<(Mesh, String)>, mesh
 pub struct Rehearsal;
 
 impl Workshop<'_> {
+    /// [`Models::fetch`], which has to say yes before [`Workshop::mech`] is called.
+    pub fn fetch(&mut self, kit: &Kit) -> bool {
+        self.models.fetch(&self.assets, kit)
+    }
+
     /// A mech, under `parent`, made of these parts, each painted in its own way, and with these markings and
     /// whatever else it wears. Its [`Mech`] is on the entity that comes back.
     pub fn mech(
@@ -411,11 +437,12 @@ impl Workshop<'_> {
     ) -> Entity {
         let markings = self.models.stencils.as_mut().and_then(|stencils| stencils.picture(marks, &self.assets));
         let models = &self.models;
-        let files = models.of_mechs().map(|file| self.gltfs.get(file).expect("loaded"));
+        // What has been asked for and isn't there yet is for another mech.
+        let files: Vec<_> = models.of_mechs().filter_map(|file| self.gltfs.get(file)).collect();
         // Parts that are painted alike share their materials.
         let mut paints: HashMap<(String, usize), Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
-        let mut parents: [HashMap<String, String>; 5] = default();
+        let mut parents: Vec<HashMap<String, String>> = vec![default(); files.len()];
         for (file, parents) in files.iter().zip(&mut parents) {
             for (name, h) in &file.named_nodes {
                 for child in &self.nodes.get(h).expect("loaded").children {
@@ -425,12 +452,15 @@ impl Workshop<'_> {
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
+        fn named(file: &Gltf) -> impl Iterator<Item = &str> {
+            file.named_nodes.keys().map(|name| &**name)
+        }
         let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
-        let [default, parts, great, trestle, blade] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        let wanted = kit.pieces(default, parts.chain(great).chain(trestle).chain(blade));
+        let others: Vec<_> = files[1..].iter().flat_map(|file| named(file)).collect();
+        let wanted = kit.pieces(named(files[0]), others.iter().copied());
         let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
-        let joints =
-            if *extras == Extras::default() { [const { None }; 5] } else { files.map(|file| Some(pivots(file, &self.nodes))) };
+        let bare = *extras == Extras::default();
+        let joints: Vec<_> = files.iter().map(|file| (!bare).then(|| pivots(file, &self.nodes))).collect();
         let mut cuts = Vec::new();
         for Wanted { own, model, name, build, zone } in wanted {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());

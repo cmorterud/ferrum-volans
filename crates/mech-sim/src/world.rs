@@ -347,7 +347,7 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let rig = &self.rigs[index];
                 let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
-                let braced = (mech.beam.is_some() || holds).then(|| rig.braced());
+                let braced = (mech.beam.is_some() || holds).then(|| rig.braced(mech.loadout.weapon(Slot::RightHand)));
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -412,6 +412,8 @@ impl World {
             "battle" => self.battle.is_some(),
             "mission" => self.mission.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
+            "coil" => carried(Weapon::Coil),
+            "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
             "fan" => carried(Weapon::Fan),

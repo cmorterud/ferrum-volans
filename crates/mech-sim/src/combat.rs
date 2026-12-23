@@ -53,6 +53,8 @@ pub enum Weapon {
     Spear,
     /// The blade that every mech carries. It is never in a slot: see [`crate::Blade`].
     Blade,
+    /// Wound up for as long as it is held, and then a beam as wide as a mech until all of that has burnt.
+    Coil,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +97,7 @@ impl Weapon {
             | Self::Bomblet
             | Self::Fan
             | Self::Drone => Fp::ONE,
+            Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc | Self::Spear => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
@@ -112,6 +115,7 @@ impl Weapon {
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
             Self::Beam => fp_int(800),
+            Self::Coil => fp_int(1000),
             // As far as a lunge goes.
             Self::Blade => fp_int(130),
             Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet => Fp::MAX,
@@ -125,7 +129,7 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam | Self::Rail | Self::Arc | Self::Fan | Self::Blade => 0,
+            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan | Self::Blade => 0,
             Self::Drone => 60,
             Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
@@ -142,6 +146,7 @@ impl Weapon {
             Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
+            Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
             Self::Mortar => (tuning.mortar_damage, tuning.mortar_impact, tuning.mortar_push, tuning.mortar_blast),
@@ -417,6 +422,7 @@ impl World {
                 // The two ways one weapon fires share its barrel.
                 Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Beam => self.fire_beam(index, slot, pulled),
+                Weapon::Coil => self.fire_coil(index, slot, pulled),
                 Weapon::Rail => self.fire_rail(index, slot, pulled),
                 Weapon::Arc => self.fire_arc(index, slot, pulled),
                 Weapon::Fan => self.fire_fan(index, slot, pulled),
@@ -439,8 +445,9 @@ impl World {
                 Weapon::Blade => {}
                 Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => {
+                    let count = self.rigs[index].weapons[slot.mount()].shell_count;
                     let reload = self.rigs[index].weapons[slot.mount()].shell_reload;
-                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_shell);
+                    self.burst_of(index, slot, pulled, count, reload, Self::launch_shell);
                 }
                 Weapon::Scatter => {
                     let reload = self.rigs[index].weapons[slot.mount()].scatter_reload;
@@ -525,7 +532,11 @@ impl World {
 
     fn launch_shell(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];
-        self.mechs[index].weapons[slot.mount()].left -= 1;
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        mount.left -= 1;
+        if mount.left > 0 {
+            mount.next = ticks(tuning.shell_gap).max(1);
+        }
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.aim(index, from, tuning.shell_speed);
         self.fire_round(index, slot, from, way, tuning.shell_speed, tuning.shell_recoil);
@@ -708,6 +719,7 @@ impl World {
                 Weapon::Cluster => Some(own.cluster_speed),
                 Weapon::Missile
                 | Weapon::Beam
+                | Weapon::Coil
                 | Weapon::Rocket
                 | Weapon::Mortar
                 | Weapon::Bomblet

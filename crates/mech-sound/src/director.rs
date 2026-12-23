@@ -60,7 +60,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Plasma => (Sound::Plasma, Sound::PlasmaBlast),
         Weapon::Rotary => (Sound::Gun, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
-        Weapon::Beam => (Sound::Ray, Sound::Sear),
+        Weapon::Beam | Weapon::Coil => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
         Weapon::Arc => (Sound::Bolt, Sound::Shock),
         Weapon::Fan => (Sound::Fan, Sound::Sear),
@@ -89,6 +89,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Rotary => tuning.rotary_damage,
             Weapon::Shell => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
+            Weapon::Coil => tuning.coil_damage,
             Weapon::Rail => tuning.rail_damage,
             Weapon::Arc => tuning.arc_damage,
             Weapon::Fan => tuning.fan_damage,
@@ -244,7 +245,7 @@ impl Director {
             // A chain of them is one stroke.
             EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
             // Twelve of these a second. It hisses through armor rather than ringing it.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Fan, at, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Lobbed { at, .. } => {

@@ -209,7 +209,12 @@ fn balloons(workshop: &mut Workshop, commands: &mut Commands, parent: Entity, ha
     // Where it floats, which way it points, how big it is, and what it is tied to.
     let near = [
         (Vec3::new(half + 330.0, 430.0, -260.0), 0.9, 1.0, [Vec3::new(905.0, 150.0, -60.0), Vec3::new(905.0, 150.0, -300.0)]),
-        (Vec3::new(-half - 150.0, 520.0, -760.0), 2.3, 1.15, [Vec3::new(-870.0, 240.0, -900.0), Vec3::new(-870.0, 240.0, -760.0)]),
+        (
+            Vec3::new(-half - 150.0, 520.0, -760.0),
+            2.3,
+            1.15,
+            [Vec3::new(-870.0, 240.0, -900.0), Vec3::new(-870.0, 240.0, -760.0)],
+        ),
         (Vec3::new(430.0, 610.0, -half - 420.0), 0.25, 1.3, [Vec3::new(320.0, 140.0, -905.0), Vec3::new(500.0, 140.0, -905.0)]),
     ];
     for (at, turn, size, ties) in near {
@@ -217,7 +222,14 @@ fn balloons(workshop: &mut Workshop, commands: &mut Commands, parent: Entity, ha
         for side in [Quat::IDENTITY, Quat::from_rotation_y(PI)] {
             let at = side * at;
             let turned = side * Quat::from_rotation_y(turn);
-            part(workshop, commands, parent, "balloon", Transform::from_translation(at).with_rotation(turned).with_scale(Vec3::splat(size)), true);
+            part(
+                workshop,
+                commands,
+                parent,
+                "balloon",
+                Transform::from_translation(at).with_rotation(turned).with_scale(Vec3::splat(size)),
+                true,
+            );
             for (tie, along) in ties.into_iter().zip([130.0, -130.0]) {
                 let (from, to) = (side * tie, at + turned * Vec3::new(along, -84.0, 0.0) * size);
                 let way = to - from;
@@ -388,7 +400,9 @@ pub fn strike(fx: &mut Fx, feet: Vec3, dice: &mut Dice) {
     };
     let mut from = chest + Vec3::new(dice.spread(60.0), 230.0, dice.spread(60.0));
     for step in (0..4).rev() {
-        let to = chest + (from - chest) * (step as f32 / (step + 1) as f32) + Vec3::new(dice.spread(15.0), 0.0, dice.spread(15.0)) * step as f32 / 3.0;
+        let to = chest
+            + (from - chest) * (step as f32 / (step + 1) as f32)
+            + Vec3::new(dice.spread(15.0), 0.0, dice.spread(15.0)) * step as f32 / 3.0;
         fx.puff(bolt(from, to, 5.0, 0.42, dice.unit()));
         from = to;
     }
@@ -396,6 +410,12 @@ pub fn strike(fx: &mut Fx, feet: Vec3, dice: &mut Dice) {
         let away = dice.ball() * Vec3::new(75.0, 40.0, 75.0);
         fx.puff(bolt(chest, chest + away, 2.4, dice.range(0.2, 0.55), dice.unit()));
     }
-    let glow = Puff { kind: Kind::Glow, velocity: Vec3::ZERO, size: Vec2::new(70.0, 120.0), color: Vec3::new(1.2, 1.4, 2.8), ..bolt(chest, chest, 0.0, 0.4, 0.0) };
+    let glow = Puff {
+        kind: Kind::Glow,
+        velocity: Vec3::ZERO,
+        size: Vec2::new(70.0, 120.0),
+        color: Vec3::new(1.2, 1.4, 2.8),
+        ..bolt(chest, chest, 0.0, 0.4, 0.0)
+    };
     fx.puff(glow);
 }

@@ -162,7 +162,12 @@ fn build(
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    let arena = places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect(), storm: arena.storm.map(|storm| storm.top.to_num()) };
+    let arena = places::Arena {
+        half: arena.half.to_num(),
+        blocks: blocks(arena),
+        vents: vents.collect(),
+        storm: arena.storm.map(|storm| storm.top.to_num()),
+    };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     for mech in 0..CREW {

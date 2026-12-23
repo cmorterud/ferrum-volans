@@ -85,6 +85,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **refinery**: decks on stilts over the storms of a giant planet, held up in part by gasbags. There is no ground.
+  Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
+  so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy
+  and throws you back up over the edge.
 
 ## Build a mech
 

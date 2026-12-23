@@ -17,10 +17,7 @@ const DECK: i32 = 150;
 const STORM: Storm = Storm { top: fp_int(62), strikes: fp_int(22) };
 
 /// The column in the middle, a storey at a time, and the walk round it. They are their own twins.
-const COLUMN: &[Solid] = &[
-    block(0, 0, 60, 60, 0, 300),
-    block(0, 0, 44, 44, 300, 420),
-];
+const COLUMN: &[Solid] = &[block(0, 0, 60, 60, 0, 300), block(0, 0, 44, 44, 300, 420)];
 
 const NEAR_SIDE: &[Solid] = &[
     // Where a side starts, and the causeway to the middle.

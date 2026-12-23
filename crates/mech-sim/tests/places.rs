@@ -221,7 +221,8 @@ fn bots_mind_the_edges_of_the_decks() {
             let inputs = [0, 1].map(|index| bots[index].think(&world, index));
             world.step(&inputs);
             struck += world.events.iter().filter(|event| matches!(event.kind, EventKind::Struck { .. })).count() as u32;
-            let adrift = |mech: &&mech_sim::Mech| world.arena.deck_under(mech.position.flat(), mech.position.y + fp_int(4)).is_none();
+            let adrift =
+                |mech: &&mech_sim::Mech| world.arena.deck_under(mech.position.flat(), mech.position.y + fp_int(4)).is_none();
             over_nothing += world.mechs.iter().filter(adrift).count() as u32;
         }
     }

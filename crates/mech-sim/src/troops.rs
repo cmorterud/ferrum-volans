@@ -161,7 +161,8 @@ impl Troop {
 
     /// Goes one tick along its heading, and falls if there is nothing under it. Down in a crevasse its thrusters
     /// lift it out, unless its target is down there too: `follows` is that.
-    fn walk(&mut self, tuning: &Tuning, ground: &mut Ground, follows: bool) -> Option<Fp> {
+    /// `floor` is what it would land on.
+    fn walk(&mut self, tuning: &Tuning, ground: &mut Ground, follows: bool, floor: Fp) -> Option<Fp> {
         /// How fast it rises, and how high over the edge.
         const RISE: Fp = fp_int(26);
         const OVER: Fp = fp_int(8);
@@ -174,7 +175,7 @@ impl Troop {
             self.velocity.y = approach(self.velocity.y, RISE, per_tick(tuning.gravity));
         } else if !self.grounded {
             // It brakes on its thrusters for the last of the way down.
-            let most = if self.position.y > 45 { DROP_SPEED } else { DROP_SPEED / 3 };
+            let most = if self.position.y > floor + fp_int(45) { DROP_SPEED } else { DROP_SPEED / 3 };
             self.velocity.y = approach(self.velocity.y, -most, per_tick(tuning.gravity * 3 / 2));
         }
         let contact = body::advance(ground, &mut self.position, &mut self.velocity, self.grounded, tuning.step_height);
@@ -213,10 +214,12 @@ fn muster(arena: &Arena, side: usize, full: usize, light: usize) -> [Vec<Vec3Fp>
             let room = fp_int(6);
             let inside = at.x.abs().max(at.z.abs()) < arena.half - room;
             // The ground may be made of blocks too, with holes between them. Thin ice is no place to wait.
-            let taken = |(solid, prop): (&Solid, Option<usize>)| (prop.is_some() || solid.max.y > 0) && solid.under(*at, room);
-            inside && arena.ground_at(*at) == 0 && !arena.standing(&whole).any(taken)
+            let taken =
+                |(solid, prop): (&Solid, Option<usize>)| (prop.is_some() || solid.max.y > start.y) && solid.under(*at, room);
+            let firm = if arena.storm.is_some() { arena.holds(*at, start.y, room) } else { arena.ground_at(*at) == 0 };
+            inside && firm && !arena.standing(&whole).any(taken)
         };
-        let mut found: Vec<Vec3Fp> = places.filter(clear).take(count).map(|at| Vec3Fp::ZERO.with_flat(at)).collect();
+        let mut found: Vec<Vec3Fp> = places.filter(clear).take(count).map(|at| start.with_flat(at)).collect();
         // No arena is this full, but nobody may be left without a place.
         found.resize(count, start);
         found
@@ -312,7 +315,8 @@ impl World {
                 breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
             }
             let follows = troop.target.is_some_and(|target| units[usize::from(target)].position.y < 0);
-            if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows) {
+            let floor = self.arena.deck_under(troop.position.flat(), troop.position.y).unwrap_or(Fp::ZERO);
+            if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows, floor) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });
             }
             smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, me)));
@@ -425,7 +429,7 @@ impl Battle {
         let (file, rank) = ((place % 9) as i32 - 4, (place / 9) as i32);
         let at = start.flat() + right.scaled(fp_int(file * 26)) - ahead.scaled(fp_int(40 + rank * 26));
         let troop = &mut self.troops[index];
-        troop.position = Vec3Fp::up(DROP).with_flat(at);
+        troop.position = Vec3Fp::up(start.y + DROP).with_flat(at);
         troop.velocity = Vec3Fp::up(-DROP_SPEED);
         troop.grounded = false;
         troop.yaw = yaw;
@@ -535,6 +539,8 @@ impl Battle {
         const TRIES: [i32; 8] = [0, 30, -30, 60, -60, 95, -95, 140];
         /// This near its post it is there.
         const THERE: Fp = fp_int(7);
+        /// This much deck has to be round every place it goes to.
+        const SURE: Fp = fp_int(4);
         let troop = &mut self.troops[index];
         // Out of a channel first, if the forge's wave is on its way.
         if world.wave_comes(troop.position) {
@@ -547,7 +553,8 @@ impl Battle {
         let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
         let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
-        let way = (goal - troop.position).flat();
+        let goal = world.arena.next_deck(troop.position, goal.flat()).unwrap_or(goal.flat());
+        let way = goal - troop.position.flat();
         if way.length_squared() < wide_mul(THERE, THERE) {
             troop.heading = Vec2Fp::ZERO;
             return;
@@ -559,9 +566,13 @@ impl Battle {
         let ways = TRIES.map(|off| turned(way, degrees(fp_int(off * hand)) as u16));
         let clear = |way: &Vec2Fp| {
             let step = Vec3Fp::ZERO.with_flat(way.scaled(FEELER));
-            world.arena.first_touch_nearby(&world.props, from, step).is_none() && !world.wave_comes(troop.position + step)
+            let near = troop.position.flat() + way.scaled(FEELER / 2);
+            world.arena.first_touch_nearby(&world.props, from, step).is_none()
+                && world.arena.holds(near, troop.position.y, SURE)
+                && !world.wave_comes(troop.position + step)
         };
-        troop.heading = ways.into_iter().find(clear).unwrap_or(-way);
+        let back = if world.arena.storm.is_none() { -way } else { Vec2Fp::ZERO };
+        troop.heading = ways.into_iter().find(clear).unwrap_or(back);
     }
 
     /// Turns to its target and shoots at it when it is its turn.

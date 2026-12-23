@@ -66,8 +66,10 @@ view_tuning! {
     camera_back = 46.0, 10.0 ..= 120.0 by 1.0 "m", "How far behind the mech";
     camera_up = 20.0, 0.0 ..= 60.0 by 0.5 "m", "How far above its feet";
     camera_side = 0.0, -20.0 ..= 20.0 by 0.5 "m", "To the right of it";
-    camera_follow = 8.0, 1.0 ..= 60.0 by 0.5 "/s", "WEIGHT: how tightly the camera keeps up. Lower lets the mech pull away";
-    camera_most_lag = 26.0, 0.0 ..= 80.0 by 1.0 "m", "WEIGHT: the furthest the mech can pull away";
+    camera_follow = 4.5, 1.0 ..= 60.0 by 0.5 "/s", "WEIGHT: how tightly the camera keeps up. Lower lets the mech pull away";
+    camera_most_lag = 48.0, 0.0 ..= 80.0 by 1.0 "m", "WEIGHT: the furthest the mech can pull away";
+    camera_catch_up = 0.35, 0.0 ..= 1.0 by 0.05 "", "WEIGHT: share of that it wins back once the mech keeps its speed";
+    burn_flame = 0.9, 0.0 ..= 1.4 by 0.05 "x", "Flame an afterburner keeps after its launch";
     camera_roll = 2.5, 0.0 ..= 15.0 by 0.5 "deg", "Tilt when moving sideways at boost speed";
     shake = 1.0, 0.0 ..= 3.0 by 0.1 "x", "Camera shake";
     lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";

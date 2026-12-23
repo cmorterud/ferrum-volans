@@ -23,13 +23,26 @@ pub struct Resolution {
     pub size: UVec2,
 }
 
+impl Resolution {
+    /// How sharp the picture is asked to be, in words, one for each choice.
+    pub const NAMES: [&str; MOST.len()] = [MOST[0].1, MOST[1].1, MOST[2].1];
+
+    pub fn chosen(&self) -> usize {
+        self.chosen
+    }
+
+    pub fn choose(&mut self, which: usize) {
+        self.chosen = which.min(MOST.len() - 1);
+    }
+}
+
 /// The 3D picture as it lies on the screen, behind everything else there.
 #[derive(Component)]
 pub struct Backdrop;
 
 /// The picture the 3D camera draws to.
 #[derive(Resource)]
-struct Picture(Handle<Image>);
+pub struct Picture(pub Handle<Image>);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Resolution>()

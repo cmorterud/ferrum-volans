@@ -2,7 +2,8 @@
 //!
 //! On the left is what the mech has in each place, and on the right what could go there. Pointing at
 //! a choice tries it on the mech and shows what it would change; picking it keeps it. It works the
-//! same with a mouse, the keys or a gamepad. The fight stands still meanwhile, and starts over if
+//! same with a mouse, the keys or a gamepad. The menu opens it and gets the screen back afterwards.
+//! A fight that was going on stands still meanwhile, and starts over if
 //! one of the mechs is made of something else afterwards.
 
 mod figures;
@@ -10,14 +11,14 @@ mod palette;
 mod screen;
 mod stage;
 
-use crate::Options;
 use crate::controls::Controls;
 use crate::design::{self, Design, Designs, Garage};
+use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::Sim;
 use bevy::ecs::schedule::ScheduleConfigs;
-use bevy::ecs::system::{ScheduleSystem, SystemParam};
+use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -29,11 +30,6 @@ pub use stage::Stage;
 /// Radians per pixel the mouse is dragged, and per second at full stick.
 const DRAG: f32 = 0.007;
 const STICK_TURN: f32 = 2.6;
-/// How far a stick has to go to count as an arrow.
-const STICK_ARROW: f32 = 0.6;
-/// Seconds an arrow is held before it repeats, and then between repeats.
-const REPEAT_AFTER: f32 = 0.35;
-const REPEAT_EVERY: f32 = 0.09;
 
 /// One line of the list on the left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,9 +103,11 @@ pub struct Editor {
     slid: Vec2,
     /// The mouse moved or clicked while what it could be on had no place yet.
     owed: Pointing,
-    held: f32,
-    /// It was closed in this frame, by a key that would open it again.
-    left: bool,
+    held: Held,
+    /// The menu wants it open.
+    asked: bool,
+    /// It was left to fight, which is the menu's to start.
+    fight: bool,
     /// The mechs aren't there to look at yet.
     waiting: bool,
     /// The look to go back to afterwards.
@@ -134,9 +132,13 @@ enum Press {
 #[derive(Component)]
 struct Pane;
 
+/// Everything that the hands do in the editor.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Working;
+
 pub fn plugin(app: &mut App) {
     app.insert_resource(Editor::new())
-        .add_systems(PreUpdate, systems().after(InputSystems))
+        .add_systems(PreUpdate, systems().in_set(Working).after(InputSystems))
         .add_plugins((screen::plugin, stage::plugin));
 }
 
@@ -144,6 +146,12 @@ pub fn plugin(app: &mut App) {
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
     // What opens it closes it too, so it opens last.
     ((point, steer, look_around).chain().run_if(open), enter.run_if(not(open)), try_on).chain()
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// A run condition.
@@ -167,11 +175,30 @@ impl Editor {
             cursor: None,
             slid: Vec2::ZERO,
             owed: Pointing::default(),
-            held: 0.0,
-            left: false,
+            held: Held::default(),
+            asked: false,
+            fight: false,
             waiting: false,
             was: Style::Art,
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn ask(&mut self) {
+        self.asked = true;
+    }
+
+    #[cfg(test)]
+    pub fn was_asked(&self) -> bool {
+        self.asked
+    }
+
+    /// Whether it was just left to fight.
+    pub fn take_fight(&mut self) -> bool {
+        std::mem::take(&mut self.fight)
     }
 
     /// The mech on show.
@@ -312,44 +339,9 @@ fn place_name(place: usize) -> String {
     format!("Garage {}", place + 1)
 }
 
-/// Everything that can be pressed, held or pushed.
-#[derive(SystemParam)]
-struct Hands<'w, 's> {
-    keys: Res<'w, ButtonInput<KeyCode>>,
-    mouse: Res<'w, ButtonInput<MouseButton>>,
-    pads: Query<'w, 's, &'static Gamepad>,
-}
-
-impl Hands<'_, '_> {
-    fn tapped(&self, keys: &[KeyCode], buttons: &[GamepadButton]) -> bool {
-        self.keys.any_just_pressed(keys.iter().copied())
-            || self.pads.iter().any(|pad| pad.any_just_pressed(buttons.iter().copied()))
-    }
-
-    /// -1 up and 1 down, as long as it is held.
-    fn down(&self) -> i32 {
-        let held = |keys: [KeyCode; 2], button| self.keys.any_pressed(keys) || self.pads.iter().any(|pad| pad.pressed(button));
-        let stick =
-            self.pads.iter().map(|pad| pad.left_stick().y).fold(0.0, |most: f32, y| if y.abs() > most.abs() { y } else { most });
-        let down = held([KeyCode::ArrowDown, KeyCode::KeyS], GamepadButton::DPadDown) || stick < -STICK_ARROW;
-        let up = held([KeyCode::ArrowUp, KeyCode::KeyW], GamepadButton::DPadUp) || stick > STICK_ARROW;
-        i32::from(down) - i32::from(up)
-    }
-}
-
-/// Opens from the pause screen.
-fn enter(
-    hands: Hands,
-    options: Res<Options>,
-    controls: Res<Controls>,
-    designs: Res<Designs>,
-    mut editor: ResMut<Editor>,
-    mut look: ResMut<Look>,
-) {
-    if std::mem::take(&mut editor.bypass_change_detection().left) {
-        return;
-    }
-    if controls.playing || options.scripted() || !hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
+/// Opens when the menu has asked for it.
+fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Look>) {
+    if !editor.asked {
         return;
     }
     *editor =
@@ -358,15 +350,14 @@ fn enter(
     look.wanted = Style::Art;
 }
 
-/// Back to the pause screen, or right into the fight.
+/// Back to the menu, or right into the fight.
 fn leave(editor: &mut Editor, designs: &mut Designs, sim: &mut Sim, controls: &mut Controls, look: &mut Look, fight: bool) {
-    (editor.open, editor.left, editor.trying, designs.tried) = (false, true, None, None);
+    (editor.open, editor.fight, editor.trying, designs.tried) = (false, fight, None, None);
     look.wanted = editor.was;
     designs.keep_for_next_time();
     if sim.refit(&designs.loadouts()) {
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }
-    controls.begin |= fight;
 }
 
 /// The mouse on the lists.
@@ -428,29 +419,13 @@ fn steer(
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
     mut look: ResMut<Look>,
-    mut was_down: Local<i32>,
 ) {
     let editor = editor.bypass_change_detection();
     if !editor.open {
         return;
     }
     let designs = designs.bypass_change_detection();
-    let down = hands.down();
-    // A quick tap can be down and up again within one frame, so a tap counts as well as a hold.
-    let tapped = i32::from(hands.tapped(&[KeyCode::ArrowDown, KeyCode::KeyS], &[GamepadButton::DPadDown]))
-        - i32::from(hands.tapped(&[KeyCode::ArrowUp, KeyCode::KeyW], &[GamepadButton::DPadUp]));
-    let mut step = tapped;
-    if tapped != 0 || down != *was_down {
-        editor.held = 0.0;
-        step = if tapped != 0 { tapped } else { down };
-    } else if down != 0 {
-        editor.held += time.delta_secs();
-        if editor.held > REPEAT_AFTER {
-            editor.held -= REPEAT_EVERY;
-            step = down;
-        }
-    }
-    *was_down = down;
+    let step = hands.down(&mut editor.held, time.delta_secs());
     let around = |at: usize, count: usize| (at as i32 + step).rem_euclid(count.max(1) as i32) as usize;
     if step != 0 {
         match editor.trying {
@@ -566,9 +541,8 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(Editor::new())
                 .insert_resource(Designs::kept_in(folder.clone(), &[None, None]))
-                .insert_resource(Sim::new(default(), default(), &[default(); 2]))
+                .insert_resource(Sim::new(default(), default(), default(), &[default(); 2]))
                 .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
-                .init_resource::<Options>()
                 .init_resource::<Loading>()
                 .init_resource::<Controls>()
                 .init_resource::<Time<Real>>()
@@ -578,6 +552,11 @@ mod tests {
                 .add_systems(Update, systems());
             let pad = app.world_mut().spawn(Gamepad::default()).id();
             Self { app, pad, folder }
+        }
+
+        fn open(&mut self) {
+            self.app.world_mut().resource_mut::<Editor>().ask();
+            self.app.update();
         }
 
         fn tap(&mut self, button: GamepadButton) {
@@ -623,9 +602,9 @@ mod tests {
 
     #[test]
     fn a_part_is_tried_first_and_then_fitted() {
-        use GamepadButton::{DPadDown, DPadRight, East, North, South, Start};
+        use GamepadButton::{DPadDown, DPadRight, East, South, Start};
         let mut play = Play::new("part");
-        play.tap(North);
+        play.open();
         assert!(play.editor().open);
         play.go(Row::Part(Slot::Torso));
         play.tap(DPadRight);
@@ -643,29 +622,15 @@ mod tests {
         let armor = |play: &Play| play.app.world().resource::<Sim>().world.rig(0).body.armor_max;
         let before = armor(&play);
         play.tap(Start);
-        assert!(!play.editor().open && play.app.world().resource::<Controls>().begin);
+        assert!(!play.editor().open && play.editor().fight);
         assert!(armor(&play) > before);
     }
 
     #[test]
-    fn the_key_that_leaves_does_not_open_it_again() {
-        let mut play = Play::new("leave");
-        let mut tab = || {
-            let mut keys = play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.clear();
-            keys.press(KeyCode::Tab);
-            keys.release(KeyCode::Tab);
-            play.app.update();
-            play.app.world().resource::<Editor>().open
-        };
-        assert_eq!([tab(), tab()], [true, false]);
-    }
-
-    #[test]
     fn what_is_saved_can_be_put_on_the_other_mech_and_is_there_the_next_time() {
-        use GamepadButton::{DPadRight, DPadUp, LeftTrigger, North, South, Start};
+        use GamepadButton::{DPadRight, DPadUp, LeftTrigger, South, Start};
         let mut play = Play::new("save");
-        play.tap(North);
+        play.open();
         play.go(Row::Paint(Paintable::Accent));
         play.tap(DPadRight);
         play.tap(DPadUp);

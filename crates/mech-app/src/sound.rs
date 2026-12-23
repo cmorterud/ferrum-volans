@@ -5,10 +5,11 @@ use crate::Options;
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hud::small;
+use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
-use mech_sound::{Bank, Director, Ears, Levels};
+use mech_sound::{Bank, Director, Ears, Levels, Play};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -87,7 +88,9 @@ fn play(
     view: Res<ViewTuning>,
     volume: Res<Volume>,
     camera: Single<&Transform, With<ChaseCamera>>,
+    mut menu: ResMut<Menu>,
 ) {
+    let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
     let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
         happened.clear();
         return;
@@ -109,6 +112,7 @@ fn play(
     for Happened(event) in happened.read() {
         director.hear(&sim.world, event, &ears).into_iter().for_each(|play| speakers.play(play));
     }
+    cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
     director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),

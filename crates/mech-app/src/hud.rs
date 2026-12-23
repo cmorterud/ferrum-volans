@@ -2,8 +2,6 @@
 
 use crate::Draw;
 use crate::Options;
-use crate::controls::Controls;
-use crate::design::Designs;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
@@ -26,7 +24,9 @@ E / RB (hold)          charge the afterburner, let go to launch
                        quick boost or pull back to break off
 C / B                  hover on and off, in the air
 X / L3                 boost on and off
-R restart   N next arena   Esc pause
+R restart   N next arena   Esc menu
+H / D-pad down         hide everything but the picture
+P / D-pad up           free camera, in free roam
 F11 full screen   V vsync
 M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look   F6 sharpness";
@@ -57,9 +57,7 @@ enum Piece {
     State,
     Frames,
     Help,
-    Waiting,
     Loading,
-    Invitation,
 }
 
 pub fn plugin(app: &mut App) {
@@ -85,7 +83,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         ..default()
     };
     commands.spawn((
-        middle.clone(),
+        middle,
         children![(Node { width: px(5), height: px(5), ..default() }, BackgroundColor(Color::srgba(0.6, 1.0, 0.9, 0.9)))],
     ));
     let bar = |piece: Piece, height: f32, color: Color| {
@@ -157,12 +155,6 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
     // Nobody is at the keys in a scripted run, and they would cover its pictures.
     let keys = if options.scripted() { Visibility::Hidden } else { Visibility::Inherited };
     commands.spawn((keys, Piece::Help, Text::new(help(loadout)), small(14.0), grey, corner(auto(), px(14))));
-    commands.spawn((
-        Piece::Waiting,
-        middle,
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        children![(Piece::Invitation, Text::new("Getting ready"), small(30.0), TextLayout::justify(Justify::Center))],
-    ));
     let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
     commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
 }
@@ -234,7 +226,6 @@ fn words(
     stats: Res<FrameStats>,
     look: Res<Look>,
     loading: Res<Loading>,
-    designs: Res<Designs>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -275,16 +266,10 @@ fn words(
             Piece::Loading => String::new(),
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
+            Piece::Score if sim.alone() => "free roam".to_string(),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 format!("you {} : {lost} bot", mech.kills)
-            }
-            Piece::Invitation if loading.ready => {
-                let [own, rival] = designs.chosen.each_ref().map(|design| &design.name);
-                format!(
-                    "Click to play, or press A on a pad\nTab or Y: build your mech\nN: another arena\n\nYou: {own}     Bot: {rival}\nArena: {}",
-                    sim.place().name()
-                )
             }
             Piece::WeaponName(slot) => label(mech.loadout.weapon(*slot)).0.into(),
             Piece::Help => help(&mech.loadout),
@@ -297,14 +282,10 @@ fn words(
     }
 }
 
-fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, controls: Res<Controls>, mut pieces: Query<(&Piece, &mut Visibility)>) {
+fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, mut pieces: Query<(&Piece, &mut Visibility)>) {
     for (piece, mut visibility) in &mut pieces {
         if *piece == Piece::Help && keys.just_pressed(KeyCode::F1) {
             *visibility = if *visibility == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
-        }
-        if *piece == Piece::Waiting {
-            let wanted = if controls.playing { Visibility::Hidden } else { Visibility::Inherited };
-            visibility.set_if_neq(wanted);
         }
     }
 }

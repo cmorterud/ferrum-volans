@@ -1,0 +1,143 @@
+//! `--tour FOLDER`: goes through the menu by itself, as if somebody pressed the keys, and saves what
+//! it shows. That is how to see the menu on a machine with nobody at it, and where the pictures of the
+//! places in the menu come from: it saves those without any words on them, as `place-NAME.png`.
+//!
+//! With `--film` it saves every frame, 30 for each second.
+
+use crate::Options;
+use crate::camera::ChaseCamera;
+use crate::menu::Menu;
+use crate::offscreen::Offscreen;
+use crate::resolution::Picture;
+use crate::sim::Sim;
+use bevy::input::InputSystems;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
+use bevy::time::TimeUpdateStrategy;
+use mech_sim::Place;
+use std::time::Duration;
+
+enum Step {
+    Press(KeyCode),
+    /// Goes on for so many seconds.
+    Rest(f32),
+    /// Until the place is there to look at.
+    Ready,
+    /// Saves the screen under this name.
+    Shot(&'static str),
+    /// Saves the picture of the place, without what lies on top.
+    Card(Place),
+}
+
+use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyH, KeyP, Tab};
+use Step::{Card, Press, Ready, Rest, Shot};
+
+fn steps() -> Vec<Step> {
+    let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
+    steps.extend([Press(ArrowDown), Rest(0.5), Press(ArrowDown), Rest(0.6), Press(Enter), Rest(1.0), Shot("settings")]);
+    steps.extend([Press(Escape), Rest(0.8), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(0.3), Press(Enter)]);
+    steps.extend([Rest(2.2), Shot("deploy")]);
+    // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
+    for index in 1..=Place::ALL.len() {
+        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card(Place::ALL[index % Place::ALL.len()]), Rest(1.0)]);
+        if index == 1 {
+            steps.push(Shot("deploy-other"));
+        }
+    }
+    steps.extend([Press(ArrowDown), Rest(0.4), Press(ArrowRight), Rest(0.4), Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
+    steps.extend([Press(Enter), Rest(1.4), Shot("free-roam"), Press(KeyP), Rest(0.4), Shot("free-camera"), Press(KeyH)]);
+    steps.extend([Rest(0.4), Shot("nothing-but-the-picture"), Press(KeyH), Press(KeyP), Press(Escape), Rest(1.0), Shot("pause")]);
+    steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Escape), Rest(0.8), Shot("back-from-the-hangar")]);
+    steps
+}
+
+#[derive(Resource)]
+struct Tour {
+    steps: std::vec::IntoIter<Step>,
+    now: Option<Step>,
+    /// Seconds spent on this step.
+    spent: f32,
+    pressed: Option<KeyCode>,
+    frame: u32,
+}
+
+pub fn plugin(app: &mut App) {
+    if app.world().resource::<Options>().tour.is_some() {
+        let mut steps = steps().into_iter();
+        app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
+            .add_systems(First, pace)
+            .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working));
+    }
+}
+
+/// The clock goes by frames and not by how long they take, except that a place may take its time.
+fn pace(options: Res<Options>, menu: Res<Menu>, sim: Res<Sim>, mut clock: ResMut<TimeUpdateStrategy>) {
+    let step = match (menu.is_waiting() && sim.place() == menu.place, options.film) {
+        (true, _) => 0.005,
+        (false, true) => 1.0 / 30.0,
+        (false, false) => 0.05,
+    };
+    *clock = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(step));
+}
+
+fn walk(
+    mut commands: Commands,
+    options: Res<Options>,
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    offscreen: Option<Res<Offscreen>>,
+    picture: Res<Picture>,
+    saving: Query<(), With<Capturing>>,
+    mut camera: Single<&mut Camera, With<ChaseCamera>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut tour: ResMut<Tour>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(folder) = &options.tour else { return };
+    let screen = || offscreen.as_ref().map_or_else(Screenshot::primary_window, |to| Screenshot::image(to.image.clone()));
+    let mut save = |shot: Screenshot, name: String| {
+        commands.spawn(shot).observe(save_to_disk(folder.join(name)));
+    };
+    if options.film && !menu.is_waiting() {
+        save(screen(), format!("frame-{:05}.png", tour.frame));
+        tour.frame += 1;
+    }
+    // Only what is saved has to be drawn, which is far quicker without a graphics card.
+    let seen = options.film || menu.is_waiting() || matches!(tour.now, Some(Ready | Shot(_) | Card(_)));
+    if camera.is_active != seen {
+        camera.is_active = seen;
+    }
+    if let Some(key) = tour.pressed.take() {
+        keys.release(key);
+    }
+    tour.spent += time.delta_secs();
+    let done = match &tour.now {
+        None => {
+            // What was asked for last is still on its way to the disk.
+            if saving.is_empty() && tour.spent > 1.0 {
+                exit.write(AppExit::Success);
+            }
+            return;
+        }
+        Some(Press(key)) => {
+            keys.press(*key);
+            tour.pressed = Some(*key);
+            true
+        }
+        Some(Rest(seconds)) => tour.spent >= *seconds,
+        Some(Ready) => menu.is_live(),
+        Some(Shot(name)) => {
+            save(screen(), format!("{name}.png"));
+            true
+        }
+        Some(Card(place)) => {
+            save(Screenshot::image(picture.0.clone()), format!("place-{}.png", place.name()));
+            true
+        }
+    };
+    if done {
+        info!("tour: {} steps left", tour.steps.len());
+        tour.now = tour.steps.next();
+        tour.spent = 0.0;
+    }
+}

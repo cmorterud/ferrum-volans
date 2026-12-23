@@ -66,6 +66,8 @@ pub struct Options {
     /// Goes through the menu by itself and saves what it shows here, every frame of it with `film`.
     pub tour: Option<std::path::PathBuf>,
     pub film: bool,
+    /// With `tour`, goes to the hangar and nowhere else.
+    pub hangar: bool,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
     /// The player's mech and the bot's.
@@ -92,7 +94,7 @@ fn usage() -> String {
     [--roam | --battle | --battle-of FULLxLIGHT] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -138,6 +140,7 @@ impl Options {
                 }
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
+                "--hangar" => options.hangar = true,
                 "--no-vsync" => options.no_vsync = true,
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
@@ -186,8 +189,8 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if options.film && options.tour.is_none() {
-            return Err("--film only works with --tour".into());
+        if (options.film || options.hangar) && options.tour.is_none() {
+            return Err("--film and --hangar only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());

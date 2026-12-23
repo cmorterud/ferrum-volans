@@ -4,6 +4,7 @@
 //!
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
+//! With `--hangar` it only goes through the pages of the hangar.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -36,7 +37,7 @@ enum Step {
     Page,
 }
 
-use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
+use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
 use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
@@ -77,6 +78,23 @@ fn steps() -> Vec<Step> {
     steps
 }
 
+/// Every page of the hangar, and a few things changed on the way.
+fn hangar() -> Vec<Step> {
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(Enter), Rest(1.0), Shot("hangar")];
+    let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
+    steps.extend([Press(ArrowLeft), Rest(0.4)]);
+    // Halves, seen before they are picked, and then a part by itself.
+    steps.extend(down(5).chain([Press(ArrowRight), Rest(0.1)]).chain(down(4)).chain([
+        Rest(1.0),
+        Shot("hangar-pattern"),
+        Press(Enter),
+    ]));
+    steps.extend([Rest(0.2)].into_iter().chain(down(7)).chain([Press(ArrowRight), Rest(0.1)]).chain(down(3)));
+    steps.extend([Press(Enter), Rest(0.2)].into_iter().chain(down(1)).chain([Press(ArrowRight), Rest(0.1)]));
+    steps.extend(down(4).chain([Rest(1.0), Shot("hangar-part")]));
+    steps
+}
+
 #[derive(Resource)]
 struct Tour {
     steps: std::vec::IntoIter<Step>,
@@ -89,7 +107,7 @@ struct Tour {
 
 pub fn plugin(app: &mut App) {
     if app.world().resource::<Options>().tour.is_some() {
-        let mut steps = steps().into_iter();
+        let mut steps = if app.world().resource::<Options>().hangar { hangar() } else { steps() }.into_iter();
         app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
             .add_systems(First, pace)
             .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working));

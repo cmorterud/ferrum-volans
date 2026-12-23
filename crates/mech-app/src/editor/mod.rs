@@ -12,7 +12,7 @@ mod screen;
 mod stage;
 
 use crate::controls::Controls;
-use crate::design::{self, Design, Designs, Garage};
+use crate::design::{self, Coat, Design, Designs, Garage};
 use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
@@ -37,30 +37,56 @@ enum Row {
     /// A whole design to start from.
     Design,
     Part(Slot),
+    /// What of the mech the rows after it paint.
+    Where,
     Paint(Paintable),
+    Pattern,
+    Finish,
     Wear,
+    Weather,
     Keep,
     Fight,
 }
 
-const ROWS: &[Row] = &[
-    Row::Design,
-    Row::Part(Slot::Head),
-    Row::Part(Slot::Torso),
-    Row::Part(Slot::Arms),
-    Row::Part(Slot::Legs),
-    Row::Part(Slot::Engines),
-    Row::Part(Slot::RightHand),
-    Row::Part(Slot::LeftHand),
-    Row::Part(Slot::Shoulders),
-    Row::Paint(Paintable::Armor),
-    Row::Paint(Paintable::Accent),
-    Row::Paint(Paintable::Bone),
-    Row::Paint(Paintable::Sensor),
-    Row::Wear,
-    Row::Keep,
-    Row::Fight,
+/// The rows on the left, a page of them at a time.
+const PAGES: &[(&str, &[Row])] = &[
+    (
+        "Build",
+        &[
+            Row::Design,
+            Row::Part(Slot::Head),
+            Row::Part(Slot::Torso),
+            Row::Part(Slot::Arms),
+            Row::Part(Slot::Legs),
+            Row::Part(Slot::Engines),
+            Row::Part(Slot::RightHand),
+            Row::Part(Slot::LeftHand),
+            Row::Part(Slot::Shoulders),
+            Row::Keep,
+            Row::Fight,
+        ],
+    ),
+    (
+        "Paint",
+        &[
+            Row::Where,
+            Row::Paint(Paintable::Armor),
+            Row::Paint(Paintable::Accent),
+            Row::Paint(Paintable::Bone),
+            Row::Paint(Paintable::Sensor),
+            Row::Pattern,
+            Row::Paint(Paintable::Second),
+            Row::Finish,
+            Row::Wear,
+            Row::Weather,
+            Row::Keep,
+            Row::Fight,
+        ],
+    ),
 ];
+
+/// What a choice does to a design.
+type Changed = Box<dyn Fn(&mut Design)>;
 
 /// One line of the list on the right.
 #[derive(Clone, Debug)]
@@ -79,6 +105,8 @@ enum Gives {
     Design(Box<Design>),
     /// This mech is kept in that place of the garage.
     Kept(usize),
+    /// What is painted from now on: a part, or all of it.
+    Where(Option<Slot>),
 }
 
 #[derive(Resource)]
@@ -86,7 +114,11 @@ pub struct Editor {
     open: bool,
     /// Which mech is on show: the player's, or the bot's.
     who: usize,
+    page: usize,
+    /// Its place on the page.
     row: usize,
+    /// What the paint goes on, if not on the whole mech.
+    part: Option<Slot>,
     /// The choice that is being tried, while the list on the right is the one in use.
     trying: Option<usize>,
     /// It was pointed at with the mouse, so it ends when the mouse goes elsewhere.
@@ -124,6 +156,7 @@ struct Pointing {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
     Mech(usize),
+    Page(usize),
     Row(usize),
     Choice(usize),
 }
@@ -164,7 +197,9 @@ impl Editor {
         Self {
             open: false,
             who: 0,
+            page: 0,
             row: 0,
+            part: None,
             trying: None,
             pointed: false,
             garage: std::array::from_fn(|_| Ok(None)),
@@ -208,9 +243,25 @@ impl Editor {
 
     /// The slot that is being looked at, if it is one.
     pub fn slot(&self) -> Option<Slot> {
-        match ROWS[self.row] {
+        match self.row() {
             Row::Part(slot) => Some(slot),
-            _ => None,
+            Row::Design | Row::Keep | Row::Fight => None,
+            _ => self.part,
+        }
+    }
+
+    fn rows(&self) -> &'static [Row] {
+        PAGES[self.page].1
+    }
+
+    fn row(&self) -> Row {
+        self.rows()[self.row]
+    }
+
+    fn turn_page(&mut self, page: usize) {
+        if self.page != page {
+            self.go_to(0);
+            self.page = page;
         }
     }
 
@@ -243,7 +294,23 @@ impl Editor {
             }
             gives(other)
         };
-        match ROWS[self.row] {
+        // One of a few kinds of something, or leaving it as it is otherwise.
+        let kinds = |own: Option<&'static str>, all: &mut dyn Iterator<Item = (&'static str, &'static str, Changed)>| {
+            let own = own.map(|name| Choice {
+                name: name.into(),
+                about: String::new(),
+                color: None,
+                gives: Gives::Design(Box::new(now.clone())),
+                chosen: true,
+            });
+            let all = all.map(|(name, about, change)| {
+                let (chosen, gives) = but(&*change);
+                Choice { name: self.or_the_rest(name), about: about.into(), color: None, gives, chosen }
+            });
+            own.into_iter().chain(all).collect()
+        };
+        let part = self.part;
+        match self.row() {
             Row::Design => {
                 let kept = self.garage.iter().flatten().flatten().cloned();
                 let all = design::built_in().map(|design| (design, "comes with the game")).chain(kept.map(|own| (own, "yours")));
@@ -261,30 +328,63 @@ impl Editor {
                     Choice { name: item.name.into(), about: item.about.into(), color: None, gives, chosen }
                 })
                 .collect(),
+            Row::Where => {
+                let about = |slot: Option<Slot>| match slot {
+                    None => "but for the parts with paint of their own".into(),
+                    Some(_) if *now.paint.at(slot) != Coat::default() => "has paint of its own".into(),
+                    Some(slot) => now.loadout.get(slot).name.into(),
+                };
+                let all = std::iter::once(None).chain(Slot::ALL.map(Some));
+                let choice = |slot: Option<Slot>| Choice {
+                    name: slot.map_or("The whole mech", screen::slot_name).into(),
+                    about: about(slot),
+                    color: None,
+                    gives: Gives::Where(slot),
+                    chosen: slot == self.part,
+                };
+                all.map(choice).collect()
+            }
             Row::Paint(place) => {
-                let own = place.of(&now.paint).filter(|color| !place.colors().any(|(_, known)| known == *color));
+                let own = place.of(now.paint.at(part)).filter(|color| !place.colors().any(|(_, known)| known == *color));
                 let own = own.map(|color| ("Its own", Some(color)));
                 let named = place.colors().map(|(name, color)| (name, Some(color)));
                 own.into_iter()
                     .chain([("As it comes", None)])
                     .chain(named)
                     .map(|(name, color)| {
-                        let (chosen, gives) = but(&|design| *place.place(&mut design.paint) = color);
+                        let (chosen, gives) = but(&|design| *place.place(design.paint.at_mut(part)) = color);
                         let color = color.map(|color| Color::from(color.with_alpha(1.0)));
-                        Choice { name: name.into(), about: String::new(), color, gives, chosen }
+                        Choice { name: self.or_the_rest(name), about: String::new(), color, gives, chosen }
                     })
                     .collect()
             }
+            Row::Pattern => kinds(
+                None,
+                &mut palette::PATTERNS.iter().map(|&(name, about, pattern)| {
+                    (name, about, Box::new(move |design: &mut Design| design.paint.at_mut(part).pattern = pattern) as Changed)
+                }),
+            ),
+            Row::Finish => kinds(
+                None,
+                &mut palette::FINISHES.iter().map(|&(name, about, finish)| {
+                    (name, about, Box::new(move |design: &mut Design| design.paint.at_mut(part).finish = finish) as Changed)
+                }),
+            ),
+            Row::Weather => kinds(
+                None,
+                &mut palette::WEATHERS.iter().map(|&(name, about, weather)| {
+                    (name, about, Box::new(move |design: &mut Design| design.paint.at_mut(part).weather = weather) as Changed)
+                }),
+            ),
             Row::Wear => {
-                let worn = now.paint.wear;
+                let worn = now.paint.at(part).wear;
                 let known = palette::WEAR.iter().any(|(.., wear)| *wear == worn);
-                let own = (!known).then_some(("Its own", "", worn));
-                let all = own.into_iter().chain(palette::WEAR.iter().copied());
-                all.map(|(name, about, wear)| {
-                    let (chosen, gives) = but(&|design| design.paint.wear = wear);
-                    Choice { name: name.into(), about: about.into(), color: None, gives, chosen }
-                })
-                .collect()
+                kinds(
+                    (!known).then_some("Its own"),
+                    &mut palette::WEAR.iter().map(|&(name, about, wear)| {
+                        (name, about, Box::new(move |design: &mut Design| design.paint.at_mut(part).wear = wear) as Changed)
+                    }),
+                )
             }
             Row::Keep => self
                 .garage
@@ -303,6 +403,11 @@ impl Editor {
                 .collect(),
             Row::Fight => Vec::new(),
         }
+    }
+
+    /// What leaves a part's paint alone makes it like the rest of the mech.
+    fn or_the_rest(&self, name: &str) -> String {
+        if self.part.is_some() && name == "As it comes" { "As the rest" } else { name }.into()
     }
 
     /// Moves to the choices, on the one the mech has.
@@ -331,6 +436,7 @@ impl Editor {
                 };
                 self.garage = designs.garage();
             }
+            Gives::Where(part) => self.part = part,
         }
     }
 }
@@ -344,8 +450,15 @@ fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Loo
     if !editor.asked {
         return;
     }
-    *editor =
-        Editor { open: true, garage: designs.garage(), was: look.wanted, row: editor.row, who: editor.who, ..Editor::new() };
+    *editor = Editor {
+        open: true,
+        garage: designs.garage(),
+        was: look.wanted,
+        page: editor.page,
+        row: editor.row,
+        who: editor.who,
+        ..Editor::new()
+    };
     // There is nothing to see of a paint, and little of a part, on grey blocks.
     look.wanted = Style::Art;
 }
@@ -399,9 +512,10 @@ fn point(
         }
         Some(Press::Choice(choice)) if !editor.dragging => (editor.trying, editor.pointed) = (Some(choice), true),
         Some(Press::Mech(who)) if owed.clicked => editor.turn_to(who),
+        Some(Press::Page(page)) if owed.clicked => editor.turn_page(page),
         Some(Press::Row(row)) if owed.clicked => {
             editor.go_to(row);
-            if ROWS[row] == Row::Fight {
+            if editor.row() == Row::Fight {
                 leave(editor, &mut designs, &mut sim, &mut controls, &mut look, true);
             }
         }
@@ -433,7 +547,7 @@ fn steer(
                 let count = editor.choices(designs).len();
                 (editor.trying, editor.pointed) = (Some(around(at, count)), false);
             }
-            None => editor.go_to(around(editor.row, ROWS.len())),
+            None => editor.go_to(around(editor.row, editor.rows().len())),
         }
     }
 
@@ -443,7 +557,7 @@ fn steer(
     let back = hands.tapped(&[KeyCode::Escape, KeyCode::Backspace], &[GamepadButton::East]);
     if hands.tapped(&[KeyCode::KeyQ, KeyCode::KeyE], &[GamepadButton::LeftTrigger, GamepadButton::RightTrigger]) {
         editor.turn_to(1 - editor.who);
-    } else if hands.tapped(&[], &[GamepadButton::Start]) || (picks && ROWS[editor.row] == Row::Fight) {
+    } else if hands.tapped(&[], &[GamepadButton::Start]) || (picks && editor.row() == Row::Fight) {
         leave(editor, designs, &mut sim, &mut controls, &mut look, true);
     } else if hands.tapped(&[KeyCode::Tab], &[]) || (back && editor.trying.is_none()) {
         leave(editor, designs, &mut sim, &mut controls, &mut look, false);
@@ -456,6 +570,8 @@ fn steer(
         }
     } else if picks || right {
         editor.start_trying(designs);
+    } else if left {
+        editor.turn_page((editor.page + 1) % PAGES.len());
     }
 }
 
@@ -499,7 +615,7 @@ fn try_on(
     let now = Shows {
         open: editor.open,
         who: editor.who,
-        row: editor.row,
+        at: (editor.page, editor.row, editor.part),
         trying: editor.trying,
         waiting,
         note: editor.note.clone(),
@@ -517,7 +633,7 @@ fn try_on(
 struct Shows {
     open: bool,
     who: usize,
-    row: usize,
+    at: (usize, usize, Option<Slot>),
     trying: Option<usize>,
     waiting: bool,
     note: String,
@@ -527,6 +643,8 @@ struct Shows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::Paint;
+    use mech_art::coats::Pattern;
 
     /// The editor without a window or anything drawn, played with a pad.
     struct Play {
@@ -575,7 +693,10 @@ mod tests {
 
         /// To a row, from wherever the list is.
         fn go(&mut self, row: Row) {
-            while ROWS[self.editor().row] != row {
+            while !self.editor().rows().contains(&row) {
+                self.tap(GamepadButton::DPadLeft);
+            }
+            while self.editor().row() != row {
                 self.tap(GamepadButton::DPadDown);
             }
         }
@@ -640,7 +761,7 @@ mod tests {
         play.tap(South);
         assert!(play.editor().note.contains("Garage 1"), "{}", play.editor().note);
         let painted = play.designs().chosen[0].clone();
-        assert!(painted.paint.accent.is_some());
+        assert!(painted.paint.whole.accent.is_some());
 
         play.tap(LeftTrigger);
         play.go(Row::Design);
@@ -653,12 +774,33 @@ mod tests {
     }
 
     #[test]
+    fn a_part_gets_paint_of_its_own_and_loses_it_again() {
+        use GamepadButton::{DPadDown, DPadRight, DPadUp, South};
+        let mut play = Play::new("paint");
+        play.open();
+        play.go(Row::Where);
+        play.tap(DPadRight);
+        play.tap(DPadDown);
+        play.tap(South);
+        play.go(Row::Pattern);
+        play.tap(DPadRight);
+        [DPadDown, DPadDown, South].into_iter().for_each(|button| play.tap(button));
+        let paint = &play.designs().chosen[0].paint;
+        assert_eq!((paint.parts[0].pattern, &paint.whole), (Some(Pattern::Splinter), &Coat::default()));
+        play.tap(DPadRight);
+        [DPadUp, DPadUp, South].into_iter().for_each(|button| play.tap(button));
+        assert_eq!(play.designs().chosen[0].paint, Paint::default());
+    }
+
+    #[test]
     fn every_row_has_the_choice_the_mech_already_has() {
         let designs = Designs::named(&[None, Some(Design::find("kestrel").unwrap())]);
-        for who in 0..2 {
-            for row in (0..ROWS.len()).filter(|row| !matches!(ROWS[*row], Row::Keep | Row::Fight)) {
-                let choices = Editor { who, row, ..Editor::new() }.choices(&designs);
-                assert_eq!(choices.iter().filter(|choice| choice.chosen).count(), 1, "{:?} of mech {who}", ROWS[row]);
+        for (page, (_, rows)) in PAGES.iter().enumerate() {
+            for (row, kind) in rows.iter().enumerate().filter(|(_, kind)| !matches!(kind, Row::Keep | Row::Fight)) {
+                for (who, part) in [(0, None), (1, None), (1, Some(Slot::Legs))] {
+                    let choices = Editor { who, page, row, part, ..Editor::new() }.choices(&designs);
+                    assert_eq!(choices.iter().filter(|choice| choice.chosen).count(), 1, "{kind:?} of {part:?} of mech {who}");
+                }
             }
         }
     }

@@ -23,10 +23,10 @@ use mech_art::{
     ArtPlugin,
     fx::{self, Fx, FxMaterial},
     impacts,
-    kit::Kit,
+    kit::{Kit, ZONES},
     loose::{self, Loose},
     mech::{Drive, Mech as Body, PLACES},
-    models::{self, Models, Workshop},
+    models::{self, Models, Rehearsal, Workshop},
     moves::{STEP, Spray},
     places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
     sky,
@@ -59,7 +59,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<SkyLight>()
         .add_systems(PreUpdate, (move_on, bring_in).chain().after(bevy::input::InputSystems))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
-        .add_systems(Update, keep_sky_light.run_if(art_shows))
+        .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
             Update,
             (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
@@ -177,7 +177,15 @@ fn build(
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
+    scenery.workshop.rehearse(&mut commands, root);
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
+}
+
+/// Once everything has been drawn, what was only there for that can go.
+fn end_rehearsal(mut commands: Commands, loading: Res<Loading>, look: Res<Look>, tiny: Query<Entity, With<Rehearsal>>) {
+    if loading.ready && look.shown == Style::Art {
+        tiny.iter().for_each(|tiny| commands.entity(tiny).despawn());
+    }
 }
 
 fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
@@ -266,7 +274,7 @@ fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
 
 /// Puts together the body of a mech that hasn't had one.
 fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
-    let body = workshop.mech(commands, root, &made.livery, &made.kit);
+    let body = workshop.mech(commands, root, &made.liveries, &made.kit);
     commands.entity(body).insert(made).insert(Drawn {
         mech,
         act: Act::default(),
@@ -282,13 +290,13 @@ fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made:
 #[derive(Component, Clone, PartialEq)]
 struct Made {
     kit: Kit,
-    livery: Livery,
+    liveries: [Livery; ZONES],
 }
 
 impl Made {
     fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
-        let (kit, livery) = designs.of(fight.role(mech));
-        Self { kit, livery }
+        let (kit, liveries) = designs.of(fight.role(mech));
+        Self { kit, liveries }
     }
 }
 
@@ -316,7 +324,7 @@ fn rebuild(
         if *made == wanted {
             continue;
         }
-        let new = workshop.mech(&mut commands, root.0, &wanted.livery, &wanted.kit);
+        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit);
         let fresh = Drawn { mech: drawn.mech, act: Act::default(), spray: Spray::new(0), posed: false, present: true };
         let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
         commands.entity(new).insert((wanted, drawn));

@@ -86,6 +86,11 @@ impl Shape {
         self.triangles.is_empty()
     }
 
+    /// The lowest and the highest corner of the box it is in.
+    pub(crate) fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.whole.map(|whole| (whole.min, whole.max))
+    }
+
     pub fn middle(&self) -> Vec3 {
         self.whole.map_or(Vec3::ZERO, |whole| (whole.min + whole.max) / 2.0)
     }

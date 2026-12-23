@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use mech_art::{
+    extras::Extras,
     kit::{Kit, ZONES},
     marks::Marks,
     mech::Mech,
@@ -32,7 +33,7 @@ pub fn look(name: &str) -> Option<Look> {
                 left_hand: "volute",
                 ..default()
             };
-            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default() })
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
         _ => None,
     }

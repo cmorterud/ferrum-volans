@@ -146,6 +146,12 @@ pub(crate) fn place_on_mech(mesh: &mut Mesh, pivot: Vec3) {
     }
 }
 
+/// Leaves only the numbers of the paints, so that a copy can go somewhere else on the mech.
+pub(crate) fn forget_place(mesh: &mut Mesh) {
+    let Some(VertexAttributeValues::Float32x2(own)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1) else { return };
+    own.iter_mut().for_each(|own| *own = [own[0].round(), 0.0]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

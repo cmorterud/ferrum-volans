@@ -39,11 +39,11 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Quick boost | Shift | LT |
 | Laser cannon | Left click | RT |
 | Missile barrage | Right click | X |
-| Plasma volley | Q | Y |
+| Plasma volley | Q, or the near button on the side of the mouse | Y |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
-| Open or close the chest, with a `portcullis` torso | G | D-pad left |
-| Spend the core, once it is full | Z | D-pad up |
+| Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
+| Spend the core, once it is full | Z, or the far side button | D-pad up |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -69,6 +69,10 @@ down with C (or the triggers), four times as fast with Shift (or RB). The wheel,
 
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
+
+The row over the bars has every weapon with its key. The key lights up when the weapon is loaded, something is locked, and that is near
+enough for it to tell. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the
+F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: quick boost on `DODGE`.
@@ -385,6 +389,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
   says what flies when each weapon strikes each kind of surface.
+- The row of weapons over the bars is `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place in it: a name, a key,
+  how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may

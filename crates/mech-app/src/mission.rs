@@ -6,6 +6,7 @@ use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
+use crate::outrush;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -40,6 +41,8 @@ enum Piece {
     Left,
     /// How high a place that falls still is.
     Height,
+    /// What the air is about to do to whoever is in it.
+    Air,
     /// What to do with the great shot.
     Shot,
     Verdict,
@@ -87,7 +90,12 @@ fn build(mut commands: Commands) {
     commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
         all.spawn((
             across(px(30)),
-            children![words(Piece::Order, 22.0, GOLD), words(Piece::Left, 18.0, PALE), words(Piece::Height, 18.0, PALE)],
+            children![
+                words(Piece::Order, 22.0, GOLD),
+                words(Piece::Left, 18.0, PALE),
+                words(Piece::Height, 18.0, PALE),
+                words(Piece::Air, 26.0, GOLD)
+            ],
         ));
         all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
         let track = Node { width: px(420), height: px(12), padding: UiRect::all(px(2)), ..default() };
@@ -199,6 +207,13 @@ fn tell(
                 }
                 None => String::new(),
             },
+            Piece::Air if running => match outrush::warning(&sim.world) {
+                Some((said, grave)) => {
+                    color.set_if_neq(TextColor(if grave { LOST } else { GOLD }));
+                    said
+                }
+                None => String::new(),
+            },
             Piece::Shot if running && sim.world.has_great_shot() => {
                 if mission.shot.burning > 0 {
                     String::new()
@@ -268,6 +283,7 @@ fn mark(
                 Some(at) => vec3(at) + Vec3::Y * 9.0,
                 None => Vec3::new(0.0, 60.0, z as f32),
             }),
+            Some(Objective::Upwind(z)) => goals.push(Vec3::new(0.0, 40.0, z as f32)),
             Some(Objective::Take(_)) => goals.extend(sim.world.great_cannon().map(vec3)),
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());

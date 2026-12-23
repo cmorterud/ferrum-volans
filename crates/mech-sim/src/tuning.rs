@@ -634,8 +634,8 @@ tuning! {
         air_out = "7", "0.5" ..= "60" by "0.5" "s", "OUTSIDE: how long the player has to get back in";
         wreck_gap = "0.55", "0.05" ..= "20" by "0.05" "s", "WRECKAGE: from one piece to the next, at least. Up to twice that, and half of it in a gust";
         wreck_damage = "100", "0" ..= "500" by "5" "% of normal", "WRECKAGE: what being struck by it costs";
-        anchor_armor = "1000", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
-        ram_armor = "1500", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
+        anchor_armor = "1400", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
+        ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }
 }
 

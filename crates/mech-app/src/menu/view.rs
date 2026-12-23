@@ -123,6 +123,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/gravamen.jpg"),
             card: include_bytes!("../../assets/places/gravamen-card.jpg"),
         },
+        Place::Bulkhead => Showing {
+            name: "The Bulkhead",
+            about: "The end of a colony, with its wall torn open.",
+            from: Vec3::new(-150.0, 120.0, -90.0),
+            to: Vec3::new(20.0, 235.0, -800.0),
+            picture: include_bytes!("../../assets/places/bulkhead.jpg"),
+            card: include_bytes!("../../assets/places/bulkhead-card.jpg"),
+        },
     }
 }
 
@@ -152,6 +160,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Perigee => Briefing {
             name: "Perigee",
             about: "A fortress nine kilometres long is falling to Earth. Fly in through its stern and out at its bow, and break the four drives that push it down. Then get ahead of what is left, take the great cannon that waits there, and shoot it down from straight in front.",
+        },
+        MissionKind::Blowout => Briefing {
+            name: "Blowout",
+            about: "The wall of a colony breaks open, and all of its air wants out. Fight your way up the wind, cut the machine in the hole loose and let the doors fall shut. Look up the wind: what it tears off comes past you. Behind a building it hardly pulls.",
         },
     }
 }

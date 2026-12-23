@@ -42,7 +42,7 @@ pub enum Piece {
     Top(usize),
 }
 
-pub(crate) const PARTS: &[(Piece, Solid)] = &[
+pub(crate) const PIECES: &[(Piece, Solid)] = &[
     (Piece::Plug, block(0, WALL - THICK / 2, 2 * MOUTH, THICK, 0, 460)),
     (Piece::Crowbar, block(0, -838, 96, 96, 0, 240)),
     (Piece::Crowbar, block(0, -774, 44, 32, 60, 200)),
@@ -394,7 +394,7 @@ const fn doors(gap: i32) -> [Solid; 2] {
 /// Everything that stands only for a while.
 pub(crate) fn parts() -> impl Iterator<Item = (Piece, Solid)> {
     let doors = GAPS.iter().enumerate().flat_map(|(place, gap)| doors(*gap).map(|solid| (Piece::Door(place), solid)));
-    PARTS.iter().copied().chain(doors)
+    PIECES.iter().copied().chain(doors)
 }
 
 /// Everything there that can be shot at. The rams come last.

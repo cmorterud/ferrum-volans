@@ -468,7 +468,7 @@ fn rumble(
             EventKind::NearMiss { close, .. } => (0.0, 0.2 + 0.5 * close.to_num::<f32>(), 0.07),
             EventKind::NerveFull => (0.4, 0.7, 0.3),
             EventKind::Reprisal => (1.0, 1.0, 0.6),
-            EventKind::Rammed { .. } => (1.0, 1.0, 0.45),
+            EventKind::Rammed { .. } | EventKind::Slammed { .. } => (1.0, 1.0, 0.45),
             EventKind::Staggered => (1.0, 1.0, 0.5),
             EventKind::Struck { .. } => (1.0, 1.0, 0.7),
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),

@@ -49,7 +49,7 @@ pub struct Models {
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
     /// What only the place being fought in needs.
-    place: Option<Handle<Gltf>>,
+    place: Vec<Handle<Gltf>>,
     pub textures: Textures,
     stencils: Option<Stencils>,
     emblems: Option<Handle<Image>>,
@@ -144,7 +144,7 @@ impl Models {
 
     /// Goes to another place: lets go of what only the last one needed.
     pub fn go_to(&mut self, own: Own) {
-        if let Some(last) = &self.place {
+        for last in &self.place {
             self.prepared.retain(|file| *file != last.id());
             self.built.retain(|_, (file, _)| *file != last.id());
         }
@@ -270,7 +270,7 @@ pub fn prepare(
     if work.meshes.is_empty() && work.images.is_empty() {
         models.work = None;
         // The fight may have gone to another place meanwhile, whose own models are then next.
-        models.ready = models.pictures && models.place.as_ref().is_none_or(|own| models.prepared.contains(&own.id()));
+        models.ready = models.pictures && models.place.iter().all(|own| models.prepared.contains(&own.id()));
     }
 }
 
@@ -804,8 +804,8 @@ impl Workshop<'_> {
 
     /// The meshes of one of the place's own models, each with the name of its material.
     pub fn pieces(&self, name: &str) -> Option<Vec<(Handle<Mesh>, String)>> {
-        let file = self.gltfs.get(self.models.place.as_ref()?).expect("loaded");
-        let mesh = file.named_meshes.get(name)?.id();
+        let files = self.models.place.iter().map(|file| self.gltfs.get(file).expect("loaded"));
+        let mesh = files.into_iter().find_map(|file| file.named_meshes.get(name))?.id();
         self.models.built.get(&mesh).map(|(_, pieces)| pieces.clone())
     }
 

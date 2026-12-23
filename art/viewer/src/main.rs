@@ -274,6 +274,7 @@ fn stand(place: Place) -> Arena {
         Place::Cape => mech_sim::Place::Cape.arena(),
         // Its sections come from the mission, so here there is only its sky.
         Place::Gravamen => mech_sim::Place::Gravamen.arena(),
+        Place::Bulkhead => mech_sim::Place::Bulkhead.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;

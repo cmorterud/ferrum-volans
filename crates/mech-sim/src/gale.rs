@@ -11,7 +11,7 @@ use crate::fixtures::FixtureKind;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
 use crate::mech::forward;
 use crate::mission::{Mission, Outcome};
-use crate::places::bulkhead::{GAPS, PARTS, Piece, THICK, WALL, parts};
+use crate::places::bulkhead::{GAPS, PIECES, Piece, THICK, WALL, parts};
 use crate::props::{Ground, PropKind, PropState};
 use crate::troops::roll;
 use crate::tuning::Tuning;
@@ -146,7 +146,7 @@ impl WreckKind {
 }
 
 fn top_size(top: usize) -> Vec3Fp {
-    let solid = PARTS.iter().find(|(part, _)| *part == Piece::Top(top)).expect("there is one").1;
+    let solid = PIECES.iter().find(|(part, _)| *part == Piece::Top(top)).expect("there is one").1;
     solid.max - solid.min
 }
 
@@ -311,8 +311,7 @@ impl Gale {
         let spin = (spin(), spin());
         let (tilt, yaw) = (roll(&mut self.dice), roll(&mut self.dice));
         let armor = kind.armor();
-        let wreck =
-            Wreck { id, kind, at, velocity, tilt, yaw, spin, armor, age: 0, drift, until, struck: 0, rests: false };
+        let wreck = Wreck { id, kind, at, velocity, tilt, yaw, spin, armor, age: 0, drift, until, struck: 0, rests: false };
         self.wrecks.push(wreck);
         self.wrecks.last_mut().expect("just pushed")
     }
@@ -616,7 +615,8 @@ impl World {
                 gale.carried[index] = Vec3Fp::ZERO;
                 continue;
             }
-            let out = unit.position.z < fp_int(WALL - THICK) || unit.position.y < fp_int(-30);
+            // Between the wall's faces there is no air either, only doors that may be in the way back.
+            let out = unit.position.z < fp_int(WALL) || unit.position.y < fp_int(-30);
             if index == 0 {
                 gale.outside = if out && mission.outcome.is_none() { gale.outside + 1 } else { 0 };
                 if gale.outside >= ticks(self.tuning.air_out) {

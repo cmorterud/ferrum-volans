@@ -6,8 +6,8 @@
 
 use crate::arena::Place;
 use crate::fall::Fall;
-use crate::gale::Gale;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
+use crate::gale::Gale;
 use crate::great_shot::GreatShot;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
@@ -188,7 +188,7 @@ const BLOWOUT: &[Goal] = &[
         objective: Objective::Destroy(FixtureKind::Anchor),
         order: "CUT THE LAST CABLES",
         gap: Some(130),
-        rival: Some(420),
+        rival: Some(780),
         ..PLAIN
     },
     Goal {
@@ -258,7 +258,7 @@ impl MissionKind {
             Self::Blowout => Plan {
                 place: Place::Bulkhead,
                 start: (bulkhead::START, 0),
-                light: 8,
+                light: 6,
                 rival: (bulkhead::RIVAL, 0),
                 fixtures: bulkhead::fixtures(),
                 height: None,

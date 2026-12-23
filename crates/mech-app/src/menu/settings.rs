@@ -254,7 +254,7 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
                 let place = table.get("arena").and_then(|name| name.as_str()).and_then(Place::named);
                 menu.place = place.unwrap_or(menu.place);
                 let fight = table.get("fight").and_then(|name| name.as_str()).and_then(Fight::named);
-                menu.fight = fight.unwrap_or(menu.fight);
+                menu.fight = fight.filter(|fight| fight.fits(menu.place)).unwrap_or(menu.fight);
             }
         }
         Err(why) => warn!("{}: {why}", path.display()),

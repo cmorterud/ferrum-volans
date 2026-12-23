@@ -4,6 +4,7 @@
 //! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
 //! into the program, so it runs from anywhere.
 
+pub mod coats;
 pub mod colony;
 pub mod detail;
 pub mod four;
@@ -35,9 +36,9 @@ macro_rules! built_in {
     ($($file:literal)*) => { [$(($file, include_bytes!(concat!("../assets/", $file)).as_slice())),*] };
 }
 
-/// Keeps a shader that only other shaders use.
+/// Keeps the shaders that only other shaders use.
 #[derive(Resource)]
-struct Shared(#[expect(dead_code)] Handle<Shader>);
+struct Shared(#[expect(dead_code)] [Handle<Shader>; 2]);
 
 /// Gets everything ready to be loaded and drawn. Nothing is loaded until [`models::load`] asks.
 pub struct ArtPlugin;
@@ -48,7 +49,7 @@ impl Plugin for ArtPlugin {
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
-            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
+            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/coats.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
@@ -67,6 +68,7 @@ impl Plugin for ArtPlugin {
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
+            "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -92,6 +94,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))
+        .add_plugins(MaterialPlugin::<places::drift::OrbitMaterial>::default())
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -106,6 +109,7 @@ impl Plugin for ArtPlugin {
                 detail::begin,
                 places::blow,
                 places::tether::climb,
+                places::drift::turn,
                 places::drum::pull,
                 places::refinery::burn,
                 places::forge::burn,
@@ -120,8 +124,9 @@ impl Plugin for ArtPlugin {
                 .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
         )
         .add_systems(PostUpdate, (scars::upload, places::tether::flow));
-        // Two other shaders are written with this one. It is found by name, once it is loaded.
-        let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
+        // Other shaders are written with these. They are found by name, once they are loaded.
+        let assets = app.world().resource::<AssetServer>();
+        let shared = ["scars", "coats"].map(|name| assets.load(format!("{ROOT}/shaders/{name}.wesl")));
         app.insert_resource(Shared(shared));
     }
 }

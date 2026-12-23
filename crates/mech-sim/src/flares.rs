@@ -45,7 +45,8 @@ impl World {
             return;
         }
         let burns = ticks(self.tuning.flare_burn);
-        let (gravity, drag) = (per_tick(fp_int(24)), Fp::lit("0.978"));
+        let gravity = if self.arena.space.is_some() { Fp::ZERO } else { per_tick(fp_int(24)) };
+        let drag = Fp::lit("0.978");
         let (arena, props) = (&self.arena, &self.props);
         self.flares.retain_mut(|flare| {
             flare.age += 1;

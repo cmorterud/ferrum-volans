@@ -4,6 +4,7 @@ use crate::body;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
 use crate::props::Ground;
+use crate::space;
 use crate::tuning::Tuning;
 use crate::world::EventKind;
 
@@ -117,6 +118,8 @@ pub struct Mech {
     pub burnout: bool,
     /// The way the current or last quick boost went.
     pub quick_direction: Vec2Fp,
+    /// How much of that way is up. It only ever is in open space.
+    pub quick_rise: Fp,
     /// Ticks until a quick boost that was asked for fires.
     pub quick_windup: u16,
     /// Ticks left of the current quick boost.
@@ -193,6 +196,7 @@ impl Mech {
             energy: tuning.energy_max,
             burnout: false,
             quick_direction: Vec2Fp::ZERO,
+            quick_rise: Fp::ZERO,
             quick_windup: 0,
             quick_ticks: 0,
             quick_cooldown: 0,
@@ -282,19 +286,30 @@ impl Mech {
         self.read_buttons(input);
         self.turn(input, tuning);
         let stick = stick_direction(input);
-        self.quick_boost(stick, input.yaw, tuning, &mut event);
+        let in_space = ground.arena.space.is_some();
+        // The way it is pushed while it flies in space. Standing on a wreck it moves as on any ground.
+        let push = (in_space && !self.grounded).then(|| space::push(input, tuning));
+        self.quick_boost(stick, push, input, tuning, &mut event);
         self.charge_afterburner(input, tuning, &mut event);
-        self.build_thrust(stick, tuning);
+        self.build_thrust(push.map_or(stick != Vec2Fp::ZERO, |push| push != Vec3Fp::ZERO), push.is_some(), tuning);
         if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
+        } else if let Some(push) = push {
+            self.drift(push, tuning);
+            if push != Vec3Fp::ZERO && self.boosting {
+                self.spend(per_tick(tuning.space_drain), tuning, &mut event);
+            }
         } else {
             self.move_flat(stick, tuning, &mut event);
             self.move_up_or_down(input, tuning, &mut event);
         }
 
         let was_grounded = self.grounded;
-        let speed_before = self.velocity.flat().length();
+        // In space, up and down count as much.
+        let speed = |velocity: Vec3Fp| if in_space { velocity.length() } else { velocity.flat().length() };
+        let speed_before = speed(self.velocity);
         let contact = body::advance(ground, &mut self.position, &mut self.velocity, was_grounded, tuning.step_height);
+        ground.arena.keep_clear(ground.size, &mut self.position, &mut self.velocity);
         self.grounded = contact.grounded;
         if self.grounded {
             self.hovering = false;
@@ -307,9 +322,10 @@ impl Mech {
             event(EventKind::Landed { speed });
         }
         if self.burn_ticks > 0 {
-            self.end_burn_on_a_wall(speed_before, tuning, &mut event);
+            let lost = speed_before - speed(self.velocity);
+            self.end_burn_on_a_wall(speed_before, lost, tuning, &mut event);
         }
-        self.refill(tuning, stick != Vec2Fp::ZERO, &mut event);
+        self.refill(tuning, stick != Vec2Fp::ZERO, in_space, &mut event);
     }
 
     fn read_buttons(&mut self, input: Input) {
@@ -349,7 +365,15 @@ impl Mech {
     }
 
     /// Starts one on a press, and fires it once its wind-up is over.
-    fn quick_boost(&mut self, stick: Vec2Fp, yaw: u16, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+    /// `push` is the way it is told to fly, if it does.
+    fn quick_boost(
+        &mut self,
+        stick: Vec2Fp,
+        push: Option<Vec3Fp>,
+        input: Input,
+        tuning: &Tuning,
+        event: &mut impl FnMut(EventKind),
+    ) {
         let mut fires = false;
         if self.quick_windup > 0 {
             self.quick_windup -= 1;
@@ -357,7 +381,12 @@ impl Mech {
         } else if self.quick_pressed > 0 && self.quick_cooldown == 0 && !self.burnout {
             self.quick_pressed = 0;
             // The way is chosen at the press. With the stick let go it is straight ahead.
-            self.quick_direction = if stick == Vec2Fp::ZERO { forward(yaw) } else { stick.normalized() };
+            self.quick_direction = if stick == Vec2Fp::ZERO { forward(input.yaw) } else { stick.normalized() };
+            self.quick_rise = Fp::ZERO;
+            if let Some(push) = push {
+                let way = if push == Vec3Fp::ZERO { look(input.yaw, input.pitch) } else { push.normalized() };
+                (self.quick_direction, self.quick_rise) = (way.flat(), way.y);
+            }
             self.quick_windup = ticks(tuning.quick_windup);
             self.quick_cooldown = ticks(tuning.quick_cooldown);
             fires = self.quick_windup == 0;
@@ -443,8 +472,7 @@ impl Mech {
     }
 
     /// A glancing hit slides along; a square one ends the burn.
-    fn end_burn_on_a_wall(&mut self, speed_before: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
-        let lost = speed_before - self.velocity.flat().length();
+    fn end_burn_on_a_wall(&mut self, speed_before: Fp, lost: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         if lost > tuning.heavy_landing && lost > speed_before / 2 {
             self.burn_ticks = 0;
             self.coasting = false;
@@ -453,10 +481,11 @@ impl Mech {
         }
     }
 
-    fn build_thrust(&mut self, stick: Vec2Fp, tuning: &Tuning) {
+    /// `free` is flying in space, which goes on with an empty tank.
+    fn build_thrust(&mut self, pushed: bool, free: bool, tuning: &Tuning) {
         /// How long thrust takes to die away.
         const FADE: Fp = Fp::lit("0.25");
-        let pushing = self.boosting && !self.burnout && self.stagger_ticks == 0 && stick != Vec2Fp::ZERO;
+        let pushing = self.boosting && (free || !self.burnout) && self.stagger_ticks == 0 && pushed;
         let (target, seconds) = if pushing { (Fp::ONE, tuning.boost_spool) } else { (Fp::ZERO, FADE) };
         self.thrust = approach(self.thrust, target, Fp::ONE / i32::from(ticks(seconds).max(1)));
     }
@@ -553,9 +582,11 @@ impl Mech {
         }
     }
 
-    fn refill(&mut self, tuning: &Tuning, moving: bool, event: &mut impl FnMut(EventKind)) {
+    fn refill(&mut self, tuning: &Tuning, moving: bool, in_space: bool, event: &mut impl FnMut(EventKind)) {
         if self.regen_wait == 0 {
-            let rate = if !self.grounded {
+            let rate = if !self.grounded && in_space {
+                tuning.space_regen
+            } else if !self.grounded {
                 tuning.regen_air
             } else if self.boosting && moving && !self.burnout {
                 tuning.regen_boost

@@ -495,6 +495,14 @@ fn strike(
                 scars.clear_box(min - NEAR, max + NEAR);
                 broken.push((min, max));
             }
+            // Its marks would stay behind where it was.
+            EventKind::BrokeAway { section } => {
+                for solid in sim.world.sections()[section].solids() {
+                    let (min, max) = corners(&solid);
+                    scars.clear_box(min - NEAR, max + NEAR);
+                    broken.push((min, max));
+                }
+            }
             EventKind::Destroyed { .. } | EventKind::Respawned => {
                 // What comes back is a new machine.
                 for (entity, _, body) in bodies.iter().filter(|(_, drawn, _)| drawn.mech == event.mech) {

@@ -8,7 +8,7 @@ use crate::hud::small;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
-use mech_sim::{Mission, Objective, Outcome, TICKS_PER_SECOND};
+use mech_sim::{FixtureKind, Mission, Objective, Outcome, TICKS_PER_SECOND};
 
 const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
@@ -19,6 +19,8 @@ const LOST: Color = Color::srgb(1.0, 0.33, 0.22);
 const NEW: f32 = 3.4;
 /// Seconds from the end of it to the words about that, so that what ended it can be seen.
 const AFTER: f32 = 1.8;
+/// And from a great shot that hit, which is worth a longer look.
+const AFTER_GREAT_SHOT: f32 = 5.0;
 /// Marks on what has to be destroyed. No goal has more.
 const MARKS: usize = 6;
 /// How near the edge of the screen a mark goes, in pixels.
@@ -35,11 +37,22 @@ enum Piece {
     Order,
     /// How far it is or how many are left.
     Left,
+    /// How high a place that falls still is.
+    Height,
+    /// What to do with the great shot.
+    Shot,
     Verdict,
     Tally,
     /// What to do about it.
     Next,
 }
+
+/// How full the great shot is: what holds the bar, and the bar.
+#[derive(Component)]
+struct Gathers;
+
+#[derive(Component)]
+struct Bar;
 
 /// The words at the end, and what darkens the picture behind them.
 #[derive(Component)]
@@ -55,7 +68,7 @@ struct Diamond;
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build)
         .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
-        .add_systems(Update, (tell, mark).in_set(Draw::Hud));
+        .add_systems(Update, (tell, gather, mark).in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
@@ -71,8 +84,15 @@ fn build(mut commands: Commands) {
     };
     let words = |piece: Piece, size: f32, color: Color| (piece, Text::default(), small(size), TextColor(color));
     commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
-        all.spawn((across(px(30)), children![words(Piece::Order, 22.0, GOLD), words(Piece::Left, 18.0, PALE)]));
+        all.spawn((
+            across(px(30)),
+            children![words(Piece::Order, 22.0, GOLD), words(Piece::Left, 18.0, PALE), words(Piece::Height, 18.0, PALE)],
+        ));
         all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
+        let track = Node { width: px(420), height: px(12), padding: UiRect::all(px(2)), ..default() };
+        let bar = (Bar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(WON));
+        let track = (track, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![bar]);
+        all.spawn((Gathers, across(percent(72)), Visibility::Hidden, children![track, words(Piece::Shot, 18.0, PALE)]));
         for index in 0..MARKS {
             let place = Node {
                 position_type: PositionType::Absolute,
@@ -104,9 +124,15 @@ fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
     mission.outcome.map(|_| (sim.world.tick - mission.ended) as f32 / TICKS_PER_SECOND as f32)
 }
 
+/// Whether it ended long enough ago for the words about it.
+fn is_over(sim: &Sim, mission: &Mission) -> bool {
+    let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
+    ended(sim, mission).is_some_and(|since| since > if great { AFTER_GREAT_SHOT } else { AFTER })
+}
+
 /// Once it is over: from the last goal, or all of it once more.
 fn again(hands: Hands, mut sim: ResMut<Sim>, mut controls: ResMut<Controls>) {
-    let over = sim.world.mission.as_ref().and_then(|mission| ended(&sim, mission)).is_some_and(|since| since > AFTER);
+    let over = sim.world.mission.as_ref().is_some_and(|mission| is_over(&sim, mission));
     if !over || !controls.playing || !hands.tapped(&[KeyCode::Space, KeyCode::Enter], &[GamepadButton::South]) {
         return;
     }
@@ -138,7 +164,7 @@ fn tell(
         *since = (mission.goal, tick);
     }
     let new = 1.0 - (tick - since.1) as f32 / TICKS_PER_SECOND as f32 / NEW;
-    let over = ended(&sim, mission).is_some_and(|gone| gone > AFTER);
+    let over = is_over(&sim, mission);
     end.set_if_neq(if over { Visibility::Inherited } else { Visibility::Hidden });
     let order = mission.kind.goals().get(mission.goal).map_or("", |goal| goal.order);
     let running = mission.outcome.is_none();
@@ -153,10 +179,32 @@ fn tell(
             Piece::Order if running && new <= 0.0 => order.to_string(),
             Piece::Left if running => {
                 let tanks = sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
+                let falls = matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Catch(_)));
                 match (sim.world.way_to_go(), mission.left()) {
+                    (Some(way), _) if falls && way == 0 => "stay with it".into(),
                     (Some(way), _) => format!("{} to go{}", distance(way.to_num()), tanks.unwrap_or_default()),
                     (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
                     _ => String::new(),
+                }
+            }
+            Piece::Height if running => match mission.fall {
+                Some(fall) => {
+                    let (height, left) = (fall.height().to_num::<f32>(), fall.left.div_ceil(TICKS_PER_SECOND as u32));
+                    // The first goal can't take that long, so there the time would only mislead.
+                    let counts = mission.goal > 0;
+                    color.set_if_neq(TextColor(if counts && left <= 30 { LOST } else { PALE }));
+                    let time = if counts { format!("   impact in {}:{:02}", left / 60, left % 60) } else { String::new() };
+                    format!("{height:.0} km up{time}")
+                }
+                None => String::new(),
+            },
+            Piece::Shot if running && sim.world.has_great_shot() => {
+                if mission.shot.burning > 0 {
+                    String::new()
+                } else if mission.shot.charge >= 1 {
+                    "LET GO TO FIRE".into()
+                } else {
+                    "hold the left mouse button or the right trigger".into()
                 }
             }
             Piece::Verdict if over => {
@@ -172,6 +220,22 @@ fn tell(
         };
         text.set_if_neq(Text(said));
     }
+}
+
+/// The bar of the great shot.
+fn gather(
+    sim: Res<Sim>,
+    mut whole: Single<&mut Visibility, With<Gathers>>,
+    mut bar: Single<(&mut Node, &mut BackgroundColor), With<Bar>>,
+) {
+    whole.set_if_neq(if sim.world.has_great_shot() { Visibility::Inherited } else { Visibility::Hidden });
+    let Some(shot) = sim.world.mission.as_ref().map(|mission| mission.shot) else { return };
+    let (node, color) = &mut *bar;
+    let width = percent(shot.charge.to_num::<f32>() * 100.0);
+    if node.width != width {
+        node.width = width;
+    }
+    color.set_if_neq(BackgroundColor(if shot.charge >= 1 { Color::WHITE } else { WON }));
 }
 
 fn tally(sim: &Sim, mission: &Mission) -> String {
@@ -194,7 +258,15 @@ fn mark(
     let mut goals: Vec<Vec3> = Vec::new();
     if mission.outcome.is_none() {
         match mission.kind.goals().get(mission.goal).map(|goal| goal.objective) {
-            Some(Objective::Reach(z)) => goals.push(Vec3::new(0.0, 60.0, z as f32)),
+            // Through a ship, that is through one opening after another.
+            Some(Objective::Reach(z)) => goals.push(match sim.world.next_opening() {
+                Some(at) => vec3(at) + Vec3::Y * 9.0,
+                None => Vec3::new(0.0, 60.0, z as f32),
+            }),
+            Some(Objective::Catch(_)) => {
+                let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart);
+                goals.extend(heart.map(|heart| vec3(heart.muzzle())));
+            }
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));

@@ -210,8 +210,8 @@ impl World {
         let burst = if ends.is_some() { self.blow_of(shot).blast } else { Fp::ZERO };
         let far = reach + burst + crate::mech::HEIGHT;
         let side = self.side(usize::from(shot.owner));
-        for index in 0..self.mechs.len().min(32) {
-            let from = shot.position - before[index];
+        for (index, &was) in before.iter().enumerate().take(self.mechs.len().min(32)) {
+            let from = shot.position - was;
             // Nearly all of them are far from nearly all shots.
             let near = |from: Fp, way: Fp| from.min(from + way) <= far && from.max(from + way) >= -far;
             if !near(from.x, way.x) || !near(from.z, way.z) || self.side(index) == side || shot.passed >> index & 1 == 1 {
@@ -219,7 +219,7 @@ impl World {
             }
             // As the mech sees it.
             let body = self.unit(index);
-            let going = way - (body.position - before[index]);
+            let going = way - (body.position - was);
             let middle = from - Vec3Fp::up(body.size.middle);
             let when = nearest(middle, going);
             let last = ends.map_or(FpWide::ONE, FpWide::from);

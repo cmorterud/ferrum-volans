@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, bot or battle.
+    /// What it belongs to: movement, weapons, props, ice, space, bot or battle.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -262,6 +262,14 @@ tuning! {
         crust_smash = "75", "5" ..= "500" by "5" "m/s", "THIN ICE: a mech that lands this fast goes straight through";
         crust_landing = "55", "0" ..= "100" by "5" "% of armor", "THIN ICE: what landing at nearly that speed does to it";
         crust_spreads = "30", "0" ..= "100" by "5" "% of armor", "THIN ICE: what a plate that breaks does to each one beside it";
+    }
+    space {
+        space_accel = "125", "10" ..= "2000" by "5" "m/s2", "IN SPACE: boost pickup, and how hard it changes direction";
+        space_brake = "26", "0" ..= "2000" by "2" "m/s2", "IN SPACE: how fast it slows with the stick let go. 0 drifts for ever";
+        space_weight = "1.6", "0" ..= "3" by "0.1" "x", "IN SPACE: how much more weight counts there than on the ground";
+        space_regen = "42", "0" ..= "500" by "2" "energy/s", "IN SPACE: refill while flying";
+        space_drain = "0", "0" ..= "200" by "1" "energy/s", "IN SPACE: cost of flying. 0 is free";
+        space_troop_speed = "46", "0" ..= "150" by "2" "m/s", "IN SPACE: how fast a light mech flies";
     }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";

@@ -5,6 +5,7 @@ use crate::combat::Weapon;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward};
+use crate::space;
 use crate::storm;
 use crate::tuning::Tuning;
 use crate::units::Unit;
@@ -93,6 +94,9 @@ impl Bot {
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
             self.open_gates(world, me, far, &mut input);
+        }
+        if world.arena.space.is_some() && tuning.bot_moves > 0 {
+            return space::pilot(world, me, target, sight, input);
         }
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }

@@ -763,6 +763,9 @@ fn move_along(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>) {
         particle.age += seconds;
         particle.at += particle.velocity * seconds;
         particle.velocity *= (-particle.drag * seconds).exp();
+        if sim.in_space() {
+            continue;
+        }
         particle.velocity.y -= particle.fall * seconds;
         if particle.at.y < 0.2 && particle.at.y < ground_under(&sim, particle.at) + 0.2 {
             particle.at.y = ground_under(&sim, particle.at) + 0.2;
@@ -993,7 +996,15 @@ fn draw(
             glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
             glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
         }
-        if !troop.grounded {
+        if sim.in_space() {
+            // Its thrusters push it along.
+            let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+            let going = shown.0[unit].velocity;
+            let speed = (going.length() / sim.world.tuning.space_troop_speed.to_num::<f32>().max(1.0)).min(1.5);
+            let from = at + Vec3::Y * 7.0 + Quat::from_rotation_y(shown.0[unit].body_yaw) * Vec3::Z * 2.6;
+            let to = from - going.normalize_or(Vec3::Y) * (2.0 + 9.0 * speed) * flicker;
+            glow.stripe(to, from, (0.3, 1.5), (0.1, 0.8), view, (hot * 0.1, hot));
+        } else if !troop.grounded {
             // It comes down on its thrusters.
             let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
             glow.stripe(at - Vec3::Y * 9.0 * flicker, at + Vec3::Y * 3.0, (0.4, 2.4), (0.1, 0.8), view, (hot * 0.1, hot));

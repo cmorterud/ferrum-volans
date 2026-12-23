@@ -67,6 +67,7 @@ impl Plugin for ArtPlugin {
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
+            "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -92,6 +93,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))
+        .add_plugins(MaterialPlugin::<places::drift::OrbitMaterial>::default())
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -104,6 +106,7 @@ impl Plugin for ArtPlugin {
                 shadows::take_over,
                 places::blow,
                 places::tether::climb,
+                places::drift::turn,
                 places::drum::pull,
                 places::refinery::burn,
                 places::forge::burn,

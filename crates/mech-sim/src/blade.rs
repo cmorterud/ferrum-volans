@@ -131,6 +131,16 @@ impl Mech {
 }
 
 impl World {
+    /// In a duel of nothing but blades the rival winds up for longer, or nobody could answer it.
+    pub(crate) fn slow_the_rival(&mut self) {
+        if self.blades_only()
+            && let Some(rig) = self.rigs.get_mut(1)
+        {
+            rig.body.lunge_windup = rig.body.lunge_windup.max(self.tuning.duel_windup);
+            rig.body.sweep_windup = rig.body.sweep_windup.max(self.tuning.duel_windup * 3 / 4);
+        }
+    }
+
     /// Takes this share of a whole blade's heat off it, and does nothing to one that isn't burning.
     pub fn cool_blade(&mut self, index: usize, share: Fp) {
         let blade = &mut self.mechs[index].blade;
@@ -148,10 +158,16 @@ impl World {
     pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
         let needs_hand = self.needs_its_hand(index);
+        let never_out = self.blades_only();
         let mech = &mut self.mechs[index];
         let ready = mech.blade_ready(&tuning) && !needs_hand;
         let staggered = mech.stagger_ticks > 0;
         let blade = &mut mech.blade;
+        if never_out {
+            // Whatever knocked it out of the mech's hand, it is back.
+            (blade.stance, blade.shift, blade.heat) = (Stance::Drawn, 0, Fp::ZERO);
+        }
+        let pressed = pressed && !never_out;
         let part = |seconds: Fp| Fp::ONE / i32::from(ticks(seconds).max(1));
         blade.wait = blade.wait.saturating_sub(1);
         blade.shift = blade.shift.saturating_sub(1);
@@ -173,7 +189,7 @@ impl World {
             }
             Stance::Drawing => {}
             Stance::Drawn => {
-                blade.heat = (blade.heat + part(tuning.blade_time)).min(Fp::ONE);
+                blade.heat = if never_out { Fp::ZERO } else { (blade.heat + part(tuning.blade_time)).min(Fp::ONE) };
                 if staggered {
                     blade.end_strike();
                 }

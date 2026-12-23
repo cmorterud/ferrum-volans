@@ -305,7 +305,8 @@ fn follow(
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // The mech's own back would hide its beam.
-    let coil = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
+    let holds = sim.world.holds_great_cannon();
+    let coil = !holds && Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
     let aside = match (coil, mech.beam.is_some()) {
         // The great shot is as wide as a street.
         _ if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) => 2.6,

@@ -18,7 +18,7 @@ fn swing(world: &mut World, held: u32) -> Vec<(u32, usize, EventKind)> {
     let mut seen = Vec::new();
     // First it locks.
     for tick in 0..90 + held + 60 {
-        let buttons = if (90..90 + held).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if (90..90 + held).contains(&tick) { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, away]);
         seen.extend(world.events.iter().map(|event| (tick, event.mech, event.kind)));
     }
@@ -58,7 +58,7 @@ fn half_drawn_it_does_half_and_a_tap_does_nothing() {
 fn it_waits_drawn_for_as_long_as_it_is_held() {
     let mut world = ring(400);
     for _ in 0..600 {
-        world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }, Input::default()]);
+        world.step(&[Input { buttons: Buttons::RIGHT_HAND, ..Input::default() }, Input::default()]);
     }
     assert_eq!(world.mechs[0].drawn(&world.rig(0)), Some(Fp::ONE));
     assert!(!world.mechs[0].leaps());
@@ -74,7 +74,7 @@ fn a_dash_aside_gets_away_from_it() {
     let mut world = ring(110);
     let mut hits = 0;
     for tick in 0..200 {
-        let swinging = if (90..150).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+        let swinging = if (90..150).contains(&tick) { Buttons::RIGHT_HAND } else { Buttons::default() };
         // As soon as it comes, off to the side, and on.
         let (buttons, right) = if tick >= 152 { (Buttons::QUICK_BOOST, 127) } else { (Buttons::default(), 0) };
         let aside = Input { buttons, move_right: right, yaw: 0x8000, ..Input::default() };
@@ -92,8 +92,8 @@ fn the_burst_sweeps_missiles_out_of_the_air() {
         // Drawn all the while, and let go as they arrive.
         let near =
             world.projectiles.iter().any(|shot| shot.owner == 1 && (shot.position - world.mechs[0].middle()).length() < 60);
-        let buttons = if near || fired > 0 && hits > 0 { Buttons::default() } else { Buttons::CANNON };
-        let launch = if (100..104).contains(&tick) { Buttons::MISSILES } else { Buttons::default() };
+        let buttons = if near || fired > 0 && hits > 0 { Buttons::default() } else { Buttons::RIGHT_HAND };
+        let launch = if (100..104).contains(&tick) { Buttons::SHOULDERS } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input { buttons: launch, yaw: 0x8000, ..Input::default() }]);
         for event in &world.events {
             match event.kind {

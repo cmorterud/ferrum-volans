@@ -11,7 +11,7 @@ use crate::hud::small;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
-use mech_sim::{FixtureKind, Mission, Objective, Outcome, TICKS_PER_SECOND};
+use mech_sim::{Mission, Objective, Outcome, TICKS_PER_SECOND};
 
 const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
@@ -212,9 +212,7 @@ fn tell(
             Piece::Order if running && new <= 0.0 => order.to_string(),
             Piece::Left if running => {
                 let tanks = sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
-                let falls = matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Catch(_)));
                 match (sim.world.way_to_go(), mission.left()) {
-                    (Some(way), _) if falls && way == 0 => "stay with it".into(),
                     (Some(way), _) => format!("{} to go{}", distance(way.to_num()), tanks.unwrap_or_default()),
                     (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
                     _ => String::new(),
@@ -243,6 +241,8 @@ fn tell(
             Piece::Shot if running && sim.world.has_great_shot() => {
                 if mission.shot.burning > 0 {
                     String::new()
+                } else if !sim.world.lined_up() {
+                    "get straight in front of its shaft".into()
                 } else if mission.shot.charge >= 1 {
                     "LET GO TO FIRE".into()
                 } else {
@@ -327,10 +327,7 @@ fn mark(
                 Some(at) => vec3(at) + Vec3::Y * 9.0,
                 None => Vec3::new(0.0, 60.0, z as f32),
             }),
-            Some(Objective::Catch(_)) => {
-                let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart);
-                goals.extend(heart.map(|heart| vec3(heart.muzzle())));
-            }
+            Some(Objective::Take(_)) => goals.extend(sim.world.great_cannon().map(vec3)),
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));

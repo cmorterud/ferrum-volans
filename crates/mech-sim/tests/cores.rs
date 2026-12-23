@@ -38,7 +38,7 @@ fn damage_dealt_and_taken_fills_it() {
     // The other one is shot at until it falls.
     let (mut ready, mut before) = (false, Fp::ZERO);
     for _ in 0..3_000 {
-        world.step(&hold(Buttons::CANNON.with(Buttons::PLASMA)));
+        world.step(&hold(Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND)));
         ready |= world.events.iter().any(|event| event.mech == 0 && event.kind == EventKind::CoreReady);
         assert!(world.mechs[0].core.charge >= before);
         before = world.mechs[0].core.charge;
@@ -49,7 +49,7 @@ fn damage_dealt_and_taken_fills_it() {
 
     let mut world = facing("floodtide", 200);
     for _ in 0..400 {
-        let fire = Input { yaw: 0x8000, buttons: Buttons::CANNON, ..Input::default() };
+        let fire = Input { yaw: 0x8000, buttons: Buttons::RIGHT_HAND, ..Input::default() };
         world.step(&[Input::default(), fire]);
     }
     assert!(world.mechs[0].core.charge > 0, "it was hit");
@@ -86,7 +86,7 @@ fn a_floodtide_keeps_the_energy_full_for_eight_seconds() {
 fn a_broadside_loads_and_fires_everything() {
     let mut world = facing("broadside", 200);
     // Everything has just been fired.
-    let all = Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA);
+    let all = Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND);
     play(&mut world, 60, Buttons::default());
     play(&mut world, 60, all);
     let waits = world.mechs[0].weapons.map(|mount| mount.wait);
@@ -123,7 +123,7 @@ fn a_molt_stops_missiles_strikes_who_is_near_and_leaves_a_lighter_mech() {
     let before = world.rig(0);
     // Missiles that are almost there.
     for _ in 0..75 {
-        world.step(&[Input::default(), Input { yaw: 0x8000, buttons: Buttons::MISSILES, ..Input::default() }]);
+        world.step(&[Input::default(), Input { yaw: 0x8000, buttons: Buttons::SHOULDERS, ..Input::default() }]);
     }
     assert!(!world.projectiles.is_empty());
     fill(&mut world);
@@ -142,7 +142,7 @@ fn a_molt_stops_missiles_strikes_who_is_near_and_leaves_a_lighter_mech() {
         let mut world = facing("molt", 200);
         world.mechs[0].core.molted = molted;
         for _ in 0..200 {
-            world.step(&[Input::default(), Input { yaw: 0x8000, buttons: Buttons::CANNON, ..Input::default() }]);
+            world.step(&[Input::default(), Input { yaw: 0x8000, buttons: Buttons::RIGHT_HAND, ..Input::default() }]);
         }
         assert!(!molted || world.mechs[0].core.charge == 0);
         (world.tuning.armor_max - world.mechs[0].armor).to_num::<f64>()
@@ -158,7 +158,7 @@ fn a_mech_that_comes_back_is_whole_again() {
     play(&mut world, 1, Buttons::CORE);
     assert!(world.mechs[0].core.molted);
     world.mechs[0].armor = Fp::ONE;
-    let shoots = Input { yaw: 0x8000, buttons: Buttons::CANNON, ..Input::default() };
+    let shoots = Input { yaw: 0x8000, buttons: Buttons::RIGHT_HAND, ..Input::default() };
     for _ in 0..600 {
         world.step(&[Input::default(), shoots]);
         if world.events.iter().any(|event| event.kind == EventKind::Respawned) {
@@ -182,7 +182,7 @@ fn a_floodtide_drives_engines_and_loads_weapons_harder() {
         let from = world.mechs[0].position;
         let mut shots = 0;
         for _ in 0..300 {
-            world.step(&[Input { move_right: 127, buttons: Buttons::CANNON, ..Input::default() }, Input::default()]);
+            world.step(&[Input { move_right: 127, buttons: Buttons::RIGHT_HAND, ..Input::default() }, Input::default()]);
             shots += world.events.iter().filter(|event| matches!(event.kind, EventKind::Launched { .. })).count();
         }
         ((world.mechs[0].position - from).length().to_num::<f64>(), shots)

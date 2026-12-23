@@ -16,7 +16,7 @@ fn facing(id: &str, far: i32, solids: Vec<Solid>) -> World {
 fn fire(world: &mut World, (from, to): (u32, u32), ticks: u32, other: impl Fn(u32) -> Input) -> Vec<(u32, EventKind)> {
     let mut seen = Vec::new();
     for tick in 0..ticks {
-        let buttons = if (from..to).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if (from..to).contains(&tick) { Buttons::RIGHT_HAND } else { Buttons::default() };
         let gap = world.mechs[1].position - world.mechs[0].position;
         let up = gap.y.to_num::<f64>().atan2(gap.flat().length().to_num());
         let pitch = (up / std::f64::consts::TAU * 65_536.0) as i16;
@@ -131,7 +131,7 @@ fn lightning_goes_on_from_one_light_mech_to_the_next() {
         for (place, troop) in battle.troops.iter_mut().filter(|troop| troop.side == 1).enumerate() {
             troop.position = Vec3Fp::ints(place as i32 * 40 - 20, 0, -150);
         }
-        let buttons = if tick == 100 { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if tick == 100 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }]);
         let leaps = |event: &&mech_sim::Event| matches!(event.kind, EventKind::Arced { lands: true, .. });
         most = most.max(world.events.iter().filter(leaps).count());
@@ -145,7 +145,7 @@ fn a_fan_of_beams_opens_and_closes_and_lies_flat() {
     // How far the outermost two are from each other where they end, tick by tick.
     let mut wide = Vec::new();
     for tick in 0..260 {
-        let buttons = if tick == 60 { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if tick == 60 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, stands(tick)]);
         if let [first, .., last] = &world.beams[..] {
             assert_eq!(world.beams.len(), 8);

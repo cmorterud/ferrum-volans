@@ -139,7 +139,7 @@ impl World {
     pub(crate) fn all_triggers(&self, index: usize) -> Buttons {
         let mech = &self.mechs[index];
         if mech.runs(CoreKind::Broadside) {
-            Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA)
+            Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND)
         } else {
             Buttons::default()
         }

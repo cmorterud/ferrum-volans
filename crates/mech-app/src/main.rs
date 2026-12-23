@@ -28,6 +28,7 @@ mod firebrand;
 mod fortress;
 mod frame_stats;
 mod gpu_times;
+mod great_cannon;
 mod hands;
 mod hud;
 mod interface;
@@ -321,7 +322,7 @@ fn main() {
                 lines::plugin,
                 strikes::plugin,
                 barrage::plugin,
-                (fortress::plugin, mission::plugin, descent::plugin, candlemas::plugin),
+                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin),
             ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),

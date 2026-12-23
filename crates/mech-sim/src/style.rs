@@ -294,7 +294,7 @@ impl Bot {
     fn do_the_same(&mut self, world: &World, me: usize, foe: usize, far: Fp, input: &mut Input) {
         /// Ticks of nothing before they lose patience.
         const BORED: u16 = 300;
-        const SHOOTS: [Buttons; 5] = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA, Buttons::GATES, Buttons::CORE];
+        const SHOOTS: [Buttons; 5] = [Buttons::RIGHT_HAND, Buttons::SHOULDERS, Buttons::LEFT_HAND, Buttons::GATES, Buttons::CORE];
         const MOVES: [Buttons; 3] = [Buttons::JUMP, Buttons::QUICK_BOOST, Buttons::AFTERBURNER];
         let Some(other) = world.mechs.get(foe) else { return };
         let ahead = forward(other.aim_yaw);

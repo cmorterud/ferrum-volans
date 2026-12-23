@@ -18,6 +18,7 @@ use mech_art::models::Rehearsal;
 use mech_art::places::{
     self, black_hole, candlemas, cape, drift, drum, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether,
 };
+use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_art::{cloak::ClothMaterial, fx::FxMaterial, heavens::HeavensMaterial, sky::EarthMaterial};
 
@@ -45,6 +46,7 @@ pub fn plugin(app: &mut App) {
             (all::<gravamen::DescentMaterial>, all::<gravamen::PlasmaMaterial>, all::<candlemas::BlazeMaterial>),
             readouts,
         )
+            .after(TakeOver)
             .run_if(resource_exists::<Root>)
             .run_if(art_shows)
             .run_if(in_loading),

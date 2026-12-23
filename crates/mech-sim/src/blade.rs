@@ -270,9 +270,9 @@ impl World {
     fn strike_out(&mut self, index: usize, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
         let blade = &self.mechs[index].blade;
-        let wants = if input.buttons.has(Buttons::CANNON) {
+        let wants = if input.buttons.has(Buttons::RIGHT_HAND) {
             Some(Strike::Lunge)
-        } else if input.buttons.has(Buttons::MISSILES) {
+        } else if input.buttons.has(Buttons::SHOULDERS) {
             Some(Strike::Sweep)
         } else {
             None

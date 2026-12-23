@@ -37,9 +37,9 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Look and aim | Mouse | Right stick |
 | Jump, hold to climb | Space | LB or A |
 | Dash, hold to keep burning | Shift | LT |
-| Right hand's weapon: laser cannon | Left click | RT |
-| Left hand's weapon: plasma volley | Right click | Y |
-| Shoulder weapon: missile barrage | Q, or the near button on the side of the mouse | X |
+| Weapon in the right hand | Left click | RT |
+| Weapon in the left hand | Right click | Y |
+| Weapon on the shoulders | Q, or the near button on the side of the mouse | X |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
@@ -118,9 +118,10 @@ it takes time to charge and hardly turns.
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
 
-The row over the bars has every weapon with its key. The key lights up when the weapon is loaded, something is locked, and that is near
-enough for it to tell. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the
-F2 panel says how long, and 0 is never.
+The row over the bars has every weapon that your mech carries with its key: one for each hand and one for the shoulders, whatever
+is there. A weapon for both hands does one thing on the right hand's key and another on the left hand's. The key lights up when
+the weapon is loaded, something is locked, and that is near enough for it to tell. A weapon that could have been fired for eight
+seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.
@@ -251,10 +252,12 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
-- **perigee**: a ship three kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, where three
-  gates only open once their locks are broken. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
-  and it tears apart. Its reactor falls on alone, with guns of its own: catch up with it, stay close until the great shot is charged, and
-  hold the trigger. The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
+- **perigee**: a ship nine kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, past three
+  bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
+  and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the
+  afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
+  in the middle of the head's face, so stand straight in front of that, hold the trigger until it is charged, and let go.
+  The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 - **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
   firebrand, which never goes out in here. The view follows your rival, so that your blade is between you and theirs. Look at them
   and you catch what they strike with, until **GUARD** runs out. The same goes for them: keep at them until their guard breaks,
@@ -563,7 +566,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
-  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/descent.rs` hands both to
+  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
+  hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
   `mech-art/src/places/gravamen.rs`, which moves the sections, the fire on the hull and the sky.
 - The duel of flashover is a mission as well. `mech-sim/src/blaze.rs` has how the halls burn and what comes down when, and
   `fencer.rs` how a bot fights where there is nothing but blades; their numbers are the `[blaze]` part of the tuning.

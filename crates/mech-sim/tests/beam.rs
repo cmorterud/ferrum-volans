@@ -5,7 +5,7 @@ use mech_sim::{
     Arena, Bot, Buttons, EventKind, Input, Loadout, Prop, PropKind, Slot, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
-const FIRE: Buttons = Buttons::CANNON;
+const FIRE: Buttons = Buttons::RIGHT_HAND;
 
 fn gunner() -> Loadout {
     let mut made = Loadout::default();
@@ -160,7 +160,7 @@ fn whoever_fires_it_is_slowed_and_a_stagger_or_the_afterburner_ends_it() {
     assert!(ended(&leaves));
 
     world.mechs[0].impact = world.tuning.stagger_limit;
-    let shoots = Input { buttons: Buttons::CANNON, ..still() };
+    let shoots = Input { buttons: Buttons::RIGHT_HAND, ..still() };
     while !world.events.iter().any(|event| event.kind == EventKind::Staggered && event.mech == 0) {
         assert!(!ended(&world), "it was hit in time");
         world.mechs[1].impact = fp_int(0);
@@ -179,8 +179,8 @@ fn the_left_trigger_fires_a_bolt_but_not_during_the_beam() {
             seen.iter().filter(|(_, _, kind)| matches!(kind, EventKind::Launched { weapon: Weapon::Cannon, mount: 2, .. }));
         fired.map(|(tick, ..)| *tick).collect()
     };
-    assert_eq!(bolts(|_| Buttons::PLASMA).len(), 3);
-    let with_beam = bolts(|_| FIRE.with(Buttons::PLASMA));
+    assert_eq!(bolts(|_| Buttons::LEFT_HAND).len(), 3);
+    let with_beam = bolts(|_| FIRE.with(Buttons::LEFT_HAND));
     assert!(!with_beam.is_empty() && with_beam.iter().all(|tick| *tick > 180), "{with_beam:?}");
 }
 

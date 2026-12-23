@@ -143,6 +143,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Stance::Drawing | Stance::Stowing => (name, color, 1.0 - heat, false, false),
             }
         }
+        // It takes the place of whatever that hand has.
+        Spot::Arm(Slot::RightHand) if sim.world.has_great_shot() => {
+            let full = sim.world.mission.as_ref().map_or(0.0, |mission| mission.shot.charge.to_num());
+            ("GREAT CANNON", label(Weapon::Beam).2, full, sim.world.lined_up(), false)
+        }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
             let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));
@@ -506,11 +511,31 @@ mod tests {
         hold(&mut sim, Buttons::default(), 60);
         assert!(sim.player().locked && left(&sim).ready && left(&sim).tells);
         assert_eq!((left(&sim).name, left(&sim).key), ("PLASMA", Some("R-CLICK")));
-        hold(&mut sim, Buttons::PLASMA, 1);
+        hold(&mut sim, Buttons::LEFT_HAND, 1);
         assert!(!left(&sim).ready && left(&sim).full < 0.1);
         hold(&mut sim, Buttons::default(), 90);
         assert!((0.3..0.8).contains(&left(&sim).full));
         assert!([Spot::Core, Spot::Chest, Spot::Flares].iter().all(|spot| entry(&sim, *spot, keys()).is_none()));
+    }
+
+    #[test]
+    fn whatever_is_in_a_place_has_its_own_name_there() {
+        for slot in Slot::MOUNTS {
+            for item in slot.choices() {
+                let mut own = mech_sim::Loadout::default();
+                own.set(slot, item.id).unwrap();
+                let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
+                for slot in Slot::MOUNTS {
+                    let name = label(sim.player().loadout.weapon(slot)).0;
+                    assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
+                }
+                // A weapon for both hands is another one in each.
+                if let (Some(right), Some(left)) = (item.fires, item.also_fires) {
+                    let names = [Slot::RightHand, Slot::LeftHand].map(|slot| entry(&sim, Spot::Arm(slot), keys()).unwrap().name);
+                    assert_eq!(names, [label(right).0, label(left).0], "{}", item.id);
+                }
+            }
+        }
     }
 
     #[test]

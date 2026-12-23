@@ -483,7 +483,7 @@ mod tests {
                 let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
                 let arena = Arena::new(fp_int(1_000), fp_int(1_000), Vec::new(), spawns);
                 let mut world = World::with_loadouts(arena, Tuning::default(), &[loadout, Loadout::default()]);
-                let button = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][slot.mount()];
+                let button = [Buttons::RIGHT_HAND, Buttons::SHOULDERS, Buttons::LEFT_HAND][slot.mount()];
                 let mut fired = 0;
                 // Held for as long as it takes to start again.
                 let ticks = (find(&figures, "Loads in").now * TICKS_PER_SECOND as f32).round() as u32;

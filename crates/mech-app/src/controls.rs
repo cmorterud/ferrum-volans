@@ -28,9 +28,9 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::LeftTrigger2, Buttons::QUICK_BOOST),
     (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
     (GamepadButton::East, Buttons::HOVER),
-    (GamepadButton::RightTrigger2, Buttons::CANNON),
-    (GamepadButton::West, Buttons::MISSILES),
-    (GamepadButton::North, Buttons::PLASMA),
+    (GamepadButton::RightTrigger2, Buttons::RIGHT_HAND),
+    (GamepadButton::West, Buttons::SHOULDERS),
+    (GamepadButton::North, Buttons::LEFT_HAND),
     (GamepadButton::DPadRight, Buttons::SWITCH),
     (GamepadButton::DPadLeft, Buttons::GATES),
     (GamepadButton::DPadUp, Buttons::CORE),
@@ -96,7 +96,7 @@ impl Controls {
         if self.scripted {
             let input = if let Some(mission) = &world.mission {
                 // One that gets to the end.
-                let seed = if mission.kind == MissionKind::Perigee { 9 } else { 1 };
+                let seed = if mission.kind == MissionKind::Perigee { 29 } else { 1 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
             } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades {
                 autotest::script(world.tick)
@@ -236,12 +236,12 @@ fn read(
     let mut look = -motion.delta * MOUSE_TURN * view.mouse_speed;
     let mut held = Buttons::default();
     let mut tapped = controls.tapped;
-    // The blade strikes with the triggers of both hands, and it sweeps where a gamepad launches missiles.
+    // The blade strikes with the triggers of both hands, and it sweeps with what is the shoulders' button on a gamepad.
     let blade = sim.player().blade.open();
     let coreless = sim.player().loadout.core().is_none();
     for act in Act::all() {
         let Some(button) = act.button().map(|button| match act {
-            Act::LeftHand if blade => Buttons::MISSILES,
+            Act::LeftHand if blade => Buttons::SHOULDERS,
             // What a mech has on top of its three weapons: its core, or else the guns in its chest.
             Act::Core if coreless => Buttons::GATES,
             _ => button,
@@ -398,11 +398,11 @@ mod tests {
             (0..60).for_each(|_| sim.world.step(&[Input { buttons: keys, ..default() }, default()]));
             (mouse, keys)
         };
-        assert_eq!(hold(MouseButton::Left, KeyCode::KeyQ), (Buttons::CANNON, Buttons::MISSILES));
-        assert_eq!(hold(MouseButton::Back, KeyCode::KeyC), (Buttons::MISSILES, Buttons::HOVER));
-        assert_eq!(hold(MouseButton::Right, KeyCode::Tab), (Buttons::PLASMA, Buttons::BLADE));
-        assert_eq!(hold(MouseButton::Right, KeyCode::KeyC).0, Buttons::MISSILES, "it sweeps");
-        assert_eq!(hold(MouseButton::Left, KeyCode::KeyC).0, Buttons::CANNON, "it lunges");
+        assert_eq!(hold(MouseButton::Left, KeyCode::KeyQ), (Buttons::RIGHT_HAND, Buttons::SHOULDERS));
+        assert_eq!(hold(MouseButton::Back, KeyCode::KeyC), (Buttons::SHOULDERS, Buttons::HOVER));
+        assert_eq!(hold(MouseButton::Right, KeyCode::Tab), (Buttons::LEFT_HAND, Buttons::BLADE));
+        assert_eq!(hold(MouseButton::Right, KeyCode::KeyC).0, Buttons::SHOULDERS, "it sweeps");
+        assert_eq!(hold(MouseButton::Left, KeyCode::KeyC).0, Buttons::RIGHT_HAND, "it lunges");
     }
 
     #[test]

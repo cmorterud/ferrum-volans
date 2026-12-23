@@ -36,11 +36,24 @@ play() { # name, mission, settings
 }
 play warm flashover A=1
 play flashover flashover A=1
-play perigee perigee A=1
-play no-blaze flashover FV_SKIP=BlazeMaterial
-play no-battle flashover FV_SKIP=Battle
-play no-colony flashover FV_SKIP=Scarred
-play nothing flashover FV_SKIP=Material
-play landfall landfall A=1
-grep -v "un-applied" flashover.txt | cut -c1-200 | head -120
+play cap8 flashover FV_CAP=8
+play cap3 flashover FV_CAP=3
+play small flashover FV_SMALL=1
+hog() {
+  for i in 1 2 3; do (while :; do :; done) & echo $! >> hogs; done
+  python3 -c "
+import os,time
+keep=[bytearray(os.urandom(1<<20))*256 for i in range(16)]
+while True:
+    for k in keep:
+        for at in range(0,len(k),1<<14): k[at]=(k[at]+1)&255
+" & echo $! >> hogs
+  sleep 15; vm_stat | head -8; sysctl vm.swapusage
+}
+hog
+play busy flashover A=1
+play busy-cap8 flashover FV_CAP=8
+sysctl vm.swapusage
+kill $(cat hogs)
+for one in flashover cap8 busy; do echo "##### $one"; grep "SLOW\|RELEASED\|ready to\|gave up" $one.txt | cut -c1-160 | tail -70; done
 exit 0

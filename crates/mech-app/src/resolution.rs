@@ -232,6 +232,7 @@ fn fit(
             1.0
         }
     };
+    let part = if !loading.ready && std::env::var("FV_SMALL").is_ok() { 0.08 } else { part };
     let size = (whole.as_vec2() * part * resolution.less.unwrap_or(1.0)).round().as_uvec2().max(UVec2::ONE);
     if whole != resolution.whole {
         if resolution.whole != UVec2::ZERO {

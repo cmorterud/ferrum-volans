@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::controls::Controls;
+use crate::entrance;
 use crate::menu;
 use crate::roam;
 use crate::scene::Sky;
@@ -55,9 +56,10 @@ struct Chase {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Chase>()
-        .add_systems(Startup, spawn)
-        .add_systems(Update, follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying))));
+    app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
+        Update,
+        follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching))),
+    );
 }
 
 fn spawn(mut commands: Commands, card: Res<RenderAdapterInfo>) {
@@ -273,6 +275,12 @@ fn blocked(sim: &Sim, wrecks: &[Wreck], from: Vec3, to: Vec3) -> bool {
         wreck.blocks().iter().any(|(min, max)| meets(line, *min - CLEAR, *max + CLEAR))
     };
     walls(sim).any(|(min, max)| meets((from, to - from), min, max)) || wrecks.iter().any(wreck)
+}
+
+/// Whether a camera that stands at `eye` sees `middle`, for one that is to stay near `at`.
+pub fn clear_view(sim: &Sim, middle: Vec3, at: Vec3, eye: Vec3) -> bool {
+    let wrecks = wrecks::near(&sim.world.arena, at, 90.0);
+    !blocked(sim, &wrecks, middle, eye) && !inside(sim, &wrecks, eye)
 }
 
 fn inside(sim: &Sim, wrecks: &[Wreck], at: Vec3) -> bool {

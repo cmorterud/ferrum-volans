@@ -19,6 +19,7 @@ mod controls;
 mod design;
 mod editor;
 mod effects;
+mod entrance;
 mod fortress;
 mod frame_stats;
 mod gpu_times;
@@ -284,7 +285,7 @@ fn main() {
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
-            (hud::plugin, record::plugin, arrival::plugin, aces::plugin),
+            (hud::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

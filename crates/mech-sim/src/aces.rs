@@ -66,7 +66,7 @@ impl Rival {
 }
 
 /// Ticks that a beaten ace can be seen getting away, and until they are back.
-const LEAVES: u16 = 150;
+const LEAVES: u16 = 210;
 const RETURNS: u16 = 330;
 /// They come down from this high, this fast, and take so long over it and what comes after.
 const DROP: Fp = fp_int(150);
@@ -116,7 +116,7 @@ impl World {
     pub(crate) fn get_away(&mut self) {
         const AWAY: Fp = fp_int(190);
         const UP: Fp = fp_int(170);
-        const THRUST: Fp = fp_int(260);
+        const THRUST: Fp = fp_int(130);
         for index in 0..self.rivals.len() {
             let rival = &mut self.rivals[index];
             let mech = &mut self.mechs[rival.mech];

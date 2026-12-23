@@ -14,9 +14,17 @@ const STAYS: u32 = 4 * TICKS_PER_SECOND as u32;
 const FADES: u32 = TICKS_PER_SECOND as u32;
 const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45, 0.32)];
 
+/// Over what else there is to read, and out of the way of an ace who is being looked at.
+const TOP: Val = Val::Percent(8.5);
+const LOW: Val = Val::Percent(76.0);
+
 /// The line for a side's first mech.
 #[derive(Component)]
 struct Line(usize);
+
+/// Around both lines.
+#[derive(Component)]
+pub struct Names;
 
 /// The tick that the first mech of each side arrived at.
 #[derive(Default)]
@@ -35,14 +43,14 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let stencil = fonts.add(Font::from_bytes(include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf").to_vec()));
     let column = Node {
         position_type: PositionType::Absolute,
-        top: percent(15),
+        top: TOP,
         width: percent(100),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         row_gap: px(2),
         ..default()
     };
-    commands.spawn(column).with_children(|column| {
+    commands.spawn((Names, column)).with_children(|column| {
         for (side, size) in [58.0, 27.0].into_iter().enumerate() {
             let font = TextFont { font: stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
             let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::NONE };
@@ -56,9 +64,12 @@ fn announce(
     designs: Res<Designs>,
     mut happened: MessageReader<Happened>,
     mut arrived: Local<Arrived>,
+    mut names: Query<&mut Node, With<Names>>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
+    let top = if sim.watching().is_some() { LOW } else { TOP };
+    names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
         arrived.left = None;

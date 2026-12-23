@@ -336,6 +336,23 @@ fn on_the_side_of(name: &str, parent: &str) -> String {
     }
 }
 
+/// Where a piece can be hit, which is worked out once for each model.
+fn shape(
+    known: &mut HashMap<(bool, String), Arc<Shape>>,
+    meshes: &Assets<Mesh>,
+    model: (bool, String),
+    name: &str,
+    made: &[(Handle<Mesh>, String)],
+) -> Arc<Shape> {
+    let work_out = || {
+        // What spins or flutters is too small to be worth a list of its own.
+        let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
+        let solid = made.iter().filter(|(_, slot)| still && !matches!(slot.as_str(), "decal" | "heat"));
+        Arc::new(Shape::new(solid.filter_map(|(mesh, _)| meshes.get(mesh))))
+    };
+    known.entry(model).or_insert_with(work_out).clone()
+}
+
 /// What [`Workshop::rehearse`] puts up. It can go when the game is ready.
 #[derive(Component)]
 pub struct Rehearsal;
@@ -378,13 +395,7 @@ impl Workshop<'_> {
             let part = commands.spawn((Transform::default(), Visibility::default(), far, ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
-            let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
-            let shape = self.models.shapes.entry((own, model.clone())).or_insert_with(|| {
-                // What spins or flutters is too small to be worth a list of its own.
-                let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
-                Arc::new(Shape::new(solid.filter(|_| still).filter_map(|(mesh, _)| self.meshes.get(mesh))))
-            });
-            let shape = shape.clone();
+            let shape = shape(&mut self.models.shapes, &self.meshes, (own, model.clone()), &name, &made);
             let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             let larger = |(mesh, slot): (Handle<Mesh>, String)| {
                 let chest = (zone == Zone::Torso && slot == "decal").then(|| self.meshes.get(&mesh)).flatten();
@@ -424,6 +435,26 @@ impl Workshop<'_> {
         }
         commands.entity(owner).insert(Mech::new(pieces));
         owner
+    }
+
+    /// Gets everything ready that takes long about putting this mech together, for one that is needed in the middle
+    /// of a fight.
+    pub fn foresee(&mut self, kit: &Kit, marks: &Marks) {
+        if let Some(stencils) = self.models.stencils.as_mut() {
+            stencils.picture(marks, &self.assets);
+        }
+        let models = &mut *self.models;
+        let files =
+            [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
+        let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        for Wanted { own, model, name, .. } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+            let from = if own { &files[1..] } else { &files[..1] };
+            let node = from.iter().find_map(|file| file.named_nodes.get(model.as_str())).and_then(|h| self.nodes.get(h));
+            let made = node.and_then(|node| node.mesh.as_ref()).and_then(|mesh| models.built.get(&mesh.id()));
+            if let Some((_, made)) = made {
+                shape(&mut models.shapes, &self.meshes, (own, model), &name, made);
+            }
+        }
     }
 
     /// Something too small to see in the paint that has a shader of its own. Drawn while the game loads, it has that

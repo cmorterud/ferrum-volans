@@ -147,8 +147,11 @@ impl Stencils {
         if *marks == Marks::default() {
             return None;
         }
-        if let Some((_, made)) = self.made.iter().find(|(known, _)| known == marks) {
-            return Some(made.clone());
+        // The one that wasn't asked for the longest is the first to go.
+        if let Some(at) = self.made.iter().position(|(known, _)| known == marks) {
+            let known = self.made.remove(at);
+            self.made.push(known);
+            return self.made.last().map(|(_, made)| made.clone());
         }
         let size = Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: 1 };
         let mut image = Image::new(

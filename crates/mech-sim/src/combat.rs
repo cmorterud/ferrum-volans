@@ -339,6 +339,12 @@ impl World {
             }
             return;
         };
+        // Thrown about too much by its own dash, it loses hold of it.
+        if mech.sway > Fp::lit("0.5") {
+            mech.lock = (mech.lock - step).max(Fp::ZERO);
+            mech.locked &= mech.lock > 0;
+            return;
+        }
         mech.lock = (mech.lock + step).min(Fp::ONE);
         if mech.lock == Fp::ONE && !mech.locked {
             mech.locked = true;
@@ -571,9 +577,21 @@ impl World {
     pub(crate) fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
         let mech = &self.mechs[index];
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
-            return (lead(from, &self.unit(usize::from(target)), speed) - from).normalized();
+            return self.swayed(index, (lead(from, &self.unit(usize::from(target)), speed) - from).normalized());
         }
-        (self.looked_at(index) - from).normalized()
+        self.swayed(index, (self.looked_at(index) - from).normalized())
+    }
+
+    /// A way to shoot as it comes out after a dash: thrown off by as much as the mech is.
+    pub(crate) fn swayed(&self, index: usize, way: Vec3Fp) -> Vec3Fp {
+        /// Ticks that it is thrown off the same way for, so that a beam is dragged about and doesn't just tremble.
+        const HOLDS: u32 = 9;
+        let sway = self.mechs[index].sway;
+        if sway == 0 {
+            return way;
+        }
+        let dice = (self.tick / HOLDS * 8 + index as u32).wrapping_mul(2_654_435_769);
+        stray(way, mul(self.rigs[index].body.dash_spread, sway), dice ^ dice >> 15)
     }
 
     /// What the middle of the view is on.

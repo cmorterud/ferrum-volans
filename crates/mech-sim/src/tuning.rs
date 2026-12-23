@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, space, bot, battle or mission.
+    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, battle or mission.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -68,6 +68,17 @@ macro_rules! tuning {
 }
 
 tuning! {
+    dash {
+        dash_holds = "1", "0" ..= "1" by "1" "", "1: hold the dash to keep burning and steer it. 0: the old one, a short burst for each press";
+        dash_speed = "165", "10" ..= "400" by "5" "m/s", "Speed of a held dash, once its first burst is over";
+        dash_turn = "150", "0" ..= "720" by "10" "deg/s", "How fast a held dash curves to where you push";
+        dash_reverse = "900", "50" ..= "5000" by "50" "m/s2", "WEIGHT: how hard it throws itself round when you push the other way";
+        dash_drain = "55", "0" ..= "300" by "1" "energy/s", "Cost of holding it, after what its first burst costs";
+        dash_upset = "260", "50" ..= "5000" by "10" "m/s", "AIM: a change of speed this big throws the aim off all the way. Higher is steadier";
+        dash_sway = "60", "0" ..= "100" by "5" "% of all the way", "AIM: how far off it stays while a dash is held. Over 50 the lock slips";
+        dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
+        dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
+    }
     movement {
         walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
         walk_accel = "140", "10" ..= "2000" by "10" "m/s2", "How fast walking reaches top speed";
@@ -94,7 +105,7 @@ tuning! {
         burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
         burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
         burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
-        burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after";
+        burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after, and after a held dash";
         burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
         jump_speed = "38", "0" ..= "150" by "1" "m/s", "Upward speed of a jump";
         climb_delay = "0.18", "0" ..= "1" by "0.02" "s", "From a jump to the thrusters lifting, with jump held";

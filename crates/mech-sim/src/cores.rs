@@ -66,6 +66,8 @@ impl Mech {
                 &mut body.boost_accel,
                 &mut body.climb_speed,
                 &mut body.quick_speed,
+                &mut body.dash_speed,
+                &mut body.dash_turn,
                 &mut body.turn_speed,
             ];
             faster.into_iter().for_each(|value| *value = mul(*value, more));

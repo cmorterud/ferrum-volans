@@ -307,14 +307,15 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        // The numbers of thin ice and of space mean nothing where there is none, those of battles nothing in a
-        // duel, and those of a weapon nothing if nobody carries it.
+        // The numbers of a held dash mean nothing without it, those of thin ice and of space nothing where there is
+        // none, those of battles nothing in a duel, and those of a weapon nothing if nobody carries it.
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
         let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let counts = |group: &str| match group {
+            "dash" => self.tuning.dash_holds > 0,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
@@ -408,6 +409,8 @@ impl World {
                 quick_windup,
                 quick_ticks,
                 quick_cooldown,
+                dash_ticks,
+                sway,
                 charging,
                 charge,
                 burn_ticks,
@@ -471,6 +474,10 @@ impl World {
             }
             if let Some(left) = tanks {
                 sum.add(i64::from(*left));
+            }
+            if self.tuning.dash_holds > 0 {
+                sum.add(i64::from(*dash_ticks));
+                sum.fp(*sway);
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

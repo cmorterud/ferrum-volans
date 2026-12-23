@@ -215,8 +215,11 @@ impl Mech {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
         let going = self.velocity;
         if self.quick_ticks > 0 {
-            let way = Vec3Fp::up(self.quick_rise).with_flat(self.quick_direction);
-            self.velocity = toward(going, way.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            self.velocity = toward(going, self.dash_way().scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            return;
+        }
+        if self.dash_ticks > 0 {
+            self.velocity = self.dash(going, push, tuning);
             return;
         }
         let top = if self.charging {

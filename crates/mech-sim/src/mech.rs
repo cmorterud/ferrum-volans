@@ -3,7 +3,9 @@
 use crate::body;
 use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
-use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
+use crate::math::{
+    Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
+};
 use crate::props::Ground;
 use crate::space;
 use crate::tuning::Tuning;
@@ -25,6 +27,7 @@ pub struct Buttons(pub u16);
 impl Buttons {
     /// Press to jump, hold to climb.
     pub const JUMP: Self = Self(1);
+    /// Press to dash, hold to keep burning.
     pub const QUICK_BOOST: Self = Self(1 << 1);
     /// Turns boost on or off.
     pub const BOOST: Self = Self(1 << 2);
@@ -129,6 +132,10 @@ pub struct Mech {
     pub quick_ticks: u16,
     /// Ticks until another is allowed.
     pub quick_cooldown: u16,
+    /// Ticks that a dash has been held for since the quick boost it began with. 0 is not at all.
+    pub dash_ticks: u16,
+    /// How far dashing has thrown its aim off, 0 to 1.
+    pub sway: Fp,
     /// Braced and charging the afterburner.
     pub charging: bool,
     /// How full the charge is, 0 to 1. During a burn, what it was launched with.
@@ -211,6 +218,8 @@ impl Mech {
             quick_windup: 0,
             quick_ticks: 0,
             quick_cooldown: 0,
+            dash_ticks: 0,
+            sway: Fp::ZERO,
             charging: false,
             charge: Fp::ZERO,
             burn_ticks: 0,
@@ -247,6 +256,11 @@ impl Mech {
 
     pub fn alive(&self) -> bool {
         self.down_ticks == 0
+    }
+
+    /// In the burst that a dash begins with, or holding one.
+    pub fn dashing(&self) -> bool {
+        self.quick_ticks > 0 || self.dash_ticks > 0
     }
 
     /// The middle of its body, which is what gets aimed at.
@@ -290,6 +304,7 @@ impl Mech {
         self.charge = Fp::ZERO;
         self.burn_ticks = 0;
         self.coasting = false;
+        self.dash_ticks = 0;
         self.thrust = Fp::ZERO;
         for mount in &mut self.weapons {
             (mount.windup, mount.left) = (0, 0);
@@ -298,7 +313,9 @@ impl Mech {
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {
-        self.read_buttons(input);
+        let bursts = self.quick_ticks > 0;
+        self.read_buttons(input, tuning);
+        self.hold_dash(bursts, tuning, &mut event);
         self.turn(input, tuning);
         let stick = stick_direction(input);
         let in_space = ground.arena.space.is_some();
@@ -307,6 +324,7 @@ impl Mech {
         self.quick_boost(stick, push, input, tuning, &mut event);
         self.charge_afterburner(input, tuning, &mut event);
         self.build_thrust(push.map_or(stick != Vec2Fp::ZERO, |push| push != Vec3Fp::ZERO), push.is_some(), tuning);
+        let before = self.velocity;
         if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
@@ -318,6 +336,7 @@ impl Mech {
             self.move_flat(stick, tuning, &mut event);
             self.move_up_or_down(input, tuning, &mut event);
         }
+        self.throw_off_aim(before, tuning);
 
         let was_grounded = self.grounded;
         // In space, up and down count as much.
@@ -343,7 +362,9 @@ impl Mech {
         self.refill(tuning, stick != Vec2Fp::ZERO, in_space, &mut event);
     }
 
-    fn read_buttons(&mut self, input: Input) {
+    fn read_buttons(&mut self, input: Input, tuning: &Tuning) {
+        // Held down, a press that comes too early waits for its turn.
+        let waits = tuning.dash_holds > 0 && self.quick_pressed > 0 && input.buttons.has(Buttons::QUICK_BOOST);
         for timer in [
             &mut self.quick_ticks,
             &mut self.burn_ticks,
@@ -356,6 +377,9 @@ impl Mech {
             &mut self.regen_wait,
         ] {
             *timer = timer.saturating_sub(1);
+        }
+        if waits {
+            self.quick_pressed = PRESS_REMEMBERED;
         }
         let pressed = Buttons(input.buttons.0 & !self.held.0);
         self.held = input.buttons;
@@ -377,6 +401,60 @@ impl Mech {
         self.aim_yaw = input.yaw;
         self.aim_pitch = input.pitch;
         self.body_yaw = turn_toward(self.body_yaw, input.yaw, turn_per_tick(tuning.turn_speed));
+    }
+
+    /// Goes on burning after a quick boost for as long as the button stays down and there is energy. `bursts` is
+    /// whether the quick boost was still going in the tick before.
+    fn hold_dash(&mut self, bursts: bool, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+        let burned = self.dash_ticks > 0;
+        let goes_on = (burned || bursts && self.quick_ticks == 0) && self.held.has(Buttons::QUICK_BOOST);
+        if tuning.dash_holds > 0 && goes_on && !self.burnout {
+            self.dash_ticks = self.dash_ticks.saturating_add(1);
+            self.landing_ticks = 0;
+            self.spend(per_tick(tuning.dash_drain), tuning, event);
+        } else {
+            self.dash_ticks = 0;
+            // It carries its speed on, as after a burn.
+            self.coasting |= burned;
+        }
+    }
+
+    /// The velocity a held dash makes of `going`. `push` is the way it is told to go, and none keeps to its way.
+    /// It curves without losing speed. Pushed back against its way it doesn't go round: it brakes and is off
+    /// the other way.
+    pub(crate) fn dash(&mut self, going: Vec3Fp, push: Vec3Fp, tuning: &Tuning) -> Vec3Fp {
+        /// The cosine of the sharpest change that is still a curve: about 107 degrees.
+        const SHARP: Fp = Fp::lit("-0.3");
+        let push = if push == Vec3Fp::ZERO { self.dash_way() } else { push.normalized() };
+        let (speed, ahead) = (going.length(), going.normalized());
+        let (way, next) = if speed < tuning.dash_speed / 2 || ahead.dot(push) < SHARP {
+            (push, space::toward(going, push.scaled(tuning.dash_speed), per_tick(tuning.dash_reverse)))
+        } else {
+            let way = ahead.turned_toward(push, radians_per_tick(tuning.dash_turn));
+            (way, way.scaled(approach(speed, tuning.dash_speed, per_tick(tuning.quick_brake))))
+        };
+        (self.quick_direction, self.quick_rise) = (way.flat(), way.y);
+        next
+    }
+
+    /// The way the current or last dash pushes.
+    pub fn dash_way(&self) -> Vec3Fp {
+        Vec3Fp::up(self.quick_rise).with_flat(self.quick_direction)
+    }
+
+    /// Being thrown about by its own dash throws the aim off, and a hard reversal the most. `before` is its
+    /// velocity before it pushed in this tick.
+    fn throw_off_aim(&mut self, before: Vec3Fp, tuning: &Tuning) {
+        if tuning.dash_holds == 0 {
+            self.sway = Fp::ZERO;
+            return;
+        }
+        let steady = if self.dash_ticks > 0 { tuning.dash_sway / 100 } else { Fp::ZERO };
+        let step = Fp::ONE / i32::from(ticks(tuning.dash_settle).max(1));
+        self.sway = approach(self.sway, steady, step);
+        if self.dashing() {
+            self.sway = (self.sway + (self.velocity - before).length() / tuning.dash_upset).min(Fp::ONE);
+        }
     }
 
     /// Starts one on a press, and fires it once its wind-up is over.
@@ -408,6 +486,7 @@ impl Mech {
         }
         if fires {
             self.quick_ticks = ticks(tuning.quick_time).max(1);
+            self.dash_ticks = 0;
             self.landing_ticks = 0;
             // It breaks off a charge or a burn, which makes it the way out of a launch. Not one on tanks.
             if !self.fed() {
@@ -428,7 +507,7 @@ impl Mech {
 
     /// Builds the charge while the button is held, and launches when it is let go.
     fn charge_afterburner(&mut self, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
-        if self.burn_ticks > 0 || self.quick_ticks > 0 {
+        if self.burn_ticks > 0 || self.dashing() {
             return;
         }
         let held = input.buttons.has(Buttons::AFTERBURNER);
@@ -494,6 +573,14 @@ impl Mech {
         let (mut flat, mut kick) = (ahead.scaled(mul(level, speed)), step);
         if fed && self.quick_ticks > 0 {
             (flat, kick) = (flat + self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+        } else if self.dash_ticks > 0 {
+            // A held dash slides it to the side for as long as it is held.
+            let side = Vec2Fp::new(-ahead.z, ahead.x);
+            let aside = side.scaled(stick.dot(side));
+            flat = flat + aside.scaled(tuning.dash_speed);
+            if aside != Vec2Fp::ZERO {
+                (self.quick_direction, self.quick_rise) = (aside.normalized(), Fp::ZERO);
+            }
         }
         self.velocity = self.velocity.with_flat(self.velocity.flat().approach(flat, kick));
         self.velocity.y = approach(self.velocity.y, mul(rise, speed), step);
@@ -534,6 +621,12 @@ impl Mech {
         if self.quick_ticks > 0 {
             let next = heading.approach(self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
             self.velocity = self.velocity.with_flat(next);
+            return;
+        }
+        if self.dash_ticks > 0 {
+            let push = Vec3Fp::ZERO.with_flat(stick);
+            let next = self.dash(Vec3Fp::ZERO.with_flat(heading), push, tuning);
+            self.velocity = self.velocity.with_flat(next.flat());
             return;
         }
         let boosting = self.boosting && !self.burnout;
@@ -599,6 +692,9 @@ impl Mech {
             self.climbing = true;
             self.spend(per_tick(tuning.climb_drain), tuning, event);
             approach(vertical, tuning.climb_speed, per_tick(tuning.climb_accel))
+        } else if self.dash_ticks > 0 {
+            // A held dash keeps its height by itself.
+            approach(vertical, Fp::ZERO, per_tick(tuning.hover_accel))
         } else if self.hovering {
             self.spend(per_tick(tuning.hover_drain), tuning, event);
             approach(vertical, Fp::ZERO, per_tick(tuning.hover_accel))

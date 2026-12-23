@@ -206,8 +206,16 @@ pub static ITEMS: &[Item] = &[
         Fits::Engines,
         ("dragonfly", "Dragonfly"),
         14,
-        "Quick boosts come sooner and cost less, and the afterburner is shorter",
-        changes![quick_cooldown * "0.7", quick_cost * "0.8", boost_spool * "0.7", burn_speed * "0.88", burn_time * "0.8"],
+        "Dashes come sooner, cost less and turn tighter, and the afterburner is shorter",
+        changes![
+            quick_cooldown * "0.7",
+            quick_cost * "0.8",
+            dash_drain * "0.8",
+            dash_turn * "1.3",
+            boost_spool * "0.7",
+            burn_speed * "0.88",
+            burn_time * "0.8"
+        ],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
@@ -297,7 +305,7 @@ pub static ITEMS: &[Item] = &[
         Weapon::Arc,
         ("stormglass", "Stormglass"),
         8,
-        "Lightning that leaps to your target and on to everybody near it. A quick boost at the right moment breaks it",
+        "Lightning that leaps to your target and on to everybody near it. A dash at the right moment breaks it",
         &[],
     ),
     weapon(

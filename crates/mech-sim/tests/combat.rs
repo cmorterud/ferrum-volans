@@ -88,6 +88,21 @@ fn dodging_at(ticks_out: f64) -> impl FnMut(&World, u32) -> Input {
     }
 }
 
+/// Dashes when the first missile is this many ticks away and holds it: straight on, or pushed another way after
+/// `turns` more ticks.
+fn dash_from(ticks_out: f64, turns: u32, then: (i8, i8)) -> impl FnMut(&World, u32) -> Input {
+    let mut held = 0;
+    move |world, _| {
+        if held == 0 && arrival(world).is_some_and(|ticks| ticks <= ticks_out) {
+            held = 1;
+        }
+        held += u32::from(held > 0);
+        let (move_right, move_forward) = if held > turns { then } else { (127, 0) };
+        let buttons = if (1..150).contains(&held) { Buttons::QUICK_BOOST } else { Buttons::default() };
+        Input { move_forward, ..facing_back(move_right, buttons) }
+    }
+}
+
 fn stand(_: &World, _: u32) -> Input {
     facing_back(0, Buttons::default())
 }
@@ -401,6 +416,33 @@ fn dodge_table() {
                     println!();
                 }
             }
+        }
+    }
+}
+
+#[test]
+#[ignore = "prints what a held dash gets away from, to tune by"]
+fn held_dash_table() {
+    let ways = [("straight", (127, 0)), ("curving away", (0, -127)), ("curving in", (0, 127)), ("thrown back", (-127, 0))];
+    for apart in [200, 350, 500, 700] {
+        for (name, then) in ways {
+            print!("missiles from {apart} m, {name:<12} dash at");
+            for out in [9, 13, 20, 30, 45, 60, 80] {
+                print!(" {out}: {:.2}", volley(apart, Buttons::MISSILES, dash_from(f64::from(out), 22, then)));
+            }
+            println!();
+        }
+        let always = |then: (i8, i8), every: u32| {
+            move |_: &World, since: u32| {
+                let (move_right, move_forward) = if since % every < every / 2 { (127, 0) } else { then };
+                Input { move_forward, ..facing_back(move_right, Buttons::QUICK_BOOST) }
+            }
+        };
+        for (name, weapon) in [("missiles", Buttons::MISSILES), ("cannon", Buttons::CANNON), ("plasma", Buttons::PLASMA)] {
+            let straight = volley(apart, weapon, always((127, 0), 60));
+            let weaving = volley(apart, weapon, always((0, 127), 40));
+            let back = volley(apart, weapon, always((-127, 0), 60));
+            println!("{name} from {apart} m at one that dashes all along: straight {straight:.2}, weaving {weaving:.2}, back and forth {back:.2}");
         }
     }
 }

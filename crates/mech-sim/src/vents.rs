@@ -2,7 +2,6 @@
 //! mech that stands in it, and hide what is behind it.
 
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, wide_mul};
-use crate::mech::Mech;
 use crate::world::World;
 
 const BEAT: Beat = Beat { every: 780, warning: 100, lasts: 270 };
@@ -63,14 +62,14 @@ impl Vent {
     }
 
     /// Pushes a mech up if it is in the steam.
-    pub(crate) fn lift(&self, tick: u32, mech: &mut Mech) {
-        if !self.erupts(tick) || mech.position.y >= self.height || !self.reaches(mech.position.flat()) {
+    pub(crate) fn lift(&self, tick: u32, position: Vec3Fp, velocity: &mut Vec3Fp, grounded: &mut bool) {
+        if !self.erupts(tick) || position.y >= self.height || !self.reaches(position.flat()) {
             return;
         }
-        let speed = mul(LIFT, Fp::ONE - mech.position.y / self.height * 3 / 4);
-        if mech.velocity.y < speed {
-            mech.velocity.y = approach(mech.velocity.y, speed, per_tick(PUSH));
-            mech.grounded &= mech.velocity.y <= 0;
+        let speed = mul(LIFT, Fp::ONE - position.y / self.height * 3 / 4);
+        if velocity.y < speed {
+            velocity.y = approach(velocity.y, speed, per_tick(PUSH));
+            *grounded &= velocity.y <= 0;
         }
     }
 

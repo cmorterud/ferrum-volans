@@ -4,7 +4,6 @@
 use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick};
-use crate::mech::Mech;
 use crate::props::Ground;
 use crate::vents::{Beat, Blow};
 
@@ -73,16 +72,24 @@ impl Breach {
 
     /// Carries a mech toward the hole. It is the air that moves, so the mech's own speed stays
     /// what it was, and it stops at whatever is in the way.
-    pub(crate) fn drag(&self, tick: u32, mech: &mut Mech, ground: &mut Ground, step_height: Fp) {
-        let Some((way, strong)) = self.pull(tick, mech.position) else { return };
-        let calm = ((mech.position.flat() - self.at).length() / CALM).min(Fp::ONE);
-        let speed = mul(if mech.grounded { SKID } else { DRIFT }, mul(strong, calm));
+    pub(crate) fn drag(
+        &self,
+        tick: u32,
+        at: &mut Vec3Fp,
+        velocity: &mut Vec3Fp,
+        grounded: bool,
+        ground: &mut Ground,
+        step_height: Fp,
+    ) {
+        let Some((way, strong)) = self.pull(tick, *at) else { return };
+        let calm = ((at.flat() - self.at).length() / CALM).min(Fp::ONE);
+        let speed = mul(if grounded { SKID } else { DRIFT }, mul(strong, calm));
         let step = way.scaled(per_tick(speed));
-        mech.position = mech.position.with_flat(mech.position.flat() + step);
+        *at = at.with_flat(at.flat() + step);
         let mut still = Vec3Fp::ZERO;
-        body::settle(ground, &mut mech.position, &mut still, step_height);
-        if !mech.grounded {
-            mech.velocity.y -= per_tick(mul(DOWN, strong));
+        body::settle(ground, at, &mut still, step_height);
+        if !grounded {
+            velocity.y -= per_tick(mul(DOWN, strong));
         }
     }
 

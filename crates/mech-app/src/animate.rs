@@ -6,7 +6,7 @@
 
 use crate::Draw;
 use crate::look::Plain;
-use crate::sim::{CREW, Happened, PLAYER, Shown, ShownMech, Sim};
+use crate::sim::{CREW, Fight, Happened, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -107,27 +107,29 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Poses>()
         .init_resource::<Engines>()
         .add_systems(Startup, build)
-        .add_systems(Update, animate.in_set(Draw::Mech));
+        .add_systems(Update, (recruit, animate).chain().in_set(Draw::Mech));
 }
 
-/// What the blocks of a body are made of.
+/// What the blocks of a body are made of, for each side, and its flames.
+#[derive(Resource)]
+struct Blocks {
+    paints: [Paint; 2],
+    cube: Handle<Mesh>,
+    cone: Handle<Mesh>,
+    flames: [(Part, Handle<StandardMaterial>); 3],
+}
+
 struct Paint {
     light: Handle<StandardMaterial>,
     dark: Handle<StandardMaterial>,
     visor: Handle<StandardMaterial>,
 }
 
-fn build(
-    mut commands: Commands,
-    mut poses: ResMut<Poses>,
-    mut engines: ResMut<Engines>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let cube = meshes.add(Cuboid::default());
     let metal = |color| StandardMaterial { base_color: color, perceptual_roughness: 0.55, metallic: 0.2, ..default() };
     let lamp = |color: LinearRgba| StandardMaterial { base_color: color.into(), unlit: true, ..default() };
-    // Pale is the player, rust red is everyone else.
+    // Pale is the player's side, rust red is the other.
     let ours = Paint {
         light: materials.add(metal(Color::srgb(0.72, 0.734, 0.763))),
         dark: materials.add(metal(Color::srgb(0.22, 0.224, 0.233))),
@@ -156,22 +158,36 @@ fn build(
     let cone = Cone { radius: 1.0, height: 1.0 }.mesh().resolution(20).build();
     let cone = meshes.add(cone.rotated_by(Quat::from_rotation_x(PI / 2.0)).translated_by(Vec3::Z * 0.5));
 
-    poses.0.resize_with(CREW, default);
-    engines.0.resize_with(CREW, default);
-    for mech in 0..CREW {
-        let paint = if mech == PLAYER { &ours } else { &theirs };
-        build_one(&mut commands, mech, paint, &cube, &cone, &flames);
+    commands.insert_resource(Blocks { paints: [ours, theirs], cube, cone, flames });
+}
+
+/// Puts bodies together for everybody who hasn't one, and all of them again if the sides are not the same
+/// as before.
+fn recruit(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    blocks: Res<Blocks>,
+    mut poses: ResMut<Poses>,
+    mut engines: ResMut<Engines>,
+    old: Query<(Entity, &PartOf)>,
+    mut fought: Local<Option<Fight>>,
+) {
+    let fight = sim.fight();
+    if *fought == Some(fight) {
+        return;
+    }
+    *fought = Some(fight);
+    let count = fight.crew().max(CREW);
+    poses.0.resize_with(count, default);
+    engines.0.resize_with(count, default);
+    old.iter().filter(|(_, part)| part.1 == Part::Root).for_each(|(root, _)| commands.entity(root).despawn());
+    for mech in 0..count {
+        build_one(&mut commands, mech, &blocks.paints[fight.role(mech).side], &blocks);
     }
 }
 
-fn build_one(
-    commands: &mut Commands,
-    mech: usize,
-    paint: &Paint,
-    cube: &Handle<Mesh>,
-    cone: &Handle<Mesh>,
-    flames: &[(Part, Handle<StandardMaterial>)],
-) {
+fn build_one(commands: &mut Commands, mech: usize, paint: &Paint, blocks: &Blocks) {
+    let Blocks { cube, cone, flames, .. } = blocks;
     let mut joint = |parent: Option<Entity>, part: Part, at: Vec3, blocks: &[(Vec3, Vec3, &Handle<StandardMaterial>)]| {
         let mut entity = commands.spawn((PartOf(mech, part), Transform::from_translation(at), Visibility::default()));
         match parent {
@@ -312,7 +328,7 @@ fn animate(
         return;
     }
     let happened: Vec<mech_sim::Event> = happened.read().map(|Happened(event)| *event).collect();
-    let bodies = poses.0.iter_mut().zip(&mut engines.0).zip(&shown.0).enumerate();
+    let bodies = poses.0.iter_mut().zip(&mut engines.0).zip(&shown.0[..sim.world.mechs.len()]).enumerate();
     let bodies: Vec<Joints> = bodies
         .map(|(mech, ((pose, engines), shown))| {
             let events = happened.iter().filter(|event| event.mech == mech).map(|event| event.kind);

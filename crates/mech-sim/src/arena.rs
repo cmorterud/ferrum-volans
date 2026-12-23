@@ -2,9 +2,12 @@
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
 use crate::breach::Breach;
+use crate::lanes::Lane;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
+use crate::melts::Melt;
 use crate::props::{self, Prop, PropState};
 use crate::storm::Storm;
+use crate::surge::Surge;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -118,25 +121,47 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// The back of a starship at full speed.
+    Headlong,
     /// A city inside a turning colony, with a hole torn in the hull under it.
     Drum,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
     /// A glacier split by crevasses, with thin ice over some of them.
     Glacier,
+    /// A foundry that hangs beside a star.
+    Forge,
+    /// A flooded plain round the foot of a cable to orbit.
+    Tether,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
-    pub const ALL: [Self; 5] = [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier];
+    pub const ALL: [Self; 9] = [
+        Self::Colony,
+        Self::Shipfall,
+        Self::Drum,
+        Self::Refinery,
+        Self::Glacier,
+        Self::Forge,
+        Self::Tether,
+        Self::Headlong,
+        Self::FrozenSea,
+    ];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Headlong => "headlong",
             Self::Drum => "drum",
             Self::Refinery => "refinery",
             Self::Glacier => "glacier",
+            Self::Forge => "forge",
+            Self::Tether => "tether",
+            Self::FrozenSea => "frozen-sea",
         }
     }
 
@@ -148,8 +173,8 @@ impl Place {
     pub fn holds_battles(self) -> bool {
         match self {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
-            // Light mechs don't mind edges yet.
-            Self::Refinery => false,
+            Self::Forge | Self::Tether | Self::Refinery | Self::Headlong => true,
+            Self::FrozenSea => false,
         }
     }
 
@@ -157,9 +182,13 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Headlong => crate::places::headlong(),
             Self::Drum => crate::places::drum(),
             Self::Refinery => crate::places::refinery(),
             Self::Glacier => crate::places::glacier(),
+            Self::Forge => crate::places::forge(),
+            Self::Tether => crate::places::tether(),
+            Self::FrozenSea => crate::places::frozen_sea(),
         }
     }
 }
@@ -170,6 +199,8 @@ pub enum Stuff {
     #[default]
     Metal,
     Ice,
+    /// Only ever the ground. It is shallow enough to stand in.
+    Water,
 }
 
 /// The ground is y = 0. The play area is a square around the middle.
@@ -190,9 +221,15 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// Strips of deck that carry a mech along.
+    pub lanes: Vec<Lane>,
     pub breach: Option<Breach>,
     /// Clouds in place of ground. The floor is still there, under them, but no mech gets that far.
     pub storm: Option<Storm>,
+    /// Channels and pools of molten metal.
+    pub melts: Vec<Melt>,
+    /// The current that runs out over the ground now and then.
+    pub surge: Option<Surge>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -273,12 +310,20 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            lanes: Vec::new(),
             breach: None,
             storm: None,
+            melts: Vec::new(),
+            surge: None,
             props: Vec::new(),
             spawns,
             grid,
         }
+    }
+
+    /// The same arena with these lanes in its deck.
+    pub(crate) fn with_lanes(self, lanes: Vec<Lane>) -> Self {
+        Self { lanes, ..self }
     }
 
     /// The same arena as part of this place. One of metal needs nothing else.
@@ -307,6 +352,11 @@ impl Arena {
     pub fn ground_at(&self, at: Vec2Fp) -> Fp {
         let covers = |solid: &Solid| solid.max.y == 0 && solid.nearest(at) == at;
         if self.floor == 0 || self.solids.iter().any(covers) { Fp::ZERO } else { self.floor }
+    }
+
+    /// The same arena with molten metal in these places.
+    pub(crate) fn with_melts(self, melts: Vec<Melt>) -> Self {
+        Self { melts, ..self }
     }
 
     /// What one of the solid blocks is made of.

@@ -32,6 +32,15 @@ struct Battle {
     wear: f32,
     glow: f32,
     pad: f32,
+    // For joined pieces, two for each paint: its color and how rough it is, then its metal, kind and glow.
+    paints: array<vec4<f32>, 18>,
+}
+
+// What there is to know of one spot of it.
+struct Surface {
+    kind: u32,
+    wear: f32,
+    glow: f32,
 }
 
 @if(BINDLESS)
@@ -67,6 +76,8 @@ fn vertex(v: Vertex) -> VertexOutput {
 }
 @if(VERTEX_UVS_A)
     out.uv = vert.uv;
+@if(!PREPASS_PIPELINE && VERTEX_UVS_B)
+    out.uv_b = vert.uv_b;
 @if(!PREPASS_PIPELINE && VERTEX_NORMALS)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(vert.normal, v.instance_index);
 @if(!PREPASS_PIPELINE && VERTEX_TANGENTS)
@@ -104,9 +115,28 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var pbr = pbr_input_from_standard_material(in, is_front);
     let slot = slot_of(in.instance_index);
     @if(BINDLESS)
-    let battle = battles[settings_of(slot)];
+    let settings = settings_of(slot);
+    @if(BINDLESS)
+    var battle = Surface(battles[settings].kind, battles[settings].wear, battles[settings].glow);
     @else
-    let battle = only_battle;
+    var battle = Surface(only_battle.kind, only_battle.wear, only_battle.glow);
+@if(VERTEX_UVS_B) {
+    // Joined pieces: every corner has the number of its paint. See joined.rs.
+    let number = 2u * u32(in.uv_b.x + 0.5);
+    @if(BINDLESS)
+    let paint = battles[settings].paints[number];
+    @else
+    let paint = only_battle.paints[number];
+    @if(BINDLESS)
+    let more = battles[settings].paints[number + 1u];
+    @else
+    let more = only_battle.paints[number + 1u];
+    pbr.material.base_color = vec4(pbr.material.base_color.rgb * paint.rgb, pbr.material.base_color.a);
+    pbr.material.perceptual_roughness *= paint.a;
+    pbr.material.metallic *= more.x;
+    battle.kind = u32(more.y);
+    battle.glow = more.z;
+}
     let tag = mesh_functions::get_tag(in.instance_index);
     let damage = tag_damage(tag);
     let heat = tag_heat(tag);

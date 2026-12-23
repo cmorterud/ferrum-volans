@@ -38,6 +38,13 @@ SLOTS = [
     "ship_dark",  # what is behind it, and its decks
     "ship_trim",  # its one painted band
     "ship_lit",   # the few windows that still have power
+    "liner",      # the speeding starship's white plates
+    "liner_dark", # what is between and under them
+    "liner_deck", # what is walked on
+    "liner_band", # its painted bands
+    "liner_lit",  # its windows
+    "liner_glow", # lines of light
+    "liner_heat", # hot radiators
     "stone",      # the drum city's walls, roofs and pavements
     "clay",       # its second color
     "asphalt",    # its streets where nothing is painted on them
@@ -47,6 +54,11 @@ SLOTS = [
     "lawn",       # grass
     "leaf",       # trees
     "warning",    # lamps round the hole in the drum
+    "soot",       # the star forge's plating, black from its own smoke
+    "soot_dark",  # the same in the shade
+    "brick",      # what lines a furnace
+    "molten",     # metal that has just been poured
+    "ember",      # metal that has nearly set
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

@@ -4,7 +4,10 @@ use crate::design::{self, Designs};
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Blow, Bot, Input, Loadout, Mech, Place, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld};
+use mech_art::places::tether::Surging;
+use mech_sim::{
+    Blow, Bot, Current, Input, Loadout, Mech, Place, Surge, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
+};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
@@ -174,6 +177,16 @@ impl Sim {
         }
     }
 
+    /// What the surge does, `part` of a tick after the last one, for what is seen and heard of it.
+    pub fn surge(&self, part: f32) -> Surging {
+        let Some(surge) = self.world.arena.surge else { return Surging::default() };
+        match surge.current(self.world.tick) {
+            Current::Quiet => Surging::default(),
+            Current::Gathers(share) => Surging { gathers: share.to_num(), runs: None },
+            Current::Runs(radius) => Surging { gathers: 0.0, runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32) },
+        }
+    }
+
     /// Whether there is nobody but the player: free roam.
     pub fn alone(&self) -> bool {
         self.fight == Fight::Roam
@@ -219,8 +232,7 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
-    let scripted = options.scripted();
-    let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
+    let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()))
         .insert_resource(designs)
         .init_resource::<Shown>()
@@ -315,6 +327,8 @@ mod tests {
     #[test]
     fn a_fight_is_kept_under_a_name_that_finds_it_again() {
         assert!(Fight::ALL.into_iter().all(|fight| Fight::named(fight.name()) == Some(fight)));
+        let on_the_sea: Vec<_> = Fight::ALL.into_iter().filter(|fight| fight.fits(Place::FrozenSea)).collect();
+        assert_eq!(on_the_sea, [Fight::Duel, Fight::Roam], "it is for duels");
     }
 
     #[test]

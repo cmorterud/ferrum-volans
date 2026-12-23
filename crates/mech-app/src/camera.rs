@@ -13,7 +13,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{Blow, EventKind, PropKind, Weapon};
+use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, TICKS_PER_SECOND, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -23,6 +23,8 @@ const CLOSE_UP: f32 = 15.0;
 const STEPS: u32 = 16;
 /// The most the camera shakes, in radians, at full strength.
 const SHAKE: f32 = 0.045;
+/// How far to the right it goes while a beam burns, which is the side the gun is on.
+const ASIDE: f32 = 6.5;
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -41,6 +43,8 @@ struct Chase {
     /// A dip on landing, and its speed.
     dip: f32,
     dip_speed: f32,
+    /// How far it has moved to the side to see past the mech, 0 to 1.
+    aside: f32,
 }
 
 pub fn plugin(app: &mut App) {
@@ -103,12 +107,24 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
             EventKind::Launched { weapon: Weapon::Rotary, .. } => chase.trauma += 0.08,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
+            EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::Flares => chase.trauma += 0.22,
+            // Twelve a second.
+            EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } => chase.trauma += 1.0,
             _ => {}
         }
+    }
+
+    // A beam shakes whoever holds it for as long as it burns, and before that harder and harder.
+    if mech.beam.is_some() {
+        let hand = Slot::RightHand.mount();
+        let whole = sim.world.rig(PLAYER).weapons[hand].beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
+        let full = 1.0 - f32::from(mech.weapons[hand].windup) / whole.max(1.0);
+        chase.trauma = chase.trauma.max(if full >= 1.0 { 0.42 } else { 0.24 * full.max(0.0) });
     }
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
@@ -159,10 +175,21 @@ fn follow(
         force * 0.5 * (1.0 - away / breach.reach.to_num::<f32>()).max(0.0).sqrt()
     });
     let rumble = vents.chain(breach).fold(rumble, f32::max);
+    // And the forge's ladle, for as long as it pours.
+    let pours = !sim.world.arena.melts.is_empty() && matches!(Pour::at(sim.world.tick), Pour::Falls(_));
+    let rumble = if pours { rumble.max(0.42 * (1.0 - shown.position.length() / 330.0).max(0.0)) } else { rumble };
+    // And the surge, as it gathers and as its ring goes by.
+    let surge = sim.surge(0.0);
+    let passes = surge.runs.map_or(0.0, |ring| 0.5 * (1.0 - (ring - shown.position.xz().length()).abs() / 60.0).max(0.0));
+    let rumble = rumble.max(passes).max(surge.gathers * 0.3 * (1.0 - shown.position.xz().length() / 700.0).max(0.2));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
+
+    // The mech's own back would hide its beam.
+    let aside = if mech.beam.is_some() { 1.0 } else { 0.0 };
+    chase.aside += (aside - chase.aside) * ease(if aside > chase.aside { 5.0 } else { 2.0 });
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
     let floor = sim.world.arena.floor.to_num::<f32>();
@@ -170,7 +197,7 @@ fn follow(
         let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
         let mut at = shown.position - chase.lag
             + Vec3::Y * (up + chase.dip)
-            + look * Vec3::new(view.camera_side, 0.0, view.camera_back) * share;
+            + look * Vec3::new(view.camera_side + ASIDE * chase.aside, 0.0, view.camera_back) * share;
         at.y = at.y.max(floor + CLEAR);
         at
     };

@@ -7,7 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Threat};
+use mech_sim::{EventKind, Surge, Threat};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -16,6 +16,9 @@ const WARNINGS: usize = 24;
 const RING: f32 = 150.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
+
+/// The side of the square that marks where shots meet it.
+const MEETING: f32 = 17.0;
 
 const AMBER: Color = Color::srgb(1.0, 0.72, 0.25);
 const RED: Color = Color::srgb(1.0, 0.16, 0.08);
@@ -28,6 +31,8 @@ enum Mark {
     /// Under it: how far off, and how much armor it has left.
     Range,
     TargetArmor,
+    /// Where the player's shots would meet it, with a range finder.
+    Meeting,
     /// Where the enemy is when it is out of view.
     Bearing,
     /// One missile on its way, by the direction it comes from. Up is ahead.
@@ -110,6 +115,14 @@ fn build(mut commands: Commands) {
         Visibility::Hidden,
         children![(Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(AMBER))],
     ));
+    let diamond = Node { position_type: PositionType::Absolute, width: px(MEETING), height: px(MEETING), ..default() };
+    commands.spawn((
+        Mark::Meeting,
+        Node { border: UiRect::all(px(2.5)), ..diamond },
+        BorderColor::all(Color::srgb(0.6, 1.0, 0.85)),
+        UiTransform::from_rotation(Rot2::radians(FRAC_PI_4)),
+        Visibility::Hidden,
+    ));
     commands.spawn((Mark::Bearing, centred(26.0, 9.0), BackgroundColor(PALE), UiTransform::IDENTITY, Visibility::Hidden));
     for index in 0..WARNINGS {
         let node = centred(4.0, 16.0);
@@ -145,9 +158,12 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     let full: f32 = sim.world.tuning_of(PLAYER).armor_max.to_num();
     for Happened(event) in happened.read() {
         match event.kind {
-            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } if event.mech == PLAYER => {
+            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } | EventKind::Shocked { damage }
+                if event.mech == PLAYER =>
+            {
                 feedback.hurt = (feedback.hurt + 0.2 + damage.to_num::<f32>() / full * 5.0).min(1.0);
             }
+            EventKind::Burned { .. } if event.mech == PLAYER => feedback.hurt = feedback.hurt.max(0.7),
             EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,
             EventKind::Destroyed { by: PLAYER } => feedback.killed = 0.9,
             _ => {}
@@ -233,6 +249,13 @@ fn place_lock(
                     }
                 }
             }
+            Mark::Meeting => {
+                let place = sim.world.meeting_point(PLAYER).filter(|_| mech.alive());
+                if let Some(at) = place.and_then(|place| on_screen(camera, view, vec3(place))) {
+                    show = true;
+                    (node.left, node.top) = (px(at.x - MEETING / 2.0), px(at.y - MEETING / 2.0));
+                }
+            }
             Mark::Bearing => {
                 if let (None, Some(target), Some(mut transform)) = (spot, target, transform) {
                     show = true;
@@ -279,6 +302,10 @@ fn place_warnings(
     mut words: Query<(&Mark, &mut Text, &mut TextColor)>,
 ) {
     let coming = sim.world.threats(PLAYER);
+    // Only for somebody whom it would strike as they stand.
+    let me = sim.player();
+    let low = me.alive() && me.position.y < Surge::CLEAR;
+    let surge = sim.world.arena.surge.filter(|_| low).and_then(|surge| surge.arrives(sim.world.tick, me.position, me.velocity));
     for (mark, mut transform, mut color, mut visibility) in &mut marks {
         let Mark::Missile(index) = mark else { continue };
         let Some(threat) = coming.get(*index) else {
@@ -297,9 +324,15 @@ fn place_warnings(
             continue;
         }
         let first = coming.first();
-        let now = first.is_some_and(Threat::dodge_now);
-        let said = if now {
+        let dodge = first.is_some_and(Threat::dodge_now);
+        let jump = surge.is_some_and(|ticks| ticks < 40);
+        let now = dodge || jump;
+        let said = if dodge {
             "DODGE"
+        } else if jump {
+            "JUMP"
+        } else if surge.is_some() {
+            "SURGE: GET OFF THE WATER"
         } else if first.is_some() {
             "MISSILES"
         } else {

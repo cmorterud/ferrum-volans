@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon, World,
-    fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon,
+    World, fp_int,
 };
 
 fn battle(full: usize, light: usize) -> World {
@@ -53,6 +53,23 @@ fn range(places: &[(i32, i32)]) -> World {
 
 fn hold(buttons: Buttons) -> [Input; 1] {
     [Input { buttons, ..Input::default() }]
+}
+
+#[test]
+fn a_beam_burns_every_enemy_on_its_line_and_no_friend() {
+    let mut world = range(&[(0, -200), (0, -300)]);
+    world.mechs[0].loadout.set(Slot::RightHand, "solstice").unwrap();
+    troop(&mut world, 0).position = Vec3Fp::ints(0, 0, -100);
+    let mut burnt = [0; 5];
+    for _ in 0..200 {
+        world.step(&hold(Buttons::CANNON));
+        for event in &world.events {
+            if let EventKind::Hit { weapon: Weapon::Beam, .. } = event.kind {
+                burnt[event.mech] += 1;
+            }
+        }
+    }
+    assert!(burnt[..3] == [0; 3] && burnt[3] > 0 && burnt[4] > 0, "{burnt:?}");
 }
 
 /// Pins the result, as `determinism.rs` does for a duel.
@@ -142,6 +159,26 @@ fn a_battle_can_be_fought_in_every_place() {
     }
 }
 
+/// Light mechs wade through molten metal, and walk out of the way of the wave more often than not.
+#[test]
+fn light_mechs_mind_the_wave() {
+    let side = [Loadout::default(); 3];
+    let mut world = World::for_battle(Place::Forge.arena(), Tuning::default(), [&side, &side], 15);
+    let mut bots = Bots::new(&world, 5);
+    let (mut lost, mut burnt) = (0, 0);
+    for _ in 0..7_200 {
+        bots.step(&mut world);
+        for event in world.events.iter().filter(|event| !world.is_mech(event.mech)) {
+            if let EventKind::Destroyed { by } = event.kind {
+                lost += 1;
+                burnt += u32::from(by == event.mech);
+            }
+        }
+    }
+    println!("{burnt} of {lost} light mechs were lost to the fire");
+    assert!(lost > 40 && burnt * 4 < lost, "{burnt} of {lost} light mechs were lost to the fire");
+}
+
 #[test]
 fn steam_lifts_a_light_mech() {
     let mut world = World::for_battle(Place::Shipfall.arena(), Tuning::default(), [&[], &[]], 1);
@@ -154,6 +191,20 @@ fn steam_lifts_a_light_mech() {
         troops(&world)[0].position.y
     });
     assert!(highest.max().unwrap() > 40);
+}
+
+#[test]
+fn a_track_carries_a_light_mech_and_lets_it_go() {
+    let mut world = World::for_battle(Place::Headlong.arena(), Tuning::default(), [&[], &[]], 1);
+    world.tuning.troop_speed = Fp::ZERO;
+    let lane = world.arena.lanes[0];
+    let start = Vec3Fp::ints(170, 0, 500);
+    troop(&mut world, 0).position = start;
+    (0..300).for_each(|_| world.step(&[]));
+    assert!(start.z - troops(&world)[0].position.z > 400);
+    (0..600).for_each(|_| world.step(&[]));
+    let left = &troops(&world)[0];
+    assert!(!lane.carries(left.position) && left.velocity == Vec3Fp::ZERO, "{:?}", left.position);
 }
 
 #[test]
@@ -466,6 +517,30 @@ fn what_a_battle_costs() {
         );
         assert_eq!(copy.checksum(), world.checksum());
     }
+}
+
+#[test]
+fn light_mechs_keep_to_the_decks_and_cross_the_bridges() {
+    let side = [Loadout::default(); 3];
+    let mut world = World::for_battle(Place::Refinery.arena(), Tuning::default(), [&side, &side], 15);
+    let start = world.arena.spawns[0].0;
+    assert!(troops(&world).iter().all(|troop| troop.position.y == start.y && troop.grounded));
+    let mut bots = Bots::new(&world, 5);
+    let (mut fell, mut lost, mut crossed) = (0, 0, 0);
+    for tick in 0..60 * 120 {
+        bots.step(&mut world);
+        for event in world.events.iter().filter(|event| !world.is_mech(event.mech)) {
+            fell += usize::from(matches!(event.kind, EventKind::Struck { .. }));
+            lost += usize::from(matches!(event.kind, EventKind::Destroyed { .. }));
+        }
+        // They begin more than 300 m from the middle.
+        if tick % 60 == 0 {
+            crossed += troops(&world).iter().filter(|one| one.alive() && one.position.z.abs() < 150).count();
+        }
+    }
+    println!("{lost} lost, {fell} of them over an edge, {crossed} seconds spent near the middle");
+    assert!(crossed > 200, "they don't get to the middle: {crossed}");
+    assert!(fell * 3 < lost, "{fell} of {lost} fell");
 }
 
 /// Everybody starts on firm ice, and nobody stays down in a crevasse without somebody to fight there.

@@ -57,6 +57,11 @@ fn lay(p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
+@if(VERTEX_UVS_B) {
+    // Joined pieces, each with its own paint. See joined.rs.
+    pbr.material.perceptual_roughness *= in.uv_b.x;
+    pbr.material.metallic *= in.uv_b.y;
+}
     let slot = slot_of(in.instance_index);
     @if(BINDLESS)
     let frost = frosts[kept[slot].settings];
@@ -145,7 +150,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c = mix(c, vec3(0.62, 0.74, 0.8), crack * (0.55 + 0.4 * worn));
             c = mix(c, vec3(0.004, 0.012, 0.02), open);
             pbr.material.base_color = vec4(c * shade, 1.0);
-            pbr.material.perceptual_roughness = mix(0.09, 0.7, crack);
+            pbr.material.perceptual_roughness = mix(0.12, 0.7, crack);
+            // Without this a low sun turns it to brass, and then nobody would take it for ice.
+            pbr.material.reflectance = mix(vec3(0.07, 0.16, 0.21), vec3(0.42), crack);
             pbr.N = normalize(mix(flat, pbr.N, 0.3 + 0.5 * crack));
             let lit = vec3(0.004, 0.028, 0.045) * (0.5 + near.b) + vec3(0.12, 0.3, 0.36) * crack * worn * worn * (1.0 - open);
             pbr.material.emissive = vec4(lit, pbr.material.emissive.a);

@@ -4,6 +4,7 @@
 //! all written into two meshes, one that glows and one that smokes, and drawn in two calls.
 
 use crate::Draw;
+use crate::art::Drawn;
 use crate::camera::ChaseCamera;
 use crate::effects::soft_spot;
 use crate::look::{self, Style};
@@ -13,7 +14,8 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Mech, PropKind, Slot, TICKS_PER_SECOND, Weapon};
+use mech_art::mech::Mech as Body;
+use mech_sim::{EventKind, PropKind, Slot, TICKS_PER_SECOND, Weapon, World};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -28,6 +30,8 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Plasma => 0.12,
         Weapon::Rotary => 0.08,
         Weapon::Shell => 0.35,
+        // Nothing of it flies.
+        Weapon::Beam => 0.0,
     }
 }
 
@@ -49,6 +53,9 @@ pub fn side(team: Team) -> Side {
     }
 }
 
+/// What a flare burns with. The same for both sides: it only means that something homes.
+const FLARE: Vec3 = Vec3::new(4.6, 2.5, 1.0);
+
 /// Where one shot has been, and when.
 struct Trail {
     id: u32,
@@ -56,6 +63,33 @@ struct Trail {
     team: Team,
     points: VecDeque<(Vec3, f32)>,
 }
+
+/// A beam, for as long as it burns and a moment longer.
+struct Ray {
+    owner: usize,
+    /// Where it ended a tick ago, and where it ends now.
+    before: Vec3,
+    to: Vec3,
+    lands: bool,
+    /// When it started, and when it last burned.
+    since: f32,
+    seen: f32,
+}
+
+/// A burning flare: its number, and where it has been and when.
+struct Burning {
+    id: u32,
+    points: VecDeque<(Vec3, f32)>,
+}
+
+/// Seconds the smoke of a flare takes to fade.
+const FLARE_SMOKE: f32 = 1.5;
+/// Seconds before it is burnt out that a flare begins to go dim.
+const DIMS: f32 = 0.7;
+
+/// Seconds a beam takes to open to its full width, and to close again.
+const OPENS: f32 = 0.09;
+const CLOSES: f32 = 0.17;
 
 /// One bit of an explosion.
 #[derive(Clone, Copy)]
@@ -102,6 +136,8 @@ const LIGHTS: usize = 6;
 #[derive(Resource, Default)]
 pub struct Combat {
     trails: Vec<Trail>,
+    rays: Vec<Ray>,
+    flares: Vec<Burning>,
     particles: Vec<Particle>,
     flashes: Vec<Flash>,
     dice: u32,
@@ -326,6 +362,8 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     if world.tick < combat.last_tick {
         // Started again: the old shots' numbers will be used by new ones.
         combat.trails.clear();
+        combat.rays.clear();
+        combat.flares.clear();
     }
     combat.last_tick = world.tick;
     let now = seconds(world.tick);
@@ -341,6 +379,33 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             trail.points.push_back((vec3(at), now));
         }
     }
+    for beam in &world.beams {
+        let (owner, to) = (usize::from(beam.owner), vec3(beam.to));
+        if let Some(ray) = combat.rays.iter_mut().find(|ray| ray.owner == owner && now - ray.seen < CLOSES / 2.0) {
+            // From one wall to the next it jumps.
+            ray.before = if ray.to.distance(to) < 40.0 { ray.to } else { to };
+            (ray.to, ray.lands, ray.seen) = (to, beam.lands, now);
+        } else {
+            combat.rays.push(Ray { owner, before: to, to, lands: beam.lands, since: now, seen: now });
+        }
+    }
+    combat.rays.retain(|ray| now - ray.seen < CLOSES);
+    for flare in &world.flares {
+        let at = vec3(flare.position);
+        let known = combat.flares.iter().position(|burning| burning.id == flare.id);
+        let known = known.unwrap_or_else(|| {
+            let from = at - vec3(flare.velocity) / TICKS_PER_SECOND as f32;
+            combat.flares.push(Burning { id: flare.id, points: VecDeque::from([(from, now - 1.0 / TICKS_PER_SECOND as f32)]) });
+            combat.flares.len() - 1
+        });
+        combat.flares[known].points.push_back((at, now));
+    }
+    for burning in &mut combat.flares {
+        while burning.points.get(1).is_some_and(|(_, when)| now - when > FLARE_SMOKE) {
+            burning.points.pop_front();
+        }
+    }
+    combat.flares.retain(|burning| burning.points.back().is_some_and(|(_, when)| now - when <= FLARE_SMOKE));
     // Both are in the order they were fired in.
     let mut shots = world.projectiles.iter().peekable();
     for trail in &mut combat.trails {
@@ -363,11 +428,41 @@ fn seconds(tick: u32) -> f32 {
     tick as f32 / TICKS_PER_SECOND as f32
 }
 
-/// Every laser cannon of a mech's that is about to fire: its slot, and where it is as this frame shows it.
-fn glowing(mech: &Mech, shown: Vec3) -> impl Iterator<Item = (Slot, Vec3)> {
-    let glows = |slot: &Slot| mech.loadout.weapon(*slot) == Weapon::Cannon && mech.weapons[slot.mount()].windup > 0;
-    let slots = Slot::MOUNTS.into_iter().filter(glows);
-    slots.map(move |slot| (slot, vec3(mech.muzzle(slot)) - vec3(mech.position) + shown))
+/// The guns as they are drawn, which is not quite where the simulation has them.
+type Guns<'w, 's> = Query<'w, 's, (&'static Drawn, &'static Body)>;
+
+/// Where a weapon's shots leave it, as this frame shows it.
+fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Look, guns: &Guns) -> Vec3 {
+    let drawn = guns.iter().find(|(drawn, _)| drawn.mech == index && look.shown == Style::Art && slot.other_hand().is_some());
+    let mech = &world.mechs[index];
+    drawn.map_or_else(|| vec3(mech.muzzle(slot)) - vec3(mech.position) + shown, |(_, body)| body.gun(slot == Slot::LeftHand).0)
+}
+
+/// A weapon that glows because it is about to fire.
+struct Glow {
+    slot: Slot,
+    /// From 0 to 1, when it fires.
+    full: f32,
+    /// Next to a laser cannon's.
+    size: f32,
+}
+
+fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
+    let mech = &world.mechs[index];
+    Slot::MOUNTS.into_iter().filter(|_| mech.alive()).filter_map(move |slot| {
+        let windup = mech.weapons[slot.mount()].windup;
+        if windup == 0 {
+            return None;
+        }
+        let own = &world.rig(index).weapons[slot.mount()];
+        let (whole, size) = match mech.loadout.weapon(slot) {
+            Weapon::Cannon => (own.cannon_windup, 1.0),
+            Weapon::Beam => (own.beam_charge, 1.9),
+            _ => return None,
+        };
+        let whole = (whole.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
+        Some(Glow { slot, full: 1.0 - (f32::from(windup) / whole).min(1.0), size })
+    })
 }
 
 /// Burning powder, whoever fires it.
@@ -394,10 +489,16 @@ fn react(
                     Weapon::Plasma => combat.muzzle(at, way, 0.8, colors.plasma),
                     Weapon::Rotary => combat.muzzle(at, way, 0.7, POWDER),
                     Weapon::Shell => combat.muzzle(at, way, 2.6, POWDER),
+                    Weapon::Beam => {}
                 }
             }
             EventKind::Hit { weapon, at, by, .. } => blast(&mut combat, weapon, vec3(at), sim.team(by), 1.0),
             EventKind::Burst { weapon, at, .. } => blast(&mut combat, weapon, vec3(at), sim.team(event.mech), 0.75),
+            EventKind::BeamFired if !detailed => {
+                let mech = &sim.world.mechs[event.mech];
+                let way = mech.beam.map_or(Vec3::NEG_Z, vec3);
+                combat.muzzle(vec3(mech.muzzle(Slot::RightHand)), way, 4.0, side(sim.team(event.mech)).hot);
+            }
             EventKind::Staggered => {
                 let at = shown.0[event.mech].position + Vec3::Y * 10.0;
                 combat.explode(at, 1.5, Vec3::new(3.0, 2.6, 1.6));
@@ -432,12 +533,21 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, team: Team, size: f32) {
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
         Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
         Weapon::Shell => combat.explode(at, 2.1 * size, POWDER),
+        // A bite of many.
+        Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
     }
 }
 
 /// The cannon's glow before it fires, and what damage does to a mech: the worse it has it, the
 /// more it smokes and sparks, from the places that were hit.
-fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat: ResMut<Combat>) {
+fn burn_and_smoke(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    look: Res<look::Look>,
+    guns: Guns,
+    mut combat: ResMut<Combat>,
+) {
     const EVERY: f32 = 1.0 / 30.0;
     /// Right of, above and behind the feet, in the order of the simulation's parts.
     const PLACES: [Vec3; 9] = [
@@ -454,6 +564,43 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
     combat.owed = (combat.owed + time.delta_secs()).min(0.1);
     while combat.owed >= EVERY {
         combat.owed -= EVERY;
+        for beam in &sim.world.beams {
+            let owner = usize::from(beam.owner);
+            let at = muzzle(&sim.world, owner, Slot::RightHand, shown.0[owner].position, &look, &guns);
+            combat.flash(at, side(sim.team(owner)).hot * 0.25 + 0.3, 9.0e7, 0.05);
+            // The detailed look has its own (strikes.rs).
+            if beam.lands && look.shown == Style::Plain && combat.dice() > 0.2 {
+                combat.explode(vec3(beam.to), 0.7, side(sim.team(owner)).hot);
+            }
+        }
+        // One light for each side's flares, in the middle of them.
+        for owner in 0..sim.world.mechs.len() {
+            let its = sim.world.flares.iter().filter(|flare| usize::from(flare.owner) == owner);
+            let (sum, count) = its.fold((Vec3::ZERO, 0.0), |(sum, count), flare| (sum + vec3(flare.position), count + 1.0));
+            if count > 0.0 {
+                let flicker = 1.0 + 0.2 * combat.dice();
+                combat.flash(sum / count + Vec3::Y * 2.0, FLARE.normalize(), 3.2e7 * count * flicker, 0.06);
+            }
+        }
+        for flare in &sim.world.flares {
+            // Burning drops fall out of it.
+            if combat.dice() > 0.1 {
+                let velocity = vec3(flare.velocity) * 0.35 + combat.scatter() * 14.0;
+                combat.add(Particle {
+                    at: vec3(flare.position),
+                    velocity,
+                    drag: 0.8,
+                    fall: 38.0,
+                    age: 0.0,
+                    life: 0.7,
+                    from: 0.3,
+                    to: 0.08,
+                    color: FLARE * 1.3,
+                    solid: 1.0,
+                    kind: Look::Spark,
+                });
+            }
+        }
         for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
             if !mech.alive() {
                 continue;
@@ -517,9 +664,13 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
                 });
             }
             // Drawn in to the muzzle as it charges.
-            for (_, muzzle) in glowing(mech, shown.position) {
-                for _ in 0..3 {
-                    let from = combat.scatter().normalize_or(Vec3::Y) * 7.0;
+            for Glow { slot, full, size } in glowing(&sim.world, index) {
+                let muzzle = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
+                if size > 1.0 {
+                    combat.flash(muzzle, side(sim.team(index)).hot, 5.0e7 * full, 0.05);
+                }
+                for _ in 0..(3.0 * size) as u32 {
+                    let from = combat.scatter().normalize_or(Vec3::Y) * 7.0 * size;
                     combat.add(Particle {
                         at: muzzle + from,
                         velocity: -from / 0.14 + shown.velocity,
@@ -527,8 +678,8 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
                         fall: 0.0,
                         age: 0.0,
                         life: 0.14,
-                        from: 0.3,
-                        to: 0.12,
+                        from: 0.3 * size,
+                        to: 0.12 * size,
                         color: side(sim.team(index)).hot,
                         solid: 1.0,
                         kind: Look::Spark,
@@ -611,11 +762,16 @@ impl Quads {
 
     /// A line with a width and colour at each point, that bends without creasing.
     fn ribbon(&mut self, line: &[(Vec3, f32, Paint)], view: &Transform) {
+        self.band(line, 0.0, view);
+    }
+
+    /// The same, but at least this strong right in front of the camera.
+    fn band(&mut self, line: &[(Vec3, f32, Paint)], least: f32, view: &Transform) {
         let edge = |index: usize| {
             let (at, half, color) = line[index];
             let along = line[(index + 1).min(line.len() - 1)].0 - line[index.saturating_sub(1)].0;
             let across = along.cross(view.translation - at).normalize_or_zero() * half;
-            (at - across, at + across, color * clear_of(view, at, half))
+            (at - across, at + across, color * clear_of(view, at, half).max(least))
         };
         if line.len() < 2 {
             return;
@@ -651,6 +807,8 @@ fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
+    look: Res<look::Look>,
+    guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
     batches: Query<(&Batch, &Mesh3d)>,
@@ -711,17 +869,25 @@ fn draw(
                 glow.spot(at, 4.4, view, color * 1.3);
                 glow.spot(at, 2.6 * pulse, view, (colors.plasma * 0.5 + 3.0).extend(1.0));
             }
+            Weapon::Beam => {}
         }
     }
-    for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
-        for (slot, at) in glowing(mech, shown.position).filter(|_| mech.alive()) {
-            let windup = f32::from(mech.weapons[slot.mount()].windup);
-            let whole = sim.world.rig(index).weapons[slot.mount()].cannon_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
-            let full = 1.0 - (windup / whole.max(1.0)).min(1.0);
+    for burning in &combat.flares {
+        let flare = sim.world.flares.iter().find(|flare| flare.id == burning.id);
+        let left = flare.map_or(0.0, |flare| sim.world.tuning.flare_burn.to_num::<f32>() - seconds(flare.age.into()));
+        draw_flare(burning, (left / DIMS).clamp(0.0, 1.0), now, view, &mut glow, &mut smoke);
+    }
+    for (index, shown) in shown.0.iter().enumerate().take(sim.world.mechs.len()) {
+        for Glow { slot, full, size } in glowing(&sim.world, index) {
+            let at = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
             let hot = side(sim.team(index)).hot;
-            glow.spot(at, 2.0 + 7.0 * full, view, hot.extend(1.0) * (0.4 + 0.9 * full));
-            glow.spot(at, 1.0 + 2.6 * full, view, Vec4::splat(4.0));
+            glow.spot(at, (2.0 + 7.0 * full) * size, view, hot.extend(1.0) * (0.4 + 0.9 * full));
+            glow.spot(at, (1.0 + 2.6 * full) * size, view, Vec4::splat(4.0));
         }
+    }
+    for ray in combat.rays.iter().filter(|ray| ray.owner < sim.world.mechs.len()) {
+        let from = muzzle(&sim.world, ray.owner, Slot::RightHand, shown.0[ray.owner].position, &look, &guns);
+        draw_ray(ray, side(sim.team(ray.owner)).hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
     }
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
@@ -768,6 +934,7 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
             Weapon::Plasma => (2.6 * left, (colors.plasma * 0.35).extend(1.0) * left),
             Weapon::Rotary => (0.35 * left, (POWDER * 0.2).extend(1.0) * left),
             Weapon::Shell => (0.5 + 1.3 * age, colors.smoke.extend(0.4 * left)),
+            Weapon::Beam => (0.0, Vec4::ZERO),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());
@@ -787,6 +954,86 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
     }
     let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell) { smoke } else { glow };
     into.ribbon(&line, view);
+}
+
+/// White-hot magnesium with a halo, on a line of smoke that it lights itself. `heat` goes from 1 to 0 as it
+/// burns out.
+fn draw_flare(burning: &Burning, heat: f32, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
+    let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(burning.points.len());
+    for (index, &(at, when)) in burning.points.iter().enumerate() {
+        let (at, last) = if when <= now || index == 0 {
+            (at, false)
+        } else {
+            let (from, since) = burning.points[index - 1];
+            (from.lerp(at, ((now - since) / (when - since)).clamp(0.0, 1.0)), true)
+        };
+        let age = ((now - when) / FLARE_SMOKE).clamp(0.0, 1.0);
+        let lit = Vec3::splat(0.8) + FLARE * 0.9 * (-age * 9.0).exp() * heat;
+        line.push((at, 0.6 + 3.2 * age.sqrt(), lit.extend(0.55 * (1.0 - age).powf(1.5))));
+        if last {
+            break;
+        }
+    }
+    smoke.ribbon(&line, view);
+    let (Some(&(head, ..)), Some(&(before, ..))) = (line.last(), line.iter().rev().nth(3)) else { return };
+    if heat <= 0.0 {
+        return;
+    }
+    let flicker = 1.0 + 0.16 * (now * 83.0 + burning.id as f32 * 2.4).sin() + 0.1 * (now * 141.0 + burning.id as f32).sin();
+    let hot = FLARE.extend(1.0) * heat * flicker;
+    // Drawn out while it is fast.
+    glow.stripe(before, head, (0.3, 2.6), (0.1, 0.8), view, (hot * 0.3, hot * 1.8));
+    glow.spot(head, 13.0 * flicker, view, hot * 0.14);
+    glow.spot(head, 4.2 * flicker, view, hot * 0.9);
+    glow.spot(head, 1.7, view, Vec4::splat(9.0) * heat);
+}
+
+/// A beam: a white middle in a color, with waves running along it and two threads wound round it.
+/// `behind` is the share of a tick that this frame is behind the simulation.
+fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Transform, glow: &mut Quads) {
+    let to = ray.to.lerp(ray.before, behind);
+    let long = from.distance(to);
+    let way = (to - from) / long.max(0.01);
+    let opens = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0);
+    let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
+    // It closes to a thread before it is gone, and the first moment of it is the widest.
+    let wide = opens * left * (1.0 + 0.5 * (-(now - ray.since) * 9.0).exp());
+    let white = Vec3::splat(7.0);
+    // Close together near the gun, where they are seen large.
+    let places: Vec<f32> =
+        (0..64).map(|step| 1.6 * (step as f32) * (1.0 + step as f32 * 0.21)).take_while(|at| *at < long).collect();
+    let line = |half: f32, waves: f32, color: Vec3| {
+        let point = |at: f32| {
+            let wave = (at * 0.21 - now * 71.0).sin() * 0.6 + (at * 0.083 - now * 43.0).sin() * 0.4;
+            let half = half * wide * (1.0 + waves * wave) * (0.55 + 0.45 * (at / 9.0).min(1.0));
+            (from + way * at, half, (color * (1.0 + 0.5 * waves * wave)).extend(1.0) * left)
+        };
+        places.iter().map(|at| point(*at)).chain([point(long)]).collect::<Vec<_>>()
+    };
+    glow.band(&line(18.0, 0.12, hot * 0.16), 0.3, view);
+    glow.band(&line(9.0, 0.2, hot * 0.95), 1.0, view);
+    glow.band(&line(3.6, 0.14, white), 1.0, view);
+    let (right, up) = way.any_orthonormal_pair();
+    for turn in [0.0, 0.5] {
+        let thread = |step: usize| {
+            let at = step as f32 * 2.2;
+            // Neither runs evenly, or they would look like springs.
+            let uneven = (at * 0.19 - now * 23.0 + turn * 9.0).sin() * (at * 0.071 + now * 17.0).cos();
+            let (sin, cos) = ((at * 0.011 - now * 3.1 + turn + 0.08 * uneven) * TAU).sin_cos();
+            let off = (right * cos + up * sin) * (5.0 + 2.2 * uneven + 0.012 * at) * wide * (at / 14.0).min(1.0);
+            let bright = (0.55 + 0.7 * uneven).max(0.0) * (1.0 - at / 260.0);
+            (from + way * at + off, 0.6, (hot * 0.8 + 0.8).extend(1.0) * left * bright)
+        };
+        let steps = (long.min(256.0) / 2.2) as usize;
+        glow.band(&(0..steps).map(thread).collect::<Vec<_>>(), 1.0, view);
+    }
+    let flicker = 1.0 + 0.12 * (now * 190.0).sin();
+    glow.spot(from, 9.0 * wide * flicker, view, hot.extend(1.0) * left);
+    glow.spot(from, 4.6 * wide, view, white.extend(1.0) * left);
+    if ray.lands {
+        glow.spot(to, 17.0 * wide * flicker, view, (hot * 0.5).extend(1.0) * left);
+        glow.spot(to, 7.0 * wide * flicker, view, (white * 0.8).extend(1.0) * left);
+    }
 }
 
 fn draw_particle(particle: &Particle, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {

@@ -1,5 +1,5 @@
 """Models for the parts and weapons that are not on the standard mech, by their ids in
-crates/mech-sim/src/parts.rs.
+crates/mech-sim/src/parts.rs. Some are in files of their own: arsenal.py, plumbline.py and portcullis.py.
 
 A piece is called `<item>/<piece>`, such as `bellringer/gun_R`. What it hangs from is either another
 piece of the same item or, by its plain name, one of the mech's: those are in the file as empty nodes. Either hand takes any hand
@@ -8,7 +8,10 @@ weapon, so each comes for the right and for the left.
 
 import math
 
+import arsenal
 import mech
+import plumbline
+import portcullis
 from kit import Part, V, mirrored, rect_ring
 from mech import quad
 
@@ -657,7 +660,7 @@ def dragonfly(p):
 
 
 # The pieces of the mech that there is one of.
-CENTRAL = ("pelvis", "torso", "head")
+CENTRAL = ("pelvis", "torso", "head", "gate_upper", "gate_lower", "great", "bolt")
 
 # By item: the piece's name, what builds it, its pivot and what it hangs from.
 PIECES = {
@@ -673,6 +676,7 @@ PIECES = {
     "heron": legs("heron"),
     "rampart": [("torso", rampart, (0, 0, 9.9), "pelvis")],
     "crucible": [("torso", crucible, (0, 0, 9.9), "pelvis")],
+    "portcullis": portcullis.PIECES,
     "lookout": [("head", lookout, (0, 0.15, 14.65), "torso")],
     "stonemason": [
         ("shoulder", stonemason_shoulder, mech.SHOULDER, "torso"),
@@ -681,21 +685,40 @@ PIECES = {
     ],
     "thunderhead": Bigger((1.2, 1.2, 1.12), (0.55, -0.5, 0.3), thunderhead).pieces(),
     "dragonfly": Bigger((0.74, 0.74, 1.05), (-0.05, 0.2, 0.2), dragonfly).pieces(),
+    **arsenal.PIECES,
+    "plumbline": plumbline.PIECES,
 }
 
 
-def build_parts():
+# Pieces that move away from the rest of their item, so neither may leave its shade on the other.
+APART = ("gate_upper", "gate_lower", "chestgun", "leaf0", "leaf1", "drone0", "drone1", "drone2")
+
+
+def seen_together(parts):
+    """The pieces in lists that shade each other: one item, on one side of the mech."""
+    groups = {}
+    for part in parts:
+        item, name = part.name.split("/")
+        base = name.removesuffix("_R").removesuffix("_L")
+        groups.setdefault((item, name[-1], base if base in APART else ""), []).append(part)
+    return list(groups.values())
+
+
+def build_parts(only=None):
+    """Every piece, or those of the items in `only`."""
     parts = []
     for item, pieces in PIECES.items():
+        if only and item not in only:
+            continue
         for name, build, pivot, parent in pieces:
             own = f"{item}/" if any(parent == other[0] for other in pieces) else ""
             if name in CENTRAL:
-                part = Part(f"{item}/{name}", pivot, parent)
+                part = Part(f"{item}/{name}", pivot, own + parent)
                 build(part)
                 part.finish()
                 parts.append(part)
                 continue
             for side, letter in ((1, "R"), (-1, "L")):
-                hangs = parent if parent in CENTRAL else f"{own}{parent}_{letter}"
+                hangs = own + parent if parent in CENTRAL else f"{own}{parent}_{letter}"
                 parts.append(mirrored(build, f"{item}/{name}_{letter}", pivot, hangs, side))
     return parts

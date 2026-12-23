@@ -212,6 +212,11 @@ fn tell(
                 color.set_if_neq(TextColor(GOLD.with_alpha((new * 3.0).min(1.0))));
                 order.to_string()
             }
+            // What stands on the deck of a fortress when that heaves is thrown off.
+            Piece::Fresh if running && ostinato::jump_now(&sim.world) => {
+                color.set_if_neq(TextColor(LOST));
+                "JUMP".into()
+            }
             Piece::Order if running && new <= 0.0 => order.to_string(),
             Piece::Left if running => {
                 let tanks = sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
@@ -220,6 +225,11 @@ fn tell(
                     (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
                     _ => String::new(),
                 }
+            }
+            Piece::Height if running && sim.world.giant.is_some() => {
+                let (said, soon) = ostinato::says(&sim.world);
+                color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
+                said
             }
             Piece::Height if running => match mission.fall {
                 Some(fall) => {
@@ -334,6 +344,10 @@ fn mark(
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
+                // Where some of them are enough, the nearest are.
+                let me = shown.player().position;
+                goals.sort_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
+                goals.truncate(mission.left().map_or(MARKS, |(_, left)| left));
             }
             // Where it is open.
             Some(Objective::Board | Objective::GetClear) => {

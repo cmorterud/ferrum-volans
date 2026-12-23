@@ -134,8 +134,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Outskirts => Showing {
             name: "The Outskirts",
             about: "The edge of a city at dawn, and a fortress as tall as its towers that walks in over the houses.",
-            from: Vec3::new(-250.0, 26.0, 560.0),
-            to: Vec3::new(-40.0, 330.0, -760.0),
+            from: Vec3::new(-232.0, 62.0, 610.0),
+            to: Vec3::new(-225.0, 268.0, -760.0),
             picture: include_bytes!("../../assets/places/outskirts.jpg"),
             card: include_bytes!("../../assets/places/outskirts-card.jpg"),
         },

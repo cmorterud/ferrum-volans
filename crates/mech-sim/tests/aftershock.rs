@@ -43,7 +43,9 @@ struct Run {
 
 fn play(seed: u32, stubborn: bool, mech: Loadout, tuning: Tuning) -> Run {
     let mut world = World::for_mission(MissionKind::Aftershock, tuning, mech, Loadout::default());
-    world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
+    if std::env::var("STEADY").is_err() {
+        world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
+    }
     let mut pilot = Pilot::new(seed);
     pilot.stubborn = stubborn;
     let (mut goals, mut cost) = (Vec::new(), [0.0; 5]);
@@ -256,6 +258,24 @@ fn a_broken_spar_falls_outward_over_the_town_and_lies_there() {
     assert!(world.mechs[0].grounded && world.mechs[0].position.y > 20, "{:?}", world.mechs[0].position);
 }
 
+/// Somebody who comes down on one of its feet stands there, and gets their energy back.
+#[test]
+fn its_feet_can_be_stood_on() {
+    let mut world = unarmed();
+    let spar = |world: &World| giant(world).spars.iter().position(|spar| spar.swing == 0 && spar.foot.x > 0).unwrap();
+    let foot = giant(&world).spars[spar(&world)].foot;
+    world.mechs[0].position = foot + Vec3Fp::ints(26, 18, 0);
+    world.mechs[0].energy = fp_int(20);
+    wait(&mut world, 60 * 2, Input::default(), |_| {});
+    let mech = &world.mechs[0];
+    assert!(
+        mech.grounded && mech.position.y > 8 && mech.position.y < 18 && mech.energy > 60,
+        "{:?} {}",
+        mech.position,
+        mech.energy
+    );
+}
+
 #[test]
 fn it_goes_down_on_its_keel_and_then_heaves() {
     let mut world = unarmed();
@@ -389,11 +409,16 @@ fn trace() {
     let name = std::env::var("MECH").unwrap_or("default".into());
     let mech = mechs().into_iter().find(|mech| mech.0 == name).expect("one of them").1;
     let mut world = World::for_mission(MissionKind::Aftershock, Tuning::default(), mech, Loadout::default());
-    world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
+    if std::env::var("STEADY").is_err() {
+        world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
+    }
     let mut pilot = Pilot::new(seed);
     while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 400 {
         let mut input = pilot.think(&world);
-        input.yaw = input.yaw.wrapping_add((seed.wrapping_mul(world.tick / 20 + 7).wrapping_mul(2_654_435_761) >> 25) as u16 * 4);
+        if std::env::var("STEADY").is_err() {
+            input.yaw =
+                input.yaw.wrapping_add((seed.wrapping_mul(world.tick / 20 + 7).wrapping_mul(2_654_435_761) >> 25) as u16 * 4);
+        }
         world.step(&[input, Input::default()]);
         let giant = world.giant.as_ref().unwrap();
         for event in &world.events {

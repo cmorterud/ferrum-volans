@@ -103,7 +103,7 @@ impl Frame {
 
 /// Blocks that move as one, for a body that moves among them.
 pub(crate) struct Deck<'a> {
-    pub frame: &'a Frame,
+    pub frame: Frame,
     pub solids: &'a [Solid],
     /// Whatever is under this height on it, by its own measure, is under the whole of it. Nothing there is pushed
     /// out at its sides when it comes down.
@@ -143,6 +143,11 @@ impl Spar {
     /// Where all of it over its joint is, seen from where its foot would be, and where its shoe is.
     pub fn frames(&self) -> [Frame; 2] {
         [&self.body, &self.shoe].map(|part| Frame { at: part.middle, axes: part.axes })
+    }
+
+    /// Its shoe is on the ground and stays there for now.
+    fn is_planted(&self) -> bool {
+        self.swing == 0 && self.foot.y == 0
     }
 
     /// Lines it up from its foot to a place over that.
@@ -485,7 +490,8 @@ impl Giant {
         self.riders >> mech & 1 == 1
     }
 
-    /// What a body that is anywhere near can stand on: one of its spars that lies there, or its hull.
+    /// What a body that is anywhere near can stand on: one of its spars that lies there, a shoe that is on the ground, or
+    /// its hull.
     pub(crate) fn footing(&self, at: Vec3Fp) -> Option<Deck<'_>> {
         let near = |frame: &Frame, solids: &[Solid]| {
             let own = frame.own(at);
@@ -494,13 +500,19 @@ impl Giant {
             own.x > from - fp_int(12) && own.x < to + fp_int(12) && own.z.abs() < 44 && own.y.abs() < 64
         };
         let lying = self.spars.iter().filter_map(|spar| spar.lies.as_ref()).find(|(frame, solids)| near(frame, solids));
-        let lying = lying.filter(|_| self.stands());
-        lying.map(|(frame, solids)| Deck { frame, solids, under: fp_int(-60) }).or_else(|| self.deck(at))
+        let lying = lying.map(|(frame, solids)| Deck { frame: *frame, solids: solids.as_slice(), under: fp_int(-60) });
+        let mut shoe = self.spars.iter().filter(|spar| spar.is_planted()).map(|spar| (spar.frames()[1], &spar.shoe.blocks));
+        let shoe = shoe.find(|(frame, _)| {
+            let own = frame.own(at);
+            own.x.abs() < 40 && own.z.abs() < 40 && own.y > -10 && own.y < 34
+        });
+        let shoe = shoe.map(|(frame, solids)| Deck { frame, solids: solids.as_slice(), under: fp_int(-60) });
+        lying.or(shoe).filter(|_| self.stands()).or_else(|| self.deck(at))
     }
 
     /// The deck for a body that is anywhere near.
     pub(crate) fn deck(&self, at: Vec3Fp) -> Option<Deck<'_>> {
-        (self.stands() && self.is_near(at)).then(|| Deck { frame: &self.frame, solids: &self.solids, under: fp_int(-118) })
+        (self.stands() && self.is_near(at)).then(|| Deck { frame: self.frame, solids: &self.solids, under: fp_int(-118) })
     }
 
     /// Everything of it that is solid: the frame of each part, and its blocks as seen from there. For whoever has to look
@@ -538,7 +550,10 @@ impl Giant {
             return;
         }
         for spar in &self.spars {
-            spar.shoe.push_out(size, at, velocity);
+            // On the ground it is footing.
+            if !spar.is_planted() {
+                spar.shoe.push_out(size, at, velocity);
+            }
             // One that goes over would sweep up all that is in its way, and one that lies there is footing.
             if spar.broke.is_none() {
                 spar.body.push_out(size, at, velocity);

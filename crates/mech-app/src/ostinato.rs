@@ -257,6 +257,23 @@ fn tell(
     walk.steps.clone_from(&stride.steps);
 }
 
+/// What there is to say about it while the mission runs, and whether that is urgent: how far it still is from the city,
+/// or how long until it goes up.
+pub fn says(world: &World) -> (String, bool) {
+    let Some(giant) = &world.giant else { return default() };
+    if let Some(fuse) = giant.fuse {
+        let left = u32::from(fuse).div_ceil(TICKS_PER_SECOND as u32);
+        return (format!("it goes up in 0:{left:02}"), left <= 6);
+    }
+    let left = giant.left_to_go().to_num::<f32>();
+    (format!("{:.0} m from the city", (left / 10.0).ceil() * 10.0), left < 300.0)
+}
+
+/// It is about to heave, and the player stands on it.
+pub fn jump_now(world: &World) -> bool {
+    world.giant.as_ref().is_some_and(|giant| giant.carries(0) && giant.heave.is_some_and(|left| left <= HEAVE_WARNS))
+}
+
 /// How hard what it does shakes whoever is there.
 pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
     let near = |at: Vec3, reach: f32| (1.0 - at.distance(from) / reach).max(0.0);

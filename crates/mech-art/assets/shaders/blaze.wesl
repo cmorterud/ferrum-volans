@@ -163,7 +163,7 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
         let edge = smoothstep(0.0, 0.3, 1.0 - abs(in.share.x));
         let heat = burning(vec2(in.at.x / 44.0 + seed, in.at.y / 95.0), in.share.y * 0.6, edge, 2.1, far);
         let core = 0.5 * edge * exp(-in.at.y / 60.0);
-        return glow((heat + core) * strong) * vec4(vec3(blaze.state.w), 1.0) * smoothstep(2.0, 16.0, far);
+        return glow((heat * 0.72 + core * 0.6) * strong) * vec4(vec3(blaze.state.w), 1.0) * smoothstep(2.0, 16.0, far);
     }
     let wide = in.about.z;
     let across = abs(in.share.x);

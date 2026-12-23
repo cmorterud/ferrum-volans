@@ -520,10 +520,12 @@ fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transfor
         1.0 + 0.16 * one + 0.1 * other
     };
     let plain = |color: Vec3| move |_: f32| color.extend(1.0);
-    glow.band(&line(&|share| 9.5 * (0.35 + 0.65 * round(share)), &|_| 0.0, &plain(deep * 0.14)), 0.6, view);
-    glow.band(&line(&|share| (3.9 * round(share) + 0.5) * swell(share), &|_| 0.0, &plain(deep * 0.62)), 1.0, view);
+    // The widest one fades out toward both ends, or it would show where it is cut off.
+    let halo = |share: f32| (deep * 0.14).extend((share * 5.0).min((1.0 - share) * 3.0).min(1.0));
+    glow.band(&line(&|share| 9.5 * (0.35 + 0.65 * round(share)), &|_| 0.0, &halo), 0.6, view);
+    glow.band(&line(&|share| (3.9 * round(share) + 0.2) * swell(share), &|_| 0.0, &plain(deep * 0.62)), 1.0, view);
     let body = |share: f32| (deep * 2.6 * swell(share)).extend(1.0);
-    glow.band(&line(&|share| (1.7 * round(share) + 0.2) * swell(share), &|_| 0.0, &body), 1.0, view);
+    glow.band(&line(&|share| (1.7 * round(share) + 0.1) * swell(share), &|_| 0.0, &body), 1.0, view);
     let fire = (deep * 9.0 + 3.0).extend(1.0);
     glow.band(&line(&|share| (0.72 * round(share) + 0.1) * swell(share), &|_| 0.0, &|_| fire), 1.0, view);
     for side in [-1.0, 1.0] {
@@ -546,12 +548,10 @@ fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transfor
             glow.stripe(base - way * 1.4, tip, (0.75, 0.12), (0.35, 0.85), view, (paint, paint * 0.5));
         }
     }
-    // Where it starts and where it ends.
+    // Where it starts. It ends in a bare point: a light there looks like a ball on a stick.
     let lit = edge.lit * flicker;
     glow.spot(root, (4.6 + 9.0 * flare) * lit, view, (deep * 0.55).extend(1.0));
     glow.spot(root, (1.7 + 2.6 * flare) * lit, view, fire);
-    glow.spot(at(1.0), (2.6 + 4.0 * flare) * lit, view, (deep * 0.9).extend(1.0));
-    glow.spot(at(1.0), 0.9 * lit, view, fire);
     // A thin streak across the torch, long as it is lit and as it strikes.
     let reach = (5.0 + 5.0 * hard + 46.0 * flare) * lit;
     streak(root, view.right() * reach, 0.32 + 0.5 * flare, deep * (0.9 + 1.6 * flare), view, glow);

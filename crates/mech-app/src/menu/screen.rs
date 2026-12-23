@@ -33,6 +33,11 @@ const COMES_IN: f32 = 0.38;
 const NEXT: f32 = 0.035;
 /// How quickly something lights up and goes out, per second.
 const LIGHTS: f32 = 16.0;
+/// A place's card, and the gap between two.
+const CARD: f32 = 252.0;
+const GAP: f32 = 16.0;
+/// How quickly the row of cards comes round to the chosen one, per second.
+const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
 const COVERS: f32 = 0.22;
 const GIVES_WAY: f32 = 0.7;
@@ -133,8 +138,15 @@ struct Marker;
 #[derive(Component)]
 struct Runner;
 
+/// The row of all the places, which moves along when they are more than fit, and what it is seen through.
+#[derive(Component)]
+struct Strip;
+
+#[derive(Component)]
+struct Window;
+
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (draw, light, cover).chain().in_set(Draw::Hud));
+    app.add_systems(Update, (draw, light, roll, cover).chain().in_set(Draw::Hud));
 }
 
 pub fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, pictures: Res<Pictures>) {
@@ -362,15 +374,18 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
     page.spawn(column(12.0)).with_children(|top| {
         name_of_place(top, letters, &shown);
     });
-    let line = || Node { column_gap: px(16), align_items: AlignItems::Stretch, ..default() };
+    let line = || Node { column_gap: px(GAP), align_items: AlignItems::Stretch, ..default() };
     let index = |row: Row| shows.page.rows().iter().position(|other| *other == row).expect("on this page");
     page.spawn(column(20.0)).with_children(|low| {
-        low.spawn(line()).with_children(|cards| {
-            let row = index(Row::Place);
-            for (choice, place) in Place::ALL.into_iter().enumerate() {
-                let card = &pictures.places[choice][1];
-                card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
-            }
+        let window = Node { width: percent(100), overflow: Overflow::clip_x(), ..default() };
+        low.spawn((Window, window)).with_children(|window| {
+            window.spawn((Strip, line(), UiTransform::default())).with_children(|cards| {
+                let row = index(Row::Place);
+                for (choice, place) in Place::ALL.into_iter().enumerate() {
+                    let card = &pictures.places[choice][1];
+                    card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
+                }
+            });
         });
         low.spawn(line()).with_children(|plates| {
             let row = index(Row::Enemy);
@@ -415,13 +430,19 @@ fn card_of(
     after: f32,
 ) {
     let part = Part::new(On::Choice(row, choice), after);
-    let frame = Node { width: px(252), flex_direction: FlexDirection::Column, border: UiRect::all(px(3)), ..default() };
+    let frame = Node {
+        width: px(CARD),
+        flex_shrink: 0.0,
+        flex_direction: FlexDirection::Column,
+        border: UiRect::all(px(3)),
+        ..default()
+    };
     let edge = part.fill(PLATE, PLATE_LIT).edge(NOTHING, BONE);
     cards.spawn((Press::Choice(row, choice), frame, edge, BackgroundColor(NOTHING), BorderColor::all(NOTHING))).with_children(
         |card| {
             let image = ImageNode { image: picture.clone(), image_mode: NodeImageMode::Stretch, color: NOTHING, ..default() };
             let grey = Color::srgb(0.42, 0.42, 0.44);
-            card.spawn((image, Node { width: px(246), height: px(138), ..default() }, part.ink(grey, Color::WHITE)));
+            card.spawn((image, Node { width: px(CARD - 6.0), height: px(138), ..default() }, part.ink(grey, Color::WHITE)));
             card.spawn((
                 Text::new(name.to_uppercase()),
                 letters.strong(23.0),
@@ -635,6 +656,36 @@ fn light(
     }
 }
 
+/// How far the row of cards moves to the left for the chosen one to be in the middle, as far as there are cards for that.
+fn rolled(chosen: usize, cards: usize, room: f32) -> f32 {
+    let most = cards as f32 * (CARD + GAP) - GAP - room;
+    (chosen as f32 * (CARD + GAP) + (CARD - room) / 2.0).min(most).max(0.0)
+}
+
+fn roll(
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    window: Option<Single<&ComputedNode, With<Window>>>,
+    strip: Option<Single<&mut UiTransform, With<Strip>>>,
+    // Every change on the page puts a new row there, which has to be where the last one was.
+    mut now: Local<Option<f32>>,
+    mut room: Local<f32>,
+) {
+    let (Some(window), Some(mut strip)) = (window, strip) else {
+        *now = None;
+        return;
+    };
+    if !window.is_empty() {
+        *room = window.size().x * window.inverse_scale_factor();
+    }
+    let to = rolled(menu.place as usize, Place::ALL.len(), *room);
+    let ease = 1.0 - (-ROLLS * time.delta_secs()).exp();
+    let at = now.map_or(to, |now| now + (to - now) * ease);
+    // It knows how much room there is from its second frame on.
+    *now = (!window.is_empty() || now.is_some()).then_some(at);
+    strip.translation = Val2::px(-at, 0.0);
+}
+
 /// Lays the picture of a place over everything while the place itself isn't there, and darkens the
 /// screen between one thing and the next.
 fn cover(
@@ -691,6 +742,19 @@ mod tests {
     fn what_comes_in_starts_from_nothing_and_ends_whole() {
         assert_eq!((come_in(-1.0), come_in(0.0), come_in(COMES_IN), come_in(9.0)), (0.0, 0.0, 1.0, 1.0));
         assert!(come_in(COMES_IN / 2.0) > 0.8);
+    }
+
+    #[test]
+    fn the_chosen_card_is_always_in_sight() {
+        for room in [600.0, 1432.0, 3000.0] {
+            for cards in 1..20 {
+                for chosen in 0..cards {
+                    let left = chosen as f32 * (CARD + GAP) - rolled(chosen, cards, room);
+                    assert!(left >= 0.0 && left + CARD <= room, "{chosen} of {cards} in {room}");
+                }
+            }
+        }
+        assert_eq!(rolled(4, 5, 1432.0), 0.0, "five fit, so they stay");
     }
 
     #[test]

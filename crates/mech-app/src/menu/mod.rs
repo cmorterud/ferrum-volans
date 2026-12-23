@@ -21,6 +21,7 @@ use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
+use bevy::ui::CalculatedClip;
 use mech_sim::Place;
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
@@ -465,7 +466,12 @@ fn pass(
 }
 
 /// The mouse on the rows.
-fn point(hands: Hands, presses: Query<(&Press, &ComputedNode, &UiGlobalTransform)>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
+fn point(
+    hands: Hands,
+    presses: Query<(&Press, &ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>)>,
+    mut menu: ResMut<Menu>,
+    mut knobs: Knobs,
+) {
     let menu = menu.bypass_change_detection();
     let at = knobs.cursor();
     let moved = at != menu.cursor && menu.cursor.is_some();
@@ -476,16 +482,18 @@ fn point(hands: Hands, presses: Query<(&Press, &ComputedNode, &UiGlobalTransform
         return;
     }
     // What was just put on the screen only has its place in the next frame.
-    if presses.iter().any(|(_, node, _)| node.is_empty()) {
+    if presses.iter().any(|(_, node, ..)| node.is_empty()) {
         menu.owed = owed;
         return;
     }
     menu.owed = Pointing::default();
     let Some(at) = at else { return };
     // An arrow or a bar lies on top of its row.
-    let under = presses.iter().filter(|(_, node, place)| node.contains_point(**place, at));
+    let under = presses
+        .iter()
+        .filter(|(_, node, place, clip)| node.contains_point(**place, at) && clip.is_none_or(|clip| clip.contains_point(at)));
     let on = under.max_by_key(|(press, ..)| !matches!(press, Press::Row(_)));
-    let Some((press, node, place)) = on else { return };
+    let Some((press, node, place, _)) = on else { return };
     match *press {
         Press::Row(row) => {
             menu.go_to(row);

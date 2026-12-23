@@ -116,16 +116,19 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
-    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::FrozenSea];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::FrozenSea => "frozen-sea",
         }
     }
 
@@ -137,6 +140,7 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::FrozenSea => crate::places::frozen_sea(),
         }
     }
 }

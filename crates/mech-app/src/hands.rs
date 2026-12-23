@@ -1,6 +1,7 @@
 //! What somebody's hands are doing, the same way for everything that is worked with lists: keys,
 //! mouse and gamepad.
 
+use crate::bindings::{Act, Bindings};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -40,6 +41,11 @@ impl Hands<'_, '_> {
     pub fn tapped(&self, keys: &[KeyCode], buttons: &[GamepadButton]) -> bool {
         self.keys.any_just_pressed(keys.iter().copied())
             || self.pads.iter().any(|pad| pad.any_just_pressed(buttons.iter().copied()))
+    }
+
+    /// Whether a key was pressed that does this in a fight.
+    pub fn does(&self, bindings: &Bindings, act: Act) -> bool {
+        bindings.tapped(act, &self.keys, &self.mouse)
     }
 
     /// Steps down a list in this frame: 1, -1 for up, or 0.

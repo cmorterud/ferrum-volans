@@ -60,6 +60,10 @@ fn steps() -> Vec<Step> {
         Rest(1.0),
         Shot("settings"),
     ]);
+    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.6), Shot("settings-keys"), Press(Enter), Rest(1.0)]);
+    steps.extend([Press(ArrowRight), Rest(0.6), Shot("keys"), Press(Enter), Rest(0.6), Shot("key-asked"), Press(KeyH)]);
+    steps.extend([Rest(0.6), Shot("key-taken"), Press(ArrowUp), Rest(0.2), Press(ArrowLeft), Rest(0.2), Press(Enter), Rest(0.6)]);
+    steps.extend([Shot("keys-as-new"), Press(Escape), Rest(0.6)]);
     steps.extend([Press(Escape), Rest(0.8), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(0.3), Press(Enter)]);
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.

@@ -2,10 +2,11 @@
 //! changes. What lights up, fades in or slides is moved along in every frame.
 
 use super::view::{self, Pictures, SHAPE};
-use super::{Menu, Page, Press, RIVALS, Row, settings};
+use super::{FIRST_COLUMN, Menu, Page, Press, RIVALS, Row, settings};
 use crate::Draw;
 use crate::NAME;
 use crate::aces::billing;
+use crate::bindings::{Act, Bindings, Key};
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::sim::Fight;
@@ -37,6 +38,8 @@ const LIGHTS: f32 = 16.0;
 /// A place's card, and the gap between two.
 const CARD: f32 = 252.0;
 const GAP: f32 = 16.0;
+/// How high a line of the settings is.
+const LINE: f32 = 39.0;
 /// How wide the plate of a rival is. All of them have to fit side by side.
 const ACE: f32 = 157.0;
 /// How quickly the row of cards comes round to the chosen one, per second.
@@ -190,6 +193,8 @@ struct Shows {
     now: Fight,
     designs: [String; 2],
     settings: Vec<Reading>,
+    /// The keys, which of a row's two is in use, whether it waits for another, and what came of that.
+    keys: Option<(Bindings, usize, bool, String)>,
 }
 
 impl Shows {
@@ -233,6 +238,7 @@ fn draw(
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),
             _ => Vec::new(),
         },
+        keys: (page == Page::Keys).then(|| (knobs.bindings.clone(), menu.slot, menu.is_asking(), menu.said.clone())),
     });
     if *before == now {
         return;
@@ -258,6 +264,7 @@ fn draw(
             Page::Deploy => deploy(page, letters, &shows, &pictures),
             Page::Mission => mission(page, letters, &shows, &pictures),
             Page::Settings => settings_page(page, letters, &shows),
+            Page::Keys => keys_page(page, letters, &shows),
             Page::Pause => pause(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
         }
@@ -286,6 +293,7 @@ fn shade(page: Page) -> BackgroundGradient {
     BackgroundGradient(match page {
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 90.0)],
+        Page::Keys => vec![left(0.95, 160.0)],
         Page::Pause => vec![left(0.94, 72.0)],
         Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
@@ -349,9 +357,11 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Resume => ("Resume", "Go on where you stopped".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
+        Row::Keys => ("", "Pick your own key for everything in a fight".into()),
+        Row::AsNew => ("Reset all", "Puts every key back to what it is in a new game".into()),
         Row::Back => ("Back", "Your settings are kept".into()),
         Row::Level => (level(shows.level).1, format!("{}. Enter or A changes it", level(shows.level).2)),
-        Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) => ("", String::new()),
+        Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) | Row::Key(_) => ("", String::new()),
     }
 }
 
@@ -578,18 +588,124 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
             for (index, ((_, name), reading)) in settings::ALL.iter().zip(&shows.settings).enumerate() {
                 setting(list, letters, index, name, reading, 0.05 + index as f32 * 0.02);
             }
-            list.spawn(Node { height: px(8), ..default() });
-            row_of_words(list, letters, settings::ALL.len(), "Back", 0.3);
+            way_to_keys(list, letters, settings::ALL.len(), 0.28);
+            list.spawn(Node { height: px(6), ..default() });
+            row_of_words(list, letters, settings::ALL.len() + 1, "Back", 0.3);
         });
         foot(low, letters, shows);
     });
+}
+
+/// The line that leads to the page with the keys.
+fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, after: f32) {
+    let part = Part::new(On::Row(index), after);
+    let line = Node {
+        width: px(640),
+        height: px(LINE),
+        align_items: AlignItems::Center,
+        padding: UiRect::horizontal(px(16)),
+        ..default()
+    };
+    let ink = || (letters.plain(22.0), TextColor(NOTHING), part.ink(FAINT, BONE));
+    list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
+        |line| {
+            line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(246), ..default() }));
+            let middle = (TextLayout::justify(Justify::Center), Node { width: px(220), ..default() });
+            line.spawn((Text::new("Change them"), ink(), middle));
+        },
+    );
+}
+
+/// Which key does what, in two columns, and what to do about it.
+fn keys_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Some((bindings, slot, asking, said)) = &shows.keys else { return };
+    page.spawn((words("KEYS", BONE, 0.0), letters.name(84.0)));
+    page.spawn(column(16.0)).with_children(|low| {
+        low.spawn(Node { column_gap: px(24), ..default() }).with_children(|columns| {
+            let acts: Vec<_> = Act::all().enumerate().collect();
+            for (at, part) in acts.chunks(FIRST_COLUMN).enumerate() {
+                columns.spawn(column(3.0)).with_children(|list| {
+                    for (line, (index, act)) in part.iter().enumerate() {
+                        let waits = (*asking && shows.row == *index).then_some(*slot);
+                        let after = 0.05 + (at * 3 + line) as f32 * 0.02;
+                        line_of_keys(list, letters, *index, act.name(), bindings.keys(*act), waits, after);
+                    }
+                });
+            }
+        });
+        low.spawn(Node { column_gap: px(24), ..default() }).with_children(|line| {
+            for (at, row) in [Row::AsNew, Row::Back].into_iter().enumerate() {
+                row_of_words(line, letters, Act::COUNT + at, called(row, shows).0, 0.3);
+            }
+        });
+        let row = shows.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
+        let (about, keys) = if *asking {
+            ("Press the key or the mouse button for it", "Esc  leave it as it is")
+        } else {
+            (if said.is_empty() { row.as_str() } else { said }, "Enter or click  change        Delete  no key        Esc  back")
+        };
+        // Always as high, so that nothing on the page moves.
+        low.spawn(Node { height: px(54), ..column(6.0) }).with_children(|foot| {
+            let color = if *asking { ORANGE } else { BONE };
+            foot.spawn((words(if about.is_empty() { " " } else { about }, color, 0.0), letters.plain(21.0)));
+            foot.spawn((words(keys, FAINT, 0.24), letters.plain(17.0)));
+        });
+    });
+}
+
+/// What something is done with. `waits` is which of the two keys the next one that is pressed goes to.
+fn line_of_keys(
+    list: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    index: usize,
+    name: &str,
+    keys: [Option<Key>; 2],
+    waits: Option<usize>,
+    after: f32,
+) {
+    let part = Part::new(On::Row(index), after);
+    let line = Node {
+        width: px(600),
+        height: px(LINE),
+        align_items: AlignItems::Center,
+        column_gap: px(10),
+        padding: UiRect::horizontal(px(16)),
+        ..default()
+    };
+    list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.94), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
+        |line| {
+            let ink = (TextColor(NOTHING), part.ink(FAINT, BONE));
+            line.spawn((Text::new(name), letters.plain(22.0), ink, Node { width: px(240), ..default() }));
+            for (slot, key) in keys.into_iter().enumerate() {
+                let on = Part::new(On::Choice(index, slot), after);
+                let chip = Node {
+                    width: px(150),
+                    height: px(LINE - 8.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(px(2)),
+                    ..default()
+                };
+                let (words, ink) = match key.and_then(Key::name) {
+                    _ if waits == Some(slot) => ("PRESS A KEY", on.ink(ORANGE, ORANGE)),
+                    Some(name) => (name, on.ink(BONE.with_alpha(0.86), BONE)),
+                    // The first is missed, and the second is only a place for one.
+                    None if slot == 0 => ("NO KEY", on.ink(ORANGE, ORANGE)),
+                    None => ("", on),
+                };
+                let fill = on.fill(BONE.with_alpha(0.07), BONE.with_alpha(0.16)).edge(NOTHING, BONE);
+                line.spawn((Press::Choice(index, slot), chip, fill, BackgroundColor(NOTHING), BorderColor::all(NOTHING)))
+                    .with_child((Text::new(words), letters.strong(20.0), TextColor(NOTHING), ink));
+            }
+        },
+    );
 }
 
 fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, reading: &Reading, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
         width: px(640),
-        height: px(42),
+        height: px(LINE),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
         ..default()
@@ -698,6 +814,7 @@ fn light(
             Some(Row::Place) => menu.place.index() == choice,
             Some(Row::Mission) => menu.fight == Fight::Mission(MissionKind::ALL[choice]),
             Some(Row::Rival) => menu.rival == RIVALS[choice],
+            Some(Row::Key(_)) => menu.row == row && menu.slot == choice,
             _ => menu.fight == Fight::ALL[choice],
         },
     };
@@ -866,6 +983,7 @@ mod tests {
             now: Fight::Duel,
             designs: ["Kestrel".into(), "Juggernaut".into()],
             settings: Vec::new(),
+            keys: None,
         };
         for page in [Page::Title, Page::Pause] {
             for row in page.rows(Fight::Duel) {

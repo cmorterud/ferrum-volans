@@ -12,7 +12,7 @@ use mech_sim::{Place, PropKind};
 /// Pieces that can lie about at once. After that the oldest are picked up and used again.
 const MOST_PIECES: usize = 700;
 /// How many kinds of props there are.
-const KINDS: usize = 7;
+const KINDS: usize = 8;
 /// How hard pieces fall, in m/s².
 const FALL: f32 = 46.0;
 
@@ -86,6 +86,8 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         Srgba::rgb(0.4, 0.2, 0.08),
         // A ship's sections, which are shown by `descent.rs` in the detailed look.
         Srgba::rgb(0.15, 0.15, 0.17),
+        // And what falls out of its roof, which `candlemas.rs` shows.
+        Srgba::rgb(0.42, 0.38, 0.33),
     ];
     let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
     let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
@@ -221,6 +223,7 @@ fn cuts(kind: PropKind, size: Vec3) -> UVec3 {
         PropKind::Mast => 6.0,
         PropKind::Crust => 9.0,
         PropKind::Gate => 13.0,
+        PropKind::Girder => 8.0,
         // It is never broken by what is carried, and drifts off whole.
         PropKind::Section => 200.0,
     };

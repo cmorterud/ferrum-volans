@@ -130,6 +130,11 @@ pub struct Sim {
     opens: bool,
 }
 
+/// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
+pub fn rival_of(kind: MissionKind) -> Option<Ace> {
+    (kind == MissionKind::Flashover).then_some(Ace::Marrow)
+}
+
 /// How many ticks the look at an ace takes that a duel against them begins with.
 const OPENING: u32 = 135;
 /// How many ticks into a battle an ace may turn up.
@@ -191,12 +196,19 @@ impl Sim {
     /// The same with this ace, who has been beaten so many times before. In a duel they are there in the bot's place
     /// from the start. In a battle and in a mission they turn up in the middle of it, once.
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
-        let Some(ace) = ace else { return self };
+        let own = if let Fight::Mission(kind) = self.fight { rival_of(kind) } else { None };
+        let Some(ace) = own.or(ace) else { return self };
         self.guest = Some((ace, beaten));
         let mechs = aces::loadouts(ace, self.player().loadout);
         match self.fight {
             Fight::Duel => {
                 self.world.cast(1, ace, &mechs, beaten);
+                self.before.clone_from(&self.world.mechs);
+                self.opens = true;
+            }
+            // Always in the same mech, since there is nothing to it but how it moves.
+            Fight::Mission(_) if own.is_some() => {
+                self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
                 self.opens = true;
             }
@@ -238,11 +250,12 @@ impl Sim {
         (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
     }
 
-    /// Takes effect at once, in the middle of a fight too. Only a duel has levels: in a battle and in a mission
-    /// everybody plays as well as they can.
+    /// Takes effect at once, in the middle of a fight too. Only a duel has levels, and a mission that is one: in a
+    /// battle and in the other missions everybody plays as well as they can.
     pub fn set_level(&mut self, level: Level) {
         self.level = level;
-        if self.fight == Fight::Duel {
+        let duel = matches!(self.fight, Fight::Mission(kind) if rival_of(kind).is_some());
+        if duel || self.fight == Fight::Duel {
             (0..self.world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| self.world.set_level(mech, level));
         }
     }

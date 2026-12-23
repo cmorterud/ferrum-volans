@@ -8,6 +8,7 @@ use crate::Draw;
 use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
+use crate::candlemas;
 use crate::combat::Sides;
 use crate::cuts;
 use crate::descent;
@@ -108,6 +109,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Drift => Place::Drift,
         mech_sim::Place::Cape => Place::Cape,
         mech_sim::Place::Gravamen => Place::Gravamen,
+        mech_sim::Place::Candlemas => Place::Candlemas,
         mech_sim::Place::Bulkhead => Place::Bulkhead,
     }
 }
@@ -215,6 +217,7 @@ fn build(
         hulks: hulks(arena),
         sections: descent::sections(&sim.world),
         plumes: descent::plumes(&sim.world),
+        ship: candlemas::ship(&sim.world),
         tops: outrush::tops(&sim.world),
         anchors: outrush::feet(&sim.world, FixtureKind::Anchor),
         rams: outrush::feet(&sim.world, FixtureKind::Ram),
@@ -1424,6 +1427,12 @@ mod tests {
             // The left one of a pair is the right one in a mirror.
             let name = name.trim_end_matches("_left");
             assert!(gravamen.contains(&format!("\"{name}\"")), "art/blender/gravamen.py has to make {name}");
+        }
+        // Its halls hold all of their blocks, and a test in `candlemas.rs` looks at the rest.
+        let ship = names("candlemas.glb");
+        for name in ["hall_boats", "hall_engines", "hall_well", "hall_window", "bulkhead", "leaf", "girder", "plate_a", "plate_b"]
+        {
+            assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

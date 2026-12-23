@@ -143,13 +143,15 @@ pub enum Place {
     Cape,
     /// A fortress ship on its way down from orbit. Only a mission goes there, and everybody flies.
     Gravamen,
+    /// A ship of great halls that burns from the stern to the bow. Only a mission goes there.
+    Candlemas,
     /// The end of a turning colony, whose wall is about to be broken open. Only a mission goes there.
     Bulkhead,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 3] = [Self::Cape, Self::Gravamen, Self::Bulkhead];
+    pub const OF_MISSIONS: [Self; 4] = [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead];
 
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
@@ -185,6 +187,7 @@ impl Place {
             Self::Drift => "drift",
             Self::Cape => "cape",
             Self::Gravamen => "gravamen",
+            Self::Candlemas => "candlemas",
             Self::Bulkhead => "bulkhead",
         }
     }
@@ -199,7 +202,7 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
-            Self::Cape | Self::Gravamen | Self::Bulkhead => false,
+            Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead => false,
         }
     }
 
@@ -217,6 +220,7 @@ impl Place {
             Self::Drift => crate::places::drift(),
             Self::Cape => crate::places::cape(),
             Self::Gravamen => crate::places::gravamen(),
+            Self::Candlemas => crate::places::candlemas(),
             Self::Bulkhead => crate::places::bulkhead(),
         }
     }

@@ -73,6 +73,11 @@ impl Vent {
         }
     }
 
+    /// Whether a mech is in the column when it blows.
+    pub(crate) fn holds(&self, at: Vec3Fp) -> bool {
+        at.y < self.height && self.reaches(at.flat())
+    }
+
     fn reaches(&self, at: Vec2Fp) -> bool {
         let away = at - self.at;
         away.x.abs() < self.radius && away.z.abs() < self.radius && away.length_squared() < wide_mul(self.radius, self.radius)

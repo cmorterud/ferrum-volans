@@ -3,7 +3,7 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, Strike, TICKS_PER_SECOND,
-    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind,
+    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -161,6 +161,8 @@ pub struct Director {
     /// What the surge was doing, and how far its ring was from here.
     surge: Current,
     ring: f32,
+    /// How often the ship that blows up has been heard to.
+    booms: u32,
 }
 
 impl Director {
@@ -177,6 +179,7 @@ impl Director {
             pour: Pour::Quiet,
             surge: Current::Quiet,
             ring: 0.0,
+            booms: 0,
         }
     }
 
@@ -417,6 +420,23 @@ impl Director {
                 let at = ears.offset(world.sections()[section].at).map(|part| part * 0.45);
                 vec![Play::at(Sound::FuelTank, at).level(1.2).pitch(0.48), Play::at(Sound::Crumple, at).level(1.2).pitch(0.4)]
             }
+            // The whole hall, from its far end to the door.
+            EventKind::HallGoes { .. } => {
+                vec![Play::here(Sound::FuelTank).level(1.3).pitch(0.42), Play::here(Sound::Crumple).level(1.1).pitch(0.36)]
+            }
+            EventKind::GivesWay { loose } | EventKind::CameDown { loose } => {
+                let prop = candlemas::prop_of(loose);
+                let at = ears.offset(world.arena.props()[prop].solid.middle()).map(|part| part * 0.7);
+                match (event.kind, candlemas::is_girder(loose)) {
+                    (EventKind::GivesWay { .. }, true) => vec![Play::at(Sound::Snap, at).pitch(0.6)],
+                    (EventKind::GivesWay { .. }, false) => vec![Play::at(Sound::Rubble, at).level(0.7).pitch(0.7)],
+                    (_, true) => {
+                        vec![Play::at(Sound::Crumple, at).level(1.2).pitch(0.62), Play::at(Sound::Rubble, at).pitch(0.55)]
+                    }
+                    (_, false) => vec![Play::at(Sound::Crumple, at).level(0.9).pitch(0.5)],
+                }
+            }
+            EventKind::Crushed { .. } => vec![there(Sound::Armor, world.mechs[event.mech].position).level(1.3).pitch(0.6)],
             // The hum that goes with it is in `levels`.
             EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
             EventKind::GreatShotFired => {
@@ -434,7 +454,7 @@ impl Director {
                     return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
-                    PropKind::Cargo | PropKind::Gate | PropKind::Section => Sound::Crumple,
+                    PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::Crust => Sound::Rubble,
@@ -508,6 +528,7 @@ impl Director {
         }
         self.pour = pour;
         self.surge(world, ears, &mut plays);
+        self.ship_goes(world, &mut plays);
 
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;
@@ -526,6 +547,27 @@ impl Director {
             }
         }
         plays
+    }
+
+    /// The burning ship goes up in one blast after the other, nearer and nearer, and breaks with the loudest.
+    fn ship_goes(&mut self, world: &World, plays: &mut Vec<Play>) {
+        let Some(ticks) = world.ship_goes() else {
+            self.booms = 0;
+            return;
+        };
+        let due = (ticks.saturating_sub(60) / 16).min(36);
+        if due <= self.booms {
+            return;
+        }
+        // The first of them if some were missed: all at once they would only be loud.
+        self.booms = due;
+        let near = ticks as f32 / candlemas::BREAKS[1] as f32;
+        let breaks = candlemas::BREAKS.iter().any(|tick| (ticks..ticks + 16).contains(tick));
+        let (level, pitch) = if breaks { (1.5, 0.3) } else { (0.35 + 0.35 * near, 0.44 + 0.05 * (due * 7 % 5) as f32) };
+        plays.push(Play::here(Sound::FuelTank).level(level).pitch(pitch));
+        if breaks || due % 5 == 0 {
+            plays.push(Play::here(Sound::Crumple).level(level * 0.8).pitch(0.3));
+        }
     }
 
     /// The surge is heard from the foot of the cable, and its ring where it goes by.
@@ -660,6 +702,22 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.8 * (1.0 - away / 320.0).max(0.0);
         if level > loudest.0 {
             loudest = (level, [from[0] - me[0], from[1] - me[1], from[2].max(me[2]) - me[2]]);
+        }
+    }
+    // The fire that comes through the burning ship, or closes in on whoever is in its last hall.
+    if let Some(blaze) = world.blaze().filter(|_| world.ship_goes().is_none()) {
+        let middle = candlemas::MIDDLE;
+        let (x, z) = (me[0] - float(middle.x), me[2] - float(middle.z));
+        let out = x.hypot(z).max(1.0);
+        let (away, at) = if blaze.is_last() {
+            (float(blaze.ring) - out, [x / out * 60.0, 0.0, z / out * 60.0])
+        } else {
+            (float(blaze.front) - me[2], [0.0, 0.0, 60.0])
+        };
+        // It is never quite out of hearing.
+        let level = 0.16 + 0.5 * (1.0 - away.max(0.0) / 240.0).clamp(0.0, 1.0).powi(2);
+        if level > loudest.0 {
+            loudest = (level, at);
         }
     }
     // The air that a falling place burns its way through comes from ahead, and drowns out all the rest in the end.

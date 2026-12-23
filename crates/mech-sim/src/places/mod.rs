@@ -4,6 +4,7 @@
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
 pub(crate) mod bulkhead;
+pub mod candlemas;
 pub(crate) mod cape;
 mod drift;
 mod drum;
@@ -17,6 +18,7 @@ mod shipfall;
 mod tether;
 
 pub(crate) use bulkhead::bulkhead;
+pub(crate) use candlemas::candlemas;
 pub(crate) use cape::cape;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;

@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
-    self, black_hole, bulkhead, cape, drift, drum, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether,
+    self, black_hole, bulkhead, candlemas, cape, drift, drum, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether,
 };
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
@@ -43,7 +43,7 @@ pub fn plugin(app: &mut App) {
             (all::<tether::TetherMaterial>, all::<drift::OrbitMaterial>, all::<cape::CapeMaterial>),
             (all::<black_hole::HoleMaterial>, all::<frozen_sea::SeaMaterial>, all::<frozen_sea::MirrorMaterial>),
             (all::<headlong::RushMaterial>, all::<headlong::StreakMaterial>, all::<headlong::TrackMaterial>),
-            (all::<gravamen::DescentMaterial>, all::<gravamen::PlasmaMaterial>),
+            (all::<gravamen::DescentMaterial>, all::<gravamen::PlasmaMaterial>, all::<candlemas::BlazeMaterial>),
             readouts,
         )
             .after(TakeOver)

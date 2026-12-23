@@ -63,7 +63,8 @@ fn model(kind: PropKind, index: usize) -> &'static str {
     match kind {
         PropKind::Cargo => ["cargo_a", "cargo_b", "cargo_c", "cargo_b", "cargo_a"][index % 5],
         PropKind::Tank => "tank",
-        PropKind::Mast => "mast",
+        // A girder is only ever seen in pieces here.
+        PropKind::Mast | PropKind::Girder => "mast",
         PropKind::Barrier => "barrier",
         PropKind::Gate => "gate",
         // It is only ever made of ice.
@@ -89,7 +90,7 @@ pub fn dress(
     let thin = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(|worn| frost.add(surfaces::thin_ice(textures, scars, worn)));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
-        if prop.kind == PropKind::Section {
+        if matches!(prop.kind, PropKind::Section | PropKind::Girder) {
             continue;
         }
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);

@@ -5,12 +5,14 @@
 //! made of what battles have already, so another mission is another plan.
 
 use crate::arena::Place;
+use crate::blaze::Blaze;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::Gale;
 use crate::great_shot::GreatShot;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
+use crate::places::candlemas::{self, HALLS};
 use crate::places::{bulkhead, cape, gravamen};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
@@ -22,6 +24,8 @@ pub enum MissionKind {
     Landfall,
     /// Through a fortress ship on its way down on a planet, to break its drives and then what is left of it.
     Perigee,
+    /// A duel with blades and nothing else, through the halls of a burning ship.
+    Flashover,
     /// In a colony whose wall is broken open, against the pull of its air, to get the hole shut.
     Blowout,
 }
@@ -37,6 +41,8 @@ pub enum Objective {
     Destroy(FixtureKind),
     /// Get this near to the great cannon, which waits in front of what falls.
     Take(i32),
+    /// Bring the rival's armor down to this many percent.
+    Beat(i32),
 }
 
 /// A time that can be tuned.
@@ -63,6 +69,8 @@ pub struct Goal {
     pub breaks_up: bool,
     /// The player has the great cannon.
     pub great_shot: bool,
+    /// Reaching it gives the player some armor back.
+    mends: bool,
 }
 
 /// What a goal is unless it says otherwise.
@@ -77,6 +85,7 @@ const PLAIN: Goal = Goal {
     rival: None,
     breaks_up: false,
     great_shot: false,
+    mends: true,
 };
 
 /// All that makes one mission different from another.
@@ -117,6 +126,8 @@ pub struct Mission {
     /// How far down the place is, if it falls.
     pub fall: Option<Fall>,
     pub shot: GreatShot,
+    /// How the ship burns, if it is one.
+    pub(crate) blaze: Option<Blaze>,
     /// The air on its way out, if the place has lost its wall.
     pub(crate) gale: Option<Gale>,
     /// Ticks until the next gun gets its turn.
@@ -174,6 +185,25 @@ const PERIGEE: &[Goal] = &[
     },
 ];
 
+/// Fights and ways out by turns. What a hall is worth to the rival is a quarter of all armor.
+const FLASHOVER: &[Goal] = &[
+    fight(75, "DRIVE THEM BACK"),
+    run(0),
+    fight(50, "DRIVE THEM BACK AGAIN"),
+    run(1),
+    fight(25, "WATCH THE DECK. DRIVE THEM BACK"),
+    run(2),
+    fight(0, "END IT BEFORE THE SHIP GOES"),
+];
+
+const fn fight(left: i32, order: &'static str) -> Goal {
+    Goal { objective: Objective::Beat(left), order, rival: Some(0), mends: false, ..PLAIN }
+}
+
+const fn run(hall: usize) -> Goal {
+    Goal { objective: Objective::Reach(HALLS[hall + 1].from - 14), order: "THE HALL IS GOING. GET OUT", ..PLAIN }
+}
+
 const BLOWOUT: &[Goal] = &[
     Goal { objective: Objective::Upwind(bulkhead::UPWIND), order: "GET AWAY FROM THE BREACH", gap: Some(210), ..PLAIN },
     Goal {
@@ -200,13 +230,14 @@ const BLOWOUT: &[Goal] = &[
 ];
 
 impl MissionKind {
-    pub const ALL: [Self; 3] = [Self::Landfall, Self::Perigee, Self::Blowout];
+    pub const ALL: [Self; 4] = [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Landfall => "landfall",
             Self::Perigee => "perigee",
+            Self::Flashover => "flashover",
             Self::Blowout => "blowout",
         }
     }
@@ -223,6 +254,7 @@ impl MissionKind {
         match self {
             Self::Landfall => LANDFALL,
             Self::Perigee => PERIGEE,
+            Self::Flashover => FLASHOVER,
             Self::Blowout => BLOWOUT,
         }
     }
@@ -232,6 +264,7 @@ impl MissionKind {
         match self {
             Self::Landfall => cape::SHORE,
             Self::Perigee => gravamen::BOW,
+            Self::Flashover => HALLS[0].to,
             Self::Blowout => bulkhead::WALL,
         }
     }
@@ -254,6 +287,14 @@ impl MissionKind {
                 rival: (gravamen::RIVAL, 0x8000),
                 fixtures: gravamen::fixtures(),
                 height: Some(420),
+            },
+            Self::Flashover => Plan {
+                place: Place::Candlemas,
+                start: (candlemas::START, 0),
+                light: 0,
+                rival: (candlemas::RIVAL, 0x8000),
+                fixtures: Vec::new(),
+                height: None,
             },
             Self::Blowout => Plan {
                 place: Place::Bulkhead,
@@ -293,7 +334,7 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, gale, quiet, dice } = self;
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, quiet, dice } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -302,6 +343,9 @@ impl Mission {
         if let Some(fall) = fall {
             fall.add_to(sum);
             shot.add_to(sum);
+        }
+        if let Some(blaze) = blaze {
+            blaze.add_to(sum);
         }
         if let Some(gale) = gale {
             gale.add_to(sum);
@@ -340,10 +384,15 @@ impl World {
             rays: Vec::new(),
             fall,
             shot: GreatShot::default(),
+            blaze: (kind == MissionKind::Flashover).then(|| Blaze::new(&tuning)),
             gale,
             quiet: 90,
             dice: 4_241,
         });
+        if world.blades_only() {
+            world.hang_the_girders();
+            world.light_the_blades();
+        }
         world.keep_away();
         // What only comes to stand later.
         world.blow_out();
@@ -379,10 +428,17 @@ impl World {
             Objective::Reach(z) => me.position.z <= fp_int(z),
             Objective::Upwind(z) => me.position.z >= fp_int(z),
             Objective::Destroy(_) => mission.left().is_some_and(|(_, left)| left == 0),
+            // Or the hall goes first, and there is another behind it.
+            Objective::Beat(left) => {
+                let spent = mission.blaze.as_ref().is_some_and(|blaze| blaze.left == 0 && !blaze.is_last());
+                spent || self.duel_with().is_some_and(|(_, armor)| armor * 100 <= fp_int(left) + Fp::lit("0.05"))
+            }
             Objective::Take(_) => self.way_to_go().is_some_and(|way| way == 0),
         };
-        // It is down.
-        let too_late = mission.fall.is_some_and(|fall| fall.left == 0) && !reached;
+        // It is down, or gone.
+        let out_of_time = mission.fall.is_some_and(|fall| fall.left == 0)
+            || mission.blaze.as_ref().is_some_and(|blaze| blaze.is_last() && blaze.left == 0);
+        let too_late = out_of_time && !reached;
         if !me.alive() || too_late {
             self.decide(Outcome::Lost);
             return;
@@ -403,8 +459,13 @@ impl World {
         if let (Some(fall), Some((to, time))) = (&mut mission.fall, next.falls) {
             *fall = Fall::new(fall.height(), to, time(&tuning).to_num());
         }
-        let whole = self.rigs[0].body.armor_max;
-        self.mechs[0].armor = (self.mechs[0].armor + self.tuning.goal_repair).min(whole);
+        if let Some(blaze) = &mut mission.blaze {
+            blaze.go_on(next.objective, &tuning);
+        }
+        if goals[goal].mends {
+            let whole = self.rigs[0].body.armor_max;
+            self.mechs[0].armor = (self.mechs[0].armor + self.tuning.goal_repair).min(whole);
+        }
         if self.mechs[0].tanks.take().is_some() {
             // What was in the engines when the tanks fell off still burns.
             let mech = &mut self.mechs[0];
@@ -458,7 +519,7 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
-            Objective::Destroy(_) => None,
+            Objective::Destroy(_) | Objective::Beat(_) => None,
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }
     }

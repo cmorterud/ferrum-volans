@@ -1075,7 +1075,8 @@ impl World {
     /// Burns a mech from below. Nobody gets the credit.
     pub(crate) fn scorch(&mut self, victim: usize, damage: Fp) {
         for leg in [Part::LeftLeg, Part::RightLeg] {
-            self.mechs[victim].part_damage[leg as usize] += damage / 2;
+            let burnt = &mut self.mechs[victim].part_damage[leg as usize];
+            *burnt = burnt.saturating_add(damage / 2);
         }
         self.hurt(victim, victim, damage, Fp::ZERO, Vec2Fp::ZERO);
     }
@@ -1091,14 +1092,16 @@ impl World {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
+        let duel = self.blades_only().then(|| self.in_a_duel(victim, by, damage));
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
             return;
         }
+        let (damage, kept) = duel.unwrap_or((damage, Fp::ZERO));
         let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
-        let damage = if mech.blade.open() { mul(damage, tuning.blade_weak / 100) } else { damage };
+        let damage = if mech.blade.open() && duel.is_none() { mul(damage, tuning.blade_weak / 100) } else { damage };
         let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
-        let taken = damage.min(mech.armor);
+        let taken = damage.min(mech.armor - kept);
         mech.armor -= taken;
         if victim == 0 && impact > 0 {
             self.shake(taken);

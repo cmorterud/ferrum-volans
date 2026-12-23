@@ -47,12 +47,16 @@ impl Pilot {
         if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
+        if world.blades_only() {
+            return self.bot.think(world, 0);
+        }
         if world.has_great_shot() {
             return self.end_it(world);
         }
         match mission.kind.goals()[mission.goal].objective {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
+            Objective::Beat(_) => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
             Objective::Take(_) => self.overtake(world),

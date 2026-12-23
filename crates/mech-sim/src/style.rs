@@ -415,7 +415,7 @@ impl Bot {
 }
 
 /// Moves that way, wherever it looks.
-fn go(input: &mut Input, way: Vec2Fp) {
+pub(crate) fn go(input: &mut Input, way: Vec2Fp) {
     let ahead = forward(input.yaw);
     let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
     input.move_forward = part(way.dot(ahead));

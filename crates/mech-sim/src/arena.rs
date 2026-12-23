@@ -1,6 +1,7 @@
 //! Where the fight happens: flat ground with solid blocks on it, and what else a place does to a
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
+use crate::breach::Breach;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
 use crate::storm::Storm;
@@ -117,19 +118,25 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// A city inside a turning colony, with a hole torn in the hull under it.
+    Drum,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
+    /// A glacier split by crevasses, with thin ice over some of them.
+    Glacier,
 }
 
 impl Place {
-    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Refinery];
+    pub const ALL: [Self; 5] = [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Drum => "drum",
             Self::Refinery => "refinery",
+            Self::Glacier => "glacier",
         }
     }
 
@@ -140,7 +147,7 @@ impl Place {
     /// Whether it has room for a battle. One that hasn't is for duels.
     pub fn holds_battles(self) -> bool {
         match self {
-            Self::Colony | Self::Shipfall => true,
+            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             // Light mechs don't mind edges yet.
             Self::Refinery => false,
         }
@@ -150,7 +157,9 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Drum => crate::places::drum(),
             Self::Refinery => crate::places::refinery(),
+            Self::Glacier => crate::places::glacier(),
         }
     }
 }
@@ -163,10 +172,13 @@ pub enum Stuff {
     Ice,
 }
 
-/// The floor is y = 0. The play area is a square around the middle.
+/// The ground is y = 0. The play area is a square around the middle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arena {
     pub place: Place,
+    /// What nothing falls past. It is the ground itself, except in a place with crevasses: there it is their
+    /// bottom, and the ground is the tops of blocks that stand on it.
+    pub floor: Fp,
     /// From the middle to each edge.
     pub half: Fp,
     /// No mech's feet go higher than this.
@@ -178,6 +190,7 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    pub breach: Option<Breach>,
     /// Clouds in place of ground. The floor is still there, under them, but no mech gets that far.
     pub storm: Option<Storm>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
@@ -253,12 +266,14 @@ impl Arena {
         let first_ice = solids.len();
         Self {
             place: Place::default(),
+            floor: Fp::ZERO,
             half,
             ceiling,
             solids,
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            breach: None,
             storm: None,
             props: Vec::new(),
             spawns,
@@ -281,6 +296,17 @@ impl Arena {
     /// The same arena with a storm under it.
     pub(crate) fn over_a_storm(self, place: Place, storm: Storm) -> Self {
         Self { place, storm: Some(storm), ..self }
+    }
+
+    /// The same arena with the bottom of its crevasses at this height.
+    pub(crate) fn with_floor(self, floor: Fp) -> Self {
+        Self { floor, ..self }
+    }
+
+    /// The height of the ground at a place, with nothing that breaks: 0, or the floor down in a crevasse.
+    pub fn ground_at(&self, at: Vec2Fp) -> Fp {
+        let covers = |solid: &Solid| solid.max.y == 0 && solid.nearest(at) == at;
+        if self.floor == 0 || self.solids.iter().any(covers) { Fp::ZERO } else { self.floor }
     }
 
     /// What one of the solid blocks is made of.
@@ -309,12 +335,12 @@ impl Arena {
     /// of `way`, and which prop that is if it is one. Nothing if the way is clear.
     pub(crate) fn first_touch(&self, states: &[PropState], from: Vec3Fp, way: Vec3Fp) -> Option<Touch> {
         let solids = self.standing(states).filter_map(|(solid, prop)| Some((solid.first_touch(from, way)?, prop)));
-        solids.chain(floor_touch(from, way).map(|share| (share, None))).min()
+        solids.chain(self.floor_touch(from, way).map(|share| (share, None))).min()
     }
 
     /// The same for a line no longer than a square of the grid, and much faster.
     pub(crate) fn first_touch_nearby(&self, states: &[PropState], from: Vec3Fp, way: Vec3Fp) -> Option<Touch> {
-        let mut first = floor_touch(from, way).map(|share| (share, None));
+        let mut first = self.floor_touch(from, way).map(|share| (share, None));
         if self.grid.squares.is_empty() {
             return first;
         }
@@ -336,6 +362,15 @@ impl Arena {
             }
         }
         first
+    }
+
+    fn floor_touch(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+        let height = i64::from((from.y - self.floor).to_bits());
+        let drop = i64::from(-way.y.to_bits());
+        if height <= 0 {
+            return Some(Fp::ZERO);
+        }
+        (drop >= height).then(|| Fp::from_bits(((height << 16) / drop) as i32))
     }
 
     /// Whether nothing stands between two places.
@@ -361,15 +396,6 @@ impl Arena {
 /// How far along a line something is, and which prop it is if it is one.
 pub(crate) type Touch = (Fp, Option<usize>);
 
-fn floor_touch(from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
-    if from.y <= 0 {
-        return Some(Fp::ZERO);
-    }
-    let drop = i64::from(-way.y.to_bits());
-    let height = i64::from(from.y.to_bits());
-    (drop >= height).then(|| Fp::from_bits(((height << 16) / drop) as i32))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,7 +414,12 @@ mod tests {
 
     #[test]
     fn the_grid_finds_what_looking_at_every_block_finds() {
-        let arena = Arena::colony();
+        for place in Place::ALL {
+            check_grid(&place.arena());
+        }
+    }
+
+    fn check_grid(arena: &Arena) {
         let mut states = vec![PropState::default(); arena.props().len()];
         states.iter_mut().step_by(3).for_each(|state| state.broken = true);
         let mut dice = 7_u32;
@@ -398,7 +429,7 @@ mod tests {
         };
         let mut touches = 0;
         for _ in 0..20_000 {
-            let from = Vec3Fp::ints(roll(1_000), roll(60) + 61, roll(1_000));
+            let from = Vec3Fp::ints(roll(1_000), roll(60) + 61 + arena.floor.to_num::<i32>(), roll(1_000));
             let way = Vec3Fp::ints(roll(30), roll(30), roll(30));
             let slow = arena.first_touch(&states, from, way);
             assert_eq!(arena.first_touch_nearby(&states, from, way), slow, "from {from:?} along {way:?}");

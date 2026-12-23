@@ -13,7 +13,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{EventKind, PropKind, Weapon};
+use mech_sim::{Blow, EventKind, PropKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -148,19 +148,30 @@ fn follow(
         let away = Vec2::new(vent.at.x.to_num(), vent.at.z.to_num()).distance(shown.position.xz());
         sim.force(index).sqrt() * 0.55 * (1.0 - away / 130.0).max(0.0)
     });
-    let rumble = vents.fold(rumble, f32::max);
+    // And the hole in a hull, from further off.
+    let breach = sim.world.arena.breach.iter().map(|breach| {
+        let away = Vec2::new(breach.at.x.to_num(), breach.at.z.to_num()).distance(shown.position.xz());
+        let force = match breach.blow(sim.world.tick) {
+            Blow::Quiet => 0.0,
+            Blow::Rumbles(part) => 0.45 * part.to_num::<f32>(),
+            Blow::Erupts(_) => 1.0,
+        };
+        force * 0.5 * (1.0 - away / breach.reach.to_num::<f32>()).max(0.0).sqrt()
+    });
+    let rumble = vents.chain(breach).fold(rumble, f32::max);
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
+    let floor = sim.world.arena.floor.to_num::<f32>();
     let place = |share: f32| {
         let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
         let mut at = shown.position - chase.lag
             + Vec3::Y * (up + chase.dip)
             + look * Vec3::new(view.camera_side, 0.0, view.camera_back) * share;
-        at.y = at.y.max(CLEAR);
+        at.y = at.y.max(floor + CLEAR);
         at
     };
     // The furthest back that still sees the mech. It moves there quickly but not in one frame,

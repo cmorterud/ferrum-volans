@@ -15,7 +15,7 @@ for fight in "" --battle; do
   RUST_LOG=info "$program" --profile --no-window 1920x1200 --shots "pictures$fight" $fight > "$log" 2>&1 || true
   grep -m1 -o 'AdapterInfo.*' "$log" || true
   if ! grep -q '^==== end' "$log"; then
-    tail -40 "$log"
+    grep -v 'un-applied commands' "$log" | tail -40
     echo "::error::The profile is not complete."
     exit 1
   fi

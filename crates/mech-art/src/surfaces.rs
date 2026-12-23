@@ -92,6 +92,9 @@ pub struct FrostSettings {
     pub deep: Vec4,
     /// And where it is shallow. w is how much frost lies on what faces up.
     pub shallow: Vec4,
+    /// For a glacier: how plain its layers are, how much light comes through the walls of its crevasses, whether this
+    /// is thin ice, and how worn that is.
+    pub glacier: Vec4,
 }
 
 impl MaterialExtension for Frost {
@@ -159,7 +162,7 @@ const PLATE: f32 = 0.62;
 
 pub struct Textures {
     armor: [Handle<Image>; 3],
-    hull: [Handle<Image>; 3],
+    pub(crate) hull: [Handle<Image>; 3],
     inner: [Handle<Image>; 3],
     windows: Handle<Image>,
     decals: Handle<Image>,
@@ -240,6 +243,11 @@ impl Textures {
         v
     }
 
+    /// Whether these pictures came along, which says that the place they are for is being fought in.
+    pub(crate) fn has(&self, pictures: &[crate::places::Picture]) -> bool {
+        pictures.iter().all(|(name, _)| self.owned.contains_key(name))
+    }
+
     /// One of the pictures that the place being fought in brought along.
     pub fn own(&self, name: &str) -> Handle<Image> {
         self.owned.get(name).unwrap_or_else(|| panic!("{name} is not in the place's list of pictures")).clone()
@@ -251,7 +259,7 @@ impl Textures {
     }
 }
 
-fn paint(c: Vec3) -> Color {
+pub(crate) fn paint(c: Vec3) -> Color {
     let c = c / PLATE;
     Color::linear_rgb(c.x, c.y, c.z)
 }
@@ -270,7 +278,6 @@ pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal:
 }
 
 /// Something with a picture on it and no bumps.
-#[expect(dead_code, reason = "for places that are on their way")]
 pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
     StandardMaterial {
         base_color: paint(color),
@@ -330,13 +337,41 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
 /// Bare ice, for the ground and for blocks of it.
 pub fn ice(t: &Textures, scars: &Scars) -> FrostMaterial {
     let base = StandardMaterial { emissive_exposure_weight: 0.0, reflectance: 0.42, ..default() };
-    let settings = FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34) };
+    let settings =
+        FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34), ..default() };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+}
+
+/// The ice of a glacier: whiter on top, in layers at its sides, and blue down in its crevasses.
+pub fn glacier(t: &Textures, scars: &Scars) -> FrostMaterial {
+    let settings = FrostSettings {
+        deep: Vec4::new(0.022, 0.1, 0.19, 1.0),
+        shallow: Vec4::new(0.15, 0.36, 0.52, 0.66),
+        glacier: Vec4::new(1.0, 1.0, 0.0, 0.0),
+    };
+    ExtendedMaterial { extension: Frost::new(settings, t, scars), ..ice(t, scars) }
+}
+
+/// Thin ice: dark and clear, so that it never looks like firm ground. `worn` is from 0 to 1.
+pub fn thin_ice(t: &Textures, scars: &Scars, worn: f32) -> FrostMaterial {
+    let settings = FrostSettings {
+        deep: Vec4::new(0.008, 0.045, 0.075, 1.0),
+        shallow: Vec4::new(0.045, 0.17, 0.23, 0.0),
+        glacier: Vec4::new(0.0, 0.0, 1.0, worn),
+    };
+    ExtendedMaterial { extension: Frost::new(settings, t, scars), ..ice(t, scars) }
+}
+
+/// Bare rock with snow on whatever is not too steep.
+pub fn rock(t: &Textures, scars: &Scars) -> FrostMaterial {
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.1), ..default() };
+    let base = StandardMaterial { base_color: Color::linear_rgb(0.05, 0.048, 0.055), perceptual_roughness: 0.95, ..default() };
     ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 
 /// A material of the wreck for one of the names in its model, with frost settled on it.
 pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
-    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62) };
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62), ..default() };
     ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
 }
 
@@ -344,7 +379,7 @@ pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
 pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     // As colony.wesl has it.
     let kind = match name {
-        "lit" | "lamp" | "sensor" => 1,
+        "lit" | "lamp" | "sensor" | "glass" | "warning" => 1,
         "decal" => 2,
         _ => 0,
     };

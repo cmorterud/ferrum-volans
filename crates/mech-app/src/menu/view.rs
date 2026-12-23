@@ -51,6 +51,22 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/shipfall.jpg"),
             card: include_bytes!("../../assets/places/shipfall-card.jpg"),
         },
+        Place::Drum => Showing {
+            name: "Drum city",
+            about: "A city inside a turning colony, with land overhead. When the hole in the hull opens, it drags in whatever flies.",
+            from: Vec3::new(-100.0, 230.0, 700.0),
+            to: Vec3::new(120.0, 370.0, -200.0),
+            picture: include_bytes!("../../assets/places/drum.jpg"),
+            card: include_bytes!("../../assets/places/drum-card.jpg"),
+        },
+        Place::Glacier => Showing {
+            name: "Glacier",
+            about: "Crevasses 56 m deep under an endless dusk, and thin ice over many of them. Keep moving, or it gives way.",
+            from: Vec3::new(330.0, 190.0, 620.0),
+            to: Vec3::new(20.0, 20.0, 30.0),
+            picture: include_bytes!("../../assets/places/glacier.jpg"),
+            card: include_bytes!("../../assets/places/glacier-card.jpg"),
+        },
     }
 }
 

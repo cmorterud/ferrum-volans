@@ -494,6 +494,9 @@ impl World {
         flying.retain_mut(|projectile| {
             projectile.age += 1;
             if projectile.weapon == Weapon::Missile {
+                if let Some(breach) = &self.arena.breach {
+                    projectile.velocity = projectile.velocity + breach.bend(self.tick, projectile.position);
+                }
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
@@ -719,8 +722,8 @@ pub(crate) fn lead(from: Vec3Fp, target: &Unit, speed: Fp) -> Vec3Fp {
         let time = ((point - from).length() / speed.max(Fp::ONE)).min(fp_int(3));
         point = target.middle() + target.velocity.scaled(time);
     }
-    // It can't fall through the floor.
-    point.y = point.y.max(Fp::ONE);
+    // It can't fall through the ground, unless it is down in a crevasse already.
+    point.y = point.y.max(target.middle().y.min(Fp::ONE));
     point
 }
 

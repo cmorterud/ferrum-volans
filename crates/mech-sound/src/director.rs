@@ -1,12 +1,15 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
-use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{Blow, Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
 
 /// Metres walked from one footfall to the next.
 const PACE: f32 = 6.5;
 /// A missile is heard rushing past from this near, in metres.
 const RUSH: f32 = 110.0;
+/// How far a vent carries, and the hole in a hull.
+const VENT: f32 = 340.0;
+const BREACH: f32 = 900.0;
 
 /// Where the camera is and which ways it faces, in the simulation's metres.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -149,13 +152,21 @@ impl Director {
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
+            // Louder and lower the nearer it is to giving way.
+            EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
+                let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
+                vec![there(Sound::Snap, at).level(0.7 + 0.9 * worn).pitch(1.7 - 0.8 * worn)]
+            }
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
             EventKind::PropBroken { prop, at, .. } => {
+                if world.arena.props()[prop].kind == PropKind::Crust {
+                    return vec![there(Sound::Snap, at).level(1.5).pitch(0.62), there(Sound::Rubble, at).level(1.2).pitch(0.8)];
+                }
                 let breaks = match world.arena.props()[prop].kind {
                     PropKind::Cargo => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
-                    PropKind::Barrier => Sound::Rubble,
+                    PropKind::Barrier | PropKind::Crust => Sound::Rubble,
                 };
                 vec![there(breaks, at)]
             }
@@ -243,8 +254,30 @@ impl Director {
         }
         // Sixteen are louder than one, but not sixteen times.
         levels.swarm = (rush / (rush + 1.0), side.map(|part| part / rush.max(1e-6)));
+        levels.roar = roar(world, me, ears);
         levels
     }
+}
+
+/// The loudest of what the place lets loose, and from where.
+fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
+    let tick = world.tick;
+    let vents = world.arena.vents.iter().map(|vent| (vent.at, VENT, vent.blow(tick)));
+    let breach = world.arena.breach.iter().map(|breach| (breach.at, BREACH, breach.blow(tick)));
+    let mut loudest = (0.0, [0.0; 3]);
+    for (at, reach, blow) in vents.chain(breach) {
+        let force = match blow {
+            Blow::Quiet => continue,
+            Blow::Rumbles(part) => 0.12 + 0.2 * float(part),
+            Blow::Erupts(_) => 1.0,
+        };
+        let away = (float(at.x) - me[0]).hypot(float(at.z) - me[2]);
+        let level = force * (1.0 - away / reach).max(0.0);
+        if level > loudest.0 {
+            loudest = (level, ears.offset(Vec3Fp { x: at.x, y: Fp::ZERO, z: at.z }));
+        }
+    }
+    loudest
 }
 
 /// What a mech's engines are doing.

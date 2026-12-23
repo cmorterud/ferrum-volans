@@ -156,7 +156,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `gatekeeper`, `avalanche` and `bellwether`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche` and `bellwether`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -164,7 +164,7 @@ the path of your file instead of a name.
 | `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
 | `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round; `portcullis` has a pair of rotary cannons behind doors in its chest |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars |

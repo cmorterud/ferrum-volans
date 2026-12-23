@@ -107,6 +107,10 @@ mod tests {
             let at = vec3(arena.spawns[0].0);
             for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
                 let (min, max) = (vec3(solid.min), vec3(solid.max));
+                // Where the ground has holes, it is made of blocks too.
+                if max.y <= 0.0 {
+                    continue;
+                }
                 let nearest = at.clamp(min, max);
                 let place = arena.place.name();
                 assert!(nearest.distance(at) > ROOM, "{place}: something stands {} m away", nearest.distance(at));

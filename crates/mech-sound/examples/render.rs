@@ -17,7 +17,7 @@ fn main() -> std::io::Result<()> {
     let bank = Arc::new(Bank::new());
     println!("{:<14}{:>8}{:>8}{:>9}{:>9}", "", "peak", "loud", "low", "high");
 
-    for sound in Sound::ALL {
+    for &sound in Sound::ALL {
         let mut mixer = ready(&bank);
         mixer.play(Play::here(sound));
         let samples = (0..RATE as usize * 5).map(|_| mixer.next_frame()).collect::<Vec<_>>();

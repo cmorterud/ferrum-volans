@@ -345,6 +345,8 @@ tuning! {
         blade_weak = "160", "100" ..= "500" by "5" "% of the damage", "BLADE: what a hit does to the mech while its armor is open";
         blade_rush = "50", "0" ..= "300" by "5" "% more", "BLADE: damage on top for a strike out of a dash";
         blade_stop = "0.0834", "0" ..= "0.5" by "0.0167" "s", "BLADE: how long both hang there when it goes in";
+        blade_hesitate = "0.18", "0" ..= "5" by "0.05" "s", "BLADE: how long a hard bot lets a chance to strike go by, on average";
+        blade_rest = "8", "0" ..= "60" by "0.5" "s", "BLADE: how long a bot keeps to its guns, at least, once it has put it away";
         lunge_reach = "130", "10" ..= "500" by "5" "m", "LUNGE: how near an enemy has to be for it to go after them";
         lunge_windup = "0.2", "0" ..= "2" by "0.0167" "s", "LUNGE: from the press to the mech flying at them. This is the warning";
         lunge_speed = "430", "50" ..= "600" by "10" "m/s", "LUNGE: how fast it flies";
@@ -411,7 +413,8 @@ tuning! {
         normal_gap = "0.4", "0" ..= "5" by "0.05" "s", "NORMAL: at least this long between opening fire with two weapons";
         normal_attack = "9", "0.5" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it attacks before it holds its fire";
         normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
-        normal_blade = "40", "0" ..= "100" by "5" "%", "NORMAL: how readily it draws its blade, next to a hard one";
+        normal_blade = "12", "0" ..= "100" by "1" "%", "NORMAL: how readily it draws its blade, next to a hard one";
+        normal_hesitate = "4", "0" ..= "10" by "0.1" "s", "NORMAL: how long it lets a chance to strike with its blade go by, on average";
         easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
         easy_aim = "80", "10" ..= "1000" by "10" "deg/s", "EASY: how fast the bot turns its aim";
         easy_dodge = "15", "0" ..= "100" by "5" "%", "EASY: how often it tries to dodge";
@@ -420,7 +423,8 @@ tuning! {
         easy_gap = "0.8", "0" ..= "5" by "0.05" "s", "EASY: at least this long between opening fire with two weapons";
         easy_attack = "7", "0.5" ..= "60" by "0.5" "s", "EASY: how long, on average, it attacks before it holds its fire";
         easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
-        easy_blade = "15", "0" ..= "100" by "5" "%", "EASY: how readily it draws its blade, next to a hard one";
+        easy_blade = "6", "0" ..= "100" by "1" "%", "EASY: how readily it draws its blade, next to a hard one";
+        easy_hesitate = "5", "0" ..= "10" by "0.1" "s", "EASY: how long it lets a chance to strike with its blade go by, on average";
     }
     battle {
         battle_strength = "200", "1" ..= "2000" by "5" "", "What each side can lose before it has lost: a full mech is 4 and a light one 1. From the next restart";

@@ -2,8 +2,8 @@
 
 use crate::blade::{Stance, Strike};
 use crate::bot::{Bot, threatened};
-use crate::level::Habits;
-use crate::math::{Fp, fp_int, mul};
+use crate::level::{Habits, Level};
+use crate::math::{Fp, fp_int, mul, ticks};
 use crate::mech::{Buttons, Input};
 use crate::world::World;
 
@@ -29,6 +29,8 @@ impl Bot {
         let mech = &world.mechs[me];
         let own = world.tuning_of(me);
         let other = world.unit(target);
+        // With many on each side, blades from everywhere would be more than one can answer.
+        let habits = if world.battle.is_some() { &Level::Normal.habits(&world.tuning) } else { habits };
         let far = (other.middle() - mech.middle()).length();
         self.duelist.rest = self.duelist.rest.saturating_sub(1);
         match mech.blade.stance {
@@ -55,7 +57,8 @@ impl Bot {
                     input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
                 }
             }
-            Stance::Drawing | Stance::Stowing => {}
+            Stance::Drawing => {}
+            Stance::Stowing => self.duelist.rest = ticks(own.blade_rest),
             Stance::Drawn => {
                 // The clicks mean something else now, and there is no braking to charge.
                 let clear = Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA).with(Buttons::AFTERBURNER);
@@ -81,7 +84,7 @@ impl Bot {
             input.move_right /= if far > 60 { 2 } else { 4 };
         }
         if mech.blade.strike.is_some() || mech.blade.wait > 0 {
-            self.duelist.patience = 4 + self.roll(14) + habits.gap;
+            self.duelist.patience = self.roll((habits.hesitate * 2).max(1));
             return;
         }
         let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
@@ -89,8 +92,9 @@ impl Bot {
         if sight && !dodging && dash && far > mul(own.lunge_reach, Fp::lit("0.75")) && !mech.held.has(Buttons::QUICK_BOOST) {
             self.dash_off(world, (0, 127), input);
         }
-        if self.duelist.patience > 0 {
-            self.duelist.patience -= 1;
+        // While it holds its fire it doesn't strike either.
+        if self.duelist.patience > 0 || self.lull > 0 {
+            self.duelist.patience = self.duelist.patience.saturating_sub(1);
             return;
         }
         let side = world.side(me);

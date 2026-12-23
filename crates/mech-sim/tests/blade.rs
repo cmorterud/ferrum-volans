@@ -3,8 +3,8 @@
 
 use mech_sim::math::yaw_of;
 use mech_sim::{
-    Arena, Bot, Buttons, Event, EventKind, Fp, Input, Loadout, Mech, Projectile, Stance, Strike, Tuning, Vec3Fp, Weapon, World,
-    fp_int,
+    Arena, Bot, Buttons, Event, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Pilot, Projectile, Stance, Strike,
+    Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 /// Two mechs facing each other over open ground, `apart` metres.
@@ -302,7 +302,7 @@ fn score(fights: u32, eager: [u8; 2]) -> [f64; 5] {
     let (mut kills, mut lit, mut drawn, mut landed, mut swung) = ([0_u32; 2], 0_u32, 0_u32, 0_u32, 0_u32);
     let mut steps = 0_u32;
     for seed in 0..fights {
-        let mut world = World::new(Arena::colony(), Tuning::default(), 2);
+        let mut world = World::new(Arena::colony(), tuning(), 2);
         let mut bots =
             [0, 1].map(|index| Bot::new(seed * 2 + index as u32 + 1, world.mechs[index].aim_yaw).with_blade(eager[index]));
         for _ in 0..60 * 180 {
@@ -363,4 +363,80 @@ fn a_lunge_starts_toward_the_lock() {
     assert_eq!(world.mechs[0].blade.target, Some(1));
     let gap = world.mechs[1].position - world.mechs[0].position;
     assert_eq!(yaw_of(gap.flat()), 0);
+}
+
+/// Numbers to try, as in `SET=blade_weak=150,blade_rest=5`.
+fn tuning() -> Tuning {
+    let mut tuning = Tuning::default();
+    for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').expect("NAME=VALUE");
+        Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
+    }
+    tuning
+}
+
+/// How often a minute a player without a blade is destroyed, and destroys a full mech, when every bot draws this readily.
+/// The player is a bot that forgets the weapon in its left hand.
+fn player_against(eager: u8, set_up: &(impl Fn() -> World + Sync)) -> [f64; 2] {
+    let fight = |seed: u32| {
+        let mut world = set_up();
+        let mut bots: Vec<Bot> = (0..world.mechs.len())
+            .map(|index| {
+                Bot::new(seed * 31 + index as u32, world.mechs[index].aim_yaw).with_blade(if index == 0 { 0 } else { eager })
+            })
+            .collect();
+        let mut pilot = world.mission.is_some().then(|| Pilot::new(seed));
+        let (mut sums, mut ticks) = ([0_u32; 2], 0_u32);
+        let ended = |world: &World| {
+            world.battle.as_ref().is_some_and(|battle| battle.winner.is_some())
+                || world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some())
+        };
+        while ticks < 60 * 180 && !ended(&world) {
+            let mut inputs: Vec<Input> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+            if let Some(pilot) = &mut pilot {
+                inputs[0] = pilot.think(&world);
+            }
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+            world.step(&inputs);
+            ticks += 1;
+            for event in &world.events {
+                if let EventKind::Destroyed { by } = event.kind {
+                    sums[0] += u32::from(event.mech == 0);
+                    sums[1] += u32::from(by == 0 && event.mech != 0 && event.mech < world.mechs.len());
+                }
+            }
+        }
+        (sums, ticks)
+    };
+    let all: Vec<_> = std::thread::scope(|scope| {
+        let running: Vec<_> = (1..=96).map(|seed| scope.spawn(move || fight(seed))).collect();
+        running.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let minutes = f64::from(all.iter().map(|(_, ticks)| ticks).sum::<u32>()) / 3_600.0;
+    [0, 1].map(|which| f64::from(all.iter().map(|(sums, _)| sums[which]).sum::<u32>()) / minutes)
+}
+
+/// `cargo test --release -p mech-sim --test blade player_table -- --ignored --nocapture`, with ONLY=easy,battle for some, and SET.
+#[test]
+#[ignore = "prints whether bots with a blade are harder on a player, to tune by"]
+fn player_table() {
+    let mech = Loadout::default();
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let row = |name: &str, set_up: &(dyn Fn() -> World + Sync)| {
+        if !only.is_empty() && !only.split(',').any(|one| one == name) {
+            return;
+        }
+        let [without, with] = [0, 30].map(|eager| player_against(eager, &set_up));
+        println!("{name:8} without {:.2} {:.2}   with {:.2} {:.2}", without[0], without[1], with[0], with[1]);
+    };
+    println!("a minute: the player is destroyed, and destroys");
+    for level in Level::ALL {
+        row(level.name(), &|| {
+            let mut world = World::with_loadouts(Arena::colony(), tuning(), &[mech; 2]);
+            world.set_level(1, level);
+            world
+        });
+    }
+    row("battle", &|| World::for_battle(Arena::colony(), tuning(), [&[mech; 3], &[mech; 3]], 15));
+    row("landfall", &|| World::for_mission(MissionKind::Landfall, tuning(), mech, mech));
 }

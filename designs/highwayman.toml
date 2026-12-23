@@ -1,0 +1,27 @@
+# Comes out of the dark at full burn, and is gone before the cloak has settled.
+name = "Highwayman"
+
+[parts]
+head = "lookout"
+torso = "crucible"
+engines = "thunderhead"
+right_hand = "plumbline"
+shoulders = "stampede"
+fitting_1 = "spare_tank"
+fitting_2 = "range_finder"
+core = "floodtide"
+
+[paint]
+armor = "#23272d"
+accent = "#8e1420"
+bone = "#8d949c"
+sensor = "#ffc53a"
+wear = 0.6
+
+[extras]
+crest = "quills"
+fins = "strakes"
+antennas = "whips"
+cables = "torn"
+cloak = "full"
+cloth = "#5e1a1c"

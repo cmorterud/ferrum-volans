@@ -31,6 +31,9 @@ pub struct Bot {
     /// Ticks until a dodge it decided on, and until it will consider another. 0 is none.
     dodge_in: u16,
     dodge_rest: u16,
+    /// Ticks that it still holds the dash down for, and the way it pushes meanwhile: right and forward.
+    dash_left: u16,
+    dash_way: (i8, i8),
     /// Whom it is after in a battle, and ticks until it looks for somebody else.
     target: Option<u8>,
     target_ticks: u16,
@@ -61,6 +64,8 @@ impl Bot {
             stuck_ticks: 0,
             dodge_in: 0,
             dodge_rest: 0,
+            dash_left: 0,
+            dash_way: (0, 0),
             target: None,
             target_ticks: 0,
             patience: [40, 90, 60],
@@ -108,6 +113,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, habits, &mut input);
+            self.keep_dashing(mech, &mut input);
             keep_out_of_the_fire(world, mech, &mut input);
             leap(world, me, &mut input);
         }
@@ -168,6 +174,9 @@ impl Bot {
 
     fn move_about(&mut self, world: &World, tuning: &Tuning, mech: &Mech, target: &Unit, far: Fp, input: &mut Input) {
         let sight = self.lost_ticks == 0;
+        // A scatter cannon is no use from further off.
+        let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
+        let range = if close { tuning.bot_range.min(fp_int(75)) } else { tuning.bot_range };
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < 65 { -self.strafe } else { self.strafe };
             self.strafe_ticks = 45 + self.roll(100);
@@ -175,10 +184,14 @@ impl Bot {
             if self.roll(100) < 30 && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
                 self.climb_ticks = 25 + self.roll(50);
             }
+            // Or changes sides in a dash. Its aim suffers, so it doesn't do that all the time.
+            let rested = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && !mech.charging && mech.burn_ticks == 0;
+            if tuning.dash_holds > 0 && rested && self.roll(100) < 25 {
+                let ahead = if far > range { 90 } else { -60 };
+                let ticks = 24 + self.roll(36);
+                self.dash((self.strafe * 127, ahead), ticks);
+            }
         }
-        // A scatter cannon is no use from further off.
-        let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
-        let range = if close { tuning.bot_range.min(fp_int(75)) } else { tuning.bot_range };
         input.move_right = self.strafe * 127;
         input.move_forward = if !sight || far > range + range / 4 {
             127
@@ -229,11 +242,44 @@ impl Bot {
         }
     }
 
-    /// Quick boosts out of the way of what is about to arrive, if it notices.
+    /// Dashes for this many ticks, pushing this way: right and forward, as on the stick. Up to the length of the
+    /// burst that a dash begins with it is a tap, and longer it goes on burning. A new way bends the dash that
+    /// is going on.
+    pub(crate) fn dash(&mut self, way: (i8, i8), ticks: u16) {
+        (self.dash_way, self.dash_left) = (way, ticks);
+    }
+
+    fn keep_dashing(&mut self, mech: &Mech, input: &mut Input) {
+        if self.dash_left == 0 {
+            return;
+        }
+        // Up against something, or with the tank as good as empty, it lets go.
+        let stuck = mech.dash_ticks > 12 && mech.velocity.length() < 40;
+        if stuck || mech.burnout || mech.dash_ticks > 0 && mech.energy < 25 {
+            self.dash_left = 0;
+            return;
+        }
+        self.dash_left -= 1;
+        (input.move_right, input.move_forward) = self.dash_way;
+        input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+    }
+
+    /// A dash to the side it is circling to. Some of them are held, and curve in or out to where it wants to be.
+    fn dash_aside(&mut self, tuning: &Tuning, mech: &Mech, ahead: i8) {
+        const TAP: u16 = 6;
+        let spare = mech.energy > mul(tuning.energy_max, Fp::lit("0.4"));
+        let held = spare && fp_int(i32::from(self.roll(100))) < tuning.dash_bot;
+        let ticks = if held { 24 + self.roll(36) } else { TAP };
+        self.dash((self.strafe * 127, if held { ahead } else { 0 }), ticks);
+    }
+
+    /// Dashes out of the way of what is about to arrive, if it notices.
     fn dodge(&mut self, world: &World, me: usize, habits: &Habits, input: &mut Input) {
         if self.dodge_in > 0 {
             self.dodge_in -= 1;
-            if self.dodge_in == 0 {
+            if self.dodge_in == 0 && world.tuning.dash_holds > 0 {
+                self.dash_aside(&world.tuning_of(me), &world.mechs[me], input.move_forward);
+            } else if self.dodge_in == 0 {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
                 input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
             }

@@ -165,8 +165,9 @@ impl Spray {
         }
     }
 
-    /// A quick boost: a burst from the main engines and from the shoulder it leaves behind.
-    pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3) {
+    /// The start of a dash: a burst from the main engines and from the shoulder it leaves behind. With less `power`
+    /// it is the smaller one of a dash that turns back.
+    pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3, power: f32) {
         let away = -way;
         let side = m.turn.inverse() * way;
         let mut from: Vec<Vec3> = m.exhausts().iter().map(|(at, ..)| *at).collect();
@@ -176,7 +177,7 @@ impl Spray {
             from.extend([-0.5, 0.62].map(|z| m.point(part, Vec3::new(5.8 * s, 12.0, z))));
         }
         for p in from {
-            for i in 0..12 {
+            for i in 0..(12.0 * power) as usize {
                 let life = self.dice.range(0.16, 0.34);
                 let out = away + self.dice.ball() * 0.35;
                 fx.puff(Puff {
@@ -185,11 +186,15 @@ impl Spray {
                     drag: 3.0,
                     hide: 0.5,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6), self.burns.fire(1.8))
+                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6) * power, self.burns.fire(1.8))
                 });
             }
             let ring = Vec3::new(2.0, 2.2, 2.8);
-            fx.puff(Puff { velocity: away, seed: 0.3, ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0), ring) });
+            fx.puff(Puff {
+                velocity: away,
+                seed: 0.3,
+                ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0 * power), ring)
+            });
             fx.puff(Puff {
                 velocity: self.velocity,
                 ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), self.burns.light(Vec3::new(3.0, 2.4, 2.2)))
@@ -358,6 +363,7 @@ impl Spray {
 
     /// One step of a damaged machine spitting sparks and trailing smoke.
     pub fn sparks(&mut self, m: &Mech, fx: &mut Fx, damage: f32) {
+        self.embers(m, fx);
         if damage < 0.3 {
             return;
         }
@@ -395,6 +401,27 @@ impl Spray {
                     seed: self.dice.unit(),
                     ..self.puff(Kind::Smoke, p, 2.6, Vec2::new(0.5, 3.4), Vec3::splat(0.09))
                 });
+            }
+        }
+    }
+
+    /// Where a cloak burns, embers and a little smoke come off it, and the wind takes them.
+    fn embers(&mut self, m: &Mech, fx: &mut Fx) {
+        let Some(cloak) = &m.cloak else { return };
+        for _ in 0..5 {
+            let Some(at) = cloak.burning(&mut self.dice) else { continue };
+            let p = m.at + at + self.dice.ball() * 0.3;
+            let velocity = self.velocity * 0.35 + self.dice.ball() * 3.0 + Vec3::Y * 2.5;
+            let life = self.dice.range(0.4, 1.3);
+            let ember = self.puff(Kind::Streak, p, life, Vec2::new(0.05, 0.015), Vec3::new(9.0, 3.0, 0.5));
+            fx.puff(Puff { velocity, drag: 1.3, weight: -1.5, ..ember });
+            if self.dice.unit() < 0.3 {
+                let flame = self.puff(Kind::Fire, p, 0.4, Vec2::new(0.35, 0.8), Vec3::splat(1.1));
+                fx.puff(Puff { velocity: velocity * 0.6, drag: 1.5, hide: 0.4, seed: self.dice.unit(), ..flame });
+            }
+            if self.dice.unit() < 0.25 {
+                let smoke = self.puff(Kind::Smoke, p, 1.5, Vec2::new(0.3, 1.7), Vec3::splat(0.07));
+                fx.puff(Puff { velocity: velocity * 0.5, drag: 0.8, hide: 0.3, seed: self.dice.unit(), ..smoke });
             }
         }
     }

@@ -22,6 +22,8 @@ pub struct Nerve {
     pub charge: Fp,
     /// How much its speed adds to its shots, from 0 to 1. It follows the speed, a moment behind.
     pub momentum: Fp,
+    /// It got its speed from a dash and still coasts on it, which counts for no more than boosting does.
+    pub dashed: bool,
     /// Ticks until the first spear of a reprisal leaves, and how many are still to leave.
     pub windup: u16,
     pub left: u16,
@@ -86,8 +88,10 @@ impl World {
                 continue;
             }
             let speed = if in_space { mech.velocity.length() } else { mech.velocity.flat().length() };
-            let steady = mech.quick_ticks == 0 && mech.stagger_ticks == 0;
-            let want = if steady { momentum_at(speed, &tuning) } else { Fp::ZERO };
+            let steady = !mech.dashing() && mech.stagger_ticks == 0;
+            mech.nerve.dashed = mech.dashing() || mech.nerve.dashed && mech.burn_ticks == 0 && speed > tuning.boost_speed;
+            let counts = if mech.nerve.dashed { speed.min(tuning.boost_speed) } else { speed };
+            let want = if steady { momentum_at(counts, &tuning) } else { Fp::ZERO };
             let seconds = if want > mech.nerve.momentum { tuning.momentum_builds } else { tuning.momentum_fades };
             mech.nerve.momentum = approach(mech.nerve.momentum, want, Fp::ONE / i32::from(ticks(seconds).max(1)));
 
@@ -288,7 +292,7 @@ impl World {
         }
         let ahead = |index: usize| self.mechs[index].nerve.momentum;
         let (by, victim, way) = if ahead(first) >= ahead(second) { (first, second, apart) } else { (second, first, -apart) };
-        if ahead(by) < BOOSTING || self.mechs[by].quick_ticks > 0 {
+        if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed {
             return;
         }
         let share = (closing / self.tuning.burn_speed.max(Fp::ONE)).min(Fp::ONE);

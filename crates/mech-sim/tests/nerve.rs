@@ -159,6 +159,24 @@ fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
 }
 
 #[test]
+fn a_dash_lends_a_shot_no_more_than_boosting_does() {
+    let mut world = facing(3_000);
+    let mut most = [0.0_f32; 2];
+    for tick in 0..240 {
+        let held = tick < 90;
+        let buttons = if held { Buttons::QUICK_BOOST } else { Buttons::default() };
+        world.step(&[Input { buttons, ..AHEAD }, still(0x8000)]);
+        let mech = &world.mechs[0];
+        // While it dashes, once it has had time to lose what it had, and while it coasts after that.
+        if mech.dashing() && tick > 45 || !held {
+            let most = &mut most[usize::from(!held)];
+            *most = most.max(mech.nerve.momentum.to_num());
+        }
+    }
+    assert!(most[0] == 0.0 && (0.3..0.35).contains(&most[1]), "{most:?}");
+}
+
+#[test]
 fn two_mechs_that_meet_at_speed_are_both_staggered_and_the_other_one_worse_off() {
     let meet = |tuning: Tuning, friends: bool| {
         let mut world = facing(400);

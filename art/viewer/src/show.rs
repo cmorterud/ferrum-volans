@@ -162,7 +162,7 @@ impl Stage {
                 }
                 if passed(DODGE) {
                     self.kick = 0.7;
-                    self.spray.dodge(m, fx, Vec3::X);
+                    self.spray.dodge(m, fx, Vec3::X, 1.0);
                 }
                 if passed(DOWN) {
                     self.kick = 0.85;
@@ -174,6 +174,8 @@ impl Stage {
             }
         }
         m.drive = d;
+        // Flying on the spot, it is the air that goes by.
+        m.going = if self.scene == Scene::Boost { Vec3::NEG_Z * 130.0 } else { self.velocity };
         m.step(STEP);
         self.spray.velocity = self.velocity;
         if self.scene != Scene::Boost {

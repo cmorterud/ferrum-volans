@@ -26,6 +26,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
+    extras::Extras,
     four::{Belt, Ground},
     fx::{self, Burns, Fx, FxMaterial},
     impacts,
@@ -302,7 +303,7 @@ fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
 
 /// Puts together the body of a mech that hasn't had one.
 fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
-    let body = workshop.mech(commands, root, &made.liveries, &made.kit, &made.marks);
+    let body = workshop.mech(commands, root, &made.liveries, &made.kit, &made.marks, &made.extras);
     commands.entity(body).insert(made).insert(Drawn {
         mech,
         act: Act::default(),
@@ -320,13 +321,14 @@ struct Made {
     kit: Kit,
     liveries: [Livery; ZONES],
     marks: Marks,
+    extras: Extras,
 }
 
 impl Made {
     fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
         let role = fight.role(mech);
         let (kit, liveries) = designs.of(role);
-        Self { kit, liveries, marks: designs.marks(role) }
+        Self { kit, liveries, marks: designs.marks(role), extras: designs.extras(role) }
     }
 }
 
@@ -354,7 +356,7 @@ fn rebuild(
         if *made == wanted {
             continue;
         }
-        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit, &wanted.marks);
+        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit, &wanted.marks, &wanted.extras);
         let fresh = Drawn { mech: drawn.mech, act: Act::default(), spray: Spray::new(0), posed: false, present: true };
         let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
         commands.entity(new).insert((wanted, drawn));
@@ -487,7 +489,7 @@ impl Act {
         let thrust: f32 = mech.thrust.to_num();
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
-        let quick = mech.quick_ticks > 0;
+        let quick = mech.dashing();
         let free = !burning && !mech.charging;
         let on_deck = mech.grounded && free;
         let stroll = pace.walk;
@@ -501,7 +503,11 @@ impl Act {
         toward(&mut d.skate, if on_deck && boosting { 1.0 } else { 0.0 }, 9.0, 7.0, seconds);
         toward(
             &mut d.boost,
-            if free { flying.max(if mech.coasting { 0.8 } else { 0.0 }) * f32::from(u8::from(!mech.grounded)) } else { 0.0 },
+            if free {
+                flying.max(if mech.coasting { 0.8 * ahead } else { 0.0 }) * f32::from(u8::from(!mech.grounded))
+            } else {
+                0.0
+            },
             7.0,
             5.0,
             seconds,
@@ -599,6 +605,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        if mech.dash_ticks > 0 {
+            d.shake += 0.12;
+        }
         if firing {
             d.shake += 0.3;
         }
@@ -731,7 +740,11 @@ fn pose(
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
                 EventKind::Shocked { .. } => body.flash = 0.5,
-                EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
+                EventKind::Hit { damage, at, .. } => {
+                    let damage = damage.to_num::<f32>();
+                    body.flash = (0.08 + damage / 500.0).min(0.4);
+                    body.scorch(vec3(at) - vec3(mech.position) + shown.position, (0.8 + damage / 90.0).min(3.5));
+                }
                 EventKind::Struck { .. } => {
                     body.flash = 0.6;
                     places::refinery::strike(fx, shown.position, &mut spray.dice);
@@ -774,8 +787,8 @@ fn pose(
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
         body.at = shown.position + middle - body.turn * middle;
+        (body.going, body.weightless) = (shown.velocity, sim.in_space());
         if body.on_four() {
-            body.going = shown.velocity;
             body.ground = ground_near(&sim, shown.position);
         }
         // Joints are springs, and long steps would make them swing too far.
@@ -802,8 +815,9 @@ fn pose(
                 }
                 EventKind::QuickBoost { direction } => {
                     let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
-                    spray.dodge(&body, fx, way);
+                    spray.dodge(&body, fx, way, 1.0);
                 }
+                EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction), 0.55),
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
@@ -897,6 +911,15 @@ fn stand(
         };
         *d = body.drive;
         (body.hurt, body.grounded, body.turn) = ([0.0; PLACES], pose.height() == 0.0, stage.turn);
+        // Boosting on the spot, it is the air that goes by.
+        let passes = match pose {
+            Pose::Skate => 70.0,
+            Pose::Flight => 130.0,
+            _ => 0.0,
+        };
+        let share = 1.0 - (-2.5 * seconds).exp();
+        let wind = stage.turn * Vec3::NEG_Z * passes;
+        (body.going, body.weightless) = (body.going.lerp(wind, share), sim.in_space());
         // It rises, and comes down again.
         let up = if editor.is_open() { body.at.y - stage.at.y } else { 0.0 };
         let share = 1.0 - (-3.0 * seconds).exp();

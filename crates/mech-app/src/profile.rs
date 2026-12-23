@@ -34,6 +34,7 @@ use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::time::TimeUpdateStrategy;
+use mech_art::cloak::ClothMaterial;
 use mech_art::fx::FxMesh;
 use mech_art::places::Column;
 use mech_art::places::tether::TetherMaterial;
@@ -590,7 +591,9 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             )>;
             hide::<Stands>(world, undo);
         }
-        Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
+        Cut::Mechs => {
+            hide::<Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<ClothMaterial>>)>>(world, undo);
+        }
         Cut::LightMechs => {
             // Whether they show is said anew each frame, so they go where no camera and no light looks.
             let all: Vec<_> = world.query_filtered::<Entity, With<Piece>>().iter(world).collect();

@@ -36,7 +36,7 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Move | WASD | Left stick |
 | Look and aim | Mouse | Right stick |
 | Jump, hold to climb | Space | LB or A |
-| Quick boost | Shift | LT |
+| Dash, hold to keep burning | Shift | LT |
 | Laser cannon | Left click | RT |
 | Missile barrage | Right click | X |
 | Plasma volley | Q, or the near button on the side of the mouse | Y |
@@ -61,11 +61,24 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Sound on and off, volume | M, - and = | |
 | Full screen, vsync, hide the keys | F11, F7, F1 | |
 
-The afterburner goes where you look, up included, and steers slowly. A quick boost breaks out of
+The afterburner goes where you look, up included, and steers slowly. A dash breaks out of
 it, and pulling back brakes hard.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+
+### Dash
+
+A tap is a short burst that clears a shot. Hold the button and the mech goes on burning the way you push for as long as
+there is energy, at twice the speed of a cruise. It bends round curves without losing speed, and pushed the other way it throws
+itself round. Let go, and the speed carries on for a moment.
+
+It costs you your aim. Shots go wide, the lock slips if you keep it up, and a hard reversal is the worst. The strokes that open
+round the middle of the view show how far off a shot can go, and red means that the lock is slipping. All of it settles within a
+second of letting go, so dash to get out of the way or into a better place, and then shoot.
+
+Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
+it takes time to charge and hardly turns.
 
 ## Fight
 
@@ -77,11 +90,11 @@ enough for it to tell. A weapon that could have been fired for eight seconds get
 F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
-  where each missile comes from. Red ones have committed and can hardly turn: quick boost on `DODGE`.
-  Too early, and they still follow.
-- The **laser cannon** glows for a moment before it fires. Quick boost on the flash.
+  where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.
+  Too early, or straight on and on, and they still follow.
+- The **laser cannon** glows for a moment before it fires. Dash on the flash.
 - **Plasma** comes in waves with gaps between the orbs.
-- Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can quick boost.
+- Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can dash.
 
 ### Easy, normal and hard
 
@@ -106,8 +119,8 @@ it that way. With it off, a fight plays exactly as it did before there was any o
   **reprisal**: after a third of a second 24 spears open like wings and go for what you are locked on, or share
   themselves out over a crowd. The bot can do the same. Embers on it mean that it is ready, and `REPRISAL: DODGE` that it is coming.
 - **Speed** is the bracket to the left. The faster you fly when you fire, the harder it hits: 20% more at boost speed, up to
-  60% on an afterburner. Such shots trail fire. A quick boost dodges, and so it can fill your nerve, but it
-  breaks the momentum. So dodge to fill up, straighten out, and strike.
+  60% on an afterburner. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
+  breaks the momentum. So dash to fill up, straighten out, and strike.
 - **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A light one is wrecked.
 
 `cargo run --release -- --autotest 60 --nerve` shows it in a scripted run, which leaves it off otherwise. Its numbers are
@@ -148,7 +161,7 @@ goal, or start over.
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
-  steer off it, or quick boost if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
+  steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
 
@@ -182,7 +195,7 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   straight up through it. In a battle the light mechs weigh half as much on it, and climb out on their thrusters.
   What stands in the cliffs behind the enemy's side has been dead for a long time.
 - **forge**: a foundry on a platform beside a red star. **Molten channels** cut through the deck and burn any mech that
-  stands in them, about a tenth of its armor every second: jump over, quick boost across, or take a bridge. Every 26 seconds
+  stands in them, about a tenth of its armor every second: jump over, dash across, or take a bridge. Every 26 seconds
   the ladle over the middle glows for three seconds and then **pours**. A wave of fire runs from there down every channel
   at 150 m/s, and burns whoever is lower than 26 m over one. The falling metal itself is worse.
 - **tether**: a flooded plain at sunset, round the foot of a cable to orbit. Launch between its legs, or stand on its
@@ -202,7 +215,7 @@ In the drift every mech floats, and flying costs no energy. Up on the screen is 
 
 - You fly where you look: forward goes up when you look up. Space goes straight up, and C straight down.
 - Let go, and you **drift on** and slow down gently. A heavy mech takes clearly longer to turn and to stop than a light one.
-- A **quick boost** goes the way you push, up and down too, and costs energy as anywhere. So does the **afterburner**.
+- A **dash** goes the way you push, up and down too, and costs energy as anywhere. So does the **afterburner**.
 - Light mechs fly there, round the wrecks, as slowly as they walk elsewhere. They still never dash.
 - The wrecks are cover, whichever way they lie, and what floats between them breaks as it does on the ground. You can stand on
   a deck that lies level.
@@ -219,7 +232,7 @@ left, and what could go there on the right. Point at a choice to try it: the num
 and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
-and it is shown when the mech arrives. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
+and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
 `Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
@@ -230,7 +243,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer` and `undertow`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman` and `portcrane`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -239,7 +252,7 @@ the path of your file instead of a name.
 | `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
-| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
+| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
@@ -305,10 +318,24 @@ strikes whoever is near. From then on the mech is lighter, faster and easier to 
 | `color` | What all of them are painted in |
 | `victories` | `false` leaves the marks for wins off. The wins themselves are in `garage/record.toml` |
 
+`[extras]` is for looks alone. None of it weighs anything, stops a shot or changes how a mech plays. The mechs of a
+large battle, but for yours, do without.
+
+| In `[extras]` | What it takes |
+| --- | --- |
+| `crest` | `keel`, a tall blade on the head, `quills` or `hood` |
+| `antennas` | `whips`, long rods that bend as the mech goes, `mast` or `both` |
+| `plates` | On the shoulders: `slabs`, `door`, a shield over the left arm, or `barbs` |
+| `cables` | `loops` from chest to back, or `torn`, hoses that swing loose |
+| `fins` | `blades` or `strakes` on the engines, or `heels` on the legs |
+| `skirts` | `tassets` in front and at the hips, `tails` behind, or `both` |
+| `cloak` | `half`, over the left arm, `full`, over both, or `tails` from the backs of the shoulders. It is torn cloth that whips in the wind and in the wash of the engines, and burns away as the mech is hurt |
+| `cloth` | The color of the cloak. Left out, it goes with the paint |
+
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.

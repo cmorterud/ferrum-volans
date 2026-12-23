@@ -35,8 +35,11 @@ impl World {
         }
         let mech = &self.mechs[index];
         let locked = mech.locked && mech.lock_target.is_some();
-        let want =
-            if locked { self.aim(index, from, AT_ONCE) } else { (self.looked_at_through_walls(index) - from).normalized() };
+        let want = if locked {
+            self.aim(index, from, AT_ONCE)
+        } else {
+            self.swayed(index, (self.looked_at_through_walls(index) - from).normalized())
+        };
         let mech = &mut self.mechs[index];
         let mount = &mut mech.weapons[slot.mount()];
         let turn = radians_per_tick(tuning.rail_turn);

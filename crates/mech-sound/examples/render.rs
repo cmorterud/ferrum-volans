@@ -26,7 +26,7 @@ fn main() -> std::io::Result<()> {
         describe(&format!("{sound:?}"), &samples[..=last]);
     }
 
-    // Boost, a quick boost, the charge, the launch, and the wind-down.
+    // Boost, a dash, one that is held, the charge, the launch, and the wind-down.
     let mut mixer = ready(&bank);
     let mut samples = Vec::new();
     let mut part = |name: &str, seconds: f32, first: Option<Sound>, level: &dyn Fn(f32) -> EngineLevel| {
@@ -46,7 +46,9 @@ fn main() -> std::io::Result<()> {
     let boost = EngineLevel { burn: 1.0, air: 0.25, ..still };
     part("idle", 1.5, None, &|_| still);
     part("boost", 2.0, None, &|_| boost);
-    part("quick boost", 1.0, Some(Sound::QuickBoost), &|_| boost);
+    part("dash", 1.0, Some(Sound::QuickBoost), &|_| boost);
+    part("held dash", 1.5, Some(Sound::QuickBoost), &|_| EngineLevel { after: 0.3, air: 0.7, ..boost });
+    part("let go", 0.8, None, &|_| boost);
     part("lift", 1.2, None, &|_| EngineLevel { lift: 1.0, ..still });
     part("charge", 0.9, None, &|part| EngineLevel { charge: part, ..still });
     part("charge held", 0.5, None, &|_| EngineLevel { charge: 1.0, ..still });

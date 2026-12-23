@@ -1,0 +1,31 @@
+# Whatever fell off the ships it used to unload, it wears.
+name = "Portcrane"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "buttress"
+engines = "thunderhead"
+right_hand = "bellringer"
+shoulders = "carillon"
+left_hand = "floodgate"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#5c6238"
+accent = "#d2601a"
+bone = "#b39a6b"
+sensor = "#ff7a1a"
+pattern = "faded"
+wear = 0.75
+weather = "rust"
+
+[extras]
+crest = "hood"
+fins = "heels"
+antennas = "both"
+plates = "door"
+skirts = "both"
+cables = "loops"

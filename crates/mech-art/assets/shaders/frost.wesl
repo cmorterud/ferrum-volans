@@ -147,7 +147,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.base_color = vec4(c * shade, 1.0);
             pbr.material.perceptual_roughness = mix(0.12, 0.7, crack);
             // Without this a low sun turns it to brass, and then nobody would take it for ice.
-            pbr.material.reflectance = mix(vec3(0.16, 0.3, 0.38), vec3(0.42), crack);
+            pbr.material.reflectance = mix(vec3(0.07, 0.16, 0.21), vec3(0.42), crack);
             pbr.N = normalize(mix(flat, pbr.N, 0.3 + 0.5 * crack));
             let lit = vec3(0.004, 0.028, 0.045) * (0.5 + near.b) + vec3(0.12, 0.3, 0.36) * crack * worn * worn * (1.0 - open);
             pbr.material.emissive = vec4(lit, pbr.material.emissive.a);

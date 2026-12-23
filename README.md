@@ -115,6 +115,7 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   seconds and cracks louder as it goes: keep moving. A hard landing or an explosion breaks it at once,
   what breaks takes the ice beside it along, and so you can drop the enemy through it. From below you break
   straight up through it. In a battle the light mechs weigh half as much on it, and climb out on their thrusters.
+  What stands in the cliffs behind the enemy's side has been dead for a long time.
 
 ## Build a mech
 

@@ -41,6 +41,10 @@ impl Pilot {
     pub fn think(&mut self, world: &World) -> Input {
         let Some(mission) = &world.mission else { return Input::default() };
         let mech = &world.mechs[0];
+        // It looks at what it has done.
+        if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
+            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        }
         if world.has_great_shot() {
             return self.end_it(world);
         }

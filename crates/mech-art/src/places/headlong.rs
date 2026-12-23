@@ -90,9 +90,10 @@ impl Material for RushMaterial {
 /// The stars that go by, and the engines' plumes.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct StreakMaterial {
-    /// x is how fast they go by.
+    /// x is how fast they go by, y how much dimmer they are than they could be, and z how far along the way
+    /// what they go by has come.
     #[uniform(0)]
-    rush: Vec4,
+    pub(super) rush: Vec4,
 }
 
 impl Material for StreakMaterial {
@@ -308,7 +309,7 @@ fn through_the_ship(x: f32, y: f32) -> bool {
 
 /// Flat ribbons that lie along z and turn to the camera. streaks.wesl has the other end of this.
 #[derive(Default)]
-struct Ribbons {
+pub(super) struct Ribbons {
     points: Vec<Vec3>,
     /// -1 and 1 for its two sides, and 0 and 1 for its two ends.
     corners: Vec<Vec2>,
@@ -319,7 +320,7 @@ struct Ribbons {
 }
 
 impl Ribbons {
-    fn add(&mut self, at: Vec3, size: Vec2, color: Vec4) {
+    pub(super) fn add(&mut self, at: Vec3, size: Vec2, color: Vec4) {
         for corner in [Vec2::new(-1.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0)] {
             self.points.push(at);
             self.corners.push(corner);
@@ -360,7 +361,7 @@ impl Ribbons {
         }
     }
 
-    fn mesh(self) -> Mesh {
+    pub(super) fn mesh(self) -> Mesh {
         let quads = self.points.len() as u32 / 4;
         let corners = (0..quads).flat_map(|quad| [0, 1, 2, 0, 2, 3].map(|corner| quad * 4 + corner));
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)

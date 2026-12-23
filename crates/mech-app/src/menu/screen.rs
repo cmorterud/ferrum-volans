@@ -11,7 +11,7 @@ use crate::sim::{Fight, Sim};
 use bevy::prelude::*;
 use bevy::text::{LetterSpacing, LineHeight};
 use bevy::ui::UiTransform;
-use mech_sim::Place;
+use mech_sim::{MissionKind, Place};
 use settings::{Knobs, Reading};
 
 /// Paint on a hull: bone white, and the orange of the markings on the deck.
@@ -232,7 +232,7 @@ fn draw(
         match shows.page {
             Page::Title => title(page, letters, &shows),
             Page::Deploy => deploy(page, letters, &shows, &pictures),
-            Page::Mission => mission(page, letters, &shows),
+            Page::Mission => mission(page, letters, &shows, &pictures),
             Page::Settings => settings_page(page, letters, &shows),
             Page::Pause => pause(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
@@ -323,7 +323,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Back => ("Back", "Your settings are kept".into()),
-        Row::Place | Row::Enemy | Row::Go | Row::Setting(_) => ("", String::new()),
+        Row::Place | Row::Mission | Row::Enemy | Row::Go | Row::Setting(_) => ("", String::new()),
     }
 }
 
@@ -422,7 +422,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
 }
 
 /// What a mission is, and the way into it.
-fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pictures: &Pictures) {
     let Fight::Mission(kind) = shows.fight else { return };
     let told = view::mission(kind);
     page.spawn(column(12.0)).with_children(|top| {
@@ -432,11 +432,18 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
     });
     page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(Node { column_gap: px(GAP), align_items: AlignItems::Stretch, ..default() }).with_children(|cards| {
+            for (choice, kind) in MissionKind::ALL.into_iter().enumerate() {
+                let picture = view::SHOWN.iter().position(|place| *place == kind.place()).expect("a test looks at all of them");
+                let after = 0.12 + choice as f32 * NEXT;
+                card_of(cards, letters, (0, choice), &pictures.places[picture][1], view::mission(kind).name, after);
+            }
+        });
         low.spawn(Node { column_gap: px(GAP), ..default() }).with_children(|plates| {
-            let mech = Part::new(On::Row(0), 0.16).fill(PLATE, PLATE_LIT);
-            plate(plates, letters, Press::Row(0), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
-            let go = Part::new(On::Row(1), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
-            plate(plates, letters, Press::Row(1), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
+            let mech = Part::new(On::Row(1), 0.16).fill(PLATE, PLATE_LIT);
+            plate(plates, letters, Press::Row(1), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
+            let go = Part::new(On::Row(2), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
+            plate(plates, letters, Press::Row(2), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
         });
         foot(low, letters, shows);
     });
@@ -637,6 +644,7 @@ fn light(
         On::Row(row) => menu.row == row,
         On::Choice(row, choice) => match menu.rows().get(row) {
             Some(Row::Place) => menu.place.index() == choice,
+            Some(Row::Mission) => menu.fight == Fight::Mission(MissionKind::ALL[choice]),
             _ => menu.fight == Fight::ALL[choice],
         },
     };

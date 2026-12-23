@@ -67,6 +67,7 @@ fn model(kind: PropKind, index: usize) -> &'static str {
         PropKind::Gate => "gate",
         // It is only ever made of ice.
         PropKind::Crust => "ice",
+        PropKind::Section => unreachable!("mech-art puts up the sections of a ship"),
     }
 }
 
@@ -87,6 +88,9 @@ pub fn dress(
     let thin = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(|worn| frost.add(surfaces::thin_ice(textures, scars, worn)));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
+        if prop.kind == PropKind::Section {
+            continue;
+        }
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
         let along = if prop.kind == PropKind::Barrier { size.z > size.x } else { size.x > size.z };
         // The box is a cube stretched to its size, so what hangs from it has to be shrunk back.

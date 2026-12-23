@@ -251,8 +251,8 @@ pub(crate) const SECTIONS: &[Section] = &[
     picket(140, 520, 2_850),
 ];
 
-/// Where the attack begins, behind the ship.
-pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, LEVEL, 6_500);
+/// Where the attack begins: behind the ship, and high enough to see how long it is.
+pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 800, 6_500);
 /// Past this line it is through the ship and out at the bow.
 pub(crate) const BOW: i32 = -790;
 /// Where the other side's full mech appears.
@@ -269,7 +269,7 @@ pub(crate) const WAY: [Vec3Fp; 6] = [
 
 /// Where the heart hangs until it falls, and where it stops falling faster than everything else.
 pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, 112, YOKE);
-pub(crate) const HEART_ENDS: Vec3Fp = Vec3Fp::ints(0, 20, -5_500);
+pub(crate) const HEART_ENDS: Vec3Fp = Vec3Fp::ints(0, 400, -5_500);
 /// The guns that sit on the heart and fall with it, from its foot.
 pub(crate) const RIDERS: [(FixtureKind, Vec3Fp); 11] = [
     (Needle, Vec3Fp::ints(-96, 92, 40)),

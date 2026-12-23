@@ -5,12 +5,12 @@
 
 use crate::Draw;
 use crate::art::Drawn;
-use crate::barrage::Barrage;
+use crate::barrage::{self, Barrage};
 use crate::camera::ChaseCamera;
 use crate::design::Designs;
 use crate::effects::soft_spot;
 use crate::look::{self, Style};
-use crate::sim::{Happened, Shown, Sim, Team, step, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
@@ -1295,6 +1295,10 @@ fn draw(
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    if sim.world.has_great_shot() {
+        let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
+        barrage::great_shot(&sim.world, from, fixed.overstep_fraction(), view, &mut glow);
+    }
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));

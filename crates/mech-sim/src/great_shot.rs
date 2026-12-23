@@ -140,6 +140,10 @@ impl World {
         let heart = &mut mission.fixtures[index];
         heart.armor = (heart.armor - damage).max(Fp::ZERO);
         if heart.armor == 0 {
+            // Its guns go with it.
+            for gun in mission.fixtures[index..].iter_mut() {
+                gun.armor = Fp::ZERO;
+            }
             self.tell(first + index, EventKind::Destroyed { by: 0 });
         }
     }

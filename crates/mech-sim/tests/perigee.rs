@@ -75,27 +75,28 @@ fn fly_through(seed: u32, stubborn: bool) -> (f32, Fp) {
     let mut pilot = Pilot::new(seed);
     pilot.stubborn = stubborn;
     world.mechs[0].position.x += fp_int(seed as i32 * 15 - 40);
+    let mut armor = Fp::ZERO;
     while world.mission.as_ref().is_some_and(|mission| mission.goal == 0 && mission.outcome.is_none()) {
+        // The goal gives some back.
+        armor = world.mechs[0].armor;
         let input = pilot.think(&world);
         world.step(&[input, Input::default()]);
         assert!(world.tick < 60 * 60, "it never got there: {:?}", world.mechs[0].position);
     }
-    // Without what the goal gave back.
-    let armor = if world.mechs[0].alive() { world.mechs[0].armor - Tuning::default().goal_repair } else { Fp::ZERO };
-    (world.tick as f32 / 60.0, armor)
+    (world.tick as f32 / 60.0, if world.mechs[0].alive() { armor } else { Fp::ZERO })
 }
 
 #[test]
 fn the_ship_can_be_flown_through_and_dodging_is_worth_it() {
     let (mut dodging, mut straight) = (Fp::ZERO, Fp::ZERO);
-    for seed in 1..=5 {
+    for seed in 1..=8 {
         let (seconds, armor) = fly_through(seed, false);
         assert!((18.0..32.0).contains(&seconds), "it took {seconds} s");
-        assert!(armor > -500, "seed {seed}");
+        assert!(armor > 800, "seed {seed}: {armor}");
         dodging += armor;
         straight += fly_through(seed, true).1;
     }
-    assert!(dodging > straight + fp_int(1_000), "{dodging} and {straight}");
+    assert!(dodging > straight + fp_int(3_000), "{dodging} and {straight}");
 }
 
 #[test]
@@ -213,7 +214,7 @@ fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {
         world.mission.as_mut().unwrap().fall.as_mut().unwrap().left = 60 * 90;
         // Behind the heart, looking at it.
         let near = |world: &mut World| {
-            world.mechs[0].position = Vec3Fp::ints(0, 300, -4_800);
+            world.mechs[0].position = Vec3Fp::ints(0, 450, -4_800);
             world.mechs[0].velocity = Vec3Fp::ZERO;
         };
         while !world.has_great_shot() {
@@ -221,7 +222,7 @@ fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {
             wait(&mut world, 1, Input::default(), |_| {});
         }
         let heart = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Heart).unwrap();
-        let looks = Input { pitch: -3_600, ..Input::default() };
+        let looks = Input::default();
         let pulls = Input { buttons: Buttons::CANNON, ..looks };
         // Let go too early nothing comes of it.
         for (input, ticks) in [(pulls, 120), (looks, 200)] {

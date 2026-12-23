@@ -8,6 +8,7 @@ use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
+use crate::descent;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
 use crate::fortress;
@@ -96,6 +97,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::FrozenSea => Place::FrozenSea,
         mech_sim::Place::Drift => Place::Drift,
         mech_sim::Place::Cape => Place::Cape,
+        mech_sim::Place::Gravamen => Place::Gravamen,
     }
 }
 
@@ -191,6 +193,8 @@ fn build(
         melts: melts(arena),
         high: arena.ceiling.to_num(),
         hulks: hulks(arena),
+        sections: descent::sections(&sim.world),
+        plumes: descent::plumes(&sim.world),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -1043,6 +1047,11 @@ mod tests {
             let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
             let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
             assert!(made, "art/blender/tether.py has to make {own}");
+        }
+        let gravamen = names("gravamen.glb");
+        let sections = descent::sections(&descent::mission());
+        for name in sections.iter().map(|section| section.name).chain(["drive", "heart", "chunk_a", "chunk_b"]) {
+            assert!(gravamen.contains(&format!("\"{name}\"")), "art/blender/gravamen.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

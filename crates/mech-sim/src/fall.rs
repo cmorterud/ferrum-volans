@@ -83,6 +83,12 @@ impl World {
         })
     }
 
+    /// The next opening on the way through the ship, for whoever still has to get through it.
+    pub fn next_opening(&self) -> Option<Vec3Fp> {
+        let mission = self.mission.as_ref().filter(|mission| mission.kind == MissionKind::Perigee && mission.goal == 0)?;
+        mission.outcome.is_none().then(|| gravamen::WAY.into_iter().find(|at| at.z < self.mechs[0].position.z))?
+    }
+
     /// The burning pieces that are about now. They fly out of the ship as it breaks up, and then fall with it.
     pub fn chunks(&self) -> impl Iterator<Item = Chunk> + use<> {
         let since = self.mission.as_ref().filter(|mission| mission.goal().is_some_and(|goal| goal.breaks_up));

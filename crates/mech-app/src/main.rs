@@ -15,6 +15,7 @@ mod battle;
 mod camera;
 mod combat;
 mod controls;
+mod descent;
 mod design;
 mod editor;
 mod effects;
@@ -263,7 +264,7 @@ fn main() {
             (animate::plugin, light::plugin, art::plugin),
             (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin),
             effects::plugin,
-            (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
+            (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin, descent::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
             (hud::plugin, record::plugin, arrival::plugin),

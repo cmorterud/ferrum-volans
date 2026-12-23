@@ -52,9 +52,9 @@ pub struct Goal {
     /// The other side's full mech comes, so many ticks after it begins.
     rival: Option<u16>,
     /// The whole place breaks up under everybody else, and its heart falls on alone.
-    pub(crate) breaks_up: bool,
+    pub breaks_up: bool,
     /// The player has the great shot.
-    pub(crate) great_shot: bool,
+    pub great_shot: bool,
 }
 
 /// What a goal is unless it says otherwise.
@@ -129,6 +129,7 @@ const PERIGEE: &[Goal] = &[
         order: "FLY THROUGH THE SHIP",
         tanks: true,
         falls: Some((300, |_| fp_int(90))),
+        gap: Some(18),
         ..PLAIN
     },
     Goal {
@@ -143,8 +144,8 @@ const PERIGEE: &[Goal] = &[
     Goal {
         objective: Objective::Destroy(FixtureKind::Drive),
         order: "BREAK THE LAST TWO DRIVES",
-        gap: Some(150),
-        rival: Some(1_020),
+        gap: Some(190),
+        rival: Some(1_500),
         ..PLAIN
     },
     Goal {
@@ -159,7 +160,7 @@ const PERIGEE: &[Goal] = &[
     Goal {
         objective: Objective::Destroy(FixtureKind::Heart),
         order: "GATHER EVERYTHING FOR ONE SHOT",
-        gap: Some(28),
+        gap: Some(34),
         breaks_up: true,
         great_shot: true,
         ..PLAIN

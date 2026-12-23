@@ -53,6 +53,8 @@ pub enum Page {
 pub enum Row {
     Deploy,
     Missions,
+    /// Which of the missions.
+    Mission,
     Hangar,
     Settings,
     Quit,
@@ -82,7 +84,7 @@ impl Page {
         match self {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
-            Self::Mission => &[Row::Hangar, Row::Go],
+            Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Starting => &[],
@@ -280,7 +282,14 @@ impl Menu {
         self.aside = Some((self.place, self.fight));
         (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
         self.turn_page(Page::Mission);
-        self.row = 1;
+        self.row = 2;
+    }
+
+    fn pick_mission(&mut self, kind: MissionKind) {
+        if self.fight != Fight::Mission(kind) {
+            (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
+            self.cues.push(Sound::Nudge);
+        }
     }
 
     /// The place and the kind of fight for the next time, which a mission's never are.
@@ -317,6 +326,14 @@ impl Menu {
         self.go_to(match self.page {
             // The places are above everything else, which stands side by side.
             Some(Page::Deploy) => usize::from(rows[self.row] == Row::Place),
+            // Launch is what one comes here for.
+            Some(Page::Mission) => {
+                if rows[self.row] == Row::Mission {
+                    2
+                } else {
+                    0
+                }
+            }
             _ => (self.row as i32 + down).rem_euclid(rows.len() as i32) as usize,
         });
     }
@@ -338,7 +355,12 @@ impl Menu {
                     None => {}
                 }
             }
-            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(usize::from(steps > 0)),
+            Some(Row::Mission) => {
+                let now = MissionKind::ALL.iter().position(|kind| self.fight == Fight::Mission(*kind)).unwrap_or(0) as i32;
+                let next = (now + steps).rem_euclid(MissionKind::ALL.len() as i32);
+                self.pick_mission(MissionKind::ALL[next as usize]);
+            }
+            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(if steps > 0 { 2 } else { 1 }),
             Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
@@ -360,7 +382,7 @@ impl Menu {
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
-            Row::Enemy => self.go_to(row + 2),
+            Row::Enemy | Row::Mission => self.go_to(row + 2),
             Row::Go => self.darken(Then::Launch),
             Row::Resume => self.darken(Then::Play),
             Row::Restart => self.darken(Then::Restart),
@@ -545,6 +567,7 @@ fn point(
             if owed.clicked {
                 match menu.rows()[row] {
                     Row::Place => menu.pick_place(Place::ALL[choice]),
+                    Row::Mission => menu.pick_mission(MissionKind::ALL[choice]),
                     _ => menu.pick_fight(Fight::ALL[choice]),
                 }
             }
@@ -795,6 +818,9 @@ mod tests {
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Go));
         assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        // The other missions are above that, and what was picked before stays what it was.
+        play.taps([DPadUp, DPadRight]);
+        assert_eq!((play.menu().place, play.menu().fight), (Place::Gravamen, Fight::Mission(MissionKind::Perigee)));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert_eq!(play.menu().picked().0, Place::Shipfall);

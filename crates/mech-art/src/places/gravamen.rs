@@ -6,7 +6,7 @@
 
 use super::{
     Backdrop, Picture, Scenery,
-    fireball::{self, Blast, SWALLOWED},
+    fireball::{self, Blast, Shape, swells},
     headlong::{Ribbons, StreakMaterial},
     reentry::{self, ScorchMaterial, WakeMaterial},
 };
@@ -58,6 +58,31 @@ pub struct Plume {
     pub long: f32,
     pub radius: f32,
 }
+
+/// Seconds after which all of the ship's head is inside the fire. From then on it isn't drawn.
+pub(super) const SWALLOWED: f32 = 1.75;
+
+/// The end of its head: first out of the shaft in its face, which is toward -z, then out of its sides, and then
+/// all of it.
+pub(super) const BLAST: Shape = Shape {
+    balls: &[
+        swells([0.0, 20.0, -330.0], [0.0, 14.0, -70.0], 0.05, 900.0),
+        swells([-470.0, 90.0, 60.0], [-60.0, 20.0, -20.0], 0.3, 960.0),
+        swells([500.0, -60.0, 140.0], [66.0, -8.0, -26.0], 0.42, 920.0),
+        swells([90.0, 430.0, 180.0], [10.0, 66.0, -10.0], 0.52, 900.0),
+        swells([-120.0, -400.0, 260.0], [-14.0, -50.0, -14.0], 0.6, 860.0),
+        swells([-330.0, -130.0, -640.0], [-40.0, -20.0, -80.0], 0.7, 640.0),
+        swells([360.0, 170.0, -660.0], [44.0, 30.0, -76.0], 0.78, 660.0),
+        swells([0.0, 0.0, 900.0], [0.0, 10.0, 30.0], 0.66, 1_150.0),
+        swells([0.0, 40.0, 1_600.0], [0.0, 20.0, 60.0], 0.85, 1_100.0),
+        swells([-620.0, 620.0, 500.0], [-70.0, 90.0, 0.0], 1.3, 820.0),
+        swells([680.0, 520.0, 700.0], [84.0, 76.0, 10.0], 1.5, 880.0),
+    ],
+    cools: 0.1,
+    grows: 30.0,
+    front_tears: (2.75, 1.5),
+    tears: (6.0, 17.0),
+};
 
 /// How the fall is going. The game says so in every frame.
 #[derive(Resource, Clone, Debug, Default)]
@@ -266,7 +291,7 @@ const FACE: f32 = -3_800.0;
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
         .init_resource::<Descent>()
-        .add_plugins((fireball::materials, reentry::materials))
+        .add_plugins(reentry::materials)
         .add_systems(Update, (fall, drift, burn, tumble).run_if(resource_exists::<Falling>));
 }
 
@@ -416,7 +441,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             piece.insert((Chunk(index), Visibility::Hidden));
         });
     }
-    fireball::raise(scenery, commands, parent, sun());
+    fireball::raise(scenery, commands, parent, sun(), &BLAST);
     reentry::raise(scenery, commands, parent, &clouds);
     put(scenery, commands, parent, "great_cannon", Transform::default(), |piece| {
         piece.insert((GreatCannon, Visibility::Hidden));
@@ -816,6 +841,26 @@ fn tumble(time: Res<Time>, descent: Res<Descent>, mut chunks: Query<(&Chunk, &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fireball::tests::drawn;
+
+    /// From the moment that the ship is no longer drawn, there is fire round all of its head.
+    #[test]
+    fn the_fire_has_swallowed_all_of_the_head_by_the_time_it_is_gone() {
+        let balls = drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds: SWALLOWED, front: 0.0 });
+        // As far as it reaches from its heart, as the simulation has it: its body, and then its tusks.
+        for (x, y, z) in [(650.0, 400.0, -390.0), (650.0, 400.0, 600.0), (500.0, 330.0, 1_900.0), (420.0, 260.0, -1_000.0)] {
+            for (one, other) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                let corner = Vec3::new(x * one, y * other, z);
+                assert!(balls.iter().any(|(at, radius)| at.distance(corner) < *radius), "{corner}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_fire_goes_in_the_end() {
+        let left = |seconds| drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds, front: 3_000.0 }).len();
+        assert_eq!((left(2.5), left(5.0), left(22.0)), (12, 11, 0));
+    }
 
     #[test]
     fn the_air_only_burns_round_a_ship_that_falls() {

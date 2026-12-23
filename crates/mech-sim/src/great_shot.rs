@@ -338,7 +338,7 @@ impl World {
             let share = crate::combat::touch(from - unit.position, line, unit.size, RADIUS)?;
             Some((index, share))
         });
-        let stops = self.arena.first_touch(&self.props, from, line).map_or(Fp::ONE, |(share, _)| share);
+        let stops = self.first_touch(from, line).map_or(Fp::ONE, |(share, _)| share);
         let mission = self.mission.as_mut().expect("there is one");
         let Some((index, share)) = share else {
             mission.shot.line = Some((from, from + line.scaled(stops), false));

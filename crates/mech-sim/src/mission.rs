@@ -9,12 +9,13 @@ use crate::blaze::Blaze;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::Gale;
+use crate::giant::{self, Giant};
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
 use crate::places::candlemas::{self, HALLS};
-use crate::places::{bulkhead, cape, gravamen, spaceport};
+use crate::places::{bulkhead, cape, gravamen, outskirts, spaceport};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
@@ -31,6 +32,8 @@ pub enum MissionKind {
     Blowout,
     /// In front of a rocket until it lifts off, and then on it all the way up.
     Liftoff,
+    /// Under, onto and into a fortress that walks toward a city.
+    Aftershock,
 }
 
 /// What has to be done.
@@ -52,6 +55,9 @@ pub enum Objective {
     Board,
     /// Get to its deck at this height, before what is under that falls away.
     Climb(i32),
+    /// Get into the fortress that walks, and then well away from it.
+    Enter,
+    GetClear,
 }
 
 /// A time that can be tuned.
@@ -240,6 +246,21 @@ const LIFTOFF: &[Goal] = &[
     },
 ];
 
+const AFTERSHOCK: &[Goal] = &[
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Ankle),
+        order: "BREAK THREE OF ITS LEGS",
+        spare: 3,
+        gap: Some(58),
+        mends: false,
+        ..PLAIN
+    },
+    Goal { objective: Objective::Destroy(FixtureKind::Lock), order: "CLIMB IT AND BREAK THE LOCKS", gap: Some(48), ..PLAIN },
+    Goal { objective: Objective::Enter, order: "DROP IN THROUGH THE TOP", gap: Some(48), mends: false, ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Furnace), order: "PUT OUT ITS FURNACE", gap: Some(75), ..PLAIN },
+    Goal { objective: Objective::GetClear, order: "GET OUT OF THERE", tanks: true, ..PLAIN },
+];
+
 /// Fights and ways out by turns. What a hall is worth to the rival is a quarter of all armor.
 const FLASHOVER: &[Goal] = &[
     fight(75, "DRIVE THEM BACK"),
@@ -280,7 +301,7 @@ const BLOWOUT: &[Goal] = &[
 ];
 
 impl MissionKind {
-    pub const ALL: [Self; 5] = [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Liftoff];
+    pub const ALL: [Self; 6] = [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Liftoff, Self::Aftershock];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -290,6 +311,7 @@ impl MissionKind {
             Self::Flashover => "flashover",
             Self::Blowout => "blowout",
             Self::Liftoff => "liftoff",
+            Self::Aftershock => "aftershock",
         }
     }
 
@@ -308,6 +330,7 @@ impl MissionKind {
             Self::Flashover => FLASHOVER,
             Self::Blowout => BLOWOUT,
             Self::Liftoff => LIFTOFF,
+            Self::Aftershock => AFTERSHOCK,
         }
     }
 
@@ -320,6 +343,7 @@ impl MissionKind {
             Self::Blowout => bulkhead::WALL,
             // There is no run in.
             Self::Liftoff => 10_000,
+            Self::Aftershock => outskirts::LINE,
         }
     }
 
@@ -364,6 +388,15 @@ impl MissionKind {
                 light: 15,
                 rival: (spaceport::RIVAL, 0x8000),
                 fixtures: spaceport::fixtures(),
+                height: None,
+            },
+            Self::Aftershock => Plan {
+                place: Place::Outskirts,
+                start: (outskirts::START, 0),
+                light: 0,
+                rival: (Vec3Fp::ints(0, 0, -2_300), 0x8000),
+                // Where they are on the fortress. It puts them where it is.
+                fixtures: outskirts::fixtures(),
                 height: None,
             },
         }
@@ -441,6 +474,7 @@ impl World {
         if launch.is_some() {
             launch::shut_the_rest(&mut fixtures);
         }
+        world.giant = (kind == MissionKind::Aftershock).then(|| Giant::new(&mut fixtures, 2));
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         let gale = (kind == MissionKind::Blowout).then(|| Gale::new(world.first_fixture()));
         world.mission = Some(Mission {
@@ -508,7 +542,7 @@ impl World {
                 let spent = mission.blaze.as_ref().is_some_and(|blaze| blaze.left == 0 && !blaze.is_last());
                 spent || self.duel_with().is_some_and(|(_, armor)| armor * 100 <= fp_int(left) + Fp::lit("0.05"))
             }
-            Objective::Take(_) => self.way_to_go().is_some_and(|way| way == 0),
+            Objective::Take(_) | Objective::Enter | Objective::GetClear => self.way_to_go().is_some_and(|way| way == 0),
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Board => {
                 let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
@@ -519,11 +553,15 @@ impl World {
                 there && me.grounded || launch::over(mission, self.tick, &self.tuning)
             }
         };
-        // It is down, or gone.
+        // It is down, or gone, or in the city, or has gone up.
         let out_of_time = mission.fall.is_some_and(|fall| fall.left == 0)
-            || mission.blaze.as_ref().is_some_and(|blaze| blaze.is_last() && blaze.left == 0);
+            || mission.blaze.as_ref().is_some_and(|blaze| blaze.is_last() && blaze.left == 0)
+            || self.giant.as_ref().is_some_and(|giant| giant.arrived() || giant.fuse == Some(0));
         let too_late = out_of_time && !reached;
         if !me.alive() || too_late {
+            if self.giant.as_ref().is_some_and(|giant| giant.fuse == Some(0)) {
+                self.blow_the_giant();
+            }
             self.decide(Outcome::Lost);
             return;
         }
@@ -535,6 +573,7 @@ impl World {
         self.tell(0, EventKind::GoalReached { goal });
         let Some(next) = goals.get(goal + 1) else {
             self.decide(Outcome::Won);
+            self.blow_the_giant();
             return;
         };
         let (tick, tuning) = (self.tick, self.tuning);
@@ -558,6 +597,9 @@ impl World {
         }
         if next.tanks {
             self.mechs[0].tanks = Some(ticks(self.tuning.tank_burn));
+        }
+        if let Some(giant) = self.giant.as_mut().filter(|_| next.objective == Objective::GetClear) {
+            giant.fuse = Some(giant::fuse(&tuning));
         }
         if next.breaks_up && !goals[goal].breaks_up {
             // Everybody else goes with the place.
@@ -615,6 +657,8 @@ impl World {
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Hold | Objective::Board => None,
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
+            Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),
+            Objective::GetClear => self.giant.as_ref().map(|giant| giant.way_out(self.mechs[0].position)),
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }
     }

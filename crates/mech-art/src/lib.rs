@@ -79,6 +79,7 @@ impl Plugin for ArtPlugin {
             "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl" "textures/descent.jpg"
             "models/candlemas.glb" "shaders/blaze.wesl" "textures/blaze.jpg"
             "models/spaceport.glb" "shaders/ascent.wesl"
+            "models/outskirts.glb" "textures/dawn.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
@@ -111,6 +112,7 @@ impl Plugin for ArtPlugin {
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
+        .add_plugins((places::outskirts::plugin, places::fireball::materials))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -151,6 +153,15 @@ impl Plugin for ArtPlugin {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Bevy ends the program if something is added twice, as when two places bring the same material.
+    #[test]
+    fn it_can_all_be_added() {
+        let ground = (MinimalPlugins, AssetPlugin::default(), ImagePlugin::default(), bevy::mesh::MeshPlugin);
+        App::new().add_plugins(ground).init_asset::<Shader>().add_plugins(ArtPlugin);
+    }
+
     /// One that isn't in the list is never found, and the place that needs it stays empty.
     #[test]
     fn every_asset_is_built_in() {

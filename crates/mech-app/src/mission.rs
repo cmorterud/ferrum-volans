@@ -9,6 +9,7 @@ use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
 use crate::liftoff;
+use crate::ostinato;
 use crate::outrush;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
@@ -194,6 +195,8 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let after = match sim.world.ship_goes() {
         _ if liftoff::ends(&sim.world).is_some() => liftoff::ends(&sim.world).unwrap_or_default(),
         Some(_) => candlemas::ENDS,
+        None if sim.world.giant_goes().is_some() && sim.player().alive() => ostinato::ENDS.0,
+        None if sim.world.giant_goes().is_some() => ostinato::ENDS.1,
         None if great => AFTER_GREAT_SHOT,
         None if outrush::is_closing(sim) => outrush::ENDS,
         None => AFTER,
@@ -264,6 +267,11 @@ fn tell(
                 color.set_if_neq(TextColor(GOLD.with_alpha((new * 3.0).min(1.0))));
                 order.to_string()
             }
+            // What stands on the deck of a fortress when that heaves is thrown off.
+            Piece::Fresh if running && ostinato::jump_now(&sim.world) => {
+                color.set_if_neq(TextColor(LOST));
+                "JUMP".into()
+            }
             Piece::Order if running && new <= 0.0 => order.to_string(),
             Piece::Left if running && sim.world.rocket().is_some() => {
                 let left = sim.world.time_to_go().map(|ticks| ticks.div_ceil(TICKS_PER_SECOND as u32));
@@ -304,6 +312,11 @@ fn tell(
                 let height = sim.world.rocket().map_or(0.0, |launch| launch.height(tick).to_num::<f32>());
                 color.set_if_neq(TextColor(PALE));
                 if height < 10.0 { format!("{height:.1} km up") } else { format!("{height:.0} km up") }
+            }
+            Piece::Height if running && sim.world.giant.is_some() => {
+                let (said, soon) = ostinato::says(&sim.world);
+                color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
+                said
             }
             Piece::Height if running => match mission.fall {
                 Some(fall) => {
@@ -503,6 +516,15 @@ fn mark(
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
+                // Where some of them are enough, the nearest are.
+                let me = shown.player().position;
+                goals.sort_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
+                goals.truncate(mission.left().map_or(MARKS, |(_, left)| left));
+            }
+            // Where it is open.
+            Some(Objective::Enter | Objective::GetClear) => {
+                let inside = mission.kind.goals()[mission.goal].objective == Objective::GetClear;
+                goals.extend(sim.world.giant.iter().map(|giant| vec3(giant.openings()[usize::from(inside)])));
             }
             // The siege guns, for as long as there are any.
             Some(Objective::Hold) => {

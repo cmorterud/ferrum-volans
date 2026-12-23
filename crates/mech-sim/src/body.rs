@@ -1,6 +1,7 @@
 //! Moving an upright cylinder through the arena without letting it into anything.
 
 use crate::arena::{Arena, Solid};
+use crate::giant::Deck;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, per_tick};
 use crate::props::Ground;
 use crate::units::Size;
@@ -53,6 +54,12 @@ pub fn advance(
                 next = solid.min.y - size.height;
                 velocity.y = Fp::ZERO;
             }
+        }
+        if let Some(roof) =
+            ground.deck.as_ref().and_then(|deck| deck_roof(deck, at, start + size.height, next + size.height, size))
+        {
+            next = next.min(roof - size.height);
+            velocity.y = Fp::ZERO;
         }
         if next > ground.arena.ceiling {
             next = ground.arena.ceiling;
@@ -117,6 +124,9 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
                 furthest = furthest.max(push_out(&prop.solid, size, position.y, step_height, least, &mut at, &mut heading));
             }
         }
+        if let Some(deck) = &ground.deck {
+            furthest = furthest.max(push_out_of_deck(deck, size, position, velocity, step_height, least, &mut at, &mut heading));
+        }
         if pass >= 2 && furthest <= SETTLED {
             break;
         }
@@ -132,7 +142,63 @@ fn support(ground: &Ground, at: Vec2Fp, reach: Fp) -> (Fp, Option<usize>) {
     let tops =
         ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
     let floor = (ground.arena.floor, None);
-    tops.map(|(solid, prop)| (solid.max.y, prop)).chain([floor]).max_by_key(|(top, prop)| (*top, prop.is_none())).unwrap_or(floor)
+    let deck = ground.deck.as_ref().and_then(|deck| deck_top(deck, at, reach, ground.size.radius)).map(|top| (top, None));
+    tops.map(|(solid, prop)| (solid.max.y, prop))
+        .chain([floor])
+        .chain(deck)
+        .max_by_key(|(top, prop)| (*top, prop.is_none()))
+        .unwrap_or(floor)
+}
+
+/// The height in the world of the highest of a deck's blocks under a body at `at` that is no higher than `reach`.
+pub(crate) fn deck_top(deck: &Deck, at: Vec2Fp, reach: Fp, radius: Fp) -> Option<Fp> {
+    let own = deck.frame.own(Vec3Fp::up(reach).with_flat(at));
+    let tops = deck.solids.iter().filter(|solid| solid.max.y <= own.y && solid.under(own.flat(), radius));
+    let top = tops.map(|solid| solid.max.y).max()?;
+    // Straight down to where the deck slopes to there.
+    Some(reach - (own.y - top) / deck.frame.axes[1].y)
+}
+
+/// The height in the world of the lowest of its blocks that a head going up from `from` to `to` runs into.
+fn deck_roof(deck: &Deck, at: Vec2Fp, from: Fp, to: Fp, size: Size) -> Option<Fp> {
+    /// So much of a head that is in there already still counts as under it.
+    const SUNK: Fp = Fp::ONE;
+    let own = deck.frame.own(Vec3Fp::up(from).with_flat(at));
+    let room = own.y + (to - from);
+    let roofs = deck
+        .solids
+        .iter()
+        .filter(|solid| solid.min.y >= own.y - SUNK && room > solid.min.y && solid.under(own.flat(), size.radius));
+    let roof = roofs.map(|solid| solid.min.y).min()?;
+    Some(from + (roof - own.y) / deck.frame.axes[1].y)
+}
+
+/// Pushes a body out of a deck's blocks, by their own measure of up, and says how far.
+#[allow(clippy::too_many_arguments)]
+fn push_out_of_deck(
+    deck: &Deck,
+    size: Size,
+    position: &Vec3Fp,
+    velocity: &Vec3Fp,
+    step_height: Fp,
+    least: Fp,
+    at: &mut Vec2Fp,
+    heading: &mut Vec2Fp,
+) -> Fp {
+    let own = deck.frame.own(position.with_flat(*at));
+    let way = deck.frame.own_way(velocity.with_flat(*heading));
+    let (mut flat, mut going) = (own.flat(), way.flat());
+    let mut furthest = Fp::ZERO;
+    // Whoever is under all of it ducks.
+    let size = if own.y < deck.under { Size { height: size.height / 4, ..size } } else { size };
+    for solid in deck.solids {
+        furthest = furthest.max(push_out(solid, size, own.y, step_height, least, &mut flat, &mut going));
+    }
+    if furthest > 0 {
+        *at = deck.frame.place(own.with_flat(flat)).flat();
+        *heading = deck.frame.way(way.with_flat(going)).flat();
+    }
+    furthest
 }
 
 /// Whether a body of this size standing at `at` is in this block, and can't step over or pass under it.

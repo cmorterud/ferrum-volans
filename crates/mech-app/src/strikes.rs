@@ -359,8 +359,14 @@ fn strike(
             near.iter().find_map(|wreck| wreck.side_at(at, way, 0.4)).map(|out| (Surface::Plating, out))
         };
         let struck = surface_at(at, way, loose.solids(), loose.floor, made).or_else(wreck);
-        let (surface, mut out) = struck.unwrap_or((Surface::Air, -way));
-        let mut there = surface != Surface::Air;
+        // One that walks away from under them keeps no marks.
+        let walks = || {
+            let near = wrecks::walking(&sim.world, at, 1.5);
+            near.iter().find_map(|wreck| wreck.side_at(at, way, 0.6)).map(|out| (Surface::Plating, out))
+        };
+        let walking = if struck.is_none() { walks() } else { None };
+        let mut there = struck.is_some_and(|(surface, _)| surface != Surface::Air);
+        let (surface, mut out) = struck.or(walking).unwrap_or((Surface::Air, -way));
         // A block of ice is broken, and lies up to a few meters inside its box.
         if surface == Surface::Ice && at.y >= NEAR {
             let from = at - way * 4.0;

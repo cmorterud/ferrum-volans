@@ -225,7 +225,7 @@ impl World {
         }
         let at = self.mechs[mech].position;
         let high = at + Vec3Fp::up(DROP);
-        if self.arena.first_touch(&self.props, high, at + Vec3Fp::up(Fp::ONE) - high).is_none() {
+        if self.first_touch(high, at + Vec3Fp::up(Fp::ONE) - high).is_none() {
             let mech = &mut self.mechs[mech];
             (mech.position, mech.velocity, mech.grounded) = (high, Vec3Fp::up(-FALLS), false);
         }

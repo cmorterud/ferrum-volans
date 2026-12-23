@@ -9,6 +9,7 @@ use super::{
     cape::stand,
     fireball,
     gravamen::{self, PlasmaMaterial, jet, put, tube},
+    gravamen::{BLAST, SWALLOWED},
 };
 use crate::{
     fx::Dice,
@@ -321,7 +322,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         commands.spawn((Billow(index), looks, place, NotShadowCaster, NotShadowReceiver, ChildOf(site)));
     }
     // The ship in its way ends as large ones do.
-    fireball::raise(scenery, commands, parent, sun());
+    fireball::raise(scenery, commands, parent, sun(), &BLAST);
 
     let probe = heavens::probe(|way| {
         // As it is on the ground: dusk over a desert, with the lamps of the site in it.
@@ -685,7 +686,7 @@ fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Vis
             (Of::Ship, Some(off)) => {
                 let (at, seen) = ascent.wrecked.map_or((piece.home, true), |seconds| adrift(piece, seconds));
                 // The fire swallows it, as in fireball.rs.
-                let seen = seen && ascent.wrecked.is_none_or(|seconds| seconds < fireball::SWALLOWED);
+                let seen = seen && ascent.wrecked.is_none_or(|seconds| seconds < SWALLOWED);
                 (at.with_translation(at.translation + off), seen)
             }
             // The tower stays where it is, and the rocket goes.
@@ -695,7 +696,7 @@ fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Vis
                 let fallen = Transform { translation: turn * at.translation, rotation: turn * at.rotation, ..at };
                 (fallen.with_translation(fallen.translation - Vec3::Y * ascent.height * 1_000.0), ascent.height < CLOUDS)
             }
-            _ if gone.is_none() => (piece.home, ascent.lost.is_none_or(|seconds| seconds < fireball::SWALLOWED)),
+            _ if gone.is_none() => (piece.home, ascent.lost.is_none_or(|seconds| seconds < SWALLOWED)),
             _ => gone.map_or((piece.home, true), |seconds| adrift(piece, seconds)),
         };
         place.set_if_neq(now);

@@ -149,11 +149,14 @@ pub enum Place {
     Bulkhead,
     /// A launch site and its rocket, and all that is on the way up from there. Only a mission goes there.
     Spaceport,
+    /// The outskirts of a city, with a fortress that walks through them. Only a mission goes there.
+    Outskirts,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 5] = [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead, Self::Spaceport];
+    pub const OF_MISSIONS: [Self; 6] =
+        [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead, Self::Spaceport, Self::Outskirts];
 
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
@@ -192,6 +195,7 @@ impl Place {
             Self::Candlemas => "candlemas",
             Self::Bulkhead => "bulkhead",
             Self::Spaceport => "spaceport",
+            Self::Outskirts => "outskirts",
         }
     }
 
@@ -205,7 +209,7 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
-            Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport => false,
+            Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
         }
     }
 
@@ -235,6 +239,7 @@ impl Place {
             Self::Candlemas => crate::places::candlemas(),
             Self::Bulkhead => crate::places::bulkhead(),
             Self::Spaceport => crate::places::spaceport::arena(crate::places::spaceport::Stage::Ground),
+            Self::Outskirts => crate::places::outskirts(),
         }
     }
 }

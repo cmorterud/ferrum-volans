@@ -41,6 +41,12 @@ pub enum FixtureKind {
     /// A part of the rocket that the mission is about. It is on the player's side, and nothing hurts it here: what
     /// strikes the rocket's hull is counted by the mission.
     Rocket,
+    /// The joint of a spar that a fortress walks on.
+    Ankle,
+    /// What holds the way into it shut.
+    Lock,
+    /// What drives it, behind plates that go round.
+    Furnace,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -52,7 +58,7 @@ pub struct Fixture {
     pub kind: FixtureKind,
     /// The middle of its foot.
     pub position: Vec3Fp,
-    /// None of them moves so far.
+    /// Only what is on a fortress that walks moves.
     pub velocity: Vec3Fp,
     /// Which way is ahead of it. It shoots at nothing behind.
     pub yaw: u16,
@@ -131,6 +137,9 @@ impl FixtureKind {
             Self::Breaker => (32, 52, 40),
             Self::Gunship => (32, 34, 9),
             Self::Rocket => (20, 40, 0),
+            Self::Ankle => (26, 42, 21),
+            Self::Lock => (9, 16, 8),
+            Self::Furnace => (26, 90, 45),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -141,6 +150,9 @@ impl FixtureKind {
             Self::Generator => tuning.generator_armor,
             Self::Lamp => tuning.lamp_armor,
             Self::Drive => tuning.drive_armor,
+            Self::Ankle => tuning.ankle_armor,
+            Self::Lock => tuning.lock_armor,
+            Self::Furnace => tuning.furnace_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
@@ -174,11 +186,13 @@ impl FixtureKind {
             Self::Breaker => Some(shot(700, Self::BREAKER_BURNS, 420, 9, tuning.breaker_damage, 3_200)),
             Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
+            Self::Ankle | Self::Lock | Self::Furnace => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -202,7 +216,7 @@ impl Fixture {
             velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: !kind.is_gun() && kind != FixtureKind::Generator || kind == FixtureKind::Lamp,
+            shut: !(kind.is_gun() || matches!(kind, FixtureKind::Generator | FixtureKind::Ankle)) || kind == FixtureKind::Lamp,
             wait: 0,
             warning: 0,
             burning: 0,
@@ -443,7 +457,7 @@ impl World {
         /// Nothing goes on for longer than this.
         const FAR: Fp = fp_int(15_000);
         let line = (through - from).normalized().scaled(FAR);
-        match self.arena.first_touch(&self.props, from, line) {
+        match self.first_touch(from, line) {
             // In open space there is nothing down there.
             Some((share, None)) if self.arena.space.is_some() && self.arena.solids.is_empty() => {
                 (from + line.scaled(share), false)
@@ -459,7 +473,10 @@ impl World {
     fn order(&self, fixtures: &mut [Fixture], quiet: &mut u16, dice: &mut u32, target: &Unit, line: Fp, gap: Option<i32>) {
         let tuning = &self.tuning;
         let sees = |fixture: &Fixture| {
-            fixture.reaches(target.middle(), tuning) && self.arena.in_sight(&self.props, fixture.muzzle(), target.middle())
+            let giant = |way| self.giant.as_ref().and_then(|giant| giant.first_touch(fixture.muzzle(), way));
+            fixture.reaches(target.middle(), tuning)
+                && self.arena.in_sight(&self.props, fixture.muzzle(), target.middle())
+                && giant(target.middle() - fixture.muzzle()).is_none()
         };
         // The lamp keeps its own time.
         if let Some(lamp) = fixtures.iter_mut().find(|fixture| fixture.kind == FixtureKind::Lamp && fixture.wait == 0)
@@ -529,7 +546,11 @@ impl World {
         }
         let wanted = mission.kind.goals().get(mission.goal).is_some_and(|goal| goal.objective == Objective::Destroy(kind));
         if wanted && self.mechs[0].alive() {
-            self.mechs[0].armor = (self.mechs[0].armor + self.tuning.target_repair).min(self.rigs[0].body.armor_max);
+            let more = match kind {
+                FixtureKind::Ankle | FixtureKind::Lock => self.tuning.giant_repair,
+                _ => self.tuning.target_repair,
+            };
+            self.mechs[0].armor = (self.mechs[0].armor + more).min(self.rigs[0].body.armor_max);
         }
         self.tell(victim, EventKind::Destroyed { by });
     }

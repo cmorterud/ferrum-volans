@@ -689,8 +689,8 @@ impl Act {
         let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
         if blade.open() {
             self.aiming = 0.0;
-            if lunges {
-                toward(&mut d.launch, 0.8, 40.0, 40.0, seconds);
+            if lunges || blade.steps_in().is_some() {
+                toward(&mut d.launch, if lunges { 0.8 } else { 0.45 }, 40.0, 40.0, seconds);
             }
         }
 
@@ -1114,6 +1114,11 @@ fn pose(
                 EventKind::BurnsAstern => spray.blast(&body, fx, engines.exhaust, 0.9),
                 EventKind::BladeSwung { strike: Strike::Lunge } => {
                     spray.dodge(&body, fx, vec3(mech.blade.way), 1.0);
+                }
+                EventKind::BladeSwung { strike: Strike::Sweep } => {
+                    if let Some(step) = mech.blade.steps_in() {
+                        spray.dodge(&body, fx, vec3(step).normalize_or_zero(), 0.55);
+                    }
                 }
                 // It throws out a good deal more, all at once.
                 EventKind::WellTimed => spray.blast(&body, fx, engines.exhaust, 0.45),

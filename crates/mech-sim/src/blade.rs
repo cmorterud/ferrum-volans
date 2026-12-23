@@ -6,7 +6,7 @@
 //! whoever only runs about with it overheats: then it goes out by itself, and the armor takes long to close.
 //!
 //! It asks for no aim. A lunge goes after the locked enemy, or else the nearest one, whatever way the mech
-//! faces. A sweep cuts all round the front, missiles included.
+//! faces. A sweep cuts all round the front, missiles included, and steps in toward an enemy just out of its reach.
 //!
 //! Between two blades it needs no more than that either. One that is out and not in the middle of a strike catches
 //! whatever strikes at its front, by itself, and both slide back. Each strike it catches heats it, and at its hottest
@@ -58,8 +58,10 @@ pub struct Blade {
     pub left: u16,
     /// Ticks until the next.
     pub wait: u16,
-    /// Which way a lunge flies, while it does.
+    /// Which way a lunge flies, while it does. A sweep steps this way if there is somebody to step toward.
     pub way: Vec3Fp,
+    /// How fast it steps that way.
+    pub(crate) step: Fp,
     /// Whom it is after.
     pub target: Option<u8>,
     /// How fast the mech was when it struck, from 0 for boosting to 1 for a dash or an afterburner.
@@ -100,8 +102,14 @@ impl Blade {
         self.strike == Some(Strike::Lunge) && self.windup == 0
     }
 
+    /// The velocity with which a sweep carries the mech in, if it does.
+    pub fn steps_in(&self) -> Option<Vec3Fp> {
+        (self.strike == Some(Strike::Sweep) && self.windup == 0 && self.step > 0).then(|| self.way.scaled(self.step))
+    }
+
     fn end_strike(&mut self) {
         (self.strike, self.windup, self.left, self.target, self.way) = (None, 0, 0, None, Vec3Fp::ZERO);
+        self.step = Fp::ZERO;
         self.cut.clear();
     }
 }
@@ -110,6 +118,8 @@ impl Blade {
 const LUNGE_CUTS: Fp = fp_int(6);
 /// So near that it doesn't matter which way the mech faces.
 const ALL_ROUND: Fp = fp_int(9);
+/// How far from an enemy's side a sweep plants the mech.
+const TOE_TO_TOE: Fp = fp_int(9);
 
 /// Makes a mech's numbers into those it has with its armor open.
 pub(crate) fn unshackle(body: &mut Tuning, game: &Tuning) {
@@ -292,7 +302,10 @@ impl World {
         mech.blade.left = mech.blade.left.saturating_sub(1);
         match strike {
             Strike::Lunge => self.steer_lunge(index),
-            Strike::Sweep => self.cut_down_shots(index),
+            Strike::Sweep => {
+                self.step_in(index);
+                self.cut_down_shots(index);
+            }
         }
         self.cut(index, strike, before);
         let mech = &mut self.mechs[index];
@@ -308,7 +321,13 @@ impl World {
 
     fn wind_up(&mut self, index: usize, strike: Strike) {
         let tuning = self.rigs[index].body;
-        let target = if strike == Strike::Lunge { self.prey(index) } else { None };
+        let target = match strike {
+            Strike::Lunge => self.prey(index, tuning.lunge_reach),
+            Strike::Sweep if tuning.sweep_step > 0 => {
+                self.prey(index, tuning.sweep_reach + tuning.sweep_step).filter(|target| self.in_front(index, *target))
+            }
+            Strike::Sweep => None,
+        };
         let mech = &mut self.mechs[index];
         let speed = mech.velocity.length();
         // From a little over what boosting alone gives it, to a dash.
@@ -350,14 +369,15 @@ impl World {
                 let ahead = Vec3Fp::ZERO.with_flat(forward(mech.body_yaw).scaled(tuning.sweep_reach / 2));
                 let at = mech.middle() + ahead;
                 self.blast_props(at, tuning.sweep_reach / 2 + fp_int(4), tuning.sweep_damage * 2, index, None);
+                self.mechs[index].blade.way = self.way_in(index).map_or(Vec3Fp::ZERO, |(way, _)| way);
+                self.step_in(index);
             }
         }
         self.tell(index, EventKind::BladeSwung { strike });
     }
 
-    /// Whom a lunge goes after: the locked enemy if it is near enough, or else the nearest one that is.
-    fn prey(&self, index: usize) -> Option<usize> {
-        let reach = self.rigs[index].body.lunge_reach;
+    /// Whom a strike goes after: the locked enemy if it is near enough, or else the nearest one that is.
+    fn prey(&self, index: usize, reach: Fp) -> Option<usize> {
         let (middle, side) = (self.mechs[index].middle(), self.side(index));
         let near = |target: usize| {
             let unit = self.unit(target);
@@ -398,6 +418,35 @@ impl World {
             let blade = &mut self.mechs[index].blade;
             blade.way = blade.way.turned_toward(want, turn);
         }
+    }
+
+    fn in_front(&self, index: usize, target: usize) -> bool {
+        let mech = &self.mechs[index];
+        (self.unit(target).middle() - mech.middle()).flat().dot(forward(mech.aim_yaw)) > 0
+    }
+
+    /// The way from a sweep to the one it steps toward, and how much room there is left.
+    fn way_in(&self, index: usize) -> Option<(Vec3Fp, Fp)> {
+        let mech = &self.mechs[index];
+        let unit = self.unit(usize::from(mech.blade.target?));
+        let gap = unit.middle() - mech.middle();
+        // On the ground it stays there: the blade is long enough for whoever hangs right over it.
+        let gap = if mech.grounded { Vec3Fp::ZERO.with_flat(gap.flat()) } else { gap };
+        unit.alive.then(|| (gap.normalized(), gap.length() - unit.size.radius - TOE_TO_TOE))
+    }
+
+    /// A sweep carries the mech toward an enemy, and slows down in front of them and not in them.
+    fn step_in(&mut self, index: usize) {
+        let tuning = self.rigs[index].body;
+        let Some((want, room)) = self.way_in(index) else {
+            self.mechs[index].blade.step = Fp::ZERO;
+            return;
+        };
+        let mech = &mut self.mechs[index];
+        mech.blade.way = mech.blade.way.turned_toward(want, radians_per_tick(tuning.lunge_turn));
+        // Whoever comes in faster than that keeps the speed until they are there.
+        let speed = tuning.sweep_speed.max(mech.velocity.dot(mech.blade.way));
+        mech.blade.step = speed.min(room.max(Fp::ZERO) * 15);
     }
 
     /// Whom the blade goes into in this tick.
@@ -621,6 +670,13 @@ impl World {
                 self.hurt_drone(drone, self.rigs[index].body.sweep_damage);
             }
         }
+    }
+
+    /// Whether a sweep would get to somebody, with its step.
+    pub fn sweep_connects(&self, index: usize) -> bool {
+        let own = &self.rigs[index].body;
+        let steps = || self.prey(index, own.sweep_reach + own.sweep_step).is_some_and(|target| self.in_front(index, target));
+        self.nearest_foe(index).is_some_and(|far| far <= own.sweep_reach) || steps()
     }
 
     /// How far off the nearest enemy is that this mech could see.

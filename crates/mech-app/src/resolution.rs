@@ -48,6 +48,13 @@ pub struct Resolution {
     whole: UVec2,
 }
 
+impl Resolution {
+    /// Whether less than the whole picture is drawn, to keep up.
+    pub fn is_smaller(&self) -> bool {
+        self.size != self.whole
+    }
+}
+
 /// Finds the largest picture that keeps up.
 struct Pace {
     step: usize,

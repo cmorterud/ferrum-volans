@@ -625,7 +625,7 @@ pub static ITEMS: &[Item] = &[
         (Weapon::Beam, Weapon::Cannon),
         ("solstice", "Solstice"),
         18,
-        "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
+        "Beam cannon for both hands: hold it to charge, then sweep a great beam. The other trigger fires a quick bolt",
         changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
     ),
     great_weapon(
@@ -633,14 +633,14 @@ pub static ITEMS: &[Item] = &[
         ("volute", "Volute"),
         34,
         "A coil on the back and a cannon over the shoulder. Hold it to wind up a colossal beam, let go and it burns for as long as you wound it. \
-         The left trigger fires a heavy bolt",
+         The other trigger fires a heavy bolt",
         changes![cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.7", cannon_windup * "1.5"],
     ),
     great_weapon(
         (Weapon::Shell, Weapon::Scatter),
         ("epitaph", "Epitaph"),
         36,
-        "The three guns of a battleship, bolted to the chest. They fire one after another, each shell as heavy as a truck. The left trigger \
+        "The three guns of a battleship, bolted to the chest. They fire one after another, each shell as heavy as a truck. The other trigger \
          empties grapeshot from the middle one",
         changes![shell_count + "2", shell_reload * "2.5", scatter_reload * "1.5"],
     ),
@@ -649,7 +649,7 @@ pub static ITEMS: &[Item] = &[
         ("haymaker", "Haymaker"),
         26,
         "A hammer on a spring over each fist. Hold it to draw the springs, let go to leap at your target and hit it so hard that the air bursts. \
-         The left trigger empties the stub guns over the knuckles",
+         The other trigger empties the stub guns over the knuckles",
         changes![scatter_slugs + "2", scatter_spread * "1.3", scatter_damage * "0.8"],
     ),
     great_weapon(
@@ -657,7 +657,7 @@ pub static ITEMS: &[Item] = &[
         ("medusa", "Medusa"),
         24,
         "Ten cables on a hoop, and a storm in them. Hold it, and lightning strikes at everybody who is near, all round, and harder at \
-         whoever is below. It strikes missiles and plasma out of the air too. The left trigger throws one great bolt",
+         whoever is below. It strikes missiles and plasma out of the air too. The other trigger throws one great bolt",
         changes![arc_reload * "1.05", arc_damage * "0.85"],
     ),
     great_weapon(
@@ -665,7 +665,7 @@ pub static ITEMS: &[Item] = &[
         ("estoc", "Estoc"),
         18,
         "A sword as long as its mech. Hold it, and each cut flies on as an edge of light as wide as a street: a flat one, an upright one, and \
-         then both at once. They cut missiles and shells out of the air. The left trigger spits plasma from the other sleeve",
+         then both at once. They cut missiles and shells out of the air. The other trigger spits plasma from the other sleeve",
         changes![plasma_waves + "-1", plasma_orbs + "-2", plasma_spread * "1.5", plasma_damage * "1.2", plasma_reload * "0.85"],
     ),
     great_weapon(
@@ -673,7 +673,7 @@ pub static ITEMS: &[Item] = &[
         ("gaffer", "Gaffer"),
         20,
         "A harpoon on a line. Hold it, and the reel hauls whoever is on the hook in to you, and then tears it out again. Stuck in a wall, it \
-         pulls you there. Only a dash snaps the line. The left trigger is a boat gun for whoever arrives",
+         pulls you there. Only a dash snaps the line. The other trigger is a boat gun for whoever arrives",
         changes![scatter_slugs + "2", scatter_spread * "1.4", scatter_reload * "1.15"],
     ),
     weapon(
@@ -687,7 +687,7 @@ pub static ITEMS: &[Item] = &[
         (Weapon::Rail, Weapon::Rotary),
         ("plumbline", "Plumbline"),
         17,
-        "Rail gun for both hands: hold it to charge, and one slug goes through walls and everybody behind them. The left trigger pours out rounds",
+        "Rail gun for both hands: hold it to charge, and one slug goes through walls and everybody behind them. The other trigger pours out rounds",
         changes![rotary_rounds + "-8", rotary_reload * "1.1"],
     ),
     weapon(

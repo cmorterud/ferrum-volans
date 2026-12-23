@@ -1,0 +1,31 @@
+# What was left of it, without the door. Lighter, quicker, and in a worse mood.
+name = "No Door"
+
+[parts]
+torso = "crucible"
+legs = "heron"
+engines = "thunderhead"
+right_hand = "breakwater"
+shoulders = "stampede"
+left_hand = "thresher"
+core = "molt"
+
+[paint]
+armor = "#2b2622"
+accent = "#7c2f22"
+bone = "#d8cdb4"
+sensor = "#ffb23e"
+flame = "#ff7a2a"
+shots = "#ff8a3c"
+wear = 0.95
+weather = "soot"
+
+[paint.legs]
+armor = "#7c2f22"
+
+[marks]
+name = "Marrow"
+number = 2
+emblem = "antlers"
+emblem_on = "both"
+color = "#d8cdb4"

@@ -1,0 +1,31 @@
+# The longest gun there is, and enough missiles to keep its target busy while it warms up.
+name = "Far Side"
+
+[parts]
+head = "lookout"
+arms = "stonemason"
+engines = "dragonfly"
+right_hand = "solstice"
+shoulders = "monsoon"
+fitting_1 = "gyros"
+fitting_2 = "spare_tank"
+core = "floodtide"
+
+[paint]
+armor = "#101a30"
+accent = "#f0c419"
+bone = "#c9d2dc"
+sensor = "#ffe45c"
+flame = "#cfe0ff"
+shots = "#ffe45c"
+wear = 0.35
+finish = "metal"
+pattern = "bands"
+second = "#f0c419"
+
+[marks]
+name = "Odile Tarn"
+number = 13
+emblem = "compass"
+emblem_on = "both"
+color = "#f0c419"

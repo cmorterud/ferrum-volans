@@ -1,0 +1,26 @@
+# Marrow's first: a door for a chest, and engines to throw it at people with.
+name = "Doorstop"
+
+[parts]
+engines = "thunderhead"
+right_hand = "bellringer"
+shoulders = "stampede"
+left_hand = "thresher"
+fitting_1 = "gyros"
+
+[paint]
+armor = "#7c2f22"
+accent = "#d8cdb4"
+bone = "#2b2622"
+sensor = "#ffb23e"
+flame = "#ff7a2a"
+shots = "#ff8a3c"
+wear = 0.75
+weather = "rust"
+
+[marks]
+name = "Marrow"
+number = 1
+emblem = "antlers"
+emblem_on = "both"
+color = "#d8cdb4"

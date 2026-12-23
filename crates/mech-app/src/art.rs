@@ -7,7 +7,8 @@
 use crate::Draw;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
-use crate::design::Designs;
+use crate::combat::Sides;
+use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Stage};
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
@@ -21,7 +22,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
-    fx::{self, Fx, FxMaterial},
+    fx::{self, Burns, Fx, FxMaterial},
     impacts,
     kit::{Kit, ZONES},
     loose::{self, Loose},
@@ -62,12 +63,18 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
+            (rebuild, kindle, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
         )
-        .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
+        .add_systems(
+            Update,
+            (sky::follow, flames, show_shots.run_if(crate::editor::open), fx::draw)
+                .chain()
+                .in_set(Draw::Effects)
+                .run_if(art_shows),
+        );
 }
 
 /// What the art calls a place of the simulation's.
@@ -702,6 +709,13 @@ fn stand(
     }
 }
 
+/// Says what the engines of each mech burn in.
+fn kindle(sim: Res<Sim>, designs: Res<Designs>, mut bodies: Query<&mut Drawn>) {
+    for mut drawn in &mut bodies {
+        drawn.spray.burns = Burns(designs.paint(sim.fight().role(drawn.mech)).and_then(Paint::flame));
+    }
+}
+
 /// Puts the drawn parts where the joints are, and tells their shaders how they are doing.
 fn place(
     bodies: Query<(&Drawn, &Body)>,
@@ -733,8 +747,39 @@ fn place(
         lamp.intensity = 1.5e7 * thrust.max(charge * 0.6).powi(3);
         // Charging burns blue white; the flame itself is orange.
         let blue = charge * (1.0 - thrust).max(0.0);
-        lamp.color = Color::srgb(1.0 - 0.35 * blue, 0.6 + 0.2 * blue, 0.32 + 0.68 * blue);
+        let color = Vec3::new(1.0 - 0.35 * blue, 0.6 + 0.2 * blue, 0.32 + 0.68 * blue);
+        lamp.color = Color::srgb_from_array(drawn.spray.burns.light(color).to_array());
     }
+}
+
+/// In the editor, what leaves a gun whose color is being picked: shot after shot, slow enough to look at.
+fn show_shots(
+    time: Res<Time<Real>>,
+    editor: Res<Editor>,
+    sim: Res<Sim>,
+    designs: Res<Designs>,
+    sides: Sides,
+    bodies: Query<(&Drawn, &Body)>,
+    mut effects: ResMut<Fx>,
+) {
+    const EVERY: f32 = 0.9;
+    let Some(slot) = editor.shots() else { return };
+    let unit = sim.fight().lead(editor.who());
+    let Some((_, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == unit) else { return };
+    let plasma = designs.shown(editor.who()).loadout.weapon(slot) == mech_sim::Weapon::Plasma;
+    let colors = sides.of(unit, slot.mount());
+    let color = if plasma { colors.plasma } else { colors.hot };
+    let (muzzle, _) = body.gun(slot == Slot::LeftHand);
+    let way = body.turn * Vec3::NEG_Z;
+    let since = time.elapsed_secs() % EVERY;
+    let at = muzzle + way * since * 26.0;
+    if plasma {
+        effects.glow(at, 3.6, color);
+        effects.glow(at, 1.5, color * 0.5 + 3.0);
+    } else {
+        effects.beam(at, at + way * 7.0, 0.9, color, time.elapsed_secs());
+    }
+    effects.glow(muzzle, 4.0, color * (1.0 - since / EVERY).powi(2));
 }
 
 /// The flames themselves. Everything else that burns was let loose earlier.

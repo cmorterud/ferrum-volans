@@ -64,6 +64,27 @@ pub enum Kind {
     Jet = 9,
 }
 
+/// What an engine burns in: the usual orange, or a color of its own, which is one at its brightest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Burns(pub Option<Vec3>);
+
+impl Burns {
+    /// Light of the usual fire as this one gives it. It is as bright, and what was near white stays pale.
+    pub fn light(self, usual: Vec3) -> Vec3 {
+        let (Some(color), brightest) = (self.0, usual.max_element()) else { return usual };
+        if brightest <= 0.0 {
+            return usual;
+        }
+        color.lerp(Vec3::ONE, usual.min_element() / brightest * 0.8) * brightest
+    }
+
+    /// The color of a puff of fire, so many times as bright as usual. The shader knows what fire looks like, and
+    /// less than no red tells it that this one burns in a color of its own.
+    pub fn fire(self, bright: f32) -> Vec3 {
+        self.0.map_or(Vec3::splat(bright), |color| (color * bright).max(Vec3::splat(0.001)) * Vec3::new(-1.0, 1.0, 1.0))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Shape {
     /// Faces the camera, turned by an angle.
@@ -200,7 +221,7 @@ impl Fx {
     }
 
     /// An engine's flame: a chain of glows with bright knots where the shocks cross.
-    pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, time: f32) {
+    pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, time: f32, burns: Burns) {
         if power < 0.02 {
             return;
         }
@@ -215,14 +236,14 @@ impl Fx {
             let p = at + along * length * flick * t.powf(1.15);
             let knots = 0.55 + 0.75 * (0.5 + 0.5 * (t * 30.0 / (1.0 + power)).cos()).powi(3);
             let taper = (1.0 - t).powf(0.75);
-            let core = Vec3::new(2.6, 3.4, 5.2) * (1.0 - t * 1.6).max(0.0);
-            let sheath = Vec3::new(3.4, 0.95, 0.2) * (0.35 + 0.65 * t) * (1.0 - t);
+            let core = burns.light(Vec3::new(2.6, 3.4, 5.2)) * (1.0 - t * 1.6).max(0.0);
+            let sheath = burns.light(Vec3::new(3.4, 0.95, 0.2)) * (0.35 + 0.65 * t) * (1.0 - t);
             let size = bore * (0.75 + 0.75 * t) * (0.45 + 0.55 * taper);
             self.glow(p, size, (core * knots + sheath * 0.5) * power.powf(0.7) * 0.42 * share);
             self.glow(p, size * 2.1, sheath * power * 0.13 * share);
         }
-        self.glow(at, bore * (2.0 + 3.0 * power), Vec3::new(3.0, 2.6, 2.6) * power * 0.7);
-        self.glow(at, bore * (6.0 + 9.0 * power), Vec3::new(1.2, 0.5, 0.2) * power * 0.14);
+        self.glow(at, bore * (2.0 + 3.0 * power), burns.light(Vec3::new(3.0, 2.6, 2.6)) * power * 0.7);
+        self.glow(at, bore * (6.0 + 9.0 * power), burns.light(Vec3::new(1.2, 0.5, 0.2)) * power * 0.14);
     }
 
     /// A fireball with sparks, smoke, a flash and a shock ring.

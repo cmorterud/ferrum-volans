@@ -2,7 +2,7 @@
 //! It is put together anew whenever something changes, which only happens when somebody moves.
 
 use super::figures::{self, Figure};
-use super::palette;
+use super::palette::{self, Paintable};
 use super::{Choice, Editor, PAGES, Pane, Press, Row};
 use crate::Draw;
 use crate::design::Designs;
@@ -129,18 +129,20 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
             ));
         }
     });
-    for (index, row) in editor.rows().iter().enumerate() {
+    for (index, row) in editor.rows().enumerate() {
         match row {
             Row::Part(Slot::Head) => drop(pane.spawn(heading("PARTS"))),
             Row::Part(Slot::RightHand) => drop(pane.spawn(heading("WEAPONS"))),
             Row::Pattern => drop(pane.spawn(heading("HOW IT IS PUT ON"))),
+            Row::Paint(Paintable::Flame) => drop(pane.spawn(heading("WHAT IT BURNS"))),
+            Row::Paint(Paintable::Shots) if editor.part.is_some() => drop(pane.spawn(heading("WHAT IT FIRES"))),
             Row::Keep => drop(pane.spawn(heading(""))),
             _ => {}
         }
         let here = index == editor.row;
         let lit = here.then_some(if editor.trying.is_some() { DIM_LIT } else { LIT });
         pane.spawn(line(Press::Row(index), 30.0, lit)).with_children(|line| {
-            let (name, value, color) = described(*row, editor, design);
+            let (name, value, color) = described(row, editor, design);
             let wide = Node { width: px(112), ..default() };
             line.spawn((Text::new(name), small(14.0), TextColor(if here { TEXT } else { FAINT }), wide));
             if let Some(color) = color {
@@ -197,6 +199,7 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice]) {
         Row::Design => "Start from a whole design",
         Row::Where => "What the paint goes on",
         Row::Weather => "How much of it there is, the wear says",
+        Row::Paint(Paintable::Shots) => "Beams and plasma. Bullets and shells burn powder, whoever fires them",
         Row::Keep => "Save this mech in one of these places",
         Row::Fight => "Starts the fight. It starts over if a mech was changed",
         _ => "",

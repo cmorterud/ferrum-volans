@@ -61,6 +61,11 @@ impl Designs {
         }
     }
 
+    /// The paint of a full mech, unless it only wears the colors of its side.
+    pub fn paint(&self, role: Role) -> Option<&Paint> {
+        (role.place == 0).then(|| &self.shown(role.side).paint)
+    }
+
     pub fn loadouts(&self) -> [Loadout; 2] {
         self.chosen.each_ref().map(|design| design.loadout)
     }
@@ -177,6 +182,10 @@ pub struct Coat {
     /// 0 is fresh from the factory, and 1 has seen everything.
     pub wear: Option<f32>,
     pub weather: Option<Weather>,
+    /// The color that the engines burn in. It only does something for the whole mech and the engines.
+    pub flame: Option<LinearRgba>,
+    /// The color of beams and plasma. The same for the whole mech and what is in its hands.
+    pub shots: Option<LinearRgba>,
 }
 
 /// The part of the drawn mech that is painted with what goes in a slot.
@@ -201,6 +210,23 @@ impl Paint {
             all[zone(slot) as usize] = part.or(&self.whole).over(base);
         }
         all
+    }
+
+    /// What color its engines burn in, if not in the usual one.
+    pub fn flame(&self) -> Option<Vec3> {
+        self.glow(Slot::Engines, |coat| coat.flame)
+    }
+
+    /// What color the shots of a weapon have, if not that of its side.
+    pub fn shots(&self, slot: Slot) -> Option<Vec3> {
+        self.glow(slot, |coat| coat.shots)
+    }
+
+    /// As bright as it gets: how bright it burns is up to the fire.
+    fn glow(&self, slot: Slot, of: impl Fn(&Coat) -> Option<LinearRgba>) -> Option<Vec3> {
+        let color = of(self.at(Some(slot))).or(of(&self.whole))?.to_vec3();
+        let brightest = color.max_element();
+        Some(if brightest > 0.0 { color / brightest } else { Vec3::ONE })
     }
 
     /// Where the paint of a slot is, or of the whole mech.
@@ -242,7 +268,7 @@ fn place_of(slot: Slot) -> Option<usize> {
 }
 
 impl Coat {
-    const PLACES: &str = "armor, accent, bone, sensor, second, pattern, finish, wear, weather";
+    const PLACES: &str = "armor, accent, bone, sensor, second, pattern, finish, wear, weather, flame, shots";
 
     /// What this leaves out, from another.
     pub fn or(&self, rest: &Self) -> Self {
@@ -257,6 +283,8 @@ impl Coat {
             finish: self.finish.or(rest.finish),
             wear: self.wear.or(rest.wear),
             weather: self.weather.or(rest.weather),
+            flame: self.flame.or(rest.flame),
+            shots: self.shots.or(rest.shots),
         }
     }
 
@@ -292,6 +320,8 @@ impl Coat {
             "bone" => &mut self.bone,
             "sensor" => &mut self.sensor,
             "second" => &mut self.second,
+            "flame" => &mut self.flame,
+            "shots" => &mut self.shots,
             "wear" => {
                 let number = value.as_float().or(value.as_integer().map(|whole| whole as f64));
                 let number = number.filter(|number| (0.0..=1.0).contains(number));
@@ -318,9 +348,18 @@ impl Coat {
     }
 
     fn write(&self) -> toml::Table {
-        let Self { armor, accent, bone, sensor, pattern, second, finish, wear, weather } = self;
+        let Self { armor, accent, bone, sensor, pattern, second, finish, wear, weather, flame, shots } = self;
         let mut paint = toml::Table::new();
-        for (place, color) in [("armor", armor), ("accent", accent), ("bone", bone), ("sensor", sensor), ("second", second)] {
+        let colors = [
+            ("armor", armor),
+            ("accent", accent),
+            ("bone", bone),
+            ("sensor", sensor),
+            ("second", second),
+            ("flame", flame),
+            ("shots", shots),
+        ];
+        for (place, color) in colors {
             if let Some(color) = color {
                 paint.insert(place.into(), Srgba::from(*color).to_hex().into());
             }
@@ -487,6 +526,17 @@ mod tests {
         for (role, livery) in [(Role { side: 0, place: 0 }, LIONFISH), (Role { side: 1, place: 0 }, RIVAL)] {
             assert_eq!(Designs::named(&[None, None]).of(role).1, [livery; ZONES]);
         }
+    }
+
+    #[test]
+    fn a_weapon_has_the_color_that_was_picked_for_it_or_for_the_whole_mech() {
+        let text = "[paint]\nshots = \"#00FF00\"\nflame = \"#000080\"\n[paint.left_hand]\nshots = \"#FF0000\"";
+        let design = Design::read(text).unwrap();
+        let paint = &design.paint;
+        assert_eq!([Slot::RightHand, Slot::LeftHand].map(|slot| paint.shots(slot)), [Some(Vec3::Y), Some(Vec3::X)]);
+        assert_eq!(paint.flame(), Some(Vec3::Z), "a dark color burns as bright as any");
+        assert_eq!(Design::read(&design.write()).unwrap(), design);
+        assert_eq!((Paint::default().flame(), Paint::default().shots(Slot::LeftHand)), (None, None));
     }
 
     #[test]

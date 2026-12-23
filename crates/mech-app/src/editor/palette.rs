@@ -13,6 +13,10 @@ pub enum Paintable {
     Sensor,
     /// The second color of the pattern.
     Second,
+    /// What the engines burn in.
+    Flame,
+    /// The beams and the plasma it fires.
+    Shots,
 }
 
 const PAINTS: &[(&str, &str)] = &[
@@ -102,6 +106,8 @@ impl Paintable {
             Self::Bone => "Trim",
             Self::Sensor => "Sensors",
             Self::Second => "Pattern color",
+            Self::Flame => "Flames",
+            Self::Shots => "Shots",
         }
     }
 
@@ -112,6 +118,8 @@ impl Paintable {
             Self::Bone => &mut paint.bone,
             Self::Sensor => &mut paint.sensor,
             Self::Second => &mut paint.second,
+            Self::Flame => &mut paint.flame,
+            Self::Shots => &mut paint.shots,
         }
     }
 
@@ -120,7 +128,7 @@ impl Paintable {
     }
 
     pub fn colors(self) -> impl Iterator<Item = (&'static str, LinearRgba)> {
-        let colors = if self == Self::Sensor { GLOWS } else { PAINTS };
+        let colors = if matches!(self, Self::Sensor | Self::Flame | Self::Shots) { GLOWS } else { PAINTS };
         colors.iter().map(|(name, hex)| (*name, Srgba::hex(hex).expect("a test reads them all").into()))
     }
 }

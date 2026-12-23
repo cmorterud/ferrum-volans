@@ -79,6 +79,8 @@ const PAGES: &[(&str, &[Row])] = &[
             Row::Finish,
             Row::Wear,
             Row::Weather,
+            Row::Paint(Paintable::Flame),
+            Row::Paint(Paintable::Shots),
             Row::Keep,
             Row::Fight,
         ],
@@ -246,16 +248,29 @@ impl Editor {
         match self.row() {
             Row::Part(slot) => Some(slot),
             Row::Design | Row::Keep | Row::Fight => None,
+            Row::Paint(Paintable::Flame) => Some(Slot::Engines),
+            Row::Paint(Paintable::Shots) => self.part.or(Some(Slot::RightHand)),
             _ => self.part,
         }
     }
 
-    fn rows(&self) -> &'static [Row] {
-        PAGES[self.page].1
+    /// The weapon whose shots are being painted.
+    pub fn shots(&self) -> Option<Slot> {
+        self.slot().filter(|_| self.row() == Row::Paint(Paintable::Shots))
+    }
+
+    /// Those of this page, without what the part that is painted doesn't have.
+    fn rows(&self) -> impl Iterator<Item = Row> {
+        let has = |row: &Row| match row {
+            Row::Paint(Paintable::Flame) => self.part.is_none_or(|part| part == Slot::Engines),
+            Row::Paint(Paintable::Shots) => self.part.is_none_or(|part| part.other_hand().is_some()),
+            _ => true,
+        };
+        PAGES[self.page].1.iter().copied().filter(has)
     }
 
     fn row(&self) -> Row {
-        self.rows()[self.row]
+        self.rows().nth(self.row).expect("a row of this page")
     }
 
     fn turn_page(&mut self, page: usize) {
@@ -547,7 +562,7 @@ fn steer(
                 let count = editor.choices(designs).len();
                 (editor.trying, editor.pointed) = (Some(around(at, count)), false);
             }
-            None => editor.go_to(around(editor.row, editor.rows().len())),
+            None => editor.go_to(around(editor.row, editor.rows().count())),
         }
     }
 
@@ -693,7 +708,7 @@ mod tests {
 
         /// To a row, from wherever the list is.
         fn go(&mut self, row: Row) {
-            while !self.editor().rows().contains(&row) {
+            while !self.editor().rows().any(|other| other == row) {
                 self.tap(GamepadButton::DPadLeft);
             }
             while self.editor().row() != row {

@@ -136,7 +136,7 @@ impl Melt {
 }
 
 impl World {
-    /// Burns every mech that stands in the metal, in the wave or under the ladle.
+    /// Burns every full mech that stands in the metal, and everybody in the wave or under the ladle.
     pub(crate) fn burn(&mut self) {
         if self.arena.melts.is_empty() || !self.tick.is_multiple_of(BEAT) {
             return;
@@ -152,6 +152,20 @@ impl World {
                 self.scorch(index, damage);
             }
         }
+        // Light mechs are built to wade through it, and only fire that comes from above gets at them.
+        for index in self.mechs.len()..self.crowd() {
+            let unit = self.unit(index);
+            let damage = self.arena.heat(self.tick, unit.position);
+            if unit.alive && damage > IN_THE_METAL {
+                self.hurt(index, index, damage, Fp::ZERO, Vec2Fp::ZERO);
+            }
+        }
+    }
+
+    /// Whether the wave will be here in the next two seconds: time for a light mech to walk out of its way.
+    pub(crate) fn wave_comes(&self, at: Vec3Fp) -> bool {
+        let here = |melt: &&Melt| melt.holds(at.flat());
+        self.arena.melts.iter().filter(here).any(|melt| (0..=4).any(|part| melt.is_afire(self.tick + part * 30, at)))
     }
 
     /// Whether a mech at `at` would burn within the next half second if it stayed that low.

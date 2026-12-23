@@ -159,9 +159,16 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
 /// The enemy the player is dealing with: the one being locked, or else the nearest.
 fn enemy(sim: &Sim) -> Option<usize> {
     let me = sim.player();
-    let others = sim.world.mechs.iter().enumerate().skip(PLAYER + 1).filter(|(_, mech)| mech.alive());
-    let nearest = others.min_by_key(|(_, mech)| (mech.position - me.position).length_squared()).map(|(index, _)| index);
+    let nearest = sim.foes().min_by_key(|(_, unit)| (unit.position - me.position).length_squared()).map(|(index, _)| index);
     me.lock_target.map(usize::from).or(nearest)
+}
+
+/// Where a place in the world is on the screen, in pixels, unless it is off it.
+pub fn on_screen(camera: &Camera, view: &Transform, place: Vec3) -> Option<Vec2> {
+    // The camera has no parent, and moved after its global transform was last worked out.
+    let at = camera.world_to_viewport(&GlobalTransform::from(*view), place).ok()?;
+    let size = camera.logical_viewport_size()?;
+    (at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all()).then_some(at)
 }
 
 fn place_lock(
@@ -176,13 +183,9 @@ fn place_lock(
     let (camera, view) = camera.into_inner();
     let mech = sim.player();
     let target = enemy(&sim).filter(|_| mech.alive());
-    // Where it is on the screen, unless it is off it.
     let spot = target.and_then(|target| {
-        let middle = shown.0[target].position + Vec3::Y * 9.0;
-        // The camera has no parent, and moved after its global transform was last worked out.
-        let at = camera.world_to_viewport(&GlobalTransform::from(*view), middle).ok()?;
-        let size = camera.logical_viewport_size()?;
-        (at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all()).then_some(at)
+        let middle: f32 = sim.world.unit(target).size.middle.to_num();
+        on_screen(camera, view, shown.0[target].position + Vec3::Y * (middle - 1.0))
     });
     let lock: f32 = mech.lock.to_num();
     for (mark, mut node, mut visibility, text, transform, children) in &mut marks {
@@ -211,7 +214,7 @@ fn place_lock(
             Mark::Range | Mark::TargetArmor => {
                 if let (Some(at), Some(target)) = (spot, target) {
                     show = true;
-                    let enemy = &sim.world.mechs[target];
+                    let left = left_of(&sim, target);
                     let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };
                     (node.left, node.top) = (px(at.x - wide / 2.0), px(at.y + below));
@@ -223,7 +226,7 @@ fn place_lock(
                             text.0 = words;
                         }
                     }
-                    let left = enemy.armor.to_num::<f32>() / sim.world.tuning_of(target).armor_max.to_num::<f32>();
+
                     for fill in children.into_iter().flatten() {
                         if let Ok(mut fill) = fills.get_mut(*fill) {
                             fill.width = percent(left * 100.0);
@@ -242,6 +245,15 @@ fn place_lock(
         }
         visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     }
+}
+
+/// How much of its armor a unit has left, from 0 to 1.
+fn left_of(sim: &Sim, unit: usize) -> f32 {
+    let (left, full) = match unit.checked_sub(sim.world.mechs.len()) {
+        Some(light) => (sim.light()[light].armor, sim.world.tuning.troop_armor),
+        None => (sim.world.mechs[unit].armor, sim.world.tuning_of(unit).armor_max),
+    };
+    left.to_num::<f32>() / full.to_num::<f32>().max(1.0)
 }
 
 /// The angle from straight ahead to `way`, clockwise as seen from above.

@@ -13,7 +13,7 @@ use mech_art::{
     models::Workshop,
     surfaces::{self, ColonyMaterial, FrostMaterial},
 };
-use mech_sim::{Prop, PropKind, Stuff};
+use mech_sim::{PropKind, Stuff};
 use std::f32::consts::FRAC_PI_2;
 
 /// Models of scraps for each kind of thing.
@@ -58,9 +58,9 @@ pub fn is_ice(sim: &Sim, kind: PropKind) -> bool {
     sim.world.arena.ground == Stuff::Ice && matches!(kind, PropKind::Mast | PropKind::Barrier | PropKind::Crust)
 }
 
-/// Containers come in three colors.
-fn model(kind: PropKind, index: usize) -> &'static str {
-    match kind {
+/// Containers come in three colors. The sections of a ship have none, because mech-art puts those up.
+fn model(kind: PropKind, index: usize) -> Option<&'static str> {
+    Some(match kind {
         PropKind::Cargo => ["cargo_a", "cargo_b", "cargo_c", "cargo_b", "cargo_a"][index % 5],
         PropKind::Tank => "tank",
         // A girder is only ever seen in pieces here.
@@ -69,8 +69,8 @@ fn model(kind: PropKind, index: usize) -> &'static str {
         PropKind::Gate => "gate",
         // It is only ever made of ice.
         PropKind::Crust => "ice",
-        PropKind::Section => unreachable!("mech-art puts up the sections of a ship"),
-    }
+        PropKind::Section => return None,
+    })
 }
 
 /// Puts a model over every prop, and room for a scrap over every piece.
@@ -90,9 +90,7 @@ pub fn dress(
     let thin = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(|worn| frost.add(surfaces::thin_ice(textures, scars, worn)));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
-        if matches!(prop.kind, PropKind::Section | PropKind::Girder) {
-            continue;
-        }
+        let Some(name) = model(prop.kind, index).filter(|_| prop.kind != PropKind::Girder) else { continue };
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
         let along = if prop.kind == PropKind::Barrier { size.z > size.x } else { size.x > size.z };
         // The box is a cube stretched to its size, so what hangs from it has to be shrunk back.
@@ -118,10 +116,10 @@ pub fn dress(
             continue;
         }
         // The gate is a part of the fortress, and in the fortress's file.
-        let own = workshop.pieces(model(prop.kind, index)).filter(|_| prop.kind == PropKind::Gate);
+        let own = workshop.pieces(name).filter(|_| prop.kind == PropKind::Gate);
         let parts = match own {
             Some(own) => own.into_iter().map(|(mesh, slot)| (mesh, workshop.paint(&slot))).collect(),
-            None => workshop.prop(model(prop.kind, index)),
+            None => workshop.prop(name),
         };
         for (mesh, material) in parts {
             let both = [material.clone(), workshop.scorched(&material)];
@@ -222,15 +220,14 @@ fn cover(
             continue;
         }
         cover.0 = piece.uses;
-        // What it broke off may have stood in another place.
-        let Some(&Prop { kind, .. }) = sim.world.arena.props().get(piece.of) else { continue };
+        let Some(kind) = piece.kind else { continue };
         let name = match kind {
             // Its plates come off like a tank's.
-            PropKind::Gate => "tank",
-            _ if is_ice(&sim, kind) => "ice",
+            PropKind::Gate => Some("tank"),
+            _ if is_ice(&sim, kind) => Some("ice"),
             _ => model(kind, piece.of),
         };
-        let Some((_, all)) = scraps.0.iter().find(|(of, _)| *of == name) else { continue };
+        let Some((_, all)) = scraps.0.iter().find(|(of, _)| Some(*of) == name) else { continue };
         // A scrap is thin from top to bottom, and has to be thin where the piece is.
         transform.rotation = lying(piece.half).inverse();
         let scrap = &all[(parent.0.index_u32() + piece.uses) as usize % all.len()];
@@ -246,6 +243,35 @@ fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::Fight;
+    use mech_sim::MissionKind;
+
+    #[test]
+    fn what_broke_in_the_last_place_is_still_covered_as_what_it_was() {
+        // Pieces outlive the place they broke in, and in the next one a ship's section, which has no scraps, may have
+        // their number.
+        for kind in MissionKind::ALL {
+            let sim = Sim::new(kind.place(), Fight::Mission(kind), default(), &[default(); 2]);
+            let count = sim.world.arena.props().len() + 1;
+            let mut app = App::new();
+            let scrap = vec![(Assets::<Mesh>::default().add(Cuboid::default()), default())];
+            app.insert_resource(sim).insert_resource(Scraps(vec![("mast", vec![scrap])])).add_systems(Update, cover);
+            let shown: Vec<Entity> = (0..count)
+                .map(|of| {
+                    let mut piece = Piece::default();
+                    (piece.of, piece.kind, piece.uses, piece.half) = (of, Some(PropKind::Girder), 1, Vec3::ONE);
+                    let piece = app.world_mut().spawn(piece).id();
+                    let cover = app.world_mut().spawn((Cover::default(), Transform::default(), ChildOf(piece))).id();
+                    let nothing = (Mesh3d::default(), MeshMaterial3d::<ColonyMaterial>::default());
+                    app.world_mut().spawn((nothing, ChildOf(cover))).id()
+                })
+                .collect();
+            app.update();
+            for (of, shown) in shown.into_iter().enumerate() {
+                assert_ne!(app.world().get::<Mesh3d>(shown), Some(&Mesh3d::default()), "piece of {of} in {}", kind.name());
+            }
+        }
+    }
 
     #[test]
     fn everything_that_breaks_has_a_model_and_scraps() {
@@ -254,10 +280,7 @@ mod tests {
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
         let places = mech_sim::Place::ALL.map(mech_sim::Place::arena);
         for (index, prop) in places.iter().flat_map(|arena| arena.props().iter().enumerate()) {
-            let name = model(prop.kind, index);
-            if prop.kind == PropKind::Crust {
-                continue;
-            }
+            let Some(name) = model(prop.kind, index).filter(|_| prop.kind != PropKind::Crust) else { continue };
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/props.py has to make {name}");
             for scrap in 0..SCRAPS {
                 assert!(text.contains(&format!("\"{name}_scrap{scrap}\"")), "{name} needs scrap {scrap}");

@@ -76,7 +76,9 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(ArtPlugin)
         .init_resource::<Owed>()
         .init_resource::<SkyLight>()
-        .add_systems(PreUpdate, (move_on, bring_in).chain().after(bevy::input::InputSystems))
+        // After whatever may go to another place, or what stood in the last one would be drawn once more, with the
+        // world of the next.
+        .add_systems(PreUpdate, (move_on, bring_in).chain().after(menu::Working))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
         .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
@@ -415,7 +417,7 @@ fn rebuild(
         }
         recruit(&mut commands, root.0, &mut workshop, made, mech);
     }
-    for (entity, mut drawn, made, body) in &mut bodies {
+    for (entity, mut drawn, made, body) in bodies.iter_mut().filter(|(_, drawn, ..)| fight.has(drawn.mech)) {
         let wanted = Made::of(&designs, fight, drawn.mech);
         if *made == wanted {
             continue;
@@ -1253,7 +1255,7 @@ fn stand(
 
 /// Says what the engines of each mech burn in.
 fn kindle(sim: Res<Sim>, designs: Res<Designs>, mut bodies: Query<&mut Drawn>) {
-    for mut drawn in &mut bodies {
+    for mut drawn in bodies.iter_mut().filter(|drawn| sim.fight().has(drawn.mech)) {
         drawn.spray.burns = Burns(designs.paint(sim.fight().role(drawn.mech)).and_then(Paint::flame));
     }
 }

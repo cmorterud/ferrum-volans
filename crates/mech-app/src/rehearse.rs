@@ -15,7 +15,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
-use mech_art::places::{self, black_hole, cape, drift, drum, forge, frozen_sea, glacier, headlong, refinery, tether};
+use mech_art::places::{self, black_hole, cape, drift, drum, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether};
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_art::{fx::FxMaterial, heavens::HeavensMaterial, sky::EarthMaterial};
 
@@ -33,6 +33,7 @@ pub fn plugin(app: &mut App) {
             (all::<tether::TetherMaterial>, all::<drift::OrbitMaterial>, all::<cape::CapeMaterial>),
             (all::<black_hole::HoleMaterial>, all::<frozen_sea::SeaMaterial>, all::<frozen_sea::MirrorMaterial>),
             (all::<headlong::RushMaterial>, all::<headlong::StreakMaterial>, all::<headlong::TrackMaterial>),
+            (all::<gravamen::DescentMaterial>, all::<gravamen::PlasmaMaterial>),
             readouts,
         )
             .run_if(resource_exists::<Root>)

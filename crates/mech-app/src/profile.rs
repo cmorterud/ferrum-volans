@@ -21,16 +21,19 @@ use bevy::light::{DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilterin
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{TextureFormat, WgpuFeatures};
 use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
 use mech_art::places::Column;
 use mech_art::scars::Scars;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -189,7 +192,27 @@ struct Profile {
 
 pub fn plugin(app: &mut App) {
     if app.world().resource::<Options>().profile {
-        app.add_plugins(RenderDiagnosticsPlugin).init_resource::<Profile>().add_systems(First, turn).add_systems(Last, note);
+        app.add_plugins(RenderDiagnosticsPlugin)
+            .init_resource::<Profile>()
+            .init_resource::<Triangles>()
+            .add_systems(First, turn)
+            .add_systems(Last, note);
+        app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, triangles);
+    }
+}
+
+/// How many triangles each shape has. Only the drawing half of Bevy still knows once it is loaded.
+#[derive(Resource, Default)]
+struct Triangles(HashMap<AssetId<Mesh>, u32>);
+
+fn triangles(mut main: ResMut<MainWorld>, meshes: Res<RenderAssets<RenderMesh>>) {
+    let mut known = main.resource_mut::<Triangles>();
+    if meshes.iter().count() != known.0.len() {
+        let of = |mesh: &RenderMesh| match mesh.buffer_info {
+            RenderMeshBufferInfo::Indexed { count, .. } => count / 3,
+            RenderMeshBufferInfo::NonIndexed => mesh.vertex_count / 3,
+        };
+        known.0 = meshes.iter().map(|(id, mesh)| (id, of(mesh))).collect();
     }
 }
 
@@ -400,13 +423,13 @@ impl Profile {
 /// How many things are in sight, of how many shapes, and their triangles.
 fn count(world: &mut World) -> String {
     let mut all = world.query::<(&Mesh3d, &ViewVisibility, Has<MeshMaterial3d<BattleMaterial>>)>();
-    let meshes = world.resource::<Assets<Mesh>>();
+    let triangles = &world.resource::<Triangles>().0;
     let [mut mechs, mut rest] = [(0, 0); 2];
     let mut shapes = HashSet::new();
     for (mesh, _, mech) in all.iter(world).filter(|(_, seen, _)| seen.get()) {
         let sum = if mech { &mut mechs } else { &mut rest };
         sum.0 += 1;
-        sum.1 += meshes.get(mesh).and_then(Mesh::indices).map_or(0, |indices| indices.len() / 3);
+        sum.1 += triangles.get(&mesh.id()).copied().unwrap_or(0) as usize;
         shapes.insert(mesh.id());
     }
     format!(

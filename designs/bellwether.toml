@@ -9,6 +9,7 @@ shoulders = "carillon"
 left_hand = "bellringer"
 fitting_1 = "range_finder"
 fitting_2 = "spare_tank"
+core = "molt"
 
 [paint]
 armor = "#5a6274"

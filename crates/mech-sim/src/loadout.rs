@@ -28,9 +28,11 @@ pub enum Slot {
     // Two small things that go anywhere.
     Fitting1,
     Fitting2,
+    /// What it can do once or twice in a fight.
+    Core,
 }
 
-pub const SLOTS: usize = 10;
+pub const SLOTS: usize = 11;
 /// How many of the slots hold a weapon.
 pub const MOUNTS: usize = 3;
 /// Where the guns in a torso come after those: in [`Rig::weapons`], and as the mount of what they fire.
@@ -49,6 +51,9 @@ pub enum Fits {
     BothHands,
     Shoulders,
     Fitting,
+    Core,
+    /// An empty place: a fitting or a core that isn't there.
+    Nothing,
 }
 
 impl Slot {
@@ -63,6 +68,7 @@ impl Slot {
         Self::LeftHand,
         Self::Fitting1,
         Self::Fitting2,
+        Self::Core,
     ];
     pub const MOUNTS: [Self; MOUNTS] = [Self::RightHand, Self::Shoulders, Self::LeftHand];
     pub const FITTINGS: [Self; 2] = [Self::Fitting1, Self::Fitting2];
@@ -80,6 +86,7 @@ impl Slot {
             Self::LeftHand => "left_hand",
             Self::Fitting1 => "fitting_1",
             Self::Fitting2 => "fitting_2",
+            Self::Core => "core",
         }
     }
 
@@ -92,7 +99,8 @@ impl Slot {
             Self::Engines => matches!(fits, Fits::Engines),
             Self::RightHand | Self::LeftHand => matches!(fits, Fits::Hand | Fits::BothHands),
             Self::Shoulders => matches!(fits, Fits::Shoulders),
-            Self::Fitting1 | Self::Fitting2 => matches!(fits, Fits::Fitting),
+            Self::Fitting1 | Self::Fitting2 => matches!(fits, Fits::Fitting | Fits::Nothing),
+            Self::Core => matches!(fits, Fits::Core | Fits::Nothing),
         }
     }
 
@@ -251,12 +259,17 @@ impl Loadout {
 
     /// What it all adds up to, starting from the game's own numbers.
     pub fn rig(&self, game: &Tuning) -> Rig {
+        self.rig_without(game, 0)
+    }
+
+    /// The same once it has lost this many tons.
+    pub(crate) fn rig_without(&self, game: &Tuning, lost: i32) -> Rig {
         let mut body = *game;
         let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| item.fires.is_none());
         for change in parts.flat_map(|part| part.changes) {
             change.apply(&mut body);
         }
-        let weight = fp_int(self.weight());
+        let weight = fp_int((self.weight() - lost).max(1));
         let lightness = REFERENCE_WEIGHT / weight;
         // The default mech is left exactly as it is, to the last bit.
         if lightness != Fp::ONE {
@@ -320,6 +333,10 @@ const SLOWED_BY_WEIGHT: &[(&Param, Fp)] = &[
     (&param::rotary_recoil, Fp::ONE),
     (&param::shell_recoil, Fp::ONE),
     (&param::beam_recoil, Fp::ONE),
+    (&param::scatter_recoil, Fp::ONE),
+    (&param::cluster_recoil, Fp::ONE),
+    (&param::rail_recoil, Fp::ONE),
+    (&param::ward_recoil, Fp::ONE),
     (&param::walk_speed, Fp::lit("0.5")),
     (&param::boost_speed, Fp::lit("0.5")),
     (&param::quick_speed, Fp::lit("0.5")),

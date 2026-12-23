@@ -83,6 +83,53 @@ pub(crate) fn join(pieces: &[(Mesh, Paint)]) -> Option<Mesh> {
     Some(mesh)
 }
 
+/// Paints joined pieces anew. For each it takes how many corners it has, its paint and the new one.
+pub(crate) fn repaint(joined: &mut Mesh, pieces: &[(usize, Paint, Paint)]) {
+    let ranges = || {
+        pieces.iter().scan(0, |first, (corners, old, new)| {
+            *first += corners;
+            Some((*first - corners..*first, old, new))
+        })
+    };
+    if let Some(VertexAttributeValues::Float32x4(colors)) = joined.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        for (range, old, new) in ranges() {
+            let change = new.color / old.color;
+            colors[range].iter_mut().for_each(|[r, g, b, _]| [*r, *g, *b] = (Vec3::new(*r, *g, *b) * change).to_array());
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x2(own)) = joined.attribute_mut(Mesh::ATTRIBUTE_UV_1) {
+        for (range, _, new) in ranges() {
+            own[range].fill(new.more);
+        }
+    }
+}
+
+/// Takes the joined pieces of a mech apart again: each comes with the number of its paint.
+pub(crate) fn apart(joined: &Mesh) -> Vec<(usize, Mesh)> {
+    let Some(VertexAttributeValues::Float32x2(own)) = joined.attribute(Mesh::ATTRIBUTE_UV_1) else { return Vec::new() };
+    let Some(index) = joined.indices() else { return Vec::new() };
+    let index: Vec<_> = index.iter().collect();
+    let (mut pieces, mut first) = (Vec::new(), 0);
+    // The corners of a piece lie side by side, and so do its triangles.
+    for corners in own.chunk_by(|a, b| a == b) {
+        let range = first..first + corners.len();
+        first = range.end;
+        let mut piece = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        for (attribute, values) in joined.attributes().filter(|(attribute, _)| attribute.id != Mesh::ATTRIBUTE_UV_1.id) {
+            let values = match values {
+                VertexAttributeValues::Float32x2(all) => VertexAttributeValues::Float32x2(all[range.clone()].to_vec()),
+                VertexAttributeValues::Float32x3(all) => VertexAttributeValues::Float32x3(all[range.clone()].to_vec()),
+                VertexAttributeValues::Float32x4(all) => VertexAttributeValues::Float32x4(all[range.clone()].to_vec()),
+                _ => continue,
+            };
+            piece.insert_attribute(*attribute, values);
+        }
+        let its = index.iter().filter(|corner| range.contains(corner)).map(|corner| (corner - range.start) as u32);
+        pieces.push((corners[0][0] as usize, piece.with_inserted_indices(Indices::U32(its.collect()))));
+    }
+    pieces
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,15 +142,24 @@ mod tests {
 
     #[test]
     fn each_piece_keeps_its_paint() {
-        let red = Paint { color: Vec3::new(1.0, 0.2, 0.0), more: [0.8, 0.25] };
+        let red = Paint { color: Vec3::new(1.0, 0.2, 0.1), more: [0.8, 0.25] };
         let steel = Paint { color: Vec3::splat(0.6), more: [0.55, 1.5] };
         let joined = join(&[(piece(0.0), red), (piece(5.0), steel)]).unwrap();
         let half = piece(0.0).count_vertices();
         assert_eq!(joined.count_vertices(), half * 2);
         assert_eq!(joined.indices().unwrap().iter().max(), Some(half * 2 - 1));
         let Some(VertexAttributeValues::Float32x4(colors)) = joined.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!() };
-        assert_eq!((colors[0], colors[half]), ([0.5, 0.1, 0.0, 0.25], [0.3, 0.3, 0.3, 0.25]));
+        assert_eq!((colors[0], colors[half]), ([0.5, 0.1, 0.05, 0.25], [0.3, 0.3, 0.3, 0.25]));
         let Some(VertexAttributeValues::Float32x2(own)) = joined.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!() };
+        assert_eq!((own[0], own[half]), ([0.8, 0.25], [0.55, 1.5]));
+        let again: Vec<_> = apart(&joined);
+        assert_eq!(again.len(), 2);
+        assert_eq!(again[1].1.attribute(Mesh::ATTRIBUTE_POSITION), piece(5.0).attribute(Mesh::ATTRIBUTE_POSITION));
+        let corners = |mesh: &Mesh| mesh.indices().unwrap().iter().collect::<Vec<_>>();
+        assert_eq!(corners(&again[1].1), corners(&piece(5.0)));
+        let mut other = join(&[(piece(0.0), red), (piece(5.0), red)]).unwrap();
+        repaint(&mut other, &[(half, red, red), (half, red, steel)]);
+        let Some(VertexAttributeValues::Float32x2(own)) = other.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!() };
         assert_eq!((own[0], own[half]), ([0.8, 0.25], [0.55, 1.5]));
         assert!(join(&[(Mesh::from(Cuboid::from_length(1.0)), red)]).is_none(), "it has no colors to paint over");
     }

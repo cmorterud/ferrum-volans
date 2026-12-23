@@ -28,7 +28,7 @@ use mech_art::{
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
-    places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole},
+    places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
     sky,
     surfaces::Livery,
 };
@@ -62,7 +62,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull))
+            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -78,6 +78,8 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Drum => Place::Drum,
         mech_sim::Place::Refinery => Place::Refinery,
         mech_sim::Place::Glacier => Place::Glacier,
+        mech_sim::Place::Forge => Place::Forge,
+        mech_sim::Place::Tether => Place::Tether,
     }
 }
 
@@ -166,6 +168,7 @@ fn build(
         vents: vents.collect(),
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
+        melts: melts(arena),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -179,6 +182,45 @@ fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
         Block { min: vec3(solid.min), max: vec3(solid.max), ice }
     };
     solids.map(block).collect()
+}
+
+fn melts(arena: &mech_sim::Arena) -> Vec<forge::Melt> {
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let melt = |melt: &mech_sim::Melt| forge::Melt {
+        min: flat(melt.min),
+        max: flat(melt.max),
+        level: melt.level.to_num(),
+        source: flat(melt.source),
+        begins: melt.begins.to_num(),
+    };
+    arena.melts.iter().map(melt).collect()
+}
+
+/// Tells the forge what its ladle is doing, and between two ticks what it would be doing.
+fn pour(mut commands: Commands, sim: Res<Sim>, fixed: Res<Time<Fixed>>, shown: Option<Res<forge::Pour>>) {
+    let now = if sim.world.arena.melts.is_empty() { default() } else { pour_at(sim.world.tick, fixed.overstep_fraction()) };
+    if shown.is_none_or(|shown| *shown != now) {
+        commands.insert_resource(now);
+    }
+}
+
+fn pour_at(tick: u32, past: f32) -> forge::Pour {
+    use mech_sim::Pour;
+    // What is shown lies between the last tick and the one before.
+    let last = tick.saturating_sub(1);
+    let mut shown = forge::Pour::default();
+    match Pour::at(tick) {
+        Pour::Quiet => {}
+        Pour::Glows(part) => shown.glows = part.to_num(),
+        Pour::Falls(part) => shown.falls = Some(part.to_num()),
+    }
+    shown.wave = Pour::wave(tick).map(|front| {
+        let front: f32 = front.to_num();
+        let before = Pour::wave(last).map_or(0.0, |before| before.to_num::<f32>());
+        // A new wave does not come back from where the last one went.
+        if before < front { before + (front - before) * past } else { front }
+    });
+    shown
 }
 
 /// Lets steam rise from the vents. It comes in a burst and drifts off slowly.
@@ -210,6 +252,11 @@ fn pull(time: Res<Time>, sim: Res<Sim>, mut holes: Query<&mut Hole>) {
         }
         hole.warns = blow != Blow::Quiet;
     }
+}
+
+/// Says how far the surge has come, a little further on than the last tick.
+fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
+    commands.insert_resource(sim.surge(fixed.overstep_fraction()));
 }
 
 /// Puts together the body of a mech that hasn't had one.
@@ -487,6 +534,7 @@ fn pose(
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
                 EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
+                EventKind::Shocked { .. } => body.flash = 0.5,
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Struck { .. } => {
                     body.flash = 0.6;
@@ -540,6 +588,7 @@ fn pose(
         spray.now = fx.now;
         spray.velocity = shown.velocity;
         spray.floor = floor_under(&sim, shown.position);
+        spray.wet = spray.floor < 0.5 && sim.world.arena.ground == Stuff::Water;
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Afterburner { charge } => {
@@ -683,6 +732,20 @@ mod tests {
         for block in blocks(&mech_sim::Place::Refinery.arena()) {
             let name = places::refinery::part_name(&block);
             assert!(refinery.contains(&format!("\"{name}\"")), "art/blender/refinery.py has to make {name}");
+        }
+        let own = names("forge.glb");
+        for block in blocks(&mech_sim::Place::Forge.arena()) {
+            let Some(name) = forge::part_name(block.size()) else { continue };
+            let made = own.contains(&format!("\"{name}\"")) || colony.contains(&format!("\"{}\"", block_name(block.size())));
+            assert!(made, "art/blender/forge.py has to make {name}");
+        }
+        // The foot of the cable is one model, and the town is made of the colony's houses.
+        let tether = names("tether.glb");
+        assert!(tether.contains("\"foot\"") && tether.contains("\"climber\""));
+        for block in blocks(&mech_sim::Place::Tether.arena()).iter().filter(|block| !places::tether::is_foot(block)) {
+            let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
+            let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
+            assert!(made, "art/blender/tether.py has to make {own}");
         }
     }
 

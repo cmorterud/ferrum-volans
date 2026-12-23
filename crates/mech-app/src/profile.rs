@@ -31,6 +31,7 @@ use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
 use mech_art::places::Column;
+use mech_art::places::tether::TetherMaterial;
 use mech_art::scars::Scars;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
@@ -548,7 +549,13 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             change::<BattleMaterial>(world, |_, _| true, |_| (), undo);
         }
         Cut::Buildings => {
-            hide::<Or<(With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<FrostMaterial>>, With<Column>)>>(world, undo);
+            type Stands = Or<(
+                With<MeshMaterial3d<ColonyMaterial>>,
+                With<MeshMaterial3d<FrostMaterial>>,
+                With<MeshMaterial3d<TetherMaterial>>,
+                With<Column>,
+            )>;
+            hide::<Stands>(world, undo);
         }
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),

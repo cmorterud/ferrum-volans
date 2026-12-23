@@ -286,6 +286,11 @@ pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal:
     }
 }
 
+/// Plates like the colony's in another color, for the works of a place.
+pub(crate) fn works(t: &Textures, color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
+    surface(&t.hull, color, rough, metal)
+}
+
 /// Something with a picture on it and no bumps.
 pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
     StandardMaterial {
@@ -397,6 +402,18 @@ pub fn rock(t: &Textures, scars: &Scars) -> FrostMaterial {
 pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62), ..default() };
     ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
+}
+
+/// What a mech of long ago is made of now, for one of the names in its model, deep in frost. Seen from far away.
+pub fn long_dead(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
+    let color = match name {
+        "armor" | "bone" => Vec3::new(0.3, 0.36, 0.43),
+        "accent" | "hazard" => Vec3::new(0.2, 0.1, 0.095),
+        _ => Vec3::new(0.08, 0.095, 0.12),
+    };
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.0), ..default() };
+    let base = StandardMaterial { reflectance: 0.35, ..surface(&t.armor, color, 0.8, 0.3) };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 
 /// A colony material for one of the names in the model.

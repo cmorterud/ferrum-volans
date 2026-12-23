@@ -1,7 +1,9 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
-use mech_sim::{Blow, Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{
+    Blow, Current, Event, EventKind, Fp, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World,
+};
 
 /// Metres walked from one footfall to the next.
 const PACE: f32 = 6.5;
@@ -85,11 +87,25 @@ pub struct Director {
     next_warning: f32,
     /// The dodge cue has been given for what is coming, and may be again after this many seconds.
     dodge_wait: f32,
+    /// What the forge's ladle was doing.
+    pour: Pour,
+    /// What the surge was doing, and how far its ring was from here.
+    surge: Current,
+    ring: f32,
 }
 
 impl Director {
     pub fn new(me: usize) -> Self {
-        Self { me, walked: Vec::new(), spinning: Vec::new(), next_warning: 0.0, dodge_wait: 0.0 }
+        Self {
+            me,
+            walked: Vec::new(),
+            spinning: Vec::new(),
+            next_warning: 0.0,
+            dodge_wait: 0.0,
+            pour: Pour::Quiet,
+            surge: Current::Quiet,
+            ring: 0.0,
+        }
     }
 
     /// What one event sounds like, from here.
@@ -138,7 +154,10 @@ impl Director {
                 vec![place(Sound::Armor).level(if mine { 1.25 * hard } else { hard }), there(sounds_of(weapon).1, at)]
             }
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
+            // Ten of these a second while it stands in molten metal.
+            EventKind::Burned { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
+            EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
             // A clap of thunder, right on top of it.
             EventKind::Struck { .. } => {
@@ -155,12 +174,12 @@ impl Director {
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
-                vec![there(Sound::Snap, at).level(0.7 + 0.9 * worn).pitch(1.7 - 0.8 * worn)]
+                vec![there(Sound::IceCrack, at).level(0.6 + 0.8 * worn).pitch(1.25 - 0.5 * worn)]
             }
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
             EventKind::PropBroken { prop, at, .. } => {
                 if world.arena.props()[prop].kind == PropKind::Crust {
-                    return vec![there(Sound::Snap, at).level(1.5).pitch(0.62), there(Sound::Rubble, at).level(1.2).pitch(0.8)];
+                    return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
                     PropKind::Cargo => Sound::Crumple,
@@ -206,6 +225,17 @@ impl Director {
             self.spinning[index] = spins;
         }
 
+        let pour = if world.arena.melts.is_empty() { Pour::Quiet } else { Pour::at(world.tick) };
+        // It hangs high over the middle, and all of the forge has to hear it.
+        let ladle = |sound| Play::at(sound, ears.offset(Vec3Fp::ints(0, 110, 0)));
+        match (self.pour, pour) {
+            (Pour::Quiet, Pour::Glows(_)) => plays.push(ladle(Sound::Bell)),
+            (Pour::Quiet | Pour::Glows(_), Pour::Falls(_)) => plays.push(ladle(Sound::Pour)),
+            _ => {}
+        }
+        self.pour = pour;
+        self.surge(world, ears, &mut plays);
+
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;
         self.next_warning -= seconds;
@@ -223,6 +253,26 @@ impl Director {
             }
         }
         plays
+    }
+
+    /// The surge is heard from the foot of the cable, and its ring where it goes by.
+    fn surge(&mut self, world: &World, ears: &Ears, plays: &mut Vec<Play>) {
+        let now = world.arena.surge.map_or(Current::Quiet, |surge| surge.current(world.tick));
+        // Much of it comes over the water, so that it is a warning all over the arena.
+        let foot = |sound: Sound| Play::at(sound, ears.offset(Vec3Fp::ZERO).map(|part| part * 0.3));
+        let ring = match now {
+            Current::Runs(radius) => float(radius) - ears.at[0].hypot(ears.at[2]),
+            _ => f32::MIN,
+        };
+        match (self.surge, now) {
+            (Current::Quiet, Current::Gathers(_)) => plays.push(foot(Sound::Gather)),
+            (Current::Gathers(_), Current::Runs(_)) => plays.push(foot(Sound::Discharge)),
+            (Current::Runs(_), Current::Runs(_)) if self.ring < 0.0 && ring >= 0.0 => {
+                plays.push(Play::here(Sound::Shock).level(0.5).pitch(0.8));
+            }
+            _ => {}
+        }
+        (self.surge, self.ring) = (now, ring);
     }
 
     /// Everything that goes on, except for the volume and whether the game runs.

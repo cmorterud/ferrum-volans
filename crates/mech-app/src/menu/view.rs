@@ -62,10 +62,26 @@ pub fn showing(place: Place) -> Showing {
         Place::Glacier => Showing {
             name: "Glacier",
             about: "Crevasses 56 m deep under an endless dusk, and thin ice over many of them. Keep moving, or it gives way.",
-            from: Vec3::new(330.0, 190.0, 620.0),
-            to: Vec3::new(20.0, 20.0, 30.0),
+            from: Vec3::new(240.0, 140.0, 610.0),
+            to: Vec3::new(-105.0, 88.0, -90.0),
             picture: include_bytes!("../../assets/places/glacier.jpg"),
             card: include_bytes!("../../assets/places/glacier-card.jpg"),
+        },
+        Place::Forge => Showing {
+            name: "Star Forge",
+            about: "A foundry beside a red star. Molten channels burn any mech that stands in them, and each pour sends a wave of fire down them.",
+            from: Vec3::new(-250.0, 250.0, 780.0),
+            to: Vec3::new(30.0, 90.0, 0.0),
+            picture: include_bytes!("../../assets/places/forge.jpg"),
+            card: include_bytes!("../../assets/places/forge-card.jpg"),
+        },
+        Place::Tether => Showing {
+            name: "The Tether",
+            about: "A flooded plain under a cable to orbit. When the foot of it lights up, get off the water: a surge runs out over it.",
+            from: Vec3::new(300.0, 96.0, 800.0),
+            to: Vec3::new(30.0, 120.0, 0.0),
+            picture: include_bytes!("../../assets/places/tether.jpg"),
+            card: include_bytes!("../../assets/places/tether-card.jpg"),
         },
     }
 }

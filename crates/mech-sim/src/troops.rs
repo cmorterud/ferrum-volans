@@ -290,6 +290,8 @@ impl World {
                 battle.look_ahead(index, self);
             }
             let troop = &mut battle.troops[index];
+            let (at, velocity, grounded) = (troop.position, &mut troop.velocity, &mut troop.grounded);
+            self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, at, velocity, grounded));
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
             if let Some(speed) = troop.walk(&self.tuning, &mut ground) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });
@@ -518,8 +520,7 @@ impl Battle {
         // Without a line to its target it has to come closer, whatever its post is.
         let middle = troop.unit().middle();
         let target = troop.target.map(|target| usize::from(target)).filter(|target| world.is_mech(*target));
-        let hidden =
-            target.map(|target| world.mechs[target].middle()).filter(|at| !world.arena.in_sight(&world.props, middle, *at));
+        let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
         let way = (goal - troop.position).flat();
         if way.length_squared() < wide_mul(THERE, THERE) {
@@ -581,7 +582,7 @@ impl Battle {
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());
         let reach = troop.kind.range(&tuning) * 3 / 2;
-        if (to - from).length_squared() > wide_mul(reach, reach) || !world.arena.in_sight(&world.props, from, to) {
+        if (to - from).length_squared() > wide_mul(reach, reach) || !world.in_sight(from, to) {
             // It costs too much to ask in every tick.
             troop.gun.wait = 20;
             return;

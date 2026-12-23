@@ -133,6 +133,12 @@ fn follow(
 
     // A burn and a full charge rumble for as long as they last.
     let rumble = if mech.burn_ticks > 0 { 0.5 } else { charge * charge * 0.42 };
+    // So does a vent close by, and first it warns.
+    let vents = sim.world.arena.vents.iter().enumerate().map(|(index, vent)| {
+        let away = Vec2::new(vent.at.x.to_num(), vent.at.z.to_num()).distance(shown.position.xz());
+        sim.force(index).sqrt() * 0.55 * (1.0 - away / 130.0).max(0.0)
+    });
+    let rumble = vents.fold(rumble, f32::max);
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);

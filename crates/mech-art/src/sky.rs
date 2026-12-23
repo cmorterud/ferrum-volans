@@ -113,6 +113,11 @@ pub fn follow(camera: Single<&Transform, With<Camera3d>>, mut far: Query<(&mut T
 }
 
 impl SkyImages {
+    /// The cube of stars, for skies that draw them behind something else.
+    pub fn stars(&self) -> Handle<Image> {
+        self.stars.clone()
+    }
+
     pub(crate) fn load(assets: &AssetServer) -> Self {
         let load = |name: &str| assets.load(format!("{}/textures/{name}", crate::ROOT));
         Self {

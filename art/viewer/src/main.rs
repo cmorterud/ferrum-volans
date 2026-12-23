@@ -2,9 +2,12 @@
 //!
 //!     cargo run --release -p art-viewer                          look round it yourself
 //!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
+//!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
+//!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 //!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck
 
+mod ideas;
 mod range;
 mod show;
 
@@ -35,9 +38,10 @@ use mech_art::{
     kit::Kit,
     loose::{self, Loose},
     mech::Mech,
-    models::{self, Models, Workshop},
+    models::{self, Models},
     moves::STEP,
-    sky::{self, SkyImages},
+    places::{Backdrop, Block, Column, Place, Scenery, Vent},
+    sky,
     surfaces::{LIONFISH, RIVAL},
 };
 use show::{LENGTH, Scene, Stage};
@@ -88,7 +92,7 @@ fn main() {
     if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("range")) {
         range::plugin(&mut app);
     }
-    app.add_plugins(ArtPlugin)
+    app.add_plugins((ArtPlugin, MaterialPlugin::<ideas::IdeaMaterial>::default()))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
         .add_systems(Startup, setup)
@@ -103,7 +107,9 @@ fn main() {
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>, job: Option<ResMut<Job>>) {
-    models::load(&mut commands, &assets);
+    let name = job.as_ref().map_or("", |j| j.name.as_str());
+    let own = if ideas::known(name) { Some(assets.load("ideas.glb")) } else { place_of(name).models(&assets) };
+    models::load(&mut commands, &assets, own);
     let camera = commands
         .spawn((
             Camera3d::default(),
@@ -155,37 +161,38 @@ struct Built;
 
 fn furnish(
     mut commands: Commands,
-    mut workshop: Workshop,
-    sky: Res<SkyImages>,
-    camera: Single<Entity, With<Camera3d>>,
-    mut earth: ResMut<Assets<sky::EarthMaterial>>,
+    mut scenery: Scenery,
     mut effects: ResMut<Assets<FxMaterial>>,
-    mut images: ResMut<Assets<Image>>,
+    mut skies: ResMut<Assets<ideas::IdeaMaterial>>,
+    mut fx: ResMut<Fx>,
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
     job: Option<Res<Job>>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
-    commands.entity(*camera).insert(sky.camera());
-    sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
+    let name = job.as_ref().map_or("", |j| j.name.as_str());
+    let on_range = name.starts_with("range");
+    if ideas::known(name) {
+        fx.sun = ideas::raise(name, &mut scenery, &mut skies, &mut commands, root);
+    } else {
+        let place = place_of(name);
+        fx.sun = place.sun();
+        let (blocks, vents) = if on_range { (vec![range::wall()], Vec::new()) } else { stand(place) };
+        debris.set_solids(blocks.iter().map(|block| (block.min, block.max)));
+        scenery.raise(&mut commands, root, place, 1000.0, &blocks, &vents);
+        if place == Place::Colony && !on_range {
+            scenery.workshop.colony(&mut commands, root, colony::landmarks());
+        }
+    }
+    commands.run_system_cached(dress);
+    let workshop = &mut scenery.workshop;
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut scenery.images, fx.sun);
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
-    workshop.colony(&mut commands, root, colony::surroundings(1000.0));
-    if job.as_ref().is_some_and(|j| j.name.starts_with("range")) {
-        let (foot, size) = range::WALL;
-        let wall = (foot - size * Vec3::new(0.5, 0.0, 0.5), foot + size * Vec3::new(0.5, 1.0, 0.5));
-        workshop.arena(&mut commands, root, [wall].into_iter());
-        debris.set_solids([wall].into_iter());
-    } else {
-        workshop.colony(&mut commands, root, colony::landmarks());
-    }
     // On the range it has the guns that throw out casings.
-    let on_range = job.as_ref().is_some_and(|j| j.name.starts_with("range"));
     let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
     workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
-    let name = job.as_ref().map_or("", |j| j.name.as_str());
-    if matches!(name, "" | "duel" | "wear" | "barrage") || name.starts_with("range") {
+    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || name.starts_with("shipfall") {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
@@ -193,6 +200,45 @@ fn furnish(
         PointLight { intensity: 0.0, range: 160.0, color: Color::srgb(1.0, 0.6, 0.32), radius: 1.0, ..default() },
         EngineLight,
     ));
+}
+
+/// The place a picture is of.
+fn place_of(name: &str) -> Place {
+    if name.starts_with("shipfall") { Place::Shipfall } else { Place::Colony }
+}
+
+/// What the simulation has standing there. The colony's own scenes have landmarks instead.
+fn stand(place: Place) -> (Vec<Block>, Vec<Vent>) {
+    if place == Place::Colony {
+        return default();
+    }
+    let arena = mech_sim::Place::Shipfall.arena();
+    let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
+    let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;
+    let blocks = arena.solids.iter().enumerate().map(|(index, solid)| Block {
+        min: vec3(solid.min),
+        max: vec3(solid.max),
+        ice: ice(index),
+    });
+    let vents = arena.vents.iter().map(|vent| Vent {
+        at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
+        radius: vent.radius.to_num(),
+        height: vent.height.to_num(),
+    });
+    (blocks.collect(), vents.collect())
+}
+
+fn dress(
+    mut commands: Commands,
+    backdrop: Res<Backdrop>,
+    camera: Single<Entity, With<Camera3d>>,
+    mut columns: Query<&mut Column>,
+) {
+    backdrop.dress(&mut commands.entity(*camera));
+    // A few of them are blowing.
+    for mut column in &mut columns {
+        column.force = [0.0, 1.0, 0.85, 0.0, 0.6, 1.0, 0.3][column.vent % 7];
+    }
 }
 
 #[derive(Component)]
@@ -353,6 +399,12 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         }
         "charge" => *stage = Stage::new(Scene::Charge, home),
         "barrage" => *stage = Stage::new(Scene::Barrage, home + Vec3::Z * 40.0),
+        _ if ideas::known(name) || name.starts_with("shipfall") => {
+            let (scene, home, target) = ideas::act(name);
+            *stage = Stage::new(scene, home);
+            stage.target = target;
+            m.at = home;
+        }
         "wear" => {
             *stage = Stage::new(Scene::Stand, home);
             stage.damage = 0.62;
@@ -367,6 +419,7 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         "land" => 7.95,
         "barrage" => 3.2,
         "vista" | "hero" | "duel" => 0.6,
+        _ if stage.scene == Scene::Barrage => 3.2,
         _ => 2.4,
     };
     run(stage, m, fx, until);
@@ -382,6 +435,13 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
                 e.grounded = false;
                 e.drive.hover = 1.0;
                 e.drive.damage = 0.5;
+            }
+            _ if ideas::known(name) || name.starts_with("shipfall") => {
+                e.at = stage.target - Vec3::Y * 9.0;
+                e.turn = Quat::from_rotation_y(2.9);
+                e.grounded = false;
+                e.drive.boost = 1.0;
+                e.drive.thrust = 0.8;
             }
             _ => {
                 e.at = Vec3::new(-16.0, 0.0, -46.0);
@@ -404,6 +464,7 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "vista" => (Vec3::new(-40.0, 34.0, 78.0), Vec3::new(60.0, 74.0, -200.0), 66.0),
         "wear" => (Vec3::new(4.5, 6.5, 31.0), Vec3::new(7.4, 9.2, 0.0), 40.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
+        _ if ideas::known(name) || name.starts_with("shipfall") => ideas::view(name, m.at),
         _ => stage.camera(m),
     }
 }

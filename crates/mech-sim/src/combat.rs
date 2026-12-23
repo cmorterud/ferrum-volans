@@ -199,7 +199,7 @@ impl World {
         }
         let (edge, _) = cos_sin(degrees(cone.min(fp_int(90))) as u16);
         let on = way.normalized().dot(look(mech.aim_yaw, mech.aim_pitch));
-        (on >= edge && self.arena.in_sight(&self.props, mech.middle(), other.middle())).then_some(on)
+        (on >= edge && self.in_sight(mech.middle(), other.middle())).then_some(on)
     }
 
     /// Everybody that `index` can lock on to, and the cosines of their angles off the view.

@@ -19,7 +19,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{EventKind, Slot, TICKS_PER_SECOND};
+use mech_sim::{EventKind, Place, Slot, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -27,6 +27,7 @@ use mech_sim::{EventKind, Slot, TICKS_PER_SECOND};
 struct Flights {
     ways: HashMap<u32, Vec3>,
     last_tick: u32,
+    place: Place,
     restarted: bool,
 }
 
@@ -44,11 +45,11 @@ pub fn plugin(app: &mut App) {
 
 fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
     let world = &sim.world;
-    if world.tick < flights.last_tick {
+    if world.tick < flights.last_tick || world.arena.place != flights.place {
         flights.ways.clear();
         flights.restarted = true;
     }
-    flights.last_tick = world.tick;
+    (flights.last_tick, flights.place) = (world.tick, world.arena.place);
     // One that ended this tick stays until the next frame has shown what it did.
     if flights.ways.len() > 4_000 {
         flights.ways.clear();

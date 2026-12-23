@@ -1,0 +1,123 @@
+//! Steam vents: cracks in the ground that go off on a beat, throw up a column of steam, lift any
+//! mech that stands in it, and hide what is behind it.
+
+use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, wide_mul};
+use crate::world::World;
+
+/// Ticks from one eruption of a vent to its next.
+const EVERY: u32 = 780;
+/// For this many ticks before, it rumbles and leaks. Long enough to get onto it or off it.
+const WARNING: u32 = 100;
+/// And for this many it blows.
+const LASTS: u32 = 270;
+/// How fast the steam carries a mech up at the ground. It gets weaker with height.
+const LIFT: Fp = fp_int(120);
+/// How hard it pushes: enough to win against gravity and a landing mech's fall.
+const PUSH: Fp = fp_int(330);
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Vent {
+    pub at: Vec2Fp,
+    pub radius: Fp,
+    /// How high the column reaches.
+    pub height: Fp,
+    /// The tick of its first eruption.
+    pub first: u32,
+}
+
+/// What a vent is doing, and how far through that it is, from 0 to 1.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Blow {
+    Quiet,
+    Rumbles(Fp),
+    Erupts(Fp),
+}
+
+impl Vent {
+    pub fn blow(&self, tick: u32) -> Blow {
+        // Counted from the start of the rumbling, which is never before the game starts.
+        let Some(since) = (tick + WARNING).checked_sub(self.first) else { return Blow::Quiet };
+        let part = |now: u32, all: u32| Fp::from_num(now) / all as i32;
+        match since % EVERY {
+            now if now < WARNING => Blow::Rumbles(part(now, WARNING)),
+            now if now < WARNING + LASTS => Blow::Erupts(part(now - WARNING, LASTS)),
+            _ => Blow::Quiet,
+        }
+    }
+
+    fn erupts(&self, tick: u32) -> bool {
+        matches!(self.blow(tick), Blow::Erupts(_))
+    }
+
+    /// Pushes a mech up if it is in the steam.
+    pub(crate) fn lift(&self, tick: u32, position: Vec3Fp, velocity: &mut Vec3Fp, grounded: &mut bool) {
+        if !self.erupts(tick) || position.y >= self.height || !self.reaches(position.flat()) {
+            return;
+        }
+        let speed = mul(LIFT, Fp::ONE - position.y / self.height * 3 / 4);
+        if velocity.y < speed {
+            velocity.y = approach(velocity.y, speed, per_tick(PUSH));
+            *grounded &= velocity.y <= 0;
+        }
+    }
+
+    fn reaches(&self, at: Vec2Fp) -> bool {
+        let away = at - self.at;
+        away.x.abs() < self.radius && away.z.abs() < self.radius && away.length_squared() < wide_mul(self.radius, self.radius)
+    }
+
+    /// Whether the column stands between two places.
+    fn hides(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
+        // The nearest the line comes to the column's middle, as a share of the line.
+        let (way, off) = ((to - from).flat(), self.at - from.flat());
+        let long = way.length();
+        if long < 1 {
+            return false;
+        }
+        let ahead = way.normalized();
+        let along = off.dot(ahead).clamp(Fp::ZERO, long);
+        let nearest = from.flat() + ahead.scaled(along);
+        let height = from.y + mul(to.y - from.y, along / long);
+        // The edge is too thin to hide anything.
+        let thick = self.radius * 3 / 4;
+        height < self.height && (nearest - self.at).length_squared() < wide_mul(thick, thick)
+    }
+}
+
+impl World {
+    /// Whether nothing solid and no steam stands between two places.
+    pub(crate) fn in_sight(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
+        self.arena.in_sight(&self.props, from, to)
+            && !self.arena.vents.iter().any(|vent| vent.erupts(self.tick) && vent.hides(from, to))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VENT: Vent = Vent { at: Vec2Fp::new(fp_int(100), fp_int(0)), radius: fp_int(20), height: fp_int(200), first: 300 };
+
+    #[test]
+    fn it_warns_before_it_blows_and_then_rests() {
+        assert_eq!(VENT.blow(0), Blow::Quiet);
+        assert_eq!(VENT.blow(300 - WARNING), Blow::Rumbles(Fp::ZERO));
+        assert_eq!(VENT.blow(300), Blow::Erupts(Fp::ZERO));
+        assert_eq!(VENT.blow(300 + LASTS), Blow::Quiet);
+        assert_eq!(VENT.blow(300 + EVERY), Blow::Erupts(Fp::ZERO));
+    }
+
+    #[test]
+    fn it_hides_what_is_behind_it_and_nothing_else() {
+        let hides = |from: [i32; 3], to: [i32; 3]| {
+            let place = |[x, y, z]: [i32; 3]| Vec3Fp::ints(x, y, z);
+            VENT.hides(place(from), place(to))
+        };
+        assert!(hides([0, 10, 0], [200, 10, 0]));
+        assert!(!hides([0, 10, 0], [60, 10, 0]), "short of it");
+        assert!(!hides([0, 10, 30], [200, 10, 30]), "past its side");
+        assert!(!hides([0, 260, 0], [200, 260, 0]), "over it");
+        assert!(hides([0, 260, 0], [200, 10, 0]), "down through it");
+        assert!(!hides([100, 10, 0], [100, 10, 0]));
+    }
+}

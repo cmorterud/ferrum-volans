@@ -45,6 +45,8 @@ pub struct Options {
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
+    /// Where the first fight is.
+    pub arena: mech_sim::Place,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
@@ -55,9 +57,10 @@ pub struct Options {
     pub profile: bool,
 }
 
-const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] [--no-vsync]
-    [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]
-       mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
+const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
+    [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
+    [--no-window WIDTHxHEIGHT]]
+       mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
 
 impl Options {
     /// Whether it plays by itself.
@@ -75,6 +78,13 @@ impl Options {
                 }
                 "--plain" => options.plain = true,
                 "--no-vsync" => options.no_vsync = true,
+                "--arena" => {
+                    let place = args.next().and_then(|name| mech_sim::Place::named(&name));
+                    options.arena = place.ok_or_else(|| {
+                        let names = mech_sim::Place::ALL.map(mech_sim::Place::name);
+                        format!("--arena needs one of: {}", names.join(", "))
+                    })?;
+                }
                 "--autotest" => {
                     let seconds = args.next().and_then(|value| value.parse().ok());
                     options.autotest = Some(seconds.ok_or("--autotest needs a whole number of seconds")?);
@@ -181,10 +191,13 @@ mod tests {
         assert_eq!(options.designs.map(|design| design.unwrap().name), ["Kestrel", "Juggernaut"]);
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
+        assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
         assert!(read("--profile").unwrap().profile);
         for wrong in [
             "--mech",
             "--rival no-such-design",
+            "--arena",
+            "--arena moon",
             "--autotest",
             "--autotest x",
             "--shots out",

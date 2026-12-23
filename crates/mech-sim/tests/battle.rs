@@ -1,7 +1,9 @@
 //! Battles: two sides of a few full mechs and many light ones, played headless.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, fp_int};
+use mech_sim::{
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Solid, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, fp_int,
+};
 
 fn battle(full: usize, light: usize) -> World {
     let side = vec![Loadout::default(); full];
@@ -69,7 +71,7 @@ fn a_battle_is_the_same_every_time_and_from_a_copy() {
         its_bots.step(&mut copy);
     }
     assert_eq!(world.checksum(), copy.checksum());
-    assert_eq!(format!("{:016x}", world.checksum()), "0000000000000000");
+    assert_eq!(format!("{:016x}", world.checksum()), "cbb33fb2e1546351");
 }
 
 #[test]
@@ -117,6 +119,41 @@ fn everyone_starts_on_clear_ground_with_room_around_them() {
             }
         }
     }
+}
+
+#[test]
+fn a_battle_can_be_fought_in_every_place() {
+    for place in Place::ALL {
+        let side = [Loadout::default(); 3];
+        let mut world = World::for_battle(place.arena(), Tuning::default(), [&side, &side], 15);
+        let mut bots = Bots::new(&world, 3);
+        for _ in 0..3_600 {
+            bots.step(&mut world);
+            for (index, unit) in world.units().filter(|(_, unit)| unit.alive) {
+                let inside = |solid: &Solid| {
+                    let above = solid.max.y - unit.position.y > 1 && unit.position.y + unit.size.height > solid.min.y;
+                    above && solid.under(unit.position.flat(), unit.size.radius / 2)
+                };
+                assert!(!world.solids().any(inside), "{index} is in a wall of the {} at {:?}", place.name(), unit.position);
+            }
+        }
+        let battle = world.battle.as_ref().unwrap();
+        assert!(battle.strength.iter().all(|left| left + 5 < battle.full_strength), "{}: {:?}", place.name(), battle.strength);
+    }
+}
+
+#[test]
+fn steam_lifts_a_light_mech() {
+    let mut world = World::for_battle(Place::Shipfall.arena(), Tuning::default(), [&[], &[]], 1);
+    let vent = world.arena.vents[0];
+    let highest = (0..1_000).map(|_| {
+        world.tuning.troop_speed = Fp::ZERO;
+        let troop = troop(&mut world, 0);
+        troop.position = troop.position.with_flat(vent.at);
+        world.step(&[]);
+        troops(&world)[0].position.y
+    });
+    assert!(highest.max().unwrap() > 40);
 }
 
 #[test]

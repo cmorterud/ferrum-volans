@@ -97,18 +97,20 @@ fn orbit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mech_sim::Arena;
+    use mech_sim::Place;
 
     /// The camera goes all the way round, so nothing may stand in its way.
     #[test]
     fn there_is_room_to_walk_round_the_mech() {
         const ROOM: f32 = 45.0;
-        let arena = Arena::colony();
-        let at = vec3(arena.spawns[0].0);
-        for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
-            let (min, max) = (vec3(solid.min), vec3(solid.max));
-            let nearest = at.clamp(min, max);
-            assert!(nearest.distance(at) > ROOM, "something stands {} m away", nearest.distance(at));
+        for arena in Place::ALL.map(Place::arena) {
+            let at = vec3(arena.spawns[0].0);
+            for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
+                let (min, max) = (vec3(solid.min), vec3(solid.max));
+                let nearest = at.clamp(min, max);
+                let place = arena.place.name();
+                assert!(nearest.distance(at) > ROOM, "{place}: something stands {} m away", nearest.distance(at));
+            }
         }
     }
 }

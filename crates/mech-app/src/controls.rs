@@ -9,7 +9,7 @@ use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Bot, Buttons, Input, World};
+use mech_sim::{Bot, Buttons, Input, Place, World};
 use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
@@ -172,6 +172,11 @@ fn window_keys(
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }
+    if keys.just_pressed(KeyCode::KeyN) {
+        let next = (sim.place() as usize + 1) % Place::ALL.len();
+        sim.go_to(Place::ALL[next]);
+        (controls.yaw, controls.pitch) = (0.0, 0.0);
+    }
 }
 
 fn read(
@@ -291,7 +296,7 @@ mod tests {
     #[test]
     fn a_tap_between_ticks_reaches_the_next_tick_once() {
         let mut controls = Controls { tapped: Buttons::QUICK_BOOST, ..default() };
-        let world = Sim::new(default(), &[default(); 2]).world;
+        let world = Sim::new(default(), default(), &[default(); 2]).world;
         assert!(controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
         assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
     }
@@ -299,7 +304,7 @@ mod tests {
     #[test]
     fn angles_reach_the_simulation_the_same_way_round() {
         let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
-        let input = controls.take(&Sim::new(default(), &[default(); 2]).world);
+        let input = controls.take(&Sim::new(default(), default(), &[default(); 2]).world);
         assert_eq!((input.yaw, input.pitch), (0xC000, -0x2000));
     }
 }

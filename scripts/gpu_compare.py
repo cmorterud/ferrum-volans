@@ -32,6 +32,20 @@ def average(numbers):
     return sum(numbers) / len(numbers)
 
 
+def arenas(folder, branch):
+    """The branch's other arenas next to its first one."""
+    names = sorted({path.name.split("-")[1] for path in folder.glob("arena-*-[0-9]")})
+    others = {name: runs for name in names if (runs := rounds(folder, f"arena-{name}"))}
+    if not others:
+        return []
+    lines = ["", "The same run in the branch's other arenas:", ""]
+    lines += [f"| | first arena | {' | '.join(others)} |", "|---|---:|" + "---:|" * len(others)]
+    for label, column in ROWS:
+        cells = [f"{average(values(runs, column)):.2f}" for runs in [branch, *others.values()]]
+        lines.append(f"| {label} | {' | '.join(cells)} |")
+    return lines
+
+
 def report(folder):
     main, branch = rounds(folder, "main"), rounds(folder, "branch")
     if not branch:
@@ -51,6 +65,7 @@ def report(folder):
         apart = max(max(numbers) - min(numbers) for runs in (main, branch) if (numbers := values(runs, column)))
         lines.append(f"| {label} | {'-' if before is None else f'{before:.2f}'} | {after:.2f} | {change} | {apart:.2f} |")
     lines += ["", "The last column is how far apart two runs of the same build were: a change smaller than that says nothing."]
+    lines += arenas(folder, branch)
     return "\n".join(lines) + "\n"
 
 

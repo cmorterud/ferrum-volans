@@ -162,6 +162,10 @@ impl World {
         let mut smashed = Vec::new();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
+                self.arena
+                    .vents
+                    .iter()
+                    .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let tuning = &self.rigs[index].body;

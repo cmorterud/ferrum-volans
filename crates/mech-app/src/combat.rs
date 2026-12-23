@@ -456,7 +456,7 @@ impl Combat {
     }
 
     /// A mech lets go of its core: a ring that races out from it, a flash, and sparks.
-    fn surge(&mut self, at: Vec3, velocity: Vec3, reach: f32, color: Vec3) {
+    fn surge(&mut self, at: Vec3, velocity: Vec3, reach: f32, color: Vec3, light: f32) {
         let speck = Particle {
             at,
             velocity,
@@ -489,7 +489,7 @@ impl Combat {
                 ..speck
             });
         }
-        self.flash(at, color / 5.0, 4.0e8, 0.35);
+        self.flash(at, color / 5.0, light, 0.35);
     }
 
     /// Sparks that a shot tears out of the air beside the player. The line it left is drawn from `whips`.
@@ -724,7 +724,7 @@ fn react(
                     CoreKind::Broadside => Vec3::new(5.0, 2.6, 0.8),
                     CoreKind::Molt => Vec3::new(3.4, 2.8, 2.2),
                 };
-                combat.surge(at, shown.0[event.mech].velocity, if kind == CoreKind::Molt { 70.0 } else { 26.0 }, color);
+                combat.surge(at, shown.0[event.mech].velocity, if kind == CoreKind::Molt { 70.0 } else { 26.0 }, color, 4.0e8);
             }
             EventKind::NearMiss { at, way, close } if event.mech == PLAYER => {
                 let close = close.to_num::<f32>();
@@ -732,15 +732,15 @@ fn react(
             }
             EventKind::NerveFull => {
                 let shown = &shown.0[event.mech];
-                combat.surge(shown.position + Vec3::Y * 10.0, shown.velocity, 18.0, DARING);
+                combat.surge(shown.position + Vec3::Y * 10.0, shown.velocity, 18.0, DARING, 4.0e7);
             }
             EventKind::Reprisal => {
                 let shown = &shown.0[event.mech];
-                combat.surge(shown.position + Vec3::Y * 11.0, shown.velocity, 46.0, DARING);
+                combat.surge(shown.position + Vec3::Y * 11.0, shown.velocity, 46.0, DARING, 1.0e8);
             }
             EventKind::Rammed { other, at, .. } if sim.world.is_mech(other) => {
                 combat.explode(vec3(at), 2.4, Vec3::new(3.0, 2.2, 1.2));
-                combat.surge(vec3(at), Vec3::ZERO, 38.0, Vec3::new(4.0, 2.8, 1.4));
+                combat.surge(vec3(at), Vec3::ZERO, 38.0, Vec3::new(4.0, 2.8, 1.4), 4.0e8);
             }
             EventKind::Pierced { from, to, .. } => {
                 let (from, way) = (vec3(from), (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
@@ -955,7 +955,7 @@ fn burn_and_smoke(
             if mech.nerve.windup > 0 {
                 // All round it is drawn in, and in a moment it comes out again.
                 let middle = shown.position + Vec3::Y * 11.0;
-                combat.flash(middle, DARING / 4.0, 1.6e8, 0.05);
+                combat.flash(middle, DARING / 4.0, 3.5e7, 0.05);
                 for _ in 0..7 {
                     let from = combat.scatter().normalize_or(Vec3::Y) * 24.0;
                     combat.add(Particle {

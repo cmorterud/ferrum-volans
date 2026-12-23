@@ -22,7 +22,9 @@ const SAYS: f32 = 2.2;
 /// No other readout has this color.
 const NERVE: Color = Color::srgb(1.0, 0.38, 0.8);
 const SPEED: Color = Color::srgb(1.0, 0.62, 0.22);
-const EMPTY: Color = Color::srgba(0.75, 0.85, 0.95, 0.16);
+const EMPTY: Color = Color::srgba(0.75, 0.85, 0.95, 0.24);
+/// Round every piece, so that it is seen over snow and fire too.
+const EDGE: Color = Color::srgba(0.0, 0.0, 0.0, 0.45);
 
 #[derive(Component)]
 struct Readouts;
@@ -112,13 +114,22 @@ fn build(mut commands: Commands) {
     commands.spawn((Readouts, whole, Visibility::Hidden)).with_children(|all| {
         for piece in 0..PIECES {
             for (kind, side) in [(Piece::Nerve(piece), 1.0), (Piece::Speed(piece), -1.0)] {
-                all.spawn((kind, centred(12.0, 7.0), on_bracket(piece, side, 0.0), BackgroundColor(EMPTY)));
+                let edge = Outline::new(px(1.5), px(0), EDGE);
+                all.spawn((kind, centred(12.0, 7.0), on_bracket(piece, side, 0.0), BackgroundColor(EMPTY), edge));
             }
         }
         for (kind, side, color) in [(Piece::NerveName, 1.0, NERVE), (Piece::Bonus, -1.0, SPEED)] {
             let at = UiTransform::from_translation(Val2::px(side * beside, below));
             let middle = TextLayout::justify(Justify::Center);
-            all.spawn((kind, Text::default(), small(17.0), TextColor(color), middle, centred(150.0, 22.0), at));
+            all.spawn((
+                kind,
+                Text::default(),
+                small(17.0),
+                TextColor(color.mix(&Color::WHITE, 0.4)),
+                middle,
+                centred(150.0, 22.0),
+                at,
+            ));
         }
         let key = Node {
             flex_direction: FlexDirection::Column,
@@ -203,9 +214,9 @@ fn show(
             Piece::Nerve(index) => {
                 let part = lit(index, charge);
                 let bright = if ready { NERVE.mix(&Color::WHITE, 0.75 * beat) } else { NERVE.with_alpha(0.85) };
-                // All of it flashes, or a flash would be too small to see while it is nearly empty.
-                let resting = EMPTY.mix(&bright, part);
-                let shown = resting.mix(&Color::WHITE, flash.min(1.0) * 0.9);
+                // All of it flashes, or a flash would be too small to see while it is nearly empty. What is filled
+                // flashes more, so that it can be told even in a storm of them.
+                let shown = EMPTY.mix(&bright, part).mix(&Color::WHITE, flash.min(1.0) * (0.3 + 0.6 * part));
                 if let Some(mut color) = color {
                     color.set_if_neq(BackgroundColor(shown));
                 }

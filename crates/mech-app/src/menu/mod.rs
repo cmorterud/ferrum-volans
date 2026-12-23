@@ -257,7 +257,12 @@ fn first_place(menu: Res<Menu>, designs: Res<Designs>, record: Res<Record>, mut 
 impl Menu {
     /// This kind of fight at the chosen place, against whoever was picked.
     fn begins(&self, fight: Fight, last: &Sim, designs: &Designs, record: &Record) -> Sim {
-        let ace = if fight == Fight::Duel { self.rival } else { Some(record.next()) };
+        let ace = match fight {
+            Fight::Duel => self.rival,
+            // Not every time, so that it stays something to see them come.
+            Fight::Battle { .. } => record.surprises().then(|| record.next()),
+            _ => Some(record.next()),
+        };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
         Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(ace, beaten)
     }

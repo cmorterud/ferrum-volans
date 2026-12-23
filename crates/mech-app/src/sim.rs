@@ -196,7 +196,13 @@ impl Sim {
                 let (first, full) = (self.fight.lead(1), usize::from(full));
                 self.world.expect(first + usize::from(full > 1)..first + full, ace, &mechs, beaten, TURNS_UP);
             }
-            Fight::Mission(_) => self.world.expect(1..2, ace, &mechs, beaten, 0),
+            Fight::Mission(_) => {
+                self.world.expect(1..2, ace, &mechs, beaten, 0);
+                // Whoever rains fire from above makes a coast full of guns harder, and an ace is not meant to.
+                if ace == Ace::Merrin {
+                    self.world.set_level(1, Level::Normal);
+                }
+            }
             Fight::Roam => {}
         }
         self

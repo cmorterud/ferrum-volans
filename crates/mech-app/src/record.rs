@@ -11,6 +11,7 @@ use mech_sim::{Ace, EventKind};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "record.toml";
 
@@ -44,6 +45,11 @@ impl Record {
     pub fn next(&self) -> Ace {
         let met = self.wins + self.aces.values().sum::<u32>();
         Ace::ALL[met as usize % Ace::ALL.len()]
+    }
+
+    /// Whether an ace turns up in the battle that begins now: about every other time, and nobody knows when.
+    pub fn surprises(&self) -> bool {
+        SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.subsec_micros() % 2 == 0)
     }
 
     fn win(&mut self) {

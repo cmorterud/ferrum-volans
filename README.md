@@ -474,7 +474,8 @@ back to the defaults.
 
 The top left shows the average, p50, p99 and slowest frame. Every 10 seconds of play, and the whole
 run on the way out, are added to `logs/frame-times.csv`. A freeze over 50 ms is printed with the tick
-it happened at. To compare two builds, use the scripted run:
+it happened at. Each line also says what was played, the tick near which the slowest frame was, and which share of frames
+was late at 60 a second or drawn smaller to keep up. To compare two builds, use the scripted run:
 
 ```bash
 cargo run --release -- --autotest 30 --no-vsync

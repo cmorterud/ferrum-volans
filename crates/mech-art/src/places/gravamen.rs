@@ -100,9 +100,9 @@ fn smooth(x: f32) -> f32 {
 
 pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
     Some(match name {
-        "grave" => works(t, Vec3::new(0.27, 0.272, 0.29), 0.74, 0.3),
-        "grave_dark" => works(t, Vec3::new(0.105, 0.108, 0.122), 0.72, 0.4),
-        "grave_pale" => works(t, Vec3::new(0.52, 0.495, 0.46), 0.8, 0.1),
+        "grave" => works(t, Vec3::new(0.175, 0.19, 0.222), 0.62, 0.45),
+        "grave_dark" => works(t, Vec3::new(0.07, 0.077, 0.095), 0.64, 0.5),
+        "grave_pale" => works(t, Vec3::new(0.33, 0.352, 0.395), 0.62, 0.3),
         "grave_trim" => works(t, Vec3::new(0.56, 0.33, 0.1), 0.6, 0.55),
         "grave_lit" => lit(Vec3::new(2.5, 1.55, 0.68)),
         "grave_hot" => lit(Vec3::new(9.0, 2.5, 0.55)),

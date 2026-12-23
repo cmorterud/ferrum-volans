@@ -14,9 +14,8 @@ import re
 from pathlib import Path
 
 import cape
-import headlong
 from arena import block_box, face_out, out, sides, up
-from kit import SLOT, Part, V, rect_ring
+from kit import SLOT, Part, V, normal_of, rect_ring
 
 SOURCE = Path(__file__).parents[2] / "crates/mech-sim/src/places/gravamen.rs"
 CALM = {"calm": 0.7, "extra": 0.1}
@@ -44,10 +43,37 @@ def finish(p):
 NAMES = {index: name for name, index in SLOT.items()}
 
 
-def strakes(p, quad, tall, long, *rest):
-    """Rows of plates, where there is room for any."""
-    if min((quad[0] - quad[1]).length, (quad[2] - quad[1]).length) > 1.5:
-        headlong.strakes(p, quad, tall, long, *rest)
+def strakes(p, quad, tall, long, paint, h=0.5, gap=0.3, other=None, odds=0.12):
+    """Covers a face with great panels side by side, each as high as the face and made of a few plates whose
+    seams line up. Plates laid in rows with their seams set off, or each in a shade of its own, look like
+    masonry from afar."""
+    rng = p.rng
+    a, b, c, d = quad
+    length, height = (b - a).length, (d - a).length
+    if min(length, height) < 1.5:
+        return
+    n = normal_of(quad)
+    at = lambda x, y: a.lerp(b, x).lerp(d.lerp(c, x), y)
+    u = 0.0
+    while u < length - 0.01:
+        u1 = u + long * rng.uniform(1.5, 3.4)
+        if length - u1 < long * 0.9:
+            u1 = length
+        shade = rng.uniform(0.38, 0.62)
+        rows = max(1, round(height / tall / rng.choice([1.0, 1.6, 2.4])))
+        cuts = [0.0] + sorted((row + rng.uniform(-0.28, 0.28)) / rows for row in range(1, rows)) + [1.0]
+        across = max(1, round((u1 - u) / long / rng.choice([1.0, 1.0, 2.0])))
+        odd = other if other and rng.random() < odds * 1.6 else None
+        first = rng.randrange(rows)
+        for row, (v0, v1) in enumerate(zip(cuts, cuts[1:])):
+            # Now and then one runs through as a single plate.
+            count = 1 if rng.random() < 0.3 else across
+            for i in range(count):
+                s, t = (u + (u1 - u) * i / count) / length, (u + (u1 - u) * (i + 1) / count) / length
+                q = [at(s, v0), at(t, v0), at(t, v1), at(s, v1)]
+                edge = min((q[1] - q[0]).length, (q[2] - q[1]).length)
+                p.plate(q, odd if odd and row == first else paint, h, min(gap, edge * 0.12), min(0.25, edge * 0.06), shade + rng.uniform(-0.05, 0.05), n=n)
+        u = u1
 
 
 # Surfaces --------------------------------------------------------------------------------------
@@ -154,7 +180,7 @@ def ends(p, half, z0, z1, levels):
         z = top
 
 
-def body(p, block, faces, roof="deck", belly=False, cut=6.0):
+def body(p, block, faces, roof="deck", belly=False, cut=8.0):
     """A block. `faces` has what is on each of its sides, by "out", "in", "bow" and "stern": a list of
     levels from the bottom, or nothing for one that is never seen."""
     x, y, w, d, low, high = block
@@ -221,7 +247,7 @@ def house(p, block, lit=0.7):
     x, y, w, d, low, high = block
     tall = high - low
     levels = [(5, dark), (9, windows), (5, trim), (tall * 0.3, plates), (7, windows), (tall * 0.25, pale)] if tall > 40 else [(4, dark), (10, windows), (12, plates)]
-    body(p, block, {name: levels for name in ("bow", "stern", "out", "in")}, "deck", cut=3.0)
+    body(p, block, {name: levels for name in ("bow", "stern", "out", "in")}, "deck", cut=7.0)
     rng = p.rng
     for _ in range(3):
         px, py = x + rng.uniform(-w / 3, w / 3), y + rng.uniform(-d / 3, d / 3)
@@ -236,7 +262,7 @@ JOINT = [(1, torn)]
 
 def rampart(p, blocks):
     main, shoulder, *houses = blocks
-    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": JOINT, "stern": JOINT}, belly=True)
+    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": JOINT, "stern": JOINT}, belly=True, cut=18.0)
     body(p, shoulder, {"out": SHOULDER, "in": SHOULDER, "bow": JOINT, "stern": JOINT})
     # Buttresses down its side, as deep as a house.
     x, y, w, d, low, high = main
@@ -276,7 +302,7 @@ def gallery(p, blocks):
 def stern(p, blocks):
     main, shoulder, tower, ledge, step = blocks
     back = [(30, dark), (30, plates), (16, windows), (40, pale), (12, works), (60, plates), (16, windows), (40, pale), (8, trim), (20, dark)]
-    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": JOINT, "stern": back}, belly=True)
+    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": JOINT, "stern": back}, belly=True, cut=18.0)
     body(p, shoulder, {"out": SHOULDER, "in": SHOULDER, "bow": JOINT, "stern": SHOULDER})
     house(p, tower)
     for block in (ledge, step):
@@ -290,7 +316,7 @@ def stern(p, blocks):
 def prow(p, blocks):
     main, shoulder, tower, chin = blocks
     front = [(24, dark), (40, plates), (14, windows), (60, pale), (10, trim), (40, plates), (14, windows), (50, pale), (16, dark)]
-    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": front, "stern": JOINT}, belly=True)
+    body(p, main, {"out": OUTSIDE, "in": [(1, inner)], "bow": front, "stern": JOINT}, belly=True, cut=18.0)
     body(p, shoulder, {"out": SHOULDER, "in": SHOULDER, "bow": SHOULDER, "stern": JOINT})
     house(p, tower)
     body(p, chin, {name: [(16, dark), (50, pale), (12, windows), (60, plates), (8, trim), (30, pale)] for name in ("out", "in", "bow")}, belly=True)
@@ -543,7 +569,7 @@ def riders():
 
 def section(name, blocks, mirror=False):
     p = Part(name + "_left" if mirror else name, (0, 0, 0), None, 0)
-    p.uv_size = 32.0
+    p.uv_size = 64.0
     make = lock if name.startswith("lock") else globals()[name]
     with p.at(scale=(-1 if mirror else 1, 1, 1)):
         make(p, blocks)

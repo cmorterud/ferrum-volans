@@ -4,6 +4,7 @@
 use crate::Draw;
 use crate::look::{Detailed, Look, Style, art_shows};
 use crate::props::{Piece, Standing, lying};
+use crate::rehearse;
 use crate::sim::{Sim, vec3};
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -119,6 +120,7 @@ pub fn dress(
         };
         for (mesh, material) in parts {
             let both = [material.clone(), workshop.scorched(&material)];
+            rehearse::once(&mut commands, mesh.clone(), both[1].clone());
             let paints = Paints { prop: index, both, scorched: false };
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), paints, ChildOf(cover)));
         }
@@ -133,6 +135,9 @@ pub fn dress(
         vec![(workshop.meshes.add(lump), workshop.paint("ice"))]
     });
     scraps.push(("ice", lumps.collect()));
+    for (mesh, paint) in scraps.iter().flat_map(|(_, all): &(_, Vec<Parts>)| all.iter().flatten()) {
+        rehearse::once(&mut commands, mesh.clone(), paint.clone());
+    }
     let most = scraps.iter().flat_map(|(_, all): &(_, Vec<Parts>)| all).map(Vec::len).max().unwrap_or(0);
     let nothing = (Mesh3d::default(), MeshMaterial3d::<ColonyMaterial>::default());
     for entity in &pieces {

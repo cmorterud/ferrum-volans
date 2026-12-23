@@ -329,7 +329,7 @@ fn track(mut controls: ResMut<Controls>, view: Res<ViewTuning>, sim: Res<Sim>, t
         return;
     };
     let eye = vec3(mech.position) + Vec3::Y * view.camera_up;
-    let way = vec3(sim.world.unit(usize::from(target)).middle()) - eye;
+    let way = vec3(sim.world.seems(PLAYER, usize::from(target)).middle()) - eye;
     let (yaw, pitch) = ((-way.x).atan2(-way.z), way.y.atan2(way.xz().length()));
     let share = 1.0 - (-view.track_rate * time.delta_secs()).exp();
     // The short way round.

@@ -2,12 +2,13 @@
 //! `-behind`, `-left`, `-above`, `-carried` (at rest) or `-half` (half wound, from behind) after the name. The last one has
 //! `-drawn`, `-leap` and `-struck`, for its hammers.
 //! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
+//! `shot wrecklight` has `-bare`, without its cloak.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
 use mech_art::{
     blade::Swing,
-    extras::Extras,
+    extras::{Cloak, Extras},
     kit::{Kit, ZONES, Zone},
     marks::Marks,
     mech::{Drive, Mech},
@@ -128,6 +129,29 @@ pub fn look(name: &str) -> Option<Look> {
                 shoulders: "quiver",
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "wrecklight" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0252, 0.0395, 0.0452),
+                accent: Vec3::new(0.352, 0.181, 0.008),
+                bone: Vec3::new(0.181, 0.205, 0.174),
+                sensor: Vec3::new(4.4, 6.5, 3.4),
+                wear: 0.75,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "souwester",
+                torso: "keelson",
+                arms: "longshore",
+                legs: "wader",
+                engines: "snuffer",
+                right_hand: "gaffer",
+                left_hand: "gaffer",
+                shoulders: "falselight",
+            };
+            let cloak = if name.contains("-bare") { Cloak::Bare } else { Cloak::Full };
+            let extras = Extras { cloak, cloth: Some([0x8a, 0x66, 0x18]), ..Extras::default() };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras })
         }
         _ => None,
     }

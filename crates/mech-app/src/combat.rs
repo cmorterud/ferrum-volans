@@ -11,6 +11,7 @@ use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
 use crate::firebrand::{self, Edges};
+use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
@@ -52,6 +53,8 @@ fn trail_life(weapon: Weapon) -> f32 {
         | Weapon::Hammer
         | Weapon::Sting
         | Weapon::Crescent
+        | Weapon::Harpoon
+        | Weapon::Lure
         | Weapon::Blade => 0.0,
     }
 }
@@ -728,7 +731,7 @@ fn react(
                     Weapon::Missile => combat.muzzle(at, -way, 0.45, Vec3::new(3.0, 1.4, 0.5)),
                     Weapon::Plasma => combat.muzzle(at, way, 0.8, colors.plasma),
                     Weapon::Rotary => combat.muzzle(at, way, 0.7, POWDER),
-                    Weapon::Shell | Weapon::Cluster => combat.muzzle(at, way, 2.6, POWDER),
+                    Weapon::Shell | Weapon::Cluster | Weapon::Harpoon => combat.muzzle(at, way, 2.6, POWDER),
                     Weapon::Scatter => combat.muzzle(at, way, 1.2, POWDER),
                     Weapon::Rocket => combat.muzzle(at, -way, 0.7, Vec3::new(3.0, 1.4, 0.5)),
                     // Those come out of the sky, or out of another shell.
@@ -745,6 +748,7 @@ fn react(
                     | Weapon::Hammer
                     | Weapon::Sting
                     | Weapon::Crescent
+                    | Weapon::Lure
                     | Weapon::Blade => {}
                 }
             }
@@ -868,6 +872,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Ward | Weapon::Blade => combat.explode(at, 3.0 * size, colors.hot),
         // One that fades makes no noise about it.
         Weapon::Crescent => combat.explode(at, 1.2 * size, colors.hot),
+        Weapon::Harpoon => combat.explode(at, 1.0 * size, POWDER),
+        Weapon::Lure => combat.explode(at, 3.0 * size, colors.hot),
         Weapon::Spear => combat.explode(at, 0.9 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
@@ -1202,7 +1208,7 @@ impl Quads {
     }
 
     /// A stripe from `a` to `b` turned toward the camera, `half.0` wide each way at `a` and `half.1` at `b`.
-    fn stripe(&mut self, a: Vec3, b: Vec3, half: (f32, f32), ends: (f32, f32), view: &Transform, colors: (Paint, Paint)) {
+    pub fn stripe(&mut self, a: Vec3, b: Vec3, half: (f32, f32), ends: (f32, f32), view: &Transform, colors: (Paint, Paint)) {
         let middle = (a + b) / 2.0;
         let across = (b - a).cross(view.translation - middle).normalize_or_zero();
         let clear = clear_of(view, middle, half.0.max(half.1));
@@ -1282,7 +1288,7 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, tempest): (Res<Barrage>, Res<Edges>, Res<Tempest>),
+    (barrage, edges, tempest, lines): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>),
     look: Res<look::Look>,
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1390,13 +1396,31 @@ pub(crate) fn draw(
             | Weapon::Fan
             | Weapon::Hammer
             | Weapon::Sting
+            | Weapon::Lure
             | Weapon::Blade => {}
+            // Its line is what shows where it is, and the spear itself is a piece of the mech.
+            Weapon::Harpoon => {
+                let hot = colors.hot.extend(1.0);
+                glow.stripe(at - way * 16.0, at + way * 2.0, (0.2, 1.3), (0.1, 0.9), view, (hot * 0.1, hot * 0.6));
+                if look.shown == Style::Plain {
+                    let ends = (Vec4::splat(0.8), Vec4::splat(1.0));
+                    smoke.stripe(at - way * 4.0, at + way * 4.0, (0.5, 0.9), (0.35, 0.75), view, ends);
+                }
+            }
         }
     }
     for drone in &sim.world.drones {
         let velocity = vec3(drone.velocity);
         let (at, way) = (vec3(drone.position) - velocity * behind, velocity.normalize_or(Vec3::Y));
         let hot = sides.of(drone.owner.into(), Slot::Shoulders.mount()).hot;
+        if sim.world.mechs[usize::from(drone.owner)].has_lamp() {
+            lines::draw_lamp(at, lines::burns(&sim, drone, behind), hot, view, &mut glow);
+            if look.shown == Style::Plain {
+                let ends = (Vec4::splat(0.8), Vec4::splat(1.0));
+                smoke.stripe(at - Vec3::Y * 2.0, at + Vec3::Y * 2.0, (1.4, 1.4), (0.35, 0.75), view, ends);
+            }
+            continue;
+        }
         let flicker = 1.0 + 0.2 * ((drone.id * 29 + sim.world.tick * 7) as f32).sin();
         // Its engines draw the circle it flies.
         let tail = at - velocity * 0.11 * flicker;
@@ -1491,6 +1515,7 @@ pub(crate) fn draw(
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
     firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
+    lines::draw(&lines, |unit| sides.right_hand(unit).hot, now, view, &mut glow, &mut smoke);
     tempest::draw(&tempest, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     if sim.world.has_great_shot() {
         let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
@@ -1563,6 +1588,8 @@ fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &m
             | Weapon::Hammer
             | Weapon::Sting
             | Weapon::Crescent
+            | Weapon::Harpoon
+            | Weapon::Lure
             | Weapon::Blade => (0.0, Vec4::ZERO),
         }
     };

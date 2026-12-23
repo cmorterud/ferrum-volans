@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -138,7 +138,7 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
-        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "shipfall", "drum", "refinery", "forge",
+        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "shipfall", "drum", "refinery", "forge",
         "tether", "headlong", "drift", "cape", "gravamen", "bolt_ons",
     ]
     if "mech" in what:
@@ -204,6 +204,11 @@ if __name__ == "__main__":
         import fiddler
         reset()
         export(fiddler.build_parts(), out / "fiddler.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "wrecklight" in what:
+        import mech
+        import wrecklight
+        reset()
+        export(wrecklight.build_parts(), out / "wrecklight.glb", 1.6, 24, 1.1, mech=mech.build_parts())
     if "shipfall" in what:
         import shipfall
         reset()

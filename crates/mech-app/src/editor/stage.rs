@@ -69,12 +69,15 @@ fn fitting(slot: Option<Slot>, loadout: &Loadout) -> [f32; 4] {
     let (mast, long) = (loadout.get(Slot::Head).id == "masthead", loadout.get(Slot::Legs).id == "outrigger");
     let (dome, storm) = (loadout.get(Slot::Torso).id == "canopy", loadout.weapon(Slot::RightHand) == Weapon::Sting);
     let sword = loadout.weapon(Slot::RightHand) == Weapon::Crescent;
+    let boom = loadout.weapon(Slot::Shoulders) == Weapon::Lure;
     // As high as it hangs over the ground.
     let up = if loadout.floats() { 2.7 } else { 0.0 };
     let [yaw, pitch, distance, height] = match slot {
         Some(Slot::Torso) if dome => [28.0, 4.0, 46.0, 14.0],
         Some(Slot::RightHand | Slot::LeftHand) if storm => [34.0, 5.0, 46.0, 9.6],
         None if dome => [32.0, 4.0, 56.0, 10.4],
+        Some(Slot::Shoulders) if boom => [-34.0, 5.0, 38.0, 15.2],
+        None if boom => [26.0, 4.0, 47.0, 10.6],
         Some(Slot::RightHand) if sword => [44.0, 5.0, 46.0, 8.6],
         None if sword => [30.0, 5.0, 44.0, 9.0],
         Some(Slot::RightHand | Slot::LeftHand) if coil => [64.0, 9.0, 40.0, 14.0],

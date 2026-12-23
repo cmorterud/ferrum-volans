@@ -42,7 +42,7 @@ const fn weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar | Weapon::Drone) {
+    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar | Weapon::Drone | Weapon::Lure) {
         Fits::Shoulders
     } else {
         Fits::Hand
@@ -114,6 +114,13 @@ pub static ITEMS: &[Item] = &[
         3,
         "One great lens held up to a narrow face: it has whoever is straight ahead at once, and nobody else",
         changes![lock_time * "0.5", lock_cone * "0.7", lock_range * "1.05"],
+    ),
+    part(
+        Fits::Head,
+        ("souwester", "Sou'wester"),
+        4,
+        "One good eye and one small one under a wide brim. It sees through any weather, a long way off, and takes its time",
+        changes![lock_range * "1.3", lock_cone * "1.2", lock_time * "1.15"],
     ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
@@ -188,6 +195,13 @@ pub static ITEMS: &[Item] = &[
             turn_speed * "1.15",
             armor_max * "0.96"
         ],
+    ),
+    part(
+        Fits::Torso,
+        ("keelson", "Keelson"),
+        17,
+        "A spine with ribs round it and a coal behind them. It bends where others break, and there isn't much of it to break",
+        changes![stagger_limit * "1.2", turn_speed * "1.2", regen_ground * "1.2", armor_max * "0.95"],
     ),
     Item {
         chest: Some(changes![
@@ -287,6 +301,22 @@ pub static ITEMS: &[Item] = &[
             lunge_reach * "1.2",
             sweep_reach * "1.2",
             quick_speed * "1.05",
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("longshore", "Longshore"),
+        17,
+        "Too long and too thin, and used to hauling: they don't let go when it is shaken, guns kick them half as hard, and what they pull at comes",
+        changes![
+            stagger_limit * "1.06",
+            cannon_recoil * "0.5",
+            shell_recoil * "0.5",
+            scatter_recoil * "0.5",
+            harpoon_recoil * "0.5",
+            harpoon_haul * "1.2",
+            harpoon_reload * "0.9",
+            scatter_reload * "0.93"
         ],
     ),
     //
@@ -412,6 +442,20 @@ pub static ITEMS: &[Item] = &[
             armor_max * "0.96"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("wader", "Wader"),
+        21,
+        "The legs of a wading bird: high, thin and sudden. It is up and away before anybody has seen it bend them",
+        changes![
+            jump_speed * "1.4",
+            boost_accel * "1.2",
+            climb_speed * "1.1",
+            landing_time * "0.6",
+            stagger_limit * "0.94",
+            armor_max * "0.96"
+        ],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -506,6 +550,13 @@ pub static ITEMS: &[Item] = &[
             climb_speed * "0.85",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("snuffer", "Snuffer"),
+        14,
+        "Hoods over the flames, like the cap that puts out a candle: little to see, little to spare, and it hardly drinks",
+        changes![dash_drain * "0.8", quick_cost * "0.8", climb_drain * "0.8", regen_boost * "1.2", burn_speed * "0.94"],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
@@ -617,6 +668,14 @@ pub static ITEMS: &[Item] = &[
          then both at once. They cut missiles and shells out of the air. The left trigger spits plasma from the other sleeve",
         changes![plasma_waves + "-1", plasma_orbs + "-2", plasma_spread * "1.5", plasma_damage * "1.2", plasma_reload * "0.85"],
     ),
+    great_weapon(
+        (Weapon::Harpoon, Weapon::Scatter),
+        ("gaffer", "Gaffer"),
+        20,
+        "A harpoon on a line. Hold it, and the reel hauls whoever is on the hook in to you, and then tears it out again. Stuck in a wall, it \
+         pulls you there. Only a dash snaps the line. The left trigger is a boat gun for whoever arrives",
+        changes![scatter_slugs + "2", scatter_spread * "1.4", scatter_reload * "1.15"],
+    ),
     weapon(
         Weapon::Ward,
         ("floodgate", "Floodgate"),
@@ -719,6 +778,14 @@ pub static ITEMS: &[Item] = &[
             missile_turn * "0.95",
             missile_blast * "0.7"
         ],
+    ),
+    weapon(
+        Weapon::Lure,
+        ("falselight", "False light"),
+        7,
+        "A lamp that leaves its boom and hangs in the air. Whoever has you locked aims at that instead, and so do their missiles. Then it \
+         bursts in their eyes",
+        &[],
     ),
     //
     part(Fits::Nothing, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),

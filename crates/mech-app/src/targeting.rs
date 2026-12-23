@@ -212,9 +212,12 @@ fn place_lock(
     // Once a mission is over its words stand where these would be.
     let fights = mech.alive() && sim.world.mission.as_ref().is_none_or(|mission| mission.outcome.is_none());
     let target = enemy(&sim).filter(|_| fights);
+    let fooled = sim.world.fooled(PLAYER).map(vec3);
     let spot = target.and_then(|target| {
         let middle: f32 = sim.world.unit(target).size.middle.to_num();
-        on_screen(camera, view, shown.0[target].position + Vec3::Y * (middle - 1.0))
+        // On a false light, if that is what is taken for the target.
+        let lamp = fooled.filter(|_| mech.lock_target.map(usize::from) == Some(target));
+        on_screen(camera, view, lamp.unwrap_or(shown.0[target].position + Vec3::Y * middle) - Vec3::Y)
     });
     let lock: f32 = mech.lock.to_num();
     for (mark, mut node, mut visibility, text, transform, children) in &mut marks {
@@ -248,7 +251,7 @@ fn place_lock(
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };
                     (node.left, node.top) = (px(at.x - wide / 2.0), px(at.y + below));
                     if let Some(mut text) = text {
-                        let far = shown.0[target].position.distance(shown.player().position);
+                        let far = fooled.unwrap_or(shown.0[target].position).distance(shown.player().position);
                         // Every 5 m, so that it can be read and isn't laid out again each frame.
                         let words = format!("{:.0} m", (far / 5.0).round() * 5.0);
                         if text.0 != words {

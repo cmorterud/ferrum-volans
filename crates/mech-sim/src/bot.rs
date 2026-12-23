@@ -155,7 +155,7 @@ impl Bot {
         let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
         let foe = target;
-        let target = &world.unit(target);
+        let target = &world.seems(me, target);
         let gap = target.middle() - mech.middle();
         let far = gap.length();
         let sight = world.in_sight(mech.middle(), target.middle());
@@ -578,6 +578,8 @@ impl Bot {
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
                 Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
+                // Until the line is in.
+                Weapon::Harpoon => mech.line.is_some_and(|line| line.to.is_some()) || state.windup > 0,
                 // One cut after another, for as long as there is somebody to cut.
                 Weapon::Crescent => (state.windup > 0 || state.left > 0) && mech.locked && !shut && far < 260,
                 // Let go once there is something to throw back, and nothing more is coming.
@@ -657,6 +659,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
         || world.about_to_be_cut(me)
+        || world.is_hooked(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

@@ -176,9 +176,11 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
-        mech_sim::Weapon::Drone => Weapon::Rotary,
+        mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon => Weapon::Rotary,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
-        mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear => Weapon::Missile,
+        mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear | mech_sim::Weapon::Lure => {
+            Weapon::Missile
+        }
         mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster | mech_sim::Weapon::Hammer => Weapon::Shell,
     }
 }
@@ -187,7 +189,7 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
 fn leaves(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
         // All its slugs go in one great flash.
-        mech_sim::Weapon::Scatter => Weapon::Shell,
+        mech_sim::Weapon::Scatter | mech_sim::Weapon::Harpoon => Weapon::Shell,
         mech_sim::Weapon::Ward => Weapon::Ray,
         of => weapon(of, colors),
     }

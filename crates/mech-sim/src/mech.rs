@@ -4,6 +4,7 @@ use crate::blade::Blade;
 use crate::body;
 use crate::combat::Weapon;
 use crate::cores::Core;
+use crate::harpoon::Line;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
@@ -201,6 +202,8 @@ pub struct Mech {
     /// The ways the middles of its fans of beams point, right hand and left, while they burn.
     pub fans: [Vec3Fp; 2],
     pub core: Core,
+    /// The line of its harpoon, while that is stuck in something.
+    pub line: Option<Line>,
     /// What near misses and speed have given it.
     pub nerve: Nerve,
     pub blade: Blade,
@@ -275,6 +278,7 @@ impl Mech {
             chest: Mount::default(),
             fans: [Vec3Fp::ZERO; 2],
             core: Core::default(),
+            line: None,
             nerve: Nerve::default(),
             blade: Blade::default(),
             wards: [Fp::ZERO; 2],
@@ -404,7 +408,7 @@ impl Mech {
         for mount in &mut self.weapons {
             (mount.windup, mount.left) = (0, 0);
         }
-        self.beam = None;
+        (self.beam, self.line) = (None, None);
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {

@@ -89,6 +89,9 @@ pub struct Drive {
     pub fast: f32,
     /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
     pub drones: [Jet; 6],
+    /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
+    pub lamp: Jet,
+    pub spear: Jet,
 }
 
 /// Where a drone is.
@@ -317,6 +320,9 @@ const STORM: &[Joint] = &[("upper_arm", [26.0, 0.0, 66.0]), ("forearm", [34.0, 0
 const THROW: &[Joint] = &[("upper_arm_L", [74.0, 0.0, -14.0]), ("forearm_L", [16.0, 0.0, 0.0]), ("hand_L", [4.0, 0.0, 0.0])];
 /// The piece that only legs like that have, and how high they hang over the ground and in the air, in metres.
 const KEEL: &str = "keel";
+/// What a lamp on a boom and the spear of a harpoon gun are called.
+const LAMP: &str = "lamp";
+const SPEAR: &str = "harpoon";
 const HUNG: (f32, f32) = (2.7, 0.9);
 /// What is round the fist of a mech that is all sword arm, and what its other arm fires from.
 const CUP: &str = "guard";
@@ -505,6 +511,7 @@ fn quat(a: Vec3) -> Quat {
 fn hangs(name: &str, rest: Vec3, above: Vec3) -> Option<Swing> {
     match name {
         KEEL => Some(Swing::keel()),
+        LAMP => Some(Swing::hose()),
         _ if name.starts_with("cable") || name.starts_with("whip") => Some(Swing::cable(rest, false)),
         _ if name.starts_with("sting") => Some(Swing::cable(above, true)),
         _ => None,
@@ -530,6 +537,15 @@ impl Node {
     fn seat(&self) -> Option<usize> {
         let high: usize = self.base.strip_prefix("drone")?.parse().ok()?;
         Some(high * 2 + usize::from(self.left)).filter(|seat| *seat < 6)
+    }
+
+    /// Where it is, if it is something that leaves the mech.
+    fn sent(&self, drive: &Drive) -> Option<Jet> {
+        match self.base.as_str() {
+            LAMP => Some(drive.lamp),
+            SPEAR => Some(drive.spear),
+            _ => self.seat().map(|seat| drive.drones[seat]),
+        }
     }
 }
 
@@ -1123,9 +1139,8 @@ impl Mech {
                 n.world.translation.y -= (low - self.at.y) * planted;
             }
         }
-        let drones = self.drive.drones;
         for n in &mut self.nodes {
-            match n.seat().map(|seat| drones[seat]) {
+            match n.sent(&self.drive) {
                 Some(Jet::Away(at, turn, size)) => {
                     n.world = Affine3A::from_scale_rotation_translation(Vec3::splat(size), turn, at);
                 }
@@ -1458,8 +1473,7 @@ impl Mech {
     }
 
     fn is_away(&self, n: &Node) -> bool {
-        n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5
-            || n.seat().is_some_and(|seat| self.drive.drones[seat] != Jet::Home)
+        n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5 || n.sent(&self.drive).is_some_and(|jet| jet != Jet::Home)
     }
 
     /// Where a line first meets the mech as it stands now: which part, and the place in the world.
@@ -1510,6 +1524,12 @@ impl Mech {
     /// Gives back the lists its scars were kept in, once it is no longer drawn.
     pub fn let_go(&self, scars: &mut Scars) {
         self.nodes.iter().for_each(|n| scars.no_part(n.scars));
+    }
+
+    /// The end of the spear that its line is tied to, wherever that is.
+    pub fn spear_tail(&self) -> Option<Vec3> {
+        let spear = self.nodes.iter().find(|n| n.base == SPEAR)?;
+        Some(spear.drawn().transform_point3(Vec3::Z * 1.8))
     }
 
     /// The gun in a hand: the end of its barrel, and where an empty casing leaves it and which way.

@@ -78,6 +78,8 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Hammer => ("HAMMERS", "hammers, hold and let go", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Sting => ("STORM", "storm, hold", Color::srgb(0.75, 0.65, 1.0)),
         Weapon::Crescent => ("SWORD", "flying cuts, hold", Color::srgb(1.0, 0.72, 0.4)),
+        Weapon::Harpoon => ("HARPOON", "harpoon, hold", Color::srgb(1.0, 0.82, 0.45)),
+        Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
@@ -171,6 +173,17 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
                 Weapon::Crescent if state.windup > 0 => (1.0 - share(seconds(state.windup), own.crescent_windup), Color::WHITE),
                 Weapon::Crescent if state.left > 0 => (share(f32::from(state.left), own.crescent_cuts), color),
                 Weapon::Crescent => (loaded(state.wait, own.crescent_reload), color),
+                // White for as long as somebody is on the hook, and how long it still holds.
+                Weapon::Harpoon if mech.line.is_some() => {
+                    let age = mech.line.map_or(0, |line| line.age);
+                    (1.0 - share(seconds(age), own.harpoon_hold), Color::WHITE)
+                }
+                Weapon::Harpoon => (loaded(state.wait, own.harpoon_reload), color),
+                // White as it burns down.
+                Weapon::Lure if let Some(lamp) = sim.world.lamp_of(PLAYER) => {
+                    (1.0 - share(seconds(lamp.age), own.lure_burn), Color::WHITE)
+                }
+                Weapon::Lure => (loaded(state.wait, own.lure_reload), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),

@@ -9,6 +9,7 @@ use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
+use crate::harpoon::Line;
 use crate::lanes::Ride;
 use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
@@ -156,6 +157,23 @@ pub enum EventKind {
     Stung {
         to: Vec3Fp,
         foe: bool,
+    },
+    /// Its harpoon is stuck there, in a foe or in something solid.
+    Hooked {
+        at: Vec3Fp,
+        foe: bool,
+    },
+    /// And now it isn't: it was torn out of whoever it was in, or the line is just gone.
+    LineGone {
+        at: Vec3Fp,
+        torn: bool,
+    },
+    /// Its lamp left the boom, and burst.
+    LampSent {
+        at: Vec3Fp,
+    },
+    LampBurst {
+        at: Vec3Fp,
     },
     /// Its hammers went off, and the air burst this far in front of them.
     Hammered {
@@ -431,6 +449,8 @@ impl World {
             "hammer" => carried(Weapon::Hammer),
             "sting" => carried(Weapon::Sting),
             "crescent" => carried(Weapon::Crescent),
+            "harpoon" => carried(Weapon::Harpoon),
+            "lure" => carried(Weapon::Lure),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
@@ -578,6 +598,7 @@ impl World {
                 chest,
                 fans,
                 core,
+                line,
                 nerve,
                 blade,
                 wards,
@@ -611,6 +632,11 @@ impl World {
                 sum.fp(core.charge);
                 sum.add(i64::from(core.left));
                 sum.add(i64::from(core.molted));
+            }
+            if let Some(Line { at, to, age }) = line {
+                sum.vec3(*at);
+                sum.add(to.map_or(-1, i64::from));
+                sum.add(i64::from(*age));
             }
             if self.tuning.rewards_nerve() {
                 sum.fp(nerve.charge);

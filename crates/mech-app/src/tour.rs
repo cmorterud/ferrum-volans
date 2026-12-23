@@ -101,8 +101,9 @@ fn steps() -> Vec<Step> {
 
 /// Every page of the hangar, and a few things changed on the way.
 fn hangar() -> Vec<Step> {
-    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(Enter), Rest(1.0), Shot("hangar")];
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(ArrowDown), Rest(0.4)];
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
+    steps.extend([Press(Enter), Rest(1.0), Shot("hangar")]);
     steps.extend([Press(ArrowLeft), Rest(0.4)]);
     // Halves, seen before they are picked, and then a part by itself.
     steps.extend(down(5).chain([Press(ArrowRight), Rest(0.1)]).chain(down(4)).chain([
@@ -130,6 +131,21 @@ fn hangar() -> Vec<Step> {
     steps.extend(next(1).chain(down(2)).chain([Rest(1.4), Shot("hangar-emblem-on-chest"), Press(Enter)]));
     steps.extend(next(1).chain(down(19)).chain([Rest(1.4), Shot("hangar-ink"), Press(Escape)]));
     steps.extend(down(1).chain([Rest(1.4), Shot("hangar-victories"), Press(ArrowLeft), Rest(0.2)]));
+    // On to what it wears.
+    steps.extend([Press(ArrowRight), Rest(0.1)]);
+    steps.extend(down(2).chain([Rest(1.4), Shot("hangar-crest"), Press(Enter)]));
+    for (name, kind) in [
+        ("hangar-antennas", 3),
+        ("hangar-plates", 1),
+        ("hangar-cables", 2),
+        ("hangar-fins", 2),
+        ("hangar-skirts", 3),
+        ("hangar-cloak", 2),
+        ("hangar-cloth", 4),
+    ] {
+        steps.extend(next(1).chain(down(kind)).chain([Rest(1.4), Shot(name), Press(Enter)]));
+    }
+    steps.extend([Rest(0.2), Press(ArrowLeft), Rest(0.2)]);
     // And to the poses.
     for name in ["pose-aim", "pose-landed", "pose-boost", "pose-launch", "pose-hover", "pose-flight"] {
         steps.extend([Press(ArrowRight), Rest(0.1)].into_iter().chain(down(1)).chain([Rest(2.2), Shot(name), Press(Enter)]));

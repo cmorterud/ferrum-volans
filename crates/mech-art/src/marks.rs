@@ -486,6 +486,36 @@ pub(crate) fn chest(markings: &Mesh, marks: &Marks) -> Option<Mesh> {
     Some(mesh)
 }
 
+/// Markings with those moved out that `over` would cover, onto that. Nothing if it covers none.
+pub(crate) fn onto(markings: &Mesh, over: &Shape) -> Option<Mesh> {
+    /// How far off a cover can be, and how far markings stay over what they are on, in meters.
+    const REACH: f32 = 2.0;
+    const CLEAR: f32 = 0.02;
+    let mut mesh = markings.clone();
+    let Some(VertexAttributeValues::Float32x3(outs)) = markings.attribute(Mesh::ATTRIBUTE_NORMAL) else { return None };
+    let Some(VertexAttributeValues::Float32x3(corners)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return None };
+    let mut moved = Vec::new();
+    // Every marking is four corners.
+    for (index, corners) in corners.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let out = Vec3::from(outs[index * 4]).normalize_or(Vec3::X);
+        let all = corners.map(Vec3::from);
+        let middle = all.iter().sum::<Vec3>() / 4.0;
+        let covered = |at: Vec3| over.first_touch(at + out * REACH, -out, REACH, 0.0).map(|touch| REACH - touch.far);
+        // Flat on the highest of what is under it.
+        let lift = all.into_iter().chain([middle]).filter_map(covered).reduce(f32::max);
+        if let Some(lift) = lift.filter(|_| covered(middle).is_some()) {
+            corners.iter_mut().zip(all).for_each(|(corner, at)| *corner = (at + out * (lift + CLEAR)).to_array());
+            moved.push(index);
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        // They go when the plate does.
+        let of = |index: &usize| index * 4..index * 4 + 4;
+        moved.iter().flat_map(of).for_each(|corner| colors[corner][3] = colors[corner][3].min(0.5));
+    }
+    (!moved.is_empty()).then_some(mesh)
+}
+
 /// A marking that the model of a part doesn't have, laid over the plates that are there.
 pub(crate) struct Added {
     cell: Cell,

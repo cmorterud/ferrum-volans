@@ -3,6 +3,7 @@
 use crate::design::Coat;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
+use mech_art::extras::{Antennas, Cables, Cloak, Crest, Fins, Plates, Skirts};
 use mech_art::marks::{Emblem, Spot};
 
 /// What can be painted a color.
@@ -124,6 +125,57 @@ pub const EMBLEMS: Kinds<Emblem> = &[
     ("None", "", Some(Emblem::Blank)),
 ];
 
+/// What can be left off altogether, which is the first of each.
+type Worn<T> = &'static [(&'static str, &'static str, T)];
+
+pub const CRESTS: Worn<Crest> = &[
+    ("None", "", Crest::Bare),
+    ("Keel", "one tall blade, raked back", Crest::Keel),
+    ("Quills", "banded spines, like the fish on the shoulder", Crest::Quills),
+    ("Hood", "three rows of plates round the back of the head", Crest::Hood),
+];
+
+pub const FINS: Worn<Fins> = &[
+    ("None", "", Fins::Bare),
+    ("Blades", "a long one on the side of each engine", Fins::Blades),
+    ("Strakes", "three short ones there", Fins::Strakes),
+    ("Heels", "low on the outside of the legs", Fins::Heels),
+];
+
+pub const ANTENNAS: Worn<Antennas> = &[
+    ("None", "", Antennas::Bare),
+    ("Whips", "two long rods that bend as it goes", Antennas::Whips),
+    ("Mast", "a stout one with a dish", Antennas::Mast),
+    ("Both", "the mast, and one rod beside it", Antennas::Both),
+];
+
+pub const PLATES: Worn<Plates> = &[
+    ("None", "", Plates::Bare),
+    ("Slabs", "a second skin over each shoulder", Plates::Slabs),
+    ("Door", "a shield over the left arm, off some hangar", Plates::Door),
+    ("Barbs", "hooked blades", Plates::Barbs),
+];
+
+pub const SKIRTS: Worn<Skirts> = &[
+    ("None", "", Skirts::Bare),
+    ("Tassets", "plates in front and at the hips, one hung from the other", Skirts::Tassets),
+    ("Tails", "a long one behind each leg", Skirts::Tails),
+    ("Both", "", Skirts::Both),
+];
+
+pub const CABLES: Worn<Cables> = &[
+    ("None", "", Cables::Bare),
+    ("Loops", "bundles from the chest to the back", Cables::Loops),
+    ("Torn", "thick hoses that swing loose, with the plug still on", Cables::Torn),
+];
+
+pub const CLOAKS: Worn<Cloak> = &[
+    ("None", "", Cloak::Bare),
+    ("Half", "over the left arm", Cloak::Half),
+    ("Full", "over both arms", Cloak::Full),
+    ("Tails", "two long ones from the backs of the shoulders", Cloak::Tails),
+];
+
 pub const SPOTS: &[(&str, &str, Spot)] = &[
     ("Shoulders", "the number stays on the chest", Spot::Shoulders),
     ("Chest", "in place of the number there", Spot::Chest),
@@ -216,6 +268,16 @@ mod tests {
         all(FINISHES, Finish::ALL);
         all(WEATHERS, Weather::ALL);
         all(EMBLEMS, Emblem::ALL);
+        fn worn<T: Copy + PartialEq + std::fmt::Debug>(kinds: Worn<T>, known: &[T]) {
+            assert_eq!(kinds.iter().map(|(.., kind)| *kind).collect::<Vec<_>>(), known);
+        }
+        worn(CRESTS, Crest::ALL);
+        worn(FINS, Fins::ALL);
+        worn(ANTENNAS, Antennas::ALL);
+        worn(PLATES, Plates::ALL);
+        worn(SKIRTS, Skirts::ALL);
+        worn(CABLES, Cables::ALL);
+        worn(CLOAKS, Cloak::ALL);
         assert_eq!(SPOTS.iter().map(|(.., spot)| *spot).collect::<Vec<_>>(), Spot::ALL);
     }
 

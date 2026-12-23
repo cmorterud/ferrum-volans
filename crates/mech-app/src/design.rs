@@ -7,6 +7,7 @@ use crate::aces;
 use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
+use mech_art::extras::{Antennas, Cables, Cloak, Crest, Extras, Fins, Plates, Skirts};
 use mech_art::kit::{Kit, ZONES, Zone};
 use mech_art::marks::{Emblem, Marks, Spot};
 use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
@@ -30,6 +31,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("weathervane", include_str!("../../../designs/weathervane.toml")),
     ("falconer", include_str!("../../../designs/falconer.toml")),
     ("undertow", include_str!("../../../designs/undertow.toml")),
+    ("highwayman", include_str!("../../../designs/highwayman.toml")),
+    ("portcrane", include_str!("../../../designs/portcrane.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -91,6 +94,11 @@ impl Designs {
         let design = self.shown(role.side);
         let wins = if role.side == 0 && design.victories { self.wins } else { 0 };
         Marks { wins, ..design.marks.clone() }
+    }
+
+    /// What a full mech wears. The hired ones wear nothing, so that a large battle draws no more than it has to.
+    pub fn extras(&self, role: Role) -> Extras {
+        if role.place > 0 { Extras::default() } else { self.shown(role.side).extras }
     }
 
     pub fn loadouts(&self) -> [Loadout; 2] {
@@ -183,6 +191,8 @@ pub struct Design {
     pub marks: Marks,
     /// Whether it wears a mark for each win.
     pub victories: bool,
+    /// What is bolted onto it, and its cloak.
+    pub extras: Extras,
 }
 
 impl Default for Design {
@@ -193,6 +203,7 @@ impl Default for Design {
             paint: Paint::default(),
             marks: Marks::default(),
             victories: true,
+            extras: Extras::default(),
         }
     }
 }
@@ -467,6 +478,11 @@ impl Design {
                         design.mark(mark, value)?;
                     }
                 }
+                ("extras", toml::Value::Table(extras)) => {
+                    for (place, value) in extras {
+                        design.wear(place, value)?;
+                    }
+                }
                 _ => return Err(format!("{key} is not something a design has, or not in the right form")),
             }
         }
@@ -520,6 +536,46 @@ impl Design {
         marks
     }
 
+    fn wear(&mut self, place: &str, value: &toml::Value) -> Result<(), String> {
+        let extras = &mut self.extras;
+        match place {
+            "crest" => extras.crest = kind(place, value, Crest::ALL, Crest::id)?.unwrap_or_default(),
+            "fins" => extras.fins = kind(place, value, Fins::ALL, Fins::id)?.unwrap_or_default(),
+            "antennas" => extras.antennas = kind(place, value, Antennas::ALL, Antennas::id)?.unwrap_or_default(),
+            "plates" => extras.plates = kind(place, value, Plates::ALL, Plates::id)?.unwrap_or_default(),
+            "skirts" => extras.skirts = kind(place, value, Skirts::ALL, Skirts::id)?.unwrap_or_default(),
+            "cables" => extras.cables = kind(place, value, Cables::ALL, Cables::id)?.unwrap_or_default(),
+            "cloak" => extras.cloak = kind(place, value, Cloak::ALL, Cloak::id)?.unwrap_or_default(),
+            "cloth" => extras.cloth = Some(color_of(place, value)?.to_u8_array_no_alpha()),
+            _ => {
+                let known = "crest, fins, antennas, plates, skirts, cables, cloak, cloth";
+                return Err(format!("{place} is not among the extras. These are: {known}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// What it wears.
+    fn write_extras(&self) -> toml::Table {
+        let Extras { crest, fins, antennas, plates, skirts, cables, cloak, cloth } = self.extras;
+        let worn = [
+            ("crest", crest.id()),
+            ("fins", fins.id()),
+            ("antennas", antennas.id()),
+            ("plates", plates.id()),
+            ("skirts", skirts.id()),
+            ("cables", cables.id()),
+            ("cloak", cloak.id()),
+        ];
+        let none = Crest::default().id();
+        let mut extras: toml::Table =
+            worn.into_iter().filter(|(_, id)| *id != none).map(|(place, id)| (place.into(), id.into())).collect();
+        if let Some([r, g, b]) = cloth {
+            extras.insert("cloth".into(), Srgba::rgb_u8(r, g, b).to_hex().into());
+        }
+        extras
+    }
+
     /// The text that [`Self::read`] turns back into this.
     pub fn write(&self) -> String {
         let mut parts = toml::Table::new();
@@ -533,6 +589,10 @@ impl Design {
         let marks = self.write_marks();
         if !marks.is_empty() {
             design.insert("marks".into(), marks.into());
+        }
+        let extras = self.write_extras();
+        if !extras.is_empty() {
+            design.insert("extras".into(), extras.into());
         }
         design.to_string()
     }
@@ -637,6 +697,25 @@ mod tests {
     }
 
     #[test]
+    fn what_it_wears_is_kept_and_only_what_was_picked() {
+        let text = "[extras]\ncrest = \"quills\"\nfins = \"heels\"\nantennas = \"mast\"\nplates = \"door\"
+            skirts = \"tails\"\ncables = \"torn\"\ncloak = \"half\"\ncloth = \"#334455\"";
+        let design = Design::read(text).unwrap();
+        let extras = design.extras;
+        assert_eq!((extras.crest, extras.fins, extras.antennas), (Crest::Quills, Fins::Heels, Antennas::Mast));
+        assert_eq!((extras.plates, extras.skirts, extras.cables), (Plates::Door, Skirts::Tails, Cables::Torn));
+        assert_eq!((extras.cloak, extras.cloth), (Cloak::Half, Some([0x33, 0x44, 0x55])));
+        assert_eq!(Design::read(&design.write()).unwrap(), design);
+        assert!(!Design::default().write().contains("extras"));
+        assert_eq!(Design::read("[extras]\ncrest = \"none\"").unwrap().extras, Extras::default());
+        // The parts it is made of are the same, and so it plays the same.
+        assert_eq!(design.loadout, Loadout::default());
+        let designs = Designs::named(&[Some(design), None]);
+        let [own, hired] = [0, 1].map(|place| designs.extras(Role { side: 0, place }));
+        assert_eq!((own, hired), (extras, Extras::default()));
+    }
+
+    #[test]
     fn only_the_player_wears_the_wins() {
         let mut designs = Designs::named(&[None, None]);
         let role = |side, place| Role { side, place };
@@ -663,6 +742,8 @@ mod tests {
             ("[marks]\nnumber = 100", "from 0 to 99"),
             ("[marks]\nemblem = \"cat\"", "one of these, in quotes: lionfish"),
             ("[marks]\ntail = 3", "is not a mark"),
+            ("[extras]\ncrest = \"hat\"", "one of these, in quotes: none, keel"),
+            ("[extras]\nhat = 1", "is not among the extras"),
             ("speed = 9", "speed is not something"),
             ("[parts", "TOML"),
         ] {

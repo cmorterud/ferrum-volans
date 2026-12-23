@@ -1,9 +1,11 @@
 //! The mech's joints: how it stands, and how each part follows with its own weight.
 
+use crate::cloak::{Around, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::kit::GREAT;
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
+use crate::swing::{Moves, Swing};
 use bevy::{math::Affine3A, prelude::*};
 use std::{f32::consts::TAU, sync::Arc};
 
@@ -273,6 +275,8 @@ struct Node {
     shape: Arc<Shape>,
     /// The number of its list of scars, or 0.
     scars: u32,
+    /// It moves by itself.
+    swing: Option<Swing>,
 }
 
 #[derive(Component, Clone)]
@@ -283,9 +287,20 @@ pub struct Mech {
     pub turn: Quat,
     /// Whether the feet are on the deck, in which case the hips ride at whatever height that takes.
     pub grounded: bool,
-    /// How fast it goes, and what is under it. Only four legs, which are put down one by one, ask.
+    /// How fast it goes, for whatever hangs from it, and for four legs, which are put down one by one.
     pub going: Vec3,
+    /// What is under it. Only four legs ask.
     pub ground: Ground,
+    /// In open space nothing hangs down.
+    pub weightless: bool,
+    pub cloak: Option<Drape>,
+    /// How far the cloak is asked to stream out to the sides, 0 to 1, over what the wind does.
+    pub spread: f32,
+    /// How fast it went one step ago, and when its cloak was moved last.
+    went: Vec3,
+    cloak_went: Vec3,
+    /// How long ago that was, in seconds.
+    waited: f32,
     pub flash: f32,
     /// Damage on top of the drive's, by the place that was hit.
     pub hurt: [f32; PLACES],
@@ -316,6 +331,8 @@ pub struct Piece {
     pub entity: Entity,
     pub shape: Arc<Shape>,
     pub scars: u32,
+    /// How it moves, if it does so by itself.
+    pub swing: Option<Swing>,
 }
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
@@ -399,6 +416,7 @@ impl Mech {
                         entity: p.entity,
                         shape: p.shape,
                         scars: p.scars,
+                        swing: p.swing,
                         name: p.name,
                     });
                 } else {
@@ -418,6 +436,12 @@ impl Mech {
             grounded: true,
             going: Vec3::ZERO,
             ground: Ground::default(),
+            weightless: false,
+            cloak: None,
+            spread: 0.0,
+            went: Vec3::ZERO,
+            cloak_went: Vec3::ZERO,
+            waited: 0.0,
             flash: 0.0,
             hurt: [0.0; PLACES],
             spin: 0.0,
@@ -441,11 +465,18 @@ impl Mech {
         for node in &mut self.nodes {
             if let Some(same) = other.nodes.iter().find(|same| same.name == node.name) {
                 (node.angle, node.speed) = (same.angle, same.speed);
+                if let (Some(swing), Some(same)) = (&mut node.swing, &same.swing) {
+                    swing.take_over(same);
+                }
             }
         }
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
         self.points = other.points;
+        (self.weightless, self.went, self.cloak_went) = (other.weightless, other.went, other.cloak_went);
+        if let (Some(cloak), Some(same)) = (&mut self.cloak, &other.cloak) {
+            cloak.take_over(same);
+        }
         (self.going, self.ground) = (other.going, other.ground.clone());
         match (&mut self.four, &other.four) {
             (Some((four, _)), Some((same, _))) => *four = same.clone(),
@@ -590,7 +621,70 @@ impl Mech {
         }
         let change = if self.grounded { dt / 0.07 } else { -dt / 0.3 };
         self.planted = (self.planted + change).clamp(0.0, 1.0);
-        self.settle(dt);
+        let change = (self.going - self.went) / dt.max(1e-4);
+        let fall = if self.weightless { 0.0 } else { FALLS };
+        let moves = Moves { going: self.going, change, fall, time: self.time };
+        self.went = self.going;
+        self.settle(dt, &moves);
+        self.waited += dt;
+    }
+
+    /// Moves the cloak on by as much as the joints were since the last time. Once a frame is enough for it, however
+    /// many steps those take.
+    pub(crate) fn drape(&mut self) {
+        /// It doesn't make up for more than this, in seconds, and goes no further than that in one step.
+        const MOST: f32 = 0.05;
+        const LONG: f32 = 0.025;
+        let waited = std::mem::take(&mut self.waited);
+        let went = std::mem::replace(&mut self.cloak_went, self.going);
+        let Some(mut cloak) = self.cloak.take() else { return };
+        if waited > 1e-4 {
+            let change = (self.going - went) / waited;
+            let fall = if self.weightless { 0.0 } else { FALLS };
+            let around = self.around(Moves { going: self.going, change, fall, time: self.time });
+            let steps = (waited.min(MOST) / LONG).ceil();
+            (0..steps as u32).for_each(|_| cloak.step(&around, waited.min(MOST) / steps));
+        }
+        self.cloak = Some(cloak);
+    }
+
+    /// What there is round a cloak, with all places counted from where the mech is.
+    fn around(&self, moves: Moves) -> Around {
+        /// What the cloth lies on. A box round a part is larger than the part, so they are taken a bit smaller.
+        const UNDER: [(&str, Vec3); 7] = [
+            ("shoulder", Vec3::new(0.86, 0.8, 0.86)),
+            ("upper_arm", Vec3::splat(0.9)),
+            ("forearm", Vec3::new(0.86, 0.95, 0.86)),
+            ("thigh", Vec3::new(0.86, 0.95, 0.86)),
+            ("shin", Vec3::new(0.84, 0.95, 0.84)),
+            ("skirt_side", Vec3::splat(0.95)),
+            ("engine", Vec3::new(0.8, 0.9, 0.8)),
+        ];
+        let from_here = |place: Affine3A| Affine3A { translation: place.translation - bevy::math::Vec3A::from(self.at), ..place };
+        let solid = |n: &Node| {
+            let (_, share) = UNDER.iter().find(|(part, _)| n.base.starts_with(part))?;
+            let (low, high) = n.shape.bounds()?;
+            let place = from_here(n.drawn() * Affine3A::from_translation((low + high) / 2.0));
+            Some(Solid { place, half: (high - low) / 2.0 * *share, left: n.left })
+        };
+        let shoulder = |left: bool| self.nodes.iter().find(|n| n.base == "shoulder" && n.left == left);
+        let [right, left] = self.exhausts();
+        let wash = |(mouth, way, wide): (Vec3, Vec3, f32), left: bool| Wash {
+            mouth: mouth - self.at,
+            way,
+            wide,
+            thrust: self.drive.thrust.min(1.6),
+            left,
+        };
+        Around {
+            shoulders: [false, true].map(|left| shoulder(left).map_or(Affine3A::IDENTITY, |n| from_here(n.drawn()))),
+            solids: self.nodes.iter().filter_map(solid).collect(),
+            washes: [wash(right, false), wash(left, true)],
+            right: self.direction("torso", Vec3::X),
+            moves,
+            spread: self.spread,
+            damage: self.drive.damage,
+        }
     }
 
     /// Turns an engine from where the stance has it toward the way it should blow.
@@ -608,7 +702,7 @@ impl Mech {
         self.nodes[i].world.matrix3 = bevy::math::Mat3A::from_quat(*swing) * world.matrix3;
     }
 
-    fn settle(&mut self, dt: f32) {
+    fn settle(&mut self, dt: f32, moves: &Moves) {
         let root = Affine3A::from_rotation_translation(self.turn, self.at);
         let hips = self.four.as_mut().map(|(four, _)| {
             let (at, turn, going, grounded) = (self.at, self.turn, self.going, self.grounded);
@@ -617,9 +711,10 @@ impl Mech {
             four.hips_at(&now)
         });
         for i in 0..self.nodes.len() {
+            let up = self.nodes[i].parent.map_or(root, |p| self.nodes[p].world);
+            let swung = self.nodes[i].swing.as_mut().map(|swing| swing.step(up.to_scale_rotation_translation().1, moves, dt));
             let n = &self.nodes[i];
-            let r = self.local(n);
-            let up = n.parent.map_or(root, |p| self.nodes[p].world);
+            let r = swung.unwrap_or_else(|| self.local(n));
             self.nodes[i].world = match hips {
                 Some(hips) if n.parent.is_none() => hips * Affine3A::from_quat(r),
                 _ => up * Affine3A::from_rotation_translation(r, n.rest + self.slid(n)),
@@ -855,11 +950,13 @@ impl Mech {
     /// Every part's name, entity and place. Parts are drawn where the joints put them, so their
     /// entities have no parents of their own.
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
-        self.nodes.iter().map(|n| {
+        let parts = self.nodes.iter().map(|n| {
             let mut place = Transform::from_matrix(Mat4::from(n.world));
             place.scale *= n.bulk;
             (n.name.as_str(), n.entity, place)
-        })
+        });
+        let cloak = self.cloak.as_ref().map(|cloak| (CLOAK, cloak.entity, Transform::from_translation(self.at)));
+        parts.chain(cloak)
     }
 
     /// How damaged a part is, from 0 to 1.
@@ -899,6 +996,13 @@ impl Mech {
                 let way = local.transform_vector3(scar.way).normalize();
                 scars.wound(n.scars, Scar { at, out, way, ..scar });
             }
+        }
+    }
+
+    /// Sets the cloak on fire round a place in the world.
+    pub fn scorch(&mut self, at: Vec3, reach: f32) {
+        if let Some(cloak) = &mut self.cloak {
+            cloak.scorch(at - self.at, reach);
         }
     }
 
@@ -990,6 +1094,12 @@ impl Mech {
         byte(self.damage(part)) | (byte(heat) << 8) | (byte(self.flash) << 16) | (scars << 24)
     }
 }
+
+/// What a cloak is called among the parts.
+const CLOAK: &str = "cloak";
+/// How strongly whatever hangs from a mech falls. It is more than on Earth, or something this large would seem to
+/// float.
+const FALLS: f32 = 24.0;
 
 fn side_of(part: &str) -> f32 {
     if part.ends_with("_L") { -1.0 } else { 1.0 }
@@ -1098,6 +1208,7 @@ mod tests {
                 entity: Entity::PLACEHOLDER,
                 shape: Arc::default(),
                 scars: 0,
+                swing: None,
             });
         };
         add("pelvis", None, [0.0, 8.2, 0.0]);

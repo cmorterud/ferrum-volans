@@ -442,6 +442,9 @@ fn hold(
                 pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;
                 pose.squat.speed += (damage.to_num::<f32>() * 0.05).min(6.0) * view.squat;
             }
+            EventKind::Reprisal => pose.squat.speed += 9.0 * view.squat,
+            EventKind::Launched { weapon: Weapon::Spear, .. } => pose.lean_forward.speed -= 0.3 * view.lean,
+            EventKind::Rammed { .. } => pose.lean_forward.speed += 7.0 * view.lean,
             EventKind::Staggered => {
                 pose.lean_forward.speed -= 6.0 * view.lean;
                 pose.squat.speed += 16.0 * view.squat;

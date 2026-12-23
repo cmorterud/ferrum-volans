@@ -166,7 +166,7 @@ fn react(
             EventKind::BladeLit => {
                 let shown = &shown.0[event.mech];
                 let hot = sides.right_hand(event.mech).hot;
-                combat.surge(shown.position + Vec3::Y * 10.0, shown.velocity, 21.0, hot * 0.8 + 0.4);
+                combat.surge(shown.position + Vec3::Y * 10.0, shown.velocity, 21.0, hot * 0.8 + 0.4, 4.0e8);
             }
             EventKind::Hit { weapon: Weapon::Blade, at, by, .. } => {
                 let hot = sides.right_hand(by).hot;
@@ -186,7 +186,7 @@ fn react(
             EventKind::Clash { with, at } => {
                 let at = vec3(at);
                 let (one, other) = (sides.right_hand(event.mech).hot, sides.right_hand(with).hot);
-                combat.surge(at, Vec3::ZERO, 34.0, (one + other) * 0.6 + 1.0);
+                combat.surge(at, Vec3::ZERO, 34.0, (one + other) * 0.6 + 1.0, 4.0e8);
                 for step in 0..90 {
                     let away = combat.scatter().normalize_or(Vec3::Y) * (80.0 + 60.0 * combat.dice());
                     let color = [one, other, white][step % 3] + 0.6;

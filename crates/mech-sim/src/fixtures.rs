@@ -63,6 +63,9 @@ pub struct Fixture {
     off: Vec3Fp,
     /// Which full mechs this beam has struck, a bit for each. It strikes nobody twice.
     struck: u32,
+    /// How near the player it has come so far without striking it, and where, until that has counted.
+    brushed: Option<(Fp, Vec3Fp)>,
+    counted: bool,
 }
 
 /// A line that a gun burns along, or is about to.
@@ -181,6 +184,8 @@ impl Fixture {
             sweep: Vec3Fp::ZERO,
             off: Vec3Fp::ZERO,
             struck: 0,
+            brushed: None,
+            counted: false,
         }
     }
 
@@ -220,6 +225,7 @@ impl Fixture {
     fn take_aim(&mut self, off: Vec3Fp, tuning: &Tuning) {
         let Some(shot) = self.kind.shot(tuning) else { return };
         (self.warning, self.off, self.struck) = (shot.warning, off, 0);
+        (self.brushed, self.counted) = (None, false);
         self.wait = shot.warning + shot.burning + shot.reload;
     }
 
@@ -292,7 +298,8 @@ impl World {
         }
         let first = self.first_fixture();
         let tuning = self.tuning;
-        let mut hits = Vec::new();
+        let (mut hits, mut misses) = (Vec::new(), Vec::new());
+        let rewards = tuning.rewards_nerve() && target.alive;
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.wait = fixture.wait.saturating_sub(1);
             let Some(shot) = fixture.kind.shot(&tuning).filter(|_| fixture.standing()) else { continue };
@@ -334,9 +341,14 @@ impl World {
             }
             ray.left = Fp::from_num(fixture.burning) / i32::from(shot.burning);
             fixture.burning -= 1;
+            let mut near: Option<(Fp, Vec3Fp)> = None;
             for point in fixture.points_at(Fp::ONE - ray.left) {
                 let (to, lands) = self.line_ends(ray.from, point);
                 mission.rays.push(Ray { to, lands, ends: to, ..ray });
+                if rewards && !fixture.counted {
+                    let missed = self.missed_by(0, ray.from, to - ray.from, shot.radius);
+                    near = near.into_iter().chain(missed).min_by_key(|(missed, _)| *missed);
+                }
                 for victim in 0..self.mechs.len() {
                     let unit = self.unit(victim);
                     if unit.side == 1 || !unit.alive || fixture.struck >> victim & 1 == 1 {
@@ -349,8 +361,21 @@ impl World {
                     }
                 }
             }
+            // It counts once it is as near as it gets.
+            fixture.counted |= fixture.struck & 1 == 1;
+            let nearer = near.is_some_and(|(now, _)| fixture.brushed.is_none_or(|(least, _)| now < least));
+            if nearer {
+                fixture.brushed = near;
+            }
+            if let Some((missed, at)) = fixture.brushed.filter(|_| !fixture.counted && (!nearer || fixture.burning == 0)) {
+                fixture.counted = true;
+                misses.push((shot.damage, missed, at, (at - ray.from).normalized()));
+            }
         }
         self.mission = Some(mission);
+        for (damage, missed, at, way) in misses {
+            self.near_miss(0, damage, missed, at, way);
+        }
         for (victim, gun, at, way, damage) in hits {
             let part = part_at(&self.mechs[victim], at);
             self.mechs[victim].part_damage[part as usize] += damage;
@@ -472,13 +497,35 @@ impl Fixture {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, position, velocity, yaw, armor, shut, wait, warning, burning, aim, sweep, off, struck } = self;
+        let Self {
+            kind,
+            position,
+            velocity,
+            yaw,
+            armor,
+            shut,
+            wait,
+            warning,
+            burning,
+            aim,
+            sweep,
+            off,
+            struck,
+            brushed,
+            counted,
+        } = self;
         sum.add((*kind as i64) << 1 | i64::from(*shut));
         for value in [yaw, wait, warning, burning] {
             sum.add(i64::from(*value));
         }
         sum.fp(*armor);
         sum.add(i64::from(*struck));
+        // Nothing of this is ever there while near misses aren't rewarded.
+        if let Some((missed, at)) = brushed {
+            sum.fp(*missed);
+            sum.vec3(*at);
+            sum.add(i64::from(*counted));
+        }
         for place in [position, velocity, aim, sweep, off] {
             sum.vec3(*place);
         }

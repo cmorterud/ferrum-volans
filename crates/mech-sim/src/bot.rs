@@ -56,6 +56,8 @@ pub struct Bot {
     gap: u16,
     attack: u16,
     pub(crate) lull: u16,
+    /// Ticks until it uses the reprisal it has ready, once it has one.
+    nerve_in: Option<u16>,
     /// What only an ace has on their mind.
     pub(crate) mind: Mind,
 }
@@ -88,6 +90,7 @@ impl Bot {
             gap: 0,
             attack: 0,
             lull: 0,
+            nerve_in: None,
             mind: Mind::default(),
         }
     }
@@ -150,6 +153,7 @@ impl Bot {
                 self.open_gates(world, me, far, manner, &mut input);
             }
             Self::spend_core(world, me, far, &mut input);
+            self.strike_back(world, me, far, habits, &mut input);
         }
         if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
             self.duel(world, me, foe, sight, habits, &mut input);
@@ -417,6 +421,25 @@ impl Bot {
         };
         if now {
             input.buttons = input.buttons.with(Buttons::CORE);
+        }
+    }
+
+    /// Lets go of a reprisal once it has somebody in front of it, near enough that not all of it can be dodged. On the
+    /// lower levels it takes a while to think of it.
+    fn strike_back(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
+        let mech = &world.mechs[me];
+        if !mech.nerve_ready() {
+            self.nerve_in = None;
+            return;
+        }
+        let left = match self.nerve_in {
+            None if habits.nerve == 0 => 0,
+            None => self.roll(habits.nerve * 2) + 1,
+            Some(left) => left.saturating_sub(1),
+        };
+        self.nerve_in = Some(left);
+        if left == 0 && self.lull == 0 && mech.locked && far < Weapon::Spear.range() && !mech.held.has(Buttons::REPRISAL) {
+            input.buttons = input.buttons.with(Buttons::REPRISAL);
         }
     }
 

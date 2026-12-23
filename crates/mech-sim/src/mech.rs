@@ -7,6 +7,7 @@ use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
 };
+use crate::nerve::Nerve;
 use crate::props::Ground;
 use crate::space;
 use crate::tuning::Tuning;
@@ -52,6 +53,8 @@ impl Buttons {
     /// Press to stow the guns and draw the blade, and again to put it away. While it is out, the right hand's
     /// button lunges and the shoulders' sweeps.
     pub const BLADE: Self = Self(1 << 11);
+    /// Press to let go of a reprisal, once near misses have filled the nerve.
+    pub const REPRISAL: Self = Self(1 << 12);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -193,6 +196,8 @@ pub struct Mech {
     /// The ways the middles of its fans of beams point, right hand and left, while they burn.
     pub fans: [Vec3Fp; 2],
     pub core: Core,
+    /// What near misses and speed have given it.
+    pub nerve: Nerve,
     pub blade: Blade,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
@@ -263,6 +268,7 @@ impl Mech {
             chest: Mount::default(),
             fans: [Vec3Fp::ZERO; 2],
             core: Core::default(),
+            nerve: Nerve::default(),
             blade: Blade::default(),
             wards: [Fp::ZERO; 2],
             beam: None,

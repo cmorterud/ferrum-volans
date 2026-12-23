@@ -415,7 +415,15 @@ fn a_light_mechs_shot_is_a_threat_and_a_quick_boost_beats_it() {
     assert!(hurt(true) < stood / 3.0, "dodging cost {}", hurt(true));
 }
 
-/// `cargo test --release -p mech-sim --test battle -- --ignored --nocapture table`
+/// Numbers to try, as in `SET=nerve_on=1,near_reach=20`.
+fn try_numbers(world: &mut World) {
+    for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').unwrap();
+        Tuning::param(name).unwrap().set(&mut world.tuning, value.parse().unwrap());
+    }
+}
+
+/// `cargo test --release -p mech-sim --test battle -- --ignored --nocapture table`, with SET.
 #[test]
 #[ignore = "prints how battles between bots go, to tune by"]
 fn battle_table() {
@@ -425,10 +433,7 @@ fn battle_table() {
         let (full, light): (usize, usize) = (full.parse().unwrap(), light.parse().unwrap());
         for seed in 1..5 {
             let mut world = battle(full, light);
-            for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
-                let (name, value) = pair.split_once('=').unwrap();
-                Tuning::param(name).unwrap().set(&mut world.tuning, value.parse().unwrap());
-            }
+            try_numbers(&mut world);
             let mut bots = Bots::new(&world, seed);
             let (mut ticks, mut flying, mut most) = (0, 0, 0);
             let mechs = world.mechs.len();
@@ -482,6 +487,7 @@ fn battle_table() {
 fn what_a_battle_costs() {
     for (full, light) in [(1, 0), (3, 15), (4, 30), (4, 60), (4, 120)] {
         let mut world = battle(full, light);
+        try_numbers(&mut world);
         world.tuning.battle_strength = fp_int(2_000);
         world.battle.as_mut().unwrap().strength = [2_000; 2];
         let mut bots = Bots::new(&world, 9);

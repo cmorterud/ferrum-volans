@@ -693,6 +693,29 @@ mod tests {
     }
 
     #[test]
+    fn n_goes_on_to_every_place_that_the_fight_fits() {
+        for fight in Fight::ALL {
+            let mut play = Play::new();
+            play.app.world_mut().resource_mut::<Menu>().fight = fight;
+            play.taps([South, Start]);
+            let fitting: Vec<Place> = Place::ALL.into_iter().filter(|place| fight.fits(*place)).collect();
+            assert_eq!((play.sim().place(), play.is_on()), (fitting[0], true));
+            for place in fitting.iter().skip(1).chain([&fitting[0]]) {
+                let keys = |play: &mut Play, down: bool| {
+                    let mut keys = play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                    keys.clear();
+                    if down { keys.press(KeyCode::KeyN) } else { keys.release(KeyCode::KeyN) }
+                };
+                keys(&mut play, true);
+                play.wait(1);
+                keys(&mut play, false);
+                play.wait(15);
+                assert_eq!((play.sim().place(), play.sim().fight(), play.is_on()), (*place, fight, true));
+            }
+        }
+    }
+
+    #[test]
     fn a_fight_has_two_mechs_and_a_pause_leads_back_to_it_and_out_of_it() {
         let mut play = Play::new();
         play.taps([South, Start]);

@@ -51,7 +51,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/blade.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/blade.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"

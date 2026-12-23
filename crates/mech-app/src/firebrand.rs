@@ -5,6 +5,7 @@
 use crate::Draw;
 use crate::art::{self, Drawn};
 use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, spark};
+use crate::cuts;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::prelude::*;
@@ -85,6 +86,10 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
             let angle = 3.8 * done - 1.9;
             Vec3::new(-angle.sin(), 0.5 - done, -angle.cos())
         }
+        Swing::Cleave(done) => {
+            let angle = 2.6 * done - 0.6;
+            Vec3::new(0.1, angle.cos(), -angle.sin())
+        }
         Swing::Sweep(done) => {
             let angle = 2.2 - 4.4 * done;
             Vec3::new(-angle.sin(), 0.0, -angle.cos())
@@ -111,7 +116,9 @@ fn trace(
     edges.resize_with(sim.world.mechs.len(), Edge::default);
     for (index, (edge, mech)) in edges.iter_mut().zip(&sim.world.mechs).enumerate() {
         let blade = &mech.blade;
-        let on = blade.lit() && mech.alive();
+        // A sword burns too while it cuts.
+        let carving = mech.carving(&sim.world.rig(index));
+        let on = (blade.lit() || carving.is_some()) && mech.alive();
         // It leaps out, and sinks back.
         edge.lit = (edge.lit + if on { seconds / 0.13 } else { -seconds / 0.2 }).clamp(0.0, 1.0);
         if edge.lit == 0.0 {
@@ -121,7 +128,7 @@ fn trace(
         if seconds == 0.0 {
             continue;
         }
-        edge.heat = blade.heat.to_num();
+        edge.heat = if blade.open() { blade.heat.to_num() } else { 0.0 };
         let out = match blade.strike {
             Some(Strike::Sweep) => SWEEP,
             Some(Strike::Lunge) if blade.windup == 0 => LUNGE,
@@ -132,14 +139,19 @@ fn trace(
         let place = drawn.and_then(|(_, body)| body.blade());
         let (root, way, cuts) = place.unwrap_or_else(|| {
             let whole = sim.world.rig(index).body.sweep_time.to_num();
-            plain(mech, &shown.0[index], swing_of(mech, whole, None, 0.0))
+            let swing = carving.map_or_else(|| swing_of(mech, whole, None, 0.0), cuts::swing_of);
+            plain(mech, &shown.0[index], swing)
         });
         edge.strokes.iter_mut().for_each(|stroke| stroke.age += seconds);
         while edge.strokes.front().is_some_and(|stroke| stroke.age > LINGERS) {
             edge.strokes.pop_front();
         }
         let turned = edge.strokes.back().map_or(0.0, |last| last.way.angle_between(way) / seconds);
-        let hard = if blade.cutting() { 1.0 } else { ((turned - 4.0) / 12.0).clamp(0.0, 1.0) };
+        let hard = if blade.cutting() || carving.is_some_and(|carving| carving.made > 0 && carving.on < 0.3) {
+            1.0
+        } else {
+            ((turned - 4.0) / 12.0).clamp(0.0, 1.0)
+        };
         let long = (LONG + edge.drawn_out) * edge.lit.sqrt();
         edge.strokes.push_back(Stroke { root, way, edge: cuts, long, hard, age: 0.0 });
         let hot = sides.right_hand(index).hot;

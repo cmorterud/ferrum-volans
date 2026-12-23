@@ -107,6 +107,36 @@ fn man_o_war() -> Loadout {
     ])
 }
 
+/// As in designs/fiddler.toml.
+fn fiddler() -> Loadout {
+    made_of(&[
+        (Slot::Head, "lorgnette"),
+        (Slot::Torso, "doublet"),
+        (Slot::Arms, "braggart"),
+        (Slot::Legs, "fleche"),
+        (Slot::Engines, "coattails"),
+        (Slot::RightHand, "estoc"),
+        (Slot::Shoulders, "quiver"),
+        (Slot::Fitting1, "spare_tank"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
+/// As in designs/wrecklight.toml.
+fn wrecklight() -> Loadout {
+    made_of(&[
+        (Slot::Head, "souwester"),
+        (Slot::Torso, "keelson"),
+        (Slot::Arms, "longshore"),
+        (Slot::Legs, "wader"),
+        (Slot::Engines, "snuffer"),
+        (Slot::RightHand, "gaffer"),
+        (Slot::Shoulders, "falselight"),
+        (Slot::Fitting1, "spare_tank"),
+        (Slot::Fitting2, "gyros"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -166,6 +196,9 @@ fn every_item_is_sound() {
                     Weapon::Drone => "drone_",
                     Weapon::Ward => "ward_",
                     Weapon::Blade => "lunge_",
+                    Weapon::Crescent => "crescent_",
+                    Weapon::Harpoon => "harpoon_",
+                    Weapon::Lure => "lure_",
                     Weapon::Mortar => "mortar_",
                     Weapon::Spear => "reprisal_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",
@@ -451,6 +484,8 @@ fn balance_table() {
             ("(hermit)", hermit()),
             ("(thumbsplitter)", thumbsplitter()),
             ("(man_o_war)", man_o_war()),
+            ("(fiddler)", fiddler()),
+            ("(wrecklight)", wrecklight()),
         ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))

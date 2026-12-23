@@ -268,6 +268,7 @@ fn walls_stop_shots_and_a_blast_reaches_round_them() {
         age: 100,
         power: Fp::ZERO,
         passed: 0,
+        upright: false,
     };
     let wall = Solid { min: Vec3Fp::ints(-40, 0, -10), max: Vec3Fp::ints(40, 60, 10) };
     world.arena = Arena::new(fp_int(1_000), fp_int(1_000), vec![wall], world.arena.spawns).into();
@@ -547,6 +548,7 @@ fn thousands_of_projectiles_stay_cheap() {
                 age: 0,
                 power: Fp::ZERO,
                 passed: 0,
+                upright: false,
             });
         }
         let start = std::time::Instant::now();

@@ -94,7 +94,7 @@ impl World {
         let fall = ticks(tuning.mortar_fall).max(LAST + 1);
         let aim = match self.mechs[index].lock_target.filter(|_| self.mechs[index].locked) {
             Some(target) => {
-                let target = self.unit(usize::from(target));
+                let target = self.seems(index, usize::from(target));
                 let ahead = if left.is_multiple_of(2) { tuning.mortar_fall } else { Fp::ZERO };
                 target.middle() + target.velocity.scaled(ahead)
             }
@@ -160,7 +160,7 @@ impl World {
         let speed = tuning.cluster_speed;
         let target = match self.mechs[index].lock_target.filter(|_| self.mechs[index].locked) {
             Some(target) => {
-                let target = self.unit(usize::from(target));
+                let target = self.seems(index, usize::from(target));
                 // The bomblets take a while to come down, too.
                 let going = target.velocity.scaled(RAINS);
                 let going = if self.arena.space.is_some() { going } else { Vec3Fp::ZERO.with_flat(going.flat()) };

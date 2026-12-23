@@ -9,6 +9,7 @@ use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
+use crate::cuts;
 use crate::descent;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
@@ -619,7 +620,10 @@ impl Act {
             // The blade is slow to go through what it cuts.
             *ago += if blade.still > 0 { seconds * 0.6 } else { seconds };
         }
-        d.swing = swing_of(mech, own.sweep_time.to_num(), self.struck, past);
+        d.swing = match mech.carving(rig) {
+            Some(carving) => cuts::swing_of(carving),
+            None => swing_of(mech, own.sweep_time.to_num(), self.struck, past),
+        };
         toward(&mut d.fast, (over.length() / top).min(1.0), 5.0, 5.0, seconds);
         let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
         if blade.open() {
@@ -690,6 +694,11 @@ impl Act {
             toward(&mut d.fans[hand], if fans { open } else { 0.0 }, 14.0, 5.0, seconds);
             if fans {
                 self.aiming = self.aiming.max(0.4);
+            }
+            if weapon == Weapon::Harpoon && (winds || mech.line.is_some()) {
+                // The gun stays on whatever is at the other end, and jerks at it.
+                self.aiming = self.aiming.max(0.4);
+                d.shake += if winds { 0.0 } else { 0.35 };
             }
             let ward = mech.ward() == Some(slot);
             toward(&mut d.leaves[hand], if ward { 1.0 } else { 0.0 }, 16.0, 7.0, seconds);
@@ -793,6 +802,60 @@ fn fly(drones: &mut [Jet; 6], sim: &Sim, index: usize, near: Vec3, behind: f32, 
     }
 }
 
+/// Where a mech's lamp and the spear of its harpoon are drawn: at home, or where they were sent.
+fn send(drive: &mut Drive, sim: &Sim, shown: &[ShownMech], index: usize, behind: f32, seconds: f32) {
+    /// Ticks before it can be fired again that the next spear is in the tube.
+    const LOADED: u16 = 26;
+    /// How far ahead of the middle of the spear its tip is, and how far that goes in.
+    const TIP: f32 = 3.2;
+    let mech = &sim.world.mechs[index];
+    if mech.loadout.weapon(Slot::Shoulders) == Weapon::Lure {
+        let wait = mech.weapons[Slot::Shoulders.mount()].wait;
+        drive.lamp = match sim.world.lamp_of(index) {
+            Some(lamp) => {
+                let at = vec3(lamp.position) - vec3(lamp.velocity) * behind / TICKS_PER_SECOND as f32;
+                let age = (f32::from(lamp.age) - behind).max(0.0) / TICKS_PER_SECOND as f32;
+                // It rocks as it comes to rest, and turns slowly after that.
+                let rocks = (age * 9.0).sin() * 0.5 * (-age * 1.4).exp();
+                let turn = Quat::from_rotation_y(age * 0.7) * Quat::from_rotation_x(rocks);
+                // Its piece hangs from the top.
+                Jet::Away(at + turn * Vec3::Y * 2.3, turn, 1.0 + 0.45 * (age / 0.4).min(1.0))
+            }
+            None if wait < 45 => Jet::Home,
+            None => Jet::Gone,
+        };
+    }
+    if mech.loadout.weapon(Slot::RightHand) != Weapon::Harpoon {
+        return;
+    }
+    let mount = mech.weapons[Slot::RightHand.mount()];
+    let flying = sim.world.projectiles.iter().find(|shot| shot.weapon == Weapon::Harpoon && usize::from(shot.owner) == index);
+    drive.spear = if let Some(line) = mech.line {
+        let was = match drive.spear {
+            Jet::Away(_, turn, _) => turn,
+            _ => Quat::IDENTITY,
+        };
+        // It goes along with whoever it is in.
+        let at = match line.to.map(usize::from) {
+            Some(to) => shown[to].position + vec3(line.at) - vec3(sim.world.unit(to).position),
+            None => vec3(line.at),
+        };
+        let away = (at - shown[index].position - Vec3::Y * 9.0).normalize_or(Vec3::NEG_Z);
+        let turn = was.slerp(Transform::default().looking_to(away, Vec3::Y).rotation, 1.0 - (-6.0 * seconds).exp());
+        let deep = if line.to.is_some() { TIP + 1.6 } else { TIP };
+        Jet::Away(at - turn * Vec3::NEG_Z * deep, turn, 1.25)
+    } else if let Some(shot) = flying {
+        let velocity = vec3(shot.velocity);
+        let turn = Transform::default().looking_to(velocity.normalize_or(Vec3::NEG_Z), Vec3::Y).rotation;
+        let at = vec3(shot.position) - velocity * behind.min(f32::from(shot.age)) / TICKS_PER_SECOND as f32;
+        Jet::Away(at, turn, 1.25)
+    } else if mount.wait < LOADED || mount.windup > 0 {
+        Jet::Home
+    } else {
+        Jet::Gone
+    };
+}
+
 /// What there is to put a foot on round a mech.
 fn ground_near(sim: &Sim, at: Vec3) -> Ground {
     /// As far as the feet of the widest mech go, and a step.
@@ -835,11 +898,16 @@ fn pose(
             continue;
         }
         let Drawn { mech: index, act, spray, posed, present } = &mut *drawn;
-        let (mech, shown, engines) = (&sim.world.mechs[*index], &shown.0[*index], &engines.0[*index]);
+        let (everybody, mech, engines) = (&shown.0, &sim.world.mechs[*index], &engines.0[*index]);
+        let shown = &everybody[*index];
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
-                EventKind::Launched { weapon: weapon @ (Weapon::Scatter | Weapon::Cluster | Weapon::Shell), mount, .. } => {
+                EventKind::Launched {
+                    weapon: weapon @ (Weapon::Scatter | Weapon::Cluster | Weapon::Shell | Weapon::Harpoon),
+                    mount,
+                    ..
+                } => {
                     act.aiming = 1.2;
                     if let Some(kick) = act.drive.recoil.get_mut(usize::from(mount) / 2) {
                         *kick = 1.0;
@@ -928,6 +996,7 @@ fn pose(
             *hurt = (taken.to_num::<f32>() / armor * 4.0).min(1.0);
         }
         fly(&mut act.drive.drones, &sim, *index, shown.position, 1.0 - fixed.overstep_fraction(), seconds);
+        send(&mut act.drive, &sim, everybody, *index, 1.0 - fixed.overstep_fraction(), seconds);
         body.drive = act.drive;
         body.grounded = mech.grounded;
         body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);

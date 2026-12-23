@@ -98,6 +98,10 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
             if loadout.has_flares() { rig.body.flare_fools.to_num() } else { 0.0 }
         },
     ),
+    (("Decoy lamp burns for", "s", 1, Better::More), |rig, loadout| {
+        let lamp = Slot::MOUNTS.into_iter().find(|slot| loadout.weapon(*slot) == Weapon::Lure);
+        lamp.map_or(0.0, |slot| rig.weapons[slot.mount()].lure_burn.to_num())
+    }),
     (("Core: full energy for", "s", 1, Better::More), |rig, loadout| core(loadout, CoreKind::Floodtide, rig.body.flood_time)),
     (("Core: every weapon at once for", "s", 2, Better::More), |rig, loadout| {
         core(loadout, CoreKind::Broadside, rig.body.broadside_time)
@@ -305,6 +309,28 @@ impl Volley {
                 own.sting_windup,
                 Fp::ZERO,
             ),
+            // The last one is two at once.
+            Weapon::Crescent => (
+                whole(own.crescent_cuts) + 1.0,
+                own.crescent_damage,
+                own.crescent_impact,
+                own.crescent_windup + own.crescent_gap * (own.crescent_cuts.to_num::<i32>() - 1) + own.crescent_reload,
+                own.crescent_speed,
+                own.crescent_windup,
+                Fp::ZERO,
+            ),
+            // In and out again, for somebody who was hauled in all the way.
+            Weapon::Harpoon => (
+                1.0,
+                own.harpoon_damage + own.harpoon_tear,
+                own.harpoon_impact * 2,
+                own.harpoon_reload,
+                own.harpoon_speed,
+                own.harpoon_windup,
+                own.harpoon_recoil,
+            ),
+            // Right beside it as it bursts.
+            Weapon::Lure => (1.0, own.lure_damage, own.lure_impact, own.lure_reload, Fp::ZERO, Fp::ZERO, Fp::ZERO),
             // Nobody carries it: every mech has it in it.
             Weapon::Spear => (
                 whole(own.reprisal_spears),
@@ -484,6 +510,7 @@ mod tests {
                                     | EventKind::Released { .. }
                                     | EventKind::Hammered { .. }
                                     | EventKind::Stung { .. }
+                                    | EventKind::LampSent { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();

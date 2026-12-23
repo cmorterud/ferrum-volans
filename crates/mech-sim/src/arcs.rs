@@ -32,9 +32,12 @@ impl World {
         let mech = &self.mechs[index];
         let mut next = mech.lock_target.filter(|_| mech.locked).map(usize::from);
         next = next.filter(|&target| self.reaches(from, target, tuning.arc_reach));
+        // It leaps at a lamp and finds nothing there.
+        let fooled = self.fooled(index);
+        next = next.filter(|_| fooled.is_none());
         // One that quick boosts just then isn't there any more.
         if next.is_none_or(|target| self.mechs.get(target).is_some_and(|mech| mech.quick_ticks > 0)) {
-            let near = next.map_or_else(|| self.looked_at(index), |target| self.unit(target).position);
+            let near = next.map_or_else(|| fooled.unwrap_or_else(|| self.looked_at(index)), |target| self.unit(target).position);
             let gap = near - from;
             let most = gap.length().min(tuning.arc_reach / 2);
             let to = from + gap.normalized().scaled(most);

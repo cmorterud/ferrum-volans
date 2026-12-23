@@ -130,10 +130,11 @@ impl World {
         }
     }
 
-    /// Where the flare is that a missile is after, if it still burns.
+    /// Where the flare is that a missile is after, or the lamp, if it still burns.
     pub(crate) fn decoy(&self, missile: &Projectile) -> Option<Vec3Fp> {
         let id = missile.decoy?;
-        self.flares.iter().find(|flare| flare.id == id).map(|flare| flare.position)
+        let lamp = || self.drones.iter().find(|lamp| lamp.id == id).map(|lamp| lamp.position);
+        self.flares.iter().find(|flare| flare.id == id).map(|flare| flare.position).or_else(lamp)
     }
 
     /// Whether a missile has got to the flare it is after.

@@ -849,7 +849,9 @@ fn report_failure(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
         |done: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
             // Metal hands over the buffer it has just finished with.
             let done = unsafe { done.as_ref() };
-            let took = done.GPUEndTime() - done.GPUStartTime();
+            let ended: f64 = unsafe { objc2::msg_send![done, GPUEndTime] };
+            let began: f64 = unsafe { objc2::msg_send![done, GPUStartTime] };
+            let took = ended - began;
             if took > 0.06 {
                 log::warn!("SLOW {:?} {:.0} ms", done.label(), took * 1000.0);
             }

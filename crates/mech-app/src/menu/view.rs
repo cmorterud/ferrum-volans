@@ -134,7 +134,7 @@ pub fn showing(place: Place) -> Showing {
         Place::Spaceport => Showing {
             name: "The Bellwether",
             about: "A rocket more than a kilometre tall, on its pad in the desert before sunrise.",
-            from: Vec3::new(930.0, 82.0, 1_300.0),
+            from: Vec3::new(882.0, 84.0, 1_222.0),
             to: Vec3::new(130.0, 440.0, 0.0),
             picture: include_bytes!("../../assets/places/spaceport.jpg"),
             card: include_bytes!("../../assets/places/spaceport-card.jpg"),

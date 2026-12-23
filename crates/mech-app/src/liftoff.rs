@@ -141,7 +141,7 @@ fn look_back(
         // It stays with the fire at first, and then goes along with the rocket.
         let with = Vec3::Y * ascent.ship_off().unwrap_or_default().y.max(-900.0);
         let from = Vec3::new(5_300.0, 1_900.0, 2_300.0) * back + with;
-        (from, Vec3::new(0.0, 1_500.0, -1_000.0).lerp(Vec3::new(0.0, 1_250.0, -1_450.0), close) + with)
+        (from, Vec3::new(0.0, 1_500.0, -1_000.0).lerp(Vec3::new(0.0, 1_250.0, -1_650.0), close) + with)
     };
     let force = 0.01 * (-since * 1.4).exp();
     let shake = Quat::from_euler(EulerRot::YXZ, (since * 61.0).sin() * force, (since * 73.0).sin() * force, 0.0);

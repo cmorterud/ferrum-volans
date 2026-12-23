@@ -582,6 +582,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
+- The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
+  the siege guns and the gunships, with the numbers in the `[launch]` part of the tuning. `mech-app/src/liftoff.rs` tells
+  `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
+  `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

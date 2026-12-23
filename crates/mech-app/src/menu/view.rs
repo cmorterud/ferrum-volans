@@ -115,15 +115,23 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/cape.jpg"),
             card: include_bytes!("../../assets/places/cape-card.jpg"),
         },
+        Place::Gravamen => Showing {
+            name: "The Gravamen",
+            about: "A fortress ship three kilometres long, on its way down to Earth.",
+            from: Vec3::new(-1_250.0, 1_010.0, 3_300.0),
+            to: Vec3::new(-60.0, 330.0, 600.0),
+            picture: include_bytes!("../../assets/places/gravamen.jpg"),
+            card: include_bytes!("../../assets/places/gravamen-card.jpg"),
+        },
     }
 }
 
 /// Every place there is a picture of: those to pick, in the same order, and then those that only missions go to.
-pub const SHOWN: [Place; Place::ALL.len() + 1] = {
-    let mut all = [Place::Cape; Place::ALL.len() + 1];
+pub const SHOWN: [Place; Place::ALL.len() + Place::OF_MISSIONS.len()] = {
+    let mut all = [Place::Cape; Place::ALL.len() + Place::OF_MISSIONS.len()];
     let mut at = 0;
-    while at < Place::ALL.len() {
-        all[at] = Place::ALL[at];
+    while at < all.len() {
+        all[at] = if at < Place::ALL.len() { Place::ALL[at] } else { Place::OF_MISSIONS[at - Place::ALL.len()] };
         at += 1;
     }
     all
@@ -140,6 +148,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Landfall => Briefing {
             name: "Landfall",
             about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then break its generators and put out its light.",
+        },
+        MissionKind::Perigee => Briefing {
+            name: "Perigee",
+            about: "A fortress three kilometres long is falling to Earth. Fly in through its stern and out at its bow, break the four drives that push it down, and shoot what is left of it apart before it lands.",
         },
     }
 }

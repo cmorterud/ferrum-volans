@@ -26,6 +26,10 @@ pub enum FixtureKind {
     Generator,
     /// The lighthouse's lamp, which is a gun like no other. Nothing hurts it before its time comes.
     Lamp,
+    /// One of the engines that drive a ship down. It shoots at nobody, but nobody should be in its fire.
+    Drive,
+    /// What a ship's power comes from. Only the great shot gets through its shell.
+    Heart,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -37,6 +41,8 @@ pub struct Fixture {
     pub kind: FixtureKind,
     /// The middle of its foot.
     pub position: Vec3Fp,
+    /// Only what falls away with its ship moves.
+    pub velocity: Vec3Fp,
     /// Which way is ahead of it. It shoots at nothing behind.
     pub yaw: u16,
     /// 0 is destroyed. It never comes back.
@@ -103,6 +109,8 @@ impl FixtureKind {
             Self::Needle | Self::Scythe | Self::Rake => (9, 18, 10),
             Self::Generator => (20, 36, 18),
             Self::Lamp => (34, 60, 30),
+            Self::Drive => (50, 144, 72),
+            Self::Heart => (70, 150, 75),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -112,6 +120,9 @@ impl FixtureKind {
             Self::Needle | Self::Scythe | Self::Rake => tuning.gun_armor,
             Self::Generator => tuning.generator_armor,
             Self::Lamp => tuning.lamp_armor,
+            Self::Drive => tuning.drive_armor,
+            // The great shot's own numbers say how long it lasts.
+            Self::Heart => fp_int(1_000),
         }
     }
 
@@ -136,12 +147,12 @@ impl FixtureKind {
             Self::Scythe => Some(shot(110, 56, 330, 3, tuning.scythe_damage, 7_000)),
             Self::Rake => Some(shot(140, 22, 330, 3, tuning.rake_damage, 6_000)),
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
-            Self::Generator => None,
+            Self::Generator | Self::Drive | Self::Heart => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
-        self != Self::Generator
+        !matches!(self, Self::Generator | Self::Drive | Self::Heart)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -162,9 +173,10 @@ impl Fixture {
         Self {
             kind,
             position,
+            velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: kind == FixtureKind::Lamp,
+            shut: matches!(kind, FixtureKind::Lamp | FixtureKind::Drive | FixtureKind::Heart),
             wait: 0,
             warning: 0,
             burning: 0,
@@ -183,7 +195,7 @@ impl Fixture {
 
     pub(crate) fn unit(&self) -> Unit {
         let alive = self.standing() && !self.shut;
-        Unit { position: self.position, velocity: Vec3Fp::ZERO, side: 1, size: self.kind.size(), alive }
+        Unit { position: self.position, velocity: self.velocity, side: 1, size: self.kind.size(), alive }
     }
 
     /// Where its beam comes from.
@@ -204,6 +216,8 @@ impl Fixture {
     fn reaches(&self, at: Vec3Fp, tuning: &Tuning) -> bool {
         let way = at - self.muzzle();
         let ready = self.standing() && self.wait == 0 && self.warning == 0 && self.burning == 0;
+        // The lamp shoots from behind its shutters.
+        let ready = ready && (!self.shut || self.kind == FixtureKind::Lamp);
         ready && way.flat().dot(forward(self.yaw)) > 0 && self.kind.shot(tuning).is_some_and(|shot| way.length() < shot.range)
     }
 
@@ -247,7 +261,7 @@ impl Fixture {
                 self.aim = at.with_flat(at.flat() + across.scaled(self.off.x));
                 self.sweep = Vec3Fp::ZERO.with_flat(across.scaled(APART));
             }
-            FixtureKind::Needle | FixtureKind::Generator => {
+            FixtureKind::Needle | FixtureKind::Generator | FixtureKind::Drive | FixtureKind::Heart => {
                 self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
             }
         }
@@ -279,7 +293,8 @@ impl World {
         mission.rays.clear();
         let target = self.unit(0);
         if target.alive && mission.outcome.is_none() {
-            self.order(&mut mission.fixtures, &mut mission.quiet, &mut mission.dice, &target);
+            let (line, gap) = (fp_int(mission.kind.line()), mission.goal().and_then(|goal| goal.gap));
+            self.order(&mut mission.fixtures, &mut mission.quiet, &mut mission.dice, &target, line, gap);
         }
         let first = self.first_fixture();
         let tuning = self.tuning;
@@ -378,6 +393,10 @@ impl World {
         const FAR: Fp = fp_int(15_000);
         let line = (through - from).normalized().scaled(FAR);
         match self.arena.first_touch(&self.props, from, line) {
+            // In open space there is nothing down there.
+            Some((share, None)) if self.arena.space.is_some() && self.arena.solids.is_empty() => {
+                (from + line.scaled(share), false)
+            }
             Some((share, _)) => (from + line.scaled(share), true),
             None => (from + line, false),
         }
@@ -385,7 +404,8 @@ impl World {
 
     /// Lets the next gun shoot when it is time. They come faster the nearer the target gets, so that a run in
     /// begins with a few lines and ends in a storm of them.
-    fn order(&self, fixtures: &mut [Fixture], quiet: &mut u16, dice: &mut u32, target: &Unit) {
+    /// `line` is the end of that run, and past it they take their time, or `gap` ticks.
+    fn order(&self, fixtures: &mut [Fixture], quiet: &mut u16, dice: &mut u32, target: &Unit, line: Fp, gap: Option<i32>) {
         let tuning = &self.tuning;
         let sees = |fixture: &Fixture| {
             fixture.reaches(target.middle(), tuning) && self.arena.in_sight(&self.props, fixture.muzzle(), target.middle())
@@ -401,10 +421,12 @@ impl World {
         if *quiet > 0 {
             return;
         }
-        let shore = Fp::from(crate::places::cape::SHORE as i16);
-        let far = (target.position.z - shore).max(Fp::ZERO);
-        let ashore = far == 0;
-        let gap = if ashore { fp_int(120) } else { fp_int(11) + far / 260 };
+        let far = (target.position.z - line).max(Fp::ZERO);
+        let gap = match gap {
+            Some(gap) => fp_int(gap),
+            None if far == 0 => fp_int(120),
+            None => fp_int(11) + far / 260,
+        };
         *quiet = (gap * 100 / tuning.gun_pace.max(Fp::ONE)).to_num::<u16>().max(1);
 
         let want = match roll(dice) % 8 {
@@ -436,7 +458,7 @@ impl World {
         let first = self.first_fixture();
         let Some(mission) = &mut self.mission else { return };
         let fixture = &mut mission.fixtures[victim - first];
-        if !fixture.standing() || fixture.shut {
+        if !fixture.standing() || fixture.shut || fixture.kind == FixtureKind::Heart {
             return;
         }
         fixture.armor = (fixture.armor - damage).max(Fp::ZERO);
@@ -445,6 +467,11 @@ impl World {
         }
         (fixture.warning, fixture.burning) = (0, 0);
         let kind = fixture.kind;
+        if kind == FixtureKind::Drive
+            && let Some(fall) = &mut mission.fall
+        {
+            fall.slow_down(crate::fall::SLOWER);
+        }
         let wanted = mission.kind.goals().get(mission.goal).is_some_and(|goal| goal.objective == Objective::Destroy(kind));
         if wanted && self.mechs[0].alive() {
             self.mechs[0].armor = (self.mechs[0].armor + self.tuning.target_repair).min(self.rigs[0].body.armor_max);
@@ -470,7 +497,23 @@ impl Fixture {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, position, yaw, armor, shut, wait, warning, burning, aim, sweep, off, struck, brushed, counted } = self;
+        let Self {
+            kind,
+            position,
+            velocity,
+            yaw,
+            armor,
+            shut,
+            wait,
+            warning,
+            burning,
+            aim,
+            sweep,
+            off,
+            struck,
+            brushed,
+            counted,
+        } = self;
         sum.add((*kind as i64) << 1 | i64::from(*shut));
         for value in [yaw, wait, warning, burning] {
             sum.add(i64::from(*value));
@@ -483,7 +526,7 @@ impl Fixture {
             sum.vec3(*at);
             sum.add(i64::from(*counted));
         }
-        for place in [position, aim, sweep, off] {
+        for place in [position, velocity, aim, sweep, off] {
             sum.vec3(*place);
         }
     }

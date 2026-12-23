@@ -5,7 +5,8 @@ import bevy_pbr::render::forward_io::{Vertex, decompress_vertex};
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 
-// x is how fast the stars go by, toward +z.
+// x is how fast the stars go by, toward +z. y is how much dimmer they are than they could be, and z how far
+// along the way what they go by has come.
 @group(3) @binding(0) var<uniform> rush: vec4<f32>;
 
 struct Ribbon {
@@ -28,14 +29,15 @@ fn vertex(v: Vertex) -> Ribbon {
         // It comes round again after 24 times its distance from the ship's middle.
         let off = length(p.xy);
         let turn = off * 24.0;
-        let z = p.z + globals.time * rush.x + turn * 0.5;
+        let z = p.z + globals.time * rush.x - rush.z + turn * 0.5;
         p.z = z - floor(z / turn) * turn - turn * 0.5;
         // Gone before it gets so far ahead or astern that all of them would run together.
         let share = off / max(abs(p.z), 1.0);
         glow *= smoothstep(0.045, 0.14, share);
         // Blue ahead and red astern.
         glow *= mix(vec3(0.75, 0.95, 1.2), vec3(1.2, 0.85, 0.7), smoothstep(-2.0, 2.0, p.z / off));
-        p.z -= long * corner.y;
+        glow *= 1.0 - rush.y;
+        p.z += rush.z - long * corner.y;
     } else {
         p.z += long * corner.y;
         wide *= 1.0 + corner.y * 0.6;

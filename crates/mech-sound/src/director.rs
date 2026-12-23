@@ -291,6 +291,13 @@ impl Director {
                         vec![place(Sound::Destroyed).level(1.4).pitch(0.6), place(Sound::FuelTank).level(1.4).pitch(0.5)]
                     }
                     FixtureKind::Generator => vec![place(Sound::FuelTank).level(1.2), place(Sound::Discharge).level(0.8)],
+                    FixtureKind::Drive => vec![place(Sound::FuelTank).level(1.4).pitch(0.6), place(Sound::Discharge).pitch(0.7)],
+                    // The last thing there is to hear, and heard as if it were right here.
+                    FixtureKind::Heart => vec![
+                        Play::here(Sound::Destroyed).level(1.4).pitch(0.5),
+                        Play::here(Sound::FuelTank).level(1.4).pitch(0.42),
+                        Play::here(Sound::Discharge).pitch(0.6),
+                    ],
                     _ => vec![place(Sound::BigBlast)],
                 }
             }
@@ -300,6 +307,16 @@ impl Director {
             EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::GoalReached { .. } => vec![Play::here(Sound::PowerUp)],
+            // Hundreds of metres of steel, so it carries further than anything else that breaks.
+            EventKind::BrokeAway { section } => {
+                let at = ears.offset(world.sections()[section].at).map(|part| part * 0.45);
+                vec![Play::at(Sound::FuelTank, at).level(1.2).pitch(0.48), Play::at(Sound::Crumple, at).level(1.2).pitch(0.4)]
+            }
+            // The hum that goes with it is in `levels`.
+            EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
+            EventKind::GreatShotFired => {
+                vec![Play::here(Sound::Ray).level(1.4).pitch(0.55), Play::here(Sound::Discharge).pitch(0.75)]
+            }
             EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
@@ -312,7 +329,7 @@ impl Director {
                     return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
-                    PropKind::Cargo | PropKind::Gate => Sound::Crumple,
+                    PropKind::Cargo | PropKind::Gate | PropKind::Section => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::Crust => Sound::Rubble,
@@ -481,6 +498,14 @@ fn ship(world: &World, me: usize) -> ShipLevel {
 
 /// What a mech's beam cannon is doing, if it carries one.
 fn ray(world: &World, index: usize) -> RayLevel {
+    // The great shot takes its place.
+    if let Some(shot) = world.mission.as_ref().map(|mission| mission.shot).filter(|shot| index == 0 && shot.braces()) {
+        return if shot.burning > 0 {
+            RayLevel { charge: 0.0, burn: 1.0 }
+        } else {
+            RayLevel { charge: float(shot.charge).clamp(0.05, 1.0), burn: 0.0 }
+        };
+    }
     let (mech, hand) = (&world.mechs[index], Slot::RightHand.mount());
     let mount = &mech.weapons[hand];
     if mech.beam.is_none() || !mech.alive() {
@@ -508,6 +533,23 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = force * (1.0 - away / reach).max(0.0);
         if level > loudest.0 {
             loudest = (level, ears.offset(Vec3Fp { x: at.x, y: Fp::ZERO, z: at.z }));
+        }
+    }
+    // The fire of a drive, next to whoever flies along it.
+    for (from, long, radius) in world.plumes() {
+        let from = floats(from);
+        let past = (from[2] - me[2]).max(me[2] - from[2] - float(long)).max(0.0);
+        let away = ((from[0] - me[0]).hypot(from[1] - me[1]) - float(radius)).max(0.0).hypot(past);
+        let level = 0.8 * (1.0 - away / 320.0).max(0.0);
+        if level > loudest.0 {
+            loudest = (level, [from[0] - me[0], from[1] - me[1], from[2].max(me[2]) - me[2]]);
+        }
+    }
+    // The air that a falling place burns its way through comes from ahead, and drowns out all the rest in the end.
+    if let Some(fall) = world.mission.as_ref().and_then(|mission| mission.fall) {
+        let level = 0.75 * ((200.0 - float(fall.height())) / 170.0).clamp(0.0, 1.0).powi(2);
+        if level > loudest.0 {
+            loudest = (level, [0.0, -30.0, -80.0]);
         }
     }
     loudest

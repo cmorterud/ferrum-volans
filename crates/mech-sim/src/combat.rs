@@ -391,6 +391,7 @@ impl World {
     }
 
     fn shoot(&mut self, index: usize, input: Input) {
+        let input = if index == 0 { self.great_shot(input) } else { input };
         if self.mechs[index].stagger_ticks > 0 {
             return;
         }
@@ -992,6 +993,10 @@ impl World {
         let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
         let taken = damage.min(mech.armor);
         mech.armor -= taken;
+        if victim == 0 && impact > 0 {
+            self.shake(taken);
+        }
+        let mech = &mut self.mechs[victim];
         // However much lands at once, it is still thrown and not teleported.
         let thrown = mech.velocity.flat() + push.scaled(lightness);
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {

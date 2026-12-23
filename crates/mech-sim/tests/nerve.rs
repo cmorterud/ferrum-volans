@@ -360,7 +360,7 @@ fn fights_with_and_without() {
     }
 }
 
-/// How somebody in the first mech gets on in battles and in the mission, where everybody else plays as well as
+/// How somebody in the first mech gets on in battles and in the missions, where everybody else plays as well as
 /// they can. `cargo test -p mech-sim --test nerve -- --ignored --nocapture larger`
 #[test]
 #[ignore = "prints how a player does in battles and in the mission, to tune by"]
@@ -394,12 +394,14 @@ fn larger_fights_for_a_player() {
     ] {
         let battle = |_| World::for_battle(Place::Colony.arena(), tuning, [&side, &side], 15);
         println!("battle, {name}: {}", all(&battle, forgets, rewards));
-        let mission = |seed| {
-            let mut world = World::for_mission(MissionKind::Landfall, tuning, side[0], side[0]);
-            world.mechs[0].position.x += fp_int(seed as i32 * 5);
-            world
-        };
-        println!("mission, {name}: {}", all(&mission, forgets, rewards));
+        for kind in MissionKind::ALL {
+            let mission = |seed| {
+                let mut world = World::for_mission(kind, tuning, side[0], side[0]);
+                world.mechs[0].position.x += fp_int(seed as i32 * 5);
+                world
+            };
+            println!("{}, {name}: {}", kind.name(), all(&mission, forgets, rewards));
+        }
     }
 }
 

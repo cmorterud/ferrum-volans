@@ -9,7 +9,7 @@ use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Bot, Buttons, Input, Pilot, World};
+use mech_sim::{Bot, Buttons, Input, MissionKind, Pilot, World};
 use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
@@ -111,8 +111,10 @@ impl Controls {
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
-            let input = if world.mission.is_some() {
-                self.pilot.get_or_insert_with(|| Pilot::new(1)).think(world)
+            let input = if let Some(mission) = &world.mission {
+                // One that gets to the end.
+                let seed = if mission.kind == MissionKind::Perigee { 9 } else { 1 };
+                self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
             } else if world.tick < autotest::SCRIPT && world.battle.is_none() {
                 autotest::script(world.tick)
             } else {

@@ -5,7 +5,7 @@
 
 use crate::Draw;
 use crate::art::Drawn;
-use crate::barrage::Barrage;
+use crate::barrage::{self, Barrage};
 use crate::camera::ChaseCamera;
 use crate::design::Designs;
 use crate::effects::soft_spot;
@@ -1416,6 +1416,10 @@ fn draw(
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    if sim.world.has_great_shot() {
+        let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
+        barrage::great_shot(&sim.world, from, fixed.overstep_fraction(), view, &mut glow);
+    }
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));

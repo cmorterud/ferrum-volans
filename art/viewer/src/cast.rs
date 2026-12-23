@@ -2,12 +2,13 @@
 //! `-behind`, `-left`, `-above`, `-carried` (at rest) or `-half` (half wound, from behind) after the name. The last one has
 //! `-drawn`, `-leap` and `-struck`, for its hammers.
 //! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
+//! `shot wrecklight` has `-bare`, without its cloak.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
 use mech_art::{
     blade::Swing,
-    extras::Extras,
+    extras::{Cloak, Extras},
     kit::{Kit, ZONES, Zone},
     marks::Marks,
     mech::{Drive, Mech},
@@ -108,6 +109,50 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "fiddler" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0262, 0.0212, 0.0544),
+                accent: Vec3::new(0.546, 0.0648, 0.0123),
+                bone: Vec3::new(0.584, 0.497, 0.342),
+                sensor: Vec3::new(6.5, 3.3, 0.9),
+                wear: 0.45,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "lorgnette",
+                torso: "doublet",
+                arms: "braggart",
+                legs: "fleche",
+                engines: "coattails",
+                right_hand: "estoc",
+                left_hand: "estoc",
+                shoulders: "quiver",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "wrecklight" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0252, 0.0395, 0.0452),
+                accent: Vec3::new(0.352, 0.181, 0.008),
+                bone: Vec3::new(0.181, 0.205, 0.174),
+                sensor: Vec3::new(4.4, 6.5, 3.4),
+                wear: 0.75,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "souwester",
+                torso: "keelson",
+                arms: "longshore",
+                legs: "wader",
+                engines: "snuffer",
+                right_hand: "gaffer",
+                left_hand: "gaffer",
+                shoulders: "falselight",
+            };
+            let cloak = if name.contains("-bare") { Cloak::Bare } else { Cloak::Full };
+            let extras = Extras { cloak, cloth: Some([0x8a, 0x66, 0x18]), ..Extras::default() };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras })
+        }
         _ => None,
     }
 }
@@ -134,6 +179,17 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 80.0);
             (m.drive.boost, m.drive.thrust) = (1.0, 1.0);
         }
+    }
+    if name.starts_with("fiddler") {
+        m.drive.aim = if name.ends_with("-spits") { 1.0 } else { 0.0 };
+        m.drive.swing = match name.split_once('-') {
+            Some((_, "raised")) => Swing::Raised { lunge: true },
+            Some((_, "strikes")) => Swing::Through(0.5),
+            Some((_, "sweeps")) => Swing::Sweep(0.5),
+            Some((_, "reared")) => Swing::Cleave(0.0),
+            Some((_, "cleaves")) => Swing::Cleave(0.75),
+            _ => Swing::Low,
+        };
     }
     if name.ends_with("-leap") {
         (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 200.0);

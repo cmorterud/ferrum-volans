@@ -4,6 +4,7 @@ use crate::blade::Blade;
 use crate::body;
 use crate::combat::Weapon;
 use crate::cores::Core;
+use crate::harpoon::Line;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
@@ -201,6 +202,8 @@ pub struct Mech {
     /// The ways the middles of its fans of beams point, right hand and left, while they burn.
     pub fans: [Vec3Fp; 2],
     pub core: Core,
+    /// The line of its harpoon, while that is stuck in something.
+    pub line: Option<Line>,
     /// What near misses and speed have given it.
     pub nerve: Nerve,
     pub blade: Blade,
@@ -275,6 +278,7 @@ impl Mech {
             chest: Mount::default(),
             fans: [Vec3Fp::ZERO; 2],
             core: Core::default(),
+            line: None,
             nerve: Nerve::default(),
             blade: Blade::default(),
             wards: [Fp::ZERO; 2],
@@ -359,6 +363,11 @@ impl Mech {
             };
             return self.place(right, Fp::lit("11.8"), fp_int(-13));
         }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Crescent {
+            // The middle of a cut, in front of the chest, or the lances round the other sleeve.
+            let right = if hand == Slot::LeftHand { fp_int(-5) } else { Fp::ONE };
+            return self.place(right, fp_int(10), fp_int(-9));
+        }
         if self.loadout.weapon(Slot::RightHand) == Weapon::Hammer {
             // The stub guns over the fists. They go off together, and this is between them.
             return self.place(Fp::ZERO, fp_int(10), fp_int(-9));
@@ -399,7 +408,7 @@ impl Mech {
         for mount in &mut self.weapons {
             (mount.windup, mount.left) = (0, 0);
         }
-        self.beam = None;
+        (self.beam, self.line) = (None, None);
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {

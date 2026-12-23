@@ -71,7 +71,10 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Ward => (Sound::Wave, Sound::BigBlast),
         // All of them leave in one sound.
         Weapon::Spear => (Sound::Reprisal, Sound::Blast),
-        Weapon::Blade => (Sound::Slash, Sound::Rend),
+        Weapon::Blade | Weapon::Crescent => (Sound::Slash, Sound::Rend),
+        Weapon::Harpoon => (Sound::Shell, Sound::Crumple),
+        // Heard as it leaves and as it bursts.
+        Weapon::Lure => (Sound::Release, Sound::BigBlast),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -102,6 +105,9 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Ward => tuning.ward_least,
             Weapon::Spear => tuning.reprisal_damage,
             Weapon::Blade => tuning.lunge_damage,
+            Weapon::Crescent => tuning.crescent_damage,
+            Weapon::Harpoon => tuning.harpoon_damage,
+            Weapon::Lure => tuning.lure_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
@@ -252,6 +258,15 @@ impl Director {
                 })]
             }
             EventKind::Leapt { .. } => vec![place(Sound::Launch).level(0.7).pitch(1.7), place(Sound::GatesOpen).pitch(1.5)],
+            // The barbs spring open, and the reel takes up the line.
+            EventKind::Hooked { at, foe } => {
+                let bites = there(Sound::Clash, at).level(if foe { 0.9 } else { 0.6 }).pitch(0.7);
+                vec![bites, place(Sound::SpinUp).level(if foe { 1.1 } else { 0.8 }).pitch(1.5)]
+            }
+            EventKind::LineGone { at, torn: true } => vec![there(Sound::Rend, at).level(1.1), there(Sound::Crash, at).pitch(0.8)],
+            EventKind::LineGone { at, torn: false } => vec![there(Sound::Whip, at).level(1.2).pitch(0.7)],
+            EventKind::LampSent { at } => vec![there(Sound::Release, at).pitch(0.7), there(Sound::Ignite, at).level(0.7)],
+            EventKind::LampBurst { at } => vec![there(Sound::BigBlast, at).pitch(1.25), there(Sound::Shock, at).level(0.8)],
             // The hammers, the clap of the air, and iron that rings on.
             EventKind::Hammered { reach, .. } => {
                 let hard = (0.4 + float(reach) / 60.0).min(1.2);

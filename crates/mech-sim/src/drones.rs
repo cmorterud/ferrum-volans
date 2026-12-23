@@ -60,6 +60,9 @@ impl World {
         let mut pack = std::mem::take(&mut self.drones);
         pack.retain_mut(|drone| {
             let owner = usize::from(drone.owner);
+            if self.mechs[owner].has_lamp() {
+                return self.hang_lamp(drone);
+            }
             let tuning = self.rigs[owner].weapons[Slot::Shoulders.mount()];
             drone.age += 1;
             if !self.mechs[owner].alive() || drone.age >= ticks(tuning.drone_life) || drone.armor == 0 {

@@ -59,6 +59,12 @@ pub enum Weapon {
     Hammer,
     /// Lightning from cables, at everybody near and all round: see [`World::sting`].
     Sting,
+    /// A cut that flies on, wide and thin: see [`World::carve`].
+    Crescent,
+    /// A spear on a line: see [`World::throw_harpoon`].
+    Harpoon,
+    /// A lamp that hangs in the air and is taken for its mech: see [`World::send_lamp`].
+    Lure,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +92,8 @@ pub struct Projectile {
     pub power: Fp,
     /// Which full mechs it has only just missed, a bit for each.
     pub passed: u32,
+    /// Which way the edge of a crescent runs: see [`Projectile::edge`].
+    pub upright: bool,
 }
 
 impl Weapon {
@@ -101,10 +109,11 @@ impl Weapon {
             | Self::Bomblet
             | Self::Fan
             | Self::Drone
-            | Self::Sting => Fp::ONE,
+            | Self::Sting
+            | Self::Lure => Fp::ONE,
             Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
-            Self::Cluster | Self::Rail | Self::Arc | Self::Hammer | Self::Spear => fp_int(2),
+            Self::Cluster | Self::Rail | Self::Arc | Self::Hammer | Self::Spear | Self::Crescent | Self::Harpoon => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
     }
@@ -116,6 +125,9 @@ impl Weapon {
             Self::Hammer => fp_int(160),
             Self::Sting => fp_int(130),
             Self::Arc => fp_int(260),
+            Self::Crescent => fp_int(230),
+            Self::Harpoon => fp_int(240),
+            Self::Lure => fp_int(350),
             Self::Fan => fp_int(300),
             Self::Plasma | Self::Rocket | Self::Spear => fp_int(420),
             Self::Ward => fp_int(450),
@@ -136,8 +148,18 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan | Self::Hammer | Self::Blade | Self::Sting => 0,
+            Self::Beam
+            | Self::Coil
+            | Self::Rail
+            | Self::Arc
+            | Self::Fan
+            | Self::Hammer
+            | Self::Blade
+            | Self::Sting
+            | Self::Lure => 0,
             Self::Drone => 60,
+            // That is up to its fuse.
+            Self::Crescent | Self::Harpoon => u16::MAX,
             Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
             Self::Rocket => 150,
@@ -147,7 +169,7 @@ impl Weapon {
 
     /// Whether its shots are lumps of metal, which can be knocked out of the air. Light and plasma go on through.
     pub(crate) fn is_metal(self) -> bool {
-        matches!(self, Self::Missile | Self::Rocket | Self::Shell | Self::Cluster | Self::Bomblet | Self::Mortar)
+        matches!(self, Self::Missile | Self::Rocket | Self::Shell | Self::Cluster | Self::Bomblet | Self::Mortar | Self::Harpoon)
     }
 
     pub(crate) fn blow(self, tuning: &Tuning) -> Blow {
@@ -160,6 +182,9 @@ impl Weapon {
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
             Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
             Self::Sting => (tuning.sting_damage, tuning.sting_impact, Fp::ZERO, Fp::ZERO),
+            Self::Crescent => (tuning.crescent_damage, tuning.crescent_impact, tuning.crescent_push, Fp::ZERO),
+            Self::Harpoon => (tuning.harpoon_damage, tuning.harpoon_impact, Fp::ZERO, Fp::ZERO),
+            Self::Lure => (tuning.lure_damage, tuning.lure_impact, tuning.lure_push, tuning.lure_blast),
             Self::Hammer => (tuning.hammer_damage, tuning.hammer_impact, tuning.hammer_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
@@ -228,6 +253,7 @@ impl World {
                 self.run_core(index, presses.cores[index]);
                 self.run_blade(index, presses.blades[index], *input, before);
                 if self.mechs[index].blade.open() {
+                    self.mechs[index].line = None;
                     continue;
                 }
                 let buttons = input.buttons.with(self.all_triggers(index));
@@ -243,10 +269,11 @@ impl World {
         self.fly_drones();
         self.flare_up();
         self.fly(before);
+        self.cut_out_of_the_air();
     }
 
     /// The numbers of the weapon this came from.
-    fn maker(&self, projectile: &Projectile) -> &Tuning {
+    pub(crate) fn maker(&self, projectile: &Projectile) -> &Tuning {
         match (self.rigs.get(usize::from(projectile.owner)), &self.battle) {
             (None, Some(battle)) => &battle.arms,
             _ => &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)],
@@ -439,6 +466,12 @@ impl World {
                 Weapon::Coil => self.fire_coil(index, slot, pulled),
                 Weapon::Hammer => self.swing_hammers(index, slot, pulled),
                 Weapon::Sting => self.sting(index, slot, pulled),
+                Weapon::Crescent => self.carve(index, slot, pulled),
+                Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
+                Weapon::Lure => {
+                    let reload = self.rigs[index].weapons[slot.mount()].lure_reload;
+                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::send_lamp);
+                }
                 Weapon::Rail => self.fire_rail(index, slot, pulled),
                 Weapon::Arc => self.fire_arc(index, slot, pulled),
                 Weapon::Fan => self.fire_fan(index, slot, pulled),
@@ -662,7 +695,7 @@ impl World {
     pub(crate) fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
         let mech = &self.mechs[index];
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
-            let target = self.unit(usize::from(target));
+            let target = self.seems(index, usize::from(target));
             let way = (lead(from, &target, speed) - from).normalized();
             let miss = self.misses_by(index, target.velocity);
             // By the number of the next shot, so that every one goes its own way.
@@ -722,7 +755,7 @@ impl World {
         if mech.blade.open() || !Slot::FITTINGS.iter().any(|slot| mech.loadout.get(*slot).id == RANGE_FINDER) {
             return None;
         }
-        let target = self.unit(usize::from(mech.lock_target?));
+        let target = self.seems(index, usize::from(mech.lock_target?));
         let rig = self.rig(index);
         let speeds = [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(|slot| {
             let own = &rig.weapons[slot.mount()];
@@ -746,8 +779,11 @@ impl World {
                 | Weapon::Fan
                 | Weapon::Spear
                 | Weapon::Drone
+                | Weapon::Lure
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
+                Weapon::Crescent => Some(own.crescent_speed),
+                Weapon::Harpoon => Some(own.harpoon_speed),
             }
         });
         Some(lead(mech.middle(), &target, speeds.min()?))
@@ -783,6 +819,7 @@ impl World {
             fuse: 0,
             power,
             passed: 0,
+            upright: false,
         });
         self.tell(owner, EventKind::Launched { id, weapon, mount, at: position, direction: velocity.normalized() });
     }
@@ -846,8 +883,11 @@ impl World {
                 let by = usize::from(projectile.owner);
                 let broke = prop.is_some_and(|prop| self.hit_prop(prop, damage, at, projectile.velocity, by));
                 // A bolt goes on through what it breaks.
-                if !(broke && projectile.weapon == Weapon::Cannon) {
+                if !(broke && matches!(projectile.weapon, Weapon::Cannon | Weapon::Crescent)) {
                     self.burst(projectile, at, prop);
+                    if projectile.weapon == Weapon::Harpoon {
+                        self.hook(by, at, None);
+                    }
                     self.pass_by(projectile, way, before, Some(share));
                     return false;
                 }
@@ -939,6 +979,9 @@ impl World {
 
     /// The first enemy this runs into on its way, and how far along that is.
     fn struck(&self, projectile: &Projectile, way: Vec3Fp, before: &[Vec3Fp]) -> Option<(Fp, usize)> {
+        if projectile.weapon == Weapon::Crescent {
+            return self.carved(projectile, way, before);
+        }
         let mut first: Option<(Fp, usize)> = None;
         let side = self.side(usize::from(projectile.owner));
         for (index, unit) in self.units() {
@@ -959,6 +1002,7 @@ impl World {
 
     fn strike(&mut self, projectile: &Projectile, at: Vec3Fp, victim: usize) {
         let Blow { damage, impact, push, .. } = self.blow_of(projectile);
+        let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
         if self.swallowed(victim, projectile.id, at, damage) {
             return;
         }
@@ -970,6 +1014,9 @@ impl World {
         }
         self.tell(victim, EventKind::Hit { id: projectile.id, weapon: projectile.weapon, at, part, damage, by });
         self.hurt(victim, by, damage, impact, projectile.velocity.flat().normalized().scaled(push));
+        if projectile.weapon == Weapon::Harpoon {
+            self.hook(by, at, Some(victim));
+        }
     }
 
     /// Ends a projectile somewhere other than on a mech. `struck` is the prop it ended on.
@@ -1057,7 +1104,7 @@ impl World {
             mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
-            mech.beam = None;
+            (mech.beam, mech.line) = (None, None);
             mech.chest = Mount::default();
             mech.fans = Default::default();
             mech.core = Core::default();

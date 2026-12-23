@@ -234,6 +234,7 @@ fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
             age: 60,
             fuse: 0,
             passed: 0,
+            upright: false,
             power: Fp::ZERO,
         });
         let before = world.mechs[0].armor;

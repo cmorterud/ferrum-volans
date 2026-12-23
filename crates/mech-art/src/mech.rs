@@ -89,6 +89,9 @@ pub struct Drive {
     pub fast: f32,
     /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
     pub drones: [Jet; 6],
+    /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
+    pub lamp: Jet,
+    pub spear: Jet,
 }
 
 /// Where a drone is.
@@ -317,7 +320,15 @@ const STORM: &[Joint] = &[("upper_arm", [26.0, 0.0, 66.0]), ("forearm", [34.0, 0
 const THROW: &[Joint] = &[("upper_arm_L", [74.0, 0.0, -14.0]), ("forearm_L", [16.0, 0.0, 0.0]), ("hand_L", [4.0, 0.0, 0.0])];
 /// The piece that only legs like that have, and how high they hang over the ground and in the air, in metres.
 const KEEL: &str = "keel";
+/// What a lamp on a boom and the spear of a harpoon gun are called.
+const LAMP: &str = "lamp";
+const SPEAR: &str = "harpoon";
 const HUNG: (f32, f32) = (2.7, 0.9);
+/// What is round the fist of a mech that is all sword arm, and what its other arm fires from.
+const CUP: &str = "guard";
+const SPOUT: &str = "spout";
+/// The middle of that, from the joint of the left hand, and its rim.
+const MOUTH: Vec3 = Vec3::new(-0.95, -1.4, 0.0);
 /// The dome, and how much narrower it is when it has closed.
 const BELL: &str = "bell";
 const CLOSES: f32 = 0.11;
@@ -434,6 +445,8 @@ pub struct Mech {
     chested: bool,
     /// It has a hammer on each arm.
     hammers: bool,
+    /// Its right arm is a sword, blade or no blade.
+    sworded: bool,
     /// It hangs in the air and never stands, and how much it does so because there is ground right under it, 0 to 1.
     /// Its weapon is a storm in the cables round it.
     cabled: bool,
@@ -498,6 +511,7 @@ fn quat(a: Vec3) -> Quat {
 fn hangs(name: &str, rest: Vec3, above: Vec3) -> Option<Swing> {
     match name {
         KEEL => Some(Swing::keel()),
+        LAMP => Some(Swing::hose()),
         _ if name.starts_with("cable") || name.starts_with("whip") => Some(Swing::cable(rest, false)),
         _ if name.starts_with("sting") => Some(Swing::cable(above, true)),
         _ => None,
@@ -523,6 +537,15 @@ impl Node {
     fn seat(&self) -> Option<usize> {
         let high: usize = self.base.strip_prefix("drone")?.parse().ok()?;
         Some(high * 2 + usize::from(self.left)).filter(|seat| *seat < 6)
+    }
+
+    /// Where it is, if it is something that leaves the mech.
+    fn sent(&self, drive: &Drive) -> Option<Jet> {
+        match self.base.as_str() {
+            LAMP => Some(drive.lamp),
+            SPEAR => Some(drive.spear),
+            _ => self.seat().map(|seat| drive.drones[seat]),
+        }
     }
 }
 
@@ -580,6 +603,7 @@ impl Mech {
             coiled,
             chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
             hammers: nodes.iter().any(|n| n.base == MAUL),
+            sworded: nodes.iter().any(|n| n.base == CUP),
             cabled: nodes.iter().any(|n| n.base == HOOP),
             floats: nodes.iter().any(|n| n.base == KEEL),
             low: 1.0,
@@ -744,9 +768,9 @@ impl Mech {
                 _ => {}
             }
         }
-        if d.bare > 0.0 {
+        if d.bare > 0.0 || self.sworded {
             a += look_up(BARED, &n.name, &n.base, n.left).unwrap_or_default() * d.bare;
-            let twist = d.swing.twist() * d.bare;
+            let twist = d.swing.twist() * if self.sworded { 1.0 } else { d.bare };
             match n.base.as_str() {
                 "torso" => a.y += twist,
                 "head" => a.y -= twist,
@@ -943,7 +967,7 @@ impl Mech {
             let n = &mut self.nodes[i];
             let (stiff, damp) = match n.base.as_str() {
                 // A blow with the blade comes out of the chest.
-                "torso" if self.drive.bare > 0.5 && self.drive.swing != blade::Swing::Low => (420.0, 0.8),
+                "torso" if (self.drive.bare > 0.5 || self.sworded) && self.drive.swing != blade::Swing::Low => (420.0, 0.8),
                 "pelvis" | "torso" => (62.0, 0.72),
                 // Legs that walk have to keep up with the ground.
                 "thigh" | "shin" | "foot" if self.drive.walk > 0.5 => (900.0, 0.9),
@@ -1084,7 +1108,7 @@ impl Mech {
         if let Some(great) = self.great {
             self.hold(great, dt);
         }
-        if self.drive.bare > 0.0 {
+        if self.drive.bare > 0.0 || self.sworded {
             self.wield(dt);
         }
         if let Some((four, legs)) = &self.four {
@@ -1115,9 +1139,8 @@ impl Mech {
                 n.world.translation.y -= (low - self.at.y) * planted;
             }
         }
-        let drones = self.drive.drones;
         for n in &mut self.nodes {
-            match n.seat().map(|seat| drones[seat]) {
+            match n.sent(&self.drive) {
                 Some(Jet::Away(at, turn, size)) => {
                     n.world = Affine3A::from_scale_rotation_translation(Vec3::splat(size), turn, at);
                 }
@@ -1153,7 +1176,8 @@ impl Mech {
         let mut held = self.held;
         held.follow(self.drive.swing, self.drive.fast, dt);
         self.held = held;
-        let share = blade::drawn(self.drive.bare);
+        // Where the arm is the sword, it is never put away.
+        let share = if self.sworded { 1.0 } else { blade::drawn(self.drive.bare) };
         let find = |part: &str| self.nodes.iter().position(|n| !n.left && n.base == part);
         if let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) {
             let shoulder = Vec3::from(self.nodes[upper].world.translation);
@@ -1164,7 +1188,7 @@ impl Mech {
                 self.nodes[part].world = mix(self.nodes[part].world, place, share);
             }
             // What is strapped to the forearm goes with it.
-            let mut strapped = vec![fore];
+            let mut strapped = if self.sworded { vec![fore, hand] } else { vec![fore] };
             for i in 0..self.nodes.len() {
                 let n = &self.nodes[i];
                 let Some(up) = n.parent.filter(|up| i != hand && !n.tucked() && strapped.contains(up)) else { continue };
@@ -1207,7 +1231,8 @@ impl Mech {
 
     /// Where the blade leaves the torch, which way it points, and which way it cuts.
     pub fn blade(&self) -> Option<(Vec3, Vec3, Vec3)> {
-        let torch = self.nodes.iter().find(|n| n.base == "emitter").filter(|_| self.drive.bare > 0.4)?.world;
+        let torch = |n: &&Node| n.base == CUP || n.base == "emitter" && self.drive.bare > 0.4;
+        let torch = self.nodes.iter().find(torch)?.world;
         let way = |local: Vec3| torch.transform_vector3(local).normalize_or(local);
         Some((torch.transform_point3(blade::root()), way(Vec3::NEG_Z), way(Vec3::Y)))
     }
@@ -1395,6 +1420,11 @@ impl Mech {
                 out.push((self.point("pelvis", BELLY.with_z(z)), way, 0.5));
             }
         }
+        // An arm that is an engine burns like one.
+        if let Some(mouth) = self.nodes.iter().find(|n| n.left && n.base == "hand").filter(|_| self.sworded) {
+            let way = mouth.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
+            out.push((mouth.world.transform_point3(MOUTH), way, 1.3));
+        }
         for (side, s) in [("R", 1.0), ("L", -1.0)] {
             if self.four.is_some() {
                 out.push((
@@ -1443,8 +1473,7 @@ impl Mech {
     }
 
     fn is_away(&self, n: &Node) -> bool {
-        n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5
-            || n.seat().is_some_and(|seat| self.drive.drones[seat] != Jet::Home)
+        n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5 || n.sent(&self.drive).is_some_and(|jet| jet != Jet::Home)
     }
 
     /// Where a line first meets the mech as it stands now: which part, and the place in the world.
@@ -1497,6 +1526,12 @@ impl Mech {
         self.nodes.iter().for_each(|n| scars.no_part(n.scars));
     }
 
+    /// The end of the spear that its line is tied to, wherever that is.
+    pub fn spear_tail(&self) -> Option<Vec3> {
+        let spear = self.nodes.iter().find(|n| n.base == SPEAR)?;
+        Some(spear.drawn().transform_point3(Vec3::Z * 1.8))
+    }
+
     /// The gun in a hand: the end of its barrel, and where an empty casing leaves it and which way.
     pub fn gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
         let side = if left { -1.0 } else { 1.0 };
@@ -1514,6 +1549,10 @@ impl Mech {
         if let Some(frame) = find(&["frame"]).filter(|_| self.hammers) {
             let out = Vec3::new(STUB.x * side, STUB.y, STUB.z);
             return (frame.drawn().transform_point3(out), (place(Some(frame), &|shape| shape.port(side)), way_out(self, side)));
+        }
+        if let Some(spout) = find(&[SPOUT]) {
+            let mouth = spout.drawn().transform_point3(MOUTH + Vec3::NEG_Y * 0.8);
+            return (mouth, (mouth, way_out(self, side)));
         }
         let muzzle = place(bore.or_else(|| find(&["barrels", "barrel"])).or(body), &Shape::front);
         let way = way_out(self, side);

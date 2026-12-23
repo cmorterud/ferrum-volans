@@ -27,6 +27,8 @@ pub enum Swing {
     Through(f32),
     /// A cut all round the front, from 0 to 1.
     Sweep(f32),
+    /// From high over the head straight down in front, from 0 to 1.
+    Cleave(f32),
 }
 
 /// Where the fist is and how it is turned.
@@ -59,6 +61,7 @@ impl Swing {
             Swing::Lunge => place(Vec3::new(3.6, -0.6, 3.0), Vec3::new(0.9, 0.2, 0.42), Vec3::Y),
             Swing::Through(done) => through(done),
             Swing::Sweep(done) => sweeping(done),
+            Swing::Cleave(done) => cleaving(done),
         }
     }
 
@@ -71,6 +74,7 @@ impl Swing {
             Swing::Through(done) => -42.0 + 100.0 * done,
             Swing::Raised { lunge: false } => 52.0,
             Swing::Sweep(done) => 52.0 - 110.0 * done,
+            Swing::Cleave(done) => -22.0 + 40.0 * done,
         }
     }
 
@@ -79,7 +83,9 @@ impl Swing {
             Swing::Low => 9.0,
             Swing::Raised { .. } => 24.0,
             Swing::Lunge => 34.0,
-            Swing::Through(_) | Swing::Sweep(_) => 70.0,
+            // Up over the head is a long way, and it takes its time for that.
+            Swing::Cleave(0.0) => 20.0,
+            Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) => 70.0,
         }
     }
 }
@@ -91,6 +97,16 @@ fn sweeping(done: f32) -> Held {
     let way = Vec3::new(-angle.sin(), 0.16 - 0.3 * done, -angle.cos());
     let edge = Vec3::new(angle.cos(), 0.0, -angle.sin());
     let fist = Vec3::new(-1.6 - 4.6 * sin, 0.2 - 1.6 * done, -4.6 * cos);
+    Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+/// From behind over the head, round the front, to low in front of the feet.
+fn cleaving(done: f32) -> Held {
+    let angle = (-0.3 + 1.02 * done) * PI;
+    let (sin, cos) = angle.sin_cos();
+    let (way, edge) = (Vec3::new(0.12, cos, -sin), Vec3::new(0.0, -sin, -cos));
+    let (sin, cos) = (angle * 0.7).sin_cos();
+    let fist = Vec3::new(-1.6 - 0.8 * done, 5.6 * cos - 0.4, -1.2 - 4.8 * sin);
     Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
 }
 
@@ -183,10 +199,20 @@ mod tests {
     }
 
     #[test]
+    fn a_cleave_comes_down_from_overhead() {
+        let way = |done| cleaving(done).turn * Vec3::NEG_Z;
+        assert!(way(0.0).y > 0.5 && way(0.0).z > 0.3, "it starts behind the head: {}", way(0.0));
+        assert!(way(0.8).z < -0.9, "it comes down in front: {}", way(0.8));
+        assert!(way(1.0).y < -0.4 && way(1.0).x.abs() < 0.2, "{}", way(1.0));
+    }
+
+    #[test]
     fn the_arm_can_reach_every_stance() {
         let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge];
         let done = (0..=10).map(|step| step as f32 / 10.0);
-        for swing in swings.into_iter().chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done)])) {
+        for swing in
+            swings.into_iter().chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done), Swing::Cleave(done)]))
+        {
             for fast in [0.0, 1.0] {
                 let held = swing.held(fast);
                 assert!(held.fist.length() < 7.2, "{swing:?} is {} m from the shoulder", held.fist.length());

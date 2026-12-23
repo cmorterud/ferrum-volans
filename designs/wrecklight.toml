@@ -1,0 +1,27 @@
+# A hunter in a torn oilskin. Whoever looks for it finds the lamp on its boom, hung out where it isn't.
+# Then the harpoon comes out from under the coat.
+name = "Wrecklight"
+
+[parts]
+head = "souwester"
+torso = "keelson"
+arms = "longshore"
+legs = "wader"
+engines = "snuffer"
+right_hand = "gaffer"
+shoulders = "falselight"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
+
+[paint]
+armor = "#2c383c"
+accent = "#a07616"
+bone = "#767d74"
+sensor = "#d6ffc4"
+wear = 0.55
+flame = "#cfe6a8"
+shots = "#d8ffc0"
+
+[extras]
+cloak = "full"
+cloth = "#8a6618"

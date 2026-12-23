@@ -41,7 +41,7 @@ use mech_art::{
     mech::Mech,
     models::{self, Models},
     moves::STEP,
-    places::{Arena, Backdrop, Block, Column, Own, Place, Scenery, Vent},
+    places::{Arena, Backdrop, Block, Breach, Column, Own, Place, Scenery, Vent, drum},
     sky,
     surfaces::{LIONFISH, RIVAL},
 };
@@ -198,7 +198,7 @@ fn furnish(
     // On the range it has the guns that throw out casings.
     let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
     workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
-    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || in_a_place(name) {
+    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || place_of(name) != Place::Colony {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
@@ -208,16 +208,13 @@ fn furnish(
     ));
 }
 
-/// Whether a picture is of somewhere to fight that has scenes of its own.
-fn in_a_place(name: &str) -> bool {
-    ["shipfall", "glacier"].iter().any(|place| name.starts_with(place))
-}
-
 /// The place a picture is of.
 fn place_of(name: &str) -> Place {
     match name {
-        _ if name.starts_with("glacier") => Place::Glacier,
         _ if name.starts_with("shipfall") || name.starts_with("range ice") => Place::Shipfall,
+        _ if name.starts_with("drum") => Place::Drum,
+        _ if name.starts_with("refinery") => Place::Refinery,
+        _ if name.starts_with("glacier") => Place::Glacier,
         _ => Place::Colony,
     }
 }
@@ -227,6 +224,7 @@ fn stand(place: Place) -> Arena {
     let arena = match place {
         Place::Colony => return default(),
         Place::Shipfall => mech_sim::Place::Shipfall.arena(),
+        Place::Drum => mech_sim::Place::Drum.arena(),
         Place::Refinery => mech_sim::Place::Refinery.arena(),
         Place::Glacier => mech_sim::Place::Glacier.arena(),
     };
@@ -237,12 +235,20 @@ fn stand(place: Place) -> Arena {
         max: vec3(solid.max),
         ice: ice(index),
     });
+    let on_ground = |at: mech_sim::Vec2Fp| Vec3::new(at.x.to_num(), 0.0, at.z.to_num());
+    let breach = arena.breach.map(|breach| Breach { at: on_ground(breach.at), radius: breach.radius.to_num() });
     let vents = arena.vents.iter().map(|vent| Vent {
-        at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
+        at: on_ground(vent.at),
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    Arena { blocks: blocks.collect(), vents: vents.collect(), ..default() }
+    Arena {
+        blocks: blocks.collect(),
+        vents: vents.collect(),
+        breach,
+        storm: arena.storm.map(|storm| storm.top.to_num()),
+        ..default()
+    }
 }
 
 fn dress(
@@ -250,11 +256,15 @@ fn dress(
     backdrop: Res<Backdrop>,
     camera: Single<Entity, With<Camera3d>>,
     mut columns: Query<&mut Column>,
+    hole: Option<Single<&mut drum::Hole>>,
 ) {
     backdrop.dress(&mut commands.entity(*camera));
     // A few of them are blowing.
     for mut column in &mut columns {
         column.force = [0.0, 1.0, 0.85, 0.0, 0.6, 1.0, 0.3][column.vent % 7];
+    }
+    if let Some(mut hole) = hole {
+        (hole.open, hole.force) = (1.0, 1.0);
     }
 }
 
@@ -416,7 +426,7 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         }
         "charge" => *stage = Stage::new(Scene::Charge, home),
         "barrage" => *stage = Stage::new(Scene::Barrage, home + Vec3::Z * 40.0),
-        _ if ideas::known(name) || in_a_place(name) => {
+        _ if ideas::known(name) || place_of(name) != Place::Colony => {
             let (scene, home, target) = ideas::act(name);
             *stage = Stage::new(scene, home);
             stage.target = target;
@@ -453,7 +463,7 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
                 e.drive.hover = 1.0;
                 e.drive.damage = 0.5;
             }
-            _ if ideas::known(name) || in_a_place(name) => {
+            _ if ideas::known(name) || place_of(name) != Place::Colony => {
                 e.at = stage.target - Vec3::Y * 9.0;
                 e.turn = Quat::from_rotation_y(2.9);
                 e.grounded = false;
@@ -481,7 +491,7 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "vista" => (Vec3::new(-40.0, 34.0, 78.0), Vec3::new(60.0, 74.0, -200.0), 66.0),
         "wear" => (Vec3::new(4.5, 6.5, 31.0), Vec3::new(7.4, 9.2, 0.0), 40.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
-        _ if ideas::known(name) || in_a_place(name) => ideas::view(name, m.at),
+        _ if ideas::known(name) || place_of(name) != Place::Colony => ideas::view(name, m.at),
         _ => stage.camera(m),
     }
 }

@@ -247,6 +247,8 @@ fn words(
                     "DESTROYED"
                 } else if mech.stagger_ticks > 0 {
                     "STAGGERED: QUICK BOOST OUT"
+                } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
+                    "THIN ICE: KEEP MOVING"
                 } else if mech.burnout {
                     "BURNOUT"
                 } else if mech.burn_ticks > 0 {

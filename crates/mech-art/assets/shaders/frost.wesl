@@ -109,17 +109,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         if frost.glacier.x > 0.0 {
             // A layer for every winter: white with air, or blue and clear, and here and there one of dust.
-            let bend = (far.b - 0.5) * 16.0 + (near.b - 0.5) * 2.4;
-            let high = p.y + bend + p.x * 0.05 + p.z * 0.03;
+            let bend = (far.b - 0.5) * 22.0 + (near.b - 0.5) * 0.9;
+            let high = p.y + bend + p.x * 0.09 - p.z * 0.06;
             let grain = vec2(length(vec2(dx.y, dy.y)) + 0.02, 0.0);
             let layer = map(slot, vec2(high * 0.011, 0.37), grain * 0.011, grain.yx * 0.011).b;
             let fine = map(slot, vec2(0.71, high * 0.031), grain.yx * 0.031, grain * 0.031).b;
             let bare = (1.0 - snow) * (1.0 - up) * frost.glacier.x;
-            let airy = smoothstep(0.42, 0.62, layer * 0.65 + fine * 0.35);
+            let airy = smoothstep(0.4, 0.68, layer * 0.65 + fine * 0.35);
             let dust = smoothstep(0.1, 0.0, abs(fine - 0.36)) * smoothstep(0.5, 0.42, layer);
             var c = pbr.material.base_color.rgb;
-            c = mix(c, vec3(0.4, 0.53, 0.63) * shade, airy * bare * 0.75);
-            c = mix(c, vec3(0.05, 0.055, 0.07), dust * bare * 0.6);
+            c = mix(c, vec3(0.4, 0.53, 0.63) * shade, airy * bare * (0.18 + 0.5 * far.r));
+            c = mix(c, vec3(0.05, 0.055, 0.07), dust * bare * 0.45);
             pbr.material.base_color = vec4(c, 1.0);
             // Down in a crevasse only blue is left of the light, and near the bottom not much of that.
             let down = clamp(-p.y / 56.0, 0.0, 1.0);

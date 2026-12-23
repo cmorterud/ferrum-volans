@@ -48,6 +48,17 @@ impl Ground<'_> {
 }
 
 impl World {
+    /// How worn the thin ice under a mech is, from 0 to 1, and nothing if it stands on something firm or not at all.
+    pub fn thin_ice_under(&self, mech: usize) -> Option<Fp> {
+        let mech = &self.mechs[mech];
+        if self.arena.floor == 0 || !mech.alive() || !mech.grounded || mech.position.y != 0 {
+            return None;
+        }
+        let armor = PropKind::Crust.armor(&self.tuning);
+        let worn = |plate: usize| if self.props[plate].fuse > 0 { Fp::ONE } else { self.props[plate].damage / armor };
+        under(&self.arena, &self.props, mech.position.flat()).into_iter().map(worn).max()
+    }
+
     /// Lets every mech that stands on thin ice wear it out. `landed` is who came down in this tick and how fast.
     pub(crate) fn weigh_on_ice(&mut self, landed: &[(usize, Fp)]) {
         let arena = self.arena.clone();

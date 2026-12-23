@@ -46,6 +46,10 @@ fn standing_on_thin_ice_breaks_it_after_a_warning() {
     let mut broke = None;
     for tick in 0..240 {
         step(&mut world, Input::default());
+        if tick == 50 {
+            let worn = world.thin_ice_under(0).expect("it stands on it");
+            assert!(worn > Fp::lit("0.45") && worn < Fp::lit("0.55"), "{worn}");
+        }
         for event in &world.events {
             match event.kind {
                 EventKind::PropHit { prop, .. } if prop == under => cracks.push(tick),
@@ -79,7 +83,7 @@ fn firm_ground_at_the_edge_bears_a_mech() {
     let mut world = glacier();
     put(&mut world, -442, 170);
     (0..300).for_each(|_| step(&mut world, Input::default()));
-    assert_eq!(world.mechs[0].position.y, 0);
+    assert_eq!((world.mechs[0].position.y, world.thin_ice_under(0)), (Fp::ZERO, None));
     assert!(world.props.iter().all(|prop| prop.damage == 0 && !prop.broken));
 }
 

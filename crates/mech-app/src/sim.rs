@@ -4,7 +4,10 @@ use crate::design::{self, Designs};
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Blow, Bot, Input, Loadout, Mech, Place, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld};
+use mech_art::places::tether::Surging;
+use mech_sim::{
+    Blow, Bot, Current, Input, Loadout, Mech, Place, Surge, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
+};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
@@ -171,6 +174,16 @@ impl Sim {
             Blow::Quiet => 0.0,
             Blow::Rumbles(part) => 0.04 + 0.16 * part.to_num::<f32>(),
             Blow::Erupts(_) => 1.0,
+        }
+    }
+
+    /// What the surge does, `part` of a tick after the last one, for what is seen and heard of it.
+    pub fn surge(&self, part: f32) -> Surging {
+        let Some(surge) = self.world.arena.surge else { return Surging::default() };
+        match surge.current(self.world.tick) {
+            Current::Quiet => Surging::default(),
+            Current::Gathers(share) => Surging { gathers: share.to_num(), runs: None },
+            Current::Runs(radius) => Surging { gathers: 0.0, runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32) },
         }
     }
 

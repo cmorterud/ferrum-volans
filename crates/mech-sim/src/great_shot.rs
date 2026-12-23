@@ -2,7 +2,7 @@
 //! place of whatever is in its right hand, so it is the same for every mech.
 //!
 //! While it gathers, the mech is braced and slow, and what hits it costs it some of the charge. So does every
-//! quick boost. Letting go before it is full lets it leak away again.
+//! dash, and nothing gathers while one is held. Letting go before it is full lets it leak away again.
 
 use crate::beam::AT_ONCE;
 use crate::fixtures::FixtureKind;
@@ -61,13 +61,15 @@ impl World {
 
     /// Gathers, fires and burns. Says what is left of the player's orders for its own weapons.
     pub(crate) fn great_shot(&mut self, input: Input) -> Input {
-        /// What a quick boost costs, as a share of a full charge.
+        /// What a dash costs, as a share of a full charge.
         const DODGE: Fp = Fp::lit("0.2");
         if !self.has_great_shot() {
             return input;
         }
         let held = input.buttons.has(Slot::RightHand.button());
         let mech = &self.mechs[0];
+        // A dash that is held costs no more of it, but nothing gathers either.
+        let dashes = mech.dash_ticks > 0;
         let free = !mech.charging && mech.burn_ticks == 0 && mech.stagger_ticks == 0;
         let from = self.clear_of_walls(0, mech.muzzle(Slot::RightHand));
         let want = self.at_the_heart(from).unwrap_or_else(|| (self.looked_at(0) - from).normalized());
@@ -85,7 +87,9 @@ impl World {
             if dodged {
                 shot.lose(DODGE);
             }
-            if held && free {
+            if held && dashes {
+                // It waits.
+            } else if held && free {
                 if shot.charge == 0 {
                     self.events.push(crate::Event { mech: 0, kind: EventKind::GreatShotGathers });
                 }

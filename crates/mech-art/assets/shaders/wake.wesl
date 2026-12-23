@@ -13,7 +13,7 @@ struct Wake {
     // How many repeats of the grain go round it and along it, how many a second go by, and how torn it is.
     grain: vec4<f32>,
     // x is how much it glows at its front, where it meets the air. y is how hollow it is: at 1 it is only seen at
-    // its rims, and not in front of what it goes round.
+    // its rims, and not in front of what it goes round. z is over how much of its length it sets in.
     front: vec4<f32>,
 }
 
@@ -39,7 +39,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let tongue = clamp(((one - 0.5) * 1.9 + 0.5 + (two - 0.5) * 0.7 - 0.02 - left * wake.grain.w) * 2.1, 0.0, 1.3);
     // White where it meets the air, before anything is torn.
     let front = wake.front.x * exp(-at.y * 11.0) * smoothstep(0.0, 0.035, at.y);
-    let along = pow(1.0 - at.y, 1.2);
+    let along = pow(1.0 - at.y, 1.2) * smoothstep(0.0, max(wake.front.z, 0.001), at.y);
     let hollow = mix(1.0, 1.5 * pow(1.0 - facing, 1.6), wake.front.y);
     let rim = hollow * (1.0 + wake.hot.w * pow(1.0 - facing, 3.0)) * smoothstep(0.0, 0.16, facing);
     let strong = (tongue * along + front * smoothstep(0.3, 0.75, one)) * rim * force;

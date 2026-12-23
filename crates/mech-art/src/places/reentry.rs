@@ -161,7 +161,7 @@ pub(super) fn raise(scenery: &mut super::Scenery, commands: &mut Commands, paren
     let wide = [hot(1.4), thin(16.0), Vec4::new(1.0, 0.45, 1.8, 0.66), Vec4::new(0.12, 1.0, 0.0, 0.0)];
     put(Near::Mech { strong: 0.8 }, cowl(9.0), close);
     put(Near::Mech { strong: 0.55 }, cowl(17.0), wide);
-    let past = [hot(0.0), thin(3.0), Vec4::new(2.0, 0.4, 2.6, 0.72), Vec4::ZERO];
+    let past = [hot(0.0), thin(3.0), Vec4::new(2.0, 0.4, 2.6, 0.72), Vec4::new(0.0, 0.0, 0.3, 0.0)];
     put(Near::Eye, pipe(9.0, 15.0), past);
     let hoses = [
         (true, [Vec3::new(9.0, 10.0, 12.0), Vec3::new(1.4, 2.6, 6.5)]),

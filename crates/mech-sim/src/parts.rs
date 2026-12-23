@@ -254,7 +254,7 @@ pub static ITEMS: &[Item] = &[
         Fits::Legs,
         ("outrigger", "Outrigger"),
         50,
-        "Four long legs with their knees up: hardly any gun moves it and it walks over walls, but it turns and jumps like a ship",
+        "Four long legs with their knees up: hardly any gun moves it and it steps over low walls, but it turns and jumps like a ship",
         changes![
             cannon_recoil * "0.25",
             rotary_recoil * "0.25",

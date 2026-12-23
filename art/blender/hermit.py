@@ -202,8 +202,10 @@ def torso(p):
             for j in (-1, 1):
                 p.bolt((x + i * 0.4, y + j * 0.28, z + 0.05), (0, 0, 1), 0.05)
     p.lathe((0, 0.15, 13.7), (0, 0.15, 14.35), [(0, 1.35, "dark"), (0.25, 1.4, "steel"), (0.4, 1.2, "recess"), (0.6, 1.1)], "dark", 28)
-    p.mark((9, 0.3, 12.1), (-1, 0, 0.05), (0, 0, 1), 2.0, 0.7, "name")
-    p.mark((-9, 0.3, 12.1), (1, 0, 0.05), (0, 0, 1), 2.0, 0.7, "name")
+    p.mark((9, 0.3, 12.1), (-1, 0, 0.05), (0, 0, 1), 2.0, 0.5, "name")
+    p.mark((-9, 0.3, 12.1), (1, 0, 0.05), (0, 0, 1), 2.0, 0.5, "name")
+    # On the slope of the roof, over the guns.
+    p.mark((0, 6.05, 17.1), (0, -0.65, -0.76), (0, 0, 1), 1.2, 0.9, "number")
 
 
 def head(p):
@@ -262,6 +264,8 @@ def engine(p):
             (5.85, 1.18, "recess"), (5.8, 1.0, "recess"), (4.2, 0.9, "recess"), (4.1, 0.05, "recess")], "armor", 30)
     for k in (1.2, 2.1):
         p.lathe(foot + way * k, foot + way * (k + 0.12), [(0, 1.18), (0.03, 1.27), (0.09, 1.27), (0.12, 1.18)], "steel", 28)
+    # The company's sign, where a ship wears it.
+    p.mark(foot + way * 3.4 + V(4, -3, 0), (-0.8, 0.6, 0), way, 0.9, 0.9, "fish")
     side = basis(way)
     for turn in (20, 150, 265):
         t = math.radians(turn)

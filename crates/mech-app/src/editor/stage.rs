@@ -7,7 +7,7 @@ use crate::camera::ChaseCamera;
 use crate::design::Designs;
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{Slot, Weapon};
+use mech_sim::{Loadout, Slot, Weapon};
 
 /// Up and down no further than this, in radians.
 const STEEPEST: f32 = 1.2;
@@ -62,11 +62,16 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
     }
 }
 
-/// The same for a mech with a coil over its shoulder, which stands higher than any other.
-fn taller(slot: Option<Slot>) -> [f32; 4] {
+/// The same for a mech that is larger than others: with a coil over its shoulder, or with a mast or long legs.
+fn fitting(slot: Option<Slot>, loadout: &Loadout) -> [f32; 4] {
+    let coil = loadout.weapon(Slot::RightHand) == Weapon::Coil;
+    let (mast, long) = (loadout.get(Slot::Head).id == "masthead", loadout.get(Slot::Legs).id == "outrigger");
     match slot {
-        Some(Slot::RightHand | Slot::LeftHand) => [64.0, 9.0, 40.0, 14.0],
-        None => [36.0, 5.0, 44.0, 11.8],
+        Some(Slot::RightHand | Slot::LeftHand) if coil => [64.0, 9.0, 40.0, 14.0],
+        None if coil => [36.0, 5.0, 44.0, 11.8],
+        Some(Slot::Head) if mast => [24.0, 4.0, 22.0, 16.8],
+        Some(Slot::Legs) if long => [38.0, 7.0, 36.0, 6.0],
+        None if mast || long => [36.0, 7.0, 45.0, 9.8],
         slot => best(slot),
     }
 }
@@ -105,8 +110,7 @@ fn orbit(
     let [yaw, pitch, distance, height] = match (editor.mark(), editor.worn()) {
         (Some(mark), _) => close(mark),
         (_, Some(worn)) => beside(worn),
-        _ if designs.shown(editor.who).loadout.weapon(Slot::RightHand) == Weapon::Coil => taller(editor.slot()),
-        _ => best(editor.slot()),
+        _ => fitting(editor.slot(), &designs.shown(editor.who).loadout),
     };
     let goal = View {
         yaw: yaw.to_radians() + editor.orbit.x,

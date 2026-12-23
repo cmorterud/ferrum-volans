@@ -10,8 +10,10 @@ use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 /// Frames in a row with nothing left to prepare. One isn't enough: what a frame shows is only
 /// asked for once it is drawn, and it may ask for more.
 const QUIET: u32 = 10;
-/// Seconds after which it starts regardless. A black patch is better than no game.
-const LONGEST: f32 = 30.0;
+/// Seconds without any headway after which it starts regardless, and seconds in all. A black patch is better
+/// than no game. A slow machine that is still getting on with it is left to finish.
+const STUCK: f32 = 30.0;
+const LONGEST: f32 = 120.0;
 
 #[derive(Resource, Default)]
 pub struct Loading {
@@ -21,6 +23,8 @@ pub struct Loading {
     /// The looks that have been waited for.
     prepared: [bool; 2],
     since: f32,
+    /// When the number of things to prepare last changed, and what it was then.
+    moved: (f32, usize),
     waiting: usize,
     quiet: u32,
 }
@@ -72,13 +76,17 @@ fn judge(mut loading: ResMut<Loading>, time: Res<Time<Real>>, look: Res<Look>) {
     if loading.ready {
         // Another look for the first time.
         (loading.ready, loading.quiet, loading.since) = (false, 0, time.elapsed_secs());
+        loading.moved = (loading.since, loading.waiting);
+    }
+    if loading.waiting != loading.moved.1 {
+        loading.moved = (time.elapsed_secs(), loading.waiting);
     }
     let settled = loading.waiting == 0 && look.shown == look.wanted;
     loading.quiet = if settled { loading.quiet + 1 } else { 0 };
     let took = time.elapsed_secs() - loading.since;
-    let late = took > LONGEST;
+    let late = took > LONGEST || time.elapsed_secs() - loading.moved.0 > STUCK;
     if late {
-        warn!("the graphics card still has {} things to prepare after {LONGEST} s, starting anyway", loading.waiting);
+        warn!("the graphics card still has {} things to prepare after {took:.1} s, starting anyway", loading.waiting);
     }
     if late || loading.quiet > QUIET {
         info!("ready to draw after {took:.1} s");

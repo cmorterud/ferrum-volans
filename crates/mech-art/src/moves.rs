@@ -331,14 +331,26 @@ impl Spray {
                     },
                 ));
             }
-            if p > 1.0 {
+            // For as long as it burns, thin sparks race away behind it.
+            if self.dice.unit() < m.drive.launch * 0.7 {
+                let from = at + way * 3.0 + self.dice.ball() * 0.7;
+                let life = self.dice.range(0.12, 0.26);
+                let spark = self.burns.light(Vec3::new(6.0, 3.2, 1.3));
+                fx.puff(Puff {
+                    velocity: self.velocity * 0.45 + way * 60.0 + self.dice.ball() * 9.0,
+                    ..self.puff(Kind::Streak, from, life, Vec2::new(0.14, 0.04), spark)
+                });
+            }
+            // Fire comes loose only while a launch throws out more than the engines can hold.
+            let over = ((p - 1.0) / 0.4).clamp(0.0, 1.0);
+            if self.dice.unit() < over {
                 let behind = at + way * 9.0 + self.dice.ball();
                 fx.puff(Puff {
                     velocity: self.velocity * 0.35 + way * 40.0,
                     drag: 1.0,
                     hide: 0.25,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6), self.burns.fire(1.0))
+                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6) * (0.5 + 0.5 * over), self.burns.fire(1.0))
                 });
             }
         }
@@ -391,7 +403,7 @@ impl Spray {
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
         let (p, c) = (m.drive.thrust, m.drive.charge);
         for (at, way, bore) in m.exhausts() {
-            fx.flame(at, way, bore, p.min(1.5), self.now, self.burns);
+            fx.flame(at, way, bore, p.min(1.5), m.drive.white, self.now, self.burns);
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
                 fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, self.burns.light(Vec3::new(2.4, 3.6, 7.0)) * c);
@@ -400,7 +412,7 @@ impl Spray {
         }
         if p > 0.1 {
             for (at, way, bore) in m.jets() {
-                fx.flame(at, way, bore, (p * 0.62).min(0.8), self.now + at.x, self.burns);
+                fx.flame(at, way, bore, (p * 0.62).min(0.8), m.drive.white, self.now + at.x, self.burns);
             }
         }
     }

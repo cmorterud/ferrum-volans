@@ -98,6 +98,11 @@ fn every_item_is_sound() {
                     Weapon::Beam => "beam_",
                     Weapon::Scatter => "scatter_",
                     Weapon::Rocket => "volley_",
+                    Weapon::Rail => "rail_",
+                    Weapon::Arc => "arc_",
+                    Weapon::Fan => "fan_",
+                    Weapon::Drone => "drone_",
+                    Weapon::Ward => "ward_",
                     Weapon::Mortar => "mortar_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",
                 };
@@ -273,7 +278,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "6dabca09e87c1958");
+    assert_eq!(sum([heavy(), gunner()]), "f5d38d7f348909bb");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 

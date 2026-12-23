@@ -455,7 +455,7 @@ impl Arena {
         first
     }
 
-    fn floor_touch(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
+    pub(crate) fn floor_touch(&self, from: Vec3Fp, way: Vec3Fp) -> Option<Fp> {
         let height = i64::from((from.y - self.floor).to_bits());
         let drop = i64::from(-way.y.to_bits());
         if height <= 0 {

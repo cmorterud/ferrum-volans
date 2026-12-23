@@ -1,7 +1,7 @@
 //! How a mech moves, checked by driving it headless.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Mech, Tuning, World, fp_int, mech};
+use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Mech, Solid, Tuning, Vec3Fp, World, fp_int, mech};
 
 fn flat() -> World {
     World::new(Arena::flat(16_000), Tuning::default(), 1)
@@ -169,13 +169,13 @@ fn holding_jump_climbs_until_the_tank_runs_dry_then_it_falls() {
     let mut world = flat();
     let climb = press(Input::default(), Buttons::JUMP);
     let mut dry = None;
-    hold(&mut world, climb, 600, |world| {
+    hold(&mut world, climb, 900, |world| {
         if world.events.iter().any(|event| event.kind == EventKind::Burnout) && dry.is_none() {
             dry = Some((world.tick, world.mechs[0].position.y));
         }
     });
     let (tick, height) = dry.expect("never ran dry");
-    assert!((240..420).contains(&tick), "dry after {tick} ticks");
+    assert!((540..720).contains(&tick), "dry after {tick} ticks");
     assert!(height > 150, "only climbed {height} m");
     hold(&mut world, Input::default(), 600, |_| ());
     assert!(world.mechs[0].grounded && !world.mechs[0].burnout, "it lands and recovers");
@@ -454,4 +454,19 @@ fn the_extremes_of_every_setting_work_together() {
             check_clear_of_solids(&world);
         }
     }
+}
+
+/// Falling past the lip of a ledge puts the feet on it, and the head must not end up in the roof.
+#[test]
+fn a_ledge_under_a_low_roof_is_not_stepped_onto() {
+    let ledge = Solid { min: Vec3Fp::ints(-100, 0, -100), max: Vec3Fp::ints(100, 14, -40) };
+    let roof = Solid { min: Vec3Fp::ints(-100, 30, -100), max: Vec3Fp::ints(100, 38, -20) };
+    let start = (Vec3Fp::ints(0, 13, -34), 0);
+    let mut world = World::new(Arena::new(fp_int(500), fp_int(400), vec![ledge, roof], [start, start]), Tuning::default(), 1);
+    world.mechs[0].velocity = Vec3Fp::ints(0, 0, -76);
+    hold(&mut world, stick(0, 127), 60, |world| {
+        let at = world.mechs[0].position;
+        let inside = roof.under(at.flat(), fp_int(2)) && at.y + mech::HEIGHT > roof.min.y;
+        assert!(!inside, "its head is in the roof at {at:?}");
+    });
 }

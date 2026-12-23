@@ -60,6 +60,9 @@ pub fn advance(
         }
         // Rising past the lip of a ledge it is already over: put the feet on top of the lip.
         position.y = next.max(support);
+        if support > next {
+            settle(ground, position, velocity, step_height);
+        }
         slow_down(ground, velocity);
         return Contact { grounded: false, landed: None };
     }
@@ -69,6 +72,10 @@ pub fn advance(
         let landed = (!was_grounded).then_some(-velocity.y);
         position.y = support;
         velocity.y = Fp::ZERO;
+        // Up onto a ledge can be up into a roof too low to stand under.
+        if support > start {
+            settle(ground, position, velocity, step_height);
+        }
         slow_down(ground, velocity);
         return Contact { grounded: true, landed };
     }

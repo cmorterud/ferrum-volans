@@ -1,0 +1,94 @@
+//! The rail gun: it charges while its mech braces and a thin line shows where it points, and then one slug goes
+//! through everything on that line, walls too.
+
+use crate::beam::{AT_ONCE, LET_GO};
+use crate::combat::{Blow, Weapon, touch};
+use crate::loadout::Slot;
+use crate::math::{Fp, Vec3Fp, radians_per_tick, ticks};
+use crate::world::{EventKind, World};
+
+/// For its last ticks the line stands still. Whoever moves now is off it.
+const HELD: u16 = 11;
+/// Places on walls where it leaves a mark.
+const MARKS: usize = 6;
+
+impl World {
+    pub(crate) fn fire_rail(&mut self, index: usize, slot: Slot, pulled: bool) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+        let mech = &mut self.mechs[index];
+        // The afterburner puts it out.
+        let held = pulled && !mech.charging && mech.burn_ticks == 0;
+        let other = slot.other_hand().map_or(0, |other| mech.weapons[other.mount()].left);
+        let mount = &mut mech.weapons[slot.mount()];
+        if mech.beam.is_none() {
+            if !held || mount.wait > 0 || other > 0 {
+                return;
+            }
+            mount.windup = ticks(tuning.rail_charge).max(1);
+            self.tell(index, EventKind::BeamCharging);
+        } else if !held {
+            mount.windup = 0;
+            mount.wait = LET_GO;
+            mech.beam = None;
+            return;
+        }
+        let mech = &self.mechs[index];
+        let locked = mech.locked && mech.lock_target.is_some();
+        let want =
+            if locked { self.aim(index, from, AT_ONCE) } else { (self.looked_at_through_walls(index) - from).normalized() };
+        let mech = &mut self.mechs[index];
+        let mount = &mut mech.weapons[slot.mount()];
+        let turn = radians_per_tick(tuning.rail_turn);
+        let way = match mech.beam {
+            Some(way) if mount.windup <= HELD => way,
+            Some(way) => way.turned_toward(want, turn),
+            None => want,
+        };
+        mount.windup -= 1;
+        if mount.windup > 0 {
+            mech.beam = Some(way);
+            return;
+        }
+        mech.beam = None;
+        mount.wait = ticks(tuning.rail_reload).max(1);
+        self.pierce(index, slot, from, way);
+        self.kick(index, way, tuning.rail_recoil);
+    }
+
+    /// Everybody and everything on the line, up to the ground.
+    fn pierce(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        let Blow { damage, impact, push, .. } = Weapon::Rail.blow(&tuning);
+        let line = way.scaled(tuning.rail_reach);
+        let end = self.arena.floor_touch(from, line).unwrap_or(Fp::ONE);
+        let to = from + line.scaled(end);
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        self.tell(index, EventKind::Pierced { id, from, to });
+        let through = self.arena.standing(&self.props).filter_map(|(solid, prop)| Some((solid.first_touch(from, line)?, prop)));
+        let mut through: Vec<_> = through.filter(|(share, _)| *share < end).collect();
+        through.sort_unstable();
+        for &(share, prop) in &through {
+            if let Some(prop) = prop {
+                self.hit_prop(prop, damage, from + line.scaled(share), line, index);
+            }
+        }
+        let walls = through.iter().filter(|(share, prop)| prop.is_none() && *share > 0).map(|(share, _)| *share).take(MARKS);
+        let ground = (end < Fp::ONE).then_some(end);
+        for share in walls.chain(ground) {
+            self.tell(index, EventKind::Burst { id, weapon: Weapon::Rail, at: from + line.scaled(share) });
+        }
+        self.hurt_drones_along(self.side(index), from, line.scaled(end), damage);
+        for victim in 0..self.crowd() {
+            let unit = self.unit(victim);
+            if unit.side == self.side(index) || !unit.alive {
+                continue;
+            }
+            let there = touch(from - unit.position, line, unit.size, Weapon::Rail.radius());
+            let Some(there) = there.filter(|there| *there <= end) else { continue };
+            let push = way.flat().normalized().scaled(push);
+            self.sear(victim, index, Weapon::Rail, from + line.scaled(there), damage, impact, push);
+        }
+    }
+}

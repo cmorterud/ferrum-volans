@@ -9,6 +9,7 @@ shoulders = "stampede"
 left_hand = "thresher"
 fitting_1 = "gyros"
 fitting_2 = "flares"
+core = "broadside"
 
 [paint]
 armor = "#8a4b2a"

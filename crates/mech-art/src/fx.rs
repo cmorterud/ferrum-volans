@@ -223,7 +223,10 @@ impl Fx {
     }
 
     /// An engine's flame: a chain of glows with bright knots where the shocks cross.
-    pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, time: f32, burns: Burns) {
+    /// `white` is how much hotter than usual it burns, from 0 to 1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, white: f32, time: f32, burns: Burns) {
+        let burn = |usual: Vec3, hotter: Vec3| burns.light(usual).lerp(hotter, white);
         if power < 0.02 {
             return;
         }
@@ -238,14 +241,14 @@ impl Fx {
             let p = at + along * length * flick * t.powf(1.15);
             let knots = 0.55 + 0.75 * (0.5 + 0.5 * (t * 30.0 / (1.0 + power)).cos()).powi(3);
             let taper = (1.0 - t).powf(0.75);
-            let core = burns.light(Vec3::new(2.6, 3.4, 5.2)) * (1.0 - t * 1.6).max(0.0);
-            let sheath = burns.light(Vec3::new(3.4, 0.95, 0.2)) * (0.35 + 0.65 * t) * (1.0 - t);
+            let core = burn(Vec3::new(2.6, 3.4, 5.2), Vec3::new(6.5, 7.0, 8.0)) * (1.0 - t * 1.6).max(0.0);
+            let sheath = burn(Vec3::new(3.4, 0.95, 0.2), Vec3::new(2.2, 2.9, 4.4)) * (0.35 + 0.65 * t) * (1.0 - t);
             let size = bore * (0.75 + 0.75 * t) * (0.45 + 0.55 * taper);
             self.glow(p, size, (core * knots + sheath * 0.5) * power.powf(0.7) * 0.42 * share);
             self.glow(p, size * 2.1, sheath * power * 0.13 * share);
         }
         self.glow(at, bore * (2.0 + 3.0 * power), burns.light(Vec3::new(3.0, 2.6, 2.6)) * power * 0.7);
-        self.glow(at, bore * (6.0 + 9.0 * power), burns.light(Vec3::new(1.2, 0.5, 0.2)) * power * 0.14);
+        self.glow(at, bore * (6.0 + 9.0 * power), burn(Vec3::new(1.2, 0.5, 0.2), Vec3::new(1.4, 1.8, 2.8)) * power * 0.14);
     }
 
     /// A fireball with sparks, smoke, a flash and a shock ring.

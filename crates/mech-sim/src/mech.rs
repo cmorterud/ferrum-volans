@@ -1,6 +1,7 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
 use crate::body;
+use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
 use crate::props::Ground;
@@ -40,6 +41,8 @@ impl Buttons {
     pub const SWITCH: Self = Self(1 << 8);
     /// Press to open the gates of a torso with guns in it, and again to close them.
     pub const GATES: Self = Self(1 << 9);
+    /// Press to spend the core, once it is full.
+    pub const CORE: Self = Self(1 << 10);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -163,6 +166,11 @@ pub struct Mech {
     pub chest: Mount,
     /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
     pub beam: Option<Vec3Fp>,
+    /// The ways the middles of its fans of beams point, right hand and left, while they burn.
+    pub fans: [Vec3Fp; 2],
+    pub core: Core,
+    /// The damage that a shield in its right hand and in its left has swallowed so far.
+    pub wards: [Fp; 2],
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -219,6 +227,9 @@ impl Mech {
             weapons: Default::default(),
             flares: Mount::default(),
             chest: Mount::default(),
+            fans: [Vec3Fp::ZERO; 2],
+            core: Core::default(),
+            wards: [Fp::ZERO; 2],
             beam: None,
             loadout,
             quick_pressed: 0,

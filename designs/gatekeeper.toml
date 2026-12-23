@@ -9,6 +9,7 @@ shoulders = "monsoon"
 left_hand = "bellringer"
 fitting_1 = "flares"
 fitting_2 = "gyros"
+core = "broadside"
 
 [paint]
 armor = "#474d52"

@@ -110,6 +110,10 @@ fn follow(
             let (reach, most) = if tank { (160.0, 1.0) } else { (26.0, 0.35) };
             chase.trauma += most * (1.0 - vec3(at).distance(shown.position) / reach).max(0.0).sqrt();
         }
+        // A blade is felt at both of its ends.
+        if let EventKind::Hit { weapon: Weapon::Blade, by: PLAYER, .. } | EventKind::Clash { with: PLAYER, .. } = event.kind {
+            chase.trauma += 0.6;
+        }
         if let EventKind::BrokeAway { section } = event.kind {
             let away = vec3(sim.world.sections()[section].at).distance(shown.position);
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
@@ -118,6 +122,9 @@ fn follow(
             continue;
         }
         match event.kind {
+            EventKind::BladeLit => chase.trauma += 0.45,
+            EventKind::BladeSwung { .. } => chase.trauma += 0.3,
+            EventKind::Clash { .. } => chase.trauma += 0.6,
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;
                 chase.trauma += hard * hard * 0.6;

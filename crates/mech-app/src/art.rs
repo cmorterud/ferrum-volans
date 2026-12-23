@@ -21,7 +21,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
-    four::Ground,
+    four::{Belt, Ground},
     fx::{self, Fx, FxMaterial},
     impacts,
     kit::Kit,
@@ -426,12 +426,21 @@ impl Act {
     }
 
     /// Reads one mech's state as a stance and what its engines are doing.
-    fn read(&mut self, mech: &mech_sim::Mech, rig: &Rig, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
+    /// `over` is how fast it moves over what it stands on.
+    fn read(
+        &mut self,
+        mech: &mech_sim::Mech,
+        rig: &Rig,
+        pace: Pace,
+        (shown, over): (&ShownMech, Vec3),
+        engines: &MechEngines,
+        seconds: f32,
+    ) {
         let d = &mut self.drive;
         let top = pace.boost;
-        let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity / top;
+        let going = Quat::from_rotation_y(-shown.body_yaw) * over / top;
         let (ahead, back) = ((-going.z).clamp(0.0, 1.0), going.z.clamp(0.0, 1.0));
-        let speed = shown.velocity.xz().length();
+        let speed = over.xz().length();
         let thrust: f32 = mech.thrust.to_num();
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
@@ -535,7 +544,9 @@ fn ground_near(sim: &Sim, at: Vec3) -> Ground {
     const REACH: f32 = 14.0;
     let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
     let near = boxes.filter(|(min, max)| (at.xz() - at.xz().clamp(min.xz(), max.xz())).length_squared() < REACH * REACH);
-    Ground { floor: Some(sim.world.arena.floor.to_num()), blocks: near.collect(), belts: Vec::new() }
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let belts = sim.world.arena.lanes.iter().map(|lane| Belt { min: flat(lane.min), max: flat(lane.max), flow: flat(lane.flow) });
+    Ground { floor: Some(sim.world.arena.floor.to_num()), blocks: near.collect(), belts: belts.collect() }
 }
 
 /// Moves every body on to this frame, and lets loose whatever it throws off.
@@ -606,7 +617,10 @@ fn pose(
         let rig = sim.world.rig(*index);
         let tuning = &rig.body;
         let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
-        act.read(mech, &rig, pace, shown, engines, seconds);
+        // Standing on a cargo track, it goes nowhere as far as its legs can tell.
+        let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
+        let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
+        act.read(mech, &rig, pace, (shown, over), engines, seconds);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -665,7 +679,7 @@ fn pose(
             }
             spray.wake(&body, fx);
             spray.sparks(&body, fx, body.drive.damage);
-            let speed = shown.velocity.xz().length();
+            let speed = over.xz().length();
             if mech.grounded && speed > 35.0 {
                 // Skating strikes a few sparks. Digging in from speed strikes a lot.
                 spray.skid(&body, fx, if body.drive.brake > 0.3 { smooth(35.0, 140.0, speed) } else { 0.12 });

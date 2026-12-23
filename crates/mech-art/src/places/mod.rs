@@ -14,6 +14,7 @@ pub mod gates;
 pub mod glacier;
 pub mod gravamen;
 pub mod headlong;
+pub mod outskirts;
 pub mod reentry;
 pub mod refinery;
 pub mod shipfall;
@@ -69,6 +70,8 @@ pub enum Place {
     Bulkhead,
     /// A rocket on its launch site in a desert, and all the way up from there.
     Spaceport,
+    /// The outskirts of a city, and the fortress that walks through them.
+    Outskirts,
 }
 
 impl Place {
@@ -96,6 +99,7 @@ impl Place {
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
             Self::Bulkhead => unreachable!("it has two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
+            Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
         };
         Own {
             models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
@@ -121,6 +125,7 @@ impl Place {
             Self::Candlemas => candlemas::sun(),
             Self::Bulkhead => drum::sun(),
             Self::Spaceport => spaceport::sun(),
+            Self::Outskirts => outskirts::sun(),
         }
     }
 }
@@ -129,7 +134,9 @@ impl Place {
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
     // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
-    if textures.has(&drum::PICTURES) {
+    if textures.has(&outskirts::PICTURES) {
+        outskirts::paint(name, textures)
+    } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
         forge::paint(name, textures)
@@ -357,6 +364,7 @@ impl Scenery<'_> {
             Place::Candlemas => candlemas::raise(self, commands, parent, arena),
             Place::Bulkhead => bulkhead::raise(self, commands, parent, arena),
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
+            Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
         };
         commands.insert_resource(backdrop);
     }

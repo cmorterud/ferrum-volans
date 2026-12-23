@@ -95,6 +95,14 @@ SLOTS = [
     "warden_dark", # what is between its plates
     "warden_band", # its painted bands
     "warden_lit",  # its windows
+    "tread",      # the walking fortress: red lead over old iron
+    "tread_dark", # its spars, and what is between and under the plates
+    "tread_pale", # its keep
+    "tread_trim", # its painted bands
+    "tread_lit",  # its windows
+    "tread_hot",  # its furnace, and wherever that shows
+    "field",      # the fields it has come over
+    "earth",      # and the ground where it trod
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

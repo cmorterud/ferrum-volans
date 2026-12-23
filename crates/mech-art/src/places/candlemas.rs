@@ -148,6 +148,7 @@ enum What {
     Sea,
     Smoke,
     Ember(f32),
+    Jet,
 }
 
 impl What {
@@ -161,6 +162,7 @@ impl What {
             Self::Sea => 5.0,
             Self::Smoke => 6.0,
             Self::Ember(_) => 7.0,
+            Self::Jet => 8.0,
         }
     }
 }
@@ -232,6 +234,40 @@ impl Flames {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
             .with_inserted_indices(Indices::U32(self.index))
     }
+}
+
+/// Fire that streams out of the middle to three sides, for another place: from so far off to so far off, and from this
+/// high to that. The first of the three is half way between +z and the next to its right.
+pub(super) fn jets(along: [f32; 2], high: [f32; 2], thick: f32) -> Mesh {
+    let mut flames = Flames::default();
+    let [from, to] = along;
+    let [low, top] = high;
+    for third in 0..3 {
+        let turn = Quat::from_rotation_y(-(third as f32 + 0.5) * TAU / 3.0);
+        let mut sheet = |side: [Vec3; 2], seed: f32| {
+            let first = flames.points.len() as u32;
+            let size = Vec2::new(side[0].distance(side[1]) / 2.0, to - from);
+            for (corner, edge, out) in [(-1.0, side[0], from), (1.0, side[1], from), (1.0, side[1], to), (-1.0, side[0], to)] {
+                let corner = Vec2::new(corner, if out > from { 1.0 } else { 0.0 });
+                flames.corner(turn * (edge + Vec3::Z * out), corner, size, seed + third as f32 * 0.31, What::Jet);
+            }
+            flames.index.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
+        };
+        // Upright ones, and level ones that show how high it is to whoever looks down or up at it.
+        for (index, side) in [-0.8, 0.0, 0.8].into_iter().enumerate() {
+            let x = side * thick;
+            sheet([Vec3::new(x, low, 0.0), Vec3::new(x, top, 0.0)], index as f32 * 0.37);
+        }
+        for y in [low + 0.5, (low + top) / 2.0] {
+            sheet([Vec3::new(-thick, y, 0.0), Vec3::new(thick, y, 0.0)], y * 0.13);
+        }
+    }
+    flames.mesh()
+}
+
+/// What those are made of.
+pub(super) fn blaze(maps: Handle<Image>) -> BlazeMaterial {
+    BlazeMaterial { state: Vec4::new(0.0, 900.0, 0.0, 1.0), maps }
 }
 
 /// What a mesh of fire goes by.

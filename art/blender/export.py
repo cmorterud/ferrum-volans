@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -23,7 +23,8 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "grave", "grave_dark", "grave_pale", "grave_trim",
                                 "candle", "candle_dark", "candle_deck", "candle_trim",
                                 "rocket", "rocket_dark", "rocket_band", "site", "site_dark", "site_trim",
-                                "warden", "warden_dark", "warden_band")}
+                                "warden", "warden_dark", "warden_band",
+                                "tread", "tread_dark", "tread_pale", "tread_trim")}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 
@@ -142,7 +143,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "bolt_ons",
+        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "bolt_ons",
     ]
     if "mech" in what:
         import mech
@@ -253,6 +254,11 @@ if __name__ == "__main__":
         import gravamen
         reset()
         export(gravamen.build_parts(), out / "gravamen.glb", 16.0, 12, 0.08, apart=True)
+    if "outskirts" in what:
+        import ostinato
+        import outskirts
+        reset()
+        export(ostinato.build_parts() + outskirts.build_parts(), out / "outskirts.glb", 14.0, 12, 0.1, apart=True)
     if "candlemas" in what:
         import candlemas
         reset()

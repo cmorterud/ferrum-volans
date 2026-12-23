@@ -109,7 +109,7 @@ impl World {
         let change = if change.length() > most { change.normalized().scaled(most) } else { change };
         drone.velocity = drone.velocity + change;
         let way = drone.velocity.per_tick();
-        if self.arena.first_touch_nearby(&self.props, drone.position, way.scaled(fp_int(3))).is_some() {
+        if self.first_touch_nearby(drone.position, way.scaled(fp_int(3))).is_some() {
             // Over whatever is in its way.
             drone.velocity = Vec3Fp::up(tuning.drone_speed / 2);
             return;

@@ -4,7 +4,7 @@
 use crate::bot::Bot;
 use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
-use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
 use crate::places::spaceport::DECKS;
@@ -46,6 +46,13 @@ impl Pilot {
         let Some(mission) = &world.mission else { return Input::default() };
         let mech = &world.mechs[0];
         // It looks at what it has done.
+        if let Some((middle, ticks, _)) = world.giant_goes() {
+            let rises = fp_int(ticks.saturating_sub(120).min(500) as i32);
+            let way = middle + Vec3Fp::up(fp_int(90) + rises) - mech.position;
+            self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(210)));
+            self.pitch = angle_of(way.flat().length(), way.y) as i16;
+            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        }
         if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
@@ -62,6 +69,8 @@ impl Pilot {
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
             Objective::Take(_) => self.overtake(world),
+            _ if world.giant.is_some() => self.bring_down(world),
+            Objective::Enter | Objective::GetClear => Input::default(),
             Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
@@ -217,6 +226,136 @@ impl Pilot {
         input
     }
 
+    /// A fortress that walks: under it for its joints, up onto it for its locks, down into it, round its furnace, and
+    /// out at the bow.
+    fn bring_down(&mut self, world: &World) -> Input {
+        let (mech, giant) = (&world.mechs[0], world.giant.as_ref().expect("asked before"));
+        let mission = world.mission.as_ref().expect("asked before");
+        let feet = mech.position;
+        let nearest = |kind: FixtureKind| {
+            let all = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
+            all.min_by_key(|fixture| (fixture.position - feet).length())
+        };
+        let inside = giant.holds(feet);
+        // Where to be, what to look at, and whether to shoot.
+        let (to, look_at) = match mission.goal {
+            0 => {
+                let Some(joint) = nearest(FixtureKind::Ankle) else { return Input::default() };
+                // Off to its side, away from under the hull, and always on the move round it.
+                let out = if joint.position.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
+                let (cos, sin) = cos_sin((world.tick * 60) as u16);
+                let off = Vec3Fp::new(out * 90 + cos * 40, Fp::ZERO, sin * 90);
+                let to = joint.position + off;
+                // Over one that lies in its way.
+                let lies = |at: Fp| at > feet.z.min(to.z) - fp_int(60) && at < feet.z.max(to.z) + fp_int(60);
+                let blocked = giant.spars.iter().any(|spar| spar.fell && spar.foot.x * out > 0 && lies(spar.foot.z));
+                (Vec3Fp { y: if blocked { fp_int(44) } else { Fp::ZERO }, ..to }, joint.muzzle())
+            }
+            1 => {
+                let Some(lock) = nearest(FixtureKind::Lock) else { return Input::default() };
+                let own = giant.frame.own(lock.position);
+                let off =
+                    if own.y > 10 { Vec3Fp::new(own.x.signum() * 55, fp_int(16), Fp::ZERO) } else { Vec3Fp::ints(40, 14, 40) };
+                let here = giant.frame.own(feet);
+                let to = if let Some(out) = from_under(here) {
+                    out
+                } else if own.y > 10 && here.x * own.x < 0 && here.x.abs() < 100 {
+                    // On the other side of the keep: over its top.
+                    let to = if here.y < 138 { here } else { own + off };
+                    Vec3Fp { y: fp_int(146), ..to }
+                } else {
+                    own + off
+                };
+                (giant.frame.place(to), lock.muzzle())
+            }
+            2 => {
+                let (hatch, here) = (giant.openings()[0], giant.frame.own(feet));
+                let to = if (hatch - feet).flat().length() < 14 {
+                    giant.frame.place(Vec3Fp::ints(0, -115, -90))
+                } else if let Some(out) = from_under(here) {
+                    giant.frame.place(out)
+                } else {
+                    hatch + Vec3Fp::up(fp_int(12))
+                };
+                (to, hatch)
+            }
+            3 => {
+                let Some(furnace) = nearest(FixtureKind::Furnace) else { return Input::default() };
+                // Round it, against the way it turns.
+                let own = giant.frame.own(feet) - giant.frame.own(furnace.position);
+                let way = Vec2Fp::new(own.z, -own.x).normalized();
+                let way = if giant.spins > 0 { way } else { -way };
+                let ring = own.flat().normalized().scaled(fp_int(72)) + way.scaled(fp_int(40));
+                let to = giant.frame.own(furnace.position) + Vec3Fp::ZERO.with_flat(ring);
+                (giant.frame.place(Vec3Fp { x: to.x.clamp(fp_int(-78), fp_int(78)), ..to }), furnace.muzzle())
+            }
+            _ => {
+                let own = giant.frame.own(feet);
+                if own.z > 95 || !inside {
+                    let ahead = giant.frame.place(Vec3Fp::ints(0, -92, 3_000));
+                    if mech.burn_ticks == 0 && own.x.abs() > 12 && inside {
+                        (giant.frame.place(Vec3Fp::ints(0, -115, 112)), ahead)
+                    } else {
+                        let yaw = yaw_of((ahead - feet).flat());
+                        self.yaw = turn_toward(self.yaw, yaw, turn_per_tick(fp_int(300)));
+                        // Let go once it is full.
+                        let holds = mech.burn_ticks == 0 && mech.charge < 1;
+                        let buttons = if holds { Buttons::AFTERBURNER } else { Buttons::default() };
+                        return Input { move_forward: 127, yaw: self.yaw, pitch: 0, buttons, ..Input::default() };
+                    }
+                } else {
+                    let side = if own.x < 0 { -72 } else { 72 };
+                    (giant.frame.place(Vec3Fp::ints(side, -115, 112)), giant.frame.place(Vec3Fp::ints(0, -92, 3_000)))
+                }
+            }
+        };
+        // Out from under a shoe before anything else.
+        let shoe = giant.spars.iter().find(|spar| {
+            spar.broke.is_none() && spar.swing > 0 && spar.swing < 110 && (spar.to - feet).flat().length() < 62 && feet.y < 100
+        });
+        let shoe = shoe.filter(|_| !self.stubborn);
+        let to = if let Some(spar) = shoe {
+            feet + Vec3Fp::ZERO.with_flat((feet - spar.to).flat().normalized().scaled(fp_int(60)))
+        } else {
+            to
+        };
+        let way = look_at - (feet + Vec3Fp::up(fp_int(9)));
+        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(240)));
+        self.pitch = angle_of(way.flat().length(), way.y) as i16;
+        let (gap, ahead) = (to - feet, forward(self.yaw));
+        let push = if gap.flat().length() > 6 { gap.flat().normalized() } else { Vec2Fp::ZERO };
+        let stick = |share: Fp| (share * 127).to_num::<i32>() as i8;
+        let (move_right, move_forward) = (stick(push.dot(Vec2Fp::new(-ahead.z, ahead.x))), stick(push.dot(ahead)));
+        let mut buttons = Buttons::default();
+        // What it shoots at is what it sees.
+        if mission.goal != 2 && mission.goal != 4 && world.in_sight(mech.middle(), look_at) && way.length() < 420 {
+            buttons = buttons.with(Buttons::RIGHT_HAND).with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+        }
+        // Up, with a rest on whatever there is when it runs low.
+        let whole = world.tuning_of(0).energy_max;
+        let below = feet.y < to.y - fp_int(3);
+        self.climbs = below && if self.climbs { mech.energy > whole / 10 } else { mech.energy > whole * 3 / 4 };
+        let mut up = self.climbs;
+        if !self.stubborn {
+            // Off the ground before a ring gets here, or before it heaves.
+            up |= giant.rings.iter().any(|ring| {
+                let off = (feet - ring.at).flat().length() - ring.radius();
+                off > -4 && off < 42 && feet.y < 12
+            });
+            up |= giant.heave.is_some_and(|left| left < 26) && giant.carries(0);
+            if inside && giant.beams().is_some() {
+                up |= !giant.high && feet.y < giant.frame.place(Vec3Fp::ints(0, -98, 0)).y;
+            }
+            if shoe.is_some_and(|spar| spar.swing < 70) && world.tick % 20 < 3 {
+                buttons = buttons.with(Buttons::QUICK_BOOST);
+            }
+        }
+        if up && !(mech.grounded && world.tick.is_multiple_of(4)) {
+            buttons = buttons.with(Buttons::JUMP);
+        }
+        Input { move_right, move_forward, yaw: self.yaw, pitch: self.pitch, buttons }
+    }
+
     fn cross(&mut self, world: &World) -> Input {
         let mech = &world.mechs[0];
         let burns = mech.burn_ticks > 0;
@@ -348,7 +487,7 @@ impl Pilot {
         // Changing course costs something, and so does flying high.
         let mut cost = Fp::from_num((course.0 - self.course.0).abs() + course.0.abs() + course.1.abs()) / 8;
         let line = ahead.scaled(speed * 3 / 2);
-        if let Some((share, prop)) = world.arena.first_touch(&world.props, mech.middle(), line)
+        if let Some((share, prop)) = world.first_touch(mech.middle(), line)
             && prop.is_none_or(|prop| world.arena.props()[prop].kind == PropKind::Section)
         {
             cost += fp_int(300) - share * 100;
@@ -384,4 +523,12 @@ impl Pilot {
         }
         cost
     }
+}
+
+/// The way out from under the deck of the fortress that walks, for whoever fell off it: up beside it, between two of
+/// its spars. Seen from its deck.
+fn from_under(here: Vec3Fp) -> Option<Vec3Fp> {
+    let between = if here.z < 0 { -85 } else { 85 };
+    (here.y < -10 && here.x.abs() < 172 && here.z.abs() < 260)
+        .then(|| Vec3Fp::new(here.x.signum() * 182, fp_int(12), fp_int(between)))
 }

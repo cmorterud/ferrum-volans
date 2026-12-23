@@ -10,6 +10,7 @@ use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::gale::{self, WreckKind};
+use crate::giant::Giant;
 use crate::great_shot;
 use crate::harpoon::Line;
 use crate::lanes::Ride;
@@ -315,6 +316,37 @@ pub enum EventKind {
         damage: Fp,
         at: Vec3Fp,
     },
+    /// A spar of the fortress that walks is lifted, or shot through at its joint.
+    SparLifts {
+        spar: usize,
+    },
+    SparBroke {
+        spar: usize,
+    },
+    /// One that broke came down along the ground, from here to there.
+    SparFell {
+        from: Vec3Fp,
+        to: Vec3Fp,
+    },
+    /// One came down here.
+    Footfall {
+        spar: usize,
+        at: Vec3Fp,
+    },
+    /// Too many are gone, and it is about to go down. Then it does, onto this place.
+    Groans,
+    GiantDown {
+        at: Vec3Fp,
+    },
+    /// It is about to heave, and does.
+    HeaveComes,
+    Heaves,
+    /// That threw this mech off it.
+    ShakenOff,
+    /// All of it went up.
+    GiantBlew {
+        at: Vec3Fp,
+    },
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     /// Its engines swing round and burn astern, to stay ahead of what falls.
@@ -365,6 +397,8 @@ pub struct World {
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
     pub mission: Option<Mission>,
+    /// The fortress that walks, where there is one.
+    pub giant: Option<Giant>,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
     /// Whether heavy weapons blast holes into buildings, and those that they have. The arena is no longer the one
@@ -408,6 +442,7 @@ impl World {
             rivals: Vec::new(),
             battle: None,
             mission: None,
+            giant: None,
             props,
             walls_break: false,
             holes: Vec::new(),
@@ -447,6 +482,7 @@ impl World {
         let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
         let reprisals: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::REPRISAL)).collect();
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
+        self.walk_on();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let nearer = self.comes_nearer().zip(self.heart());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
@@ -459,7 +495,9 @@ impl World {
                     .iter()
                     .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
+                let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
+                ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 let rig = &self.rigs[index];
                 let mut input = input;
                 let braced = match nearer.filter(|_| index == 0) {
@@ -492,11 +530,16 @@ impl World {
                     }
                     self.events.push(Event { mech: index, kind });
                 });
+                if let (Some(giant), Some(flow)) = (&self.giant, flow) {
+                    giant.push_out(Size::MECH, &mut mech.position, &mut mech.velocity);
+                    mech.velocity = mech.velocity + flow;
+                }
                 // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
                 mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
+        (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
         }
@@ -658,6 +701,9 @@ impl World {
         }
         if let Some(mission) = &self.mission {
             mission.add_to(&mut sum);
+        }
+        if let Some(giant) = &self.giant {
+            giant.add_to(&mut sum);
         }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.

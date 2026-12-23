@@ -628,6 +628,19 @@ tuning! {
         shot_charge = "5.5", "0.2" ..= "20" by "0.1" "s", "THE GREAT SHOT: how long it gathers";
         shot_burn = "2.2", "0.2" ..= "10" by "0.1" "s", "THE GREAT SHOT: how long it burns";
         heart_holds = "1.2", "0.1" ..= "10" by "0.1" "s", "THE HEART: how long it stands up to the great shot";
+        giant_speed = "12", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it walks on all of its spars";
+        giant_drags = "5", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it drags itself on, with half of them gone";
+        ankle_armor = "3600", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the joint of a spar takes";
+        lock_armor = "2400", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what a lock of its hatch takes";
+        furnace_armor = "7500", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what its furnace takes";
+        giant_repair = "100", "0" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the player gets back for each joint and each lock";
+        step_damage = "300", "0" ..= "5000" by "10" "armor", "ITS STEPS: what the ring that goes out from one does to whoever is on the ground, close by";
+        step_reach = "150", "10" ..= "1000" by "10" "m", "ITS STEPS: how far that ring goes";
+        step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
+        heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
+        spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
+        giant_fuse = "15", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
+        house_armor = "700", "1" ..= "20000" by "50" "armor", "HOUSES: what a low one takes";
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
     blaze {

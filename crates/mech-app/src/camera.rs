@@ -2,7 +2,6 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
-use crate::candlemas;
 use crate::controls::Controls;
 use crate::entrance;
 use crate::liftoff;
@@ -14,6 +13,7 @@ use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks::{self, Wreck};
+use crate::{candlemas, ostinato};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -161,6 +161,7 @@ fn follow(
             EventKind::TornOff { .. } => 0.4,
             _ => 0.0,
         };
+        chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
         if event.mech != PLAYER {
             continue;
         }
@@ -354,7 +355,7 @@ fn follow(
     let dome = mech.loadout.get(Slot::Torso).id == "canopy";
     // Not under something low.
     let head = shown.position + Vec3::Y * OVER_HEAD;
-    let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
+    let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
     // Out of the wind is right in front of a wall, for whoever looks down it.
     let over = (sim.world.blades_only() || sim.world.gale().is_some()) && !blocked(&sim, &wrecks, chest, head);
@@ -422,7 +423,7 @@ fn blocked(sim: &Sim, wrecks: &[Wreck], from: Vec3, to: Vec3) -> bool {
 
 /// Whether a camera that stands at `eye` sees `middle`, for one that is to stay near `at`.
 pub fn clear_view(sim: &Sim, middle: Vec3, at: Vec3, eye: Vec3) -> bool {
-    let wrecks = wrecks::near(&sim.world.arena, at, 90.0);
+    let wrecks = wrecks::about(&sim.world, at, 90.0);
     !blocked(sim, &wrecks, middle, eye) && !inside(sim, &wrecks, eye)
 }
 

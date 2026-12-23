@@ -320,11 +320,13 @@ fn engulf(
     mut happened: MessageReader<Happened>,
     look: Res<Look>,
     shown: Res<Shown>,
+    descent: Res<Descent>,
     mut breakup: ResMut<Breakup>,
     mut fx: ResMut<Fx>,
 ) {
     for Happened(event) in happened.read() {
-        if !matches!(event.kind, EventKind::Engulfed) || look.shown != Style::Art {
+        // Other missions end in such a blast too, and see to it themselves.
+        if !matches!(event.kind, EventKind::Engulfed) || descent.blast.is_none() || look.shown != Style::Art {
             continue;
         }
         let (dice, me) = (&mut breakup.dice, shown.player().position);

@@ -1,8 +1,9 @@
-//! The wrecks of open space that float at an angle, for whoever has to look past them or draw on them.
+//! What is solid but isn't one of the arena's blocks, for whoever has to look past it or draw on it: the wrecks of open
+//! space that float at an angle, and a fortress that walks.
 
 use crate::sim::vec3;
 use bevy::prelude::*;
-use mech_sim::{Arena, Hulk};
+use mech_sim::{Arena, Hulk, World};
 
 /// How a wreck is turned.
 pub fn turn(hulk: &Hulk) -> Quat {
@@ -14,6 +15,29 @@ pub struct Wreck {
     middle: Vec3,
     turn: Quat,
     blocks: Vec<(Vec3, Vec3)>,
+}
+
+/// The parts of a fortress that walks that reach to within `room` of a place.
+pub fn walking(world: &World, at: Vec3, room: f32) -> Vec<Wreck> {
+    let part = |(frame, solids): (mech_sim::Frame, &[mech_sim::Solid])| {
+        let mut wreck = Wreck {
+            middle: vec3(frame.at),
+            turn: Quat::from_mat3(&Mat3::from_cols_array_2d(&frame.axes.map(|axis| vec3(axis).to_array()))),
+            blocks: Vec::new(),
+        };
+        let (own, _) = wreck.own(at, Vec3::ZERO);
+        let blocks = solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max)));
+        wreck.blocks = blocks.filter(|(min, max)| own.clamp(*min, *max).distance(own) < room).collect();
+        (!wreck.blocks.is_empty()).then_some(wreck)
+    };
+    world.giant.iter().flat_map(mech_sim::Giant::bodies).filter_map(part).collect()
+}
+
+/// All of both.
+pub fn about(world: &World, at: Vec3, room: f32) -> Vec<Wreck> {
+    let mut all = near(&world.arena, at, room);
+    all.extend(walking(world, at, room));
+    all
 }
 
 /// Those that reach to within `room` of a place. The ones that float level are among the arena's blocks.

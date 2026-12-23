@@ -12,7 +12,7 @@ use mech_sim::{Place, PropKind};
 /// Pieces that can lie about at once. After that the oldest are picked up and used again.
 const MOST_PIECES: usize = 700;
 /// How many kinds of props there are.
-const KINDS: usize = 8;
+const KINDS: usize = 10;
 /// How hard pieces fall, in m/s².
 const FALL: f32 = 46.0;
 
@@ -90,6 +90,9 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         Srgba::rgb(0.15, 0.15, 0.17),
         // And what falls out of its roof, which `candlemas.rs` shows.
         Srgba::rgb(0.42, 0.38, 0.33),
+        // The houses that a fortress walks over, and the towers beside them.
+        Srgba::rgb(0.36, 0.28, 0.23),
+        Srgba::rgb(0.33, 0.33, 0.34),
     ];
     let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
     let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
@@ -199,6 +202,12 @@ fn react(
                 half[side] *= 0.25 + 0.1 * rubble.dice();
                 half[(side + 1) % 3] *= 1.15;
             }
+            // Walls and floors: flat, and no two alike, or a whole house would fly off as a neat stack.
+            let mut at = share * size;
+            if matches!(kind, PropKind::House | PropKind::Tower) {
+                half *= Vec3::new(0.7 + 0.8 * rubble.dice(), 0.25 + 0.7 * rubble.dice(), 0.7 + 0.8 * rubble.dice());
+                at += rubble.scatter() * size / count.as_vec3() * 0.6;
+            }
             // What went through it takes the near pieces along, and a mast goes over from the top.
             let along = if kind == PropKind::Mast { 0.15 + (share.y + 0.5) * 0.9 } else { 0.7 + 0.3 * rubble.dice() };
             let burst = match kind {
@@ -216,7 +225,7 @@ fn react(
                 continue;
             };
             *piece = Piece { of: prop, kind: Some(kind), uses: piece.uses + 1, velocity, spin, half, moving: true };
-            *transform = Transform::from_translation(middle + share * size).with_scale(half * 2.0);
+            *transform = Transform::from_translation(middle + at).with_scale(half * 2.0);
             *visibility = Visibility::Inherited;
             material.0 = if spot % 3 == 0 {
                 rubble.insides[kind as usize].clone()
@@ -236,6 +245,9 @@ fn cuts(kind: PropKind, size: Vec3) -> UVec3 {
         PropKind::Crust => 9.0,
         PropKind::Gate => 13.0,
         PropKind::Girder => 8.0,
+        PropKind::House => 11.0,
+        // Never more than a few dozen, however large it is.
+        PropKind::Tower => (size.max_element() / 7.0).max(14.0),
         // It is never broken by what is carried, and drifts off whole.
         PropKind::Section => 200.0,
     };

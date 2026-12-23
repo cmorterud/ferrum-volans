@@ -1,11 +1,11 @@
-//! The blast that ends a whole ship. Balls of fire swell out of it until they have swallowed all of it, and then
+//! The blast that ends something huge. Balls of fire swell out of it until they have swallowed all of it, and then
 //! a wall of fire comes out of them, goes over whoever watches, and is torn to shreds behind them.
 //!
 //! It is made of solid skins and not of see-through clouds: at this size every cloud would fill the screen, and
 //! those are what is dear.
 
 use super::Scenery;
-use super::gravamen::Descent;
+use super::{gravamen::Descent, outskirts::Walk};
 use crate::fx::{Dice, clouds};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -47,21 +47,18 @@ impl Material for FireballMaterial {
     }
 }
 
-/// How the blast that ends the ship is doing.
+/// How such a blast is doing.
 #[derive(Clone, Copy, Debug)]
 pub struct Blast {
     pub middle: Vec3,
     /// Seconds since it went off.
     pub seconds: f32,
-    /// How far out the wall of fire at its front is. 0 while it hasn't left the ship.
+    /// How far out the wall of fire at its front is. 0 while it hasn't come out.
     pub front: f32,
 }
 
-/// Seconds after which all of the ship's head is inside the fire. From then on it isn't drawn.
-pub(super) const SWALLOWED: f32 = 1.75;
-
 /// One of the balls it is made of.
-struct Swells {
+pub(super) struct Swells {
     /// From the middle of the blast, and how far it goes on from there in a second.
     at: Vec3,
     goes: Vec3,
@@ -70,48 +67,47 @@ struct Swells {
     radius: f32,
 }
 
-const fn swells(at: [f32; 3], goes: [f32; 3], from: f32, radius: f32) -> Swells {
+pub(super) const fn swells(at: [f32; 3], goes: [f32; 3], from: f32, radius: f32) -> Swells {
     Swells { at: Vec3::from_array(at), goes: Vec3::from_array(goes), from, radius }
 }
 
-/// First out of the shaft in the ship's face, which is toward -z, then out of its sides, and then all of it.
-const BALLS: [Swells; 11] = [
-    swells([0.0, 20.0, -330.0], [0.0, 14.0, -70.0], 0.05, 900.0),
-    swells([-470.0, 90.0, 60.0], [-60.0, 20.0, -20.0], 0.3, 960.0),
-    swells([500.0, -60.0, 140.0], [66.0, -8.0, -26.0], 0.42, 920.0),
-    swells([90.0, 430.0, 180.0], [10.0, 66.0, -10.0], 0.52, 900.0),
-    swells([-120.0, -400.0, 260.0], [-14.0, -50.0, -14.0], 0.6, 860.0),
-    swells([-330.0, -130.0, -640.0], [-40.0, -20.0, -80.0], 0.7, 640.0),
-    swells([360.0, 170.0, -660.0], [44.0, 30.0, -76.0], 0.78, 660.0),
-    swells([0.0, 0.0, 900.0], [0.0, 10.0, 30.0], 0.66, 1_150.0),
-    swells([0.0, 40.0, 1_600.0], [0.0, 20.0, 60.0], 0.85, 1_100.0),
-    swells([-620.0, 620.0, 500.0], [-70.0, 90.0, 0.0], 1.3, 820.0),
-    swells([680.0, 520.0, 700.0], [84.0, 76.0, 10.0], 1.5, 880.0),
-];
+/// What a blast is made of, and how long it lasts.
+pub(super) struct Shape {
+    pub balls: &'static [Swells],
+    /// How fast it goes from fire to smoke, per second, and by how much its balls go on growing once they are there.
+    pub cools: f32,
+    pub grows: f32,
+    /// When the front begins to be torn away, and how many seconds later it is gone.
+    pub front_tears: (f32, f32),
+    /// The same for all the rest: when the first of its balls begins to tear, and when it is gone.
+    pub tears: (f32, f32),
+}
 
 /// How much further out the highest bumps are than the deepest creases.
 const BUMPS: f32 = 0.46;
-/// Seconds until the front that went over the camera has been torn away, and the same for all the rest.
-const FRONT_TEARS: f32 = 1.5;
-const TEARS: (f32, f32) = (6.0, 17.0);
 
-/// A ball, or the front.
+/// A ball of one of these, or its front.
 #[derive(Component, Clone, Copy)]
-pub(crate) enum Ball {
+pub(crate) struct Ball {
+    shape: &'static Shape,
+    part: Part,
+}
+
+#[derive(Clone, Copy)]
+enum Part {
     Swells(usize),
     Front,
 }
 
-pub(super) fn materials(app: &mut App) {
+pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<FireballMaterial>::default()).add_systems(Update, swell);
 }
 
-pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, sun: Vec3) {
+pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, sun: Vec3, shape: &'static Shape) {
     let (paint, shapes) = balls(scenery, sun);
-    let all = (0..BALLS.len()).map(Ball::Swells).chain([Ball::Front]);
-    for (index, ball) in all.enumerate() {
+    for (index, part) in shape.parts().enumerate() {
         commands.spawn((
-            ball,
+            Ball { shape, part },
             Mesh3d(shapes[index % 2].clone()),
             MeshMaterial3d(paint.clone()),
             MeshTag::new(0),
@@ -126,9 +122,10 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 }
 
 /// Lets it grow, cool and go.
-fn swell(descent: Res<Descent>, mut balls: Query<(&Ball, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+fn swell(descent: Res<Descent>, walk: Res<Walk>, mut balls: Query<(&Ball, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+    let blast = descent.blast.or(walk.blast);
     for (ball, mut place, mut tag, mut visibility) in &mut balls {
-        let seen = descent.blast.and_then(|blast| ball.at(&blast));
+        let seen = blast.and_then(|blast| ball.at(&blast));
         visibility.set_if_neq(if seen.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((to, looks)) = seen {
             *place = to;
@@ -137,23 +134,30 @@ fn swell(descent: Res<Descent>, mut balls: Query<(&Ball, &mut Transform, &mut Me
     }
 }
 
+impl Shape {
+    fn parts(&self) -> impl Iterator<Item = Part> + use<> {
+        (0..self.balls.len()).map(Part::Swells).chain([Part::Front])
+    }
+}
+
 impl Ball {
     /// Where it is, and what its shader has to know. Nothing if there is nothing to see of it.
     fn at(self, blast: &Blast) -> Option<(Transform, u32)> {
-        let (number, at, radius, heat, torn, turn) = match self {
-            Self::Swells(index) => {
-                let ball = &BALLS[index];
+        let Shape { balls, cools, grows, front_tears, tears } = self.shape;
+        let (number, at, radius, heat, torn, turn) = match self.part {
+            Part::Swells(index) => {
+                let ball = &balls[index];
                 let age = blast.seconds - ball.from;
-                let radius = ball.radius * (1.0 - (-age * 2.3).exp()) + 30.0 * age;
+                let radius = ball.radius * (1.0 - (-age * 2.3).exp()) + grows * age;
                 // White at once, and it burns for a while before it is only smoke.
-                let heat = 0.5 * (-age * 1.5).exp() + 0.62 * (-age * 0.1).exp();
-                let torn = (blast.seconds - TEARS.0 - index as f32 * 0.25) / (TEARS.1 - TEARS.0);
+                let heat = 0.5 * (-age * 1.5).exp() + 0.62 * (-age * cools).exp();
+                let torn = (blast.seconds - tears.0 - index as f32 * 0.25) / (tears.1 - tears.0);
                 let at = blast.middle + ball.at * (1.0 - (-age * 3.0).exp()) + ball.goes * age;
                 (index, at, if age > 0.0 { radius } else { 0.0 }, heat, torn, 0.05 * age)
             }
-            Self::Front => {
-                let torn = (blast.seconds - 2.75) / FRONT_TEARS;
-                (BALLS.len(), blast.middle, blast.front, 0.7 - 0.2 * torn.max(0.0), torn, 0.16 * blast.seconds)
+            Part::Front => {
+                let torn = (blast.seconds - front_tears.0) / front_tears.1;
+                (balls.len(), blast.middle, blast.front, 0.7 - 0.2 * torn.max(0.0), torn, 0.16 * blast.seconds)
             }
         };
         if radius <= 0.0 || torn >= 1.0 {
@@ -230,33 +234,12 @@ fn noise(p: Vec3, seed: u32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    /// From the moment that the ship is no longer drawn, there is fire round all of its head.
-    #[test]
-    fn the_fire_has_swallowed_all_of_the_head_by_the_time_it_is_gone() {
-        let blast = Blast { middle: Vec3::ZERO, seconds: SWALLOWED, front: 0.0 };
-        let balls: Vec<(Vec3, f32)> = (0..BALLS.len())
-            .filter_map(|index| Ball::Swells(index).at(&blast))
-            .map(|(place, _)| (place.translation, place.scale.x))
-            .collect();
-        // As far as it reaches from its heart, as the simulation has it: its body, and then its tusks.
-        for (x, y, z) in [(650.0, 400.0, -390.0), (650.0, 400.0, 600.0), (500.0, 330.0, 1_900.0), (420.0, 260.0, -1_000.0)] {
-            for (one, other) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-                let corner = Vec3::new(x * one, y * other, z);
-                assert!(balls.iter().any(|(at, radius)| at.distance(corner) < *radius), "{corner}");
-            }
-        }
-    }
-
-    #[test]
-    fn it_all_goes_in_the_end() {
-        let blast = |seconds| Blast { middle: Vec3::ZERO, seconds, front: 3_000.0 };
-        let left = |seconds| {
-            let all = (0..BALLS.len()).map(Ball::Swells).chain([Ball::Front]);
-            all.filter(|ball| ball.at(&blast(seconds)).is_some()).count()
-        };
-        assert_eq!((left(2.5), left(5.0), left(22.0)), (12, 11, 0));
+    /// All that is drawn of one at that moment: where each ball is, and its radius without its bumps.
+    pub fn drawn(shape: &'static Shape, blast: &Blast) -> Vec<(Vec3, f32)> {
+        let all = shape.parts().filter_map(|part| Ball { shape, part }.at(blast));
+        all.map(|(place, _)| (place.translation, place.scale.x)).collect()
     }
 }

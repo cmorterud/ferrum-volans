@@ -140,7 +140,7 @@ impl World {
             _ => tuning.beam_reach,
         });
         let wall = loop {
-            let wall = self.arena.first_touch(&self.props, from, line);
+            let wall = self.first_touch(from, line);
             let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
             if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
                 break wall;

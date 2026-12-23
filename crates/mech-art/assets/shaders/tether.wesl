@@ -11,7 +11,7 @@ const MECHS = 8u;
 struct Tether {
     // Toward the sun as it is seen. w is how many boxes there are.
     sun: vec4<f32>,
-    // Toward where its light comes from.
+    // Toward where its light comes from. w is 1 for a sky without a squall.
     light: vec4<f32>,
     // How far the surge has run, how much of it is left, and how far it has gathered, from 0 to 1.
     surge: vec4<f32>,
@@ -69,7 +69,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let beat = floor(globals.time * 0.31);
     let dice = textureLoad(waves, vec2<i32>(i32(beat) * 37 % 512, i32(beat) * 101 % 512), 0).rgb;
     let since = globals.time - beat / 0.31 - dice.r * 1.6;
-    if dice.g > 0.5 && since > 0.0 && since < 0.7 && abs(bearing) < 0.6 {
+    if tether.light.w < 0.5 && dice.g > 0.5 && since > 0.0 && since < 0.7 && abs(bearing) < 0.6 {
         let flicker = exp(-since * 7.0) * (0.6 + 0.4 * sin(since * 70.0));
         let spot = vec2(bearing - (dice.b - 0.5) * 0.5, (d.y - 0.12) * 1.3);
         let cloud = textureSampleLevel(waves, waves_sampler, vec2(bearing, d.y) * 1.1, 2.0).b;

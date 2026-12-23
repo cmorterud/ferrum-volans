@@ -37,6 +37,7 @@ mod interface;
 mod liftoff;
 mod light;
 mod lines;
+mod ostinato;
 
 mod cuts;
 mod loading;
@@ -344,6 +345,7 @@ fn main() {
                     candlemas::plugin,
                     outrush::plugin,
                     liftoff::plugin,
+                    ostinato::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin),

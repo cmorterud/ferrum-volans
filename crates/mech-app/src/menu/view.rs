@@ -147,6 +147,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/spaceport.jpg"),
             card: include_bytes!("../../assets/places/spaceport-card.jpg"),
         },
+        Place::Outskirts => Showing {
+            name: "The Outskirts",
+            about: "The edge of a city at dawn, and a fortress as tall as its towers that walks in over the houses.",
+            from: Vec3::new(-232.0, 62.0, 610.0),
+            to: Vec3::new(-225.0, 268.0, -760.0),
+            picture: include_bytes!("../../assets/places/outskirts.jpg"),
+            card: include_bytes!("../../assets/places/outskirts-card.jpg"),
+        },
     }
 }
 
@@ -188,6 +196,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Liftoff => Briefing {
             name: "Liftoff",
             about: "The Bellwether has to get to orbit, and an army has come to keep it on the ground. Hold the pad until its engines light, get on, and fight on its decks all the way up while the boosters fall away under you. Then break the ship that blocks the way.",
+        },
+        MissionKind::Aftershock => Briefing {
+            name: "Aftershock",
+            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, climb it while it tries to shake you off, and drop in through the top. Put out its furnace, and get far away.",
         },
     }
 }

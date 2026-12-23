@@ -48,7 +48,7 @@ impl World {
         let flat = right.scaled(mul(side, tuning.lure_throw)) + ahead.scaled(tuning.lure_throw / 3);
         let gap = Vec3Fp::up(tuning.lure_throw / 5).with_flat(flat);
         let position = self.clear_of_walls(index, from);
-        let share = self.arena.first_touch(&self.props, position, gap).map_or(Fp::ONE, |(share, _)| mul(share, Fp::lit("0.9")));
+        let share = self.first_touch(position, gap).map_or(Fp::ONE, |(share, _)| mul(share, Fp::lit("0.9")));
         // So much that it comes to rest there.
         let velocity = gap.scaled(mul(share, (Fp::ONE - SLOWS) * 60));
         let id = self.next_id;

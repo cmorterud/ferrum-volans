@@ -1,6 +1,7 @@
 //! What breaks: containers, fuel tanks, masts and low walls standing about the arena.
 
 use crate::arena::{Arena, Solid};
+use crate::giant::Deck;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, wide_mul};
 use crate::tuning::Tuning;
 use crate::units::Size;
@@ -21,6 +22,10 @@ pub enum PropKind {
     Crust,
     /// One leaf of a great gate. An afterburner goes through it.
     Gate,
+    /// A low house. An afterburner goes through it, and so does a fortress that walks.
+    House,
+    /// A building that takes more than a gun to bring down.
+    Tower,
     /// A block of a ship's section. Nothing that anybody carries breaks it: it goes when its section does, and
     /// that is up to the mission.
     Section,
@@ -59,6 +64,8 @@ impl PropKind {
             Self::Barrier => tuning.barrier_armor,
             Self::Crust => tuning.crust_armor,
             Self::Gate => tuning.gate_armor,
+            Self::House => tuning.house_armor,
+            Self::Tower => tuning.house_armor * 6,
             Self::Section => Fp::MAX,
             Self::Girder => tuning.girder_armor,
         }
@@ -68,9 +75,9 @@ impl PropKind {
     pub fn smash_speed(self, tuning: &Tuning) -> Fp {
         match self {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
-            Self::Barrier | Self::Gate | Self::Girder => tuning.smash_wall_speed,
+            Self::Barrier | Self::Gate | Self::Girder | Self::House => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
-            Self::Section => Fp::MAX,
+            Self::Section | Self::Tower => Fp::MAX,
         }
     }
 }
@@ -85,13 +92,15 @@ pub(crate) struct Ground<'a> {
     pub tuning: &'a Tuning,
     /// How big what moves is.
     pub size: Size,
+    /// What moves by itself and can be stood on, if there is anything like it near.
+    pub deck: Option<Deck<'a>>,
     /// What was run through, and how fast. Already gone, but nothing has come of it yet.
     pub smashed: Vec<(usize, Vec3Fp)>,
 }
 
 impl<'a> Ground<'a> {
     pub fn new(arena: &'a Arena, props: &'a mut [PropState], tuning: &'a Tuning, size: Size) -> Self {
-        Self { arena, props, tuning, size, smashed: Vec::new() }
+        Self { arena, props, tuning, size, deck: None, smashed: Vec::new() }
     }
 
     /// Goes through a prop if `speed` straight into it is enough, and says whether it did.

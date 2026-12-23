@@ -1,7 +1,9 @@
 //! The name of a mech that has one, in large letters for a moment as it arrives: at the start of a fight, and
-//! whenever it comes back. A mech without a name comes without a word.
+//! whenever it comes back. A mech without a name comes without a word. An ace has a line to go with theirs, and it is
+//! said when they get away.
 
 use crate::Draw;
+use crate::aces::billing;
 use crate::design::Designs;
 use crate::sim::{Happened, Sim};
 use bevy::prelude::*;
@@ -12,15 +14,25 @@ const STAYS: u32 = 4 * TICKS_PER_SECOND as u32;
 const FADES: u32 = TICKS_PER_SECOND as u32;
 const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45, 0.32)];
 
+/// Over what else there is to read, and out of the way of an ace who is being looked at.
+const TOP: Val = Val::Px(58.0);
+const LOW: Val = Val::Percent(76.0);
+
 /// The line for a side's first mech.
 #[derive(Component)]
 struct Line(usize);
+
+/// Around both lines.
+#[derive(Component)]
+pub struct Names;
 
 /// The tick that the first mech of each side arrived at.
 #[derive(Default)]
 struct Arrived {
     at: [Option<u32>; 2],
     last: u32,
+    /// And that an ace got away at.
+    left: Option<u32>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -31,14 +43,14 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let stencil = fonts.add(Font::from_bytes(include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf").to_vec()));
     let column = Node {
         position_type: PositionType::Absolute,
-        top: percent(15),
+        top: TOP,
         width: percent(100),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         row_gap: px(2),
         ..default()
     };
-    commands.spawn(column).with_children(|column| {
+    commands.spawn((Names, column)).with_children(|column| {
         for (side, size) in [58.0, 27.0].into_iter().enumerate() {
             let font = TextFont { font: stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
             let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::NONE };
@@ -52,27 +64,52 @@ fn announce(
     designs: Res<Designs>,
     mut happened: MessageReader<Happened>,
     mut arrived: Local<Arrived>,
+    mut names: Query<&mut Node, With<Names>>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
+    let top = if sim.watching().is_some() { LOW } else { TOP };
+    names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
+        arrived.left = None;
     }
     arrived.last = now;
-    for Happened(event) in happened.read().filter(|Happened(event)| matches!(event.kind, EventKind::Respawned)) {
+    for Happened(event) in happened.read() {
+        if matches!(event.kind, EventKind::Withdrew { .. }) {
+            arrived.left = Some(now);
+        }
+        if !matches!(event.kind, EventKind::Respawned) {
+            continue;
+        }
         for side in (0..2).filter(|side| sim.fight().lead(*side) == event.mech) {
             arrived.at[side] = Some(now);
         }
     }
+    let ace = sim.ace().map(|(ace, _)| billing(ace));
+    // The newest thing there is to say of an ace has both lines, since the player knows their own name.
+    let said = match (&ace, arrived.at[1], arrived.left) {
+        (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {
+            Some((left, [String::new(), format!("{} gets away", ace.name)]))
+        }
+        (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
+        _ => None,
+    };
+    let left_of = |at: u32| (at + STAYS).saturating_sub(now);
+    let said = said.map(|(at, words)| (left_of(at), words)).filter(|(left, _)| *left > 0);
     for (Line(side), mut text, mut color, mut shadow) in &mut lines {
-        let there = *side == 0 || !sim.alone();
-        let left = arrived.at[*side].filter(|_| there).map_or(0, |at| (at + STAYS).saturating_sub(now));
-        let words = if left > 0 { words(&designs, *side) } else { String::new() };
+        let there = *side == 0 || (!sim.alone() && ace.is_none());
+        let own = arrived.at[*side].filter(|_| there).map_or(0, left_of);
+        let (left, words, whose) = match &said {
+            Some((left, words)) => (*left, words[*side].clone(), 1),
+            None if own > 0 => (own, words(&designs, *side), *side),
+            None => (0, String::new(), *side),
+        };
         if text.0 != words {
             text.0 = words;
         }
         let solid = (left as f32 / FADES as f32).min(1.0);
-        color.set_if_neq(TextColor(COLORS[*side].with_alpha(solid)));
+        color.set_if_neq(TextColor(COLORS[whose].with_alpha(solid)));
         shadow.color = Color::linear_rgba(0.0, 0.0, 0.0, 0.8 * solid);
     }
 }

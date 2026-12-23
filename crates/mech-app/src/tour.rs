@@ -37,7 +37,7 @@ enum Step {
     Page,
 }
 
-use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
+use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
 use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
@@ -63,6 +63,16 @@ fn steps() -> Vec<Step> {
     steps.extend([
         Press(ArrowDown),
         Rest(0.4),
+        // One of the aces, and back to the bot.
+        Press(ArrowDown),
+        Rest(0.4),
+        Press(ArrowRight),
+        Rest(0.4),
+        Shot("ace-chosen"),
+        Press(ArrowLeft),
+        Rest(0.2),
+        Press(ArrowUp),
+        Rest(0.2),
         Press(ArrowRight),
         Rest(0.4),
         Shot("battle-chosen"),

@@ -329,14 +329,16 @@ impl Spray {
                     },
                 ));
             }
-            if p > 1.0 {
+            // Fire comes loose only while a launch throws out more than the engines can hold.
+            let over = ((p - 1.0) / 0.4).clamp(0.0, 1.0);
+            if self.dice.unit() < over {
                 let behind = at + way * 9.0 + self.dice.ball();
                 fx.puff(Puff {
                     velocity: self.velocity * 0.35 + way * 40.0,
                     drag: 1.0,
                     hide: 0.25,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6), Vec3::ONE)
+                    ..self.puff(Kind::Fire, behind, 0.3, Vec2::new(1.6, 3.6) * (0.5 + 0.5 * over), Vec3::ONE)
                 });
             }
         }

@@ -210,6 +210,25 @@ impl Gap {
     }
 }
 
+/// A large block with its corners broken off and its shoulders lower than its top, as three that go through each
+/// other. A small one stays as it is.
+fn carved(block: &Solid) -> Vec<Solid> {
+    let (size, middle) = (block.max - block.min, block.middle());
+    if size.x.min(size.z) < 70 || size.y < 70 {
+        return vec![*block];
+    }
+    let bite = size.x.min(size.z) / 6;
+    // Which way its higher shoulder goes. A twin goes the same way, because it stands as far out.
+    let first = ((middle.x.abs() + middle.z.abs()) / 10).to_num::<i32>() % 2 == 0;
+    let (along, across) = if first { (7, 9) } else { (9, 7) };
+    let part = |x: Fp, z: Fp, tenths: i32| Solid {
+        min: Vec3Fp::new(block.min.x + x, block.min.y, block.min.z + z),
+        // Whole metres, so that nothing is lost in turning it round.
+        max: Vec3Fp::new(block.max.x - x, block.min.y + (size.y * tenths / 10).floor(), block.max.z - z),
+    };
+    vec![part(bite, bite, 10), part(Fp::ZERO, bite, along), part(bite, Fp::ZERO, across)]
+}
+
 /// The ground: what is left of a square between the gaps, as blocks that stand on the floor.
 fn sheet(half: i32, gaps: &[Gap]) -> Vec<Solid> {
     let mut lines: Vec<i32> = gaps.iter().flat_map(|gap| [gap.z.0, gap.z.1]).chain([-half, half]).collect();
@@ -266,7 +285,8 @@ pub(crate) fn glacier() -> Arena {
     const HALF: i32 = 1000;
     let both = |near: &[Solid]| near.iter().copied().chain(near.iter().map(Solid::across_the_middle)).collect::<Vec<_>>();
     let gaps: Vec<Gap> = GAPS.iter().copied().chain(GAPS.iter().map(Gap::across_the_middle)).chain([WELL]).collect();
-    let ice = [sheet(HALF, &gaps), both(BRIDGES), both(ICE)].concat();
+    let towers: Vec<Solid> = ICE.iter().flat_map(carved).collect();
+    let ice = [sheet(HALF, &gaps), both(BRIDGES), both(&towers)].concat();
     let plates = plates();
     let far: Vec<Prop> = plates.iter().map(|prop| Prop { solid: prop.solid.across_the_middle(), ..*prop }).collect();
     let props = [plates, far, props::both_sides(STACKS, LOOSE)].concat();

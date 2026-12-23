@@ -91,7 +91,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         let lies = near.r * 0.6 + far.r * 0.75 - 0.6 + up * frost.shallow.w;
         let thin = frost.glacier.z;
-        let snow = smoothstep(0.1, 0.62, lies) * (1.0 - thin);
+        // Hardly any gets down into a crevasse.
+        let sunk = frost.glacier.x * smoothstep(-3.0, -40.0, p.y);
+        let snow = smoothstep(0.1, 0.62, lies - 0.5 * sunk) * (1.0 - thin);
         // Great cracks, stained by what seeps up through them, and small ones that are only white.
         let great = far.g * up;
         let small = near.g * (1.0 - snow * 0.7);

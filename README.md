@@ -108,6 +108,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   Fight in the streets, on the roofs, or over them. A **hole in the hull** in the square opens every 22 seconds. Lamps
   flash round it for a moment first, and then the air rushes out: it drags in whatever flies, and bends missiles off
   their way. Walking mechs are only pulled along a little, so land, or put a building in between.
+- **refinery**: decks on stilts over the storms of a giant planet, held up in part by gasbags. There is no ground.
+  Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
+  so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy
+  and throws you back up over the edge.
 
 ## Build a mech
 

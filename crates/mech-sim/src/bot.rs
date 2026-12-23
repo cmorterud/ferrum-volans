@@ -5,6 +5,7 @@ use crate::combat::Weapon;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech};
+use crate::storm;
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
@@ -87,7 +88,7 @@ impl Bot {
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
         }
-        input
+        storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }
 
     /// Whom to fight. In a duel that is the only other one. In a battle it is somebody near whom few of

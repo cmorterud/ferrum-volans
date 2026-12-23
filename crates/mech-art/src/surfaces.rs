@@ -240,6 +240,11 @@ impl Textures {
         v
     }
 
+    /// Whether these pictures came along, which says that the place they are for is being fought in.
+    pub(crate) fn has(&self, pictures: &[crate::places::Picture]) -> bool {
+        pictures.iter().all(|(name, _)| self.owned.contains_key(name))
+    }
+
     /// One of the pictures that the place being fought in brought along.
     pub fn own(&self, name: &str) -> Handle<Image> {
         self.owned.get(name).unwrap_or_else(|| panic!("{name} is not in the place's list of pictures")).clone()

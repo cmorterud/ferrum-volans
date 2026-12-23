@@ -97,9 +97,10 @@ impl Vent {
 }
 
 impl World {
-    /// Whether nothing solid and no steam stands between two places.
+    /// Whether nothing solid and no steam or cloud stands between two places.
     pub(crate) fn in_sight(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
         self.arena.in_sight(&self.props, from, to)
+            && !self.arena.storm.is_some_and(|storm| storm.hides(from, to))
             && !self.arena.vents.iter().any(|vent| vent.erupts(self.tick) && vent.hides(from, to))
     }
 }

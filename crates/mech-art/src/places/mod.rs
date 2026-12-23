@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod drum;
+pub mod refinery;
 pub mod shipfall;
 
 use crate::colony;
@@ -28,6 +29,8 @@ pub enum Place {
     Shipfall,
     /// A city inside a turning colony, with a hole torn in the hull under it.
     Drum,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
 }
 
 impl Place {
@@ -37,6 +40,7 @@ impl Place {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Drum => (Some("drum.glb"), &drum::PICTURES),
+            Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -50,6 +54,7 @@ impl Place {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
             Self::Drum => drum::sun(),
+            Self::Refinery => refinery::sun(),
         }
     }
 }
@@ -57,7 +62,8 @@ impl Place {
 /// A place's own material for one of the names in its models, if it has one. The colony's paints
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
-    drum::paint(name, textures)
+    // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
+    if textures.has(&drum::PICTURES) { drum::paint(name, textures) } else { None }
 }
 
 /// The name of a picture in `assets/textures`, and what is in it.
@@ -79,6 +85,8 @@ pub struct Arena {
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
     pub breach: Option<Breach>,
+    /// How high the storm clouds reach, where there are any instead of a ground.
+    pub storm: Option<f32>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -191,13 +199,14 @@ pub struct Scenery<'w> {
     steam: ResMut<'w, Assets<SteamMaterial>>,
     drums: ResMut<'w, Assets<drum::DrumMaterial>>,
     gales: ResMut<'w, Assets<drum::GaleMaterial>>,
+    clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, breach } = arena;
+        let Arena { half, blocks, vents, breach, storm } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -209,6 +218,7 @@ impl Scenery<'_> {
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
+            Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
         };
         commands.insert_resource(backdrop);
     }

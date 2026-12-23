@@ -109,7 +109,18 @@ fn a_stack_comes_down_with_whoever_stands_on_it() {
 
 fn missile(position: Vec3Fp, velocity: Vec3Fp) -> mech_sim::Projectile {
     let weapon = mech_sim::Weapon::Missile;
-    mech_sim::Projectile { id: 9_000, weapon, mount: 1, owner: 1, target: None, committed: false, position, velocity, age: 100 }
+    mech_sim::Projectile {
+        id: 9_000,
+        weapon,
+        mount: 1,
+        owner: 1,
+        target: None,
+        decoy: None,
+        committed: false,
+        position,
+        velocity,
+        age: 100,
+    }
 }
 
 #[test]

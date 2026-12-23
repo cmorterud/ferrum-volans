@@ -53,6 +53,9 @@ pub fn side(team: Team) -> Side {
     }
 }
 
+/// What a flare burns with. The same for both sides: it only means that something homes.
+const FLARE: Vec3 = Vec3::new(4.6, 2.5, 1.0);
+
 /// Where one shot has been, and when.
 struct Trail {
     id: u32,
@@ -72,6 +75,17 @@ struct Ray {
     since: f32,
     seen: f32,
 }
+
+/// A burning flare: its number, and where it has been and when.
+struct Burning {
+    id: u32,
+    points: VecDeque<(Vec3, f32)>,
+}
+
+/// Seconds the smoke of a flare takes to fade.
+const FLARE_SMOKE: f32 = 1.5;
+/// Seconds before it is burnt out that a flare begins to go dim.
+const DIMS: f32 = 0.7;
 
 /// Seconds a beam takes to open to its full width, and to close again.
 const OPENS: f32 = 0.09;
@@ -123,6 +137,7 @@ const LIGHTS: usize = 6;
 pub struct Combat {
     trails: Vec<Trail>,
     rays: Vec<Ray>,
+    flares: Vec<Burning>,
     particles: Vec<Particle>,
     flashes: Vec<Flash>,
     dice: u32,
@@ -348,6 +363,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         // Started again: the old shots' numbers will be used by new ones.
         combat.trails.clear();
         combat.rays.clear();
+        combat.flares.clear();
     }
     combat.last_tick = world.tick;
     let now = seconds(world.tick);
@@ -374,6 +390,22 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         }
     }
     combat.rays.retain(|ray| now - ray.seen < CLOSES);
+    for flare in &world.flares {
+        let at = vec3(flare.position);
+        let known = combat.flares.iter().position(|burning| burning.id == flare.id);
+        let known = known.unwrap_or_else(|| {
+            let from = at - vec3(flare.velocity) / TICKS_PER_SECOND as f32;
+            combat.flares.push(Burning { id: flare.id, points: VecDeque::from([(from, now - 1.0 / TICKS_PER_SECOND as f32)]) });
+            combat.flares.len() - 1
+        });
+        combat.flares[known].points.push_back((at, now));
+    }
+    for burning in &mut combat.flares {
+        while burning.points.get(1).is_some_and(|(_, when)| now - when > FLARE_SMOKE) {
+            burning.points.pop_front();
+        }
+    }
+    combat.flares.retain(|burning| burning.points.back().is_some_and(|(_, when)| now - when <= FLARE_SMOKE));
     // Both are in the order they were fired in.
     let mut shots = world.projectiles.iter().peekable();
     for trail in &mut combat.trails {
@@ -539,6 +571,34 @@ fn burn_and_smoke(
             // The detailed look has its own (strikes.rs).
             if beam.lands && look.shown == Style::Plain && combat.dice() > 0.2 {
                 combat.explode(vec3(beam.to), 0.7, side(sim.team(owner)).hot);
+            }
+        }
+        // One light for each side's flares, in the middle of them.
+        for owner in 0..sim.world.mechs.len() {
+            let its = sim.world.flares.iter().filter(|flare| usize::from(flare.owner) == owner);
+            let (sum, count) = its.fold((Vec3::ZERO, 0.0), |(sum, count), flare| (sum + vec3(flare.position), count + 1.0));
+            if count > 0.0 {
+                let flicker = 1.0 + 0.2 * combat.dice();
+                combat.flash(sum / count + Vec3::Y * 2.0, FLARE.normalize(), 3.2e7 * count * flicker, 0.06);
+            }
+        }
+        for flare in &sim.world.flares {
+            // Burning drops fall out of it.
+            if combat.dice() > 0.1 {
+                let velocity = vec3(flare.velocity) * 0.35 + combat.scatter() * 14.0;
+                combat.add(Particle {
+                    at: vec3(flare.position),
+                    velocity,
+                    drag: 0.8,
+                    fall: 38.0,
+                    age: 0.0,
+                    life: 0.7,
+                    from: 0.3,
+                    to: 0.08,
+                    color: FLARE * 1.3,
+                    solid: 1.0,
+                    kind: Look::Spark,
+                });
             }
         }
         for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
@@ -812,6 +872,11 @@ fn draw(
             Weapon::Beam => {}
         }
     }
+    for burning in &combat.flares {
+        let flare = sim.world.flares.iter().find(|flare| flare.id == burning.id);
+        let left = flare.map_or(0.0, |flare| sim.world.tuning.flare_burn.to_num::<f32>() - seconds(flare.age.into()));
+        draw_flare(burning, (left / DIMS).clamp(0.0, 1.0), now, view, &mut glow, &mut smoke);
+    }
     for (index, shown) in shown.0.iter().enumerate().take(sim.world.mechs.len()) {
         for Glow { slot, full, size } in glowing(&sim.world, index) {
             let at = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
@@ -889,6 +954,38 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
     }
     let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell) { smoke } else { glow };
     into.ribbon(&line, view);
+}
+
+/// White-hot magnesium with a halo, on a line of smoke that it lights itself. `heat` goes from 1 to 0 as it
+/// burns out.
+fn draw_flare(burning: &Burning, heat: f32, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
+    let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(burning.points.len());
+    for (index, &(at, when)) in burning.points.iter().enumerate() {
+        let (at, last) = if when <= now || index == 0 {
+            (at, false)
+        } else {
+            let (from, since) = burning.points[index - 1];
+            (from.lerp(at, ((now - since) / (when - since)).clamp(0.0, 1.0)), true)
+        };
+        let age = ((now - when) / FLARE_SMOKE).clamp(0.0, 1.0);
+        let lit = Vec3::splat(0.8) + FLARE * 0.9 * (-age * 9.0).exp() * heat;
+        line.push((at, 0.6 + 3.2 * age.sqrt(), lit.extend(0.55 * (1.0 - age).powf(1.5))));
+        if last {
+            break;
+        }
+    }
+    smoke.ribbon(&line, view);
+    let (Some(&(head, ..)), Some(&(before, ..))) = (line.last(), line.iter().rev().nth(3)) else { return };
+    if heat <= 0.0 {
+        return;
+    }
+    let flicker = 1.0 + 0.16 * (now * 83.0 + burning.id as f32 * 2.4).sin() + 0.1 * (now * 141.0 + burning.id as f32).sin();
+    let hot = FLARE.extend(1.0) * heat * flicker;
+    // Drawn out while it is fast.
+    glow.stripe(before, head, (0.3, 2.6), (0.1, 0.8), view, (hot * 0.3, hot * 1.8));
+    glow.spot(head, 13.0 * flicker, view, hot * 0.14);
+    glow.spot(head, 4.2 * flicker, view, hot * 0.9);
+    glow.spot(head, 1.7, view, Vec4::splat(9.0) * heat);
 }
 
 /// A beam: a white middle in a color, with waves running along it and two threads wound round it.

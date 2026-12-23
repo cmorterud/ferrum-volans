@@ -10,6 +10,7 @@
 #
 # The branch's other arenas are timed after that, once each, to compare with its first one. Then come a battle, for a
 # minute, because it takes that long to get going, and a duel with two beam cannons.
+# GPU_PROFILE_ARENAS="drum tether" times only those arenas next to the first.
 #
 # Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments. It does so in its
 # first arena and in the two others with the slowest frames, because all of them would take the better part of an hour.
@@ -86,8 +87,9 @@ for round in 1 2; do
     fi
   done
 done
-# Every arena after the first, which is the one timed above.
-arenas=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--arena [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' | tail -n +2 || true)
+# Every arena after the first, which is the one timed above, or only those asked for.
+arenas=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--arena [a-z|-]+' | cut -d' ' -f2 | tr '|' '\n' | tail -n +2 || true)
+arenas="${GPU_PROFILE_ARENAS:-$arenas}"
 for arena in $arenas; do
   echo "Branch, $arena"
   folder="$out/arena-$arena-1"

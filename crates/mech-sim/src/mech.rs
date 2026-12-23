@@ -152,6 +152,8 @@ pub struct Mech {
     pub locked: bool,
     /// What each weapon is doing, by [`Slot::mount`].
     pub weapons: [Mount; MOUNTS],
+    /// Its flares, if it carries any: `wait` is until the next salvo.
+    pub flares: Mount,
     /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
     pub beam: Option<Vec3Fp>,
     /// What it is made of. It stays the same for a whole game.
@@ -207,6 +209,7 @@ impl Mech {
             lock: Fp::ZERO,
             locked: false,
             weapons: Default::default(),
+            flares: Mount::default(),
             beam: None,
             loadout,
             quick_pressed: 0,

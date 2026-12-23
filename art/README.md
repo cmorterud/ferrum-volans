@@ -73,7 +73,7 @@ The model files are large, so commit them only when a shape has really changed.
   parts have slower ones, which is what makes it look heavy.
 - What is bolted on is fixed to whatever it touches first (`extras.rs`), so it needs no changes for new parts, but look at
   it on them. Pieces that don't swing are merged into the part that they sit on and cost no draw of their own.
-- A cloak (`cloak.rs`) is a net of points with a pull between neighbors, moved in the same even steps as the joints, and drawn as one mesh.
+- A cloak (`cloak.rs`) is a net of points with a pull between neighbors, moved once a frame, and drawn as one mesh.
   What burnt away is left out by its shader, `cloth.wesl`.
 - Every flame, missile trail, spark and puff of smoke is drawn in one go from one list (`fx.rs`).
 

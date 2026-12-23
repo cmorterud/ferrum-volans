@@ -1,13 +1,14 @@
 //! A cloak of heavy torn cloth that hangs from the shoulders. It lags behind when the mech dodges, streams
 //! behind it at speed, is blown about by the engines, and burns away as the fight goes on.
 //!
-//! The cloth is a net of points with threads between them, moved in the same even steps as the joints. It is
+//! The cloth is a net of points with threads between them, moved once a frame. It is
 //! kept off the engines and their flames, so that it never hides those. The holes and the ragged hem are cut in
 //! cloth.wesl. Here every point only knows how much life it has left.
 
 use crate::{
     extras::{self, Fixed},
     fx::Dice,
+    mech::Mech,
     shape::Shape,
     swing::Moves,
 };
@@ -442,10 +443,6 @@ impl Drape {
     }
 
     pub(crate) fn step(&mut self, around: &Around, dt: f32) {
-        // The clock can stand still, and speeds come from dividing by it.
-        if dt < 1e-4 {
-            return;
-        }
         if std::mem::take(&mut self.new) {
             // It has hung there for a while.
             let still = Around { moves: Moves { going: Vec3::ZERO, change: Vec3::ZERO, ..around.moves }, ..around.clone() };
@@ -594,8 +591,10 @@ pub(crate) fn bounds() -> impl Bundle {
     (NoAutoAabb, Aabb { center: Vec3A::ZERO, half_extents: Vec3A::splat(24.0) })
 }
 
-/// Shows every cloak as it hangs now.
-fn draw(mechs: Query<&crate::mech::Mech, Changed<crate::mech::Mech>>, mut meshes: ResMut<Assets<Mesh>>) {
+/// Moves every cloak on, and shows it as it hangs then.
+fn draw(mut mechs: Query<&mut Mech, Changed<Mech>>, mut meshes: ResMut<Assets<Mesh>>) {
+    // Nothing else is moved by this.
+    mechs.par_iter_mut().for_each(|mut mech| mech.bypass_change_detection().drape());
     for cloak in mechs.iter().filter_map(|mech| mech.cloak.as_ref()) {
         if let Some(mut mesh) = meshes.get_mut(&cloak.mesh) {
             cloak.fill(&mut mesh);
@@ -608,7 +607,7 @@ pub(crate) fn plugin(app: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A mech reduced to one shoulder, an arm and an engine.
@@ -632,7 +631,7 @@ mod tests {
         }
     }
 
-    fn hung(style: extras::Cloak) -> Drape {
+    pub(crate) fn hung(style: extras::Cloak) -> Drape {
         let shoulder = Mesh::from(Cuboid::new(3.6, 3.0, 3.8));
         let shape = Shape::new(std::iter::once(&shoulder));
         let cuts: Vec<_> = [false, true].into_iter().filter_map(|left| Cut::of(style, left, &shape)).collect();
@@ -726,6 +725,19 @@ mod tests {
         assert!(left(&cloak) < whole);
     }
 
+    /// The fight's clock stands still until everything is ready to be drawn.
+    #[test]
+    fn it_outlasts_a_clock_that_stands_still() {
+        let mut mech = Mech::new(Vec::new());
+        mech.cloak = Some(hung(extras::Cloak::Full));
+        for dt in [0.0, 0.0, 1.0 / 60.0, 0.0, 1.0 / 60.0, 3.0] {
+            mech.step(dt);
+            mech.drape();
+            let cloak = mech.cloak.as_ref().unwrap();
+            assert!(cloak.sheets.iter().flat_map(|sheet| &sheet.at).all(|at| at.is_finite()), "after {dt}");
+        }
+    }
+
     #[test]
     fn it_can_be_spread_wide() {
         let mut cloak = hung(extras::Cloak::Full);
@@ -747,7 +759,7 @@ mod tests {
     #[test]
     fn uneven_frames_do_not_tear_it_apart() {
         let mut cloak = hung(extras::Cloak::Full);
-        for (step, dt) in [0.0, 1.0 / 60.0, 1.0 / 144.0, 0.0, 1.0 / 60.0, 1.0 / 500.0].into_iter().cycle().take(600).enumerate() {
+        for (step, dt) in [1.0 / 60.0, 1.0 / 144.0, 1.0 / 40.0, 1.0 / 500.0].into_iter().cycle().take(600).enumerate() {
             let turn = Quat::from_rotation_y(step as f32 * 0.09);
             let mut now = around(Vec3::NEG_Z * 250.0, Vec3::X * 900.0, 1.4, step as f32 / 60.0);
             now.shoulders = now.shoulders.map(|at| Affine3A::from_quat(turn) * at);

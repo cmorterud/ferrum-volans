@@ -296,8 +296,11 @@ pub struct Mech {
     pub cloak: Option<Drape>,
     /// How far the cloak is asked to stream out to the sides, 0 to 1, over what the wind does.
     pub spread: f32,
-    /// How fast it went one step ago.
+    /// How fast it went one step ago, and when its cloak was moved last.
     went: Vec3,
+    cloak_went: Vec3,
+    /// How long ago that was, in seconds.
+    waited: f32,
     pub flash: f32,
     /// Damage on top of the drive's, by the place that was hit.
     pub hurt: [f32; PLACES],
@@ -437,6 +440,8 @@ impl Mech {
             cloak: None,
             spread: 0.0,
             went: Vec3::ZERO,
+            cloak_went: Vec3::ZERO,
+            waited: 0.0,
             flash: 0.0,
             hurt: [0.0; PLACES],
             spin: 0.0,
@@ -468,7 +473,7 @@ impl Mech {
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
         self.points = other.points;
-        (self.weightless, self.went) = (other.weightless, other.went);
+        (self.weightless, self.went, self.cloak_went) = (other.weightless, other.went, other.cloak_went);
         if let (Some(cloak), Some(same)) = (&mut self.cloak, &other.cloak) {
             cloak.take_over(same);
         }
@@ -621,13 +626,25 @@ impl Mech {
         let moves = Moves { going: self.going, change, fall, time: self.time };
         self.went = self.going;
         self.settle(dt, &moves);
-        self.drape(dt, moves);
+        self.waited += dt;
     }
 
-    /// Moves the cloak on.
-    fn drape(&mut self, dt: f32, moves: Moves) {
+    /// Moves the cloak on by as much as the joints were since the last time. Once a frame is enough for it, however
+    /// many steps those take.
+    pub(crate) fn drape(&mut self) {
+        /// It doesn't make up for more than this, in seconds, and goes no further than that in one step.
+        const MOST: f32 = 0.05;
+        const LONG: f32 = 0.025;
+        let waited = std::mem::take(&mut self.waited);
+        let went = std::mem::replace(&mut self.cloak_went, self.going);
         let Some(mut cloak) = self.cloak.take() else { return };
-        cloak.step(&self.around(moves), dt);
+        if waited > 1e-4 {
+            let change = (self.going - went) / waited;
+            let fall = if self.weightless { 0.0 } else { FALLS };
+            let around = self.around(Moves { going: self.going, change, fall, time: self.time });
+            let steps = (waited.min(MOST) / LONG).ceil();
+            (0..steps as u32).for_each(|_| cloak.step(&around, waited.min(MOST) / steps));
+        }
         self.cloak = Some(cloak);
     }
 

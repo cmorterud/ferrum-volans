@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, Strike, TICKS_PER_SECOND,
-    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Slot, Step, Strike,
+    TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -397,6 +397,8 @@ impl Director {
                 vec![if whole { play } else { play.level(0.6).pitch(1.3) }]
             }
             EventKind::Staggered => vec![place(Sound::Stagger)],
+            // The roar of the exhaust, and what it does to the armor.
+            EventKind::Backwash { .. } => vec![place(Sound::Launch).level(1.3).pitch(0.6), place(Sound::Armor).pitch(0.7)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],
             // A light mech goes up in one blast, not in a row of them.
             EventKind::Destroyed { .. } if event.mech >= world.first_fixture() => {
@@ -405,6 +407,12 @@ impl Director {
                     FixtureKind::Lamp => {
                         vec![place(Sound::Destroyed).level(1.4).pitch(0.6), place(Sound::FuelTank).level(1.4).pitch(0.5)]
                     }
+                    // The last of those that a rocket's way is barred with takes its whole ship along.
+                    FixtureKind::Generator if world.rocket().is_some() && is_won(world) => vec![
+                        Play::here(Sound::Destroyed).level(1.4).pitch(0.5),
+                        Play::here(Sound::FuelTank).level(1.4).pitch(0.42),
+                        Play::here(Sound::Discharge).pitch(0.6),
+                    ],
                     // Its leg going is an event of its own.
                     FixtureKind::Ankle => vec![place(Sound::FuelTank).pitch(0.7)],
                     FixtureKind::Lock => vec![place(Sound::BigBlast).pitch(0.7), place(Sound::Snap).pitch(0.6)],
@@ -429,8 +437,29 @@ impl Director {
             // The blast that would have been the end of it, and the engines that take it away.
             EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
-            EventKind::GoalReached { .. } => vec![Play::here(Sound::PowerUp)],
+            EventKind::GoalReached { .. } => {
+                let mut plays = vec![Play::here(Sound::PowerUp)];
+                let step = world.mission.as_ref().and_then(|mission| mission.goal()).and_then(|goal| goal.step);
+                match step {
+                    // One engine after the other catches.
+                    Some(Step::Ignites) => plays.extend([
+                        Play::here(Sound::FuelTank).level(1.1).pitch(0.42),
+                        Play::here(Sound::Launch).level(1.2).pitch(0.4),
+                    ]),
+                    Some(Step::LiftsOff) => plays.extend([
+                        Play::here(Sound::Destroyed).level(1.4).pitch(0.42),
+                        Play::here(Sound::Launch).level(1.4).pitch(0.32),
+                        Play::here(Sound::Crumple).pitch(0.35),
+                    ]),
+                    Some(Step::DropsBoosters) => plays.push(Play::here(Sound::FuelTank).level(1.3).pitch(0.45)),
+                    Some(Step::Floats) => plays.push(Play::here(Sound::Vent).level(1.3).pitch(0.45)),
+                    None => {}
+                }
+                plays
+            }
             // Hundreds of metres of steel, so it carries further than anything else that breaks.
+            // Several of them go at once from a rocket, and that is heard as one.
+            EventKind::BrokeAway { .. } if world.rocket().is_some() => Vec::new(),
             EventKind::BrokeAway { section } => {
                 let at = ears.offset(world.sections()[section].at).map(|part| part * 0.45);
                 vec![Play::at(Sound::FuelTank, at).level(1.2).pitch(0.48), Play::at(Sound::Crumple, at).level(1.2).pitch(0.4)]
@@ -695,10 +724,14 @@ impl Director {
     }
 }
 
-/// The ship underfoot. Only a ship under way has tracks that run.
+fn is_won(world: &World) -> bool {
+    world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
+}
+
 /// The hole in the wall of a colony.
 const MOUTH: Vec3Fp = Vec3Fp::ints(0, 160, -800);
 
+/// The ship underfoot. Only a ship under way has tracks that run.
 fn ship(world: &World, me: usize) -> ShipLevel {
     let (lanes, at) = (&world.arena.lanes, floats(world.mechs[me].position));
     let track = |lane: &mech_sim::Lane| {
@@ -782,6 +815,20 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.16 + 0.5 * (1.0 - away.max(0.0) / 240.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, at);
+        }
+    }
+    // The engines of a rocket: from its foot, and once it has left the ground through its hull. There is less and less
+    // air to hear them in.
+    if let Some(launch) = world.rocket().filter(|launch| launch.hull > 0 && launch.floats.is_none())
+        && let Some(lit) = launch.ignited
+    {
+        let catches = ((tick - lit) as f32 / (3.2 * TICKS_PER_SECOND as f32)).min(1.0);
+        let level = match launch.lifted {
+            None => 0.8 * (1.0 - me[0].hypot(me[2]) / 1_800.0).max(0.2),
+            Some(_) => 0.85 - 0.5 * (float(launch.height(tick)) / 24.0).min(1.0),
+        };
+        if catches * level > loudest.0 {
+            loudest = (catches * level, [0.0, -60.0, 0.0]);
         }
     }
     // The air that a falling place burns its way through comes from ahead, and drowns out all the rest in the end.

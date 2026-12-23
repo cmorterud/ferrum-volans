@@ -34,6 +34,13 @@ pub enum FixtureKind {
     Anchor,
     /// It keeps two great doors apart, and shoots at nobody either.
     Ram,
+    /// A siege gun on crawlers, whose beam goes through a rocket's hull. It takes its time over it.
+    Breaker,
+    /// A flying battery that sweeps its beam across a deck.
+    Gunship,
+    /// A part of the rocket that the mission is about. It is on the player's side, and nothing hurts it here: what
+    /// strikes the rocket's hull is counted by the mission.
+    Rocket,
     /// The joint of a spar that a fortress walks on.
     Ankle,
     /// What holds the way into it shut.
@@ -114,6 +121,10 @@ struct Shot {
 }
 
 impl FixtureKind {
+    /// How many ticks the beams burn that can take something off a rocket.
+    pub(crate) const BREAKER_BURNS: u16 = 70;
+    pub(crate) const GUNSHIP_BURNS: u16 = 60;
+
     fn size(self) -> Size {
         let (radius, height, middle) = match self {
             Self::Needle | Self::Scythe | Self::Rake => (9, 18, 10),
@@ -123,6 +134,9 @@ impl FixtureKind {
             Self::Heart => (110, 220, 110),
             Self::Anchor => (16, 34, 16),
             Self::Ram => (20, 44, 22),
+            Self::Breaker => (32, 52, 40),
+            Self::Gunship => (32, 34, 9),
+            Self::Rocket => (20, 40, 0),
             Self::Ankle => (26, 42, 21),
             Self::Lock => (9, 16, 8),
             Self::Furnace => (26, 90, 45),
@@ -140,7 +154,9 @@ impl FixtureKind {
             Self::Lock => tuning.lock_armor,
             Self::Furnace => tuning.furnace_armor,
             // The great shot's own numbers say how long it lasts.
-            Self::Heart => fp_int(1_000),
+            Self::Heart | Self::Rocket => fp_int(1_000),
+            Self::Breaker => tuning.breaker_armor,
+            Self::Gunship => tuning.gunship_armor,
             Self::Anchor => tuning.anchor_armor,
             Self::Ram => tuning.ram_armor,
         }
@@ -167,13 +183,16 @@ impl FixtureKind {
             Self::Scythe => Some(shot(110, 56, 330, 3, tuning.scythe_damage, 7_000)),
             Self::Rake => Some(shot(140, 22, 330, 3, tuning.rake_damage, 6_000)),
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
-            Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram => None,
+            Self::Breaker => Some(shot(700, Self::BREAKER_BURNS, 420, 9, tuning.breaker_damage, 3_200)),
+            Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
+            Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
             Self::Ankle | Self::Lock | Self::Furnace => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
-        matches!(self, Self::Needle | Self::Scythe | Self::Rake | Self::Lamp)
+        !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -216,7 +235,13 @@ impl Fixture {
 
     pub(crate) fn unit(&self) -> Unit {
         let alive = self.standing() && !self.shut;
-        Unit { position: self.position, velocity: self.velocity, side: 1, size: self.kind.size(), alive }
+        Unit {
+            position: self.position,
+            velocity: self.velocity,
+            side: u8::from(self.kind != FixtureKind::Rocket),
+            size: self.kind.size(),
+            alive,
+        }
     }
 
     /// Where its beam comes from.
@@ -250,6 +275,22 @@ impl Fixture {
         self.wait = shot.warning + shot.burning + shot.reload;
     }
 
+    /// Starts to warn of a beam at a place that goes nowhere, if it is ready to.
+    pub(crate) fn shoot_at(&mut self, at: Vec3Fp, tuning: &Tuning) {
+        if self.reaches(at, tuning) {
+            self.take_aim(Vec3Fp::ZERO, tuning);
+            (self.aim, self.sweep) = (at, Vec3Fp::ZERO);
+        }
+    }
+
+    /// Starts to warn of a beam that sweeps across somebody, from one side or the other.
+    pub(crate) fn sweep_at(&mut self, target: &Unit, from_left: bool, tuning: &Tuning) {
+        if target.alive && self.reaches(target.middle(), tuning) {
+            let side = if from_left { Fp::NEG_ONE } else { Fp::ONE };
+            self.take_aim(Vec3Fp::ZERO.with_flat(Vec2Fp::new(side, Fp::ZERO)), tuning);
+        }
+    }
+
     /// Follows its target: where that will be when it burns, if it goes on as it does.
     fn follow(&mut self, target: &Unit, tuning: &Tuning) {
         let Some(shot) = self.kind.shot(tuning) else { return };
@@ -263,10 +304,11 @@ impl Fixture {
         let side = if self.off.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
         let lasts = Fp::from_num(shot.burning) / 60;
         match self.kind {
-            FixtureKind::Scythe | FixtureKind::Lamp => {
+            FixtureKind::Scythe | FixtureKind::Lamp | FixtureKind::Gunship => {
                 // It comes from one side and goes to the other, and keeps up with what it is after.
                 let near = (at - self.muzzle()).length() < 1_600;
                 let half = match self.kind {
+                    FixtureKind::Gunship => fp_int(90),
                     FixtureKind::Lamp if near => fp_int(170),
                     FixtureKind::Lamp => fp_int(620),
                     _ if near => fp_int(120),
@@ -282,6 +324,8 @@ impl Fixture {
                 self.aim = at.with_flat(at.flat() + across.scaled(self.off.x));
                 self.sweep = Vec3Fp::ZERO.with_flat(across.scaled(APART));
             }
+            // It has only ever one target, which goes nowhere.
+            FixtureKind::Breaker => {}
             _ => {
                 self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
             }
@@ -483,6 +527,10 @@ impl World {
         let Some(mission) = &mut self.mission else { return };
         let fixture = &mut mission.fixtures[victim - first];
         if !fixture.standing() || fixture.shut || fixture.kind == FixtureKind::Heart {
+            return;
+        }
+        if fixture.kind == FixtureKind::Rocket {
+            self.hurt_rocket(damage);
             return;
         }
         fixture.armor = (fixture.armor - damage).max(Fp::ZERO);

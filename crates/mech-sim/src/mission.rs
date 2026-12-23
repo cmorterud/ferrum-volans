@@ -11,10 +11,11 @@ use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::Gale;
 use crate::giant::{self, Giant};
 use crate::great_shot::GreatShot;
+use crate::launch::{self, Launch, Step};
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
 use crate::places::candlemas::{self, HALLS};
-use crate::places::{bulkhead, cape, gravamen, outskirts};
+use crate::places::{bulkhead, cape, gravamen, outskirts, spaceport};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
@@ -29,6 +30,8 @@ pub enum MissionKind {
     Flashover,
     /// In a colony whose wall is broken open, against the pull of its air, to get the hole shut.
     Blowout,
+    /// In front of a rocket until it lifts off, and then on it all the way up.
+    Liftoff,
     /// Under, onto and into a fortress that walks toward a city.
     Aftershock,
 }
@@ -46,15 +49,21 @@ pub enum Objective {
     Take(i32),
     /// Bring the rival's armor down to this many percent.
     Beat(i32),
-    /// Get into the fortress that walks, and then well away from it.
+    /// See this out.
+    Hold,
+    /// Get on the rocket. It doesn't go before its engines are ready, nor without the player.
     Board,
+    /// Get to its deck at this height, before what is under that falls away.
+    Climb(i32),
+    /// Get into the fortress that walks, and then well away from it.
+    Enter,
     GetClear,
 }
 
 /// A time that can be tuned.
 type Seconds = fn(&Tuning) -> Fp;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug)]
 pub struct Goal {
     pub objective: Objective,
     /// What the screen says while it is the one to do.
@@ -77,6 +86,10 @@ pub struct Goal {
     pub great_shot: bool,
     /// Reaching it gives the player some armor back.
     mends: bool,
+    /// How long it lasts, if it ends by itself or can't be reached sooner.
+    pub(crate) lasts: Option<Seconds>,
+    /// What the rocket does when it begins.
+    pub step: Option<Step>,
 }
 
 /// What a goal is unless it says otherwise.
@@ -92,6 +105,8 @@ const PLAIN: Goal = Goal {
     breaks_up: false,
     great_shot: false,
     mends: true,
+    lasts: None,
+    step: None,
 };
 
 /// All that makes one mission different from another.
@@ -136,6 +151,8 @@ pub struct Mission {
     pub(crate) blaze: Option<Blaze>,
     /// The air on its way out, if the place has lost its wall.
     pub(crate) gale: Option<Gale>,
+    /// How the rocket is doing, if there is one.
+    pub launch: Option<Launch>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
@@ -191,6 +208,44 @@ const PERIGEE: &[Goal] = &[
     },
 ];
 
+const LIFTOFF: &[Goal] = &[
+    Goal { objective: Objective::Hold, order: "HOLD THE PAD", lands: true, lasts: Some(|tuning| tuning.hold_time), ..PLAIN },
+    Goal {
+        objective: Objective::Board,
+        order: "GET ON THE ROCKET",
+        lasts: Some(|tuning| tuning.light_time),
+        step: Some(Step::Ignites),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Hold,
+        order: "KEEP THEM OFF THE ROCKET",
+        lasts: Some(|tuning| tuning.climb_time),
+        step: Some(Step::LiftsOff),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Climb(spaceport::DECKS[1]),
+        order: "GET ABOVE THE BOOSTERS",
+        lasts: Some(|tuning| tuning.spent_time),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Gunship),
+        order: "SHOOT DOWN THE GUNSHIPS",
+        step: Some(Step::DropsBoosters),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Generator),
+        order: "BREAK THE BLOCKADE",
+        gap: Some(75),
+        rival: Some(1_320),
+        step: Some(Step::Floats),
+        ..PLAIN
+    },
+];
+
 const AFTERSHOCK: &[Goal] = &[
     Goal {
         objective: Objective::Destroy(FixtureKind::Ankle),
@@ -201,7 +256,7 @@ const AFTERSHOCK: &[Goal] = &[
         ..PLAIN
     },
     Goal { objective: Objective::Destroy(FixtureKind::Lock), order: "CLIMB IT AND BREAK THE LOCKS", gap: Some(48), ..PLAIN },
-    Goal { objective: Objective::Board, order: "DROP IN THROUGH THE TOP", gap: Some(48), mends: false, ..PLAIN },
+    Goal { objective: Objective::Enter, order: "DROP IN THROUGH THE TOP", gap: Some(48), mends: false, ..PLAIN },
     Goal { objective: Objective::Destroy(FixtureKind::Furnace), order: "PUT OUT ITS FURNACE", gap: Some(75), ..PLAIN },
     Goal { objective: Objective::GetClear, order: "GET OUT OF THERE", tanks: true, ..PLAIN },
 ];
@@ -246,7 +301,7 @@ const BLOWOUT: &[Goal] = &[
 ];
 
 impl MissionKind {
-    pub const ALL: [Self; 5] = [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Aftershock];
+    pub const ALL: [Self; 6] = [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Liftoff, Self::Aftershock];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -255,6 +310,7 @@ impl MissionKind {
             Self::Perigee => "perigee",
             Self::Flashover => "flashover",
             Self::Blowout => "blowout",
+            Self::Liftoff => "liftoff",
             Self::Aftershock => "aftershock",
         }
     }
@@ -273,6 +329,7 @@ impl MissionKind {
             Self::Perigee => PERIGEE,
             Self::Flashover => FLASHOVER,
             Self::Blowout => BLOWOUT,
+            Self::Liftoff => LIFTOFF,
             Self::Aftershock => AFTERSHOCK,
         }
     }
@@ -284,6 +341,8 @@ impl MissionKind {
             Self::Perigee => gravamen::BOW,
             Self::Flashover => HALLS[0].to,
             Self::Blowout => bulkhead::WALL,
+            // There is no run in.
+            Self::Liftoff => 10_000,
             Self::Aftershock => outskirts::LINE,
         }
     }
@@ -321,6 +380,14 @@ impl MissionKind {
                 light: 6,
                 rival: (bulkhead::RIVAL, 0),
                 fixtures: bulkhead::fixtures(),
+                height: None,
+            },
+            Self::Liftoff => Plan {
+                place: Place::Spaceport,
+                start: (spaceport::START, 0),
+                light: 15,
+                rival: (spaceport::RIVAL, 0x8000),
+                fixtures: spaceport::fixtures(),
                 height: None,
             },
             Self::Aftershock => Plan {
@@ -362,7 +429,7 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, quiet, dice } = self;
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, quiet, dice } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -377,6 +444,9 @@ impl Mission {
         }
         if let Some(gale) = gale {
             gale.add_to(sum);
+        }
+        if let Some(launch) = launch {
+            launch.add_to(sum);
         }
     }
 }
@@ -400,6 +470,10 @@ impl World {
         let first = &kind.goals()[0];
         world.mechs[0].tanks = first.tanks.then(|| ticks(tuning.tank_burn));
         let mut fixtures: Vec<_> = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
+        let launch = (kind == MissionKind::Liftoff).then(|| Launch::new(&tuning));
+        if launch.is_some() {
+            launch::shut_the_rest(&mut fixtures);
+        }
         world.giant = (kind == MissionKind::Aftershock).then(|| Giant::new(&mut fixtures, 2));
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         let gale = (kind == MissionKind::Blowout).then(|| Gale::new(world.first_fixture()));
@@ -413,6 +487,7 @@ impl World {
             rays: Vec::new(),
             fall,
             shot: GreatShot::default(),
+            launch,
             blaze: (kind == MissionKind::Flashover).then(|| Blaze::new(&tuning)),
             gale,
             quiet: 90,
@@ -422,6 +497,11 @@ impl World {
             world.hang_the_girders();
             world.light_the_blades();
         }
+        if world.rocket().is_some() {
+            world.set_ship(true);
+        }
+        let sought = world.sought();
+        world.battle.as_mut().expect("just made").make_room(sought);
         world.keep_away();
         // What only comes to stand later.
         world.blow_out();
@@ -462,7 +542,16 @@ impl World {
                 let spent = mission.blaze.as_ref().is_some_and(|blaze| blaze.left == 0 && !blaze.is_last());
                 spent || self.duel_with().is_some_and(|(_, armor)| armor * 100 <= fp_int(left) + Fp::lit("0.05"))
             }
-            Objective::Take(_) | Objective::Board | Objective::GetClear => self.way_to_go().is_some_and(|way| way == 0),
+            Objective::Take(_) | Objective::Enter | Objective::GetClear => self.way_to_go().is_some_and(|way| way == 0),
+            Objective::Hold => launch::over(mission, self.tick, &self.tuning),
+            Objective::Board => {
+                let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
+                aboard && me.grounded && launch::over(mission, self.tick, &self.tuning)
+            }
+            Objective::Climb(height) => {
+                let there = self.rocket().is_some_and(|launch| launch.aboard(me.position, height));
+                there && me.grounded || launch::over(mission, self.tick, &self.tuning)
+            }
         };
         // It is down, or gone, or in the city, or has gone up.
         let out_of_time = mission.fall.is_some_and(|fall| fall.left == 0)
@@ -520,6 +609,9 @@ impl World {
                 }
             }
         }
+        if let Some(step) = next.step {
+            self.take_step(step);
+        }
         if next.lands
             && let Some(battle) = &mut self.battle
         {
@@ -539,7 +631,7 @@ impl World {
         }
     }
 
-    fn decide(&mut self, outcome: Outcome) {
+    pub(crate) fn decide(&mut self, outcome: Outcome) {
         let tick = self.tick;
         if let Some(mission) = &mut self.mission {
             (mission.outcome, mission.ended) = (Some(outcome), tick);
@@ -550,14 +642,22 @@ impl World {
         }
     }
 
+    /// How many ticks are left of a goal that ends by itself, or before it can be reached.
+    pub fn time_to_go(&self) -> Option<u32> {
+        let mission = self.mission.as_ref()?;
+        let lasts = mission.goal()?.lasts?;
+        Some(u32::from(ticks(lasts(&self.tuning))).saturating_sub(self.tick.saturating_sub(mission.since)))
+    }
+
     /// How far it still is to the line that has to be reached, or to the great cannon, in metres.
     pub fn way_to_go(&self) -> Option<Fp> {
         let mission = self.mission.as_ref()?;
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
+            Objective::Destroy(_) | Objective::Beat(_) | Objective::Hold | Objective::Board => None,
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
-            Objective::Destroy(_) | Objective::Beat(_) => None,
-            Objective::Board => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),
+            Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
+            Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),
             Objective::GetClear => self.giant.as_ref().map(|giant| giant.way_out(self.mechs[0].position)),
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }

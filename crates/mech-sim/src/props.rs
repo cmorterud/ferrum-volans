@@ -2,7 +2,7 @@
 
 use crate::arena::{Arena, Solid};
 use crate::giant::Deck;
-use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, wide_mul};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, wide_mul};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{EventKind, World};
@@ -157,6 +157,9 @@ impl World {
 
     /// Damages a prop with something moving at `way`, and says whether that broke it.
     pub(crate) fn hit_prop(&mut self, prop: usize, damage: Fp, at: Vec3Fp, way: Vec3Fp, by: usize) -> bool {
+        if damage > 0 && self.arena.props()[prop].kind == PropKind::Section && self.side(by) == 1 && self.is_rocket(prop) {
+            self.hurt_rocket(mul(damage, self.tuning.rocket_share / 100));
+        }
         let state = &mut self.props[prop];
         if state.broken || damage <= 0 || self.arena.props()[prop].kind == PropKind::Section {
             return false;
@@ -373,7 +376,9 @@ mod tests {
     }
 
     fn check(arena: &Arena) {
-        let props = arena.props();
+        // The rocket is built of blocks that lie in each other and is held by its tower, as what falls is by nothing.
+        let sections = arena.place.sections().iter().map(|section| section.count()).sum::<usize>();
+        let props = if arena.space.is_some() { arena.props() } else { &arena.props()[sections..] };
         println!("{} props in the {}", props.len(), arena.place.name());
         let meet = |a: &Solid, b: &Solid| a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y;
         let mut wrong = Vec::new();

@@ -4,7 +4,9 @@
 use crate::Draw;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::liftoff;
 use crate::menu;
+use crate::mission;
 use crate::outrush;
 use crate::roam;
 use crate::scene::Sky;
@@ -90,7 +92,7 @@ pub fn plugin(app: &mut App) {
             not(menu::on_stage)
                 .and_then(not(roam::flying))
                 .and_then(not(entrance::watching))
-                .and_then(not(candlemas::outside))
+                .and_then(not(mission::outside))
                 .and_then(not(outrush::closing)),
         ),
     );
@@ -214,7 +216,7 @@ fn follow(
             EventKind::Slammed { .. } => chase.trauma += 1.0,
             EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
             EventKind::Staggered => chase.trauma += 0.6,
-            EventKind::Struck { .. } | EventKind::Crushed { .. } => chase.trauma += 1.0,
+            EventKind::Struck { .. } | EventKind::Crushed { .. } | EventKind::Backwash { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } | EventKind::GreatShotFired => chase.trauma += 1.0,
             _ => {}
         }
@@ -233,6 +235,8 @@ fn follow(
         chase.trauma = chase.trauma.max(if shot.burning > 0 { 0.55 } else { 0.4 * full * full });
     }
 
+    // So do the engines of a rocket, for as long as they burn.
+    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world));
     // Engines at full power right in front of it, and air that is as hard as a road at this speed.
     chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
 

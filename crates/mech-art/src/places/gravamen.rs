@@ -60,11 +60,11 @@ pub struct Plume {
 }
 
 /// Seconds after which all of the ship's head is inside the fire. From then on it isn't drawn.
-const SWALLOWED: f32 = 1.75;
+pub(super) const SWALLOWED: f32 = 1.75;
 
 /// The end of its head: first out of the shaft in its face, which is toward -z, then out of its sides, and then
 /// all of it.
-const BLAST: Shape = Shape {
+pub(super) const BLAST: Shape = Shape {
     balls: &[
         swells([0.0, 20.0, -330.0], [0.0, 14.0, -70.0], 0.05, 900.0),
         swells([-470.0, 90.0, 60.0], [-60.0, 20.0, -20.0], 0.3, 960.0),
@@ -498,7 +498,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
 }
 
 /// Puts up one of the models. `with` adds to each of its pieces. Gives the meshes of its hull.
-fn put(
+pub(super) fn put(
     scenery: &mut Scenery,
     commands: &mut Commands,
     parent: Entity,
@@ -510,7 +510,7 @@ fn put(
     // What is the same in a mirror is only in the file once.
     let mirrored = name.strip_suffix("_left");
     let Some(pieces) = scenery.workshop.pieces(mirrored.unwrap_or(name)) else {
-        warn!("there is no model of {name}. art/blender/gravamen.py makes them.");
+        warn!("there is no model of {name}. The place's script in art/blender makes them.");
         return hull;
     };
     for (mesh, slot) in pieces {
@@ -523,7 +523,10 @@ fn put(
         };
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), at, ChildOf(parent)));
-        if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot") {
+        if matches!(
+            slot.as_str(),
+            "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit"
+        ) {
             piece.insert(NotShadowCaster);
         } else {
             hull.push(mesh);
@@ -653,7 +656,7 @@ pub(super) fn jet() -> Mesh {
 }
 
 /// What something round trails as it falls: a cap in front of it and a long tail. It is one metre to each side.
-fn comet() -> Mesh {
+pub(super) fn comet() -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=16)
         .map(|ring| {
             let share = ring as f32 / 16.0;
@@ -857,6 +860,13 @@ mod tests {
     fn the_fire_goes_in_the_end() {
         let left = |seconds| drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds, front: 3_000.0 }).len();
         assert_eq!((left(2.5), left(5.0), left(22.0)), (12, 11, 0));
+    }
+
+    #[test]
+    fn the_air_only_burns_round_a_ship_that_falls() {
+        assert_eq!(Descent::default().burn(), 0.0, "the view would shake in every other place");
+        let falls = |height| Descent { height, gone: vec![None], ..default() }.burn();
+        assert_eq!((falls(400.0), falls(60.0)), (0.0, 1.0));
     }
 
     #[test]

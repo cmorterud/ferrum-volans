@@ -32,6 +32,7 @@ mod great_cannon;
 mod hands;
 mod hud;
 mod interface;
+mod liftoff;
 mod light;
 mod lines;
 mod ostinato;
@@ -331,6 +332,7 @@ fn main() {
                     great_cannon::plugin,
                     candlemas::plugin,
                     outrush::plugin,
+                    liftoff::plugin,
                     ostinato::plugin,
                 ),
             ),

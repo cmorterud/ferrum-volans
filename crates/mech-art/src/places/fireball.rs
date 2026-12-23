@@ -104,8 +104,7 @@ pub(crate) fn materials(app: &mut App) {
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, sun: Vec3, shape: &'static Shape) {
-    let paint = scenery.fireball.add(FireballMaterial { sun: sun.extend(BUMPS), clouds: scenery.images.add(clouds()) });
-    let shapes = [3, 11].map(|seed| scenery.workshop.meshes.add(billows(seed)));
+    let (paint, shapes) = balls(scenery, sun);
     for (index, part) in shape.parts().enumerate() {
         commands.spawn((
             Ball { shape, part },
@@ -169,9 +168,20 @@ impl Ball {
         let rotation = Quat::from_axis_angle(axis, number as f32 * 2.1 + turn);
         // Its bumps come on top of its radius.
         let place = Transform { translation: at, rotation, scale: Vec3::splat(radius / (1.0 + BUMPS * 0.4)) };
-        let part = |share: f32| (share.clamp(0.0, 1.0) * 1023.0) as u32;
-        Some((place, part(heat) | part(torn) << 10 | (number as u32) << 20))
+        Some((place, looks(heat, torn, number)))
     }
+}
+
+/// What the shader has to know of a ball: how hot it is, how much of it is torn away, and which one it is.
+pub(super) fn looks(heat: f32, torn: f32, number: usize) -> u32 {
+    let part = |share: f32| (share.clamp(0.0, 1.0) * 1023.0) as u32;
+    part(heat) | part(torn) << 10 | (number as u32) << 20
+}
+
+/// What such balls are made of, and two shapes for them.
+pub(super) fn balls(scenery: &mut Scenery, sun: Vec3) -> (Handle<FireballMaterial>, [Handle<Mesh>; 2]) {
+    let paint = scenery.fireball.add(FireballMaterial { sun: sun.extend(BUMPS), clouds: scenery.images.add(clouds()) });
+    (paint, [3, 11].map(|seed| scenery.workshop.meshes.add(billows(seed))))
 }
 
 /// A ball of 1 with bumps all over it, as fire has that boils: round on their backs, with sharp creases between.

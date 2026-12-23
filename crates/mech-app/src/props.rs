@@ -131,13 +131,23 @@ fn stand_again(
     mut standing: Query<(&Standing, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<Piece>>,
     mut pieces: Query<(&mut Piece, &mut Visibility)>,
 ) {
+    // Whatever lies on the ground falls behind with it when a rocket lifts off.
+    let lifts = sim.world.rocket().and_then(|launch| launch.lifted).is_some_and(|tick| rubble.last_tick <= tick);
+    if lifts {
+        pieces.iter_mut().for_each(|(mut piece, _)| piece.moving = true);
+    }
     let again = sim.world.tick < rubble.last_tick;
     rubble.last_tick = sim.world.tick;
+    if again || lifts {
+        for (Standing(index), mut visibility, _) in &mut standing {
+            let broken = sim.world.props.get(*index).is_some_and(|prop| prop.broken);
+            visibility.set_if_neq(if broken { Visibility::Hidden } else { Visibility::Inherited });
+        }
+    }
     if !again {
         return;
     }
-    for (Standing(index), mut visibility, mut material) in &mut standing {
-        *visibility = Visibility::Inherited;
+    for (Standing(index), _, mut material) in &mut standing {
         material.0 = rubble.paints[sim.world.arena.props()[*index].kind as usize][0].clone();
     }
     for (mut piece, mut visibility) in &mut pieces {

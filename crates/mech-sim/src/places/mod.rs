@@ -16,6 +16,7 @@ mod headlong;
 pub(crate) mod outskirts;
 mod refinery;
 mod shipfall;
+pub(crate) mod spaceport;
 mod tether;
 
 pub(crate) use bulkhead::bulkhead;

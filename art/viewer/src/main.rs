@@ -115,7 +115,7 @@ fn main() {
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>, job: Option<ResMut<Job>>) {
     let name = job.as_ref().map_or("", |j| j.name.as_str());
     let own = if ideas::known(name) {
-        Own { models: Some(assets.load("ideas.glb")), ..default() }
+        Own { models: vec![assets.load("ideas.glb")], ..default() }
     } else {
         place_of(name).own(&assets)
     };
@@ -276,6 +276,7 @@ fn stand(place: Place) -> Arena {
         Place::Gravamen => mech_sim::Place::Gravamen.arena(),
         // And here only its halls.
         Place::Candlemas => mech_sim::Place::Candlemas.arena(),
+        Place::Bulkhead => mech_sim::Place::Bulkhead.arena(),
         // Without the fortress, which only the game moves.
         Place::Outskirts => mech_sim::Place::Outskirts.arena(),
     };

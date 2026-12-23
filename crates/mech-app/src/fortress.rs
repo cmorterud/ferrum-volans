@@ -7,6 +7,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Plain, Style};
 use crate::ostinato::Stride;
+use crate::outrush;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
     models::Workshop,
+    places::bulkhead::Outrush,
 };
 use mech_sim::{EventKind, Fixture, FixtureKind, Place};
 
@@ -63,6 +65,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Lamp => (34.0, 60.0),
         FixtureKind::Drive => (100.0, 290.0),
         FixtureKind::Heart => (110.0, 220.0),
+        FixtureKind::Anchor => (16.0, 34.0),
+        FixtureKind::Ram => (20.0, 44.0),
         FixtureKind::Ankle => (19.0, 43.0),
         FixtureKind::Lock => (12.0, 29.0),
         FixtureKind::Furnace => (30.0, 100.0),
@@ -117,6 +121,8 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Lamp => &[("lamp_house", false, false), ("lamp_lens", true, false)],
             FixtureKind::Drive => &[("drive", false, false)],
             FixtureKind::Heart => &[("heart", false, false)],
+            FixtureKind::Anchor => &[("anchor", false, false)],
+            FixtureKind::Ram => &[("ram", false, false)],
             FixtureKind::Ankle => &[("ankle", false, false)],
             FixtureKind::Lock => &[("lock", false, false)],
             FixtureKind::Furnace => &[("furnace", false, false)],
@@ -145,13 +151,14 @@ fn point(
     time: Res<Time>,
     sim: Res<Sim>,
     all_shown: Res<Shown>,
+    air: Res<Outrush>,
     stride: Res<Stride>,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
 ) {
     let share = 1.0 - (-time.delta_secs() * 14.0).exp();
     for (piece, mut place, mut visibility) in &mut pieces {
         let Some(fixture) = sim.world.fixtures().get(piece.of) else { continue };
-        let shows = fixture.standing() || piece.stays;
+        let shows = (fixture.standing() || piece.stays) && outrush::has_come(&air);
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
         // On something that walks they lean with it.
         if let Some(on) = stride.under(&sim.world, piece.of) {
@@ -199,6 +206,8 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
+            FixtureKind::Anchor => (2.4, 8, 8.0),
+            FixtureKind::Ram => (3.0, 12, 8.0),
             // What walks on leaves its smoke behind. ostinato.rs has the rest.
             FixtureKind::Ankle => (3.4, 9, 6.0),
             FixtureKind::Lock => (2.2, 6, 5.0),
@@ -208,6 +217,7 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
         let up = match fixture.kind {
             FixtureKind::Drive => 168.0,
             FixtureKind::Heart => 110.0,
+            FixtureKind::Ram => 22.0,
             FixtureKind::Furnace => 50.0,
             _ => 5.0 * size,
         };

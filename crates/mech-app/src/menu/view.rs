@@ -131,6 +131,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/candlemas.jpg"),
             card: include_bytes!("../../assets/places/candlemas-card.jpg"),
         },
+        Place::Bulkhead => Showing {
+            name: "The Bulkhead",
+            about: "The end of a colony, with its wall torn open.",
+            from: Vec3::new(-150.0, 120.0, -90.0),
+            to: Vec3::new(20.0, 235.0, -800.0),
+            picture: include_bytes!("../../assets/places/bulkhead.jpg"),
+            card: include_bytes!("../../assets/places/bulkhead-card.jpg"),
+        },
         Place::Outskirts => Showing {
             name: "The Outskirts",
             about: "The edge of a city at dawn, and a fortress as tall as its towers that walks in over the houses.",
@@ -172,6 +180,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Flashover => Briefing {
             name: "Flashover",
             about: "Marrow is on a ship that burns from the stern to the bow, and won't leave it without you. Nothing but blades, hall after hall, while the roof comes down. When a hall goes, get out of it before the fire does.",
+        },
+        MissionKind::Blowout => Briefing {
+            name: "Blowout",
+            about: "The wall of a colony breaks open, and all of its air wants out. Fight your way up the wind, cut the machine in the hole loose and let the doors fall shut. Look up the wind: what it tears off comes past you. Behind a building it hardly pulls.",
         },
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",

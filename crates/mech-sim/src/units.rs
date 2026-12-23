@@ -59,14 +59,20 @@ impl World {
     /// If there is no such unit.
     pub fn unit(&self, unit: usize) -> Unit {
         if let Some(mech) = self.mechs.get(unit) {
-            let (position, velocity) = (mech.position, mech.velocity);
+            let (position, velocity) = (mech.position, mech.velocity + self.wind(unit));
             return Unit { position, velocity, side: self.side(unit), size: Size::MECH, alive: mech.alive() };
         }
         if let Some(fixture) = unit.checked_sub(self.first_fixture()).and_then(|index| self.fixtures().get(index)) {
             return fixture.unit();
         }
         let battle = self.battle.as_ref().expect("a duel has only full mechs");
-        battle.troops[unit - self.mechs.len()].unit()
+        let troop = battle.troops[unit - self.mechs.len()].unit();
+        Unit { velocity: troop.velocity + self.wind(unit), ..troop }
+    }
+
+    /// How a storm carries it along, on top of its own speed.
+    pub fn wind(&self, unit: usize) -> Vec3Fp {
+        self.gale().map_or(Vec3Fp::ZERO, |gale| gale.carries(unit))
     }
 
     /// Whether a unit stands on something.

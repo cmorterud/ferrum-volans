@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::controls::Controls;
 use crate::entrance;
 use crate::menu;
+use crate::outrush;
 use crate::roam;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
@@ -47,7 +48,7 @@ const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
-/// `CLOSE_UP` in a duel of blades between walls: whoever has their back to one looks out over their own head.
+/// `CLOSE_UP` in a duel of blades between walls and where the wind makes everybody take cover: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
 
 #[derive(Component)]
@@ -86,7 +87,11 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,
         follow.in_set(Draw::Camera).run_if(
-            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(candlemas::outside)),
+            not(menu::on_stage)
+                .and_then(not(roam::flying))
+                .and_then(not(entrance::watching))
+                .and_then(not(candlemas::outside))
+                .and_then(not(outrush::closing)),
         ),
     );
 }
@@ -142,6 +147,18 @@ fn follow(
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
         }
         chase.trauma += candlemas::shakes(&sim.world, &event.kind, shown.position);
+        chase.trauma += match event.kind {
+            EventKind::WallBroke => 1.0,
+            EventKind::DoorsClose { place } => {
+                if place + 1 == mech_sim::GAPS.len() {
+                    1.0
+                } else {
+                    0.35
+                }
+            }
+            EventKind::TornOff { .. } => 0.4,
+            _ => 0.0,
+        };
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
         if event.mech != PLAYER {
             continue;
@@ -194,6 +211,7 @@ fn follow(
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
             EventKind::Reprisal => chase.trauma += 0.5,
             EventKind::Launched { weapon: Weapon::Spear, .. } => chase.trauma += 0.07,
+            EventKind::Slammed { .. } => chase.trauma += 1.0,
             EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } | EventKind::Crushed { .. } => chase.trauma += 1.0,
@@ -308,6 +326,8 @@ fn follow(
         .and_then(|mission| mission.fall)
         .map(|fall| fall.height().to_num::<f32>());
     let rumble = rumble.max(height.map_or(0.0, |height| 0.27 * ((170.0 - height) / 150.0).clamp(0.0, 1.0)));
+    // And air that rushes out through a wall.
+    let rumble = rumble.max(outrush::shakes(&sim.world, shown.position));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
@@ -333,7 +353,8 @@ fn follow(
     let head = shown.position + Vec3::Y * OVER_HEAD;
     let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
-    let over = sim.world.blades_only() && !blocked(&sim, &wrecks, chest, head);
+    // Out of the wind is right in front of a wall, for whoever looks down it.
+    let over = (sim.world.blades_only() || sim.world.gale().is_some()) && !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
         (true, _) => (OVER_COIL, PAST_COIL),

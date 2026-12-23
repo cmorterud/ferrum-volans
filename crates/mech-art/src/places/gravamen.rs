@@ -104,8 +104,11 @@ pub struct Descent {
 }
 
 impl Descent {
-    /// How much of the air round the ship burns, from 0 to 1.
+    /// How much of the air round the ship burns, from 0 to 1. None does where no ship falls.
     pub fn burn(&self) -> f32 {
+        if self.gone.is_empty() {
+            return 0.0;
+        }
         smooth((350.0 - self.height) / 270.0) * (1.0 - smooth(self.saved))
     }
 
@@ -862,6 +865,13 @@ mod tests {
         let widths: Vec<f32> = (0..=42).rev().map(|step| width(step as f32 * 10.0)).collect();
         assert!(widths.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(widths[0] < 0.6 && widths[42] < 1.0);
+    }
+
+    #[test]
+    fn the_air_burns_only_where_a_ship_falls() {
+        assert_eq!(Descent::default().burn(), 0.0);
+        let falls = |height| Descent { height, gone: vec![None], ..default() }.burn();
+        assert!(falls(400.0) == 0.0 && falls(80.0) == 1.0);
     }
 
     #[test]

@@ -30,6 +30,10 @@ pub enum FixtureKind {
     Drive,
     /// What a ship's power comes from. Only the great shot gets through its shell.
     Heart,
+    /// It holds one end of a cable. It shoots at nobody.
+    Anchor,
+    /// It keeps two great doors apart, and shoots at nobody either.
+    Ram,
     /// The joint of a spar that a fortress walks on.
     Ankle,
     /// What holds the way into it shut.
@@ -117,6 +121,8 @@ impl FixtureKind {
             Self::Lamp => (34, 60, 30),
             Self::Drive => (100, 290, 168),
             Self::Heart => (110, 220, 110),
+            Self::Anchor => (16, 34, 16),
+            Self::Ram => (20, 44, 22),
             Self::Ankle => (26, 42, 21),
             Self::Lock => (9, 16, 8),
             Self::Furnace => (26, 90, 45),
@@ -135,6 +141,8 @@ impl FixtureKind {
             Self::Furnace => tuning.furnace_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart => fp_int(1_000),
+            Self::Anchor => tuning.anchor_armor,
+            Self::Ram => tuning.ram_armor,
         }
     }
 
@@ -159,7 +167,8 @@ impl FixtureKind {
             Self::Scythe => Some(shot(110, 56, 330, 3, tuning.scythe_damage, 7_000)),
             Self::Rake => Some(shot(140, 22, 330, 3, tuning.rake_damage, 6_000)),
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
-            Self::Generator | Self::Drive | Self::Heart | Self::Ankle | Self::Lock | Self::Furnace => None,
+            Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram => None,
+            Self::Ankle | Self::Lock | Self::Furnace => None,
         }
     }
 
@@ -188,10 +197,7 @@ impl Fixture {
             velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: {
-                use FixtureKind::{Drive, Furnace, Heart, Lamp, Lock};
-                matches!(kind, Lamp | Drive | Heart | Lock | Furnace)
-            },
+            shut: !(kind.is_gun() || matches!(kind, FixtureKind::Generator | FixtureKind::Ankle)) || kind == FixtureKind::Lamp,
             wait: 0,
             warning: 0,
             burning: 0,

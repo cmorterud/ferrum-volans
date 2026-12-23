@@ -7,7 +7,7 @@ use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
-use crate::places::gravamen;
+use crate::places::{bulkhead, gravamen};
 use crate::props::PropKind;
 use crate::world::World;
 
@@ -44,14 +44,14 @@ impl Pilot {
         let Some(mission) = &world.mission else { return Input::default() };
         let mech = &world.mechs[0];
         // It looks at what it has done.
-        if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
-            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
-        }
         if let Some((middle, ticks, _)) = world.giant_goes() {
             let rises = fp_int(ticks.saturating_sub(120).min(500) as i32);
             let way = middle + Vec3Fp::up(fp_int(90) + rises) - mech.position;
             self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(210)));
             self.pitch = angle_of(way.flat().length(), way.y) as i16;
+            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        }
+        if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
         if world.blades_only() {
@@ -64,6 +64,8 @@ impl Pilot {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) => self.bot.think(world, 0),
+            // Straight up the avenue, low, and out of the way of what comes down it.
+            Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
             Objective::Take(_) => self.overtake(world),
             _ if world.giant.is_some() => self.bring_down(world),
             Objective::Board | Objective::GetClear => Input::default(),
@@ -76,6 +78,9 @@ impl Pilot {
                         let mut input = self.bot.fight(world, 0, first + index);
                         if world.arena.space.is_some() {
                             return input;
+                        }
+                        if world.gale().is_some() {
+                            return self.hold_on(world, input, first + index);
                         }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
@@ -99,6 +104,43 @@ impl Pilot {
                 }
             }
         }
+    }
+
+    /// Fights in the wind: keeps clear of the hole, and gets out of the way of what comes flying.
+    fn hold_on(&mut self, world: &World, mut input: Input, target: usize) -> Input {
+        /// Nearer to the wall than this it goes the other way.
+        const NEAR: Fp = fp_int(bulkhead::WALL + 170);
+        let mech = &world.mechs[0];
+        let ahead = crate::mech::forward(input.yaw);
+        let right = Vec2Fp::new(-ahead.z, ahead.x);
+        let mut go = |way: Vec2Fp| {
+            let part = |along: Vec2Fp| (way.dot(along) * 127).to_num::<i32>().clamp(-127, 127) as i8;
+            (input.move_forward, input.move_right) = (part(ahead), part(right));
+        };
+        let far = (world.unit(target).position - mech.position).flat().length();
+        if mech.position.z < NEAR {
+            let to_the_middle = if mech.position.x.abs() > 200 { -mech.position.x.signum() } else { Fp::ZERO };
+            go(Vec2Fp::new(to_the_middle / 2, Fp::ONE).normalized());
+            // The air has less of a hold on whoever walks.
+            input.buttons = input.buttons.without(Buttons::HOVER);
+            if mech.position.z < NEAR - fp_int(90) {
+                input.buttons = input.buttons.without(Buttons::AFTERBURNER).with(Buttons::QUICK_BOOST);
+            }
+            if mech.position.z < fp_int(bulkhead::WALL) || mech.position.y < 0 {
+                input.buttons = input.buttons.with(Buttons::JUMP);
+            }
+        } else if !self.stubborn && world.wreck_ahead(mech.middle(), mech.velocity + world.wind(0), fp_int(12)) {
+            self.looks_in = self.looks_in.saturating_sub(1);
+            if self.looks_in == 0 {
+                self.looks_in = 40;
+                self.slides = if self.slides > 0 { -1 } else { 1 };
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+            go(Vec2Fp::new(Fp::from_num(self.slides), Fp::ZERO));
+        } else if far > 340 {
+            input.move_forward = 127;
+        }
+        input
     }
 
     /// A fortress that walks: under it for its joints, up onto it for its locks, down into it, round its furnace, and
@@ -373,6 +415,9 @@ impl Pilot {
         }
         if crate::fall::in_the_way(world, mech.middle(), line, fp_int(9)) {
             cost += fp_int(200);
+        }
+        if world.wreck_ahead(mech.middle(), ahead.scaled(speed) + world.wind(0), fp_int(10)) {
+            cost += fp_int(120);
         }
         let Some(mission) = &world.mission else { return cost };
         let first = world.first_fixture();

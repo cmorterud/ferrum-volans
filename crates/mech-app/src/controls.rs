@@ -143,7 +143,7 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
 /// The menu starts play, which hides the mouse. Escape, Start or losing the window pauses.
 fn start_or_pause(
     mut controls: ResMut<Controls>,
-    mut cursor: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
+    mut window: Option<Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
     mut focus: MessageReader<WindowFocused>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
@@ -163,7 +163,14 @@ fn start_or_pause(
     }
     if controls.playing != was {
         controls.stale = Buttons(!0);
-        if let Some(cursor) = &mut cursor {
+        if let Some(window) = &mut window {
+            let (window, cursor) = &mut **window;
+            if controls.playing {
+                // A Mac holds it where it is and clicks there. On the title bar, two quick strikes with the blade would
+                // zoom the window.
+                let middle = window.size() / 2.0;
+                window.set_cursor_position(Some(middle));
+            }
             // It went from one to the other, so this is what it isn't any more.
             cursor.visible = was;
             cursor.grab_mode = if was { CursorGrabMode::None } else { CursorGrabMode::Locked };
@@ -355,6 +362,25 @@ mod tests {
         assert!(dead_zone(Vec2::ONE, 0.14).length() < 1.0001);
         assert!((eased(Vec2::new(0.0, 1.0), 2.0).y - 1.0).abs() < 1e-6);
         assert!((eased(Vec2::new(0.5, 0.0), 2.0).x - 0.25).abs() < 1e-6);
+    }
+
+    /// On a Mac the hidden mouse still clicks on whatever lies under it, be it the title bar or another program.
+    #[test]
+    fn the_mouse_is_held_in_the_middle_of_the_window() {
+        let mut app = App::new();
+        app.insert_resource(Controls { begin: true, ..default() })
+            .init_resource::<Loading>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<WindowFocused>()
+            .add_systems(Update, start_or_pause);
+        app.world_mut().resource_mut::<Loading>().ready = true;
+        let mut window = Window { resolution: (1600, 900).into(), ..default() };
+        window.set_cursor_position(Some(Vec2::new(700.0, 1.0)));
+        let window = app.world_mut().spawn((window, CursorOptions::default(), PrimaryWindow)).id();
+        app.update();
+        assert!(app.world().resource::<Controls>().playing);
+        assert_eq!(app.world().get::<Window>(window).unwrap().cursor_position(), Some(Vec2::new(800.0, 450.0)));
+        assert_eq!(app.world().get::<CursorOptions>(window).unwrap().grab_mode, CursorGrabMode::Locked);
     }
 
     #[test]

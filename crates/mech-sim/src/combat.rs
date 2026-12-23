@@ -850,13 +850,24 @@ impl World {
                 self.burst(projectile, projectile.position, None);
                 return false;
             }
-            let (from, way) = (projectile.position, projectile.velocity.per_tick());
+            let from = projectile.position;
+            let way = projectile.velocity.per_tick() + self.wind_on(projectile.weapon, from);
             let mut struck = self.struck(projectile, way, before);
             let side = self.side(usize::from(projectile.owner));
             let drone = self.drone_on(side, from, way, projectile.weapon.radius());
             loop {
                 let wall = self.first_touch_nearby(from, way);
                 let first = struck.map(|(share, _)| share).into_iter().chain(wall.map(|(share, _)| share)).min();
+                let wreck = self.wreck_on(from, way, projectile.weapon.radius());
+                if let Some((share, wreck)) = wreck.filter(|(share, _)| first.is_none_or(|first| *share <= first)) {
+                    let (damage, by) = (self.blow_of(projectile).damage, usize::from(projectile.owner));
+                    // A bolt goes on through what it breaks.
+                    if self.hurt_wreck(wreck, damage, by) && projectile.weapon.goes_on() {
+                        continue;
+                    }
+                    self.burst(projectile, from + way.scaled(share), None);
+                    return false;
+                }
                 if let Some((share, drone)) = drone.filter(|(share, _)| first.is_none_or(|first| *share <= first))
                     && self.drones[drone].armor > 0
                 {
@@ -1078,6 +1089,9 @@ impl World {
         if !self.is_mech(victim) {
             self.hurt_troop(victim, by, damage, push);
             self.feed_core(by, damage);
+            return;
+        }
+        if victim == 0 && self.has_shut_them() {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];

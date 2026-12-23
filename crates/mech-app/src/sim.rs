@@ -125,7 +125,7 @@ impl Sim {
     /// the player's. There may be more loadouts than the fight has mechs. What draws the
     /// arena looks at [`Sim::place`] and follows.
     pub fn new(place: Place, fight: Fight, tuning: Tuning, loadouts: &[Loadout]) -> Self {
-        let world = match fight {
+        let mut world = match fight {
             Fight::Battle { light, .. } => {
                 let of = |mech: usize| match fight.role(mech) {
                     Role { side, place: 0 } => loadouts[side],
@@ -138,6 +138,10 @@ impl Sim {
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
+        // Everybody plays as well as they can there, and near misses and speed are to make it no harder.
+        if matches!(fight, Fight::Battle { .. } | Fight::Mission(_)) {
+            (0..world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| world.set_rewards(mech, Level::Normal));
+        }
         let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
         Self {
             before: world.mechs.clone(),
@@ -392,6 +396,18 @@ mod tests {
         assert_eq!(levels(&sim), [Level::Hard, Level::Normal]);
         let battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
         assert!((0..battle.world.mechs.len()).all(|mech| battle.world.level(mech) == Level::Hard));
+    }
+
+    /// What the others get out of near misses and speed doesn't make a battle or the mission harder.
+    #[test]
+    fn the_others_in_a_battle_and_a_mission_get_less_for_their_speed() {
+        for fight in [Fight::BATTLE, Fight::Mission(MissionKind::Landfall)] {
+            let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
+            sim.restart();
+            let paid: Vec<Level> = (0..sim.world.mechs.len()).map(|mech| sim.world.pay(mech)).collect();
+            assert_eq!(paid[PLAYER], Level::Hard);
+            assert!(paid.len() > 1 && paid[1..].iter().all(|level| *level == Level::Normal), "{paid:?}");
+        }
     }
 
     #[test]

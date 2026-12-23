@@ -103,7 +103,18 @@ impl Level {
 impl World {
     /// What share of its damage a reprisal of this mech does.
     pub(crate) fn rewarded(&self, mech: usize) -> Fp {
-        self.level(mech).rewards(&self.tuning)
+        self.pay(mech).rewards(&self.tuning)
+    }
+
+    /// The level that decides what speed and reprisals do for this mech.
+    pub fn pay(&self, mech: usize) -> Level {
+        self.rewards.get(mech).copied().flatten().unwrap_or(self.level(mech))
+    }
+
+    /// Has speed and reprisals do as much for this mech as for a bot of this level, however well it is played.
+    pub fn set_rewards(&mut self, mech: usize, level: Level) {
+        self.rewards.resize(self.mechs.len(), None);
+        self.rewards[mech] = Some(level);
     }
 
     /// How well this mech is played, if by a bot.

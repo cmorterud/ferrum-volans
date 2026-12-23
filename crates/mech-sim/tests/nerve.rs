@@ -179,9 +179,12 @@ fn a_dash_lends_a_shot_no_more_than_boosting_does() {
 #[test]
 fn the_lesser_bots_get_less_out_of_it_than_a_player() {
     // What speed adds to a shot, and what is taken off a spear.
-    let extra = |level: Level| {
+    let extra = |level: Level, rewards: Option<Level>| {
         let mut world = facing(300);
         world.set_level(0, level);
+        if let Some(rewards) = rewards {
+            world.set_rewards(0, rewards);
+        }
         world.mechs[0].nerve.charge = Fp::ONE;
         let mut extra = [0.0_f32; 2];
         for tick in 0..60 {
@@ -195,7 +198,8 @@ fn the_lesser_bots_get_less_out_of_it_than_a_player() {
         }
         extra
     };
-    let [easy, normal, hard] = Level::ALL.map(extra);
+    let [easy, normal, hard] = Level::ALL.map(|level| extra(level, None));
+    assert_eq!(extra(Level::Hard, Some(Level::Normal)), normal, "one that plays as well as it can");
     assert!(hard[0] > 0.0 && hard[1] > 0.0 && normal[0] == 0.0 && easy[0] == 0.0, "{easy:?} {normal:?} {hard:?}");
     assert!(easy[1] < normal[1] && normal[1] < 0.0, "{easy:?} {normal:?}");
 }
@@ -354,6 +358,74 @@ fn fights_with_and_without() {
         });
         report(name, &tallies);
     }
+}
+
+/// How somebody in the first mech gets on in battles and in the mission, where everybody else plays as well as
+/// they can. `cargo test -p mech-sim --test nerve -- --ignored --nocapture larger`
+#[test]
+#[ignore = "prints how a player does in battles and in the mission, to tune by"]
+fn larger_fights_for_a_player() {
+    let side = [Loadout::default(); 3];
+    // Kills and deaths a minute, and how many were won.
+    let all = |make: &(dyn Fn(u32) -> World + Sync), forgets: Buttons, rewards: Level| {
+        let seeds: Vec<u32> = (1..=60).collect();
+        let ends: Vec<_> = std::thread::scope(|scope| {
+            let of = |some: Vec<u32>| {
+                scope.spawn(move || some.into_iter().map(|seed| play(make(seed), seed, forgets, rewards)).collect())
+            };
+            let running: Vec<std::thread::ScopedJoinHandle<Vec<_>>> = seeds.chunks(8).map(|some| of(some.to_vec())).collect();
+            running.into_iter().flat_map(|one| one.join().unwrap()).collect()
+        });
+        let sum = |of: fn(&(f32, f32, f32, bool)) -> f32| ends.iter().map(of).sum::<f32>();
+        let (minutes, won) = (sum(|end| end.0), ends.iter().filter(|end| end.3).count());
+        format!(
+            "{:.2} / {:.2} a minute, won {won} of 60, {:.0} s",
+            sum(|end| end.1) / minutes,
+            sum(|end| end.2) / minutes,
+            minutes
+        )
+    };
+    let nothing = Buttons::default();
+    for (name, tuning, forgets, rewards) in [
+        ("off", Tuning::default(), nothing, Level::Normal),
+        ("on, others get all of it", on(), nothing, Level::Hard),
+        ("on", on(), nothing, Level::Normal),
+        ("on, player forgets the reprisal", on(), Buttons::REPRISAL, Level::Normal),
+    ] {
+        let battle = |_| World::for_battle(Place::Colony.arena(), tuning, [&side, &side], 15);
+        println!("battle, {name}: {}", all(&battle, forgets, rewards));
+        let mission = |seed| {
+            let mut world = World::for_mission(MissionKind::Landfall, tuning, side[0], side[0]);
+            world.mechs[0].position.x += fp_int(seed as i32 * 5);
+            world
+        };
+        println!("mission, {name}: {}", all(&mission, forgets, rewards));
+    }
+}
+
+/// Minutes, what the first mech destroyed and how often it was destroyed itself, and whether its side won. It
+/// forgets the weapon in its left hand.
+fn play(mut world: World, seed: u32, forgets: Buttons, rewards: Level) -> (f32, f32, f32, bool) {
+    (1..world.mechs.len()).for_each(|mech| world.set_rewards(mech, rewards));
+    let mut bots: Vec<_> =
+        world.mechs.iter().enumerate().map(|(index, mech)| Bot::new(seed * 100 + index as u32, mech.aim_yaw)).collect();
+    let mut pilot = Pilot::new(seed);
+    let (mut kills, mut deaths) = (0.0, 0.0);
+    while world.battle.as_ref().unwrap().winner.is_none() && world.tick < 60 * 600 {
+        let mut inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+        if world.mission.is_some() {
+            inputs[0] = pilot.think(&world);
+        }
+        inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA).without(forgets);
+        world.step(&inputs);
+        for event in &world.events {
+            if let EventKind::Destroyed { by } = event.kind {
+                kills += f32::from(by == 0 && event.mech < bots.len());
+                deaths += f32::from(event.mech == 0);
+            }
+        }
+    }
+    (world.tick as f32 / 3_600.0, kills, deaths, world.battle.unwrap().winner == Some(0))
 }
 
 fn report(name: &str, tallies: &[Tally]) {

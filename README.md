@@ -104,9 +104,11 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 - its shots go wide of you while you move, and wider the faster you are. Whoever stands still is hit on every level,
 - it doesn't open fire with everything at once, and after some seconds it holds its fire for a moment: strike back then,
 - it dodges less, and later,
-- it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to its shots.
+- it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to
+  its shots.
 
 **normal** is what the game starts with. **hard** is the bot as good as it gets. In a battle or a mission everybody plays on hard.
+Only their speed and their reprisals count as on normal there.
 
 ### Near misses and speed
 

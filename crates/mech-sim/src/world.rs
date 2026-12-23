@@ -204,6 +204,8 @@ pub struct World {
     pub mechs: Vec<Mech>,
     /// How well each of them is played, by [`World::level`]. Empty if nobody was given a level.
     pub(crate) levels: Vec<Level>,
+    /// The levels that speed and reprisals pay some of them by, where that isn't how well they are played.
+    pub(crate) rewards: Vec<Option<Level>>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -243,6 +245,7 @@ impl World {
             arena: Arc::new(arena),
             mechs,
             levels: Vec::new(),
+            rewards: Vec::new(),
             battle: None,
             mission: None,
             props,
@@ -341,9 +344,10 @@ impl World {
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let eased = self.levels.iter().any(|level| *level != Level::default());
+        let paid = self.tuning.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "dash" => self.tuning.dash_holds > 0,
-            "levels" => eased,
+            "levels" => eased || paid,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
@@ -369,6 +373,9 @@ impl World {
         }
         if eased {
             self.levels.iter().for_each(|level| sum.add(*level as i64));
+        }
+        if paid {
+            self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {

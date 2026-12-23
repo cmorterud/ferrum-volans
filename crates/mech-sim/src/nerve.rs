@@ -179,7 +179,7 @@ impl World {
     /// What the speed of whoever deals this damage adds to it.
     pub(crate) fn speed_adds(&self, by: usize, damage: Fp) -> Fp {
         // It is there to reward a player, so the lesser bots go without.
-        if !self.tuning.rewards_nerve() || self.level(by) != Level::Hard {
+        if !self.tuning.rewards_nerve() || self.pay(by) != Level::Hard {
             return Fp::ZERO;
         }
         let most = self.tuning.momentum_most / 100;

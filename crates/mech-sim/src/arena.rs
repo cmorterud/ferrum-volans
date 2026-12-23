@@ -156,9 +156,8 @@ impl Place {
     /// Whether it has room for a battle. One that hasn't is for duels.
     pub fn holds_battles(self) -> bool {
         match self {
-            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier | Self::Forge | Self::Tether => true,
-            // Light mechs don't mind edges yet.
-            Self::Refinery => false,
+            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
+            Self::Forge | Self::Tether | Self::Refinery => true,
         }
     }
 

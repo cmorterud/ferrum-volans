@@ -50,6 +50,8 @@ pub enum Sound {
     Destroyed,
     /// A fuel tank going up.
     FuelTank,
+    /// Lightning, striking a mech.
+    Thunder,
     /// Things breaking: sheet metal, a mast, a wall.
     Crumple,
     Snap,
@@ -110,7 +112,8 @@ const fn menu(level: f32) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 45] = [
+    /// A slice, so that nobody has to count: two sounds added side by side don't conflict over a number.
+    pub const ALL: &'static [Self] = &[
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -138,6 +141,7 @@ impl Sound {
         Self::Stagger,
         Self::Destroyed,
         Self::FuelTank,
+        Self::Thunder,
         Self::Crumple,
         Self::Snap,
         Self::Rubble,
@@ -189,6 +193,7 @@ impl Sound {
             Self::Stagger => manner(0.85, 0.2, 2, 3.0),
             Self::Destroyed => great(1.45, 2, (0.3, 1.4)),
             Self::FuelTank => great(1.2, 4, (0.45, 0.6)),
+            Self::Thunder => great(1.4, 2, (0.35, 1.0)),
             Self::Crumple => manner(0.6, 0.04, 6, 1.2),
             Self::Snap => manner(0.5, 0.05, 3, 1.0),
             Self::Rubble => manner(0.75, 0.06, 3, 1.4),
@@ -225,7 +230,7 @@ impl Sound {
             | Self::BigBlast
             | Self::FuelTank
             | Self::IceBreak => 3,
-            Self::Landing | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
+            Self::Landing | Self::Thunder | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
         }
     }
@@ -262,6 +267,7 @@ impl Sound {
             Self::Stagger => 1.4,
             Self::Destroyed => 5.0,
             Self::FuelTank => 3.4,
+            Self::Thunder => 5.0,
             Self::Crumple => 1.3,
             Self::Snap => 1.1,
             Self::Rubble => 1.6,
@@ -482,6 +488,19 @@ impl Sound {
                 sheet.rise(1.4, (180.0, 1_300.0, 0.12), (0.09, 0.5));
                 sheet.ring(0.2, 118.0 * tone, 9, 0.3);
                 sheet.drive(1.3);
+            }
+            Self::Thunder => {
+                // Torn air: a few cracks close on each other, then the clap, and the roll that goes on after it.
+                sheet.crackle(1.6, 420.0, 0.09);
+                sheet.explosion(1.6, tone * 1.15);
+                for (after, size) in [(0.05, 0.4), (0.12, 0.7), (0.31, 0.9)] {
+                    let mut again = Sheet::new(self.seconds() - after, 1_300 + (after * 100.0) as u32 + version * 17);
+                    again.explosion(size, tone * 1.3);
+                    sheet.lay(&again, after, 0.6);
+                }
+                sheet.rumble(1.5, 1.7);
+                sheet.drive(1.5);
+                sheet.echo(0.43, 0.35);
             }
             Self::Crumple => {
                 sheet.crack(0.5, 0.006);
@@ -806,7 +825,7 @@ impl Bank {
     /// Takes a moment: do it on a thread of its own.
     pub fn new() -> Self {
         let make = |sound: Sound| (0..sound.versions()).map(|version| sound.make(version)).collect();
-        Self { clips: Sound::ALL.into_iter().map(make).collect() }
+        Self { clips: Sound::ALL.iter().copied().map(make).collect() }
     }
 
     /// The versions of one sound.

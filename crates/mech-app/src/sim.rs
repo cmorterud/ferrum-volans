@@ -49,7 +49,9 @@ impl Sim {
 
     /// How hard a vent blows, from 0 to 1, for what is seen and felt of it.
     pub fn force(&self, vent: usize) -> f32 {
-        match self.world.arena.vents[vent].blow(self.world.tick) {
+        // The last place's steam is still there for a frame after the fight has gone elsewhere.
+        let Some(vent) = self.world.arena.vents.get(vent) else { return 0.0 };
+        match vent.blow(self.world.tick) {
             Blow::Quiet => 0.0,
             Blow::Rumbles(part) => 0.04 + 0.16 * part.to_num::<f32>(),
             Blow::Erupts(_) => 1.0,
@@ -133,4 +135,21 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
 
 pub fn vec3(v: mech_sim::Vec3Fp) -> Vec3 {
     Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn going_elsewhere_keeps_the_mechs_and_leaves_the_vents_behind() {
+        let loadouts = [Loadout::default(); 2];
+        let mut sim = Sim::new(Place::Shipfall, Tuning::default(), &loadouts);
+        let vents = sim.world.arena.vents.len();
+        assert!(vents > 0);
+        sim.go_to(Place::Colony);
+        assert_eq!((sim.place(), sim.world.tick, sim.world.mechs.len()), (Place::Colony, 0, 2));
+        // The wreck's steam still asks for one more frame.
+        assert!((0..vents).all(|vent| sim.force(vent) == 0.0));
+    }
 }

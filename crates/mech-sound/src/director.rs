@@ -431,6 +431,15 @@ impl Director {
                 let at = world.giant.as_ref().map_or(Vec3Fp::ZERO, |giant| giant.spars[spar].foot);
                 vec![huge(ears, at, Sound::Snap).level(1.4).pitch(0.4), huge(ears, at, Sound::Crumple).level(1.3).pitch(0.36)]
             }
+            // It comes down along its whole length. The middle of that is as good as any.
+            EventKind::SparFell { from, to } => {
+                let at = from + (to - from).scaled(Fp::ONE / 2);
+                vec![
+                    huge(ears, at, Sound::FuelTank).level(1.4).pitch(0.33),
+                    huge(ears, at, Sound::Crash).level(1.3).pitch(0.36),
+                    huge(ears, at, Sound::Rubble).level(1.2).pitch(0.4),
+                ]
+            }
             EventKind::Groans => {
                 vec![Play::here(Sound::Whistle).level(0.7).pitch(0.3), Play::here(Sound::Crumple).level(1.1).pitch(0.27)]
             }
@@ -468,7 +477,7 @@ impl Director {
                     PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
-                    PropKind::Barrier | PropKind::House | PropKind::Crust => Sound::Rubble,
+                    PropKind::Barrier | PropKind::House | PropKind::Tower | PropKind::Crust => Sound::Rubble,
                 };
                 vec![there(breaks, at)]
             }

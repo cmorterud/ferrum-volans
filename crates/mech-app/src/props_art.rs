@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use mech_art::{
     glacier, ice,
     models::Workshop,
+    places::drum::building_name,
     surfaces::{self, ColonyMaterial, FrostMaterial},
 };
 use mech_sim::{Prop, PropKind, Stuff};
@@ -69,6 +70,8 @@ fn model(kind: PropKind, index: usize) -> &'static str {
         PropKind::Gate => "gate",
         // It is only ever made of ice.
         PropKind::Crust => "ice",
+        // Only their scraps. What stands has a model of its own size.
+        PropKind::House | PropKind::Tower => "barrier",
         PropKind::Section => unreachable!("mech-art puts up the sections of a ship"),
     }
 }
@@ -94,7 +97,13 @@ pub fn dress(
             continue;
         }
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
-        let along = if prop.kind == PropKind::Barrier { size.z > size.x } else { size.x > size.z };
+        let building = matches!(prop.kind, PropKind::House | PropKind::Tower);
+        let along = match prop.kind {
+            // Those are made as they stand.
+            _ if building => false,
+            PropKind::Barrier => size.z > size.x,
+            _ => size.x > size.z,
+        };
         // The box is a cube stretched to its size, so what hangs from it has to be shrunk back.
         let shrink = if along { Vec3::new(size.z, size.y, size.x) } else { size }.recip();
         let place = Transform {
@@ -117,8 +126,12 @@ pub fn dress(
             commands.spawn((Mesh3d(workshop.meshes.add(mesh)), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
             continue;
         }
-        // The gate is a part of the fortress, and in the fortress's file.
-        let own = workshop.pieces(model(prop.kind, index)).filter(|_| prop.kind == PropKind::Gate);
+        // These are in the file of their place: the gate is a part of the fortress there.
+        let own = match prop.kind {
+            PropKind::Gate => workshop.pieces(model(prop.kind, index)),
+            _ if building => workshop.pieces(&building_name(size)),
+            _ => None,
+        };
         let parts = match own {
             Some(own) => own.into_iter().map(|(mesh, slot)| (mesh, workshop.paint(&slot))).collect(),
             None => workshop.prop(model(prop.kind, index)),

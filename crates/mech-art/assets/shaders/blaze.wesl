@@ -26,6 +26,7 @@ const WALL = 4.0;
 const SEA = 5.0;
 const SMOKE = 6.0;
 const EMBER = 7.0;
+const JET = 8.0;
 
 struct Fire {
     @builtin(position) position: vec4<f32>,
@@ -156,6 +157,13 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
         let gone = glow(heat * strong);
         // It is far too large to be flown through without a word.
         return gone * vec4(vec3(blaze.state.w), 1.0) * smoothstep(15.0, 80.0, far);
+    }
+    if kind == JET {
+        // It streams outward, and frays as it goes. While it is only seen coming, it is a red shimmer.
+        let edge = smoothstep(0.0, 0.3, 1.0 - abs(in.share.x));
+        let heat = burning(vec2(in.at.x / 44.0 + seed, in.at.y / 95.0), in.share.y * 0.6, edge, 2.1, far);
+        let core = 0.5 * edge * exp(-in.at.y / 60.0);
+        return glow((heat + core) * strong) * vec4(vec3(blaze.state.w), 1.0) * smoothstep(2.0, 16.0, far);
     }
     let wide = in.about.z;
     let across = abs(in.share.x);

@@ -1,0 +1,269 @@
+//! The outskirts of a city at dawn, and the Ostinato, a fortress that walks through them. The simulation says
+//! where its hull and each of its spars are, and everything here follows from that.
+//!
+//! Its models are made as seen from the middle of its main deck, with its bow toward +z. The spars are made as seen from
+//! their feet, in two parts: when one breaks, its shoe stays where it stood.
+
+use super::{Backdrop, Block, Picture, Scenery, candlemas, drum, tether};
+use crate::{
+    heavens, shadows,
+    surfaces::{Kind, Textures, flat, lit, works},
+};
+use bevy::{
+    camera::visibility::NoFrustumCulling,
+    light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
+    mesh::MeshTag,
+    prelude::*,
+};
+use std::f32::consts::TAU;
+
+/// Its sky, its fire, and all that the city in the drum is made of.
+pub(super) const PICTURES: [Picture; 16] = {
+    let mut all = [("", Kind::Color); 16];
+    let mut index = 0;
+    while index < drum::PICTURES.len() {
+        all[index] = drum::PICTURES[index];
+        index += 1;
+    }
+    all[13] = ("dawn.jpg", Kind::Color);
+    all[14] = ("waves.png", Kind::Numbers);
+    all[15] = ("blaze.jpg", Kind::Numbers);
+    all
+};
+
+/// Where it is seen: low behind the fortress. art/blender/dawn.py has the same.
+fn dawn() -> Vec3 {
+    Vec3::new(0.36, 0.115, -0.93).normalize()
+}
+
+/// Where its light comes from. From as low as it is seen, the whole town would be in shadow.
+pub fn sun() -> Vec3 {
+    Vec3::new(0.4, 0.34, -0.9).normalize()
+}
+
+pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
+    Some(match name {
+        // Red lead, as on a hull before its last coat.
+        "tread" => works(t, Vec3::new(0.34, 0.105, 0.06), 0.7, 0.3),
+        "tread_dark" => works(t, Vec3::new(0.075, 0.068, 0.07), 0.62, 0.55),
+        "tread_pale" => works(t, Vec3::new(0.45, 0.4, 0.33), 0.75, 0.2),
+        "tread_trim" => works(t, Vec3::new(0.56, 0.35, 0.1), 0.68, 0.3),
+        "tread_lit" => lit(Vec3::new(3.0, 1.75, 0.7)),
+        "tread_hot" => lit(Vec3::new(10.0, 2.4, 0.42)),
+        "keep" => works(t, Vec3::new(0.2, 0.19, 0.185), 0.7, 0.4),
+        "keep_dark" => works(t, Vec3::new(0.08, 0.075, 0.075), 0.65, 0.5),
+        "keep_pale" => works(t, Vec3::new(0.42, 0.38, 0.32), 0.75, 0.2),
+        "keep_trim" => works(t, Vec3::new(0.56, 0.35, 0.1), 0.68, 0.3),
+        "field" => flat(&t.own("lawn_color.png"), Vec3::new(0.62, 0.5, 0.29), 0.95),
+        "earth" => flat(&t.own("lawn_color.png"), Vec3::new(0.2, 0.135, 0.095), 0.95),
+        _ => return drum::paint(name, t),
+    })
+}
+
+/// How the fortress goes. The game says so in every frame.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Walk {
+    /// The middle of its main deck, for as long as there is a fortress.
+    pub hull: Option<Transform>,
+    /// Of each spar: where all of it over its joint is, and where its shoe is.
+    pub spars: Vec<[Transform; 2]>,
+    /// How far round the wheels at its stern are, in radians, and the plates about its furnace.
+    pub wheels: f32,
+    pub spin: f32,
+    /// Whether these still shut the way into its hall and the way out.
+    pub hatch: bool,
+    pub gate: bool,
+    /// How strong the low and the high sheets of fire from its furnace are, from 0 to 1.
+    pub jets: [f32; 2],
+    /// The places it has stepped on.
+    pub steps: Vec<Vec3>,
+}
+
+/// What a part goes by. All but the spars and the steps hang on the hull.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Limb {
+    Hull,
+    /// What is over the joint of a spar, and its shoe.
+    Shaft(usize),
+    Shoe(usize),
+    /// The left one or the right one, as -1 or 1.
+    Wheel(f32),
+    Hatch,
+    Gate,
+    /// The plates round the furnace, and what burns between them.
+    Cage,
+    Jet(usize),
+    Step(usize),
+}
+
+/// As crates/mech-sim/src/places/outskirts.rs has them.
+const SPARS: usize = 6;
+const FURNACE: Vec3 = Vec3::new(0.0, -115.0, 30.0);
+/// Where the wheels turn that haul the spars.
+const WHEEL: Vec3 = Vec3::new(56.0, -72.0, -250.0);
+/// More steps than are seen at once are not kept.
+pub const STEPS: usize = 48;
+
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Walk>().add_systems(Update, walk);
+}
+
+pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, blocks: &[Block]) -> Backdrop {
+    let textures = &scenery.workshop.models.textures;
+    let sky = tether::sky_of(textures.own("dawn.jpg"), textures.own("waves.png"), dawn());
+    let maps = textures.own("blaze.jpg");
+    let sky = scenery.tether.add(sky);
+    heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
+    lights(commands, parent);
+
+    for block in blocks {
+        let name = drum::building_name(block.size());
+        if !put(scenery, commands, parent, &name, block.stand(), Shadow::Both) {
+            warn!("no model for {name}. art/blender/outskirts.py makes them.");
+        }
+    }
+    put(scenery, commands, parent, "land", Transform::IDENTITY, Shadow::Receives);
+    put(scenery, commands, parent, "hills", Transform::IDENTITY, Shadow::None);
+    for part in 0..6 {
+        put(scenery, commands, parent, &format!("grove_{part}"), Transform::IDENTITY, Shadow::Both);
+    }
+    for part in 0..5 {
+        put(scenery, commands, parent, &format!("skyline_{part}"), Transform::IDENTITY, Shadow::None);
+    }
+
+    let limb = |commands: &mut Commands, on: Entity, limb: Limb, at: Transform| {
+        commands.spawn((limb, at, Visibility::Hidden, ChildOf(on))).id()
+    };
+    let still = Transform::IDENTITY;
+    let hull = limb(commands, parent, Limb::Hull, still);
+    put(scenery, commands, hull, "hull", still, Shadow::Both);
+    for (part, name) in [(Limb::Hatch, "hatch"), (Limb::Gate, "gate")] {
+        let part = limb(commands, hull, part, still);
+        put(scenery, commands, part, name, still, Shadow::Both);
+    }
+    for side in [-1.0, 1.0] {
+        let wheel = limb(commands, hull, Limb::Wheel(side), Transform::from_translation(WHEEL * Vec3::new(side, 1.0, 1.0)));
+        put(scenery, commands, wheel, "wheel", still, Shadow::Both);
+    }
+    let cage = limb(commands, hull, Limb::Cage, Transform::from_translation(FURNACE));
+    for third in 0..3 {
+        let turn = Transform::from_rotation(Quat::from_rotation_y(-(third as f32) * TAU / 3.0));
+        put(scenery, commands, cage, "plate", turn, Shadow::Both);
+    }
+    // As the simulation has them, from behind the plates to where the hall ends.
+    let fire = scenery.blaze.add(candlemas::blaze(maps));
+    for (index, high) in [[0.0, 12.0], [23.0, 98.0]].into_iter().enumerate() {
+        let mesh = scenery.workshop.meshes.add(candlemas::jets([34.0, 178.0], high, 3.6));
+        commands.spawn((
+            Limb::Jet(index),
+            Mesh3d(mesh),
+            MeshMaterial3d(fire.clone()),
+            MeshTag::new(0),
+            // Its shader puts it where it is.
+            NoFrustumCulling,
+            NotShadowCaster,
+            NotShadowReceiver,
+            Transform::default(),
+            Visibility::Hidden,
+            ChildOf(cage),
+        ));
+    }
+    for spar in 0..SPARS {
+        for (part, name) in [(Limb::Shaft(spar), "spar"), (Limb::Shoe(spar), "shoe")] {
+            let part = limb(commands, parent, part, still);
+            put(scenery, commands, part, name, still, Shadow::Both);
+        }
+    }
+    for index in 0..STEPS {
+        let step = limb(commands, parent, Limb::Step(index), still);
+        put(scenery, commands, step, "step", still, Shadow::Receives);
+    }
+
+    let probe = heavens::probe(|way| {
+        let toward = way.dot(dawn()).max(0.0);
+        let up = way.y.clamp(0.0, 1.0);
+        // Gold low toward the sun, rose behind, blue overhead, and brown fields below.
+        let low = Vec3::new(0.42, 0.31, 0.3).lerp(Vec3::new(1.3, 0.72, 0.36), toward.powi(2));
+        let sky = low.lerp(Vec3::new(0.14, 0.21, 0.36), up.powf(0.55)) + Vec3::new(1.2, 0.7, 0.32) * toward.powi(14);
+        let ground = Vec3::new(0.19, 0.14, 0.11);
+        ground.lerp(sky, ((way.y + 0.05) * 9.0).clamp(0.0, 1.0))
+    });
+    Backdrop {
+        stars: None,
+        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 3_000.0, ..default() },
+        haze: Some(DistanceFog {
+            color: Color::linear_rgb(0.46, 0.34, 0.31),
+            // The light's own color and strength come on top of this.
+            directional_light_color: Color::linear_rgb(0.1, 0.105, 0.06),
+            directional_light_exponent: 6.0,
+            falloff: FogFalloff::Exponential { density: 0.000_17 },
+        }),
+    }
+}
+
+fn lights(commands: &mut Commands, parent: Entity) {
+    commands.spawn((
+        DirectionalLight { color: Color::srgb(1.0, 0.75, 0.5), illuminance: 11_500.0, shadow_maps_enabled: true, ..default() },
+        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1_900.0, ..default() }
+            .build(),
+        shadows::layers(),
+        Transform::default().looking_to(-sun(), Vec3::Y),
+        ChildOf(parent),
+    ));
+    // The sky over the city, for what faces away from the sun: from there the fortress is seen.
+    commands.spawn((
+        DirectionalLight { color: Color::srgb(0.72, 0.8, 1.0), illuminance: 3_000.0, ..default() },
+        Transform::default().looking_to(-Vec3::new(-0.45, 0.6, 0.7), Vec3::Y),
+        ChildOf(parent),
+    ));
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shadow {
+    Both,
+    Receives,
+    None,
+}
+
+/// One of the models in outskirts.glb, and whether it was found.
+fn put(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &str, at: Transform, shadow: Shadow) -> bool {
+    let Some(pieces) = scenery.workshop.pieces(name) else { return false };
+    for (mesh, slot) in pieces {
+        let paint = scenery.workshop.paint(&slot);
+        let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        if shadow != Shadow::Both || matches!(slot.as_str(), "lamp" | "warning" | "tread_lit" | "tread_hot") {
+            piece.insert(NotShadowCaster);
+        }
+        if shadow == Shadow::None {
+            piece.insert(NotShadowReceiver);
+        }
+    }
+    true
+}
+
+/// Moves all that moves.
+fn walk(walk: Res<Walk>, mut limbs: Query<(&Limb, &mut Transform, &mut Visibility, Option<&mut MeshTag>)>) {
+    for (limb, mut place, mut visibility, tag) in &mut limbs {
+        let (at, shows) = match *limb {
+            Limb::Hull => (walk.hull, true),
+            Limb::Shaft(spar) => (walk.spars.get(spar).map(|spar| spar[0]), true),
+            Limb::Shoe(spar) => (walk.spars.get(spar).map(|spar| spar[1]), true),
+            Limb::Wheel(side) => (Some(place.with_rotation(Quat::from_rotation_z(walk.wheels * side))), true),
+            Limb::Hatch => (Some(*place), walk.hatch),
+            Limb::Gate => (Some(*place), walk.gate),
+            Limb::Cage => (Some(place.with_rotation(Quat::from_rotation_y(-walk.spin))), true),
+            Limb::Jet(index) => {
+                let strong = walk.jets[index];
+                if let Some(mut tag) = tag {
+                    tag.set_if_neq(MeshTag::new((strong.clamp(0.0, 1.0) * 1023.0) as u32));
+                }
+                (Some(*place), strong > 0.004)
+            }
+            Limb::Step(index) => (walk.steps.get(index).map(|at| Transform::from_translation(*at)), true),
+        };
+        visibility.set_if_neq(if shows && at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(at) = at {
+            place.set_if_neq(at);
+        }
+    }
+}

@@ -2,7 +2,7 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
-use crate::candlemas;
+use crate::{candlemas, ostinato};
 use crate::controls::Controls;
 use crate::entrance;
 use crate::menu;
@@ -140,6 +140,7 @@ fn follow(
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
         }
         chase.trauma += candlemas::shakes(&sim.world, &event.kind, shown.position);
+        chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
         if event.mech != PLAYER {
             continue;
         }
@@ -322,7 +323,7 @@ fn follow(
     let dome = mech.loadout.get(Slot::Torso).id == "canopy";
     // Not under something low.
     let head = shown.position + Vec3::Y * OVER_HEAD;
-    let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
+    let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
     let over = sim.world.blades_only() && !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
@@ -389,7 +390,7 @@ fn blocked(sim: &Sim, wrecks: &[Wreck], from: Vec3, to: Vec3) -> bool {
 
 /// Whether a camera that stands at `eye` sees `middle`, for one that is to stay near `at`.
 pub fn clear_view(sim: &Sim, middle: Vec3, at: Vec3, eye: Vec3) -> bool {
-    let wrecks = wrecks::near(&sim.world.arena, at, 90.0);
+    let wrecks = wrecks::about(&sim.world, at, 90.0);
     !blocked(sim, &wrecks, middle, eye) && !inside(sim, &wrecks, eye)
 }
 

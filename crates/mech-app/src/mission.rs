@@ -332,6 +332,11 @@ fn mark(
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
             }
+            // Where it is open.
+            Some(Objective::Board | Objective::GetClear) => {
+                let inside = mission.kind.goals()[mission.goal].objective == Objective::GetClear;
+                goals.extend(sim.world.giant.iter().map(|giant| vec3(giant.openings()[usize::from(inside)])));
+            }
             // They are locked on already.
             Some(Objective::Beat(_)) | None => {}
         }

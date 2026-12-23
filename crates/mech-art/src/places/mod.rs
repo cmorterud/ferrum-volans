@@ -12,6 +12,7 @@ pub mod gates;
 pub mod glacier;
 pub mod gravamen;
 pub mod headlong;
+pub mod outskirts;
 pub mod refinery;
 pub mod shipfall;
 mod swell;
@@ -61,6 +62,8 @@ pub enum Place {
     Gravamen,
     /// The halls of a ship that burns.
     Candlemas,
+    /// The outskirts of a city, and the fortress that walks through them.
+    Outskirts,
 }
 
 impl Place {
@@ -80,6 +83,7 @@ impl Place {
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
+            Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -103,6 +107,7 @@ impl Place {
             Self::Cape => cape::sun(),
             Self::Gravamen => gravamen::sun(),
             Self::Candlemas => candlemas::sun(),
+            Self::Outskirts => outskirts::sun(),
         }
     }
 }
@@ -111,7 +116,9 @@ impl Place {
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
     // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
-    if textures.has(&drum::PICTURES) {
+    if textures.has(&outskirts::PICTURES) {
+        outskirts::paint(name, textures)
+    } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
         forge::paint(name, textures)
@@ -324,6 +331,7 @@ impl Scenery<'_> {
             Place::Cape => cape::raise(self, commands, parent, blocks),
             Place::Gravamen => gravamen::raise(self, commands, parent, arena),
             Place::Candlemas => candlemas::raise(self, commands, parent, arena),
+            Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
         };
         commands.insert_resource(backdrop);
     }

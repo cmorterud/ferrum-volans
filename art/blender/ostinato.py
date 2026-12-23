@@ -337,12 +337,10 @@ def wheel():
 
 # The spars -------------------------------------------------------------------------------------
 
-def spar():
-    """All of one but its joint, from its foot up. Teeth fore and aft, rails at the sides."""
-    p = Part("spar", (0, 0, 0), None, 2)
+def shoe():
+    """What one stands on, up to its joint: thick iron, with claws all round it."""
+    p = Part("shoe", (0, 0, 0), None, 2)
     p.uv_size = 24.0
-    _, lower, long, head = blocks("SPAR")
-    # The shoe: thick iron, with claws all round it.
     ring = lambda z, i, c=14: rect_ring(66 - 2 * i, 66 - 2 * i, 33 - i, i - 33, c, z)
     p.armor([ring(0, 3), ring(3, 0), ring(8, 0.5), ring(12, 9)], "grave_dark", 16, 0.4, 0.3, **CALM, caps=("grave_dark", "grave"))
     for i in range(4):
@@ -352,7 +350,14 @@ def spar():
             p.piston((13, 27, 10), (9, 17, 30), 2.4)
             p.piston((-13, 27, 10), (-9, 17, 30), 2.4)
     p.armor([rect_ring(34, 34, 17, -17, 5, 11), rect_ring(32, 32, 16, -16, 5, 22), rect_ring(26, 26, 13, -13, 4, 30)], "grave", 9, 0.4, 0.25, **CALM, caps=(None, "grave_dark"))
-    # The shaft.
+    return finish(p)
+
+
+def spar():
+    """All of one over its joint, seen from its foot. Teeth fore and aft, rails at the sides."""
+    p = Part("spar", (0, 0, 0), None, 2)
+    p.uv_size = 24.0
+    _, _, long, head = blocks("SPAR")
     low, high = long[4], long[5]
     p.armor([rect_ring(24, 24, 12, -12, 4, low), rect_ring(33, 33, 16.5, -16.5, 4, low + 12), rect_ring(33, 33, 16.5, -16.5, 4, low + 34)], "grave", 10, 0.4, 0.25, **CALM, caps=("grave_dark", "grave_dark"), mats={0: "grave_pale", 4: "grave_pale"})
     low += 34
@@ -477,7 +482,7 @@ def lock():
 
 def build_parts():
     guns = [cape.gun_base(), cape.head("needle", cape.needle), cape.head("scythe", cape.scythe), cape.head("rake", cape.rake)]
-    return [hull(), wheel(), spar(), ankle(), hatch(), gate(), plate(), furnace(), lock()] + [finish(gun) for gun in guns]
+    return [hull(), wheel(), shoe(), spar(), ankle(), hatch(), gate(), plate(), furnace(), lock()] + [finish(gun) for gun in guns]
 
 
 if __name__ == "__main__":

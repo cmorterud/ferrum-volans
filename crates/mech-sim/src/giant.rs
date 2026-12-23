@@ -458,6 +458,17 @@ impl Giant {
         (self.stands() && self.is_near(at)).then(|| Deck { frame: &self.frame, solids: &self.solids, under: fp_int(-118) })
     }
 
+    /// Everything of it that is solid: the frame of each part, and its blocks as seen from there. For whoever has to look
+    /// past it or draw on it.
+    pub fn bodies(&self) -> impl Iterator<Item = (Frame, &[Solid])> {
+        let parts = self.spars.iter().flat_map(|spar| {
+            let [body, shoe] = spar.frames();
+            [(body, spar.body.blocks.as_slice()), (shoe, spar.shoe.blocks.as_slice())]
+        });
+        let all = parts.chain([(self.frame, self.solids.as_slice())]);
+        all.filter(|_| self.stands())
+    }
+
     /// Near enough to its hull to go along with it.
     fn is_near(&self, at: Vec3Fp) -> bool {
         let at = self.frame.own(at);

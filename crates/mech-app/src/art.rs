@@ -107,6 +107,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Cape => Place::Cape,
         mech_sim::Place::Gravamen => Place::Gravamen,
         mech_sim::Place::Candlemas => Place::Candlemas,
+        mech_sim::Place::Outskirts => Place::Outskirts,
     }
 }
 

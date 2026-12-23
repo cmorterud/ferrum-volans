@@ -6,6 +6,7 @@ use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Plain, Style};
+use crate::ostinato::Stride;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -62,6 +63,9 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Lamp => (34.0, 60.0),
         FixtureKind::Drive => (100.0, 290.0),
         FixtureKind::Heart => (110.0, 220.0),
+        FixtureKind::Ankle => (19.0, 43.0),
+        FixtureKind::Lock => (12.0, 29.0),
+        FixtureKind::Furnace => (30.0, 100.0),
     }
 }
 
@@ -113,11 +117,14 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Lamp => &[("lamp_house", false, false), ("lamp_lens", true, false)],
             FixtureKind::Drive => &[("drive", false, false)],
             FixtureKind::Heart => &[("heart", false, false)],
+            FixtureKind::Ankle => &[("ankle", false, false)],
+            FixtureKind::Lock => &[("lock", false, false)],
+            FixtureKind::Furnace => &[("furnace", false, false)],
         };
         for &(name, turns, stays) in parts {
             let at = vec3(if turns { fixture.muzzle() } else { fixture.position });
             let Some(pieces) = workshop.pieces(name) else {
-                warn!("no model for {name}. art/blender/cape.py and gravamen.py make them.");
+                warn!("no model for {name}. art/blender/cape.py, gravamen.py and ostinato.py make them.");
                 continue;
             };
             for (mesh, slot) in pieces {
@@ -125,7 +132,7 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
                 let piece = Piece { of, turns, up: (at - vec3(fixture.position)).y, stays };
                 let place = Transform::from_translation(at);
                 let mut spawned = commands.spawn((piece, Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(root.0)));
-                if slot.starts_with("beacon") || slot == "grave_hot" {
+                if slot.starts_with("beacon") || matches!(slot.as_str(), "grave_hot" | "tread_hot") {
                     spawned.insert(NotShadowCaster);
                 }
             }
@@ -134,12 +141,31 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
 }
 
 /// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
-fn point(time: Res<Time>, sim: Res<Sim>, all_shown: Res<Shown>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
+fn point(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    all_shown: Res<Shown>,
+    stride: Res<Stride>,
+    mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
+) {
     let share = 1.0 - (-time.delta_secs() * 14.0).exp();
     for (piece, mut place, mut visibility) in &mut pieces {
         let Some(fixture) = sim.world.fixtures().get(piece.of) else { continue };
         let shows = fixture.standing() || piece.stays;
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
+        // On something that walks they lean with it.
+        if let Some(on) = stride.under(&sim.world, piece.of) {
+            place.translation = on.transform_point(Vec3::Y * piece.up);
+            let mut to = on.rotation;
+            if piece.turns {
+                let way = on.rotation.inverse() * vec3(fixture.points());
+                to *= Transform::default().looking_to(way, Vec3::Y).rotation;
+                to = if fixture.standing() { place.rotation.slerp(to, share) } else { place.rotation };
+            }
+            place.rotation = to;
+            visibility.set_if_neq(if shows && stride.stands() { Visibility::Inherited } else { Visibility::Hidden });
+            continue;
+        }
         // Some of them fall.
         let foot = all_shown.0.get(sim.world.first_fixture() + piece.of).map_or(vec3(fixture.position), |at| at.position);
         if place.translation != foot + Vec3::Y * piece.up {
@@ -173,11 +199,16 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
+            // What walks on leaves its smoke behind. ostinato.rs has the rest.
+            FixtureKind::Ankle => (3.4, 9, 6.0),
+            FixtureKind::Lock => (2.2, 6, 5.0),
+            FixtureKind::Furnace => (5.0, 14, 12.0),
             _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
         let up = match fixture.kind {
             FixtureKind::Drive => 168.0,
             FixtureKind::Heart => 110.0,
+            FixtureKind::Furnace => 50.0,
             _ => 5.0 * size,
         };
         fires.all.push(Fire {

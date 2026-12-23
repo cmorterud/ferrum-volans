@@ -453,8 +453,9 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let light = sim.light_before.iter().zip(sim.light());
     let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
     let fixed = sim.world.fixtures().iter().map(|fixture| {
-        // None of them moves.
-        [(fixture.position, fixture.velocity, fixture.yaw); 2]
+        // Most of them never move. What does was here a tick ago.
+        let was = fixture.position - fixture.velocity.per_tick();
+        [was, fixture.position].map(|at| (at, fixture.velocity, fixture.yaw))
     });
     shown.0.extend(full.chain(light).chain(fixed).map(|[from, to]| {
         // The short way round.

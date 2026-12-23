@@ -131,6 +131,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/candlemas.jpg"),
             card: include_bytes!("../../assets/places/candlemas-card.jpg"),
         },
+        Place::Outskirts => Showing {
+            name: "The Outskirts",
+            about: "The edge of a city at dawn, and a fortress as tall as its towers that walks in over the houses.",
+            from: Vec3::new(-250.0, 26.0, 560.0),
+            to: Vec3::new(-40.0, 330.0, -760.0),
+            picture: include_bytes!("../../assets/places/outskirts.jpg"),
+            card: include_bytes!("../../assets/places/outskirts-card.jpg"),
+        },
     }
 }
 
@@ -164,6 +172,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Flashover => Briefing {
             name: "Flashover",
             about: "Marrow is on a ship that burns from the stern to the bow, and won't leave it without you. Nothing but blades, hall after hall, while the roof comes down. When a hall goes, get out of it before the fire does.",
+        },
+        MissionKind::Aftershock => Briefing {
+            name: "Aftershock",
+            about: "The Ostinato walks on the city on six legs, each as long as a skyscraper is tall. Break three of them, climb it while it tries to shake you off, and get in through the top. Put out its furnace, and be far away when it goes.",
         },
     }
 }

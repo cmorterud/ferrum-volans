@@ -17,6 +17,7 @@ mod bindings;
 
 mod camera;
 mod candlemas;
+mod ostinato;
 mod combat;
 mod controls;
 mod descent;
@@ -322,7 +323,7 @@ fn main() {
                 lines::plugin,
                 strikes::plugin,
                 barrage::plugin,
-                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin),
+                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin, ostinato::plugin),
             ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),

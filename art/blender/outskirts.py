@@ -46,6 +46,25 @@ def road(p, x0, x1, z0, z1, along_z, z=0.03):
     drum.lane(p, x0, x1, -z1, -z0, along_z, z)
 
 
+def press(p, x, z):
+    """What a step leaves in the ground: a hollow with a wall of earth round it."""
+    ring = [V(x + r * math.cos(t), -z + r * math.sin(t), h) for r, h in ((52, 0.02), (39, 3.4), (34, 0.3)) for t in (2 * math.pi * k / 16 for k in range(16))]
+    faces = [(j * 16 + k, j * 16 + (k + 1) % 16, (j + 1) * 16 + (k + 1) % 16, (j + 1) * 16 + k) for j in range(2) for k in range(16)] + [tuple(range(32, 48))]
+    first = len(p.f)
+    p.add(ring, faces, "earth", solid=False)
+    for f in range(first, len(p.f)):
+        a, b, c = (p.v[q] for q in p.f[f][:3])
+        if (b - a).cross(c - a).z < 0:
+            p.f[f] = tuple(reversed(p.f[f]))
+
+
+def step():
+    p = Part("step", (0, 0, 0), None, 0)
+    p.uv_size = 32.0
+    press(p, 0, 0)
+    return p
+
+
 def land():
     """Everything flat: the streets of the suburb, the avenue round it, and the fields it was built on."""
     p = Part("land", (0, 0, 0), None, 0)
@@ -94,14 +113,7 @@ def land():
     for i in range(14):
         for s in (1, -1):
             x, z = s * (174 + rng.uniform(-9, 9)), -980 - i * 118 - (59 if s > 0 else 0) + rng.uniform(-8, 8)
-            ring = [V(x + r * math.cos(t), -z + r * math.sin(t), h) for r, h in ((52, 0.02), (39, 3.4), (34, 0.3)) for t in (2 * math.pi * k / 16 for k in range(16))]
-            faces = [(j * 16 + k, j * 16 + (k + 1) % 16, (j + 1) * 16 + (k + 1) % 16, (j + 1) * 16 + k) for j in range(2) for k in range(16)] + [tuple(range(32, 48))]
-            first = len(p.f)
-            p.add(ring, faces, "earth", solid=False)
-            for f in range(first, len(p.f)):
-                a, b, c = (p.v[q] for q in p.f[f][:3])
-                if (b - a).cross(c - a).z < 0:
-                    p.f[f] = tuple(reversed(p.f[f]))
+            press(p, x, z)
     return p
 
 
@@ -193,7 +205,7 @@ def hills():
 
 
 def build_parts():
-    return [house(size) for size in sizes()] + [land(), *groves(), *skyline(), hills()]
+    return [house(size) for size in sizes()] + [land(), step(), *groves(), *skyline(), hills()]
 
 
 if __name__ == "__main__":

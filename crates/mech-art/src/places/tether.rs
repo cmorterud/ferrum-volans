@@ -139,6 +139,19 @@ impl Material for TetherMaterial {
     }
 }
 
+/// The sky of another place, out of a picture that is laid out like dusk.jpg. It has no squall in it.
+pub(super) fn sky_of(dusk: Handle<Image>, waves: Handle<Image>, sun: Vec3) -> TetherMaterial {
+    let settings = Settings {
+        sun: sun.extend(0.0),
+        light: sun.extend(1.0),
+        surge: Vec4::ZERO,
+        mechs: [Vec4::splat(-1_000.0); MECHS],
+        low: [Vec4::ZERO; BOXES],
+        high: [Vec4::ZERO; BOXES],
+    };
+    TetherMaterial { settings, dusk, waves, part: Part::Sky }
+}
+
 /// What the materials are told anew in every frame.
 #[derive(Component)]
 pub(crate) enum Tide {

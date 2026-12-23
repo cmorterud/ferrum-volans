@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props or bot.
+    /// What it belongs to: movement, weapons, props, bot or battle.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -208,6 +208,27 @@ tuning! {
         bot_dodge = "55", "0" ..= "100" by "5" "%", "How often the bot tries to dodge what is about to hit it";
         bot_range = "190", "50" ..= "900" by "10" "m", "How far off the bot likes to fight";
         bot_wait = "0.7", "0" ..= "10" by "0.1" "s", "How long, on average, the bot waits with a weapon ready";
+    }
+    battle {
+        battle_strength = "200", "1" ..= "2000" by "5" "", "What each side can lose before it has lost: a full mech is 4 and a light one 1. From the next restart";
+        troop_armor = "130", "10" ..= "5000" by "10" "armor", "LIGHT MECH: what it takes before it is destroyed";
+        troop_speed = "34", "0" ..= "150" by "2" "m/s", "LIGHT MECH: how fast it goes";
+        troop_accel = "90", "10" ..= "2000" by "10" "m/s2", "LIGHT MECH: how fast it gets to speed, stops and turns";
+        troop_turn = "160", "10" ..= "3000" by "10" "deg/s", "LIGHT MECH: how fast it turns to its target";
+        troop_range = "170", "30" ..= "600" by "10" "m", "LIGHT MECH: how far from its target it stands. One with rockets stands half as far again";
+        troop_reload = "3.2", "0.2" ..= "30" by "0.1" "s", "LIGHT MECH: from one shot to the next";
+        troop_gap = "0.55", "0" ..= "5" by "0.05" "s", "LIGHT MECH: at least this long between two of them opening fire on the same full mech";
+        troop_spread = "1.2", "0" ..= "15" by "0.1" "deg", "LIGHT MECH: how far off its line a shot can go";
+        troop_trample = "95", "10" ..= "500" by "5" "m/s", "LIGHT MECH: a full mech this fast goes straight through it";
+        lance_damage = "120", "0" ..= "2000" by "10" "armor", "LANCE: damage";
+        lance_speed = "430", "50" ..= "3000" by "10" "m/s", "LANCE: speed of the bolt. Lower is easier to dodge";
+        lance_windup = "0.6", "0" ..= "3" by "0.05" "s", "LANCE: it glows this long before it fires, which is the warning";
+        lance_impact = "20", "0" ..= "500" by "2" "impact", "LANCE: how far one hit goes toward a stagger";
+        lance_push = "14", "0" ..= "200" by "2" "m/s", "LANCE: how hard a hit shoves the target";
+        rocket_count = "4", "1" ..= "24" by "1" "", "ROCKETS: how many at a time";
+        rocket_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
+        rocket_speed = "190", "20" ..= "1000" by "10" "m/s", "ROCKETS: top speed";
+        rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
     }
 }
 

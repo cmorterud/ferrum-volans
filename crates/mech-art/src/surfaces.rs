@@ -4,6 +4,7 @@ use bevy::{
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
     pbr::{ExtendedMaterial, MaterialExtension},
+    platform::collections::HashMap,
     prelude::*,
     render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
@@ -14,13 +15,14 @@ use crate::scars::Scars;
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
 pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
 
-// Both kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
+// The kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
 // draws everything made of them in one go. That works on a Mac only with textures, not with buffers,
-// which is why the scars come as a picture. scars.wesl has the other end of it.
+// which is why the scars come as a picture. scars.wesl has the other end of it. It reads one kind of
+// row, so all of them have places 50 to 54, though only ice uses the last three.
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 #[data(50, BattleSettings, binding_array(101))]
-#[bindless(index_table(range(50..52), binding(100)))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Battle {
     pub settings: BattleSettings,
     #[texture(51, visibility(fragment))]
@@ -58,14 +60,29 @@ impl MaterialExtension for Battle {
 pub type FrostMaterial = ExtendedMaterial<StandardMaterial, Frost>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, FrostSettings, binding_array(101))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Frost {
-    #[uniform(100)]
     pub settings: FrostSettings,
-    #[texture(101)]
-    #[sampler(102)]
-    pub maps: Handle<Image>,
-    #[texture(103)]
-    pub bumps: Handle<Image>,
+    #[texture(51, visibility(fragment))]
+    scars: Handle<Image>,
+    #[texture(52)]
+    #[sampler(53)]
+    maps: Handle<Image>,
+    #[texture(54)]
+    bumps: Handle<Image>,
+}
+
+impl Frost {
+    fn new(settings: FrostSettings, t: &Textures, scars: &Scars) -> Self {
+        Self { settings, scars: scars.colony.clone(), maps: t.ice[0].clone(), bumps: t.ice[1].clone() }
+    }
+}
+
+impl From<&Frost> for FrostSettings {
+    fn from(frost: &Frost) -> Self {
+        frost.settings.clone()
+    }
 }
 
 /// Matches `Frost` in frost.wesl.
@@ -86,7 +103,7 @@ impl MaterialExtension for Frost {
 /// Shows the scars of the fight on the colony.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 #[data(50, Surface, binding_array(101))]
-#[bindless(index_table(range(50..52), binding(100)))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Scarred {
     kind: u32,
     #[texture(51, visibility(fragment))]
@@ -152,6 +169,25 @@ pub struct Textures {
     /// The mouth of a vent, and what glows in it.
     pub vent: [Handle<Image>; 2],
     pub rings: Handle<Image>,
+    /// What only the place being fought in needs, by the names of the files.
+    pub(crate) owned: HashMap<&'static str, Handle<Image>>,
+}
+
+/// What is in a picture that a place brings along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Colors that repeat.
+    Color,
+    /// Colors that end at the edge.
+    Sheet,
+    /// Numbers that repeat: bumps, roughness, masks.
+    Numbers,
+}
+
+impl Kind {
+    pub(crate) fn load(self, assets: &AssetServer, name: &str) -> Handle<Image> {
+        load(assets, name, self != Self::Numbers, self != Self::Sheet)
+    }
 }
 
 fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Image> {
@@ -171,7 +207,7 @@ fn load(assets: &AssetServer, name: &str, srgb: bool, repeat: bool) -> Handle<Im
 }
 
 impl Textures {
-    pub fn new(assets: &AssetServer) -> Self {
+    pub fn new(assets: &AssetServer, own: Vec<(&'static str, Handle<Image>)>) -> Self {
         let set = |n: &str| {
             [
                 load(assets, &format!("{n}_color.png"), true, true),
@@ -189,6 +225,7 @@ impl Textures {
             giant: load(assets, "giant.jpg", true, true),
             rings: load(assets, "rings.png", true, false),
             steam: load(assets, "steam.png", false, true),
+            owned: own.into_iter().collect(),
             vent: [load(assets, "vent.png", true, false), load(assets, "vent_glow.png", true, false)],
         }
     }
@@ -199,7 +236,18 @@ impl Textures {
         v.extend(self.ice.iter().cloned());
         v.extend([self.rings.clone(), self.steam.clone()]);
         v.extend(self.vent.iter().cloned());
+        v.extend(self.owned.values().cloned());
         v
+    }
+
+    /// One of the pictures that the place being fought in brought along.
+    pub fn own(&self, name: &str) -> Handle<Image> {
+        self.owned.get(name).unwrap_or_else(|| panic!("{name} is not in the place's list of pictures")).clone()
+    }
+
+    /// Its color, roughness and bumps, for [`surface`]: `NAME_color.png`, `NAME_orm.png` and `NAME_normal.png`.
+    pub fn own_set(&self, name: &str) -> [Handle<Image>; 3] {
+        ["color", "orm", "normal"].map(|part| self.own(&format!("{name}_{part}.png")))
     }
 }
 
@@ -208,7 +256,8 @@ fn paint(c: Vec3) -> Color {
     Color::linear_rgb(c.x, c.y, c.z)
 }
 
-fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
+/// A surface with a picture of its color, its roughness and its bumps.
+pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> StandardMaterial {
     StandardMaterial {
         base_color: paint(color),
         base_color_texture: Some(maps[0].clone()),
@@ -220,8 +269,20 @@ fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal: f32) -> St
     }
 }
 
+/// Something with a picture on it and no bumps.
+#[expect(dead_code, reason = "for places that are on their way")]
+pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: paint(color),
+        base_color_texture: Some(map.clone()),
+        perceptual_roughness: rough,
+        reflectance: 0.3,
+        ..default()
+    }
+}
+
 /// Light that a surface gives off, set directly in screen brightness.
-fn lit(color: Vec3) -> StandardMaterial {
+pub(crate) fn lit(color: Vec3) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::BLACK,
         emissive: LinearRgba::rgb(color.x, color.y, color.z),
@@ -267,19 +328,16 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
 }
 
 /// Bare ice, for the ground and for blocks of it.
-pub fn ice(t: &Textures) -> FrostMaterial {
+pub fn ice(t: &Textures, scars: &Scars) -> FrostMaterial {
     let base = StandardMaterial { emissive_exposure_weight: 0.0, reflectance: 0.42, ..default() };
     let settings = FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34) };
-    ExtendedMaterial { base, extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() } }
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 
 /// A material of the wreck for one of the names in its model, with frost settled on it.
-pub fn frosted(name: &str, t: &Textures) -> FrostMaterial {
+pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62) };
-    ExtendedMaterial {
-        base: plain_colony(name, t),
-        extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() },
-    }
+    ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
 }
 
 /// A colony material for one of the names in the model.
@@ -295,6 +353,9 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
 }
 
 fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+    if let Some(own) = crate::places::paint(name, t) {
+        return own;
+    }
     let grey = |g: f32| Vec3::splat(g);
     match name {
         "hull" => surface(&t.hull, Vec3::new(0.46, 0.465, 0.47), 0.8, 0.25),

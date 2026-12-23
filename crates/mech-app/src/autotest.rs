@@ -4,6 +4,7 @@
 use crate::{Options, frame_stats::FrameStats, loading::Loading, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::time::TimeUpdateStrategy;
 use mech_sim::{Buttons, Input};
 
 /// The script's length in ticks.
@@ -53,18 +54,37 @@ const SHOTS: &[u32] = &[
 
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
-    let only_shots = options.only_shots;
-    if options.autotest.is_some() {
+    let (autotest, shots, only_shots) = (options.autotest.is_some(), options.shots.is_some(), options.only_shots);
+    if autotest {
         app.add_systems(PostUpdate, watch);
+        if shots {
+            app.add_systems(PreUpdate, one_tick_a_frame);
+        }
     }
     if only_shots {
         app.add_systems(Update, rest_between_shots);
     }
 }
 
+/// The first tick from this one on that is worth a picture.
+fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
+    // The script is for a duel. A battle has nothing at the same moment twice.
+    match options.every.or(sim.world.battle.as_ref().map(|_| 100)) {
+        Some(every) => Some(from.max(options.from).max(1).next_multiple_of(every)),
+        None => SHOTS.iter().copied().find(|shot| *shot >= from.max(options.from)),
+    }
+}
+
+/// Pictures of two builds can only be compared if nothing in them depends on how long frames took.
+fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>) {
+    if loading.ready {
+        *time = TimeUpdateStrategy::FixedTimesteps(1);
+    }
+}
+
 /// With `--shots` each frame is one tick, so the frames to draw are known.
-fn rest_between_shots(sim: Res<Sim>, loading: Res<Loading>, mut cameras: Query<&mut Camera>) {
-    let draw = !loading.ready || SHOTS.contains(&sim.world.tick);
+fn rest_between_shots(options: Res<Options>, sim: Res<Sim>, loading: Res<Loading>, mut cameras: Query<&mut Camera>) {
+    let draw = !loading.ready || next_shot(&options, &sim, sim.world.tick) == Some(sim.world.tick);
     for mut camera in &mut cameras {
         camera.is_active = draw;
     }
@@ -77,14 +97,14 @@ fn watch(
     stats: Res<FrameStats>,
     offscreen: Option<Res<Offscreen>>,
     mut exit: MessageWriter<AppExit>,
-    mut taken: Local<usize>,
+    mut next: Local<u32>,
     mut done: Local<bool>,
 ) {
     let tick = sim.world.tick;
     if let Some(folder) = &options.shots
-        && SHOTS.get(*taken).is_some_and(|shot| tick >= *shot)
+        && next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot)
     {
-        *taken += 1;
+        *next = tick + 1;
         let picture = offscreen.map_or_else(Screenshot::primary_window, |offscreen| Screenshot::image(offscreen.image.clone()));
         commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{tick:04}.png"))));
     }

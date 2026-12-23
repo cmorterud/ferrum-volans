@@ -3,6 +3,7 @@
 
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
+use crate::storm::Storm;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -116,16 +117,19 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
 }
 
 impl Place {
-    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Refinery];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Refinery => "refinery",
         }
     }
 
@@ -133,10 +137,20 @@ impl Place {
         Self::ALL.into_iter().find(|place| place.name() == name)
     }
 
+    /// Whether it has room for a battle. One that hasn't is for duels.
+    pub fn holds_battles(self) -> bool {
+        match self {
+            Self::Colony | Self::Shipfall => true,
+            // Light mechs don't mind edges yet.
+            Self::Refinery => false,
+        }
+    }
+
     pub fn arena(self) -> Arena {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Refinery => crate::places::refinery(),
         }
     }
 }
@@ -164,6 +178,8 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// Clouds in place of ground. The floor is still there, under them, but no mech gets that far.
+    pub storm: Option<Storm>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -243,17 +259,28 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            storm: None,
             props: Vec::new(),
             spawns,
             grid,
         }
     }
 
+    /// The same arena as part of this place. One of metal needs nothing else.
+    pub(crate) fn in_place(self, place: Place) -> Self {
+        Self { place, ..self }
+    }
+
     /// The same arena in a place of ice, with these blocks of it and these vents.
     pub(crate) fn on_ice(self, place: Place, ice: Vec<Solid>, vents: Vec<Vent>) -> Self {
         let first_ice = self.solids.len();
         let solids: Vec<Solid> = self.solids.into_iter().chain(ice).collect();
-        Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, place, vents, ..self }
+        Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, vents, ..self }.in_place(place)
+    }
+
+    /// The same arena with a storm under it.
+    pub(crate) fn over_a_storm(self, place: Place, storm: Storm) -> Self {
+        Self { place, storm: Some(storm), ..self }
     }
 
     /// What one of the solid blocks is made of.

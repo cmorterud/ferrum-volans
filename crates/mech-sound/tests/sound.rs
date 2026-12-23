@@ -309,3 +309,29 @@ fn a_beam_cannon_hums_louder_until_it_roars_and_then_stops() {
     let after = loudness(&run(&mut mixer, 0.3));
     assert!(hum > 0.01 && roar > 2.0 * hum && after < 0.002, "{hum} {roar} {after}");
 }
+
+#[test]
+fn a_battle_is_heard_from_light_mechs_too_and_has_the_nearest_engines() {
+    let side = [Loadout::default(); 3];
+    let mut world = World::for_battle(Arena::colony(), Tuning::default(), [&side, &side], 15);
+    let mut bots: Vec<_> = (0..6).map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw)).collect();
+    let mut director = Director::new(0);
+    let mut from_light = [0; Sound::ALL.len()];
+    for _ in 0..40 * TICKS_PER_SECOND {
+        let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+        world.step(&inputs);
+        for event in &world.events {
+            let plays = director.hear(&world, event, &EARS);
+            if !world.is_mech(event.mech) {
+                plays.iter().for_each(|play| from_light[play.sound as usize] += 1);
+            }
+        }
+        director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32);
+        let engines = director.levels(&world, &EARS).engines;
+        let far = engines[1..].iter().map(|(_, offset)| offset.expect("five others").iter().map(|part| part * part).sum::<f32>());
+        assert!(far.is_sorted());
+    }
+    for sound in [Sound::CannonCharge, Sound::Cannon, Sound::Missile, Sound::Armor, Sound::BigBlast] {
+        assert!(from_light[sound as usize] > 0, "{sound:?}");
+    }
+}

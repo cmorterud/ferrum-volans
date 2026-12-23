@@ -3,6 +3,7 @@
 //! The parts go to the simulation as a [`Loadout`]. The paint stays here: the simulation has no place
 //! for it, so how a mech looks can't change how it plays.
 
+use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::kit::Kit;
 use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
@@ -41,20 +42,26 @@ pub struct Designs {
 pub type Garage = [Result<Option<Design>, String>; PLACES];
 
 impl Designs {
-    /// What a mech looks like at the moment.
-    pub fn shown(&self, mech: usize) -> &Design {
+    /// What the picked mech of a side looks like at the moment.
+    pub fn shown(&self, side: usize) -> &Design {
         match &self.tried {
-            Some((whose, design)) if *whose == mech => design,
-            _ => &self.chosen[mech],
+            Some((whose, design)) if *whose == side => design,
+            _ => &self.chosen[side],
+        }
+    }
+
+    /// The kit and the paint of any full mech.
+    pub fn of(&self, role: Role) -> (Kit, Livery) {
+        let base = [&LIONFISH, &RIVAL][role.side];
+        match role.place {
+            0 => (self.shown(role.side).kit(), self.shown(role.side).paint.over(base)),
+            // In the plain colors of its side, to be told apart from the other's.
+            _ => (hired(role).kit(), *base),
         }
     }
 
     pub fn loadouts(&self) -> [Loadout; 2] {
         self.chosen.each_ref().map(|design| design.loadout)
-    }
-
-    pub fn livery(&self, mech: usize) -> Livery {
-        self.shown(mech).paint.over([&LIONFISH, &RIVAL][mech])
     }
 
     /// Those named to the program, or else those of the last fight, or else the default.
@@ -118,6 +125,14 @@ fn keep(folder: &Path, name: &str, design: &Design) -> Result<(), String> {
     std::fs::create_dir_all(folder)
         .and_then(|()| std::fs::write(&path, design.write()))
         .map_err(|why| format!("could not save {}: {why}", path.display()))
+}
+
+/// What the bots besides the rival bring to a battle: no two next to each other are alike.
+pub fn hired(role: Role) -> Design {
+    let others = ["gunsmith", "kestrel", "juggernaut", "standard"];
+    let name = others[(role.place + role.side + others.len() - 1) % others.len()];
+    let (_, text) = BUILT_IN.iter().find(|(known, _)| *known == name).expect("one of those above");
+    Design::read(text).expect("a test reads every one of them")
 }
 
 /// The designs that come with the game.

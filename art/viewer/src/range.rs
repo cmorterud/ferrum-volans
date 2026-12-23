@@ -9,6 +9,7 @@ use bevy::{
 };
 use mech_art::{
     fx::Fx,
+    ice::Face,
     impacts::{Impact, Impacts, Shot, Surface, Weapon},
     loose::Loose,
     mech::{Drive, Mech},
@@ -22,9 +23,9 @@ use std::time::Duration;
 pub const WALL: (Vec3, Vec3) = (Vec3::new(60.0, 0.0, -40.0), Vec3::new(56.0, 60.0, 56.0));
 
 /// The wall as a block of the arena.
-pub fn wall() -> Block {
+pub fn wall(ice: bool) -> Block {
     let (foot, size) = WALL;
-    Block { min: foot - size * Vec3::new(0.5, 0.0, 0.5), max: foot + size * Vec3::new(0.5, 1.0, 0.5), ice: false }
+    Block { min: foot - size * Vec3::new(0.5, 0.0, 0.5), max: foot + size * Vec3::new(0.5, 1.0, 0.5), ice }
 }
 const TARGET: Vec3 = Vec3::new(0.0, 0.0, -34.0);
 
@@ -108,7 +109,9 @@ fn shows() -> Vec<Show> {
         show("mech", Camera::Target, fight, None, &[0.2, 0.72, 0.8, 1.0, 1.2, 1.62, 1.75, 2.3, 2.7, 3.6]),
         show("wounds", Camera::Wounds, wounds, None, &[2.6, 16.0]),
         show("wall", Camera::Wall, row(&|x, y| wall(x, y + 13.0)), None, ROW),
-        show("deck", Camera::Deck, deck, None, ROW),
+        show("deck", Camera::Deck, deck.clone(), None, ROW),
+        show("ice", Camera::Deck, deck.clone(), None, ROW),
+        show("ice-wall", Camera::Wall, row(&|x, y| wall(x, y + 13.0)), None, ROW),
         show("rotary", Camera::Gun, Vec::new(), Some((Weapon::Rotary, 1.5)), &[0.36, 0.85, 1.46]),
         show("great-gun", Camera::Gun, Vec::new(), Some((Weapon::Shell, 0.4)), &[0.23, 0.3, 0.45, 0.9]),
     ]
@@ -130,6 +133,9 @@ pub fn plugin(app: &mut App) {
     let mut shows = shows();
     if let Some(name) = wanted.strip_prefix("range ") {
         shows.retain(|show| show.name == name);
+    } else {
+        // Those need another place.
+        shows.retain(|show| !show.name.starts_with("ice"));
     }
     assert!(!shows.is_empty(), "no such scene");
     app.insert_resource(Range { shows, now: 0, t: 0.0, taken: 0, left: 0, warm: 0, begun: 0.0 })
@@ -163,6 +169,7 @@ pub fn run(
     camera: Single<(&mut Transform, &mut Projection, &mut bevy::camera::Camera)>,
     mut exit: MessageWriter<AppExit>,
     mut pace: ResMut<TimeUpdateStrategy>,
+    faces: Query<(&Face, &GlobalTransform)>,
 ) {
     let (Some(mut range), Some(job), Some(_)) = (range, job, built) else { return };
     let range = &mut *range;
@@ -203,7 +210,7 @@ pub fn run(
             impacts.fire(
                 &mut fx,
                 &mut loose,
-                &Shot { weapon, at, way, carried: Vec3::ZERO, breech: Some(breech), floor: 0.0, tint: COOL },
+                &Shot { weapon, at, way, carried: Vec3::ZERO, breech: Some(breech), floor: 0.0, icy: false, tint: COOL },
             );
         }
     }
@@ -238,10 +245,18 @@ pub fn run(
             impact = Impact { surface: Surface::Armor, at: touch.at, out: touch.out, part: Some((id, part)), ..impact };
             target.wound(&mut scars, scar(touch.at, touch.out, mark(weapon).reach(true)));
         } else {
-            if show.camera == Camera::Wall {
-                impact = Impact { surface: Surface::Plating, out: Vec3::Z, ..impact };
+            let ice = show.name.starts_with("ice");
+            if ice {
+                impact.surface = Surface::Ice;
             }
-            scars.add(scar(to, impact.out, mark(weapon).reach(false)));
+            if show.camera == Camera::Wall {
+                let touch = |(face, stand): (&Face, &GlobalTransform)| face.first_touch(stand, to - way * 4.0, way, 22.0);
+                impact = match faces.iter().find_map(touch) {
+                    Some(touch) => Impact { at: touch.at, out: touch.out, ..impact },
+                    None => Impact { surface: Surface::Plating, out: Vec3::Z, ..impact },
+                };
+            }
+            scars.add(scar(impact.at, impact.out, mark(weapon).reach(false)));
         }
         hits.push(impact);
     }

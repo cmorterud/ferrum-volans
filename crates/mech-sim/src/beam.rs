@@ -4,7 +4,9 @@
 use crate::combat::{Blow, Weapon, part_at, touch};
 use crate::loadout::{Rig, Slot};
 use crate::math::{Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
+use crate::mech::Part;
 use crate::tuning::Tuning;
+use crate::units::Size;
 use crate::world::{EventKind, World};
 
 /// A beam that burnt during the last step.
@@ -121,17 +123,19 @@ impl World {
         if !bites {
             return;
         }
-        for victim in 0..self.mechs.len() {
-            let mech = &self.mechs[victim];
-            if victim == index || !mech.alive() {
+        for victim in 0..self.crowd() {
+            let unit = self.unit(victim);
+            if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let Some(there) = touch(from - mech.position, line, Weapon::Beam.radius()).filter(|there| *there <= share) else {
-                continue;
-            };
+            let there = touch(from - unit.position, line, unit.size, Weapon::Beam.radius());
+            let Some(there) = there.filter(|there| *there <= share) else { continue };
             let at = from + line.scaled(there);
-            let part = part_at(mech, at);
-            self.mechs[victim].part_damage[part as usize] += damage;
+            let mut part = Part::Torso;
+            if let Some(mech) = self.mechs.get_mut(victim) {
+                part = part_at(mech, at);
+                mech.part_damage[part as usize] += damage;
+            }
             let id = self.next_id;
             self.next_id = self.next_id.wrapping_add(1);
             self.tell(victim, EventKind::Hit { id, weapon: Weapon::Beam, at, part, damage, by: index });
@@ -146,10 +150,10 @@ pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
     const SOON: u16 = 12;
     const CLOSE: Fp = fp_int(9);
     let here = &world.mechs[me];
-    world.mechs.iter().enumerate().filter(|(index, _)| *index != me).any(|(index, mech)| {
+    world.mechs.iter().enumerate().filter(|(index, _)| world.side(*index) != world.side(me)).any(|(index, mech)| {
         let Some(way) = mech.beam else { return false };
         let from = mech.muzzle(Slot::RightHand);
         let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| rig.weapons[0].beam_reach));
-        mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, CLOSE).is_some()
+        mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, Size::MECH, CLOSE).is_some()
     })
 }

@@ -2,10 +2,13 @@
 
 use crate::body;
 use crate::loadout::{Rig, Slot};
-use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul};
+use crate::math::{
+    Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul, yaw_of,
+};
 use crate::mech::{self, Input, Mech, Part, look};
 use crate::props::Ground;
 use crate::tuning::Tuning;
+use crate::units::{Size, Unit};
 use crate::world::{EventKind, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -32,7 +35,7 @@ pub struct Projectile {
     pub weapon: Weapon,
     /// Which of its owner's weapons it came from, by [`Slot::mount`].
     pub mount: u8,
-    /// Whose it is, by place in [`World::mechs`].
+    /// Whose it is, by [`World::unit`].
     pub owner: u8,
     /// What it still homes on.
     pub target: Option<u8>,
@@ -100,12 +103,13 @@ const TOO_HIGH: Fp = fp_int(3_000);
 
 impl World {
     /// Everything about a step that isn't a mech moving by itself. `before` is where each was.
-    pub(crate) fn fight(&mut self, inputs: &[Input], before: &[Vec3Fp]) {
+    /// `switches` says which mechs asked for the next target.
+    pub(crate) fn fight(&mut self, inputs: &[Input], switches: &[bool], before: &[Vec3Fp]) {
         self.push_apart();
         for (index, input) in inputs.iter().enumerate() {
             self.wear_off(index);
             if self.mechs[index].alive() {
-                self.lock_on(index);
+                self.lock_on(index, switches[index]);
                 self.shoot(index, *input);
             }
         }
@@ -114,7 +118,10 @@ impl World {
 
     /// The numbers of the weapon this came from.
     fn maker(&self, projectile: &Projectile) -> &Tuning {
-        &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)]
+        match (self.rigs.get(usize::from(projectile.owner)), &self.battle) {
+            (None, Some(battle)) => &battle.arms,
+            _ => &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)],
+        }
     }
 
     /// Two mechs can't stand in the same place. The lighter one gives way more.
@@ -144,7 +151,7 @@ impl World {
                     b.velocity = b.velocity.with_flat(b.velocity.flat() + apart.scaled(mul(closing, gives_b)));
                 }
                 for (index, mech) in [(first, a), (second, &mut *b)] {
-                    let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
+                    let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                     let step_height = self.rigs[index].body.step_height;
                     body::settle(&mut ground, &mut mech.position, &mut mech.velocity, step_height);
                     smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
@@ -160,10 +167,15 @@ impl World {
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
+            // Once a battle is decided, nobody comes back.
+            if self.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
+                return;
+            }
             mech.down_ticks -= 1;
             if mech.down_ticks == 0 {
-                let (at, yaw) = self.arena.spawns[index % 2];
-                *mech = Mech { kills: mech.kills, held: mech.held, ..Mech::with_loadout(at, yaw, &self.tuning, mech.loadout) };
+                let (at, yaw) = self.battle.as_ref().map_or(self.arena.spawns[index % 2], |battle| battle.starts[index]);
+                let fresh = Mech::with_loadout(at, yaw, &self.tuning, mech.loadout);
+                *mech = Mech { kills: mech.kills, held: mech.held, ..fresh };
                 self.tell(index, EventKind::Respawned);
             }
             return;
@@ -180,8 +192,8 @@ impl World {
 
     /// How well `index` can lock on to `target`: the cosine of its angle off the view. Nothing if it can't.
     fn sees(&self, index: usize, target: usize, cone: Fp) -> Option<Fp> {
-        let (mech, other) = (&self.mechs[index], &self.mechs[target]);
-        if index == target || !other.alive() {
+        let (mech, other) = (&self.mechs[index], self.unit(target));
+        if other.side == self.side(index) || !other.alive {
             return None;
         }
         let range = self.rigs[index].body.lock_range;
@@ -195,19 +207,45 @@ impl World {
         (on >= edge && self.in_sight(mech.middle(), other.middle())).then_some(on)
     }
 
+    /// Everybody that `index` can lock on to, and the cosines of their angles off the view.
+    fn seen_in(&self, index: usize, cone: Fp) -> impl Iterator<Item = (Fp, usize)> {
+        (0..self.crowd()).filter_map(move |target| Some((self.sees(index, target, cone)?, target)))
+    }
+
     /// Builds a lock on what is nearest the middle of the view. One that was made is held a
-    /// little outside the cone and through a moment out of sight.
-    fn lock_on(&mut self, index: usize) {
+    /// little outside the cone, for as long as nobody else is inside it, and through a moment out
+    /// of sight. `switch` goes on to the next one.
+    fn lock_on(&mut self, index: usize, switch: bool) {
+        /// A light mech is locked this many times sooner.
+        const SOONER: i32 = 3;
         let tuning = self.rigs[index].body;
         let step = Fp::ONE / i32::from(ticks(tuning.lock_time).max(1));
         let current = self.mechs[index].lock_target;
-        let held = current.filter(|&target| self.sees(index, usize::from(target), tuning.lock_cone * 2).is_some());
-        let target = held.or_else(|| {
-            let seen = (0..self.mechs.len()).filter_map(|target| Some((self.sees(index, target, tuning.lock_cone)?, target)));
+        let nearest = || {
+            // A full mech counts as nearer the middle than a light one.
+            let seen = self
+                .seen_in(index, tuning.lock_cone)
+                .map(|(on, target)| (if self.is_mech(target) { on } else { Fp::ONE - (Fp::ONE - on) * 3 }, target));
             // The first of two that are equally near.
             seen.max_by_key(|&(on, target)| (on, std::cmp::Reverse(target))).map(|(_, target)| target as u8)
-        });
-        let gone = current.is_some_and(|target| !self.mechs[usize::from(target)].alive());
+        };
+        let held = current.filter(|&target| self.sees(index, usize::from(target), tuning.lock_cone * 2).is_some());
+        let target = match held {
+            Some(held) if switch => {
+                // To the right, and round again from the left.
+                let toward = |target: usize| yaw_of((self.unit(target).position - self.mechs[index].position).flat());
+                let from = toward(usize::from(held));
+                let others = self.seen_in(index, tuning.lock_cone * 2).filter(|(_, target)| *target != usize::from(held));
+                others
+                    .min_by_key(|&(_, target)| (from.wrapping_sub(toward(target)), target))
+                    .map_or(Some(held), |(_, to)| Some(to as u8))
+            }
+            Some(held) if self.sees(index, usize::from(held), tuning.lock_cone).is_some() => Some(held),
+            _ => nearest().or(held),
+        };
+        let light = target.is_some_and(|target| !self.is_mech(usize::from(target)));
+        let step = if light { step * SOONER } else { step };
+        let gone = current.is_some_and(|target| !self.unit(usize::from(target)).alive);
         let mech = &mut self.mechs[index];
         if gone || (target.is_some() && target != current) {
             (mech.lock, mech.locked) = (Fp::ZERO, false);
@@ -360,11 +398,34 @@ impl World {
         let back = Fp::lit("0.45") - Fp::lit("0.4") * (number / 2 % 3);
         let way = (mech.place(out, up, back) - mech.position).normalized();
         let carried = mech.velocity;
-        let target = if mech.locked { mech.lock_target } else { None };
+        let main = if mech.locked { mech.lock_target } else { None };
         let rack = mech.place(side * 3, fp_int(15), fp_int(2));
         let from = self.clear_of_walls(index, rack);
+        let target = main.map(|main| self.share_out(index, main, number, most));
         self.launch(index, slot, from, way.scaled(EJECT) + carried);
         self.projectiles.last_mut().expect("just launched").target = target;
+    }
+
+    /// Whom one missile of a barrage goes after. All of them go after a full mech that is alone. In a
+    /// crowd it gets half of them and everybody round it some, enough to bring down a light one.
+    fn share_out(&self, index: usize, main: u8, number: i32, most: i32) -> u8 {
+        /// Missiles for each light mech.
+        const EACH: i32 = 4;
+        if self.battle.is_none() {
+            return main;
+        }
+        let cone = self.rigs[index].body.lock_cone;
+        let near = self.seen_in(index, cone);
+        let mut near: Vec<_> = near.filter(|(_, target)| !self.is_mech(*target) && *target != usize::from(main)).collect();
+        near.sort_by_key(|&(on, target)| (std::cmp::Reverse(on), target));
+        let first = if self.is_mech(usize::from(main)) { most / 2 } else { EACH.min(most) };
+        // Few great missiles still go one to each.
+        let each = EACH.min((most / 4).max(1));
+        let turn = (number - first).max(0) / each;
+        match near.get(turn as usize % near.len().max(1)) {
+            Some(&(_, target)) if number >= first => target as u8,
+            _ => main,
+        }
     }
 
     fn launch_wave(&mut self, index: usize, slot: Slot) {
@@ -396,15 +457,15 @@ impl World {
     pub(crate) fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
         let mech = &self.mechs[index];
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
-            let target = &self.mechs[usize::from(target)];
-            return (lead(from, target, speed) - from).normalized();
+            return (lead(from, &self.unit(usize::from(target)), speed) - from).normalized();
         }
         let eye = mech.position + Vec3Fp::up(EYE);
         let ahead = look(mech.aim_yaw, mech.aim_pitch);
         let way = ahead.scaled(SIGHT);
-        let mechs = self.mechs.iter().enumerate().filter(|(other, mech)| *other != index && mech.alive());
-        let mechs = mechs.filter_map(|(_, mech)| touch(eye - mech.position, way, Fp::ONE));
-        let share = mechs.chain(self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share)).min().unwrap_or(Fp::ONE);
+        let side = self.side(index);
+        let foes = self.units().map(|(_, unit)| unit).filter(|unit| unit.side != side && unit.alive);
+        let foes = foes.filter_map(|unit| touch(eye - unit.position, way, unit.size, Fp::ONE));
+        let share = foes.chain(self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share)).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         let point = eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)));
         (point - from).normalized()
@@ -412,40 +473,47 @@ impl World {
 
     fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
         let weapon = self.mechs[index].loadout.weapon(slot);
+        self.send_off(index, weapon, slot.mount() as u8, position, velocity);
+    }
+
+    /// Puts something in flight for any unit.
+    pub(crate) fn send_off(&mut self, owner: usize, weapon: Weapon, mount: u8, position: Vec3Fp, velocity: Vec3Fp) {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         self.projectiles.push(Projectile {
             id,
             weapon,
-            mount: slot.mount() as u8,
-            owner: index as u8,
+            mount,
+            owner: owner as u8,
             target: None,
             committed: false,
             position,
             velocity,
             age: 0,
         });
-        self.tell(
-            index,
-            EventKind::Launched { id, weapon, mount: slot.mount() as u8, at: position, direction: velocity.normalized() },
-        );
+        self.tell(owner, EventKind::Launched { id, weapon, mount, at: position, direction: velocity.normalized() });
     }
 
     /// Moves everything in flight and works out what it runs into on the way.
     fn fly(&mut self, before: &[Vec3Fp]) {
         let mut flying = std::mem::take(&mut self.projectiles);
-        let spread: Vec<Option<Fp>> = (0..self.mechs.len()).map(|owner| self.barrage_distance(&flying, owner)).collect();
+        let spread = self.barrage_distances(&flying);
         flying.retain_mut(|projectile| {
             projectile.age += 1;
             if projectile.weapon == Weapon::Missile {
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
-            let struck = self.struck(projectile, way, before);
+            let mut struck = self.struck(projectile, way, before);
             loop {
                 let wall = self.arena.first_touch_nearby(&self.props, from, way);
                 if let Some((share, victim)) = struck.filter(|(share, _)| wall.is_none_or(|(wall, _)| *share <= wall)) {
                     self.strike(projectile, from + way.scaled(share), victim);
+                    // A bolt goes on through a light mech that it destroys.
+                    if projectile.weapon == Weapon::Cannon && !self.is_mech(victim) && !self.unit(victim).alive {
+                        struck = self.struck(projectile, way, before);
+                        continue;
+                    }
                     return false;
                 }
                 let Some((share, prop)) = wall else {
@@ -473,16 +541,20 @@ impl World {
         self.projectiles = flying;
     }
 
-    /// How far this mech's homing missiles have to go, on average.
-    fn barrage_distance(&self, flying: &[Projectile], owner: usize) -> Option<Fp> {
-        let homing = flying.iter().filter(|shot| shot.weapon == Weapon::Missile && usize::from(shot.owner) == owner);
-        let gaps = homing.filter_map(|shot| self.distance_left(shot));
-        let (sum, count) = gaps.fold((0_i64, 0), |(sum, count), gap| (sum + i64::from(gap.to_bits()), count + 1));
-        (count > 0).then(|| Fp::from_bits((sum / count) as i32))
+    /// How far each unit's homing missiles have to go, on average.
+    fn barrage_distances(&self, flying: &[Projectile]) -> Vec<Option<Fp>> {
+        let mut sums = vec![(0_i64, 0_i64); self.crowd()];
+        for shot in flying.iter().filter(|shot| shot.weapon == Weapon::Missile) {
+            if let Some(gap) = self.distance_left(shot) {
+                let (sum, count) = &mut sums[usize::from(shot.owner)];
+                (*sum, *count) = (*sum + i64::from(gap.to_bits()), *count + 1);
+            }
+        }
+        sums.into_iter().map(|(sum, count)| (count > 0).then(|| Fp::from_bits((sum / count) as i32))).collect()
     }
 
     fn distance_left(&self, missile: &Projectile) -> Option<Fp> {
-        let target = &self.mechs[usize::from(missile.target?)];
+        let target = self.unit(usize::from(missile.target?));
         Some((target.middle() - missile.position).length())
     }
 
@@ -507,7 +579,7 @@ impl World {
         let fresh = missile.age < ticks(tuning.missile_fan) + 40;
         let pace = match missile.target {
             Some(target) if fresh => {
-                let gap = self.mechs[usize::from(target)].middle() - missile.position;
+                let gap = self.unit(usize::from(target)).middle() - missile.position;
                 mul(pace, Fp::lit("0.3") + mul(Fp::lit("0.7"), gap.normalized().dot(way).max(Fp::ZERO)))
             }
             _ => pace,
@@ -516,11 +588,11 @@ impl World {
         if missile.age > ticks(tuning.missile_fan)
             && let Some(target) = missile.target
         {
-            let target = &self.mechs[usize::from(target)];
+            let target = &self.unit(usize::from(target));
             let gap = target.middle() - missile.position;
             // One that has gone past doesn't come round again: a dodge that worked stays worked.
             let past = gap.dot(way) < 0 && gap.length_squared() < wide_mul(fp_int(60), fp_int(60));
-            if !target.alive() || past {
+            if !target.alive || past {
                 missile.target = None;
             } else {
                 let want = (lead(missile.position, target, speed) - missile.position).normalized();
@@ -534,16 +606,17 @@ impl World {
         missile.velocity = way.scaled(speed);
     }
 
-    /// The first mech this runs into on its way, and how far along that is.
+    /// The first enemy this runs into on its way, and how far along that is.
     fn struck(&self, projectile: &Projectile, way: Vec3Fp, before: &[Vec3Fp]) -> Option<(Fp, usize)> {
         let mut first: Option<(Fp, usize)> = None;
-        for (index, mech) in self.mechs.iter().enumerate() {
-            if index == usize::from(projectile.owner) || !mech.alive() {
+        let side = self.side(usize::from(projectile.owner));
+        for (index, unit) in self.units() {
+            if unit.side == side || !unit.alive {
                 continue;
             }
             // As the mech sees it, so that a fast mech can't pass through a shot between ticks.
-            let moved = mech.position - before[index];
-            let share = touch(projectile.position - before[index], way - moved, projectile.weapon.radius());
+            let moved = unit.position - before[index];
+            let share = touch(projectile.position - before[index], way - moved, unit.size, projectile.weapon.radius());
             if let Some(share) = share
                 && first.is_none_or(|(best, _)| share < best)
             {
@@ -556,13 +629,15 @@ impl World {
     fn strike(&mut self, projectile: &Projectile, at: Vec3Fp, victim: usize) {
         let Blow { damage, impact, push, .. } = projectile.weapon.blow(self.maker(projectile));
         let by = usize::from(projectile.owner);
-        let part = part_at(&self.mechs[victim], at);
-        self.mechs[victim].part_damage[part as usize] += damage;
+        let mut part = Part::Torso;
+        if let Some(mech) = self.mechs.get_mut(victim) {
+            part = part_at(mech, at);
+            mech.part_damage[part as usize] += damage;
+        }
         self.tell(victim, EventKind::Hit { id: projectile.id, weapon: projectile.weapon, at, part, damage, by });
         self.hurt(victim, by, damage, impact, projectile.velocity.flat().normalized().scaled(push));
     }
 
-    /// Ends a projectile where it is, and hurts what is near.
     /// Ends a projectile somewhere other than on a mech. `struck` is the prop it ended on.
     fn burst(&mut self, projectile: &Projectile, at: Vec3Fp, struck: Option<usize>) {
         self.tell(usize::from(projectile.owner), EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at });
@@ -571,31 +646,22 @@ impl World {
             return;
         }
         let owner = usize::from(projectile.owner);
-        self.blast_mechs(at, blast, damage, impact, push, owner, Some(owner));
+        self.blast_units(at, blast, damage, impact, push, owner, Some(self.side(owner)));
         self.blast_props(at, blast, damage, owner, struck);
     }
 
-    /// Hurts and throws every mech within `reach` but `spared`, less the further off it is.
+    /// Hurts and throws everybody within `reach` but one side, less the further off it is.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn blast_mechs(
-        &mut self,
-        at: Vec3Fp,
-        reach: Fp,
-        damage: Fp,
-        impact: Fp,
-        push: Fp,
-        by: usize,
-        spared: Option<usize>,
-    ) {
-        for victim in 0..self.mechs.len() {
-            let mech = &self.mechs[victim];
-            if Some(victim) == spared || !mech.alive() {
+    pub(crate) fn blast_units(&mut self, at: Vec3Fp, reach: Fp, damage: Fp, impact: Fp, push: Fp, by: usize, spared: Option<u8>) {
+        for victim in 0..self.crowd() {
+            let unit = self.unit(victim);
+            if Some(unit.side) == spared || !unit.alive {
                 continue;
             }
             // From the burst to the outside of the body.
-            let away = mech.position - at;
-            let flat = (away.flat().length() - mech::RADIUS).max(Fp::ZERO);
-            let height = away.y.max(-away.y - mech::HEIGHT).max(Fp::ZERO);
+            let away = unit.position - at;
+            let flat = (away.flat().length() - unit.size.radius).max(Fp::ZERO);
+            let height = away.y.max(-away.y - unit.size.height).max(Fp::ZERO);
             let gap = Vec2Fp::new(flat, height);
             if gap.length_squared() >= wide_mul(reach, reach) {
                 continue;
@@ -609,6 +675,10 @@ impl World {
     }
 
     pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
+        if !self.is_mech(victim) {
+            self.hurt_troop(victim, by, damage, push);
+            return;
+        }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
@@ -626,11 +696,9 @@ impl World {
             mech.weapons = Default::default();
             mech.beam = None;
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
-            // Blowing itself up is nobody's kill.
-            if by != victim {
-                self.mechs[by].kills = self.mechs[by].kills.saturating_add(1);
-            }
+            self.count_kill(victim, by);
             self.tell(victim, EventKind::Destroyed { by });
+            self.lose(victim);
             return;
         }
         if mech.stagger_ticks == 0 {
@@ -644,12 +712,12 @@ impl World {
 }
 
 /// Degrees as a binary angle.
-fn degrees(value: Fp) -> i32 {
+pub(crate) fn degrees(value: Fp) -> i32 {
     (i64::from(value.to_bits()) / 360) as i32
 }
 
 /// Where a target will be by the time something at this speed gets there, if it keeps going as it is.
-pub(crate) fn lead(from: Vec3Fp, target: &Mech, speed: Fp) -> Vec3Fp {
+pub(crate) fn lead(from: Vec3Fp, target: &Unit, speed: Fp) -> Vec3Fp {
     let mut point = target.middle();
     if speed <= 0 {
         return point;
@@ -665,9 +733,9 @@ pub(crate) fn lead(from: Vec3Fp, target: &Mech, speed: Fp) -> Vec3Fp {
 }
 
 /// When something `radius` across its half, starting at `from` and moving by `way`, first touches
-/// a mech standing at the origin. A share of `way`, and 0 if they already touch.
-pub(crate) fn touch(from: Vec3Fp, way: Vec3Fp, radius: Fp) -> Option<Fp> {
-    let reach = mech::RADIUS + radius;
+/// a body of this size standing at the origin. A share of `way`, and 0 if they already touch.
+pub(crate) fn touch(from: Vec3Fp, way: Vec3Fp, size: Size, radius: Fp) -> Option<Fp> {
+    let reach = size.radius + radius;
     // Most are nowhere near.
     let near = |from: Fp, way: Fp| from.min(from + way) <= reach && from.max(from + way) >= -reach;
     if !near(from.x, way.x) || !near(from.z, way.z) {
@@ -675,7 +743,7 @@ pub(crate) fn touch(from: Vec3Fp, way: Vec3Fp, radius: Fp) -> Option<Fp> {
     }
     let (mut first, mut last) = (Fp::ZERO, Fp::ONE);
     // Between the soles and the crown.
-    let (low, high) = (-radius, mech::HEIGHT + radius);
+    let (low, high) = (-radius, size.height + radius);
     if way.y == 0 {
         if from.y < low || from.y > high {
             return None;
@@ -745,16 +813,16 @@ mod tests {
             assert!((share - want.parse::<Fp>().unwrap()).abs() < Fp::lit("0.002"), "{share}, not {want}");
         };
         // Reaches out 5 with a radius of 1.
-        near(touch(at(-15, 8, 0), at(20, 0, 0), Fp::ONE), "0.5");
-        near(touch(at(-500, 8, 0), at(900, 0, 0), Fp::ONE), "0.55");
-        near(touch(at(0, 38, 0), at(0, -40, 0), Fp::ONE), "0.5");
-        near(touch(at(1, 5, 1), at(9, 9, 9), Fp::ONE), "0");
-        assert_eq!(touch(at(-15, 8, 0), at(8, 0, 0), Fp::ONE), None, "falls short");
-        assert_eq!(touch(at(-15, 8, 6), at(30, 0, 0), Fp::ONE), None, "wide");
-        assert_eq!(touch(at(-15, 19, 0), at(30, 0, 0), Fp::ONE), None, "high");
-        assert_eq!(touch(at(-15, 8, 0), at(-30, 0, 0), Fp::ONE), None, "away");
+        near(touch(at(-15, 8, 0), at(20, 0, 0), Size::MECH, Fp::ONE), "0.5");
+        near(touch(at(-500, 8, 0), at(900, 0, 0), Size::MECH, Fp::ONE), "0.55");
+        near(touch(at(0, 38, 0), at(0, -40, 0), Size::MECH, Fp::ONE), "0.5");
+        near(touch(at(1, 5, 1), at(9, 9, 9), Size::MECH, Fp::ONE), "0");
+        assert_eq!(touch(at(-15, 8, 0), at(8, 0, 0), Size::MECH, Fp::ONE), None, "falls short");
+        assert_eq!(touch(at(-15, 8, 6), at(30, 0, 0), Size::MECH, Fp::ONE), None, "wide");
+        assert_eq!(touch(at(-15, 19, 0), at(30, 0, 0), Size::MECH, Fp::ONE), None, "high");
+        assert_eq!(touch(at(-15, 8, 0), at(-30, 0, 0), Size::MECH, Fp::ONE), None, "away");
         // Over its head and down behind it.
-        assert_eq!(touch(at(-15, 30, 0), at(40, -20, 0), Fp::ONE), None);
+        assert_eq!(touch(at(-15, 30, 0), at(40, -20, 0), Size::MECH, Fp::ONE), None);
     }
 
     #[test]

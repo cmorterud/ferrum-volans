@@ -8,8 +8,11 @@ use crate::roam;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::renderer::RenderAdapterInfo;
+use bevy::render::settings::Backends;
 use mech_sim::{EventKind, PropKind, Slot, TICKS_PER_SECOND, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
@@ -50,13 +53,18 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying))));
 }
 
-fn spawn(mut commands: Commands) {
-    commands.spawn((
+fn spawn(mut commands: Commands, card: Res<RenderAdapterInfo>) {
+    let mut camera = commands.spawn((
         ChaseCamera,
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { near: 0.5, far: 20_000.0, ..default() }),
         Bloom::NATURAL,
     ));
+    // Drawing depth first spares most cards the work on what turns out to be hidden. Apple's work
+    // that out by themselves, and would only do more.
+    if !Backends::from(card.backend).contains(Backends::METAL) {
+        camera.insert(DepthPrepass);
+    }
 }
 
 fn follow(
@@ -104,6 +112,7 @@ fn follow(
             EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
+            EventKind::Struck { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } => chase.trauma += 1.0,
             _ => {}
         }

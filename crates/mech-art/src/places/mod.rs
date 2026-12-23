@@ -1,13 +1,14 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod refinery;
 pub mod shipfall;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
 use crate::models::Workshop;
 use crate::sky::{self, EarthMaterial, SkyImages};
-use crate::surfaces::FrostMaterial;
+use crate::surfaces::{FrostMaterial, Kind, Textures};
 use bevy::{
     ecs::system::SystemParam,
     gltf::Gltf,
@@ -25,16 +26,22 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
 }
 
 impl Place {
-    /// The file with the models that only this place needs.
-    pub fn models(self, assets: &AssetServer) -> Option<Handle<Gltf>> {
-        let file = match self {
-            Self::Colony => return None,
-            Self::Shipfall => "shipfall.glb",
+    /// Starts loading what only this place needs: its file of models, and its pictures.
+    pub fn own(self, assets: &AssetServer) -> Own {
+        let (models, pictures): (_, &[Picture]) = match self {
+            Self::Colony => (None, &[]),
+            Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
         };
-        Some(assets.load(format!("{}/models/{file}", crate::ROOT)))
+        Own {
+            models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
+            pictures: pictures.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect(),
+        }
     }
 
     /// Toward the sun.
@@ -42,8 +49,37 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Refinery => refinery::sun(),
         }
     }
+}
+
+/// A place's own material for one of the names in its models, if it has one. The colony's paints
+/// are there as well, and are in `surfaces.rs`.
+pub(crate) fn paint(_name: &str, _textures: &Textures) -> Option<StandardMaterial> {
+    None
+}
+
+/// The name of a picture in `assets/textures`, and what is in it.
+pub type Picture = (&'static str, Kind);
+
+/// What is loaded for one place alone.
+#[derive(Default)]
+pub struct Own {
+    pub models: Option<Handle<Gltf>>,
+    /// Read them by name with [`Textures::own`].
+    pub pictures: Vec<(&'static str, Handle<Image>)>,
+}
+
+/// All that the simulation has put in a place.
+#[derive(Clone, Debug, Default)]
+pub struct Arena {
+    /// How far play goes from the middle.
+    pub half: f32,
+    pub blocks: Vec<Block>,
+    pub vents: Vec<Vent>,
+    /// How high the storm clouds reach, where there are any instead of a ground.
+    pub storm: Option<f32>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -147,13 +183,15 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
-    /// Builds a place under `parent`. `half` is how far play goes from the middle. Its
-    /// [`Backdrop`] is a resource from then on.
-    pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, half: f32, blocks: &[Block], vents: &[Vent]) {
+    /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
+    pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
+        let Arena { half, blocks, vents, storm } = arena;
+        let half = *half;
         let backdrop = match place {
             Place::Colony => {
                 sky::spawn(commands, parent, &self.sky, &mut self.workshop.meshes, &mut self.earth);
@@ -163,6 +201,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
         };
         commands.insert_resource(backdrop);
     }

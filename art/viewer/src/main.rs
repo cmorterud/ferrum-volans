@@ -5,7 +5,8 @@
 //!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
 //!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
-//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck
+//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
+//!                                                                or with `ice` or `ice-wall` after it, ice
 
 mod ideas;
 mod range;
@@ -40,7 +41,7 @@ use mech_art::{
     mech::Mech,
     models::{self, Models},
     moves::STEP,
-    places::{Backdrop, Block, Column, Place, Scenery, Vent},
+    places::{Arena, Backdrop, Block, Column, Own, Place, Scenery, Vent},
     sky,
     surfaces::{LIONFISH, RIVAL},
 };
@@ -108,7 +109,11 @@ fn main() {
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>, job: Option<ResMut<Job>>) {
     let name = job.as_ref().map_or("", |j| j.name.as_str());
-    let own = if ideas::known(name) { Some(assets.load("ideas.glb")) } else { place_of(name).models(&assets) };
+    let own = if ideas::known(name) {
+        Own { models: Some(assets.load("ideas.glb")), ..default() }
+    } else {
+        place_of(name).own(&assets)
+    };
     models::load(&mut commands, &assets, own);
     let camera = commands
         .spawn((
@@ -177,9 +182,10 @@ fn furnish(
     } else {
         let place = place_of(name);
         fx.sun = place.sun();
-        let (blocks, vents) = if on_range { (vec![range::wall()], Vec::new()) } else { stand(place) };
-        debris.set_solids(blocks.iter().map(|block| (block.min, block.max)));
-        scenery.raise(&mut commands, root, place, 1000.0, &blocks, &vents);
+        let arena =
+            if on_range { Arena { blocks: vec![range::wall(place == Place::Shipfall)], ..default() } } else { stand(place) };
+        debris.set_solids(arena.blocks.iter().map(|block| (block.min, block.max)));
+        scenery.raise(&mut commands, root, place, &Arena { half: 1000.0, ..arena });
         if place == Place::Colony && !on_range {
             scenery.workshop.colony(&mut commands, root, colony::landmarks());
         }
@@ -207,11 +213,11 @@ fn furnish(
 
 /// The place a picture is of.
 fn place_of(name: &str) -> Place {
-    if name.starts_with("shipfall") { Place::Shipfall } else { Place::Colony }
+    if name.starts_with("shipfall") || name.starts_with("range ice") { Place::Shipfall } else { Place::Colony }
 }
 
 /// What the simulation has standing there. The colony's own scenes have landmarks instead.
-fn stand(place: Place) -> (Vec<Block>, Vec<Vent>) {
+fn stand(place: Place) -> Arena {
     if place == Place::Colony {
         return default();
     }
@@ -228,7 +234,7 @@ fn stand(place: Place) -> (Vec<Block>, Vec<Vent>) {
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    (blocks.collect(), vents.collect())
+    Arena { blocks: blocks.collect(), vents: vents.collect(), ..default() }
 }
 
 fn dress(

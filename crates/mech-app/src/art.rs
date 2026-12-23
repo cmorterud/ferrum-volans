@@ -13,7 +13,7 @@ use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::props_art;
-use crate::sim::{CREW, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
@@ -62,13 +62,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(
             Update,
-            (
-                rebuild.run_if(resource_changed::<Designs>),
-                pose.run_if(not(menu::on_stage)),
-                stand.run_if(menu::on_stage),
-                place,
-                blow,
-            )
+            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, blow)
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -81,6 +75,7 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Refinery => Place::Refinery,
     }
 }
 
@@ -105,7 +100,7 @@ fn move_on(
         commands.remove_resource::<Root>();
     }
     if let Some(mut models) = models {
-        models.go_to(art_of(sim.place()).models(&assets));
+        models.go_to(art_of(sim.place()).own(&assets));
     }
     *light = SkyLight::default();
     look.shown = Style::Plain;
@@ -133,7 +128,7 @@ fn bring_in(
         return;
     }
     match (models, root) {
-        (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).models(&assets)),
+        (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
         (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
         (_, Some(_)) => look.shown = Style::Art,
         _ => {}
@@ -156,28 +151,20 @@ fn build(
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut scenery.workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
-    let blocks = blocks(arena);
     let vents = arena.vents.iter().map(|vent| places::Vent {
         at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    let vents: Vec<_> = vents.collect();
-    scenery.raise(&mut commands, root, place, arena.half.to_num(), &blocks, &vents);
+    let arena = places::Arena {
+        half: arena.half.to_num(),
+        blocks: blocks(arena),
+        vents: vents.collect(),
+        storm: arena.storm.map(|storm| storm.top.to_num()),
+    };
+    scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
-    for mech in 0..CREW {
-        let made = Made::of(&designs, mech);
-        let body = scenery.workshop.mech(&mut commands, root, &made.livery, &made.kit);
-        commands.entity(body).insert(made).insert(Drawn {
-            mech,
-            act: Act::default(),
-            spray: Spray::new(7 + mech as u32),
-            posed: false,
-            present: true,
-        });
-        let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
-        commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
-    }
+    (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
 }
 
 fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
@@ -200,6 +187,20 @@ fn blow(time: Res<Time>, sim: Res<Sim>, mut columns: Query<&mut Column>) {
     }
 }
 
+/// Puts together the body of a mech that hasn't had one.
+fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
+    let body = workshop.mech(commands, root, &made.livery, &made.kit);
+    commands.entity(body).insert(made).insert(Drawn {
+        mech,
+        act: Act::default(),
+        spray: Spray::new(7 + mech as u32),
+        posed: false,
+        present: true,
+    });
+    let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
+    commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
+}
+
 /// What a drawn mech was put together from.
 #[derive(Component, Clone, PartialEq)]
 struct Made {
@@ -208,21 +209,33 @@ struct Made {
 }
 
 impl Made {
-    fn of(designs: &Designs, mech: usize) -> Self {
-        Self { kit: designs.shown(mech).kit(), livery: designs.livery(mech) }
+    fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
+        let (kit, livery) = designs.of(fight.role(mech));
+        Self { kit, livery }
     }
 }
 
-/// Puts a mech together again when it is to be made of something else, in the stance it was in.
+/// Puts a mech together again when it is to be made of something else, in the stance it was in. A battle
+/// brings mechs that nobody has seen yet.
 fn rebuild(
     mut commands: Commands,
     designs: Res<Designs>,
+    sim: Res<Sim>,
     root: Res<Root>,
     mut workshop: Workshop,
     mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
+    mut fought: Local<Option<Fight>>,
 ) {
+    let fight = sim.fight();
+    if !designs.is_changed() && *fought == Some(fight) {
+        return;
+    }
+    *fought = Some(fight);
+    for mech in bodies.iter().len()..sim.world.mechs.len() {
+        recruit(&mut commands, root.0, &mut workshop, Made::of(&designs, fight, mech), mech);
+    }
     for (entity, mut drawn, made, body) in &mut bodies {
-        let wanted = Made::of(&designs, drawn.mech);
+        let wanted = Made::of(&designs, fight, drawn.mech);
         if *made == wanted {
             continue;
         }
@@ -478,6 +491,10 @@ fn pose(
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
+                EventKind::Struck { .. } => {
+                    body.flash = 0.6;
+                    places::refinery::strike(fx, shown.position, &mut spray.dice);
+                }
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {
@@ -559,9 +576,15 @@ fn pose(
 
 /// Behind the menu the player's mech stands still. In the editor it is the one that is worked on, and it
 /// shows off what is being picked.
-fn stand(time: Res<Time<Real>>, editor: Res<Editor>, stage: Res<Stage>, mut bodies: Query<(&mut Drawn, &mut Body)>) {
+fn stand(
+    time: Res<Time<Real>>,
+    editor: Res<Editor>,
+    stage: Res<Stage>,
+    sim: Res<Sim>,
+    mut bodies: Query<(&mut Drawn, &mut Body)>,
+) {
     let seconds = time.delta_secs().min(0.05);
-    let (who, slot) = if editor.is_open() { (editor.who(), editor.slot()) } else { (PLAYER, None) };
+    let (who, slot) = if editor.is_open() { (sim.fight().lead(editor.who()), editor.slot()) } else { (PLAYER, None) };
     for (mut drawn, mut body) in &mut bodies {
         drawn.present = drawn.mech == who;
         // The fight has to put it back where it was.
@@ -648,7 +671,7 @@ mod tests {
 
     #[test]
     fn every_block_in_every_arena_has_a_model() {
-        let (colony, shipfall) = (names("arena.glb"), names("shipfall.glb"));
+        let (colony, shipfall, refinery) = (names("arena.glb"), names("shipfall.glb"), names("refinery.glb"));
         for block in blocks(&mech_sim::Place::Colony.arena()) {
             let name = block_name(block.size());
             assert!(colony.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
@@ -657,6 +680,10 @@ mod tests {
         for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
+        }
+        for block in blocks(&mech_sim::Place::Refinery.arena()) {
+            let name = places::refinery::part_name(&block);
+            assert!(refinery.contains(&format!("\"{name}\"")), "art/blender/refinery.py has to make {name}");
         }
     }
 

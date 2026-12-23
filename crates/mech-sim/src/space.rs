@@ -15,7 +15,7 @@ use crate::mech::{self, Buttons, Input, Mech, look, stick_direction};
 use crate::props::PropState;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
-use crate::world::World;
+use crate::world::{EventKind, World};
 
 /// Where play ends, and how that is felt.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -186,9 +186,13 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
     }
     // So is a dodge that goes up or down as well as aside.
     if input.buttons.has(Buttons::QUICK_BOOST) {
-        let which = [Buttons::JUMP, Buttons::HOVER, Buttons::default()][(world.tick % 3) as usize];
+        // One that is held keeps to its way for a while.
+        let turn = if tuning.dash_holds > 0 { world.tick / 45 + me as u32 } else { world.tick };
+        let which = [Buttons::JUMP, Buttons::HOVER, Buttons::default()][(turn % 3) as usize];
         input.buttons = input.buttons.without(Buttons::JUMP).without(Buttons::HOVER).with(which);
-        return input;
+        if mech.dash_ticks == 0 {
+            return input;
+        }
     }
     let from = mech.middle();
     if !sees {
@@ -211,12 +215,15 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
 
 impl Mech {
     /// Moves a mech that flies in open space: thrust in any direction, and nothing that pulls it down.
-    pub(crate) fn drift(&mut self, push: Vec3Fp, tuning: &Tuning) {
+    pub(crate) fn drift(&mut self, push: Vec3Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
         let going = self.velocity;
         if self.quick_ticks > 0 {
-            let way = Vec3Fp::up(self.quick_rise).with_flat(self.quick_direction);
-            self.velocity = toward(going, way.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            self.velocity = toward(going, self.dash_way().scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            return;
+        }
+        if self.dash_ticks > 0 {
+            self.velocity = self.dash(going, push, tuning, event);
             return;
         }
         let top = if self.charging {

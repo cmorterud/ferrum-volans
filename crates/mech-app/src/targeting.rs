@@ -17,6 +17,9 @@ const RING: f32 = 150.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
 
+/// How far from the middle the strokes round it start, in pixels.
+const STRAY_FROM: f32 = 12.0;
+
 /// The side of the square that marks where shots meet it.
 const MEETING: f32 = 17.0;
 
@@ -33,6 +36,8 @@ enum Mark {
     TargetArmor,
     /// Where the player's shots would meet it, with a range finder.
     Meeting,
+    /// Four strokes round the middle, as far out as a dash can throw a shot off it. Not there while the aim is steady.
+    Stray(f32),
     /// Where the enemy is when it is out of view.
     Bearing,
     /// One missile on its way, by the direction it comes from. Up is ahead.
@@ -56,7 +61,7 @@ struct Feedback {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Feedback>()
         .add_systems(Startup, build)
-        .add_systems(Update, (listen, place_lock, place_warnings, flash).chain().in_set(Draw::Hud));
+        .add_systems(Update, (listen, place_lock, place_stray, place_warnings, flash).chain().in_set(Draw::Hud));
 }
 
 /// Something `wide` by `high` in the middle of the screen, moved from there by its transform.
@@ -123,6 +128,11 @@ fn build(mut commands: Commands) {
         UiTransform::from_rotation(Rot2::radians(FRAC_PI_4)),
         Visibility::Hidden,
     ));
+    for turn in 0..4 {
+        let turn = turn as f32 * PI / 2.0;
+        let color = BackgroundColor(Color::NONE);
+        commands.spawn((Mark::Stray(turn), centred(3.0, 15.0), color, UiTransform::IDENTITY, Visibility::Hidden));
+    }
     commands.spawn((Mark::Bearing, centred(26.0, 9.0), BackgroundColor(PALE), UiTransform::IDENTITY, Visibility::Hidden));
     for index in 0..WARNINGS {
         let node = centred(4.0, 16.0);
@@ -212,8 +222,8 @@ fn place_lock(
                 if let (Some(at), Some(mut transform), true) = (spot, transform, mech.lock_target.is_some()) {
                     show = true;
                     (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
-                    // Closes in as the lock builds, then holds still.
-                    transform.scale = Vec2::splat(if mech.locked { 1.0 } else { 2.6 - 1.6 * lock });
+                    // Closes in as the lock builds, then holds still. It opens again when the lock slips.
+                    transform.scale = Vec2::splat(2.6 - 1.6 * lock);
                     let turned = if mech.locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
                     transform.rotation = Rot2::radians(turned);
                     let color = match (mech.locked, controls.tracking) {
@@ -268,6 +278,32 @@ fn place_lock(
             _ => continue,
         }
         visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// Opens the strokes round the middle by as much as a dash has thrown the aim off.
+fn place_stray(
+    sim: Res<Sim>,
+    camera: Single<(&Camera, &Projection), With<ChaseCamera>>,
+    mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
+) {
+    let (camera, projection) = camera.into_inner();
+    let mech = sim.player();
+    let sway: f32 = mech.sway.to_num();
+    let off = sway * sim.world.tuning_of(PLAYER).dash_spread.to_num::<f32>().to_radians();
+    let high = camera.logical_viewport_size().map_or(0.0, |size| size.y);
+    let Projection::Perspective(lens) = projection else { return };
+    // Where a shot that strays all the way goes on the screen.
+    let radius = STRAY_FROM + off.tan() / (lens.fov / 2.0).tan() * high / 2.0;
+    for (mark, mut transform, mut color, mut visibility) in &mut marks {
+        let Mark::Stray(turn) = *mark else { continue };
+        let show = sway > 0.02 && mech.alive();
+        visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+        if show {
+            *transform = around(turn, radius);
+            // Past half of the way, the lock slips.
+            color.0 = PALE.mix(&RED, ((sway - 0.35) / 0.3).clamp(0.0, 1.0)).with_alpha((sway * 6.0).min(0.9));
+        }
     }
 }
 

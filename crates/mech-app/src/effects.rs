@@ -209,6 +209,11 @@ fn react(
                 pools.add(Kind::Ring, middle + away * 6.0, away * 25.0, 0.3, 3.0, 13.0);
                 kick_up_dust(&mut pools, feet, 10, 30.0);
             }
+            EventKind::Reversed { direction } => {
+                let away = -vec3(direction);
+                pools.add(Kind::Ring, middle + away * 6.0, away * 25.0, 0.3, 3.0, 13.0);
+                kick_up_dust(&mut pools, feet, 10, 30.0);
+            }
             EventKind::Afterburner { charge } => {
                 let power = 0.6 + 0.4 * charge.to_num::<f32>();
                 let away = engines.exhaust;
@@ -269,7 +274,7 @@ fn trails(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, engines: Res<Engine
                 let out = engines.exhaust;
                 if mech.burn_ticks > 0 {
                     pools.add(Kind::Orange, nozzle + out * 8.0, out * 25.0 + spread * 9.0, 0.7, 3.4, 0.2);
-                } else if mech.quick_ticks > 0 {
+                } else if mech.dashing() {
                     pools.add(Kind::Blue, nozzle, out * 40.0 + spread * 8.0, 0.35, 2.4, 0.2);
                 }
             }
@@ -395,15 +400,38 @@ fn light_and_marker(
 
 fn rumble(
     mut happened: MessageReader<Happened>,
+    time: Res<Time>,
+    sim: Res<Sim>,
+    mut next_hum: Local<f32>,
     view: Res<ViewTuning>,
     pads: Query<Entity, With<Gamepad>>,
     mut requests: MessageWriter<GamepadRumbleRequest>,
     shown: Res<Shown>,
 ) {
+    /// Seconds from one stretch of a held dash's hum to the next. Each lasts a little longer than that.
+    const HUM: f32 = 0.1;
+    let mut shake = |strong: f32, weak: f32, seconds: f32| {
+        if view.rumble == 0.0 {
+            return;
+        }
+        for gamepad in &pads {
+            requests.write(GamepadRumbleRequest::Add {
+                gamepad,
+                duration: Duration::from_secs_f32(seconds),
+                intensity: GamepadRumbleIntensity { strong_motor: strong * view.rumble, weak_motor: weak * view.rumble },
+            });
+        }
+    };
+    *next_hum -= time.delta_secs();
+    if sim.player().dash_ticks > 0 && *next_hum <= 0.0 {
+        *next_hum = HUM;
+        shake(0.1, 0.25, HUM * 1.3);
+    }
     let feet = shown.0.first().map_or(Vec3::ZERO, |player| player.position);
     for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         let (strong, weak, seconds) = match event.kind {
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
+            EventKind::Reversed { .. } => (0.7, 0.7, 0.2),
             EventKind::Afterburner { .. } => (1.0, 1.0, 0.6),
             EventKind::HitWall { .. } => (1.0, 0.6, 0.35),
             EventKind::Landed { speed } => ((speed.to_num::<f32>() / 95.0).min(1.0), 0.1, 0.18),
@@ -430,15 +458,6 @@ fn rumble(
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
             _ => continue,
         };
-        if view.rumble == 0.0 {
-            continue;
-        }
-        for gamepad in &pads {
-            requests.write(GamepadRumbleRequest::Add {
-                gamepad,
-                duration: Duration::from_secs_f32(seconds),
-                intensity: GamepadRumbleIntensity { strong_motor: strong * view.rumble, weak_motor: weak * view.rumble },
-            });
-        }
+        shake(strong, weak, seconds);
     }
 }

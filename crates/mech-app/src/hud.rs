@@ -24,10 +24,11 @@ T / wheel / D-pad right  next target
 {gates}{core}
 Space / LB or A        {up}
 C / B                  {down}
-Shift / LT             quick boost
+Shift / LT             dash, hold to keep burning and steer it
+                       it throws your aim off
 E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
-                       quick boost or pull back to break off
+                       dash or pull back to break off
 X / L3                 boost on and off
 R restart   N next arena   Esc menu
 H / D-pad down         hide everything but the picture
@@ -207,7 +208,7 @@ fn words(
                 } else if !mech.alive() {
                     "DESTROYED"
                 } else if mech.stagger_ticks > 0 {
-                    "STAGGERED: QUICK BOOST OUT"
+                    "STAGGERED: DASH OUT"
                 } else if sim.at_the_edge() > 0.4 {
                     "EDGE OF THE FIELD: TURN BACK"
                 } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
@@ -218,6 +219,8 @@ fn words(
                     "BURNOUT"
                 } else if mech.burn_ticks > 0 {
                     "AFTERBURNER"
+                } else if mech.sway > 0.5 && mech.lock_target.is_some() {
+                    if mech.locked { "LOCK SLIPPING" } else { "LOCK LOST" }
                 } else if mech.charging && mech.charge == 1 {
                     "CHARGED: LET GO"
                 } else if mech.charging {

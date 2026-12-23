@@ -15,7 +15,7 @@ const FADES: u32 = TICKS_PER_SECOND as u32;
 const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45, 0.32)];
 
 /// Over what else there is to read, and out of the way of an ace who is being looked at.
-const TOP: Val = Val::Percent(8.5);
+const TOP: Val = Val::Px(58.0);
 const LOW: Val = Val::Percent(76.0);
 
 /// The line for a side's first mech.

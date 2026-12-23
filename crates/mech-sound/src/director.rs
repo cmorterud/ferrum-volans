@@ -14,6 +14,9 @@ const RUSH: f32 = 110.0;
 const VENT: f32 = 340.0;
 const BREACH: f32 = 900.0;
 
+/// How much of an afterburner's roar a held dash has.
+const HELD_DASH: f32 = 0.3;
+
 /// Where the camera is and which ways it faces, in the simulation's metres.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Ears {
@@ -172,6 +175,7 @@ impl Director {
                 vec![place(Sound::Landing).level((0.3 + hard).min(1.3)).pitch(1.15 - 0.2 * hard.min(1.0))]
             }
             EventKind::QuickBoost { .. } => vec![place(Sound::QuickBoost)],
+            EventKind::Reversed { .. } => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Afterburner { charge } => {
                 vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
             }
@@ -493,12 +497,14 @@ fn engine(world: &World, index: usize) -> EngineLevel {
         // A stronger launch burns hotter, and the last moments of it die away.
         let left = f32::from(mech.burn_ticks) / TICKS_PER_SECOND as f32;
         (0.6 + 0.4 * float(mech.charge)) * (left / 0.25).min(1.0)
+    } else if mech.dash_ticks > 0 {
+        HELD_DASH
     } else {
         0.0
     };
     EngineLevel {
         idle: 1.0,
-        burn: float(mech.thrust).clamp(0.0, 1.0).max(if mech.quick_ticks > 0 { 1.0 } else { 0.0 }),
+        burn: float(mech.thrust).clamp(0.0, 1.0).max(if mech.dashing() { 1.0 } else { 0.0 }),
         lift: if mech.climbing {
             1.0
         } else if mech.hovering {

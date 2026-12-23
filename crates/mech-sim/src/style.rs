@@ -25,6 +25,8 @@ pub(crate) struct Manner {
     /// Percent of those times that it turns round, and that it takes to the air.
     pub turns: u16,
     pub climbs: u16,
+    /// And that it changes sides in a dash.
+    pub slides: u16,
     /// Percent of what its level would dodge.
     pub dodges: i32,
     /// Times as long as its level waits with a weapon ready, and at least so many ticks from one to the next.
@@ -45,6 +47,7 @@ impl Manner {
             keeps_on: (45, 100),
             turns: 65,
             climbs: 30,
+            slides: 25,
             dodges: 100,
             waits: 1,
             gap: 0,
@@ -59,6 +62,7 @@ impl Manner {
                 breaks_off: false,
                 keeps_on: (25, 40),
                 climbs: 8,
+                slides: 0,
                 dodges: 40,
                 waits: 4,
                 gap: 70,
@@ -122,6 +126,7 @@ impl Bot {
         if self.mind.spent > 0 {
             (input.move_right, input.move_forward) = (0, 0);
             input.buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::QUICK_BOOST);
+            self.let_go();
             return;
         }
         if mech.burn_ticks > 0 || mech.charging {
@@ -133,8 +138,7 @@ impl Bot {
         // Whoever backs off is caught up with.
         let near_enough = far > 55 && far < 150;
         if near_enough && self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.45")) {
-            input.move_right = 0;
-            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            self.burst(&world.tuning, (0, 127), 28, input);
             self.mind.rest = 80 + self.roll(50);
         }
     }
@@ -157,7 +161,8 @@ impl Bot {
         }
         let closing = (target.velocity - mech.velocity).dot((mech.position - target.position).normalized()) > 0;
         if closing && self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.3")) {
-            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            let back = if cornered { 0 } else { -127 };
+            self.burst(&world.tuning, (self.strafe * 90, back), 30, input);
             self.mind.rest = 55 + self.roll(40);
         }
     }

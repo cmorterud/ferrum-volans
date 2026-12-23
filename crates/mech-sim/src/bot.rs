@@ -98,6 +98,11 @@ impl Bot {
         }
     }
 
+    /// All the way to the side that it strafes to at the moment.
+    pub(crate) fn sideways(&self) -> i8 {
+        self.strafe * 127
+    }
+
     /// Whether something is in its way that it has to get over.
     pub(crate) fn climbs_over(&self) -> bool {
         self.climb_ticks > 20

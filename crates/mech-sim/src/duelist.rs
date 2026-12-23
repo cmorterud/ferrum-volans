@@ -14,6 +14,8 @@ pub(crate) struct Duelist {
     rest: u16,
     /// Ticks it lets a chance to strike go by, as a person would.
     patience: u16,
+    /// Ticks for which it still tries to get round a guard, before it strikes at it all the same.
+    round: u16,
 }
 
 /// Whether anybody near by has drawn on this mech.
@@ -72,19 +74,28 @@ impl Bot {
                 // The clicks mean something else now, and there is no braking to charge.
                 let clear = Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA).with(Buttons::AFTERBURNER);
                 input.buttons = input.buttons.without(clear);
-                let hot = mech.blade.heat > Fp::lit("0.86");
+                let endless = own.blade_endless > 0;
+                let hot = mech.blade.heat > Fp::lit("0.86") && !endless;
                 let beaten = mech.armor < own.armor_max / 5 && far > 90;
                 if (hot || beaten) && mech.blade.strike.is_none() {
                     input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
                     return;
                 }
-                self.close_in(world, me, far, sight, habits, input);
+                // One more would break its guard: it keeps away until the blade is cooler, unless the other's is no better.
+                let heat = |index: usize| world.mechs.get(index).map_or(Fp::ZERO, |mech| mech.blade.heat);
+                if endless && mech.blade.strike.is_none() && heat(me) > Fp::lit("0.66") && heat(me) > heat(target) && far < 90 {
+                    input.move_forward = -127;
+                    return;
+                }
+                self.close_in(world, me, target, far, sight, habits, input);
             }
         }
     }
 
     /// With the blade out there is only one way to go. It weaves on the way in, and dashes the last of it.
-    fn close_in(&mut self, world: &World, me: usize, far: Fp, sight: bool, habits: &Habits, input: &mut Input) {
+    #[expect(clippy::too_many_arguments)]
+    fn close_in(&mut self, world: &World, me: usize, target: usize, far: Fp, sight: bool, habits: &Habits, input: &mut Input) {
+        const FENCES: u16 = 40;
         let mech = &world.mechs[me];
         let own = world.tuning_of(me);
         let dodging = input.buttons.has(Buttons::QUICK_BOOST);
@@ -93,7 +104,10 @@ impl Bot {
             input.move_right /= if far > 60 { 2 } else { 4 };
         }
         if mech.blade.strike.is_some() || mech.blade.wait > 0 {
-            self.duelist.patience = self.roll((habits.hesitate * 2).max(1));
+            // Against another blade it waits a little longer now and then, or they would only ever strike together.
+            let fences = world.mechs.get(target).is_some_and(|other| other.blade.lit());
+            let most = habits.hesitate * 2 + if fences { FENCES } else { 0 };
+            (self.duelist.patience, self.duelist.round) = (self.roll(most.max(1)), 0);
             return;
         }
         let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
@@ -104,6 +118,13 @@ impl Bot {
         // While it holds its fire it doesn't strike either.
         if self.duelist.patience > 0 || self.lull > 0 {
             self.duelist.patience = self.duelist.patience.saturating_sub(1);
+            // A guard that broke is too good a chance to think about for long.
+            if world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
+                self.duelist.patience = 0;
+            }
+            return;
+        }
+        if sight && far < 70 && self.goes_round(world, me, target, habits, dash && !dodging, input) {
             return;
         }
         let side = world.side(me);
@@ -114,6 +135,30 @@ impl Bot {
         } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
             input.buttons = input.buttons.with(Buttons::CANNON);
         }
+    }
+
+    /// Whether it is on its way round a guard, and waits with its strike for that.
+    fn goes_round(&mut self, world: &World, me: usize, target: usize, habits: &Habits, dash: bool, input: &mut Input) -> bool {
+        let other = |index: usize| world.mechs.get(index).map_or(Fp::ZERO, |mech| mech.blade.heat);
+        let breaks = other(target) + world.strain(me, Strike::Lunge) >= Fp::ONE;
+        if !world.guards(target, me) || breaks {
+            self.duelist.round = 0;
+            return false;
+        }
+        if self.duelist.round == 0 {
+            if self.roll(100) >= habits.flank {
+                return false;
+            }
+            self.duelist.round = 30 + self.roll(30);
+            if dash && !world.mechs[me].held.has(Buttons::QUICK_BOOST) {
+                self.dash_off(world, (self.sideways(), 40), input);
+            }
+        }
+        self.duelist.round -= 1;
+        if !input.buttons.has(Buttons::QUICK_BOOST) {
+            (input.move_right, input.move_forward) = (self.sideways(), 30);
+        }
+        self.duelist.round > 0
     }
 
     /// A gun is better than a blade for as long as there is room between them.

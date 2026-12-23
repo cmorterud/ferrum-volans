@@ -4,7 +4,8 @@
 
 use crate::Draw;
 use crate::art::{self, Drawn};
-use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, spark};
+use crate::camera::ChaseCamera;
+use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, clear_of, spark};
 use crate::cuts;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
@@ -17,12 +18,49 @@ use std::collections::VecDeque;
 const LONG: f32 = 17.0;
 const SWEEP: f32 = 7.0;
 const LUNGE: f32 = 5.0;
-/// Seconds that what a stroke leaves in the air stays there.
-const LINGERS: f32 = 0.2;
+/// Seconds that what a stroke leaves in the air stays there, and that it stays white-hot.
+const LINGERS: f32 = 0.46;
+const FRESH: f32 = 0.15;
+/// How much of its mech's speed that keeps, or a fast mech would leave it behind before anybody saw it.
+const CARRIED: f32 = 0.72;
+/// Seconds that the flare of a blade being lit takes, and the gash of light where one went into something.
+const FLARES: f32 = 0.42;
+const GASHES: f32 = 0.24;
+/// Lamps for the blades nearest to the camera. They cast no shadows.
+const LAMPS: usize = 3;
+const LAMP: f32 = 0.6e8;
 
-/// Every mech's blade, in the simulation's order.
+/// Every mech's blade, in the simulation's order, and what they cut open.
 #[derive(Resource, Default)]
-pub struct Edges(Vec<Edge>);
+pub struct Edges {
+    each: Vec<Edge>,
+    gashes: Vec<Gash>,
+    grinds: Vec<Grind>,
+}
+
+/// Two blades that hold against each other for a moment.
+struct Grind {
+    at: Vec3,
+    units: [usize; 2],
+    colors: [Vec3; 2],
+    /// Seconds for which they still do, and how hard.
+    left: f32,
+    hard: f32,
+}
+
+/// A line of light where a blade went into something.
+struct Gash {
+    at: Vec3,
+    way: Vec3,
+    /// Half of how far it reaches.
+    half: f32,
+    color: Vec3,
+    velocity: Vec3,
+    age: f32,
+}
+
+#[derive(Component)]
+struct Lamp(usize);
 
 #[derive(Default)]
 struct Edge {
@@ -30,6 +68,8 @@ struct Edge {
     lit: f32,
     drawn_out: f32,
     heat: f32,
+    /// Runs from 1 to 0 after it was lit.
+    flare: f32,
     /// Where it was in the last frames, the newest last.
     strokes: VecDeque<Stroke>,
 }
@@ -49,7 +89,21 @@ struct Stroke {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Edges>()
-        .add_systems(Update, (trace, react).chain().in_set(Draw::Effects).before(combat::draw).after(art::flames));
+        .add_systems(Startup, hang_lamps)
+        .add_systems(Update, (trace, react, shine).chain().in_set(Draw::Effects).before(combat::draw).after(art::flames));
+}
+
+fn hang_lamps(mut commands: Commands) {
+    for index in 0..LAMPS {
+        let light = PointLight { intensity: 0.0, range: 170.0, radius: 1.0, ..default() };
+        commands.spawn((Lamp(index), light, Transform::default(), Visibility::Hidden));
+    }
+}
+
+/// The color of a blade at its deepest, one at its brightest.
+fn deep(hot: Vec3) -> Vec3 {
+    let color = hot / hot.max_element().max(0.01);
+    color.map(|part| part.powf(1.12))
 }
 
 /// What the arm of a mech should be doing. `since` is how long ago its last strike ended, in seconds, and
@@ -86,6 +140,8 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
             let angle = 3.8 * done - 1.9;
             Vec3::new(-angle.sin(), 0.5 - done, -angle.cos())
         }
+        Swing::Guard => Vec3::new(-0.7, 0.66, -0.28),
+        Swing::Thrown(done) => Vec3::new(0.1 + 0.5 * done, 0.6, 0.9 * done - 0.6),
         Swing::Cleave(done) => {
             let angle = 2.6 * done - 0.6;
             Vec3::new(0.1, angle.cos(), -angle.sin())
@@ -112,22 +168,29 @@ fn trace(
     mut combat: ResMut<Combat>,
 ) {
     let seconds = time.delta_secs();
-    let edges = &mut edges.0;
+    let edges = &mut edges.each;
     edges.resize_with(sim.world.mechs.len(), Edge::default);
     for (index, (edge, mech)) in edges.iter_mut().zip(&sim.world.mechs).enumerate() {
         let blade = &mech.blade;
         // A sword burns too while it cuts.
         let carving = mech.carving(&sim.world.rig(index));
-        let on = (blade.lit() || carving.is_some()) && mech.alive();
+        // A broken guard is a blade that goes out, if only for a moment.
+        let on = (blade.lit() && !blade.broken() || carving.is_some()) && mech.alive();
         // It leaps out, and sinks back.
+        let was = edge.lit;
         edge.lit = (edge.lit + if on { seconds / 0.13 } else { -seconds / 0.2 }).clamp(0.0, 1.0);
         if edge.lit == 0.0 {
             edge.strokes.clear();
+            edge.flare = 0.0;
             continue;
         }
         if seconds == 0.0 {
             continue;
         }
+        if was == 0.0 && blade.lit() {
+            edge.flare = 1.0;
+        }
+        edge.flare = (edge.flare - seconds / FLARES).max(0.0);
         edge.heat = if blade.open() { blade.heat.to_num() } else { 0.0 };
         let out = match blade.strike {
             Some(Strike::Sweep) => SWEEP,
@@ -139,10 +202,18 @@ fn trace(
         let place = drawn.and_then(|(_, body)| body.blade());
         let (root, way, cuts) = place.unwrap_or_else(|| {
             let whole = sim.world.rig(index).body.sweep_time.to_num();
-            let swing = carving.map_or_else(|| swing_of(mech, whole, None, 0.0), cuts::swing_of);
+            let swing = match carving {
+                Some(carving) => cuts::swing_of(carving),
+                None if sim.world.about_to_catch(index) || blade.still > 0 => Swing::Guard,
+                None => swing_of(mech, whole, None, 0.0),
+            };
             plain(mech, &shown.0[index], swing)
         });
-        edge.strokes.iter_mut().for_each(|stroke| stroke.age += seconds);
+        let carried = shown.0[index].velocity * CARRIED * seconds;
+        for stroke in &mut edge.strokes {
+            stroke.age += seconds;
+            stroke.root += carried;
+        }
         while edge.strokes.front().is_some_and(|stroke| stroke.age > LINGERS) {
             edge.strokes.pop_front();
         }
@@ -152,10 +223,55 @@ fn trace(
         } else {
             ((turned - 4.0) / 12.0).clamp(0.0, 1.0)
         };
-        let long = (LONG + edge.drawn_out) * edge.lit.sqrt();
+        // It shoots out further than it is, and falls back.
+        let leap = 1.0 + 0.45 * edge.flare * edge.flare;
+        let long = (LONG + edge.drawn_out) * edge.lit.sqrt() * leap;
         edge.strokes.push_back(Stroke { root, way, edge: cuts, long, hard, age: 0.0 });
-        let hot = sides.right_hand(index).hot;
-        combat.flash(root + way * long * 0.45, hot * 0.24 + 0.1, 3.4e7 * edge.lit * (1.0 + hard), 0.05);
+        if was < 1.0 && edge.lit == 1.0 && blade.lit() {
+            // As it is fully out, light runs off its tip.
+            let hot = sides.right_hand(index).hot;
+            for step in 0..36 {
+                let share = step as f32 / 36.0;
+                let away = way * (50.0 + 70.0 * share) + combat.scatter() * 26.0 + shown.0[index].velocity;
+                let (life, thick) = (0.4 + 0.2 * combat.dice(), 0.34 + 0.12 * combat.dice());
+                combat.add(Particle { drag: 2.2, fall: 26.0, ..spark(root + way * long * share, away, life, thick, hot + 1.2) });
+            }
+        }
+    }
+}
+
+/// The light of the blades on whatever is around them.
+fn shine(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    sides: Sides,
+    edges: Res<Edges>,
+    view: Single<&Transform, (With<ChaseCamera>, Without<Lamp>)>,
+    mut lamps: Query<(&Lamp, &mut PointLight, &mut Transform, &mut Visibility)>,
+) {
+    let mut lit: Vec<_> = edges
+        .each
+        .iter()
+        .enumerate()
+        .filter_map(|(index, edge)| edge.strokes.back().map(|stroke| (index, edge, stroke)))
+        .map(|(index, edge, stroke)| (stroke.root + stroke.way * stroke.long * 0.7, index, edge, stroke.hard))
+        .collect();
+    let away = |at: Vec3| at.distance_squared(view.translation);
+    lit.sort_by(|one, other| away(one.0).total_cmp(&away(other.0)));
+    for (Lamp(index), mut light, mut at, mut visibility) in &mut lamps {
+        let Some((place, unit, edge, hard)) = lit.get(*index) else {
+            // One that is dark still costs time on everything in its reach.
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        let color = deep(sides.right_hand(*unit).hot) + 0.04;
+        let shiver = 1.0 + 0.09 * (time.elapsed_secs() * 47.0).sin() * (time.elapsed_secs() * 29.0).cos();
+        at.translation = *place;
+        // Right over the ground it would burn that white.
+        let near = ((place.y - art::floor_under(&sim, *place)) / 11.0).clamp(0.35, 1.0);
+        light.intensity = LAMP * near * near * edge.lit * shiver * (1.0 + 0.3 * hard + 2.0 * edge.flare * edge.flare);
+        light.color = Color::linear_rgb(color.x, color.y, color.z);
     }
 }
 
@@ -166,13 +282,19 @@ fn react(
     sim: Res<Sim>,
     sides: Sides,
     shown: Res<Shown>,
-    edges: Res<Edges>,
+    mut edges: ResMut<Edges>,
     bodies: Query<(&Drawn, &Body)>,
     mut combat: ResMut<Combat>,
     mut owed: Local<f32>,
 ) {
     const EVERY: f32 = 1.0 / 30.0;
     let white = Vec3::new(5.0, 4.2, 3.0);
+    let seconds = time.delta_secs();
+    for gash in &mut edges.gashes {
+        gash.age += seconds;
+        gash.at += gash.velocity * seconds;
+    }
+    edges.gashes.retain(|gash| gash.age < GASHES);
     for Happened(event) in happened.read() {
         match event.kind {
             EventKind::BladeLit => {
@@ -184,47 +306,125 @@ fn react(
                 let hot = sides.right_hand(by).hot;
                 let (at, carried) = (vec3(at), shown.0[event.mech].velocity);
                 // What is cut loose flies the way the blade went.
-                let stroke = edges.0.get(by).and_then(|edge| edge.strokes.back());
+                let stroke = edges.each.get(by).and_then(|edge| edge.strokes.back());
                 let way = stroke.map_or(Vec3::X, |stroke| (stroke.way + stroke.edge * 0.6).normalize_or(Vec3::X));
-                let count = if sim.world.is_mech(event.mech) { 70 } else { 22 };
-                for _ in 0..count {
-                    let away = (way * 1.1 + combat.scatter()).normalize_or(Vec3::Y) * (70.0 + 55.0 * combat.dice());
+                // The line it cuts, along the way the blade went and not along the blade.
+                let along = stroke.map_or(Vec3::X, |stroke| (stroke.edge + stroke.way * 0.25).normalize_or(Vec3::X));
+                let is_mech = sim.world.is_mech(event.mech);
+                let half = if is_mech { 30.0 } else { 15.0 };
+                edges.gashes.push(Gash { at, way: along, half, color: hot, velocity: carried, age: 0.0 });
+                let count = if is_mech { 90 } else { 22 };
+                for step in 0..count {
+                    // Half of it sprays along the cut, the rest everywhere.
+                    let spread = if step % 2 == 0 { 0.35 } else { 1.0 };
+                    let away = (way * 1.1 + combat.scatter() * spread).normalize_or(Vec3::Y) * (80.0 + 60.0 * combat.dice());
+                    let white = if step % 3 == 0 { hot + 1.0 } else { white };
                     let (life, thick) = (0.55 + 0.3 * combat.dice(), 0.42 + 0.16 * combat.dice());
                     let at = at + combat.scatter() * 1.6;
                     combat.add(Particle { drag: 1.4, fall: 46.0, ..spark(at, away + carried, life, thick, white) });
                 }
-                combat.flash(at, hot * 0.2 + 0.6, 7.0e8, 0.28);
+                combat.flash(at, hot * 0.2 + 0.3, 3.0e8, 0.24);
+            }
+            EventKind::Blocked { by, at } => {
+                let at = vec3(at);
+                let (own, other) = (sides.right_hand(event.mech).hot, sides.right_hand(by).hot);
+                // What the strike brought with it sprays on past the blade that caught it.
+                let on = (shown.0[event.mech].position - shown.0[by].position).normalize_or(Vec3::X);
+                for step in 0..90 {
+                    let fan = on.cross(Vec3::Y) * combat.dice() * 1.3 + Vec3::Y * (0.5 + 0.7 * combat.dice()) + on * 0.55;
+                    let away = (fan + combat.scatter() * 0.3).normalize_or(Vec3::Y) * (62.0 + 48.0 * combat.dice());
+                    let color = [own * 2.0 + 1.5, other * 2.0 + 1.5, white * 2.0][step % 3];
+                    let life = 0.6 + 0.3 * combat.dice();
+                    combat.add(Particle { drag: 2.0, fall: 44.0, ..spark(at, away, life, 0.62, color) });
+                }
+                cross(&mut edges, [event.mech, by], [own, other], at, 21.0);
+                edges.grinds.push(Grind { at, units: [event.mech, by], colors: [own, other], left: 0.13, hard: 0.6 });
+                combat.flash(at, (own + other) * 0.08 + 0.4, 3.0e8, 0.25);
+            }
+            EventKind::GuardBroken { .. } => {
+                // The light flies apart, all along the blade.
+                let shown = &shown.0[event.mech];
+                let hot = sides.right_hand(event.mech).hot;
+                let middle = shown.position + Vec3::Y * 10.0;
+                let stroke = edges.each.get(event.mech).and_then(|edge| edge.strokes.back().copied());
+                for step in 0..110 {
+                    let at = stroke.map_or(middle, |stroke| stroke.root + stroke.way * stroke.long * (step as f32 / 110.0));
+                    let away = combat.scatter().normalize_or(Vec3::Y) * (45.0 + 40.0 * combat.dice()) + shown.velocity * 0.7;
+                    let color = if step % 4 == 0 { white } else { hot + 0.6 };
+                    let life = 0.8 + 0.4 * combat.dice();
+                    combat.add(Particle { drag: 1.1, fall: 30.0, ..spark(at, away, life, 0.5, color) });
+                }
+                combat.surge(middle, shown.velocity, 30.0, hot * 0.9 + 0.6, 5.0e8);
             }
             EventKind::Clash { with, at } => {
                 let at = vec3(at);
                 let (one, other) = (sides.right_hand(event.mech).hot, sides.right_hand(with).hot);
-                combat.surge(at, Vec3::ZERO, 34.0, (one + other) * 0.6 + 1.0, 4.0e8);
-                for step in 0..90 {
-                    let away = combat.scatter().normalize_or(Vec3::Y) * (80.0 + 60.0 * combat.dice());
-                    let color = [one, other, white][step % 3] + 0.6;
-                    let life = 0.6 + 0.35 * combat.dice();
-                    combat.add(Particle { drag: 1.2, fall: 40.0, ..spark(at, away, life, 0.5, color) });
+                combat.surge(at, Vec3::ZERO, 34.0, (one + other) * 0.6 + 1.0, 2.0e8);
+                for step in 0..130 {
+                    let away = combat.scatter().normalize_or(Vec3::Y) * (62.0 + 50.0 * combat.dice());
+                    let color = [one, other, white][step % 3] * 2.0 + 1.0;
+                    let life = 0.8 + 0.35 * combat.dice();
+                    combat.add(Particle { drag: 2.0, fall: 40.0, ..spark(at, away, life, 0.7, color) });
                 }
-                combat.flash(at, (one + other) * 0.1 + 0.8, 1.4e9, 0.4);
+                cross(&mut edges, [event.mech, with], [one, other], at, 38.0);
+                let left = sim.world.tuning.clash_lock.to_num();
+                edges.grinds.push(Grind { at, units: [event.mech, with], colors: [one, other], left, hard: 1.0 });
+                combat.flash(at, (one + other) * 0.08 + 0.4, 3.5e8, 0.4);
             }
             _ => {}
         }
     }
     *owed = (*owed + time.delta_secs()).min(0.1);
+    let Edges { each, grinds, .. } = &mut *edges;
+    for grind in grinds {
+        grind.left -= seconds;
+        // Where the blades really cross, now that both arms are up.
+        if let [Some(one), Some(other)] = grind.units.map(|unit| each.get(unit).and_then(|edge| edge.strokes.back()))
+            && let Some(at) = meets(one, other)
+        {
+            grind.at = at;
+        }
+    }
+    edges.grinds.retain(|grind| grind.left > 0.0);
     while *owed >= EVERY {
         *owed -= EVERY;
+        for grind in &edges.grinds {
+            // For as long as they hold, it pours out between them.
+            for step in 0..26 {
+                let away = (combat.scatter() + Vec3::Y * 0.35).normalize_or(Vec3::Y) * (48.0 + 40.0 * combat.dice()) * grind.hard;
+                let color = if step % 3 == 0 { white } else { grind.colors[step % 2] + 0.8 } * 2.0;
+                let life = 0.5 + 0.2 * combat.dice();
+                combat.add(Particle { drag: 1.0, fall: 60.0, ..spark(grind.at, away, life, 0.6, color) });
+            }
+            combat.flash(grind.at, (grind.colors[0] + grind.colors[1]) * 0.08 + 0.3, 1.5e8 * grind.hard, 0.08);
+        }
         for (index, mech) in sim.world.mechs.iter().enumerate().filter(|(_, mech)| mech.alive() && mech.blade.open()) {
             let hot = mech.blade.heat.to_num::<f32>();
             let carried = shown.0[index].velocity;
             // Drops of light fall off a blade that runs hot.
-            if let Some(stroke) = edges.0[index].strokes.back()
+            if let Some(stroke) = edges.each[index].strokes.back()
                 && mech.blade.lit()
-                && combat.dice().abs() < 0.15 + 0.7 * hot
             {
-                let at = stroke.root + stroke.way * stroke.long * combat.dice().abs();
-                let away = combat.scatter() * 9.0 + carried * 0.6;
-                let color = sides.right_hand(index).hot * 0.7 + 1.2;
-                combat.add(Particle { drag: 0.6, fall: 34.0, ..spark(at, away, 0.5, 0.26, color) });
+                let color = sides.right_hand(index).hot;
+                if combat.dice().abs() < 0.15 + 0.7 * hot {
+                    let at = stroke.root + stroke.way * stroke.long * combat.dice().abs();
+                    let away = combat.scatter() * 9.0 + carried * 0.6;
+                    combat.add(Particle { drag: 0.6, fall: 34.0, ..spark(at, away, 0.5, 0.26, color * 0.7 + 1.2) });
+                }
+                // Motes stream along it and off its tip.
+                let at = stroke.root + stroke.way * stroke.long * (0.5 + 0.5 * combat.dice()) + combat.scatter() * 1.2;
+                let away = stroke.way * 26.0 + combat.scatter() * 8.0 + carried * 0.95;
+                combat.add(Particle { drag: 0.4, fall: -10.0, ..spark(at, away, 0.42, 0.2, color + 0.5) });
+                // It plows the ground where it comes close to it.
+                let tip = stroke.root + stroke.way * stroke.long;
+                let floor = art::floor_under(&sim, tip);
+                if tip.y - floor < 3.5 && !sim.in_space() && (stroke.hard > 0.2 || carried.length() > 40.0) {
+                    for _ in 0..4 {
+                        let up = Vec3::Y * (26.0 + 18.0 * combat.dice()) + combat.scatter() * 18.0 + carried * 0.35;
+                        let from = Vec3::new(tip.x, floor + 0.3, tip.z);
+                        combat.add(Particle { drag: 0.8, fall: 60.0, ..spark(from, up, 0.45, 0.34, color * 0.5 + 1.6) });
+                    }
+                }
             }
             // One that got too hot has to breathe out before the armor can close.
             if mech.blade.stance == Stance::Stowing && hot > 0.6 {
@@ -239,74 +439,231 @@ fn react(
     }
 }
 
-/// Draws every blade and what it leaves behind it.
+/// Where two blades cross, or come so near each other that it looks like it.
+fn meets(one: &Stroke, other: &Stroke) -> Option<Vec3> {
+    let (gap, along) = (one.root - other.root, one.way.dot(other.way));
+    let slant = 1.0 - along * along;
+    if slant < 0.02 {
+        return None;
+    }
+    let (from, to) = (one.way.dot(gap), other.way.dot(gap));
+    let first = ((along * to - from) / slant).clamp(0.0, one.long);
+    let second = (to + along * first).clamp(0.0, other.long);
+    let (here, there) = (one.root + one.way * first, other.root + other.way * second);
+    (here.distance(there) < 9.0).then_some((here + there) / 2.0)
+}
+
+/// The light of two blades bursts out along both, so that it crosses where they met.
+fn cross(edges: &mut Edges, units: [usize; 2], colors: [Vec3; 2], at: Vec3, half: f32) {
+    for (unit, color) in units.into_iter().zip(colors) {
+        let way = edges.each.get(unit).and_then(|edge| edge.strokes.back()).map_or(Vec3::Y, |stroke| stroke.way);
+        edges.gashes.push(Gash { at, way, half, color, velocity: Vec3::ZERO, age: 0.0 });
+    }
+}
+
+/// Draws every blade, what it leaves behind it and what it cut open.
 pub(crate) fn draw(edges: &Edges, hot_of: impl Fn(usize) -> Vec3, now: f32, view: &Transform, glow: &mut Quads) {
-    for (index, edge) in edges.0.iter().enumerate().filter(|(_, edge)| edge.lit > 0.0) {
+    for (index, edge) in edges.each.iter().enumerate().filter(|(_, edge)| edge.lit > 0.0) {
         let hot = hot_of(index);
         draw_wake(edge, hot, view, glow);
         if let Some(stroke) = edge.strokes.back() {
             draw_blade(edge, stroke, hot, now, view, glow);
         }
     }
+    for gash in &edges.gashes {
+        draw_gash(gash, view, glow);
+    }
+    for grind in &edges.grinds {
+        // A star where they hold against each other, that never keeps still.
+        let shake = 1.0 + 0.3 * (now * 97.0).sin() * (now * 61.0).cos();
+        let both = (grind.colors[0] + grind.colors[1]) * 0.5;
+        glow.spot(grind.at, 9.0 * grind.hard * shake, view, (both * 0.7).extend(1.0));
+        glow.spot(grind.at, 3.0 * grind.hard * shake, view, (both * 3.0 + 4.0).extend(1.0));
+        for spike in 0..4 {
+            let angle = spike as f32 * 0.79 + (now * 7.0).sin() * 0.4;
+            let way = view.right() * angle.cos() + view.up() * angle.sin();
+            let reach = (13.0 + 9.0 * (now * 43.0 + spike as f32 * 2.4).sin()) * grind.hard;
+            streak(grind.at, way * reach, 0.6, grind.colors[spike % 2] * 1.5 + 0.8, view, glow);
+        }
+    }
 }
 
-/// Two lines of light that leave the prongs and meet at the tip, with fire caught between them.
+/// White fire between two prongs that runs together at the tip, in a mantle of its own deep color.
+///
+/// White itself blooms white, so nearly all of the light is in the color, many times too bright for the screen:
+/// the middle burns out to white and what spills from it stays blue or red.
 fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads) {
-    const STEPS: usize = 12;
+    const STEPS: usize = 16;
+    const TONGUES: usize = 9;
     let Stroke { root, way, edge: cuts, long, hard, .. } = *stroke;
+    let deep = deep(hot) * hot.max_element();
+    let flare = edge.flare * edge.flare;
     // It gets restless as it runs hot.
     let restless = 0.05 + 0.3 * (edge.heat - 0.55).max(0.0);
     let flicker = 1.0 + restless * (now * 173.0).sin() + 0.04 * (now * 61.0).sin();
-    let white = Vec3::splat(6.0).extend(1.0);
+    let wide = flicker * (1.0 + 0.3 * hard + 1.1 * flare);
     let at = |share: f32| root + way * long * share;
     // How far apart the two lines are.
-    let gap = |share: f32| 0.62 * (1.0 - share * share) + 0.1;
+    let gap = |share: f32| 0.72 * (1.0 - share * share) + 0.05;
     let line = |half: &dyn Fn(f32) -> f32, off: &dyn Fn(f32) -> f32, color: &dyn Fn(f32) -> Paint| {
         let point = |step: usize| {
             let share = step as f32 / STEPS as f32;
-            (at(share) + cuts * off(share), half(share) * flicker, color(share) * edge.lit)
+            (at(share) + cuts * off(share), half(share) * wide, color(share) * edge.lit)
         };
         (0..=STEPS).map(point).collect::<Vec<_>>()
     };
     let round = |share: f32| (1.0 - share.powi(4)).max(0.0);
-    let tinted = |bright: f32| move |_: f32| (hot * bright).extend(1.0);
-    glow.band(&line(&|share| (3.6 + 1.2 * hard) * (0.35 + 0.65 * round(share)), &|_| 0.0, &tinted(0.2)), 1.0, view);
-    glow.band(&line(&|share| 1.5 * round(share) + 0.2, &|_| 0.0, &tinted(0.95)), 1.0, view);
+    // Swells of light that run from the prongs to the tip.
+    let swell = |share: f32| {
+        let one = (share * 9.0 - now * 34.0).sin();
+        let other = (share * 17.0 - now * 53.0).sin();
+        1.0 + 0.16 * one + 0.1 * other
+    };
+    let plain = |color: Vec3| move |_: f32| color.extend(1.0);
+    glow.band(&line(&|share| 9.5 * (0.35 + 0.65 * round(share)), &|_| 0.0, &plain(deep * 0.14)), 0.6, view);
+    glow.band(&line(&|share| (3.9 * round(share) + 0.5) * swell(share), &|_| 0.0, &plain(deep * 0.62)), 1.0, view);
+    let body = |share: f32| (deep * 2.6 * swell(share)).extend(1.0);
+    glow.band(&line(&|share| (1.7 * round(share) + 0.2) * swell(share), &|_| 0.0, &body), 1.0, view);
+    let fire = (deep * 9.0 + 3.0).extend(1.0);
+    glow.band(&line(&|share| (0.72 * round(share) + 0.1) * swell(share), &|_| 0.0, &|_| fire), 1.0, view);
     for side in [-1.0, 1.0] {
-        glow.band(&line(&|share| 0.34 * round(share) + 0.1, &|share| side * gap(share), &|_| white), 1.0, view);
+        glow.band(&line(&|share| 0.36 * round(share) + 0.1, &|share| side * gap(share), &|_| fire), 1.0, view);
         // Fire leaps from one to the other.
-        let leaps = |share: f32| gap(share) * (share * 23.0 * side - now * 47.0).sin() * (share * 9.0 + now * 31.0 * side).cos();
-        glow.band(&line(&|_| 0.2, &leaps, &|share| (hot * 1.2 + 1.0).extend(1.0) * round(share)), 1.0, view);
-    }
-    glow.spot(root, 2.6 * flicker * edge.lit, view, hot.extend(1.0));
-    glow.spot(root, 1.1 * edge.lit, view, white * 0.7);
-    glow.spot(at(1.0), 1.7 * flicker * edge.lit, view, (hot + 0.6).extend(1.0));
-}
-
-/// The sheet of light behind a blade that cuts the air, brightest at its outer edge.
-fn draw_wake(edge: &Edge, hot: Vec3, view: &Transform, glow: &mut Quads) {
-    let strength = |stroke: &Stroke| (1.0 - stroke.age / LINGERS).clamp(0.0, 1.0).powi(2) * stroke.hard * edge.lit;
-    let mut rim: Vec<(Vec3, f32, Paint)> = Vec::new();
-    let mut last: Option<(Vec3, Vec3, f32)> = None;
-    for (from, to) in edge.strokes.iter().zip(edge.strokes.iter().skip(1)) {
-        // A quick blade turns a long way between two frames, and what it leaves is round.
-        let steps = (from.way.angle_between(to.way) / 0.12).ceil().clamp(1.0, 10.0) as usize;
-        let turn = Quat::from_rotation_arc(from.way, to.way);
-        for step in 0..=steps {
-            let share = step as f32 / steps as f32;
-            let way = Quat::IDENTITY.slerp(turn, share) * from.way;
-            let (root, long) = (from.root.lerp(to.root, share), from.long + (to.long - from.long) * share);
-            let strong = strength(from) + (strength(to) - strength(from)) * share;
-            let (inner, outer) = (root + way * long * 0.3, root + way * long * 1.02);
-            if let Some((was_in, was_out, was)) = last.filter(|(.., was)| was + strong > 0.01) {
-                let paint = |strong: f32| (hot * 0.5).extend(1.0) * strong;
-                glow.quad([was_in, was_out, outer, inner], (0.5, 0.5), (paint(was), paint(strong)));
-            }
-            last = Some((inner, outer, strong));
-            rim.push((root + way * long * 0.97, 0.35 + 0.9 * strong, (hot * 0.8 + 0.8).extend(1.0) * strong));
+        let leaps =
+            |share: f32| 1.7 * gap(share) * (share * 23.0 * side - now * 47.0).sin() * (share * 9.0 + now * 31.0 * side).cos();
+        glow.band(&line(&|_| 0.24, &leaps, &|share| (deep * 1.8 + 0.8).extend(1.0) * round(share)), 1.0, view);
+        // Tongues of it lick off both edges and lean toward the tip. Each one grows, tears off and starts anew.
+        for tongue in 0..TONGUES {
+            let seed = (tongue as f32 + 0.5 * (side + 1.0) * 0.5) * 0.618;
+            let age = (now * (3.1 + 1.7 * seed.fract()) + seed * 7.0).fract();
+            let from = (tongue as f32 + 0.6 * seed.fract() + age * 0.9) / (TONGUES as f32 + 0.6);
+            let high = (1.0 + 2.6 * seed.fract() + 1.6 * hard + 3.0 * edge.heat * edge.heat)
+                * round(from)
+                * (age * std::f32::consts::PI).sin();
+            let base = at(from) + cuts * side * gap(from);
+            let tip = base + cuts * side * high + way * (1.5 + 3.4 * age) * (0.6 + high * 0.3);
+            let paint = (deep * 1.3).extend(1.0) * edge.lit * (1.0 - age);
+            glow.stripe(base - way * 1.4, tip, (0.75, 0.12), (0.35, 0.85), view, (paint, paint * 0.5));
         }
     }
-    glow.band(&rim, 1.0, view);
+    // Where it starts and where it ends.
+    let lit = edge.lit * flicker;
+    glow.spot(root, (4.6 + 9.0 * flare) * lit, view, (deep * 0.55).extend(1.0));
+    glow.spot(root, (1.7 + 2.6 * flare) * lit, view, fire);
+    glow.spot(at(1.0), (2.6 + 4.0 * flare) * lit, view, (deep * 0.9).extend(1.0));
+    glow.spot(at(1.0), 0.9 * lit, view, fire);
+    // A thin streak across the torch, long as it is lit and as it strikes.
+    let reach = (5.0 + 5.0 * hard + 46.0 * flare) * lit;
+    streak(root, view.right() * reach, 0.32 + 0.5 * flare, deep * (0.9 + 1.6 * flare), view, glow);
+}
+
+/// A line of light through a place, that thins out to nothing both ways.
+fn streak(at: Vec3, reach: Vec3, half: f32, color: Vec3, view: &Transform, glow: &mut Quads) {
+    let (full, none) = (color.extend(1.0), color.extend(1.0) * 0.1);
+    for reach in [reach, -reach] {
+        glow.stripe(at, at + reach, (half, half * 0.2), (0.5, 1.0), view, (full, none));
+    }
+}
+
+/// The sheet of light behind a blade that cuts the air: white at its outer edge for a moment, and then threads of
+/// deep color that spread and fade.
+fn draw_wake(edge: &Edge, hot: Vec3, view: &Transform, glow: &mut Quads) {
+    /// Strips of the sheet, from where to where along the blade, and how bright each is.
+    const SHEET: [(f32, f32, f32); 3] = [(0.12, 0.66, 0.3), (0.42, 0.92, 0.6), (0.72, 1.08, 1.0)];
+    /// Wisps in it: how far out along the blade, how bright, how far they drift outward, and how thick they are.
+    const WISPS: [(f32, f32, f32, f32); 5] =
+        [(0.36, 0.3, -0.05, 1.3), (0.55, 0.4, 0.03, 0.6), (0.7, 0.35, 0.06, 1.6), (0.83, 0.6, 0.09, 0.5), (0.93, 0.5, 0.15, 1.1)];
+    struct Slice {
+        root: Vec3,
+        way: Vec3,
+        long: f32,
+        fresh: f32,
+        old: f32,
+        spread: f32,
+    }
+    let deep = deep(hot) * hot.max_element();
+    let slice = |stroke: &Stroke| {
+        let left = |of: f32| (1.0 - stroke.age / of).clamp(0.0, 1.0).powi(2) * stroke.hard * edge.lit;
+        let Stroke { root, way, long, .. } = *stroke;
+        Slice { root, way, long, fresh: left(FRESH), old: left(LINGERS), spread: stroke.age / LINGERS }
+    };
+    let mut slices: Vec<Slice> = Vec::new();
+    let strokes = &edge.strokes;
+    for index in 1..strokes.len() {
+        let [before, from, to, after] =
+            [index.saturating_sub(2), index - 1, index, (index + 1).min(strokes.len() - 1)].map(|index| &strokes[index]);
+        // A quick blade turns a long way between two frames, and what it leaves is round.
+        let steps = (from.way.angle_between(to.way) / 0.14).ceil().clamp(1.0, 10.0) as usize;
+        let (one, other) = (slice(from), slice(to));
+        let out = |stroke: &Stroke| stroke.way * stroke.long;
+        let first = usize::from(!slices.is_empty());
+        for step in first..=steps {
+            let share = step as f32 / steps as f32;
+            let mix = |one: f32, other: f32| one + (other - one) * share;
+            let long = mix(one.long, other.long);
+            slices.push(Slice {
+                root: smooth([before.root, from.root, to.root, after.root], share),
+                // It bends less than a circle between two points far apart, so its length is set apart.
+                way: smooth([before, from, to, after].map(out), share).normalize_or(to.way),
+                long,
+                fresh: mix(one.fresh, other.fresh),
+                old: mix(one.old, other.old),
+                spread: mix(one.spread, other.spread),
+            });
+        }
+    }
+    // Right in front of the camera it would hide the fight.
+    let clear = |slice: &Slice| clear_of(view, slice.root + slice.way * slice.long * 0.7, slice.long * 0.4);
+    for pair in slices.windows(2) {
+        let [one, other] = pair else { continue };
+        if one.old + other.old < 0.01 {
+            continue;
+        }
+        let (near, far) = (clear(one), clear(other));
+        for (from, to, bright) in SHEET {
+            let paint = |slice: &Slice, clear: f32| (deep * bright * clear * (0.9 * slice.fresh + 0.4 * slice.old)).extend(1.0);
+            let place = |slice: &Slice, share: f32| slice.root + slice.way * slice.long * share;
+            let corners = [place(one, from), place(one, to), place(other, to), place(other, from)];
+            glow.quad(corners, (0.5, 0.5), (paint(one, near), paint(other, far)));
+        }
+    }
+    for (number, (out, bright, drift, thick)) in WISPS.into_iter().enumerate() {
+        // Uneven along the way, so that they look torn and not ruled.
+        let wisp = |(step, slice): (usize, &Slice)| {
+            let place = step as f32;
+            let waver = (place * 0.43 + number as f32 * 2.1).sin() * (place * 0.19 + number as f32).cos();
+            let at = slice.root + slice.way * slice.long * (out + drift * slice.spread + 0.03 * waver);
+            let strong = (0.4 * slice.fresh + 0.8 * slice.old) * bright * (0.65 + 0.6 * waver);
+            (at, thick * (0.5 + 1.3 * slice.spread), deep.extend(strong))
+        };
+        glow.band(&slices.iter().enumerate().map(wisp).collect::<Vec<_>>(), 0.0, view);
+    }
+    let rim = |half: f32, color: Vec3| {
+        let point = |slice: &Slice| {
+            let strong = slice.fresh + 0.12 * slice.old;
+            (slice.root + slice.way * slice.long * 0.99, half * (0.35 + 0.65 * slice.fresh), color.extend(strong))
+        };
+        slices.iter().map(point).collect::<Vec<_>>()
+    };
+    glow.band(&rim(2.4, deep * 0.9), 0.4, view);
+    glow.band(&rim(0.8, deep * 3.5 + 2.0), 0.4, view);
+}
+
+/// A place on the way from the second of these to the third, on a curve that goes through all of them.
+fn smooth([before, from, to, after]: [Vec3; 4], share: f32) -> Vec3 {
+    let (one, two, three) = (to - before, before * 2.0 - from * 5.0 + to * 4.0 - after, from * 3.0 - before - to * 3.0 + after);
+    from + (one + (two + three * share) * share) * share * 0.5
+}
+
+/// It is there at once, and closes from its ends.
+fn draw_gash(gash: &Gash, view: &Transform, glow: &mut Quads) {
+    let left = 1.0 - gash.age / GASHES;
+    let deep = deep(gash.color) * gash.color.max_element();
+    let reach = gash.way * gash.half * (0.55 + 0.45 * left);
+    streak(gash.at, reach, 3.4 * left, deep * 0.9 * left, view, glow);
+    streak(gash.at, reach * 0.85, 1.0 * left, (deep * 4.0 + 4.0) * left, view, glow);
+    glow.spot(gash.at, 9.0 * left, view, (deep * 0.8 * left * left).extend(1.0));
+    streak(gash.at, view.right() * gash.half * 1.2 * left, 0.4 * left, deep * 1.4 * left, view, glow);
 }
 
 #[cfg(test)]
@@ -343,6 +700,16 @@ mod tests {
     }
 
     #[test]
+    fn two_blades_cross_where_they_look_like_it() {
+        let blade = |root: Vec3, way: Vec3| Stroke { root, way, edge: Vec3::Z, long: 17.0, hard: 0.0, age: 0.0 };
+        let one = blade(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.0).normalize());
+        let other = blade(Vec3::new(10.0, 0.0, 2.0), Vec3::new(-1.0, 1.0, 0.0).normalize());
+        assert!(meets(&one, &other).unwrap().distance(Vec3::new(5.0, 5.0, 1.0)) < 0.01);
+        assert!(meets(&one, &blade(Vec3::X * 60.0, Vec3::Y)).is_none());
+        assert!(meets(&one, &one).is_none(), "side by side they cross nowhere");
+    }
+
+    #[test]
     fn a_blade_costs_few_triangles() {
         let stroke = |turn: f32| Stroke {
             root: Vec3::ZERO,
@@ -353,11 +720,12 @@ mod tests {
             age: 0.02,
         };
         let strokes = (0..12).map(|step| stroke(step as f32 * 0.35)).collect();
-        let edges = Edges(vec![Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, strokes }]);
+        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, strokes };
+        let edges = Edges { each: vec![edge], gashes: Vec::new(), grinds: Vec::new() };
         let mut glow = Quads::default();
         let view = Transform::from_xyz(0.0, 30.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y);
         draw(&edges, |_| Vec3::ONE, 1.0, &view, &mut glow);
         let quads = glow.len();
-        assert!((60..260).contains(&quads), "{quads} quads");
+        assert!((60..900).contains(&quads), "{quads} quads");
     }
 }

@@ -128,6 +128,15 @@ pub enum EventKind {
     BladeSwung {
         strike: Strike,
     },
+    /// This mech's blade caught another's strike at this place, and both slid back.
+    Blocked {
+        by: usize,
+        at: Vec3Fp,
+    },
+    /// Its blade got too hot from that, and for a moment nothing is in the way of the next strike.
+    GuardBroken {
+        by: usize,
+    },
     /// This mech's blade met another's at this place, and both were thrown back.
     Clash {
         with: usize,
@@ -646,11 +655,11 @@ impl World {
                 sum.add(i64::from(nerve.dashed));
             }
             if *blade != Blade::default() {
-                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, cut } = blade;
+                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, reels, rest, cut } = blade;
                 sum.add(*stance as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
                 sum.add(target.map_or(-1, i64::from));
-                for value in [shift, windup, left, wait, still] {
+                for value in [shift, windup, left, wait, still, reels, rest] {
                     sum.add(i64::from(*value));
                 }
                 sum.fp(*heat);

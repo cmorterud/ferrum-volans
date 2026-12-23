@@ -14,7 +14,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{Blow, EventKind, Pour, PropKind, Weapon};
+use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -30,6 +30,10 @@ const SIDEWAYS: f32 = 0.6;
 const NOTICES: f32 = 1.1;
 /// How far to the right it goes while a beam burns, which is the side the gun is on.
 const ASIDE: f32 = 6.5;
+/// The same with a coil on the mech's back, which hides more: to the right, and up.
+const PAST_COIL: Vec2 = Vec2::new(15.0, 5.0);
+/// `CLOSE_UP` with a coil, so that the camera goes over it and not into it.
+const OVER_COIL: f32 = 27.0;
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -214,16 +218,24 @@ fn follow(
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // The mech's own back would hide its beam.
-    let aside = if mech.beam.is_some() { 1.0 } else { 0.0 };
+    let coil = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
+    let aside = match (coil, mech.beam.is_some()) {
+        (_, false) => 0.0,
+        // Only half the way while it is wound, which can take as long as the pilot likes.
+        (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,
+        _ => 1.0,
+    };
     chase.aside += (aside - chase.aside) * ease(if aside > chase.aside { 5.0 } else { 2.0 });
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
     let floor = sim.world.arena.floor.to_num::<f32>();
+    let (close_up, past) = if coil { (OVER_COIL, PAST_COIL) } else { (CLOSE_UP, Vec2::X * ASIDE) };
+    let past = past * chase.aside;
     let place = |share: f32| {
-        let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
+        let up = close_up + (view.camera_up - close_up) * share;
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
-            + look * Vec3::new(view.camera_side + ASIDE * chase.aside, 0.0, view.camera_back) * share;
+            + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back) * share;
         at.y = at.y.max(floor + CLEAR);
         at
     };

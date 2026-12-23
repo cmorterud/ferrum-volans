@@ -155,13 +155,14 @@ fn build(
     job: Option<Res<Job>>,
 ) {
     let Some(mut models) = models.filter(|_| built.is_none()) else { return };
-    let own = job.as_ref().and_then(|job| cast::look(&job.name));
-    if !own.is_none_or(|own| models.fetch(&assets, &own.kit)) || !models.is_ready() {
+    let name = job.as_ref().map_or("", |job| job.name.as_str());
+    let looks = paints::row(name).into_iter().chain(cast::look(name));
+    let all_here = looks.fold(true, |here, look| models.fetch(&assets, &look.kit) && here);
+    if !all_here || !models.is_ready() {
         return;
     }
     commands.insert_resource(Built);
     commands.run_system_cached(furnish);
-    let name = job.as_ref().map_or("", |j| j.name.as_str());
     if name == "clip" || name.starts_with("launch") {
         *stage = Stage::new(Scene::Launch, Vec3::new(0.0, 0.0, 330.0));
     }

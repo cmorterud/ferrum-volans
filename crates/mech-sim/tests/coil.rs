@@ -90,7 +90,7 @@ fn nothing_calls_it_back_but_a_stagger_or_the_afterburner() {
     let mut world = range(300);
     for tick in 0..260 {
         // A second press once it burns changes nothing.
-        let input = if tick < 210 || tick > 240 { hold(FIRE) } else { Input::default() };
+        let input = if !(210..=240).contains(&tick) { hold(FIRE) } else { Input::default() };
         world.step(&[input, still()]);
     }
     assert_eq!(world.beams.len(), 1);

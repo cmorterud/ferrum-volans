@@ -1641,6 +1641,8 @@ fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Tran
     let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
     // It closes to a thread before it is gone, and the first moment of it is the widest.
     let wide = opens * left * (1.0 + 0.5 * (-(now - ray.since) * 9.0).exp()) * ray.size;
+    // A wider beam has less glow around it for its size, or that would be all its pilot sees.
+    let halo = wide / ray.size.sqrt();
     let white = Vec3::splat(7.0);
     // Close together near the gun, where they are seen large.
     let places: Vec<f32> =
@@ -1653,7 +1655,7 @@ fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Tran
         };
         places.iter().map(|at| point(*at)).chain([point(long)]).collect::<Vec<_>>()
     };
-    glow.band(&line(18.0, 0.12, hot * 0.16), 0.3, view);
+    glow.band(&line(18.0 * halo / wide.max(0.01), 0.12, hot * 0.16), 0.3, view);
     glow.band(&line(9.0, 0.2, hot * 0.95), 1.0, view);
     glow.band(&line(3.6, 0.14, white), 1.0, view);
     let (right, up) = way.any_orthonormal_pair();
@@ -1671,8 +1673,8 @@ fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Tran
         glow.band(&(0..steps).map(thread).collect::<Vec<_>>(), 1.0, view);
     }
     let flicker = 1.0 + 0.12 * (now * 190.0).sin();
-    glow.spot(from, 9.0 * wide * flicker, view, hot.extend(1.0) * left);
-    glow.spot(from, 4.6 * wide, view, white.extend(1.0) * left);
+    glow.spot(from, 9.0 * halo * flicker, view, hot.extend(1.0) * left);
+    glow.spot(from, 4.6 * halo, view, white.extend(1.0) * left);
     if ray.lands {
         glow.spot(to, 17.0 * wide * flicker, view, (hot * 0.5).extend(1.0) * left);
         glow.spot(to, 7.0 * wide * flicker, view, (white * 0.8).extend(1.0) * left);

@@ -93,6 +93,16 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
     play branch "$folder" --profile --shots pictures || true
     if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile at $size is not complete."; tail -20 "$folder/log.txt"; fi
     { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
+    # The fight as it is played, where the picture shrinks while frames run late.
+    if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--keep-up* ]]; then
+      for way in "" --keep-up; do
+        folder="$out/fight-$size$way"
+        # shellcheck disable=SC2086 # No option at all is meant when it is empty.
+        play branch "$folder" --no-vsync --autotest "$seconds" $way || true
+        { echo; echo "At $size ${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$folder/log.txt" || echo 'no times')"; } >> "$out/summary.md"
+        grep -o 'the 3D picture is drawn.*' "$folder/log.txt" | sort | uniq -c >> "$out/summary.md" || true
+      done
+    fi
   done
   size="${GPU_PROFILE_SIZE:-1920x1080}"
 fi

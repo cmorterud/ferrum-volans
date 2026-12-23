@@ -50,12 +50,15 @@ pub struct Options {
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
+    /// With `autotest`, lets the picture shrink while frames run late, as in play. Otherwise it stays
+    /// as it is, so that times compare.
+    pub keep_up: bool,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
 }
 
 const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--plain] [--no-vsync]
-    [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT]]
+    [--autotest SECONDS [--shots FOLDER [--only-shots]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--no-window WIDTHxHEIGHT] [--shots FOLDER]";
 
 impl Options {
@@ -81,6 +84,7 @@ impl Options {
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
+                "--keep-up" => options.keep_up = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -89,7 +93,7 @@ impl Options {
             }
         }
         if options.profile {
-            if options.autotest.is_some() || options.only_shots || options.plain {
+            if options.autotest.is_some() || options.only_shots || options.plain || options.keep_up {
                 return Err("--profile goes with --no-window and --shots only".into());
             }
             return Ok(options);
@@ -102,6 +106,9 @@ impl Options {
         }
         if options.no_window.is_some() && options.autotest.is_none() {
             return Err("--no-window only works with --autotest: nobody could play it".into());
+        }
+        if options.keep_up && options.autotest.is_none() {
+            return Err("--keep-up only works with --autotest: play always does".into());
         }
         Ok(options)
     }
@@ -186,6 +193,7 @@ mod tests {
             "--rival no-such-design",
             "--autotest",
             "--autotest x",
+            "--keep-up",
             "--shots out",
             "--autotest 1 --only-shots",
             "--no-window 1920x1080",

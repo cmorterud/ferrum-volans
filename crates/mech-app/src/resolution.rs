@@ -202,7 +202,7 @@ fn fit(
     let (most, name) = MOST[resolution.chosen];
     let whole = (screen.as_vec2() * share(screen, most)).round().as_uvec2().max(UVec2::ONE);
     // Scripted runs are for comparing, and whoever wants every pixel gets it at any speed.
-    let keep_up = most.is_finite() && loading.ready && !options.scripted();
+    let keep_up = most.is_finite() && loading.ready && (options.keep_up || !options.scripted());
     let part = match (keep_up, took) {
         (true, Some(took)) => pace.next(took),
         _ => {
@@ -220,6 +220,8 @@ fn fit(
         }
     } else if size == resolution.size {
         return;
+    } else if options.keep_up {
+        info!("the 3D picture is drawn {} by {}", size.x, size.y);
     }
     (resolution.whole, resolution.size) = (whole, size);
     let (mut camera, mut target) = camera.into_inner();

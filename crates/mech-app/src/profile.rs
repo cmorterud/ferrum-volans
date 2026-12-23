@@ -15,10 +15,13 @@ use crate::{Options, loading::Loading};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::ecs::query::QueryFilter;
+use bevy::image::ImageSampler;
 use bevy::light::{DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilteringMethod};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::render_resource::{TextureFormat, WgpuFeatures};
+use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::detail::Details;
@@ -26,7 +29,7 @@ use mech_art::fx::FxMesh;
 use mech_art::shadows::Caster;
 use mech_art::surfaces::BattleMaterial;
 use mech_sim::{Event, EventKind, PropKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -78,6 +81,8 @@ enum Cut {
     Lamps,
     FillLights,
     Shading,
+    Bumps,
+    SlantedTextures,
     Buildings,
     Mechs,
     /// The one thing here that adds instead: what it costs more is what is saved now.
@@ -89,7 +94,7 @@ enum Cut {
     Everything,
 }
 
-const CUTS: [(Cut, &str); 23] = [
+const CUTS: [(Cut, &str); 25] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -104,6 +109,8 @@ const CUTS: [(Cut, &str); 23] = [
     (Cut::Lamps, "no lamps and flashes"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
+    (Cut::Bumps, "no normal maps"),
+    (Cut::SlantedTextures, "textures less sharp at a slant"),
     (Cut::Buildings, "no buildings, deck, props"),
     (Cut::Mechs, "no mechs"),
     (Cut::Distance, "every triangle, however far away"),
@@ -383,7 +390,16 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             undo.push(Box::new(move |world| world.resource_mut::<DirectionalLightShadowMap>().size = size));
         }
         Cut::Smoothing => swap(world, Msaa::Off, undo),
-        Cut::LessSmoothing => swap(world, Msaa::Sample2, undo),
+        Cut::LessSmoothing => {
+            // Few cards can't, and it would end the program on those.
+            let device = world.resource::<RenderDevice>().features();
+            let format = world.resource::<RenderAdapter>().get_texture_format_features(TextureFormat::Rgba16Float);
+            if device.contains(WgpuFeatures::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) && format.flags.sample_count_supported(2) {
+                swap(world, Msaa::Sample2, undo);
+            } else {
+                println!("profile: this card has no smoothing between none and all of it");
+            }
+        }
         Cut::DepthFirst => swap(world, DepthPrepass, undo),
         Cut::Bloom => take::<Bloom>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
@@ -397,21 +413,27 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Shading => {
             let mut drawn = world.query_filtered::<&MeshMaterial3d<StandardMaterial>, Without<Batch>>();
-            let used: Vec<_> = drawn.iter(world).map(|material| material.0.clone()).collect();
-            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
-            for handle in used {
-                if materials.get(&handle).is_none_or(|material| material.unlit) {
-                    continue;
-                }
-                if let Some(mut material) = materials.get_mut(&handle) {
-                    material.unlit = true;
-                }
-                undo.push(Box::new(move |world| {
-                    if let Some(mut material) = world.resource_mut::<Assets<StandardMaterial>>().get_mut(&handle) {
-                        material.unlit = false;
-                    }
-                }));
+            let used: HashSet<_> = drawn.iter(world).map(|material| material.0.id()).collect();
+            change::<StandardMaterial>(world, |id, _| used.contains(&id), |material| material.unlit = true, undo);
+        }
+        Cut::Bumps => {
+            change::<StandardMaterial>(world, |_, _| true, |material| material.normal_map_texture = None, undo);
+            change::<BattleMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
+        }
+        Cut::SlantedTextures => {
+            fn slanted(image: &Image) -> bool {
+                matches!(&image.sampler, ImageSampler::Descriptor(sampler) if sampler.anisotropy_clamp > LESS)
             }
+            const LESS: u16 = 4;
+            let how = |image: &mut Image| {
+                if let ImageSampler::Descriptor(sampler) = &mut image.sampler {
+                    sampler.anisotropy_clamp = LESS;
+                }
+            };
+            change::<Image>(world, |_, image| image.data.is_some() && slanted(image), how, undo);
+            // These hold on to the pictures as they were until they are made again.
+            change::<StandardMaterial>(world, |_, _| true, |_| (), undo);
+            change::<BattleMaterial>(world, |_, _| true, |_| (), undo);
         }
         Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
@@ -429,6 +451,28 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             }
         }
     }
+}
+
+/// Changes the assets of a kind for now that `which` says yes to.
+fn change<A: Asset + Clone>(
+    world: &mut World,
+    which: impl Fn(AssetId<A>, &A) -> bool,
+    how: impl Fn(&mut A),
+    undo: &mut Vec<Undo>,
+) {
+    let mut assets = world.resource_mut::<Assets<A>>();
+    let was: Vec<_> = assets.iter().filter(|(id, asset)| which(*id, asset)).map(|(id, asset)| (id, asset.clone())).collect();
+    for (id, asset) in &was {
+        let mut asset = asset.clone();
+        how(&mut asset);
+        let _ = assets.insert(*id, asset);
+    }
+    undo.push(Box::new(move |world| {
+        let mut assets = world.resource_mut::<Assets<A>>();
+        for (id, asset) in was {
+            let _ = assets.insert(id, asset);
+        }
+    }));
 }
 
 fn camera(world: &mut World) -> Option<Entity> {

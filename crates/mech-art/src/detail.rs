@@ -146,6 +146,10 @@ pub(crate) fn simpler(mesh: &Mesh) -> Vec<(f32, Mesh)> {
             continue;
         }
         before = left.len();
+        if left.is_empty() {
+            // All of it is too small to see. A mesh can't be empty, so this one has no size.
+            left = vec![indices[0]; 3];
+        }
         for triangle in left.as_chunks_mut::<3>().0 {
             let [a, b, c] = triangle.map(|corner| Vec3::from(at[corner as usize]));
             let facing = (b - a).cross(c - a).normalize_or_zero();
@@ -218,6 +222,7 @@ mod tests {
         let bolts = bolt.indices().unwrap().len();
         plate.merge(&bolt).unwrap();
         let versions = simpler(&plate);
+        assert_eq!(simpler(&bolt).last().unwrap().1.indices().unwrap().len(), 3);
         let (error, simple) = &versions[0];
         assert_eq!(*error, ERRORS[0]);
         assert!(simple.indices().unwrap().len() <= plate.indices().unwrap().len() - bolts);

@@ -2,7 +2,7 @@
 
 use crate::ROOT;
 use crate::kit::{Kit, Wanted};
-use crate::mech::{Mech, Piece};
+use crate::mech::{Drive, Mech, Piece};
 use crate::places::Own;
 use crate::scars::Scars;
 use crate::shape::Shape;
@@ -244,6 +244,47 @@ impl Workshop<'_> {
         }
         commands.entity(owner).insert(Mech::new(pieces));
         owner
+    }
+
+    /// A mech that never moves again, for scenery: one mesh for each of its materials, by name. It faces -z.
+    /// Pieces whose names begin with one of `lost` are gone.
+    pub fn still(&self, kit: &Kit, drive: Drive, lost: &[&str]) -> Vec<(String, Mesh)> {
+        let files = [&self.models.mech, &self.models.parts].map(|file| self.gltfs.get(file).expect("loaded"));
+        let known = files.map(names);
+        let node = |h: &Handle<GltfNode>| self.nodes.get(h).expect("loaded");
+        let hangs_from = |own: usize, name: &str, model: &str| {
+            let parent = files[own].named_nodes.iter().find(|(_, h)| node(h).children.iter().any(|c| node(c).name == model));
+            parent.map(|(parent, _)| on_the_side_of(name, plain(parent)))
+        };
+        let [default, own] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        let wanted = kit.pieces(default, own);
+        let pieces = wanted.iter().map(|Wanted { own, model, name, build }| Piece {
+            name: name.clone(),
+            parent: hangs_from(usize::from(*own), name, model),
+            rest: node(&files[usize::from(*own)].named_nodes[model.as_str()]).transform.translation,
+            bulk: build.bulk,
+            entity: Entity::PLACEHOLDER,
+            shape: Arc::default(),
+            scars: 0,
+        });
+        let mut mech = Mech::new(pieces.collect());
+        mech.drive = drive;
+        (0..300).for_each(|_| mech.step(1.0 / 60.0));
+        let mut whole: Vec<(String, Mesh)> = Vec::new();
+        for (name, _, place) in mech.placed().filter(|(name, ..)| !lost.iter().any(|lost| name.starts_with(lost))) {
+            let Some(Wanted { own, model, .. }) = wanted.iter().find(|wanted| wanted.name == name) else { continue };
+            let from = usize::from(*own);
+            let mesh = node(&files[from].named_nodes[model.as_str()]).mesh.as_ref().and_then(|mesh| self.gmeshes.get(mesh));
+            for part in mesh.into_iter().flat_map(|mesh| &mesh.primitives) {
+                let slot = slot(&known[from], part);
+                let Some(mesh) = self.meshes.get(&part.mesh).map(|mesh| mesh.clone().transformed_by(place)) else { continue };
+                match whole.iter_mut().find(|(its, _)| its == slot) {
+                    Some((_, all)) => all.merge(&mesh).expect("the pieces of a mech have the same attributes"),
+                    None => whole.push((slot.to_string(), mesh)),
+                }
+            }
+        }
+        whole
     }
 
     /// Colony pieces at the places given, under `parent`.

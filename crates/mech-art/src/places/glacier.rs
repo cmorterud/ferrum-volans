@@ -4,7 +4,10 @@
 use super::{Arena, Backdrop, Scenery};
 use crate::{
     fx::Dice,
-    glacier as shapes, heavens, ice, shadows,
+    glacier as shapes, heavens, ice,
+    kit::Kit,
+    mech::Drive,
+    shadows,
     surfaces::{self, FrostMaterial},
 };
 use bevy::{
@@ -88,6 +91,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let mountains = scenery.workshop.meshes.add(shapes::mountains(2_300.0, 17_000.0));
     commands.spawn((Mesh3d(mountains), MeshMaterial3d(rock), NotShadowCaster, NotShadowReceiver, ChildOf(parent)));
     front(scenery, commands, parent, &ice, arena.half);
+    giant(scenery, commands, parent);
 
     let probe = heavens::probe(|way| {
         let up = way.y.max(0.0);
@@ -125,6 +129,29 @@ fn lights(commands: &mut Commands, parent: Entity) {
         Transform::default().looking_to(-Vec3::new(0.45, 1.0, 0.35), Vec3::Y),
         ChildOf(parent),
     ));
+}
+
+/// A war machine six hundred metres tall that the ice closed on long ago. It stands in the cliffs behind the
+/// enemy's side, against the sunset, and out of reach.
+fn giant(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
+    let kit = Kit { head: "lookout", torso: "rampart", legs: "buttress", arms: "stonemason", ..default() };
+    let stance = Drive { lean: Vec2::new(13.0, 5.0), look: -24.0, aim: 1.0, ..default() };
+    let stand = Transform::from_xyz(-850.0, -75.0, -1400.0)
+        .with_rotation(Quat::from_rotation_y(PI + 0.42) * Quat::from_rotation_z(-0.07))
+        .with_scale(Vec3::splat(38.0));
+    let (textures, scars) = (&scenery.workshop.models.textures, &scenery.workshop.scars);
+    let paints = |name: &str| surfaces::long_dead(name, textures, scars);
+    // Small things, and what used to glow, can't be told from here.
+    let parts = scenery
+        .workshop
+        .still(&kit, stance, &["rack"])
+        .into_iter()
+        .filter(|(name, _)| !matches!(name.as_str(), "decal" | "heat"));
+    let parts: Vec<_> = parts.map(|(name, mesh)| (scenery.frost.add(paints(&name)), mesh)).collect();
+    for (paint, mesh) in parts {
+        let mesh = Mesh3d(scenery.workshop.meshes.add(mesh));
+        commands.spawn((mesh, MeshMaterial3d(paint), stand, NotShadowCaster, NotShadowReceiver, ChildOf(parent)));
+    }
 }
 
 /// Where play ends, the glacier stands on higher ground: cliffs of ice, one row behind another.

@@ -93,17 +93,15 @@ fn play(mut world: World, seed: u32) -> Run {
 
 /// The stand-in is no great player, so it doesn't win every time. Whatever somebody has built has to be able to.
 #[test]
-fn it_can_be_won_and_lost_with_any_mech() {
+fn it_can_be_won_with_any_mech_and_lost() {
     let heavy = [(Slot::Torso, "rampart"), (Slot::Arms, "stonemason"), (Slot::Legs, "buttress"), (Slot::Engines, "thunderhead")];
     let light = [(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")];
-    std::thread::scope(|scope| {
-        for items in [&[][..], &heavy, &light, &[(Slot::RightHand, "daybreaker")]] {
-            scope.spawn(move || {
-                let won = (1..=24).filter(|seed| play(made_of(items), *seed).won).count();
-                assert!((4..24).contains(&won), "{items:?}: won {won} of 24");
-            });
-        }
+    let won: Vec<usize> = std::thread::scope(|scope| {
+        let all = [&[][..], &heavy, &light, &[(Slot::RightHand, "daybreaker")]]
+            .map(|items| scope.spawn(move || (1..=24).filter(|seed| play(made_of(items), *seed).won).count()));
+        all.map(|mech| mech.join().unwrap()).into()
     });
+    assert!(won.iter().all(|won| *won >= 4) && won.iter().sum::<usize>() < 4 * 24 - 8, "won {won:?} of 24 each");
 }
 
 #[test]

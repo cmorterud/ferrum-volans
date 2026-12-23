@@ -157,10 +157,7 @@ if __name__ == "__main__":
         import parts
         reset()
         made = parts.build_parts()
-        groups = {}
-        for p in made:
-            groups.setdefault((p.name.split("/")[0], p.name[-1]), []).append(p)
-        export(made, out / "parts.glb", 1.6, 24, 1.1, groups=list(groups.values()), mech=mech.build_parts())
+        export(made, out / "parts.glb", 1.6, 24, 1.1, groups=parts.seen_together(made), mech=mech.build_parts())
     if "great" in what:
         import great
         import mech

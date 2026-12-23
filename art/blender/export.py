@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -136,7 +136,8 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
-        "mech", "colony", "arena", "props", "parts", "great", "shipfall", "drum", "refinery", "forge", "tether", "headlong", "drift",
+        "mech", "colony", "arena", "props", "parts", "great", "trestle", "shipfall", "drum", "refinery", "forge",
+        "tether", "headlong", "drift",
     ]
     if "mech" in what:
         import mech
@@ -165,6 +166,11 @@ if __name__ == "__main__":
         import mech
         reset()
         export(great.build_parts(), out / "great.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "trestle" in what:
+        import mech
+        import trestle
+        reset()
+        export(trestle.build_parts(), out / "trestle.glb", 1.6, 24, 1.1, mech=mech.build_parts())
     if "shipfall" in what:
         import shipfall
         reset()

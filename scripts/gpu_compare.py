@@ -6,6 +6,7 @@
 
 import csv
 import pathlib
+import re
 import sys
 
 ROWS = [("p50, ms", "p50_ms"), ("**p99, ms**", "p99_ms"), ("slowest, ms", "max_ms"), ("average fps", "average_fps")]
@@ -38,12 +39,20 @@ def arenas(folder, branch):
     others = {name: runs for name in names if (runs := rounds(folder, f"arena-{name}"))}
     if not others:
         return []
-    lines = ["", "The same run in the branch's other arenas, a battle, a mission, and a duel with two beam cannons:", ""]
+    lines = ["", "The branch in other fights: arenas, mechs, battles and missions:", ""]
     lines += [f"| | first arena | {' | '.join(others)} |", "|---|---:|" + "---:|" * len(others)]
     for label, column in ROWS:
         cells = [f"{average(values(runs, column)):.2f}" for runs in [branch, *others.values()]]
         lines.append(f"| {label} | {' | '.join(cells)} |")
+    lines += ["", "Their slowest frames, and where in the run they were (60 ticks are a second):", ""]
+    lines += [f"- {name}: {slowest}" for name in others for slowest in slowest_frames(folder / f"arena-{name}-1" / "log.txt")]
     return lines
+
+
+def slowest_frames(path):
+    """What the game says of its slowest frames at the end of a run, if it does."""
+    log = path.read_text(errors="replace") if path.exists() else ""
+    return re.findall(r"slowest frames: (.*)", log)[-1:]
 
 
 def report(folder):

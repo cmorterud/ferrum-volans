@@ -15,6 +15,8 @@ const SETTLE: Duration = Duration::from_secs(3);
 const LINE: Duration = Duration::from_secs(10);
 /// A frame this long is felt as a freeze, and is logged on its own.
 const FREEZE: Duration = Duration::from_millis(50);
+/// How many of the slowest frames a run names at its end.
+const WORST: usize = 5;
 pub const FILE: &str = "logs/frame-times.csv";
 
 /// A run of frames boiled down.
@@ -55,6 +57,8 @@ pub struct FrameStats {
     line: Vec<Duration>,
     line_length: Duration,
     all: Vec<Duration>,
+    /// The slowest frames, slowest first, and the tick near which each was.
+    worst: Vec<(Duration, u32)>,
     /// The last few seconds, for the screen.
     pub recent: Summary,
     since_shown: Duration,
@@ -128,6 +132,7 @@ fn measure(
         stats.measured = Some(look.shown);
         stats.settled = Duration::ZERO;
         stats.all.clear();
+        stats.worst.clear();
         stats.line.clear();
         stats.line_length = Duration::ZERO;
     }
@@ -142,6 +147,7 @@ fn measure(
     if frame > FREEZE && frame.as_secs_f64() * 1000.0 > stats.recent.p50 * 2.5 {
         warn!("a frame took {:.0} ms, near tick {}", frame.as_secs_f64() * 1000.0, sim.world.tick);
     }
+    keep_worst(&mut stats.worst, frame, sim.world.tick);
     stats.all.push(frame);
     stats.line.push(frame);
     stats.line_length += frame;
@@ -161,6 +167,14 @@ fn measure(
     }
 }
 
+fn keep_worst(worst: &mut Vec<(Duration, u32)>, frame: Duration, tick: u32) {
+    let slower = worst.partition_point(|(other, _)| *other >= frame);
+    if slower < WORST {
+        worst.insert(slower, (frame, tick));
+        worst.truncate(WORST);
+    }
+}
+
 /// The whole run, once, on the way out.
 fn finish(
     mut exits: MessageReader<AppExit>,
@@ -173,6 +187,8 @@ fn finish(
     }
     let summary = stats.whole_run();
     info!("whole run, {:.0} s of play: {summary}", summary.seconds);
+    let worst = stats.worst.iter().map(|(frame, tick)| format!("{:.1} ms near tick {tick}", frame.as_secs_f64() * 1000.0));
+    info!("slowest frames: {}", worst.collect::<Vec<_>>().join(", "));
     write_line(&mut stats.file, "run", summary, window.single().ok(), offscreen.as_deref());
 }
 
@@ -189,5 +205,15 @@ mod tests {
         assert_eq!((summary.p50, summary.p99, summary.max), (10.0, 100.0, 100.0));
         assert_eq!(Summary::of(&[]), Summary::default());
         assert_eq!(Summary::of(&[Duration::from_millis(5)]).p99, 5.0);
+    }
+
+    #[test]
+    fn the_slowest_frames_are_kept_with_where_they_were() {
+        let mut worst = Vec::new();
+        for (tick, ms) in [9, 30, 10, 12, 11, 33, 8, 13].into_iter().enumerate() {
+            keep_worst(&mut worst, Duration::from_millis(ms), tick as u32);
+        }
+        let ms: Vec<_> = worst.iter().map(|(frame, tick)| (frame.as_millis(), *tick)).collect();
+        assert_eq!(ms, [(33, 5), (30, 1), (13, 7), (12, 3), (11, 4)]);
     }
 }

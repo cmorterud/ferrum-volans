@@ -19,7 +19,7 @@
 # GPU_PROFILE_IN="drum landfall" picks others. Its tables go under the comparison.
 #
 # GPU_PROFILE_WHAT=mechs times mechs instead of arenas: a duel of each signature mech with itself, each ace in the last of
-# their three mechs, battles that an ace turns up in, and the missions. Then it profiles the two slowest of the duels.
+# their three mechs, battles that an ace turns up in, and the missions. Then it profiles the slowest of the duels and a battle.
 #
 # With every arena that comes to about 50 minutes, and the workflow gives up after 60: whoever adds a run here has to
 # look at both.
@@ -135,8 +135,8 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   slowest=$(for name in "${duels[@]}"; do
     awk -F, -v name="$name" '$3 == "run" { p99 = $8 } END { if (p99) print p99, name }' \
       "$out/arena-$name-1/logs/frame-times.csv" 2> /dev/null || true
-  done | sort -rn | head -2 | cut -d' ' -f2)
-  for name in $slowest; do
+  done | sort -rn | head -1 | cut -d' ' -f2)
+  for name in $slowest battle; do
     echo "Profile of $name"
     mkdir -p "$out/profile-$name/pictures"
     # shellcheck disable=SC2086

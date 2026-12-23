@@ -81,6 +81,7 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::FrozenSea => Place::FrozenSea,
     }
 }
 

@@ -46,6 +46,7 @@ impl Plugin for ArtPlugin {
             "models/shipfall.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl"
+            "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -64,6 +65,8 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::FrostMaterial>::default(),
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
+            MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
+            MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()

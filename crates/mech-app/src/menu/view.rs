@@ -35,6 +35,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/colony.jpg"),
             card: include_bytes!("../../assets/places/colony-card.jpg"),
         },
+        Place::FrozenSea => Showing {
+            name: "Frozen sea",
+            about: "Open ice, a few great waves that froze as they broke, and a black hole pulling a star apart. Made for duels.",
+            from: Vec3::new(-150.0, 74.0, 700.0),
+            to: Vec3::new(-60.0, 150.0, 0.0),
+            picture: include_bytes!("../../assets/places/frozen-sea.jpg"),
+            card: include_bytes!("../../assets/places/frozen-sea-card.jpg"),
+        },
         Place::Shipfall => Showing {
             name: "Shipfall",
             about: "A warship 1.4 km long that broke its back on an ice moon. Steam vents throw up any mech that stands in them.",

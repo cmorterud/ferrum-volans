@@ -1,7 +1,10 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod black_hole;
+pub mod frozen_sea;
 pub mod shipfall;
+mod swell;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -25,6 +28,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
@@ -33,6 +38,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::FrozenSea => (None, frozen_sea::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -45,6 +51,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::FrozenSea => frozen_sea::sun(),
         }
     }
 }
@@ -176,6 +183,8 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    hole: ResMut<'w, Assets<black_hole::HoleMaterial>>,
+    sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -193,6 +202,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

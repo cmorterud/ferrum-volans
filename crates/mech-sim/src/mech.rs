@@ -160,6 +160,8 @@ pub struct Mech {
     pub chest: Mount,
     /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
     pub beam: Option<Vec3Fp>,
+    /// The ways the middles of its fans of beams point, right hand and left, while they burn.
+    pub fans: [Vec3Fp; 2],
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -215,6 +217,7 @@ impl Mech {
             weapons: Default::default(),
             flares: Mount::default(),
             chest: Mount::default(),
+            fans: [Vec3Fp::ZERO; 2],
             beam: None,
             loadout,
             quick_pressed: 0,

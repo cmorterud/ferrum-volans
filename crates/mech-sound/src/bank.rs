@@ -90,6 +90,13 @@ pub enum Sound {
     Whistle,
     /// A shell opening in the air, and what was in it burning.
     Shower,
+    /// A rail gun: air torn by a slug that is gone before it is heard.
+    Rail,
+    /// Lightning gathering, and leaping.
+    Crackle,
+    Bolt,
+    /// A fan of beams, opening and closing.
+    Fan,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -184,6 +191,10 @@ impl Sound {
         Self::Scatter,
         Self::Whistle,
         Self::Shower,
+        Self::Rail,
+        Self::Crackle,
+        Self::Bolt,
+        Self::Fan,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -216,6 +227,10 @@ impl Sound {
             Self::Scatter => Manner { dips: Some((0.6, 0.2)), ..manner(1.15, 0.1, 3, 4.0) },
             Self::Whistle => manner(0.5, 0.05, 5, 1.6),
             Self::Shower => manner(0.75, 0.1, 3, 2.2),
+            Self::Rail => great(1.4, 2, (0.35, 0.5)),
+            Self::Crackle => manner(0.55, 0.05, 3, 2.0),
+            Self::Bolt => Manner { dips: Some((0.6, 0.2)), ..manner(1.1, 0.05, 3, 3.6) },
+            Self::Fan => manner(0.85, 0.05, 3, 3.0),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -298,6 +313,10 @@ impl Sound {
             Self::Scatter => 2.0,
             Self::Whistle => 1.7,
             Self::Shower => 1.8,
+            Self::Rail => 2.8,
+            Self::Crackle => 0.55,
+            Self::Bolt => 1.7,
+            Self::Fan => 2.4,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -524,6 +543,55 @@ impl Sound {
                 sheet.crackle(1.0, 170.0, 0.9);
                 sheet.rise(0.5, (3_200.0, 1_200.0, 0.8), (0.12, 0.7));
                 sheet.drive(1.8);
+            }
+            Self::Rail => {
+                // A crack like a whip as wide as a street, metal ringing under it, and a floor that drops away.
+                sheet.crack(2.2, 0.003);
+                sheet.tone(1.2, |age| slide(age, 2_300.0, 70.0, 0.022), (0.001, 0.1), 2.4);
+                sheet.drop(2.0, (210.0, 27.0, 0.05), (0.0015, 0.36));
+                sheet.rush(2.0, (9_500.0, 700.0, 0.07), (0.001, 0.14));
+                sheet.ring(0.5, 118.0, 11, 0.6);
+                sheet.rumble(1.3, 0.9);
+                // The air falls back in behind it.
+                sheet.rise(0.7, (4_200.0, 500.0, 0.6), (0.14, 0.5));
+                let mut bolt = Sheet::new(0.7, 4_410);
+                bolt.crack(0.8, 0.004);
+                bolt.drop(0.8, (160.0, 60.0, 0.04), (0.002, 0.1));
+                bolt.ring(0.45, 240.0, 7, 0.14);
+                sheet.lay(&bolt, 1.05, 0.55);
+                sheet.drive(2.6);
+                sheet.echo(0.31, 0.3);
+            }
+            Self::Crackle => {
+                sheet.crackle(1.6, 260.0, 0.45);
+                sheet.tone(0.35, |age| 180.0 + 900.0 * (age / 0.45).min(1.0).powi(2), (0.3, 0.05), 2.2);
+                sheet.rise(0.5, (1_800.0, 6_000.0, 0.45), (0.35, 0.05));
+                sheet.drive(2.0);
+            }
+            Self::Bolt => {
+                sheet.crack(1.8, 0.004);
+                sheet.crackle(1.9, 380.0, 0.22);
+                sheet.rush(2.0, (8_800.0, 900.0, 0.08), (0.001, 0.13));
+                sheet.drop(1.3, (140.0, 40.0, 0.06), (0.002, 0.22));
+                sheet.tone(0.6, |age| slide(age, 1_300.0, 120.0, 0.05), (0.001, 0.12), 2.8);
+                sheet.rumble(0.9, 0.7);
+                sheet.drive(2.6);
+            }
+            Self::Fan => {
+                // A glow, then a chord of thin notes that spreads apart and comes together again.
+                let open = |age: f32| (((age - 0.35) / 1.7).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+                let swell = |age: f32| (age / 0.35).min(1.0).powi(2) * (1.0 - ((age - 2.0) / 0.25).clamp(0.0, 1.0));
+                sheet.rise(0.5, (900.0, 5_200.0, 0.3), (0.3, 0.12));
+                for (note, spread) in [(196.0, -0.16), (293.0, -0.05), (440.0, 0.07), (660.0, 0.19)] {
+                    let mut phase = Phase::default();
+                    sheet.layer(|age, _| 0.34 * swell(age) * phase.sine(note * (1.0 + spread * open(age)), RATE));
+                }
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| {
+                    let hiss = soft.run(noise.next(), share(1_500.0 + 3_500.0 * open(age), RATE));
+                    1.5 * hiss * if age < 0.35 { 0.1 } else { swell(age) }
+                });
+                sheet.drive(2.2);
             }
             Self::GatesOpen => {
                 // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.

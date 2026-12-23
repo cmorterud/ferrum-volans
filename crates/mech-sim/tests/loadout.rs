@@ -98,6 +98,9 @@ fn every_item_is_sound() {
                     Weapon::Beam => "beam_",
                     Weapon::Scatter => "scatter_",
                     Weapon::Rocket => "volley_",
+                    Weapon::Rail => "rail_",
+                    Weapon::Arc => "arc_",
+                    Weapon::Fan => "fan_",
                     Weapon::Mortar => "mortar_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",
                 };

@@ -5,6 +5,7 @@
 //! [`World::checksum`], and a [`World`] can be cloned and stepped again from the copy, which is
 //! what rollback needs if online play ever comes.
 
+mod arcs;
 pub mod arena;
 mod beam;
 mod body;
@@ -12,6 +13,7 @@ mod bot;
 mod breach;
 mod combat;
 mod crust;
+mod fan;
 mod flares;
 mod gates;
 mod lanes;
@@ -22,6 +24,7 @@ mod melts;
 pub mod parts;
 mod places;
 mod props;
+mod rail;
 mod salvo;
 mod storm;
 mod surge;

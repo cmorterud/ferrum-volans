@@ -215,6 +215,23 @@ impl Volley {
                 Fp::ZERO,
                 own.cluster_recoil,
             ),
+            Weapon::Rail => (
+                1.0,
+                own.rail_damage,
+                own.rail_impact,
+                own.rail_charge + own.rail_reload,
+                Fp::ZERO,
+                own.rail_charge,
+                own.rail_recoil,
+            ),
+            // Just the first it leaps to.
+            Weapon::Arc => (1.0, own.arc_damage, own.arc_impact, own.arc_reload, Fp::ZERO, own.arc_windup, Fp::ZERO),
+            // What one of its beams does that stays on a mech from first to last.
+            Weapon::Fan => {
+                let bites = own.fan_burn * TICKS_PER_SECOND / i32::from(mech_sim::BITE);
+                let (damage, impact) = (own.fan_damage * bites, own.fan_impact * bites);
+                (whole(own.fan_beams), damage, impact, own.fan_reload, Fp::ZERO, own.fan_windup, Fp::ZERO)
+            }
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -368,9 +385,14 @@ mod tests {
                                 EventKind::Launched { .. }
                                     | EventKind::Lobbed { .. }
                                     | EventKind::Hit { weapon: Weapon::Beam, .. }
+                                    | EventKind::Pierced { .. }
+                                    | EventKind::Arced { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();
+                    if loadout.weapon(slot) == Weapon::Fan {
+                        fired = fired.max(world.beams.len());
+                    }
                 }
                 assert_eq!(fired as f32, find(&figures, "Shots").now, "{} in {}", item.id, slot.id());
             }

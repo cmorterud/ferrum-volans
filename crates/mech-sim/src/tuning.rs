@@ -240,6 +240,40 @@ tuning! {
         cluster_blast = "12", "0" ..= "60" by "1" "m", "CLUSTER SHELL: reach of each blast";
         cluster_recoil = "26", "0" ..= "200" by "2" "m/s", "CLUSTER SHELL: how hard a shot shoves the shooter";
     }
+    rail {
+        rail_charge = "1.2", "0" ..= "5" by "0.05" "s", "RAIL GUN: held this long, it fires. The line shows for as long, which is the warning";
+        rail_reload = "4.5", "0.1" ..= "30" by "0.1" "s", "RAIL GUN: from one shot to when it can charge again";
+        rail_damage = "860", "0" ..= "5000" by "20" "armor", "RAIL GUN: damage to everybody on the line";
+        rail_impact = "110", "0" ..= "500" by "2" "impact", "RAIL GUN: how far that goes toward a stagger";
+        rail_push = "90", "0" ..= "200" by "2" "m/s", "RAIL GUN: how hard it shoves them";
+        rail_recoil = "90", "0" ..= "200" by "2" "m/s", "RAIL GUN: how hard a shot shoves the shooter";
+        rail_turn = "55", "0" ..= "720" by "1" "deg/s", "RAIL GUN: how fast it swings to the aim while it charges. Lower is easier to dodge";
+        rail_reach = "2000", "50" ..= "4000" by "50" "m", "RAIL GUN: how far it reaches";
+    }
+    arc {
+        arc_windup = "0.45", "0" ..= "3" by "0.05" "s", "LIGHTNING: it crackles this long before it leaps, which is the warning";
+        arc_reload = "2.6", "0.1" ..= "30" by "0.1" "s", "LIGHTNING: from one bolt to the next";
+        arc_reach = "280", "10" ..= "1500" by "10" "m", "LIGHTNING: how far it leaps from the gun";
+        arc_jump = "90", "0" ..= "500" by "5" "m", "LIGHTNING: how far it leaps from one enemy to the next";
+        arc_jumps = "6", "0" ..= "30" by "1" "", "LIGHTNING: how many more it leaps to";
+        arc_keeps = "85", "0" ..= "100" by "5" "% of the last", "LIGHTNING: what is left of it after each leap";
+        arc_damage = "250", "0" ..= "2000" by "10" "armor", "LIGHTNING: damage to the first";
+        arc_impact = "30", "0" ..= "500" by "1" "impact", "LIGHTNING: how far that goes toward a stagger";
+        arc_drain = "14", "0" ..= "100" by "1" "energy", "LIGHTNING: what it takes out of the target's tank";
+    }
+    fan {
+        fan_windup = "0.35", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns";
+        fan_burn = "1.7", "0.1" ..= "10" by "0.1" "s", "FAN: from burning as one beam, to wide open, to one again";
+        fan_reload = "4.6", "0.1" ..= "30" by "0.1" "s", "FAN: from one to the next";
+        fan_beams = "8", "1" ..= "24" by "1" "", "FAN: beams in it";
+        fan_wide = "46", "0" ..= "170" by "2" "deg", "FAN: how wide it opens";
+        fan_turn = "34", "0" ..= "720" by "1" "deg/s", "FAN: how fast it swings to the aim. Lower is easier to dodge";
+        fan_tilt = "6", "0" ..= "720" by "1" "deg/s", "FAN: the same up and down. It lies flat, so that is the way out of it";
+        fan_reach = "420", "10" ..= "2000" by "10" "m", "FAN: how far it reaches";
+        fan_damage = "20", "0" ..= "1000" by "1" "armor", "FAN: damage of each beam, 12 times a second";
+        fan_impact = "3", "0" ..= "500" by "1" "impact", "FAN: how far each of those goes toward a stagger";
+        fan_push = "1", "0" ..= "200" by "1" "m/s", "FAN: how hard each of those shoves the target";
+    }
     gates {
         gates_weak = "150", "100" ..= "300" by "5" "% of normal", "CHEST GUNS: what a hit does while the gates are open";
     }

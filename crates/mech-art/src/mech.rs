@@ -55,6 +55,12 @@ pub struct Drive {
     pub tubes: f32,
     /// How fast the drums on the shoulders turn, 0 to 1.
     pub drums: f32,
+    /// How far the bolt of a rail gun has slid back, 0 to 1.
+    pub bolt: f32,
+    /// How fast the ring of a lightning gun turns, and how far the arms of a fan of beams are open, 0 to 1,
+    /// both for the right hand and the left.
+    pub rotors: [f32; 2],
+    pub fans: [f32; 2],
 }
 
 type Joint = (&'static str, [f32; 3]);
@@ -260,6 +266,7 @@ pub struct Mech {
     turned: f32,
     chest_turned: f32,
     drums_turned: f32,
+    rotors_turned: [f32; 2],
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
     planted: f32,
     /// How the engines are swung from where the stance has them, right and left.
@@ -378,6 +385,7 @@ impl Mech {
             turned: 0.0,
             chest_turned: 0.0,
             drums_turned: 0.0,
+            rotors_turned: [0.0; 2],
             planted: 1.0,
             swing: [Quat::IDENTITY; 2],
         };
@@ -400,6 +408,7 @@ impl Mech {
         self.points = other.points;
         (self.planted, self.swing) = (other.planted, other.swing);
         (self.turned, self.chest_turned, self.drums_turned) = (other.turned, other.chest_turned, other.drums_turned);
+        self.rotors_turned = other.rotors_turned;
     }
 
     fn want(&self, n: &Node) -> Vec3 {
@@ -417,7 +426,7 @@ impl Mech {
             return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "barrel", "drum", "tubes"].iter().any(|part| n.base.starts_with(part)) {
+        if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan"].iter().any(|part| n.base.starts_with(part)) {
             return Vec3::ZERO;
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
@@ -487,6 +496,9 @@ impl Mech {
         self.turned = (self.turned + dt * 26.0 * self.drive.barrels) % std::f32::consts::TAU;
         self.chest_turned = (self.chest_turned + dt * 34.0 * self.drive.chest) % std::f32::consts::TAU;
         self.drums_turned = (self.drums_turned + dt * 9.0 * self.drive.drums) % std::f32::consts::TAU;
+        for (turned, speed) in self.rotors_turned.iter_mut().zip(self.drive.rotors) {
+            *turned = (*turned + dt * 30.0 * speed) % std::f32::consts::TAU;
+        }
         self.flash = (self.flash - dt * 5.0).max(0.0);
         self.spin += dt * (2.0 + 70.0 * self.drive.thrust.max(self.drive.charge * 0.7).min(1.4));
         for i in 0..self.nodes.len() {
@@ -589,7 +601,10 @@ impl Mech {
         self.nodes[great].world = gun;
         for i in 0..self.nodes.len() {
             if self.nodes[i].parent == Some(great) {
-                self.nodes[i].world = gun * Affine3A::from_rotation_translation(self.local(&self.nodes[i]), self.nodes[i].rest);
+                self.nodes[i].world = gun * {
+                    let n = &self.nodes[i];
+                    Affine3A::from_rotation_translation(self.local(n), n.rest + self.slid(n))
+                };
             }
         }
 
@@ -622,6 +637,11 @@ impl Mech {
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
             "barrels" => Quat::from_rotation_z(self.turned),
             "drum" => Quat::from_rotation_z(if n.left { -self.drums_turned } else { self.drums_turned }),
+            "rotor" => Quat::from_rotation_z(self.rotors_turned[usize::from(n.left)]),
+            "fan0" | "fan1" => {
+                let side = if (n.base == "fan0") == n.left { 1.0 } else { -1.0 };
+                Quat::from_rotation_y(side * FAN_ARMS * self.drive.fans[usize::from(n.left)])
+            }
             // Two bundles that turn against each other.
             "chestgun" => Quat::from_rotation_z(if n.left { -self.chest_turned } else { self.chest_turned }),
             "gate_upper" => Quat::from_rotation_x(UPPER_GATE * swung(self.drive.gates)),
@@ -636,6 +656,7 @@ impl Mech {
             // They come out once the gates are out of their way.
             "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
+            "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
             _ => Vec3::ZERO,
         }
@@ -810,6 +831,9 @@ const GUNS_OUT: f32 = 1.1;
 /// How far a barrel slides back, and mortar tubes down along their own axis, in metres.
 const BARREL_KICK: f32 = 0.85;
 const TUBES_KICK: f32 = 0.8;
+/// How far the bolt of a rail gun slides back, in metres, and how far the arms of a fan open, in radians.
+const BOLT: f32 = 1.2;
+const FAN_ARMS: f32 = 0.489;
 const TUBES: Vec3 = Vec3::new(0.0, 0.899, -0.438);
 
 /// They drop open with some weight, go a little too far and settle.

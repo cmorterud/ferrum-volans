@@ -31,7 +31,9 @@ struct Flights {
     /// Where beams have burnt since the last frame.
     burns: Vec<Burn>,
     /// The last place each mech's beam left a mark, and the way out of the surface there.
-    trench: HashMap<usize, (Vec3, Vec3)>,
+    trench: HashMap<(usize, (u8, u8)), (Vec3, Vec3)>,
+    /// The way each mech's last slug or lightning went.
+    last: HashMap<usize, Vec3>,
     last_tick: u32,
     place: Place,
     restarted: bool,
@@ -41,6 +43,10 @@ struct Flights {
 /// One tick of a beam.
 struct Burn {
     owner: usize,
+    /// The weapon's mount, and which of its beams.
+    strand: (u8, u8),
+    /// One of the many of a fan.
+    thin: bool,
     at: Vec3,
     way: Vec3,
     lands: bool,
@@ -52,6 +58,7 @@ pub fn plugin(app: &mut App) {
         ways: default(),
         burns: default(),
         trench: default(),
+        last: default(),
         last_tick: 0,
         place: default(),
         restarted: false,
@@ -85,6 +92,8 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
     let burns = world.beams.iter().map(|beam| Burn {
         owner: usize::from(beam.owner),
         at: vec3(beam.to),
+        thin: world.mechs[usize::from(beam.owner)].loadout.weapon(Slot::MOUNTS[usize::from(beam.mount)]) == mech_sim::Weapon::Fan,
+        strand: (beam.mount, beam.strand),
         way: (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z),
         lands: beam.lands,
         tick: world.tick,
@@ -99,7 +108,21 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
             EventKind::Launched { id, direction, .. } => {
                 flights.ways.insert(id, vec3(direction));
             }
-            EventKind::Hit { id, weapon: mech_sim::Weapon::Beam, by, .. } => {
+            EventKind::Pierced { id, from, to } => {
+                let way = (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z);
+                flights.ways.insert(id, way);
+                flights.last.insert(event.mech, way);
+            }
+            // Told just before the hit.
+            EventKind::Arced { from, to, .. } => {
+                flights.last.insert(event.mech, (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
+            }
+            EventKind::Hit { id, weapon: mech_sim::Weapon::Rail | mech_sim::Weapon::Arc, by, .. } => {
+                if let Some(way) = flights.last.get(&by).copied() {
+                    flights.ways.insert(id, way);
+                }
+            }
+            EventKind::Hit { id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Fan, by, .. } => {
                 if let Some(way) = flights.burns.iter().rev().find(|burn| burn.owner == by).map(|burn| burn.way) {
                     flights.ways.insert(id, way);
                 }
@@ -115,12 +138,14 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
 /// How the art names what the simulation fires.
 fn weapon(of: mech_sim::Weapon, team: Team) -> Weapon {
     match of {
-        mech_sim::Weapon::Cannon => Weapon::Beam,
+        mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: team == Team::Foe },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
-        mech_sim::Weapon::Beam => Weapon::Ray,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Fan => Weapon::Ray,
+        // A slug that goes on through throws up as much as a shell.
+        mech_sim::Weapon::Rail => Weapon::Shell,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
         mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet => Weapon::Missile,
         mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster => Weapon::Shell,
@@ -328,10 +353,13 @@ fn strike(
                 let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, icy, tint };
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
-            EventKind::BeamFired => {
+            EventKind::BeamFired | EventKind::Pierced { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let (at, _) = body.gun(false);
-                let way = sim.world.mechs[event.mech].beam.map_or(body.turn * Vec3::NEG_Z, vec3);
+                let way = match event.kind {
+                    EventKind::Pierced { from, to, .. } => (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z),
+                    _ => sim.world.mechs[event.mech].beam.map_or(body.turn * Vec3::NEG_Z, vec3),
+                };
                 let team = sim.team(event.mech);
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
@@ -429,15 +457,22 @@ fn strike(
     if !broken.is_empty() {
         loose.set_solids(sim.world.solids().map(corners));
     }
-    for Burn { owner, at, way, lands, tick } in burns.drain(..) {
+    for Burn { owner, strand, thin, at, way, lands, tick } in burns.drain(..) {
+        let bites = tick % u32::from(mech_sim::BITE) == 0;
+        // Eight thin ones leave marks less often than a thick one, and only some of them throw sparks.
+        if thin && !bites {
+            continue;
+        }
+        let owner = (owner, strand);
         let (surface, at, out, there) = landing(at, way, &loose);
         if !lands || !there {
             trench.remove(&owner);
             continue;
         }
         let weapon = Weapon::Ray;
-        if tick % u32::from(mech_sim::BITE) == 0 {
-            let tint = tint(weapon, sim.team(owner));
+        let sparks = !thin || (u32::from(strand.1) + tick / u32::from(mech_sim::BITE)).is_multiple_of(4);
+        if bites && sparks {
+            let tint = tint(weapon, sim.team(owner.0));
             let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
             impacts.strike(&mut fx, &mut loose, &all, &impact);
         }
@@ -446,9 +481,10 @@ fn strike(
             continue;
         }
         let mark = mark(weapon);
-        for at in along_the_trench(trench.get(&owner).copied(), at, out) {
+        let last = trench.get(&owner).copied().filter(|_| !thin);
+        for at in along_the_trench(last, at, out) {
             let seed = seed((at.x * 8.0) as i32 as u32 ^ ((at.z * 8.0) as i32 as u32).rotate_left(16));
-            let reach = mark.reach(false) * (1.05 + 0.25 * seed);
+            let reach = mark.reach(false) * (1.05 + 0.25 * seed) * if thin { 0.45 } else { 1.0 };
             scars.add(Scar { at, out, way, reach, mark, seed, born });
             trench.insert(owner, (at, out));
         }

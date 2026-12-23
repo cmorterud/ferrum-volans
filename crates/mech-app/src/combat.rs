@@ -35,7 +35,7 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Mortar => 0.6,
         Weapon::Bomblet => 0.5,
         // Nothing of it flies.
-        Weapon::Beam => 0.0,
+        Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => 0.0,
     }
 }
 
@@ -71,6 +71,10 @@ struct Trail {
 /// A beam, for as long as it burns and a moment longer.
 struct Ray {
     owner: usize,
+    slot: Slot,
+    /// Which of those side by side, and whether it is one of the thin ones of a fan.
+    strand: u8,
+    thin: bool,
     /// Where it ended a tick ago, and where it ends now.
     before: Vec3,
     to: Vec3,
@@ -79,6 +83,31 @@ struct Ray {
     since: f32,
     seen: f32,
 }
+
+/// Where a rail gun's slug went. It is over at once, but the air takes a while to close behind it.
+struct Slug {
+    from: Vec3,
+    to: Vec3,
+    team: Team,
+    born: f32,
+}
+
+/// Seconds the flash of a slug lasts, and the torn air behind it.
+const SLUG_FLASH: f32 = 0.16;
+const SLUG_AIR: f32 = 1.3;
+
+/// One leap of lightning.
+struct Bolt {
+    from: Vec3,
+    to: Vec3,
+    lands: bool,
+    team: Team,
+    seed: u32,
+    born: f32,
+}
+
+/// Seconds that lightning shows.
+const BOLT: f32 = 0.42;
 
 /// A burning flare: its number, and where it has been and when.
 struct Burning {
@@ -141,6 +170,8 @@ const LIGHTS: usize = 6;
 pub struct Combat {
     trails: Vec<Trail>,
     rays: Vec<Ray>,
+    slugs: Vec<Slug>,
+    bolts: Vec<Bolt>,
     flares: Vec<Burning>,
     particles: Vec<Particle>,
     flashes: Vec<Flash>,
@@ -367,6 +398,8 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         // Started again: the old shots' numbers will be used by new ones.
         combat.trails.clear();
         combat.rays.clear();
+        combat.slugs.clear();
+        combat.bolts.clear();
         combat.flares.clear();
     }
     combat.last_tick = world.tick;
@@ -375,6 +408,17 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         if let EventKind::Launched { id, weapon, at, .. } = event.kind {
             let points = VecDeque::from([(vec3(at), now - 1.0 / TICKS_PER_SECOND as f32)]);
             combat.trails.push(Trail { id, weapon, team: sim.team(event.mech), points });
+        }
+        match event.kind {
+            EventKind::Pierced { from, to, .. } => {
+                combat.slugs.push(Slug { from: vec3(from), to: vec3(to), team: sim.team(event.mech), born: now });
+            }
+            EventKind::Arced { from, to, lands } => {
+                let seed = world.tick.wrapping_mul(31).wrapping_add(combat.bolts.len() as u32 * 7);
+                let (from, to, team) = (vec3(from), vec3(to), sim.team(event.mech));
+                combat.bolts.push(Bolt { from, to, lands, team, seed, born: now });
+            }
+            _ => {}
         }
         // Up to where it ended, which is never where a tick left it.
         if let EventKind::Hit { id, at, .. } | EventKind::Burst { id, at, .. } = event.kind
@@ -385,15 +429,20 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     }
     for beam in &world.beams {
         let (owner, to) = (usize::from(beam.owner), vec3(beam.to));
-        if let Some(ray) = combat.rays.iter_mut().find(|ray| ray.owner == owner && now - ray.seen < CLOSES / 2.0) {
+        let (slot, strand) = (Slot::MOUNTS[usize::from(beam.mount)], beam.strand);
+        let same = |ray: &Ray| (ray.owner, ray.slot, ray.strand) == (owner, slot, strand);
+        if let Some(ray) = combat.rays.iter_mut().find(|ray| same(ray) && now - ray.seen < CLOSES / 2.0) {
             // From one wall to the next it jumps.
             ray.before = if ray.to.distance(to) < 40.0 { ray.to } else { to };
             (ray.to, ray.lands, ray.seen) = (to, beam.lands, now);
         } else {
-            combat.rays.push(Ray { owner, before: to, to, lands: beam.lands, since: now, seen: now });
+            let thin = world.mechs[owner].loadout.weapon(slot) == Weapon::Fan;
+            combat.rays.push(Ray { owner, slot, strand, thin, before: to, to, lands: beam.lands, since: now, seen: now });
         }
     }
     combat.rays.retain(|ray| now - ray.seen < CLOSES);
+    combat.slugs.retain(|slug| now - slug.born < SLUG_AIR);
+    combat.bolts.retain(|bolt| now - bolt.born < BOLT);
     for flare in &world.flares {
         let at = vec3(flare.position);
         let known = combat.flares.iter().position(|burning| burning.id == flare.id);
@@ -462,6 +511,9 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
         let (whole, size) = match mech.loadout.weapon(slot) {
             Weapon::Cannon => (own.cannon_windup, 1.0),
             Weapon::Beam => (own.beam_charge, 1.9),
+            Weapon::Rail => (own.rail_charge, 1.5),
+            Weapon::Arc => (own.arc_windup, 1.1),
+            Weapon::Fan => (own.fan_windup, 1.0),
             _ => return None,
         };
         let whole = (whole.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
@@ -497,7 +549,7 @@ fn react(
                     Weapon::Rocket => combat.muzzle(at, -way, 0.7, Vec3::new(3.0, 1.4, 0.5)),
                     // Those come out of the sky, or out of another shell.
                     Weapon::Mortar | Weapon::Bomblet => {}
-                    Weapon::Beam => {}
+                    Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
                 }
             }
             EventKind::Hit { weapon, at, by, .. } => blast(&mut combat, weapon, vec3(at), sim.team(by), 1.0),
@@ -506,6 +558,17 @@ fn react(
                 let mech = &sim.world.mechs[event.mech];
                 let way = mech.beam.map_or(Vec3::NEG_Z, vec3);
                 combat.muzzle(vec3(mech.muzzle(Slot::RightHand)), way, 4.0, side(sim.team(event.mech)).hot);
+            }
+            EventKind::Pierced { from, to, .. } => {
+                let (from, way) = (vec3(from), (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
+                let hot = side(sim.team(event.mech)).hot;
+                if !detailed {
+                    combat.muzzle(from, way, 3.4, hot);
+                }
+                combat.flash(from + way * 6.0, hot * 0.2 + 0.5, 6.0e8, 0.22);
+            }
+            EventKind::Arced { to, .. } => {
+                combat.flash(vec3(to), side(sim.team(event.mech)).hot * 0.15 + 0.5, 1.6e8, 0.2);
             }
             EventKind::Staggered => {
                 let at = shown.0[event.mech].position + Vec3::Y * 10.0;
@@ -546,7 +609,10 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, team: Team, size: f32) {
         Weapon::Mortar => combat.explode(at, 3.0 * size, POWDER),
         Weapon::Cluster => combat.explode(at, 1.4 * size, POWDER),
         Weapon::Bomblet => combat.explode(at, 1.3 * size, Vec3::new(2.6, 1.1, 0.35)),
+        Weapon::Rail => combat.explode(at, 2.4 * size, POWDER),
+        Weapon::Arc => combat.explode(at, 1.2 * size, colors.hot),
         // A bite of many.
+        Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
     }
 }
@@ -578,8 +644,11 @@ fn burn_and_smoke(
     while combat.owed >= EVERY {
         combat.owed -= EVERY;
         for beam in &sim.world.beams {
+            if beam.strand > 0 {
+                continue;
+            }
             let owner = usize::from(beam.owner);
-            let at = muzzle(&sim.world, owner, Slot::RightHand, shown.0[owner].position, &look, &guns);
+            let at = muzzle(&sim.world, owner, Slot::MOUNTS[usize::from(beam.mount)], shown.0[owner].position, &look, &guns);
             combat.flash(at, side(sim.team(owner)).hot * 0.25 + 0.3, 9.0e7, 0.05);
             // The detailed look has its own (strikes.rs).
             if beam.lands && look.shown == Style::Plain && combat.dice() > 0.2 {
@@ -703,6 +772,61 @@ fn burn_and_smoke(
     }
 }
 
+/// Lightning from `from` to `to`: a line that is broken again and again, each time half as far, with branches
+/// that lead nowhere. The same `seed` gives the same one.
+fn draw_bolt(from: Vec3, to: Vec3, seed: u32, strong: f32, hot: Vec3, view: &Transform, glow: &mut Quads) {
+    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut dice = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state >> 8) as f32 / 8_388_608.0 - 1.0
+    };
+    let long = from.distance(to);
+    let (right, up) = ((to - from) / long.max(0.01)).any_orthonormal_pair();
+    let mut line = vec![from, to];
+    let mut off = (long * 0.13).min(16.0);
+    while line.len() < 33 && off > 0.35 {
+        let bent = line.windows(2).flat_map(|ends| {
+            let middle = (ends[0] + ends[1]) / 2.0 + (right * dice() + up * dice()) * off;
+            [ends[0], middle]
+        });
+        line = bent.chain([to]).collect();
+        off *= 0.53;
+    }
+    let mut strand = |line: &[Vec3], thick: f32, strong: f32| {
+        let last = (line.len() - 1).max(1) as f32;
+        let run = |half: f32, color: Vec3| {
+            let point = |(step, at): (usize, &Vec3)| {
+                // Branches run out to nothing.
+                let ends = if thick < 1.0 { 1.0 - step as f32 / last } else { 1.0 };
+                // Never thinner than about a pixel, however far away.
+                let half = (half * thick * (0.3 + 0.7 * ends)).max(view.translation.distance(*at) * 0.0009);
+                (*at, half, (color * strong).extend(1.0) * (0.15 + 0.85 * ends))
+            };
+            line.iter().enumerate().map(point).collect::<Vec<_>>()
+        };
+        glow.band(&run(3.4, hot * 0.5), 0.6, view);
+        glow.band(&run(0.75, hot * 0.7 + 5.0), 1.0, view);
+    };
+    strand(&line, 1.0, strong);
+    if line.len() < 9 {
+        return;
+    }
+    for branch in 0..4 {
+        let start = 2 + branch * (line.len() - 6) / 4;
+        let mut at = line[start];
+        let mut way = ((to - from) * 0.7 / long + right * dice() * 1.3 + up * dice() * 1.3).normalize_or(up);
+        let mut twig = vec![at];
+        for _ in 0..6 {
+            at += way * long.min(150.0) * 0.045 * (1.3 + dice());
+            way = (way + (right * dice() + up * dice()) * 0.7).normalize_or(way);
+            twig.push(at);
+        }
+        strand(&twig, 0.55, strong * 0.7);
+    }
+}
+
 /// The height of the ground at a place, without anything that stands on it.
 fn ground_under(sim: &Sim, at: Vec3) -> f32 {
     let at = mech_sim::Vec2Fp::new(mech_sim::Fp::saturating_from_num(at.x), mech_sim::Fp::saturating_from_num(at.z));
@@ -775,10 +899,15 @@ impl Quads {
 
     /// A flat ring on the ground.
     fn hoop(&mut self, at: Vec3, radius: f32, half: f32, color: Paint) {
+        self.ring(at, (Vec3::X, Vec3::Z), radius, half, color);
+    }
+
+    /// A flat ring in the plane of two directions.
+    fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
         const SIDES: u32 = 28;
         let edge = |step: u32| {
             let (sin, cos) = (step as f32 / SIDES as f32 * TAU).sin_cos();
-            let out = Vec3::new(cos, 0.0, sin);
+            let out = right * cos + up * sin;
             (at + out * (radius - half).max(0.0), at + out * (radius + half))
         };
         for step in 0..SIDES {
@@ -909,7 +1038,7 @@ fn draw(
                 glow.spot(at, 4.4, view, color * 1.3);
                 glow.spot(at, 2.6 * pulse, view, (colors.plasma * 0.5 + 3.0).extend(1.0));
             }
-            Weapon::Beam => {}
+            Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
         }
     }
     for mark in &sim.world.marked {
@@ -928,11 +1057,45 @@ fn draw(
             let hot = side(sim.team(index)).hot;
             glow.spot(at, (2.0 + 7.0 * full) * size, view, hot.extend(1.0) * (0.4 + 0.9 * full));
             glow.spot(at, (1.0 + 2.6 * full) * size, view, Vec4::splat(4.0));
+            match sim.world.mechs[index].loadout.weapon(slot) {
+                // Small ones play round the gun before the great one.
+                Weapon::Arc => {
+                    for spark in 0..3 {
+                        let seed = sim.world.tick / 2 * 13 + spark * 101 + index as u32;
+                        let turn = (seed.wrapping_mul(2_654_435_761) >> 20) as f32;
+                        let away = Vec3::new(turn.sin(), (turn * 0.37).cos(), (turn * 1.7).sin()) * (1.5 + 3.5 * full);
+                        draw_bolt(at, at + away, seed, 0.4 + 0.5 * full, hot, view, &mut glow);
+                    }
+                }
+                Weapon::Rail => {
+                    if let Some(way) = sim.world.mechs[index].beam {
+                        draw_aim(at, vec3(way).normalize_or(Vec3::NEG_Z), full, hot, now, view, &mut glow);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for slug in &combat.slugs {
+        draw_slug(slug, (now - slug.born).max(0.0), side(slug.team).hot, view, &mut glow, &mut smoke);
+    }
+    for bolt in &combat.bolts {
+        let age = (now - bolt.born).max(0.0);
+        // It strikes again and again along the same way, and then the last one fades.
+        let seed = bolt.seed.wrapping_add((age.min(0.24) * 30.0) as u32 * 977);
+        let flicker = 0.75 + 0.25 * (age * 140.0).sin();
+        let strong = flicker * (1.0 - ((age - 0.2) / (BOLT - 0.2)).clamp(0.0, 1.0)).powi(2);
+        let hot = side(bolt.team).hot;
+        draw_bolt(bolt.from, bolt.to, seed, strong, hot, view, &mut glow);
+        if bolt.lands {
+            glow.spot(bolt.to, 13.0 * strong, view, hot.extend(1.0) * strong);
+            glow.spot(bolt.to, 5.0 * strong, view, Vec4::splat(6.0) * strong);
         }
     }
     for ray in combat.rays.iter().filter(|ray| ray.owner < sim.world.mechs.len()) {
-        let from = muzzle(&sim.world, ray.owner, Slot::RightHand, shown.0[ray.owner].position, &look, &guns);
-        draw_ray(ray, side(sim.team(ray.owner)).hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
+        let from = muzzle(&sim.world, ray.owner, ray.slot, shown.0[ray.owner].position, &look, &guns);
+        let draws = if ray.thin { draw_strand } else { draw_ray };
+        draws(ray, side(sim.team(ray.owner)).hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
     }
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
@@ -983,7 +1146,7 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
             Weapon::Rocket => (0.6 + 2.2 * age.sqrt(), colors.smoke.extend(0.42 * left.powf(1.4))),
             Weapon::Mortar => (1.4 + 3.0 * age, colors.smoke.extend(0.5 * left)),
             Weapon::Bomblet => (0.9 * left, Vec3::new(1.6, 0.5, 0.1).extend(1.0) * left * left),
-            Weapon::Beam => (0.0, Vec4::ZERO),
+            Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => (0.0, Vec4::ZERO),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());
@@ -1022,6 +1185,101 @@ fn draw_mark(at: Vec3, left: f32, hot: Vec3, view: &Transform, glow: &mut Quads)
     glow.hoop(at, WIDE * left + 0.6, 0.6, color);
     let thread = 90.0 * shows;
     glow.stripe(at, at + Vec3::Y * thread, (0.55, 0.1), (0.5, 0.9), view, (color * 0.7, color * 0.0));
+}
+
+/// The line along which a rail gun is about to fire: thin, and brighter the nearer that is. It goes through
+/// walls, as the slug will.
+fn draw_aim(from: Vec3, way: Vec3, full: f32, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads) {
+    const LONG: f32 = 1_400.0;
+    // It holds still at the end, and says so.
+    let set = full > 0.84;
+    let blink = if set { 0.6 + 0.4 * (now * 110.0).sin() } else { 1.0 };
+    let color = (hot * (0.25 + 0.5 * full) + if set { 1.6 } else { 0.0 }) * blink;
+    let point = |step: i32| {
+        let at = from + way * LONG * (step as f32 / 24.0).powi(2);
+        let far = view.translation.distance(at);
+        (at, (0.1 + 0.16 * full).max(far * (0.0008 + 0.0007 * full)), color.extend(1.0))
+    };
+    glow.band(&(0..=24).map(point).collect::<Vec<_>>(), 0.4, view);
+}
+
+/// A slug that has gone by: a white line that is there for a blink, rings of air thrown off it, and the thin
+/// cloud it leaves, which spreads and is gone. `age` in seconds.
+fn draw_slug(slug: &Slug, age: f32, hot: Vec3, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
+    let (from, long) = (slug.from, slug.from.distance(slug.to));
+    let way = (slug.to - from) / long.max(0.01);
+    let places: Vec<f32> =
+        (0..48).map(|step| 2.0 * step as f32 * (1.0 + step as f32 * 0.4)).take_while(|at| *at < long).collect();
+    let places = || places.iter().copied().chain([long]);
+    let flash = 1.0 - age / SLUG_FLASH;
+    if flash > 0.0 {
+        let line = |half: f32, color: Vec3| {
+            let point = |at: f32| {
+                let far = view.translation.distance(from + way * at);
+                (from + way * at, (half * flash).max(far * 0.0012), color.extend(1.0) * flash)
+            };
+            places().map(point).collect::<Vec<_>>()
+        };
+        glow.band(&line(7.0, hot * 0.8), 0.6, view);
+        glow.band(&line(1.9, Vec3::splat(9.0)), 1.0, view);
+        glow.spot(from, 16.0 * flash, view, (hot * 1.4).extend(1.0) * flash);
+    }
+    // Wound like a drill, wider the longer it hangs.
+    let old = age / SLUG_AIR;
+    let left = (1.0 - old).powi(2);
+    let cloud = |at: f32| {
+        let shows = (at / 14.0).min(1.0) * left;
+        let lit = Vec3::splat(0.75) + hot * 0.5 * (-age * 7.0).exp();
+        (from + way * at, 0.5 + 2.3 * old.sqrt(), lit.extend(0.34 * shows))
+    };
+    smoke.band(&places().map(cloud).collect::<Vec<_>>(), 0.0, view);
+    let (right, up) = way.any_orthonormal_pair();
+    let coil = |step: usize| {
+        let at = step as f32 * 2.6;
+        let (sin, cos) = (at * 0.42).sin_cos();
+        let off = (right * cos + up * sin) * (0.7 + 4.2 * old.sqrt());
+        let shows = (1.0 - at / 240.0).max(0.0) * (1.0 - age / 0.7).max(0.0);
+        (from + way * at + off, 0.28, (hot * 0.8 + 0.5).extend(1.0) * shows)
+    };
+    if age < 0.7 {
+        let steps = (long.min(240.0) / 2.6) as usize;
+        glow.band(&(0..steps).map(coil).collect::<Vec<_>>(), 0.3, view);
+    }
+    if age < 0.4 {
+        let grown = age / 0.4;
+        for (at, wide) in [(5.0, 8.0), (16.0, 6.0), (34.0, 4.6), (60.0, 3.6)] {
+            let color = Vec3::splat(1.0).extend(0.5) * (1.0 - grown).powi(2);
+            let (at, radius) = (from + way * at, 1.0 + wide * grown.sqrt() * 1.6);
+            smoke.ring(at, (right, up), radius, 0.5 + 0.8 * grown, color);
+        }
+    }
+}
+
+/// One of the thin beams of a fan.
+fn draw_strand(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Transform, glow: &mut Quads) {
+    let to = ray.to.lerp(ray.before, behind);
+    let long = from.distance(to);
+    let way = (to - from) / long.max(0.01);
+    let left = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
+    let line = |half: f32, color: Vec3| {
+        let point = |step: i32| {
+            let at = long * (step as f32 / 12.0).powi(2);
+            let place = from + way * at;
+            let wave = (at * 0.16 - now * 60.0 + f32::from(ray.strand) * 1.7).sin();
+            let half = (half * (1.0 + 0.16 * wave) * left).max(view.translation.distance(place) * 0.0009);
+            (place, half, (color * (1.0 + 0.25 * wave)).extend(1.0) * left)
+        };
+        (0..=12).map(point).collect::<Vec<_>>()
+    };
+    glow.band(&line(2.7, hot * 0.75), 0.8, view);
+    glow.band(&line(0.75, hot * 0.4 + 5.0), 1.0, view);
+    if ray.strand == 0 {
+        glow.spot(from, 7.0, view, hot.extend(1.0) * left);
+        glow.spot(from, 3.0, view, Vec4::splat(6.0) * left);
+    }
+    if ray.lands {
+        glow.spot(to, 5.5, view, (hot * 0.7 + 0.6).extend(1.0) * left);
+    }
 }
 
 /// White-hot magnesium with a halo, on a line of smoke that it lights itself. `heat` goes from 1 to 0 as it

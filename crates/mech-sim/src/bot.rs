@@ -250,6 +250,9 @@ impl Bot {
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
                 Weapon::Beam => (far < 800, 1),
+                Weapon::Rail => (true, 1),
+                Weapon::Arc => (far < 260, 1),
+                Weapon::Fan => (far < 300, 2),
                 Weapon::Scatter => (far < 120, 1),
                 Weapon::Rocket => (far < 420, 3),
                 Weapon::Mortar => (far < 700, 3),
@@ -259,7 +262,7 @@ impl Bot {
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
-                Weapon::Beam => mech.beam.is_some(),
+                Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
                 _ => false,
             };
             if busy {
@@ -323,6 +326,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
         || world.about_to_fall_on(me)
+        || world.about_to_leap_at(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

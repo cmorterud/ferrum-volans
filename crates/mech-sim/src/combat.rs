@@ -36,6 +36,12 @@ pub enum Weapon {
     Cluster,
     /// One of those, falling.
     Bomblet,
+    /// Charges, and then drives one slug through everything on a line.
+    Rail,
+    /// Lightning that jumps from one enemy to the next.
+    Arc,
+    /// Beams side by side that open like a fan, and close again.
+    Fan,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,8 +71,15 @@ impl Weapon {
     /// Half its width, which counts toward touching a mech.
     pub fn radius(self) -> Fp {
         match self {
-            Self::Cannon | Self::Missile | Self::Rotary | Self::Shell | Self::Scatter | Self::Rocket | Self::Bomblet => Fp::ONE,
-            Self::Cluster => fp_int(2),
+            Self::Cannon
+            | Self::Missile
+            | Self::Rotary
+            | Self::Shell
+            | Self::Scatter
+            | Self::Rocket
+            | Self::Bomblet
+            | Self::Fan => Fp::ONE,
+            Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
         }
     }
@@ -78,7 +91,7 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam => 0,
+            Self::Beam | Self::Rail | Self::Arc | Self::Fan => 0,
             Self::Scatter => 26,
             Self::Rocket => 150,
             Self::Mortar | Self::Cluster | Self::Bomblet => 240,
@@ -96,6 +109,9 @@ impl Weapon {
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
             Self::Mortar => (tuning.mortar_damage, tuning.mortar_impact, tuning.mortar_push, tuning.mortar_blast),
+            Self::Rail => (tuning.rail_damage, tuning.rail_impact, tuning.rail_push, Fp::ZERO),
+            Self::Arc => (tuning.arc_damage, tuning.arc_impact, Fp::ZERO, Fp::ZERO),
+            Self::Fan => (tuning.fan_damage, tuning.fan_impact, tuning.fan_push, Fp::ZERO),
             // The whole shell, on somebody who was in its way.
             Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
             Self::Bomblet => (tuning.cluster_damage, tuning.cluster_impact, tuning.cluster_push, tuning.cluster_blast),
@@ -309,6 +325,9 @@ impl World {
                 // The two ways one weapon fires share its barrel.
                 Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Beam => self.fire_beam(index, slot, pulled),
+                Weapon::Rail => self.fire_rail(index, slot, pulled),
+                Weapon::Arc => self.fire_arc(index, slot, pulled),
+                Weapon::Fan => self.fire_fan(index, slot, pulled),
                 Weapon::Missile => {
                     let count = self.rigs[index].weapons[slot.mount()].missile_count;
                     let reload = self.rigs[index].weapons[slot.mount()].missile_reload;
@@ -319,7 +338,7 @@ impl World {
                     let reload = self.rigs[index].weapons[slot.mount()].plasma_reload;
                     self.burst_of(index, slot, pulled, count, reload, Self::launch_wave);
                 }
-                Weapon::Rotary => self.fire_rotary(index, slot, pulled),
+                Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => {
                     let reload = self.rigs[index].weapons[slot.mount()].shell_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_shell);
@@ -522,6 +541,15 @@ impl World {
 
     /// What the middle of the view is on.
     pub(crate) fn looked_at(&self, index: usize) -> Vec3Fp {
+        self.on_the_view(index, true)
+    }
+
+    /// The same for what goes through walls: they don't count.
+    pub(crate) fn looked_at_through_walls(&self, index: usize) -> Vec3Fp {
+        self.on_the_view(index, false)
+    }
+
+    fn on_the_view(&self, index: usize, walls: bool) -> Vec3Fp {
         let mech = &self.mechs[index];
         let eye = mech.position + Vec3Fp::up(EYE);
         let ahead = look(mech.aim_yaw, mech.aim_pitch);
@@ -529,7 +557,8 @@ impl World {
         let side = self.side(index);
         let foes = self.units().map(|(_, unit)| unit).filter(|unit| unit.side != side && unit.alive);
         let foes = foes.filter_map(|unit| touch(eye - unit.position, way, unit.size, Fp::ONE));
-        let share = foes.chain(self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share)).min().unwrap_or(Fp::ONE);
+        let wall = if walls { self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share) } else { None };
+        let share = foes.chain(wall).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)))
     }
@@ -552,7 +581,14 @@ impl World {
                 Weapon::Shell => Some(own.shell_speed),
                 Weapon::Scatter => Some(own.scatter_speed),
                 Weapon::Cluster => Some(own.cluster_speed),
-                Weapon::Missile | Weapon::Beam | Weapon::Rocket | Weapon::Mortar | Weapon::Bomblet => None,
+                Weapon::Missile
+                | Weapon::Beam
+                | Weapon::Rocket
+                | Weapon::Mortar
+                | Weapon::Bomblet
+                | Weapon::Rail
+                | Weapon::Arc
+                | Weapon::Fan => None,
             }
         });
         Some(lead(mech.middle(), &target, speeds.min()?))
@@ -818,6 +854,7 @@ impl World {
             mech.weapons = Default::default();
             mech.beam = None;
             mech.chest = Mount::default();
+            mech.fans = Default::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.count_kill(victim, by);
             self.tell(victim, EventKind::Destroyed { by });

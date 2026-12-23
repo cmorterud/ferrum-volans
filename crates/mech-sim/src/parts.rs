@@ -239,6 +239,27 @@ pub static ITEMS: &[Item] = &[
         "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
         changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
     ),
+    great_weapon(
+        (Weapon::Rail, Weapon::Rotary),
+        ("plumbline", "Plumbline"),
+        17,
+        "Rail gun for both hands: hold it to charge, and one slug goes through walls and everybody behind them. The left trigger pours out rounds",
+        changes![rotary_rounds + "-8", rotary_reload * "1.1"],
+    ),
+    weapon(
+        Weapon::Arc,
+        ("stormglass", "Stormglass"),
+        8,
+        "Lightning that leaps to your target and on to everybody near it. A quick boost at the right moment breaks it",
+        &[],
+    ),
+    weapon(
+        Weapon::Fan,
+        ("loom", "Loom"),
+        9,
+        "Eight thin beams that open like a fan and close again. Hard to get round, easy to jump over",
+        &[],
+    ),
     //
     weapon(Weapon::Missile, ("hailstorm", "Hailstorm"), 4, "Sixteen missiles that arrive together", &[]),
     weapon(

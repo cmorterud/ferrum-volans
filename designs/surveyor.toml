@@ -1,0 +1,18 @@
+# A rail gun in both hands, eyes to aim it with, and little else.
+name = "Surveyor"
+
+[parts]
+head = "lookout"
+arms = "stonemason"
+right_hand = "plumbline"
+shoulders = "hailstorm"
+left_hand = "plumbline"
+fitting_1 = "gyros"
+fitting_2 = "range_finder"
+
+[paint]
+armor = "#5d6b6e"
+accent = "#d8d2be"
+bone = "#2a2d30"
+sensor = "#ff9a5c"
+wear = 0.35

@@ -45,6 +45,9 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Rocket => ("ROCKETS", "rocket volley", Color::srgb(1.0, 0.7, 0.3)),
         Weapon::Mortar => ("MORTARS", "siege mortars", Color::srgb(1.0, 0.55, 0.3)),
         Weapon::Cluster | Weapon::Bomblet => ("CLUSTER", "cluster shell", Color::srgb(1.0, 0.7, 0.45)),
+        Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
+        Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
+        Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -285,10 +288,17 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     }
                     Weapon::Rotary => load(state.wait, own.rotary_reload, bright),
                     // It fills with white light, and then runs out as it burns.
-                    Weapon::Beam if mech.beam.is_some() && state.windup > 0 => {
-                        let whole = own.beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
-                        (percent((1.0 - f32::from(state.windup) / whole.max(1.0)) * 100.0), Color::WHITE)
+                    Weapon::Beam | Weapon::Rail if mech.beam.is_some() && state.windup > 0 => {
+                        let full = sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>());
+                        (percent(full * 100.0), Color::WHITE)
                     }
+                    Weapon::Rail => load(state.wait, own.rail_reload, bright),
+                    Weapon::Arc => load(state.wait, own.arc_reload, bright),
+                    Weapon::Fan if state.left > 0 => {
+                        let whole = own.fan_burn.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)
+                    }
+                    Weapon::Fan => load(state.wait, own.fan_reload, bright),
                     Weapon::Beam if mech.beam.is_some() => {
                         let whole = own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32;
                         (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)

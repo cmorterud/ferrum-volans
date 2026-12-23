@@ -473,9 +473,8 @@ impl Act {
 
         // A weapon in both hands points where the simulation has it, and opens as it charges.
         if mech.loadout.two_handed() {
-            let (mount, bolt) = (&mech.weapons[Slot::RightHand.mount()], mech.weapons[Slot::LeftHand.mount()].windup > 0);
-            let whole = rig.weapons[Slot::RightHand.mount()].beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
-            let full = mech.beam.map(|_| 1.0 - (f32::from(mount.windup) / whole.max(1.0)).min(1.0));
+            let bolt = mech.weapons[Slot::LeftHand.mount()].windup > 0;
+            let full = mech.loaded(rig).map(|full| full.to_num::<f32>());
             if full.is_some() {
                 self.aiming = self.aiming.max(0.5);
             }
@@ -511,6 +510,22 @@ impl Act {
         let shoulders = Slot::Shoulders;
         let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
         toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
+        // The bolt is thrown back by the shot, waits there, and rams the next slug home.
+        d.bolt = (d.bolt - seconds * if d.bolt > 0.85 { 0.35 } else { 3.2 }).max(0.0);
+        for (hand, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
+            let (mount, own) = (&mech.weapons[slot.mount()], &rig.weapons[slot.mount()]);
+            let (weapon, winds) = (mech.loadout.weapon(slot), mount.windup > 0);
+            // It idles, and howls when it is about to go off.
+            let spins = if weapon == Weapon::Arc && winds { 1.0 } else { 0.05 };
+            toward(&mut d.rotors[hand], spins, 7.0, 1.1, seconds);
+            let fans = weapon == Weapon::Fan && mount.left > 0;
+            let burnt = 1.0 - f32::from(mount.left) / (own.fan_burn.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
+            let open = if fans && winds { 0.12 } else { (burnt * std::f32::consts::PI).sin().max(0.12) };
+            toward(&mut d.fans[hand], if fans { open } else { 0.0 }, 14.0, 5.0, seconds);
+            if fans {
+                self.aiming = self.aiming.max(0.4);
+            }
+        }
 
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
@@ -589,7 +604,8 @@ fn pose(
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
                 // What falls or rains was fired long ago.
                 EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => {}
-                EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging => {
+                EventKind::Pierced { .. } => (act.aiming, act.drive.kick, act.drive.bolt) = (1.4, 2.4, 1.0),
+                EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging | EventKind::Primed { .. } => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
                         && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind

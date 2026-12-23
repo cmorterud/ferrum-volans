@@ -3,8 +3,8 @@
 
 use crate::combat::{Blow, Weapon, part_at, touch};
 use crate::loadout::{Rig, Slot};
-use crate::math::{Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
-use crate::mech::Part;
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
+use crate::mech::{Mech, Part};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{EventKind, World};
@@ -16,6 +16,8 @@ pub struct Beam {
     pub owner: u8,
     /// Which of its weapons, by [`Slot::mount`].
     pub mount: u8,
+    /// Which of those that burn side by side, from 0.
+    pub strand: u8,
     pub from: Vec3Fp,
     /// Where it ends.
     pub to: Vec3Fp,
@@ -28,11 +30,11 @@ pub const BITE: u16 = 5;
 /// How many times more a prop takes from it than a mech does.
 const CUTS: i32 = 4;
 /// Ticks until it can be charged again after it was let go before it fired.
-const LET_GO: u16 = 30;
+pub(crate) const LET_GO: u16 = 30;
 /// While it charges, it swings this many times faster than while it burns.
 const LOOSE: i32 = 4;
 /// So fast that there is no use in aiming ahead of anything.
-const AT_ONCE: Fp = fp_int(30_000);
+pub(crate) const AT_ONCE: Fp = fp_int(30_000);
 
 impl Rig {
     /// How a mech moves with a beam cannon charging or burning in its hands.
@@ -46,6 +48,17 @@ impl Rig {
         }
         body.quick_brake = body.quick_brake.min(SLIDE);
         body
+    }
+}
+
+impl Mech {
+    /// How full the charge of the weapon in both hands is, from 0 to 1, if it charges or burns.
+    pub fn loaded(&self, rig: &Rig) -> Option<Fp> {
+        self.beam?;
+        let own = &rig.weapons[Slot::RightHand.mount()];
+        let whole = if self.loadout.weapon(Slot::RightHand) == Weapon::Rail { own.rail_charge } else { own.beam_charge };
+        let left = Fp::from_num(self.weapons[Slot::RightHand.mount()].windup) / i32::from(ticks(whole).max(1));
+        Some((Fp::ONE - left).clamp(Fp::ZERO, Fp::ONE))
     }
 }
 
@@ -102,14 +115,15 @@ impl World {
             mech.beam = None;
         }
         mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(per_tick(tuning.beam_recoil)));
-        self.burn_along(index, slot, from, way, bites);
+        self.burn_along(index, slot, 0, from, way, bites);
     }
 
     /// Everything on the line up to the first thing that holds, which is all of it when it `bites`.
-    fn burn_along(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp, bites: bool) {
+    pub(crate) fn burn_along(&mut self, index: usize, slot: Slot, strand: u8, from: Vec3Fp, way: Vec3Fp, bites: bool) {
         let tuning = &self.rigs[index].weapons[slot.mount()];
-        let Blow { damage, impact, push, .. } = Weapon::Beam.blow(tuning);
-        let line = way.scaled(tuning.beam_reach);
+        let weapon = self.mechs[index].loadout.weapon(slot);
+        let Blow { damage, impact, push, .. } = weapon.blow(tuning);
+        let line = way.scaled(if weapon == Weapon::Fan { tuning.fan_reach } else { tuning.beam_reach });
         let wall = loop {
             let wall = self.arena.first_touch(&self.props, from, line);
             let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
@@ -119,7 +133,7 @@ impl World {
         };
         let share = wall.map_or(Fp::ONE, |(share, _)| share);
         let to = from + line.scaled(share);
-        self.beams.push(Beam { owner: index as u8, mount: slot.mount() as u8, from, to, lands: wall.is_some() });
+        self.beams.push(Beam { owner: index as u8, mount: slot.mount() as u8, strand, from, to, lands: wall.is_some() });
         if !bites {
             return;
         }
@@ -128,19 +142,30 @@ impl World {
             if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let there = touch(from - unit.position, line, unit.size, Weapon::Beam.radius());
+            let there = touch(from - unit.position, line, unit.size, weapon.radius());
             let Some(there) = there.filter(|there| *there <= share) else { continue };
             let at = from + line.scaled(there);
-            let mut part = Part::Torso;
-            if let Some(mech) = self.mechs.get_mut(victim) {
-                part = part_at(mech, at);
-                mech.part_damage[part as usize] += damage;
-            }
-            let id = self.next_id;
-            self.next_id = self.next_id.wrapping_add(1);
-            self.tell(victim, EventKind::Hit { id, weapon: Weapon::Beam, at, part, damage, by: index });
-            self.hurt(victim, index, damage, impact, way.flat().normalized().scaled(push));
+            self.sear(victim, index, weapon, at, damage, impact, way.flat().normalized().scaled(push));
         }
+    }
+
+    /// A hit by something that is there at once, and was never in flight.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sear(&mut self, victim: usize, by: usize, weapon: Weapon, at: Vec3Fp, damage: Fp, impact: Fp, push: Vec2Fp) {
+        let mut part = Part::Torso;
+        if let Some(mech) = self.mechs.get_mut(victim) {
+            part = part_at(mech, at);
+            mech.part_damage[part as usize] += damage;
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        self.tell(victim, EventKind::Hit { id, weapon, at, part, damage, by });
+        self.hurt(victim, by, damage, impact, push);
+    }
+
+    /// [`Mech::loaded`] of one of them.
+    pub fn charge(&self, index: usize) -> Option<Fp> {
+        self.mechs[index].loaded(&self.rig(index))
     }
 }
 
@@ -153,7 +178,9 @@ pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
     world.mechs.iter().enumerate().filter(|(index, _)| world.side(*index) != world.side(me)).any(|(index, mech)| {
         let Some(way) = mech.beam else { return false };
         let from = mech.muzzle(Slot::RightHand);
-        let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| rig.weapons[0].beam_reach));
+        let rail = mech.loadout.weapon(Slot::RightHand) == Weapon::Rail;
+        let reach = |own: &Tuning| if rail { own.rail_reach } else { own.beam_reach };
+        let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| reach(&rig.weapons[0])));
         mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, Size::MECH, CLOSE).is_some()
     })
 }

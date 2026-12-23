@@ -1,0 +1,17 @@
+# Lightning in one hand, a fan of beams in the other: made for being outnumbered.
+name = "Weathervane"
+
+[parts]
+legs = "heron"
+right_hand = "stormglass"
+shoulders = "stampede"
+left_hand = "loom"
+fitting_1 = "flares"
+fitting_2 = "spare_tank"
+
+[paint]
+armor = "#e2ddd0"
+accent = "#4b3a78"
+bone = "#3a3a42"
+sensor = "#9fd8ff"
+wear = 0.3

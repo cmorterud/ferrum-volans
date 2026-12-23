@@ -53,6 +53,22 @@ pub enum EventKind {
     BeamCharging,
     /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
     BeamFired,
+    /// This mech's rail gun drove a slug along this line, through everything on it.
+    Pierced {
+        id: u32,
+        from: Vec3Fp,
+        to: Vec3Fp,
+    },
+    /// The weapon at this mount began to glow, and goes off when it is done.
+    Primed {
+        mount: u8,
+    },
+    /// One leap of this mech's lightning. `lands` is false if it only found the ground.
+    Arced {
+        from: Vec3Fp,
+        to: Vec3Fp,
+        lands: bool,
+    },
     /// This mech threw a shell high up, which will fall on this place: the newest of [`World::marked`].
     Lobbed {
         mount: u8,
@@ -262,7 +278,10 @@ impl World {
         let counts = |group: &str| match group {
             "ice" => thin,
             "battle" => self.battle.is_some(),
-            "beam" => carried(Weapon::Beam),
+            "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
+            "rail" => carried(Weapon::Rail),
+            "arc" => carried(Weapon::Arc),
+            "fan" => carried(Weapon::Fan),
             "scatter" => carried(Weapon::Scatter),
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),
@@ -347,6 +366,7 @@ impl World {
                 weapons,
                 flares,
                 chest,
+                fans,
                 beam,
                 loadout,
                 quick_pressed,
@@ -375,6 +395,7 @@ impl World {
                     sum.add(i64::from(value));
                 }
             }
+            fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
             if let Some(way) = beam {
                 sum.vec3(*way);
             }

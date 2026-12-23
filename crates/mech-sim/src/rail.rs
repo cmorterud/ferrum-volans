@@ -79,6 +79,8 @@ impl World {
         for share in walls.chain(ground) {
             self.tell(index, EventKind::Burst { id, weapon: Weapon::Rail, at: from + line.scaled(share) });
         }
+        let damage = self.sped_up(index, damage);
+        self.pass_line(index, from, line.scaled(end), Weapon::Rail.radius(), damage);
         self.hurt_drones_along(self.side(index), from, line.scaled(end), damage);
         for victim in 0..self.crowd() {
             let unit = self.unit(victim);

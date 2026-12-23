@@ -1,0 +1,330 @@
+//! Near misses, reprisals, speed as a weapon and ramming, and that none of it is there with the switch off.
+#![allow(clippy::float_arithmetic)]
+
+use mech_sim::{
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, MissionKind, Pilot, Place, Slot, Solid, Tuning, Vec3Fp, Weapon, World,
+    fp_int,
+};
+
+fn on() -> Tuning {
+    Tuning { nerve_on: Fp::ONE, ..Tuning::default() }
+}
+
+/// The first mech in the middle looking down -z, and the second `far` in front of it, looking back.
+fn facing(far: i32) -> World {
+    let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
+    World::new(Arena::new(fp_int(3_000), fp_int(1_000), Vec::new(), spawns), on(), 2)
+}
+
+const AHEAD: Input = Input { move_right: 0, move_forward: 127, yaw: 0, pitch: 0, buttons: Buttons(0) };
+
+fn still(yaw: u16) -> Input {
+    Input { yaw, ..Input::default() }
+}
+
+fn press(buttons: Buttons) -> Input {
+    Input { buttons, ..Input::default() }
+}
+
+/// The second shoots down +z with its cannon while the first runs across `beside` its line, `aside` from it. Gives
+/// how close each miss was, and what the first has at the end.
+fn run_past(aside: i32, moves: bool, change: impl Fn(&mut World)) -> (Vec<f32>, f32) {
+    let mut world = facing(300);
+    world.tuning.lock_range = fp_int(50);
+    // Toward the shooter, beside the line that its bolts take.
+    let muzzle = world.mechs[1].muzzle(Slot::RightHand).x;
+    world.mechs[0].position.x = muzzle + fp_int(aside);
+    world.mechs[0].velocity = if moves { Vec3Fp::ints(0, 0, -78) } else { Vec3Fp::ZERO };
+    change(&mut world);
+    let mut close = Vec::new();
+    for tick in 0..60 {
+        let mine = if moves { AHEAD } else { still(0) };
+        let fire = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+        world.step(&[mine, Input { buttons: fire, ..still(0x8000) }]);
+        close.extend(world.events.iter().filter_map(|event| match event.kind {
+            EventKind::NearMiss { close, .. } if event.mech == 0 => Some(close.to_num::<f32>()),
+            _ => None,
+        }));
+    }
+    (close, world.mechs[0].nerve.charge.to_num())
+}
+
+#[test]
+fn a_shot_that_just_misses_counts_once_and_more_the_closer_it_was() {
+    let runs = [7, 12, 17, 40].map(|aside| run_past(aside, true, |_| {}));
+    assert_eq!(runs.each_ref().map(|(close, _)| close.len()), [1, 1, 1, 0], "{runs:?}");
+    assert!(runs[0].1 > runs[1].1 && runs[1].1 > runs[2].1 && runs[2].1 > 0.0 && runs[3].1 == 0.0, "{runs:?}");
+}
+
+#[test]
+fn nothing_is_earned_by_standing_by_or_behind_a_wall_or_from_friends() {
+    assert_eq!(run_past(9, false, |_| {}), (vec![], 0.0));
+    let off = |world: &mut World| world.tuning.nerve_on = Fp::ZERO;
+    assert_eq!(run_past(9, true, off), (vec![], 0.0));
+    // A wall as long as the whole run, in between.
+    let wall = |world: &mut World| {
+        let x = world.mechs[1].muzzle(Slot::RightHand).x;
+        let wall = Solid { min: Vec3Fp::ints(2, 0, -290).beside(x), max: Vec3Fp::ints(4, 40, 60).beside(x) };
+        let spawns = world.arena.spawns;
+        world.arena = std::sync::Arc::new(Arena::new(fp_int(3_000), fp_int(1_000), vec![wall], spawns));
+    };
+    assert_eq!(run_past(10, true, wall), (vec![], 0.0));
+
+    let side = [Loadout::default(); 2];
+    let mut world = World::for_battle(Arena::flat(4_000), on(), [&side, &side[..1]], 0);
+    for (index, z) in [(0, 0), (1, -300), (2, -2_000)] {
+        world.mechs[index].position = Vec3Fp::ints(if index == 0 { 14 } else { 0 }, 0, z);
+    }
+    let mut shots = 0;
+    for tick in 0..120 {
+        let fire = if tick % 100 == 0 { Buttons::CANNON } else { Buttons::default() };
+        world.step(&[AHEAD, Input { buttons: fire, ..still(0x8000) }, still(0)]);
+        shots += world.events.iter().filter(|event| matches!(event.kind, EventKind::Launched { .. })).count();
+    }
+    assert!(shots > 0 && world.mechs[0].nerve.charge == 0);
+}
+
+trait Beside {
+    fn beside(self, x: Fp) -> Self;
+}
+
+impl Beside for Vec3Fp {
+    fn beside(self, x: Fp) -> Self {
+        Self { x: self.x + x, ..self }
+    }
+}
+
+/// Everything the first does to the second with one press of a full nerve.
+fn reprise(far: i32, theirs: Input) -> (World, Vec<EventKind>) {
+    let mut world = facing(far);
+    world.mechs[0].nerve.charge = Fp::ONE;
+    let mut seen = Vec::new();
+    for tick in 0..240 {
+        let mine = if tick == 40 { press(Buttons::REPRISAL) } else { still(0) };
+        world.step(&[mine, theirs]);
+        seen.extend(world.events.iter().map(|event| event.kind));
+    }
+    (world, seen)
+}
+
+#[test]
+fn a_press_spends_a_full_nerve_on_a_storm_that_staggers() {
+    let (world, seen) = reprise(200, still(0x8000));
+    let count = |wanted: fn(&EventKind) -> bool| seen.iter().filter(|kind| wanted(kind)).count();
+    assert_eq!(count(|kind| matches!(kind, EventKind::Launched { weapon: Weapon::Spear, .. })), 24);
+    assert!(count(|kind| matches!(kind, EventKind::Hit { weapon: Weapon::Spear, .. })) >= 22, "one who stands there takes it");
+    assert_eq!((count(|kind| *kind == EventKind::Reprisal), world.mechs[0].nerve.charge), (1, Fp::ZERO));
+    assert!(count(|kind| *kind == EventKind::Staggered) >= 1);
+    assert!(world.mechs[1].alive(), "but it doesn't end a fight by itself");
+
+    let mut world = facing(200);
+    world.mechs[0].nerve.charge = Fp::lit("0.99");
+    world.step(&[press(Buttons::REPRISAL), still(0x8000)]);
+    assert!(!world.mechs[0].striking(), "not before it is full");
+}
+
+#[test]
+fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
+    // What one bolt does that leaves after going at this speed for a while.
+    let damage = |speed: i32, dodges: bool| {
+        let mut world = facing(500);
+        world.tuning.bot_fights = Fp::ZERO;
+        let mut hit = 0.0;
+        for tick in 0..150 {
+            if tick < 60 {
+                world.mechs[0].velocity.z = fp_int(-speed);
+                world.mechs[0].position = Vec3Fp::ZERO;
+            }
+            let mut mine = if speed > 0 { AHEAD } else { still(0) };
+            if tick == 45 {
+                mine.buttons = Buttons::CANNON;
+            }
+            if dodges && tick >= 40 {
+                mine.buttons = mine.buttons.with(Buttons::QUICK_BOOST);
+            }
+            world.step(&[mine, still(0x8000)]);
+            for event in &world.events {
+                if let EventKind::Hit { damage, weapon: Weapon::Cannon, .. } = event.kind {
+                    hit = damage.to_num();
+                }
+            }
+        }
+        hit
+    };
+    let [standing, boosting, burning] = [0, 78, 300].map(|speed| damage(speed, false));
+    let share = |hit: f32| (hit / standing * 100.0).round();
+    assert_eq!(standing, 190.0);
+    assert!((118.0..123.0).contains(&share(boosting)) && (155.0..161.0).contains(&share(burning)), "{boosting} {burning}");
+    assert!(damage(78, true) < boosting);
+}
+
+#[test]
+fn two_mechs_that_meet_at_speed_are_both_staggered_and_the_other_one_worse_off() {
+    let meet = |tuning: Tuning, friends: bool| {
+        let mut world = facing(400);
+        world.tuning = tuning;
+        if friends {
+            world = World::for_battle(Arena::flat(4_000), tuning, [&[Loadout::default(); 2], &[]], 0);
+            world.mechs[0].position = Vec3Fp::ZERO;
+            world.mechs[1].position = Vec3Fp::ints(0, 0, -400);
+        }
+        let mut rams = 0;
+        for tick in 0..200 {
+            let mine = if tick < 60 { press(Buttons::AFTERBURNER) } else { AHEAD };
+            let inputs = [mine, still(0x8000)];
+            world.step(&inputs);
+            rams += world.events.iter().filter(|event| matches!(event.kind, EventKind::Rammed { other: 1, .. })).count();
+            if rams > 0 {
+                break;
+            }
+        }
+        let left = [0, 1].map(|index| world.mechs[index].armor.to_num::<f32>());
+        let staggered = [0, 1].map(|index| world.mechs[index].stagger_ticks > 0);
+        (rams, left, staggered)
+    };
+    let (rams, left, staggered) = meet(on(), false);
+    assert_eq!((rams, staggered), (1, [true; 2]));
+    assert!(left[1] < left[0] - 100.0 && left[0] < 2_400.0, "{left:?}");
+    for (tuning, friends) in [(Tuning::default(), false), (on(), true)] {
+        assert_eq!(meet(tuning, friends), (0, [2_400.0; 2], [false; 2]));
+    }
+}
+
+/// Two bots, and what became of it. Kills of each, the ticks they took, near misses, reprisals, what they hit for, rams.
+#[derive(Default, Debug)]
+struct Tally {
+    kills: u32,
+    misses: u32,
+    full: u32,
+    reprisals: u32,
+    spears: u32,
+    damage: f32,
+    by_spears: f32,
+    rams: u32,
+    momentum: f32,
+    ticks: u32,
+}
+
+fn duel(tuning: Tuning, seed: u32, seconds: u32) -> Tally {
+    let mut world = World::new(Arena::colony(), tuning, 2);
+    let mut bots = [Bot::new(seed, 0), Bot::new(seed + 1, 0x8000)];
+    let mut tally = Tally { ticks: seconds * 60, ..Tally::default() };
+    for _ in 0..tally.ticks {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+        count(&world, &mut tally);
+    }
+    tally
+}
+
+fn count(world: &World, tally: &mut Tally) {
+    tally.momentum += world.mechs.iter().map(|mech| mech.nerve.momentum.to_num::<f32>()).sum::<f32>();
+    for event in &world.events {
+        match event.kind {
+            EventKind::Destroyed { .. } if world.is_mech(event.mech) => tally.kills += 1,
+            EventKind::NearMiss { .. } => tally.misses += 1,
+            EventKind::NerveFull => tally.full += 1,
+            EventKind::Reprisal => tally.reprisals += 1,
+            EventKind::Rammed { .. } => tally.rams += 1,
+            EventKind::Hit { damage, weapon, .. } => {
+                tally.damage += damage.to_num::<f32>();
+                if weapon == Weapon::Spear {
+                    tally.spears += 1;
+                    tally.by_spears += damage.to_num::<f32>();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn bots_use_it_and_the_same_fight_ends_the_same() {
+    let [one, two] = [0, 1].map(|_| {
+        let mut world = World::new(Arena::colony(), on(), 2);
+        let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+        let mut tally = Tally::default();
+        for tick in 0..7_200 {
+            if tick == 3_000 {
+                world = world.clone();
+            }
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            count(&world, &mut tally);
+        }
+        (world.checksum(), tally.reprisals)
+    });
+    assert_eq!(one, two);
+    assert!(one.1 >= 2, "{}", one.1);
+}
+
+#[test]
+fn beams_that_just_miss_fill_it_on_the_way_to_the_fortress() {
+    let mut world = World::for_mission(MissionKind::Landfall, on(), Loadout::default(), Loadout::default());
+    let mut pilot = Pilot::new(3);
+    let (mut misses, mut most) = (0, Fp::ZERO);
+    for _ in 0..1_800 {
+        let input = pilot.think(&world);
+        world.step(&[input, Input::default()]);
+        misses += world.events.iter().filter(|event| matches!(event.kind, EventKind::NearMiss { .. })).count();
+        most = most.max(world.mechs[0].nerve.charge);
+    }
+    assert!(misses >= 2 && most > 0, "{misses} {most}");
+}
+
+#[test]
+#[ignore = "prints how fights go with the switch off and on, to tune by"]
+fn fights_with_and_without() {
+    println!("            kills/min  between kills  damage/min  near misses/min  fills/min  spears that hit  their damage  rams/min  momentum");
+    for (name, tuning) in [("off", Tuning::default()), ("on", on())] {
+        let tallies: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = (0..24).map(|seed| scope.spawn(move || duel(tuning, seed * 13 + 1, 180))).collect();
+            running.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        report(name, &tallies);
+    }
+    for (name, tuning) in [("battle off", Tuning::default()), ("battle on", on())] {
+        let tallies: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = (0..4)
+                .map(|seed| {
+                    scope.spawn(move || {
+                        let side = [Loadout::default(); 3];
+                        let mut world = World::for_battle(Place::Colony.arena(), tuning, [&side, &side], 15);
+                        let mut bots: Vec<_> = (0..6).map(|index| Bot::new(seed * 100 + index, world.mechs[index as usize].aim_yaw)).collect();
+                        let mut tally = Tally::default();
+                        while world.battle.as_ref().unwrap().winner.is_none() && tally.ticks < 60 * 600 {
+                            let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+                            world.step(&inputs);
+                            count(&world, &mut tally);
+                            tally.ticks += 1;
+                        }
+                        // For each mech of two.
+                        tally.momentum /= 3.0;
+                        tally
+                    })
+                })
+                .collect();
+            running.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        report(name, &tallies);
+    }
+}
+
+fn report(name: &str, tallies: &[Tally]) {
+    let sum = |of: fn(&Tally) -> f32| tallies.iter().map(of).sum::<f32>();
+    let minutes = sum(|tally| tally.ticks as f32) / 3_600.0;
+    let kills = sum(|tally| tally.kills as f32);
+    println!(
+        "{name:10}  {:8.2}  {:12.1}s  {:10.0}  {:15.1}  {:9.2}  {:14.0}%  {:11.0}%  {:8.2}  {:8.2}   {:.0}s long",
+        kills / minutes,
+        minutes * 60.0 / kills,
+        sum(|tally| tally.damage) / minutes,
+        sum(|tally| tally.misses as f32) / minutes,
+        sum(|tally| tally.full as f32) / minutes,
+        sum(|tally| tally.spears as f32) / (sum(|tally| tally.reprisals as f32) * 24.0).max(1.0) * 100.0,
+        sum(|tally| tally.by_spears) / sum(|tally| tally.damage) * 100.0,
+        sum(|tally| tally.rams as f32) / minutes,
+        sum(|tally| tally.momentum) / 2.0 / sum(|tally| tally.ticks as f32),
+        minutes * 60.0 / tallies.len() as f32,
+    );
+}

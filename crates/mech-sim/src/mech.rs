@@ -4,6 +4,7 @@ use crate::body;
 use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
+use crate::nerve::Nerve;
 use crate::props::Ground;
 use crate::space;
 use crate::tuning::Tuning;
@@ -43,6 +44,8 @@ impl Buttons {
     pub const GATES: Self = Self(1 << 9);
     /// Press to spend the core, once it is full.
     pub const CORE: Self = Self(1 << 10);
+    /// Press to let go of a reprisal, once near misses have filled the nerve.
+    pub const REPRISAL: Self = Self(1 << 12);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -172,6 +175,8 @@ pub struct Mech {
     /// The ways the middles of its fans of beams point, right hand and left, while they burn.
     pub fans: [Vec3Fp; 2],
     pub core: Core,
+    /// What near misses and speed have given it.
+    pub nerve: Nerve,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
     /// What it is made of. It stays the same for a whole game.
@@ -233,6 +238,7 @@ impl Mech {
             chest: Mount::default(),
             fans: [Vec3Fp::ZERO; 2],
             core: Core::default(),
+            nerve: Nerve::default(),
             wards: [Fp::ZERO; 2],
             beam: None,
             loadout,

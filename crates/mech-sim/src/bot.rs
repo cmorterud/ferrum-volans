@@ -102,6 +102,7 @@ impl Bot {
             self.shoot(world, me, far, &mut input);
             self.open_gates(world, me, far, &mut input);
             Self::spend_core(world, me, far, &mut input);
+            Self::strike_back(world, me, far, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
             return space::pilot(world, me, target, sight, input);
@@ -274,6 +275,15 @@ impl Bot {
         }
     }
 
+    /// Lets go of a reprisal once it has somebody in front of it, near enough that not all of it can be dodged.
+    fn strike_back(world: &World, me: usize, far: Fp, input: &mut Input) {
+        const NEAR: Fp = fp_int(420);
+        let mech = &world.mechs[me];
+        if mech.nerve_ready() && mech.locked && far < NEAR && !mech.held.has(Buttons::REPRISAL) {
+            input.buttons = input.buttons.with(Buttons::REPRISAL);
+        }
+    }
+
     fn shoot(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
         /// Ticks before it notices a shield.
         const NOTICES: u16 = 25;
@@ -305,7 +315,7 @@ impl Bot {
                 Weapon::Scatter => (far < 120, 1),
                 Weapon::Rocket => (far < 420, 3),
                 Weapon::Mortar => (far < 700, 3),
-                Weapon::Cluster | Weapon::Bomblet => (true, 1),
+                Weapon::Cluster | Weapon::Bomblet | Weapon::Spear => (true, 1),
             };
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];

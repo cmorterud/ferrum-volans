@@ -141,6 +141,23 @@ pub enum EventKind {
     Shocked {
         damage: Fp,
     },
+    /// Something of somebody else's only just missed this mech, which was moving, and went by here. `close` is 1 for
+    /// what grazed the armor, down to 0.
+    NearMiss {
+        at: Vec3Fp,
+        way: Vec3Fp,
+        close: Fp,
+    },
+    /// This mech's nerve is full.
+    NerveFull,
+    /// It spends that: in a moment its spears leave.
+    Reprisal,
+    /// This mech ran into another, or into a light one, at this speed.
+    Rammed {
+        other: usize,
+        at: Vec3Fp,
+        speed: Fp,
+    },
     Staggered,
     Destroyed {
         by: usize,
@@ -254,6 +271,7 @@ impl World {
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
         let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
         let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
+        let reprisals: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::REPRISAL)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
@@ -292,7 +310,7 @@ impl World {
         self.march();
         self.earth(&before);
         self.fire_guns();
-        let presses = Presses { switches, gates, cores };
+        let presses = Presses { switches, gates, cores, reprisals };
         self.fight(inputs, &presses, &before);
         self.judge();
         self.tick += 1;
@@ -332,6 +350,7 @@ impl World {
             "flares" => flares,
             "gates" => gates,
             "cores" => cores,
+            "nerve" => self.tuning.rewards_nerve(),
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -339,7 +358,7 @@ impl World {
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power } =
+            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power, passed } =
                 projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
@@ -352,6 +371,9 @@ impl World {
             }
             if *power > 0 {
                 sum.fp(*power);
+            }
+            if *passed > 0 {
+                sum.add(i64::from(*passed));
             }
             if *fuse > 0 {
                 sum.add(i64::from(*fuse));
@@ -430,6 +452,7 @@ impl World {
                 chest,
                 fans,
                 core,
+                nerve,
                 wards,
                 beam,
                 loadout,
@@ -463,6 +486,12 @@ impl World {
                 sum.fp(core.charge);
                 sum.add(i64::from(core.left));
                 sum.add(i64::from(core.molted));
+            }
+            if self.tuning.rewards_nerve() {
+                sum.fp(nerve.charge);
+                sum.fp(nerve.momentum);
+                sum.add(i64::from(nerve.windup));
+                sum.add(i64::from(nerve.left));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

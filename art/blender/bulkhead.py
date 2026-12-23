@@ -445,6 +445,50 @@ def slab(name, seed):
     return p
 
 
+def torn():
+    """What hangs from the top of a building once it is torn off, for each size there is: the broken walls and pillars of
+    the floor below it, and its ceiling. Turned over it is what is left standing."""
+    text = SOURCE.read_text().split("const PIECES: ")[1].split("\n];")[0]
+    sizes = {(int(w), int(d)) for w, d in re.findall(r"Piece::Top\(\d+\), block\(-?\d+, -?\d+, (\d+), (\d+),", text)}
+    for w, d in sorted(sizes):
+        p = Part(f"torn_{w}x{d}", (0, 0, 0), None, w + d)
+        p.uv_size = 8.0
+        rng = p.rng
+        block_box(p, -w / 2 + 0.6, w / 2 - 0.6, -d / 2 + 0.6, d / 2 - 0.6, -1.2, 0.2, "burnt", 0.1)
+
+        def wall(a, b, most, thick, mats):
+            # In pieces, each broken off somewhere else.
+            n = max(2, round((b - a).length / 3.4))
+            for k in range(n):
+                low = most * rng.choice([0.15, 0.3, 0.45, 0.6, 0.8, 1.0]) * rng.uniform(0.7, 1.0)
+                m, half = a.lerp(b, (k + 0.5) / n), (b - a) / n / 2
+                x, y = abs(half.x) + thick / 2, abs(half.y) + thick / 2
+                block_box(p, m.x - x, m.x + x, m.y - y, m.y + y, -1.0 - low, -1.0, rng.choice(mats), 0.05)
+
+        x, y = w / 2 - 0.7, d / 2 - 0.7
+        for a, b in ((V(-x, -y, 0), V(x, -y, 0)), (V(-x, y, 0), V(x, y, 0)), (V(-x, -y, 0), V(-x, y, 0)), (V(x, -y, 0), V(x, y, 0))):
+            wall(a, b, 7.0, 1.0, ["stone", "stone", "clay"])
+        nx, ny = max(2, round(w / 13)), max(2, round(d / 13))
+        for i in range(1, nx):
+            at = -w / 2 + w * i / nx
+            wall(V(at, -y, 0), V(at, y, 0), 4.0, 0.5, ["stone", "clay", "burnt"])
+        for j in range(1, ny):
+            at = -d / 2 + d * j / ny
+            wall(V(-x, at, 0), V(x, at, 0), 4.0, 0.5, ["stone", "clay", "burnt"])
+        for i in range(nx):
+            for j in range(ny):
+                a, b = -w / 2 + w * (i + 0.5) / nx, -d / 2 + d * (j + 0.5) / ny
+                if rng.random() < 0.4:
+                    block_box(p, a - 2.4, a + 2.4, b - 0.4, b + 0.4, -1.5, -1.1, "lamp", 0.05)
+                if rng.random() < 0.6:
+                    low = rng.uniform(3, 8)
+                    block_box(p, a - 0.9, a + 0.9, b - 0.9, b + 0.9, -low, -1.0, "stone", 0.1)
+                    for _ in range(3):
+                        c = V(a + rng.uniform(-0.6, 0.6), b + rng.uniform(-0.6, 0.6), -low + 0.2)
+                        p.beam(c, c + V(rng.uniform(-1.2, 1.2), rng.uniform(-1.2, 1.2), -rng.uniform(1.5, 3.5)), 0.2, 0.2, "burnt", 0.02)
+        yield p
+
+
 # The ground ---------------------------------------------------------------------------------------
 def streets():
     p = Part("breach_streets", (0, 0, 0), None, 0)
@@ -560,7 +604,7 @@ def in_its_paint(gun):
 def build_parts():
     guns = [cape.gun_base(), cape.head("needle", cape.needle), cape.head("scythe", cape.scythe), cape.head("rake", cape.rake)]
     return [wall(), plug(), door(), crowbar(), ram(), ram_arm(), ram_foot(), anchor(), cable(), truck(), tram(),
-            slab("wreck_slab_a", 11), slab("wreck_slab_b", 12), streets(), *trees(), *(p for p in drum.suburbs("breach_suburb", 24 - WALL) if p.f),
+            slab("wreck_slab_a", 11), slab("wreck_slab_b", 12), *torn(), streets(), *trees(), *(p for p in drum.suburbs("breach_suburb", 24 - WALL) if p.f),
             *(in_its_paint(gun) for gun in guns)]
 
 

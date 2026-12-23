@@ -106,7 +106,8 @@ fn vertex(v: Vertex) -> Scrap {
             up = vec3(-right.z, 0.0, right.x);
         }
         // What would be smaller than a pixel is drawn that large, and fainter.
-        let size = vert.uv_b * show;
+        // And right before the eye it never hides much.
+        let size = min(vert.uv_b * show, vec2(away * 0.035));
         let drawn = max(size, vec2(pixel * 0.6));
         let cover = clamp(size.x * size.y / (drawn.x * drawn.y), 0.0, 1.0);
         p += right * corner.x * drawn.x + up * corner.y * drawn.y;

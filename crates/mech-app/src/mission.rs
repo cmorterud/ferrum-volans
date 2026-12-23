@@ -155,6 +155,7 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let after = match sim.world.ship_goes() {
         Some(_) => candlemas::ENDS,
         None if great => AFTER_GREAT_SHOT,
+        None if outrush::is_closing(sim) => outrush::ENDS,
         None => AFTER,
     };
     ended(sim, mission).is_some_and(|since| since > after)

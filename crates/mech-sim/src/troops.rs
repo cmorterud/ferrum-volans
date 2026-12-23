@@ -15,6 +15,7 @@
 use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::combat::{Weapon, degrees, lead};
+use crate::gale;
 use crate::lanes::Ride;
 use crate::loadout::Loadout;
 use crate::math::{
@@ -351,8 +352,9 @@ impl World {
                 breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
             }
             if let Some(gale) = self.mission.as_mut().and_then(|mission| mission.gale.as_mut()) {
+                let share = gale::share(&self.tuning, troop.grounded, Fp::ONE);
                 let step = self.tuning.step_height;
-                gale.carry(me, &mut troop.position, troop.grounded, &mut ground, step, &self.tuning);
+                gale.carry(me, &mut troop.position, share, &mut ground, step, &self.tuning);
             }
             if self.arena.space.is_some() {
                 troop.fly(&self.tuning, &mut ground);

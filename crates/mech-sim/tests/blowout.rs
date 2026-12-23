@@ -214,8 +214,11 @@ fn every_hold_that_goes_lets_the_doors_come_closer_until_they_shut() {
     wait(&mut world, SHUTS + 4, Input::default());
     assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won));
     assert_eq!(free_way(&world), 0);
-    // The air comes to rest, and what it carried comes down.
+    // Whoever came with the machine is gone with it, and nothing can spoil it any more.
+    let armor = world.mechs[0].armor;
     wait(&mut world, 60 * 12, Input::default());
+    assert!((1..world.first_fixture()).all(|unit| !world.unit(unit).alive) && world.mechs[0].armor == armor);
+    // The air comes to rest, and what it carried comes down.
     let gale = world.gale().unwrap();
     assert!(gale.strength == 0 && gale.wrecks.iter().all(|wreck| wreck.rests || wreck.at.z < -800), "{:?}", gale.wrecks);
 }

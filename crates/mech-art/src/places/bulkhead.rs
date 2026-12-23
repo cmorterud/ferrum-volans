@@ -42,6 +42,8 @@ pub struct Outrush {
     pub broke: Option<f32>,
     /// Seconds since the doors fell shut.
     pub shut: Option<f32>,
+    /// And since the machine lost its hold, a moment before that.
+    pub free: Option<f32>,
     /// How far the edge of either door is from the middle.
     pub gap: f32,
     /// How strong it blows, where 1 is the usual, and how far the air has come since it began.
@@ -147,6 +149,8 @@ pub enum Moves {
     },
     /// The top of a building while it stands.
     Top(usize),
+    /// What is left standing where a top was torn off.
+    Stump(usize),
     /// One of those there is room for of a kind.
     Flying(What, usize),
 }
@@ -210,6 +214,11 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         put(commands, &name, at, Some(Moves::Top(index)), true);
         // The same again for when it flies. Its middle is what it turns about.
         put(commands, &name, still, Some(Moves::Flying(What::Top(index), 0)), true);
+        let torn = format!("torn_{}x{}", top.size().x, top.size().z);
+        put(commands, &torn, still, Some(Moves::Flying(What::Top(index), 0)), true);
+        // Low enough to stand in.
+        let over = at.with_rotation(Quat::from_rotation_x(PI)).with_scale(Vec3::new(1.0, 0.4, 1.0));
+        put(commands, &torn, over, Some(Moves::Stump(index)), true);
     }
     for (what, name, most) in FLYING {
         (0..most).for_each(|index| put(commands, name, still, Some(Moves::Flying(what, index)), true));
@@ -271,7 +280,8 @@ fn between(from: Vec3, to: Vec3, long: f32, thick: f32) -> Transform {
 /// How far outside the crowbar still is, or is again, along z.
 fn crowbar_off(now: &Outrush) -> f32 {
     let comes = now.broke.map_or(COMES_FROM, |since| COMES_FROM * (1.0 - (since / COMES_IN + 1.0)).clamp(0.0, 1.0));
-    let goes = now.shut.map_or(0.0, |since| 60.0 * since + 90.0 * since * since);
+    // With nothing to hold on to it is swept out, and the doors fall shut behind it.
+    let goes = now.free.map_or(0.0, |since| 20.0 * since + 190.0 * since * since);
     comes + goes
 }
 
@@ -290,6 +300,8 @@ pub fn follow(
         return;
     }
     let open = now.broke.is_some_and(|since| since >= 0.0);
+    // Behind the fire that takes it.
+    let gone = now.broke.is_some_and(|since| since >= 0.1);
     let off = crowbar_off(&now);
     let there = now.broke.is_some_and(|since| since > -COMES_IN) && now.shut.is_none_or(|since| since < 9.0);
     let foot = |from: Vec3| {
@@ -301,7 +313,7 @@ pub fn follow(
     };
     for (entity, moves, mut place, mut visibility) in &mut things {
         let to = match *moves {
-            Moves::Plug => (!open).then_some(Transform::IDENTITY),
+            Moves::Plug => (!gone).then_some(Transform::IDENTITY),
             Moves::Crowbar => there.then(|| Transform::from_xyz(0.0, 0.0, -off)),
             Moves::Door(side) => open.then(|| {
                 // The other one is the same upside down.
@@ -337,6 +349,7 @@ pub fn follow(
                 }
             }
             Moves::Top(index) => now.tops.get(index).is_some_and(|stands| *stands).then_some(*place),
+            Moves::Stump(index) => now.tops.get(index).is_some_and(|stands| !*stands).then_some(*place),
             Moves::Flying(what, index) => now.flying.iter().filter(|one| one.what == what).nth(index).map(|one| {
                 let sinks = match what {
                     What::Top(top) => tops.0.get(top).copied().unwrap_or_default(),

@@ -9,7 +9,7 @@ use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
-use crate::gale::WreckKind;
+use crate::gale::{self, WreckKind};
 use crate::harpoon::Line;
 use crate::lanes::Ride;
 use crate::level::Level;
@@ -448,7 +448,8 @@ impl World {
                     breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
                 }
                 if let Some(gale) = self.mission.as_mut().and_then(|mission| mission.gale.as_mut()) {
-                    gale.carry(index, &mut mech.position, mech.grounded, &mut ground, tuning.step_height, &self.tuning);
+                    let (step, share) = (tuning.step_height, gale::share(&self.tuning, mech.grounded, rig.lightness));
+                    gale.carry(index, &mut mech.position, share, &mut ground, step, &self.tuning);
                 }
                 let ride = Ride::begin(&self.arena.lanes, mech.position, &mut mech.velocity);
                 mech.step(input, tuning, &mut ground, |kind| {

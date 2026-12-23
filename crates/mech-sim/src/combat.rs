@@ -1091,6 +1091,9 @@ impl World {
             self.feed_core(by, damage);
             return;
         }
+        if victim == 0 && self.has_shut_them() {
+            return;
+        }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let duel = self.blades_only().then(|| self.in_a_duel(victim, by, damage));
         let mech = &mut self.mechs[victim];

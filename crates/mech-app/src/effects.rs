@@ -8,6 +8,7 @@ use crate::animate::Engines;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::look::{Plain, plain_shows};
+use crate::outrush;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::asset::RenderAssetUsages;
@@ -348,7 +349,7 @@ fn specks(
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
     // The camera out there doesn't fly along with anybody.
-    let velocity = if candlemas::is_outside(&sim) { Vec3::ZERO } else { shown.player().velocity };
+    let velocity = if candlemas::is_outside(&sim) || outrush::is_closing(&sim) { Vec3::ZERO } else { shown.player().velocity };
     let speed = velocity.length();
     let along = velocity.normalize_or(Vec3::Z);
     let turn = Quat::from_rotation_arc(Vec3::Z, along);

@@ -24,7 +24,7 @@ pub const WALL_BREAKS: u32 = 150;
 const GUST: Beat = Beat { every: 1_020, warning: 120, lasts: 210 };
 const FIRST_GUST: u32 = WALL_BREAKS + 1_020;
 /// The doors fall shut so many ticks after the last ram broke, and then the air comes to rest.
-pub const SHUTS: u32 = 48;
+pub const SHUTS: u32 = 84;
 /// How strong it blows for each goal.
 const STRENGTH: [Fp; 4] = [Fp::ONE, Fp::lit("0.85"), Fp::ONE, Fp::lit("1.1")];
 /// When each top of a building goes: the goal, and so many ticks into it.
@@ -190,6 +190,14 @@ impl Wreck {
     }
 }
 
+/// How much of the wind somebody feels. `lightness` is what [`crate::loadout::Rig`] has: tons hold on, and somebody
+/// light is blown further.
+pub(crate) fn share(tuning: &Tuning, grounded: bool, lightness: Fp) -> Fp {
+    let weight = Fp::ONE + mul(lightness - Fp::ONE, tuning.air_weight / 100);
+    let feet = if grounded { tuning.air_feet / 100 } else { Fp::ONE };
+    mul(feet, weight.clamp(Fp::lit("0.5"), Fp::lit("1.5")))
+}
+
 impl Gale {
     pub(crate) fn new(units: usize) -> Self {
         Self {
@@ -238,12 +246,12 @@ impl Gale {
         self.carried.get(unit).copied().unwrap_or_default()
     }
 
-    /// Takes a mech along for a tick. It stops at whatever is in the way.
+    /// Takes a mech along for a tick, by its [`share`] of the wind. It stops at whatever is in the way.
     pub(crate) fn carry(
         &mut self,
         unit: usize,
         at: &mut Vec3Fp,
-        grounded: bool,
+        share: Fp,
         ground: &mut Ground,
         step_height: Fp,
         tuning: &Tuning,
@@ -251,10 +259,7 @@ impl Gale {
         /// How soon it takes somebody along, and lets go of them.
         const TAKES: Fp = fp_int(75);
         const LETS_GO: Fp = fp_int(150);
-        let mut wants = self.flow(tuning, *at);
-        if grounded {
-            wants = wants.scaled(tuning.air_feet / 100);
-        }
+        let mut wants = self.flow(tuning, *at).scaled(share);
         let middle = *at + Vec3Fp::up(ground.size.middle);
         if wants != Vec3Fp::ZERO && sheltered(ground.arena, ground.props, middle, wants) {
             wants = wants.scaled(LEE);
@@ -406,6 +411,7 @@ impl World {
         self.freshen(&mission, &mut gale);
         self.carry_wrecks(&mut gale);
         self.lose_who_is_out(&mission, &mut gale);
+        self.give_up(&mission);
         mission.gale = Some(gale);
         self.mission = Some(mission);
     }
@@ -605,6 +611,21 @@ impl World {
             }
         }
         false
+    }
+
+    /// Once it is won there is nothing left to fight for, and whoever came with the machine goes with it, one after another.
+    fn give_up(&mut self, mission: &Mission) {
+        let Some(ago) = self.won_for(mission) else { return };
+        for unit in 1..self.first_fixture() {
+            if ago == SHUTS / 2 + unit as u32 * 9 && self.unit(unit).alive {
+                self.hurt(unit, unit, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
+            }
+        }
+    }
+
+    /// Whether the doors are closing for good. What still flies about can't spoil it.
+    pub(crate) fn has_shut_them(&self) -> bool {
+        self.mission.as_ref().is_some_and(|mission| mission.gale.is_some() && mission.outcome == Some(Outcome::Won))
     }
 
     /// Whoever is blown out into space is gone. The player has a few seconds to come back in.

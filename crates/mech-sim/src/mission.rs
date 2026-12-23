@@ -221,12 +221,7 @@ const BLOWOUT: &[Goal] = &[
         rival: Some(780),
         ..PLAIN
     },
-    Goal {
-        objective: Objective::Destroy(FixtureKind::Ram),
-        order: "BREAK THE RAMS THAT HOLD THE DOORS",
-        gap: Some(110),
-        ..PLAIN
-    },
+    Goal { objective: Objective::Destroy(FixtureKind::Ram), order: "BREAK THE RAMS AT THE DOORS", gap: Some(110), ..PLAIN },
 ];
 
 impl MissionKind {

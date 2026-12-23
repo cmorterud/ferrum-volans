@@ -243,8 +243,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
-`--mission flashover` and `--mission blowout`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
-of your armor. Once you are destroyed you can go on from the last goal, or start over.
+`--mission flashover` and `--mission blowout`. What to do is at the top of the screen, and orange marks show where. Every
+goal reached mends some of your armor. Once you are destroyed you can go on from the last goal, or start over.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -264,13 +264,13 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
-- **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out through
-  the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air the wind has
-  all of you, on your feet about a third, and behind a building hardly any, so fly with it to get there fast and use the
-  buildings to get back. **GUST COMING** means that for a few seconds it gets much worse. Look up the wind: what comes down it hits
-  hard, but it can be shot, and it hits them as well. Cut the four cables that hold the machine in the hole, then break the
-  rams that keep the emergency doors open. The narrower the hole, the harder the air pulls. If you are dragged outside, you have a
-  few seconds to get back in.
+- **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out
+  through the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air
+  the wind has all of you, on your feet about a third, and behind a building hardly any, and it blows a light mech further than
+  a heavy one, so fly with it to get there fast and use the buildings to get back. **GUST COMING** means that for a few seconds
+  it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
+  four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
+  the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
 
 ## Where you fight
 

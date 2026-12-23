@@ -2,10 +2,12 @@
 //! blows, and sets off the blasts as things come apart.
 
 use crate::Draw;
+use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::editor::Editor;
 use crate::look::{Look, Style};
 use crate::menu::{self, Menu};
+use crate::scene::Sky;
 use crate::sim::{Happened, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
@@ -61,7 +63,8 @@ pub fn plugin(app: &mut App) {
     })
     .init_resource::<Outrush>()
     .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
-    .add_systems(Update, (break_up, go_off, raise_dust).chain().in_set(Draw::Effects));
+    .add_systems(Update, (break_up, go_off, raise_dust).chain().in_set(Draw::Effects))
+    .add_systems(Update, look_on.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(closing)));
 }
 
 /// The tops of buildings that come off, in their order.
@@ -77,6 +80,53 @@ fn of_kind(world: &World, kind: FixtureKind) -> impl Iterator<Item = &Fixture> {
 
 pub fn feet(world: &World, kind: FixtureKind) -> Vec<Vec3> {
     of_kind(world, kind).map(|fixture| vec3(fixture.position)).collect()
+}
+
+/// Seconds from the end of it until the view goes over to the doors.
+const TURNS: f32 = 0.3;
+/// And to the words about how it ended.
+pub const ENDS: f32 = 6.0;
+/// How wide the view on the doors is, in degrees.
+const FOV: f32 = 62.0;
+
+fn since_won(world: &World) -> Option<f32> {
+    world.gale()?;
+    let mission = world.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won))?;
+    Some(world.tick.saturating_sub(mission.ended) as f32 / TICKS_PER_SECOND as f32)
+}
+
+/// A run condition: it is won, and the doors are seen closing.
+pub fn closing(sim: Res<Sim>) -> bool {
+    is_closing(&sim)
+}
+
+pub fn is_closing(sim: &Sim) -> bool {
+    since_won(&sim.world).is_some_and(|since| since >= TURNS)
+}
+
+/// The camera stands in the avenue and looks up at the doors as they fall shut, wherever the mech is.
+fn look_on(
+    sim: Res<Sim>,
+    fixed: Res<Time<Fixed>>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
+) {
+    let Some(since) = since_won(&sim.world) else { return };
+    let since = since + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
+    // Back over the city, once they are shut.
+    let part = 1.0 - (-since * since / 14.0).exp();
+    let at = Vec3::new(-14.0, 80.0, -340.0).lerp(Vec3::new(20.0, 215.0, 130.0), part);
+    // It is felt here a moment after it is seen.
+    let past = since - SHUTS as f32 / TICKS_PER_SECOND as f32 - 0.1;
+    let force = if past < 0.0 { 0.0025 } else { 0.022 * (-past * 1.8).exp() };
+    let shake = Quat::from_euler(EulerRot::YXZ, (since * 61.0).sin() * force, (since * 73.0).sin() * force, 0.0);
+    let (mut transform, mut projection) = camera.into_inner();
+    *transform = Transform::from_translation(at).looking_at(Vec3::new(0.0, 210.0 - 60.0 * part, WALL), Vec3::Y);
+    transform.rotation *= shake;
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.fov = FOV.to_radians();
+    }
+    sky.translation = at;
 }
 
 /// Whether what stands in the hole of a wall is there already.
@@ -156,6 +206,7 @@ fn tell(
         // Behind the menu the fight hasn't begun, and it looks as it will a while after the wall broke.
         now.broke = Some(60.0);
     }
+    now.free = won;
     now.shut = won.map(|since| since - falls).filter(|since| *since >= 0.0);
     (now.gap, now.strength, now.blown) = (air.gap, strength, air.blown);
     now.cut = air.cut.iter().map(|cut| cut.map(|cut| seconds(cut as f32))).collect();
@@ -205,7 +256,7 @@ fn break_up(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happened
             EventKind::DoorsClose { place } if place + 1 == GAPS.len() => {
                 for step in 0..11 {
                     let at = Vec3::new(0.0, 20.0 + 60.0 * step as f32, WALL + 26.0);
-                    blast(at, dice.range(40.0, 80.0), 0.02 * step as f32, step % 2 == 0);
+                    blast(at, dice.range(70.0, 130.0), 0.02 * step as f32, step % 2 == 0);
                 }
             }
             EventKind::DoorsClose { place } => {

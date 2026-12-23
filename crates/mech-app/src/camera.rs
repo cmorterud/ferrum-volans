@@ -47,7 +47,7 @@ const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
-/// `CLOSE_UP` in a duel of blades between walls: whoever has their back to one looks out over their own head.
+/// `CLOSE_UP` in a duel of blades between walls and where the wind makes everybody take cover: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
 
 #[derive(Component)]
@@ -86,7 +86,11 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,
         follow.in_set(Draw::Camera).run_if(
-            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(candlemas::outside)),
+            not(menu::on_stage)
+                .and_then(not(roam::flying))
+                .and_then(not(entrance::watching))
+                .and_then(not(candlemas::outside))
+                .and_then(not(outrush::closing)),
         ),
     );
 }
@@ -340,7 +344,8 @@ fn follow(
     let head = shown.position + Vec3::Y * OVER_HEAD;
     let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
-    let over = sim.world.blades_only() && !blocked(&sim, &wrecks, chest, head);
+    // Out of the wind is right in front of a wall, for whoever looks down it.
+    let over = (sim.world.blades_only() || sim.world.gale().is_some()) && !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
         (true, _) => (OVER_COIL, PAST_COIL),

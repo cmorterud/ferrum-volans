@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+/// A few kinds of something that a design can name.
 macro_rules! kinds {
     ($(#[$about:meta])* $kind:ident { $($(#[$one:meta])* $name:ident = $id:literal),* $(,)? }) => {
         $(#[$about])*
@@ -25,6 +26,7 @@ macro_rules! kinds {
         }
     };
 }
+pub(crate) use kinds;
 
 kinds! {
     /// What is painted over the armor and the trim in a second color.

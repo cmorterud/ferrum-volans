@@ -30,7 +30,7 @@ scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that 
 `ice` and `ice-wall` are only drawn by name, because they are in another place.
 
 Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the city in the drum: drum, drum-street, drum-hole, drum-below. Of the glacier: glacier-start, glacier-edge, glacier-below, glacier-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, great, great-left, great-above, great-behind, great-carried, launch1, launch2, launch3, land.
-Rows of mechs in different paint: patterns, finishes, weathers, parts. The name of a pattern shows only that one, from closer.
+Rows of mechs in different paint or with different marks: patterns, finishes, weathers, parts, marks, wins. The name of a pattern shows only that one, from closer.
 Shots of places that are only ideas so far: tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
 
     python export.py ../viewer/assets ideas
@@ -46,6 +46,7 @@ Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blend
     cd blender
     python export.py ../../crates/mech-art/assets/models mech colony arena props parts great trestle shipfall drum refinery forge tether headlong drift
     python textures.py ../../crates/mech-art/assets/textures
+    python marks.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
     python drum_textures.py ../../crates/mech-art/assets/textures
     python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy

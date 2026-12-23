@@ -1,36 +1,40 @@
 #!/usr/bin/env bash
-# Not to be merged: starts missions many times with nothing prepared, and says how often the graphics chip hangs.
-set -uo pipefail
+# Profiles a build on this Mac's graphics with no window, in a duel and in a battle, and prints the tables:
+#
+#     scripts/mac_profile.sh <program> <out dir>
+#
+# The profile's screen is a MacBook's in size, because what goes over all of it costs time there. The fight
+# itself is drawn no larger than 1920x1200 on any screen.
+#
+# The Mac profile workflow runs it on GitHub's Mac. It works on any other just as well.
+set -euo pipefail
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2"
+mkdir -p "$2/pictures" "$2/pictures--battle"
 cd "$2"
-export RUST_BACKTRACE=1
-minutes=35
-case $3 in *late*) export FV_LATE=1; minutes=12 ;; esac
-case $3 in loose*) export FV_LOOSE=1 ;; esac
-cache=$(getconf DARWIN_USER_CACHE_DIR)
-starts=0 hung=0
-end=$((SECONDS + minutes * 60))
-while [ $SECONDS -lt $end ]; do
-  for mission in perigee flashover; do
-    find "$cache" -maxdepth 2 -name 'com.apple.metal*' -exec rm -rf {} + 2> /dev/null
-    "$program" --mission $mission > log.txt 2>&1 &
-    game=$!
-    for _ in $(seq 1 180); do
-      sleep 0.5
-      kill -0 $game 2> /dev/null || break
-      grep -q 'ready to draw' log.txt && { sleep 2; break; }
-    done
-    kill $game 2> /dev/null; wait $game 2> /dev/null
-    starts=$((starts + 1))
-    if grep -q 'gave up' log.txt; then
-      hung=$((hung + 1))
-      echo "##### HUNG: $mission, start $starts"
-      [ $hung -le 6 ] && grep -v 'un-applied' log.txt | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-900 | grep -B45 -m1 'takes no more'
-    else
-      [ $starts -le 4 ] && { echo "fine: $mission"; ls -d "$cache"/*/com.apple.metal* 2> /dev/null | head -3; grep 'ready to' log.txt; grep -c NEW log.txt; }
-    fi
-  done
+
+for fight in "" --battle; do
+  log="profile$fight.txt"
+  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
+  RUST_LOG=info "$program" --profile --no-window 3200x1800 --shots "pictures$fight" $fight > "$log" 2>&1 || true
+  grep -m1 -o 'AdapterInfo.*' "$log" || true
+  if ! grep -q '^==== end' "$log"; then
+    grep -v 'un-applied commands' "$log" | tail -40
+    echo "::error::The profile is not complete."
+    exit 1
+  fi
+  sed -n '/^==== profile/,/^==== end/p' "$log"
 done
-echo "=== $3: $hung of $starts hung"
-exit 0
+
+# The same fight with the picture always whole, and shrinking while frames run late as it does in play.
+# The mission goes through the fortress's gate, behind which much shows up for the first time.
+for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
+  log="fight${way// /}.txt"
+  seconds=30
+  [[ "$way" == *mission* ]] && seconds=60
+  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
+  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
+  echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
+  grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
+  # Whatever is only prepared then is missing for a moment.
+  grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
+done

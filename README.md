@@ -3,7 +3,7 @@
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
-of a warship on an ice moon, on a refinery over a storm, or on a glacier that breaks underfoot. You move, lock on, fire
+of a warship on an ice moon, on a refinery over a storm, on a glacier that breaks underfoot, or in a foundry beside a star. You move, lock on, fire
 a laser cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 

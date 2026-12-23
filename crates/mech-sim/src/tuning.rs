@@ -419,6 +419,29 @@ tuning! {
         space_drain = "0", "0" ..= "200" by "1" "energy/s", "IN SPACE: cost of flying. 0 is free";
         space_troop_speed = "46", "0" ..= "150" by "2" "m/s", "IN SPACE: how fast a light mech flies";
     }
+    nerve {
+        nerve_on = "0", "0" ..= "1" by "1" "", "NEAR MISSES AND SPEED: 1 rewards both, 0 plays without them";
+        near_reach = "15", "1" ..= "60" by "1" "m", "NEAR MISSES: how near a shot has to go by the armor";
+        near_cools = "3", "0" ..= "100" by "1" "% of the heat", "NEAR MISSES: what the nearest takes off a blade that burns";
+        near_speed = "35", "0" ..= "200" by "5" "m/s", "NEAR MISSES: how fast you have to be for one to count";
+        nerve_need = "600", "50" ..= "20000" by "50" "armor", "NEAR MISSES: damage dodged, all in all, that fills the nerve. Less than a graze counts for less";
+        reprisal_windup = "0.3", "0" ..= "3" by "0.05" "s", "REPRISAL: it flares up this long before the first spear leaves, which is the warning";
+        reprisal_spears = "24", "2" ..= "80" by "2" "", "REPRISAL: how many spears";
+        reprisal_damage = "38", "0" ..= "1000" by "2" "armor", "REPRISAL: damage of each";
+        reprisal_impact = "7", "0" ..= "500" by "1" "impact", "REPRISAL: how far each goes toward a stagger";
+        reprisal_push = "5", "0" ..= "200" by "1" "m/s", "REPRISAL: how hard each shoves the target";
+        reprisal_speed = "430", "50" ..= "2000" by "10" "m/s", "REPRISAL: how fast they fly";
+        reprisal_turn = "240", "0" ..= "1440" by "10" "deg/s", "REPRISAL: how fast they turn. Lower is easier to dodge";
+        reprisal_fan = "0.2", "0" ..= "3" by "0.05" "s", "REPRISAL: how long they fan out before they home";
+        reprisal_blast = "9", "0" ..= "60" by "1" "m", "REPRISAL: reach of a blast on a wall or the ground";
+        momentum_most = "60", "0" ..= "300" by "5" "% more", "SPEED: what a shot at afterburner speed adds to its damage. A third of that at boost speed";
+        momentum_builds = "0.5", "0" ..= "5" by "0.05" "s", "SPEED: how long the whole of it takes to build up";
+        momentum_fades = "0.35", "0" ..= "5" by "0.05" "s", "SPEED: how long it takes to go, after slowing down or in a dash";
+        ram_speed = "130", "20" ..= "600" by "10" "m/s", "RAMMING: two mechs that meet this fast are both staggered. A dash alone does not do it";
+        ram_damage = "420", "0" ..= "5000" by "10" "armor", "RAMMING: damage to the other one at afterburner speed";
+        ram_costs = "35", "0" ..= "200" by "5" "% of that", "RAMMING: damage to the one that rams";
+        ram_push = "90", "0" ..= "200" by "5" "m/s", "RAMMING: how hard it throws the other one";
+    }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";
         bot_moves = "1", "0" ..= "1" by "1" "", "0 makes the bot stand still";
@@ -436,6 +459,8 @@ tuning! {
         normal_gap = "0.4", "0" ..= "5" by "0.05" "s", "NORMAL: at least this long between opening fire with two weapons";
         normal_attack = "9", "0.5" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it attacks before it holds its fire";
         normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
+        normal_nerve = "4", "0" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it takes to use the reprisal it has ready";
+        normal_reprisal = "30", "0" ..= "200" by "5" "%", "NORMAL: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
         normal_blade = "12", "0" ..= "100" by "1" "%", "NORMAL: how readily it draws its blade, next to a hard one";
         normal_hesitate = "4", "0" ..= "10" by "0.1" "s", "NORMAL: how long it lets a chance to strike with its blade go by, on average";
         easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
@@ -446,6 +471,8 @@ tuning! {
         easy_gap = "0.8", "0" ..= "5" by "0.05" "s", "EASY: at least this long between opening fire with two weapons";
         easy_attack = "7", "0.5" ..= "60" by "0.5" "s", "EASY: how long, on average, it attacks before it holds its fire";
         easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
+        easy_nerve = "9", "0" ..= "60" by "0.5" "s", "EASY: how long, on average, it takes to use the reprisal it has ready";
+        easy_reprisal = "10", "0" ..= "200" by "5" "%", "EASY: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
         easy_blade = "6", "0" ..= "100" by "1" "%", "EASY: how readily it draws its blade, next to a hard one";
         easy_hesitate = "5", "0" ..= "10" by "0.1" "s", "EASY: how long it lets a chance to strike with its blade go by, on average";
     }

@@ -44,6 +44,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
+| Reprisal, once near misses have filled your nerve | V | L3 and R3 at once |
 | Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
@@ -57,8 +58,9 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
 | Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
+| Near misses and speed, on and off | F3 | |
 | Sound on and off, volume | M, - and = | |
-| Full screen, vsync, hide the keys | F11, V, F1 | |
+| Full screen, vsync, hide the keys | F11, F7, F1 | |
 
 The afterburner goes where you look, up included, and steers slowly. A dash breaks out of
 it, and pulling back brakes hard.
@@ -128,9 +130,31 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 
 - its shots go wide of you while you move, and wider the faster you are. Whoever stands still is hit on every level,
 - it doesn't open fire with everything at once, and after some seconds it holds its fire for a moment: strike back then,
-- it dodges less, and later.
+- it dodges less, and later,
+- it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to
+  its shots.
 
 **normal** is what the game starts with. **hard** is the bot as good as it gets. In a battle or a mission everybody plays on hard.
+Only their speed and their reprisals count as on normal there.
+
+### Near misses and speed
+
+This part is on trial. F3 turns it on and off in the middle of a fight, and `Nerve and speed` in the settings keeps
+it that way. With it off, a fight plays exactly as it did before there was any of it.
+
+- **Near misses** fill your nerve, the bracket to the right of the middle. A shot, a beam or a missile counts once, if
+  it goes by within 15 m of your armor while you move. A graze counts for most, and so does what would have hurt most.
+- When it is full, the bracket beats, `V` lights up beside it, and embers rise off your mech. V spends all of it on a
+  **reprisal**: after a third of a second 24 spears open like wings and go for what you are locked on, or share
+  themselves out over a crowd. The bot can do the same. Embers on it mean that it is ready, and `REPRISAL: DODGE` that it is coming.
+- **Speed** is the bracket to the left. The faster you fly when you fire, the harder it hits: 20% more at boost speed, up to
+  60% on an afterburner. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
+  breaks the momentum. So dash to fill up, straighten out, and strike.
+- **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A light one is wrecked.
+- With the [firebrand](#the-firebrand) out, near misses also cool the blade, and a reprisal waits until the guns are back.
+
+`cargo run --release -- --autotest 60 --nerve` shows it in a scripted run, which leaves it off otherwise. Its numbers are
+in the section `nerve` of the tuning panel.
 
 ### Rival aces
 
@@ -144,6 +168,8 @@ A duel can also be against somebody with a name. Pick them in the row under the 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
 their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten.
+
+### What breaks
 
 What is coloured breaks, and stays broken until a restart:
 

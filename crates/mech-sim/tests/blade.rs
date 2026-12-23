@@ -233,6 +233,7 @@ fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
             velocity: Vec3Fp::ints(0, 0, 250),
             age: 60,
             fuse: 0,
+            passed: 0,
             power: Fp::ZERO,
         });
         let before = world.mechs[0].armor;

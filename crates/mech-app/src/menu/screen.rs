@@ -8,7 +8,7 @@ use crate::NAME;
 use crate::aces::billing;
 use crate::design::Designs;
 use crate::interface::Cover;
-use crate::sim::{Fight, Sim};
+use crate::sim::Fight;
 use bevy::prelude::*;
 use bevy::text::{LetterSpacing, LineHeight};
 use bevy::ui::UiTransform;
@@ -210,7 +210,6 @@ fn draw(
     menu: Res<Menu>,
     editor: Res<crate::editor::Editor>,
     designs: Res<Designs>,
-    sim: Res<Sim>,
     knobs: Knobs,
     letters: Res<Letters>,
     pictures: Res<Pictures>,
@@ -225,8 +224,8 @@ fn draw(
         fight: menu.fight,
         level: menu.level,
         rival: menu.rival,
-        against: sim.ace(),
-        now: sim.fight(),
+        against: knobs.sim.ace(),
+        now: knobs.sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
         settings: match page {
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),

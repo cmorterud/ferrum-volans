@@ -39,8 +39,12 @@ impl World {
             let most = gap.length().min(tuning.arc_reach / 2);
             let to = from + gap.normalized().scaled(most);
             self.tell(index, EventKind::Arced { from, to, lands: false });
+            if let Some(target) = next.filter(|target| self.is_mech(*target)) {
+                self.near_miss(target, damage, Fp::ZERO, to, gap.normalized());
+            }
             return;
         }
+        damage = self.sped_up(index, damage);
         let mut struck: Vec<usize> = Vec::new();
         while let Some(target) = next {
             let to = self.unit(target).middle();

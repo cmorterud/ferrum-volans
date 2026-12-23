@@ -71,6 +71,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
         Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
+        Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
@@ -141,6 +142,8 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
                 Weapon::Rocket => (loaded(state.wait, own.volley_reload), color),
                 Weapon::Mortar => (loaded(state.wait, own.mortar_reload), color),
                 Weapon::Cluster | Weapon::Bomblet => (loaded(state.wait, own.cluster_reload), color),
+                // No mount has it.
+                Weapon::Spear => (1.0, color),
                 // While it fires, what is left in the drum.
                 Weapon::Rotary if state.left > 0 => (share(f32::from(state.left), own.rotary_rounds), color),
                 Weapon::Rotary => (loaded(state.wait, own.rotary_reload), color),
@@ -352,7 +355,9 @@ fn show(
     if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
         *forgotten = default();
     }
-    forgotten.pass(&entries, seconds, view.weapon_hints);
+    // One thing at a time: a reprisal that waits to be let go is worth more than any of these.
+    let patience = if sim.player().nerve_ready() { 0.0 } else { view.weapon_hints };
+    forgotten.pass(&entries, seconds, patience);
     let word = forgotten.word.and_then(|(at, _)| entries[at]);
     for (piece, node, text, ink, fill, edge) in &mut pieces {
         let of = |at: usize| (entries[at], flash[at] / FLASH, forgotten.word.is_some_and(|(which, _)| which == at));

@@ -3,7 +3,7 @@
 
 use crate::loading::Loading;
 use crate::sim::{PLAYER, Sim, vec3};
-use crate::{Options, autotest, editor, view_tuning::ViewTuning};
+use crate::{Options, autotest, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::AccumulatedMouseMotion;
@@ -56,12 +56,18 @@ pub struct Controls {
     tapped: Buttons,
     /// Whether the game is running, as opposed to waiting for a click.
     pub playing: bool,
-    /// Play starts in this frame, without a click.
+    /// Play starts in this frame.
     pub begin: bool,
+    /// The world goes on although nobody plays: it is what there is to see behind the menu.
+    pub idle: bool,
+    /// The player has left the mech standing and flies the camera. The mech gets no orders.
+    pub away: bool,
+    /// What the sticks and the mouse say meanwhile: right and forward, and how far to turn.
+    pub fly: (Vec2, Vec2),
     /// Whether the view turns to follow what is locked.
     pub tracking: bool,
-    /// The click that started play is still down, and isn't a shot.
-    click_held: bool,
+    /// What was already down when play started. It picked something in the menu, and isn't an order.
+    stale: Buttons,
     scripted: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
@@ -98,9 +104,7 @@ pub fn plugin(app: &mut App) {
     let scripted = options.scripted();
     app.insert_resource(Controls { scripted, playing: scripted, ..default() }).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
-        (start_or_pause.run_if(not(editor::open)), hold, window_keys, read, track)
-            .chain()
-            .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
     );
 }
 
@@ -113,12 +117,11 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
     }
 }
 
-/// A click or a pad button starts play and hides the mouse. Escape, Start or losing the window pauses.
+/// The menu starts play, which hides the mouse. Escape, Start or losing the window pauses.
 fn start_or_pause(
     mut controls: ResMut<Controls>,
-    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    mut cursor: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
     mut focus: MessageReader<WindowFocused>,
-    mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
     loading: Res<Loading>,
@@ -130,25 +133,24 @@ fn start_or_pause(
     let pad = |button| pads.iter().any(|pad| pad.just_pressed(button));
     let was = controls.playing;
     if controls.playing {
+        controls.begin = false;
         controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus);
     } else {
-        let begin = std::mem::take(&mut controls.begin);
-        let pressed = begin || mouse.just_pressed(MouseButton::Left) || pad(GamepadButton::Start) || pad(GamepadButton::South);
-        controls.playing = loading.ready && pressed;
+        controls.playing = std::mem::take(&mut controls.begin) && loading.ready;
     }
-    if controls.playing && !was {
-        controls.click_held = true;
-        cursor.visible = false;
-        cursor.grab_mode = CursorGrabMode::Locked;
-    } else if was && !controls.playing {
-        cursor.visible = true;
-        cursor.grab_mode = CursorGrabMode::None;
+    if controls.playing != was {
+        controls.stale = Buttons(!0);
+        if let Some(cursor) = &mut cursor {
+            // It went from one to the other, so this is what it isn't any more.
+            cursor.visible = was;
+            cursor.grab_mode = if was { CursorGrabMode::None } else { CursorGrabMode::Locked };
+        }
     }
 }
 
 /// Nothing moves while the game is paused, or before there is something to see.
 fn hold(controls: Res<Controls>, loading: Res<Loading>, mut time: ResMut<Time<Virtual>>) {
-    match controls.playing && loading.ready {
+    match (controls.playing || controls.idle) && loading.ready {
         true => time.unpause(),
         false => time.pause(),
     }
@@ -168,7 +170,7 @@ fn window_keys(
         let windowed = window.mode == WindowMode::Windowed;
         window.mode = if windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
-    if keys.just_pressed(KeyCode::KeyR) {
+    if keys.just_pressed(KeyCode::KeyR) && controls.playing {
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }
@@ -190,6 +192,7 @@ fn read(
         controls.stick = Vec2::ZERO;
         controls.held = Buttons::default();
         controls.tapped = Buttons::default();
+        controls.fly = default();
         return;
     }
     let axis = |plus, minus| f32::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)));
@@ -205,11 +208,7 @@ fn read(
             tapped = tapped.with(button);
         }
     }
-    controls.click_held &= mouse.pressed(MouseButton::Left);
     for &(key, button) in MOUSE {
-        if key == MouseButton::Left && controls.click_held {
-            continue;
-        }
         if mouse.pressed(key) {
             held = held.with(button);
         }
@@ -237,9 +236,16 @@ fn read(
     if view.invert_y > 0.5 {
         look.y = -look.y;
     }
-    controls.stick = stick.clamp_length_max(1.0);
-    controls.held = held;
-    controls.tapped = tapped;
+    let stick = stick.clamp_length_max(1.0);
+    if controls.away {
+        (controls.stick, controls.held, controls.tapped) = default();
+        controls.fly = (stick, look);
+        return;
+    }
+    controls.stale = Buttons(controls.stale.0 & (held.0 | tapped.0));
+    controls.stick = stick;
+    controls.held = held.without(controls.stale);
+    controls.tapped = tapped.without(controls.stale);
     controls.yaw = (controls.yaw + look.x).rem_euclid(TAU);
     controls.pitch = (controls.pitch + look.y).clamp(-STEEPEST, STEEPEST);
 }
@@ -291,7 +297,7 @@ mod tests {
     #[test]
     fn a_tap_between_ticks_reaches_the_next_tick_once() {
         let mut controls = Controls { tapped: Buttons::QUICK_BOOST, ..default() };
-        let world = Sim::new(default(), &[default(); 2]).world;
+        let world = Sim::new(default(), default(), default(), &[default(); 2]).world;
         assert!(controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
         assert!(!controls.take(&world).buttons.has(Buttons::QUICK_BOOST));
     }
@@ -299,7 +305,7 @@ mod tests {
     #[test]
     fn angles_reach_the_simulation_the_same_way_round() {
         let mut controls = Controls { yaw: TAU * 0.75, pitch: -TAU / 8.0, ..default() };
-        let input = controls.take(&Sim::new(default(), &[default(); 2]).world);
+        let input = controls.take(&Sim::new(default(), default(), default(), &[default(); 2]).world);
         assert_eq!((input.yaw, input.pitch), (0xC000, -0x2000));
     }
 }

@@ -115,13 +115,26 @@ impl Pace {
     }
 }
 
+impl Resolution {
+    /// How sharp the picture is asked to be, in words, one for each choice.
+    pub const NAMES: [&str; MOST.len()] = [MOST[0].1, MOST[1].1, MOST[2].1];
+
+    pub fn chosen(&self) -> usize {
+        self.chosen
+    }
+
+    pub fn choose(&mut self, which: usize) {
+        self.chosen = which.min(MOST.len() - 1);
+    }
+}
+
 /// The 3D picture as it lies on the screen, behind everything else there.
 #[derive(Component)]
 pub struct Backdrop;
 
 /// The picture the 3D camera draws to.
 #[derive(Resource)]
-struct Picture(Handle<Image>);
+pub struct Picture(pub Handle<Image>);
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Resolution>()
@@ -201,8 +214,8 @@ fn fit(
     }
     let (most, name) = MOST[resolution.chosen];
     let whole = (screen.as_vec2() * share(screen, most)).round().as_uvec2().max(UVec2::ONE);
-    // Scripted runs are for comparing, and whoever wants every pixel gets it at any speed.
-    let keep_up = most.is_finite() && loading.ready && (options.keep_up || !options.scripted());
+    // Scripted runs are for comparing, a tour is for looking at, and whoever wants every pixel gets it at any speed.
+    let keep_up = most.is_finite() && loading.ready && (options.keep_up || !(options.scripted() || options.tour.is_some()));
     let part = match (keep_up, took) {
         (true, Some(took)) => pace.next(took),
         _ => {

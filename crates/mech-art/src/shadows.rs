@@ -16,7 +16,7 @@ use bevy::{
 
 use crate::{
     loose,
-    surfaces::{BattleMaterial, ColonyMaterial},
+    surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial},
 };
 
 /// What the sun sees and no camera does.
@@ -45,7 +45,12 @@ type New = (
     Without<Caster>,
     // They fly about, and are simple as they are.
     Without<loose::Piece>,
-    Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<StandardMaterial>>)>,
+    Or<(
+        With<MeshMaterial3d<BattleMaterial>>,
+        With<MeshMaterial3d<ColonyMaterial>>,
+        With<MeshMaterial3d<StandardMaterial>>,
+        With<MeshMaterial3d<FrostMaterial>>,
+    )>,
 );
 
 /// Takes the shadows over from whatever has just been put together under `parent`s. The parts of
@@ -69,6 +74,8 @@ pub(crate) fn take_over(
     if things.is_empty() {
         return;
     }
+    // Those of a place that was left.
+    shapes.made.retain(|of, _| of.iter().all(|mesh| meshes.contains(*mesh)));
     let paint = shapes.paint.get_or_insert_with(|| {
         // Only the far side of a shape casts. The near side is not exactly where the model's is, and
         // would shade it in patches.

@@ -55,6 +55,11 @@ pub enum Sound {
     Snap,
     Rubble,
     PowerUp,
+    /// The menu: going from one thing to the next, picking one, going back, and starting.
+    Nudge,
+    Pick,
+    Back,
+    Go,
 }
 
 /// How one kind of sound behaves in the mix.
@@ -70,22 +75,28 @@ pub(crate) struct Manner {
     pub dips: Option<(f32, f32)>,
     /// Said to the player rather than heard in the arena: no echo, and nothing dips it.
     pub cue: bool,
+    /// Belongs to the menu and not to the fight, so it is heard while the fight stands still.
+    pub menu: bool,
 }
 
 const fn manner(level: f32, gap: f32, most: usize, weight: f32) -> Manner {
-    Manner { level, gap, most, weight, dips: None, cue: false }
+    Manner { level, gap, most, weight, dips: None, cue: false, menu: false }
 }
 
 const fn cue(level: f32, gap: f32) -> Manner {
-    Manner { level, gap, most: 2, weight: 9.0, dips: None, cue: true }
+    Manner { level, gap, most: 2, weight: 9.0, dips: None, cue: true, menu: false }
 }
 
 const fn great(level: f32, most: usize, dips: (f32, f32)) -> Manner {
-    Manner { level, gap: 0.05, most, weight: 6.0, dips: Some(dips), cue: false }
+    Manner { level, gap: 0.05, most, weight: 6.0, dips: Some(dips), cue: false, menu: false }
+}
+
+const fn menu(level: f32) -> Manner {
+    Manner { menu: true, ..cue(level, 0.03) }
 }
 
 impl Sound {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 35] = [
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -117,6 +128,10 @@ impl Sound {
         Self::Snap,
         Self::Rubble,
         Self::PowerUp,
+        Self::Nudge,
+        Self::Pick,
+        Self::Back,
+        Self::Go,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -151,6 +166,9 @@ impl Sound {
             Self::Snap => manner(0.5, 0.05, 3, 1.0),
             Self::Rubble => manner(0.75, 0.06, 3, 1.4),
             Self::PowerUp => manner(0.5, 0.2, 2, 2.0),
+            Self::Nudge => menu(0.2),
+            Self::Pick | Self::Back => menu(0.34),
+            Self::Go => menu(0.6),
         }
     }
 
@@ -197,6 +215,9 @@ impl Sound {
             Self::Snap => 1.1,
             Self::Rubble => 1.6,
             Self::PowerUp => 1.4,
+            Self::Nudge => 0.09,
+            Self::Pick | Self::Back => 0.35,
+            Self::Go => 1.3,
         }
     }
 
@@ -408,6 +429,28 @@ impl Sound {
                 sheet.tone(0.8, |age| slide(age, 38.0, 110.0, 0.4), (0.3, 0.6), 0.8);
                 sheet.rise(0.5, (120.0, 1_100.0, 0.5), (0.4, 0.4));
                 sheet.drop(0.7, (80.0, 45.0, 0.1), (0.01, 0.2));
+            }
+            // Machinery rather than beeps: a relay, a latch closing and opening, and a clamp letting go.
+            Self::Nudge => {
+                sheet.crack(0.5, 0.002);
+                sheet.ring(0.35, 640.0, 3, 0.02);
+            }
+            Self::Pick => {
+                sheet.crack(0.6, 0.003);
+                sheet.drop(0.9, (170.0, 72.0, 0.03), (0.002, 0.08));
+                sheet.ring(0.3, 310.0, 5, 0.07);
+            }
+            Self::Back => {
+                sheet.crack(0.4, 0.003);
+                sheet.drop(0.8, (105.0, 60.0, 0.04), (0.003, 0.09));
+                sheet.ring(0.2, 205.0, 5, 0.06);
+            }
+            Self::Go => {
+                sheet.crack(0.7, 0.004);
+                sheet.drop(1.1, (150.0, 44.0, 0.05), (0.002, 0.2));
+                sheet.ring(0.35, 128.0, 9, 0.3);
+                sheet.rise(0.6, (140.0, 1_500.0, 0.35), (0.25, 0.4));
+                sheet.drive(1.4);
             }
         }
         if !self.manner().cue {

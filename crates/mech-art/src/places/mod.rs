@@ -1,0 +1,184 @@
+//! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
+//! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
+
+pub mod shipfall;
+
+use crate::colony;
+use crate::heavens::HeavensMaterial;
+use crate::models::Workshop;
+use crate::sky::{self, EarthMaterial, SkyImages};
+use crate::surfaces::FrostMaterial;
+use bevy::{
+    ecs::system::SystemParam,
+    gltf::Gltf,
+    light::{GeneratedEnvironmentMapLight, Skybox},
+    mesh::MeshTag,
+    prelude::*,
+    render::render_resource::AsBindGroup,
+    shader::ShaderRef,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Place {
+    /// A stretch of a space colony's rim, with Earth beside it.
+    #[default]
+    Colony,
+    /// A warship that broke its back on an ice moon under a ringed giant.
+    Shipfall,
+}
+
+impl Place {
+    /// The file with the models that only this place needs.
+    pub fn models(self, assets: &AssetServer) -> Option<Handle<Gltf>> {
+        let file = match self {
+            Self::Colony => return None,
+            Self::Shipfall => "shipfall.glb",
+        };
+        Some(assets.load(format!("{}/models/{file}", crate::ROOT)))
+    }
+
+    /// Toward the sun.
+    pub fn sun(self) -> Vec3 {
+        match self {
+            Self::Colony => sky::sun(),
+            Self::Shipfall => shipfall::sun(),
+        }
+    }
+}
+
+/// Something solid that the simulation has put in the arena.
+#[derive(Clone, Copy, Debug)]
+pub struct Block {
+    pub min: Vec3,
+    pub max: Vec3,
+    pub ice: bool,
+}
+
+impl Block {
+    pub fn size(&self) -> Vec3 {
+        self.max - self.min
+    }
+
+    /// Where its model stands. The far half of an arena is the near half turned half way round.
+    pub fn stand(&self) -> Transform {
+        let foot = ((self.min + self.max) / 2.0).with_y(self.min.y);
+        let far = if foot.z.abs() < 0.01 { foot.x < 0.0 } else { foot.z < 0.0 };
+        Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(if far { std::f32::consts::PI } else { 0.0 }))
+    }
+}
+
+/// A crack that blows steam: where it is, how wide it is and how high the steam goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Vent {
+    pub at: Vec3,
+    pub radius: f32,
+    pub height: f32,
+}
+
+/// A vent's column of steam. The game says how hard it blows.
+#[derive(Component)]
+pub struct Column {
+    /// Its place in the list of vents.
+    pub vent: usize,
+    /// From 0 to 1.
+    pub force: f32,
+}
+
+/// Matches `Steam` in steam.wesl.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct SteamMaterial {
+    #[uniform(0)]
+    steam: [Vec4; 3],
+    #[texture(1)]
+    #[sampler(2)]
+    maps: Handle<Image>,
+}
+
+impl Material for SteamMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/steam.wesl".into()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+/// What a camera needs to see a place the way it is meant to look.
+#[derive(Resource, Clone)]
+pub struct Backdrop {
+    /// Stars all round. Places with a sky of their own have none.
+    pub stars: Option<Skybox>,
+    pub light: GeneratedEnvironmentMapLight,
+    /// How things fade with distance. Without air they don't.
+    pub haze: Option<DistanceFog>,
+}
+
+impl Backdrop {
+    /// Dresses a camera for the place.
+    pub fn dress(&self, camera: &mut EntityCommands) {
+        undress(camera);
+        camera.insert(self.light.clone());
+        if let Some(stars) = &self.stars {
+            camera.insert(stars.clone());
+        }
+        if let Some(haze) = &self.haze {
+            camera.insert(haze.clone());
+        }
+    }
+}
+
+/// Takes away all that [`Backdrop::dress`] may have given a camera.
+pub fn undress(camera: &mut EntityCommands) {
+    camera.remove::<(Skybox, GeneratedEnvironmentMapLight, bevy::light::EnvironmentMapLight, DistanceFog)>();
+}
+
+/// Everything that building a place takes.
+#[derive(SystemParam)]
+pub struct Scenery<'w> {
+    pub workshop: Workshop<'w>,
+    pub sky: Res<'w, SkyImages>,
+    earth: ResMut<'w, Assets<EarthMaterial>>,
+    heavens: ResMut<'w, Assets<HeavensMaterial>>,
+    frost: ResMut<'w, Assets<FrostMaterial>>,
+    steam: ResMut<'w, Assets<SteamMaterial>>,
+    pub images: ResMut<'w, Assets<Image>>,
+}
+
+impl Scenery<'_> {
+    /// Builds a place under `parent`. `half` is how far play goes from the middle. Its
+    /// [`Backdrop`] is a resource from then on.
+    pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, half: f32, blocks: &[Block], vents: &[Vent]) {
+        let backdrop = match place {
+            Place::Colony => {
+                sky::spawn(commands, parent, &self.sky, &mut self.workshop.meshes, &mut self.earth);
+                self.workshop.colony(commands, parent, colony::surroundings(half));
+                self.workshop.arena(commands, parent, blocks.iter().map(|block| (block.min, block.max)));
+                let (stars, light) = self.sky.camera();
+                Backdrop { stars: Some(stars), light, haze: None }
+            }
+            Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+        };
+        commands.insert_resource(backdrop);
+    }
+}
+
+/// Turns the columns of steam to the camera and tells their shader how hard they blow.
+pub fn blow(
+    camera: Single<&Transform, With<Camera3d>>,
+    mut columns: Query<(&Column, &mut Transform, &mut MeshTag, &mut Visibility), Without<Camera3d>>,
+) {
+    for (column, mut place, mut tag, mut visibility) in &mut columns {
+        visibility.set_if_neq(if column.force > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        if column.force > 0.0 {
+            let away = camera.translation - place.translation;
+            place.rotation = Quat::from_rotation_y(away.x.atan2(away.z));
+            tag.value = (column.force.min(1.0) * 1023.0) as u32;
+        }
+    }
+}

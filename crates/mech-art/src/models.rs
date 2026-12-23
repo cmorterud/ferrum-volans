@@ -27,6 +27,8 @@ pub struct Models {
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
+    /// What only the place being fought in needs.
+    place: Option<Handle<Gltf>>,
     pub textures: Textures,
     work: Option<Work>,
     /// Made as they are first needed, and then shared, so that things of one kind draw together.
@@ -34,6 +36,9 @@ pub struct Models {
     /// The mech's parts as plain triangles, by name, for finding what a shot strikes.
     /// By which file they are in and their name there.
     shapes: HashMap<(bool, String), Arc<Shape>>,
+    /// The files whose meshes have been prepared, and whether the pictures have.
+    prepared: Vec<AssetId<Gltf>>,
+    pictures: bool,
     ready: bool,
 }
 
@@ -47,10 +52,20 @@ impl Models {
     pub fn is_ready(&self) -> bool {
         self.ready
     }
+
+    /// Goes to another place: lets go of the last one's own models and loads `own`.
+    pub fn go_to(&mut self, own: Option<Handle<Gltf>>) {
+        if let Some(last) = &self.place {
+            self.prepared.retain(|file| *file != last.id());
+        }
+        // Work that has begun goes on, because most of it is on what every place needs.
+        (self.place, self.ready) = (own, false);
+    }
 }
 
-/// Starts loading. [`Models::is_ready`] says when mechs and buildings can be made.
-pub fn load(commands: &mut Commands, assets: &AssetServer) {
+/// Starts loading. [`Models::is_ready`] says when mechs and the place can be made.
+/// `own` is the file of models that only the place being fought in needs, from [`Place::models`].
+pub fn load(commands: &mut Commands, assets: &AssetServer, own: Option<Handle<Gltf>>) {
     commands.insert_resource(SkyImages::load(assets));
     commands.insert_resource(Models {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
@@ -58,9 +73,12 @@ pub fn load(commands: &mut Commands, assets: &AssetServer) {
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
+        place: own,
         textures: Textures::new(assets),
         work: None,
         paints: HashMap::default(),
+        prepared: Vec::new(),
+        pictures: false,
         shapes: HashMap::default(),
         ready: false,
     });
@@ -81,9 +99,15 @@ pub fn prepare(
         return;
     }
     let Some(work) = &mut models.work else {
-        let textures = models.textures.all();
-        let files = [&models.mech, &models.parts, &models.colony, &models.arena, &models.props].map(|h| gltfs.get(h));
-        if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
+        let textures = if models.pictures { Vec::new() } else { models.textures.all() };
+        let files = [&models.mech, &models.parts, &models.colony, &models.arena, &models.props];
+        let ids: Vec<_> =
+            files.into_iter().chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
+        let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
+        if files.iter().any(Option::is_none)
+            || textures.iter().any(|h| images.get(h).is_none())
+            || !(models.pictures || sky.finish(&mut images))
+        {
             return;
         }
         let pool = AsyncComputeTaskPool::get();
@@ -109,13 +133,16 @@ pub fn prepare(
         });
         let images = images.collect();
         models.work = Some(Work { meshes, images });
+        models.prepared.extend(ids);
+        models.pictures = true;
         return;
     };
     take_finished(&mut work.meshes, &mut meshes);
     take_finished(&mut work.images, &mut images);
     if work.meshes.is_empty() && work.images.is_empty() {
         models.work = None;
-        models.ready = true;
+        // The fight may have gone to another place meanwhile, whose own models are then next.
+        models.ready = models.place.as_ref().is_none_or(|own| models.prepared.contains(&own.id()));
     }
 }
 
@@ -247,7 +274,16 @@ impl Workshop<'_> {
         }
     }
 
-    fn paint(&mut self, slot: &str) -> Handle<ColonyMaterial> {
+    /// The meshes of one of the place's own models, each with the name of its material.
+    pub fn pieces(&self, name: &str) -> Option<Vec<(Handle<Mesh>, String)>> {
+        let file = self.gltfs.get(self.models.place.as_ref()?).expect("loaded");
+        let mesh = file.named_meshes.get(name).and_then(|m| self.gmeshes.get(m))?;
+        let known = names(file);
+        Some(mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect())
+    }
+
+    /// A colony material, by the name the models give it.
+    pub fn paint(&mut self, slot: &str) -> Handle<ColonyMaterial> {
         let models = &mut *self.models;
         let textures = &models.textures;
         models

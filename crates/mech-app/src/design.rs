@@ -20,7 +20,7 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
-const GARAGE: &str = "garage";
+pub const GARAGE: &str = "garage";
 /// How many designs the player can keep.
 pub const PLACES: usize = 6;
 /// What the two mechs of the last fight are kept as, to start with the next time.

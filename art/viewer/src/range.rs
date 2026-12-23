@@ -13,12 +13,19 @@ use mech_art::{
     loose::Loose,
     mech::{Drive, Mech},
     moves::STEP,
+    places::Block,
     scars::{Mark, Scar, Scars},
 };
 use std::time::Duration;
 
 /// The building to shoot at: where its foot stands and how big it is.
 pub const WALL: (Vec3, Vec3) = (Vec3::new(60.0, 0.0, -40.0), Vec3::new(56.0, 60.0, 56.0));
+
+/// The wall as a block of the arena.
+pub fn wall() -> Block {
+    let (foot, size) = WALL;
+    Block { min: foot - size * Vec3::new(0.5, 0.0, 0.5), max: foot + size * Vec3::new(0.5, 1.0, 0.5), ice: false }
+}
 const TARGET: Vec3 = Vec3::new(0.0, 0.0, -34.0);
 
 /// One shot: when, with what, and from where to where.

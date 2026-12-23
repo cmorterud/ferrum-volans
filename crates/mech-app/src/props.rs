@@ -7,7 +7,7 @@ use crate::Draw;
 use crate::combat::Combat;
 use crate::sim::{Happened, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::PropKind;
+use mech_sim::{Place, PropKind};
 
 /// Pieces that can lie about at once. After that the oldest are picked up and used again.
 const MOST_PIECES: usize = 700;
@@ -44,6 +44,10 @@ struct Rubble {
     insides: [Handle<StandardMaterial>; 4],
     dice: u32,
     last_tick: u32,
+    /// Where what stands was put up.
+    place: Option<Place>,
+    cube: Handle<Mesh>,
+    drum: Handle<Mesh>,
 }
 
 impl Rubble {
@@ -59,15 +63,10 @@ impl Rubble {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, build).add_systems(Update, (stand_again, react, tumble).chain().in_set(Draw::Effects));
+    app.add_systems(Startup, build).add_systems(Update, (put_up, stand_again, react, tumble).chain().in_set(Draw::Effects));
 }
 
-fn build(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let mut matte = |color: Srgba, shade: f32| {
         let base_color = Color::linear_rgb(color.red * shade, color.green * shade, color.blue * shade);
         materials.add(StandardMaterial { base_color, perceptual_roughness: 0.85, ..default() })
@@ -78,24 +77,33 @@ fn build(
     let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
     let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
     let (cube, drum) = (meshes.add(Cuboid::default()), meshes.add(Cylinder::new(0.5, 1.0)));
-    for (index, prop) in sim.world.arena.props().iter().enumerate() {
-        let (min, max) = (vec3(prop.solid.min), vec3(prop.solid.max));
-        let mesh = if prop.kind == PropKind::Tank { &drum } else { &cube };
-        // A hair smaller than it is, so that stacked containers show where one ends.
-        let size = max - min - if prop.kind == PropKind::Cargo { 0.25 } else { 0.0 };
-        commands.spawn((
-            Standing(index),
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(paints[prop.kind as usize][0].clone()),
-            Transform::from_translation((min + max) / 2.0).with_scale(size),
-        ));
-    }
     let pieces = (0..MOST_PIECES).map(|_| {
         let piece = (Piece::default(), Mesh3d(cube.clone()), MeshMaterial3d(insides[0].clone()));
         commands.spawn((piece, Transform::default(), Visibility::Hidden)).id()
     });
     let pieces = pieces.collect();
-    commands.insert_resource(Rubble { pieces, next: 0, paints, insides, dice: 1, last_tick: 0 });
+    commands.insert_resource(Rubble { pieces, next: 0, paints, insides, dice: 1, last_tick: 0, place: None, cube, drum });
+}
+
+/// Puts up what stands in the arena, in place of whatever stood in the last one.
+fn put_up(mut commands: Commands, sim: Res<Sim>, mut rubble: ResMut<Rubble>, standing: Query<Entity, With<Standing>>) {
+    if rubble.place == Some(sim.place()) {
+        return;
+    }
+    rubble.place = Some(sim.place());
+    standing.iter().for_each(|old| commands.entity(old).despawn());
+    for (index, prop) in sim.world.arena.props().iter().enumerate() {
+        let (min, max) = (vec3(prop.solid.min), vec3(prop.solid.max));
+        let mesh = if prop.kind == PropKind::Tank { &rubble.drum } else { &rubble.cube };
+        // A hair smaller than it is, so that stacked containers show where one ends.
+        let size = max - min - if prop.kind == PropKind::Cargo { 0.25 } else { 0.0 };
+        commands.spawn((
+            Standing(index),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(rubble.paints[prop.kind as usize][0].clone()),
+            Transform::from_translation((min + max) / 2.0).with_scale(size),
+        ));
+    }
 }
 
 /// Puts everything back when the game starts again.
@@ -267,7 +275,9 @@ mod tests {
     #[test]
     fn pieces_come_to_rest_on_what_is_under_them() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(default(), &[default(); 2])).init_resource::<Time>().add_systems(Update, tumble);
+        app.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]))
+            .init_resource::<Time>()
+            .add_systems(Update, tumble);
         let half = Vec3::new(2.0, 1.0, 0.5);
         let mut drop = |at: Vec3, velocity: Vec3| {
             let piece = Piece { velocity, spin: Vec3::ONE, half, moving: true, ..default() };

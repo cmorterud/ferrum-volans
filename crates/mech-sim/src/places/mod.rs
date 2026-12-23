@@ -1,0 +1,8 @@
+//! The places to fight in besides the colony, each in a file of its own.
+//!
+//! A place lists its near side only. Everything has a twin turned half way round the middle, so
+//! neither side starts with the better ground. What a place looks like is in `mech-art`.
+
+mod shipfall;
+
+pub(crate) use shipfall::shipfall;

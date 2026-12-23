@@ -34,6 +34,10 @@ SLOTS = [
     "trim",       # colony safety paint
     "lit",        # colony walls with lit windows
     "lamp",       # colony lamps
+    "ship",       # the wrecked warship's armor
+    "ship_dark",  # what is behind it, and its decks
+    "ship_trim",  # its one painted band
+    "ship_lit",   # the few windows that still have power
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

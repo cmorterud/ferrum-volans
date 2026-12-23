@@ -25,8 +25,9 @@ use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
+use mech_art::places::Column;
 use mech_art::scars::Scars;
-use mech_art::surfaces::{BattleMaterial, ColonyMaterial};
+use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -288,7 +289,7 @@ impl Profile {
 
     fn finish(&self, world: &mut World) {
         let size = world.resource::<Offscreen>().size;
-        let report = self.report(size, world.resource::<Resolution>().size);
+        let report = self.report(world.resource::<Sim>().place().name(), size, world.resource::<Resolution>().size);
         println!("{report}");
         let file = format!("logs/profile-{}x{}", size.x, size.y);
         let saved = std::fs::create_dir_all("logs")
@@ -300,14 +301,28 @@ impl Profile {
         world.write_message(AppExit::Success);
     }
 
-    fn report(&self, size: UVec2, drawn: UVec2) -> String {
-        let mut out = format!("==== profile at {}x{}, the fight drawn at {}x{} ====\n", size.x, size.y, drawn.x, drawn.y);
+    fn report(&self, place: &str, size: UVec2, drawn: UVec2) -> String {
+        let mut out =
+            format!("==== profile in {place} at {}x{}, the fight drawn at {}x{} ====\n", size.x, size.y, drawn.x, drawn.y);
         let times: Vec<_> = self.run.iter().map(|(_, took, _)| *took).collect();
         let _ = writeln!(out, "whole run: {}", Summary::of(&times));
         let mut worst: Vec<_> = self.run.iter().collect();
         worst.sort_by_key(|frame| std::cmp::Reverse(frame.1));
-        let worst = worst.iter().take(8).map(|(tick, took, _)| format!("{tick}: {:.1}", took.as_secs_f64() * 1000.0));
-        let _ = writeln!(out, "slowest ticks, ms: {}", worst.collect::<Vec<_>>().join(", "));
+        // One of each tenth of a second, and what it went on.
+        let mut seen = Vec::new();
+        worst.retain(|(tick, ..)| {
+            seen.iter().all(|other: &u32| other.abs_diff(*tick) > 6) && {
+                seen.push(*tick);
+                true
+            }
+        });
+        let _ = writeln!(out, "slowest ticks, ms, and their dearest steps:");
+        for (tick, took, steps) in worst.iter().take(8) {
+            let mut steps: Vec<_> = steps.iter().collect();
+            steps.sort_by(|a, b| b.1.total_cmp(a.1));
+            let steps = steps.iter().take(5).map(|(step, ms)| format!("{step} {ms:.1}"));
+            let _ = writeln!(out, "  {tick}: {:.1} ({})", took.as_secs_f64() * 1000.0, steps.collect::<Vec<_>>().join(", "));
+        }
         let names: String = SCENES.iter().map(|scene| format!("{:>11}", scene.0)).collect();
         let _ = writeln!(out, "\n{:<32}{names}", "ms a frame");
         for (row, (_, name)) in CUTS.iter().enumerate() {
@@ -426,6 +441,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Bumps => {
             change::<ColonyMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
+            change::<FrostMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
             change::<BattleMaterial>(world, |_, _| true, |material| material.base.normal_map_texture = None, undo);
         }
         Cut::SlantedTextures => {
@@ -441,9 +457,12 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             change::<Image>(world, |_, image| image.data.is_some() && slanted(image), how, undo);
             // These hold on to the pictures as they were until they are made again.
             change::<ColonyMaterial>(world, |_, _| true, |_| (), undo);
+            change::<FrostMaterial>(world, |_, _| true, |_| (), undo);
             change::<BattleMaterial>(world, |_, _| true, |_| (), undo);
         }
-        Cut::Buildings => hide::<With<MeshMaterial3d<ColonyMaterial>>>(world, undo),
+        Cut::Buildings => {
+            hide::<Or<(With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<FrostMaterial>>, With<Column>)>>(world, undo);
+        }
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),

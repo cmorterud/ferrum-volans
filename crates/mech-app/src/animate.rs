@@ -409,7 +409,7 @@ fn hold(
             EventKind::Landed { speed } => pose.squat.speed += speed.to_num::<f32>() * 0.4 * view.squat,
             EventKind::Jumped => pose.squat.speed -= 9.0 * view.squat,
             // The engines go before the body does: it whips back, then catches up.
-            EventKind::Afterburner { .. } => pose.lean_forward.speed -= 5.0 * view.lean,
+            EventKind::Afterburner { .. } | EventKind::WellTimed => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::QuickBoost { .. } => {
                 pose.lean_forward.speed += quick.z * 3.0 * view.lean;
                 pose.lean_right.speed -= quick.x * 3.0 * view.lean;
@@ -457,7 +457,7 @@ fn hold(
         let level = velocity.xz().length() / velocity.length().max(1.0);
         forward = 0.95 * level;
         right *= 0.5;
-    } else if mech.charging {
+    } else if mech.braced() {
         forward = 0.18 + 0.24 * charge;
     } else if mech.quick_ticks > 0 {
         forward = -quick.z * 0.42;
@@ -470,8 +470,8 @@ fn hold(
     pose.lean_forward.step(forward.clamp(-0.7, 1.0) * view.lean, view.lean_rate, view.lean_settle, seconds);
     pose.lean_right.step(right.clamp(-0.6, 0.6) * view.lean, view.lean_rate, view.lean_settle, seconds);
 
-    let skating = mech.grounded && (thrust > 0.15 || speed > 30.0) && !mech.charging;
-    let crouch = if mech.charging {
+    let skating = mech.grounded && (thrust > 0.15 || speed > 30.0) && !mech.braced();
+    let crouch = if mech.braced() {
         1.2 + 1.5 * charge
     } else if skating {
         0.9
@@ -503,7 +503,7 @@ fn hold(
         } else if !mech.grounded {
             let trail = (going.z / boost_speed).clamp(-1.0, 1.0) * 1.6;
             Vec2::new(trail + if left { 0.9 } else { -1.3 }, if left { 6.1 } else { 6.9 })
-        } else if mech.charging || skating {
+        } else if mech.braced() || skating {
             Vec2::new(if left { 1.7 } else { -2.1 }, down)
         } else {
             Vec2::new(phase.sin() * 2.6 * walk, down - phase.cos().max(0.0) * 1.5 * walk)
@@ -589,10 +589,10 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
     } else if mech.dash_ticks > 0 {
         // A steady flame, well under that of the first burst. It swells whenever the dash changes its way.
         let turns = (push.length() / 900.0).min(1.0);
-        (-quick - push / 900.0, 0.7 + 0.35 * turns)
+        (-quick - push / 900.0, 0.7 + 0.35 * turns + 0.25 * charge * charge)
     } else if mech.quick_windup > 0 {
         (-quick, 0.3)
-    } else if mech.charging {
+    } else if mech.braced() {
         (back - Vec3::Y * 0.15, 0.15 + 0.5 * charge * charge)
     } else if in_space && !mech.grounded {
         // It blows against the push, up and down as well, and hardly at all while the mech drifts.

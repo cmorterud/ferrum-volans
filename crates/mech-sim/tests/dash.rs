@@ -207,3 +207,70 @@ fn shots_go_wide_of_somebody_who_was_thrown_about() {
     assert!(steady < 1.0, "{steady}");
     assert!(thrown > 2.0 && thrown < 12.0, "{thrown}");
 }
+
+const CHARGE: Buttons = Buttons::AFTERBURNER;
+
+/// Dashes to the right, winds the afterburner up from the 40th tick on, and lets go of both once it has been
+/// full for `late` ticks, or `-late` ticks before it is. Then flies on for `ticks`.
+fn chain(world: &mut World, late: i32, ticks: u32) -> Vec<(f64, f64)> {
+    go(world, steer(127, 0, true), 40);
+    let whole = world.tuning.chain_time.to_num::<f64>() * 60.0;
+    let held = Input { buttons: DASH.with(CHARGE), ..steer(127, 0, true) };
+    let mut path = go(world, held, (whole.round() as i32 + late) as u32);
+    path.extend(go(world, Input::default(), ticks));
+    path
+}
+
+fn bursts(world: &World) -> bool {
+    world.mechs[0].burst_ticks > 0
+}
+
+#[test]
+fn a_dash_winds_up_the_afterburner_without_bracing_and_flows_into_it() {
+    let mut world = flat(1);
+    let path = chain(&mut world, 0, 40);
+    let slowest = path.iter().map(|(right, ahead)| right.hypot(*ahead)).fold(f64::MAX, f64::min);
+    assert!(slowest > 0.6 * top(&world), "slowed to {slowest}");
+    let burn = world.tuning.burn_speed.to_num::<f64>();
+    assert!(path.last().unwrap().1 > burn, "{:?}", path.last());
+    assert_eq!(world.mechs[0].dash_ticks, 0);
+}
+
+#[test]
+fn a_launch_let_go_in_time_is_a_burst_and_cheaper() {
+    let launch = |late: i32| {
+        let mut world = flat(1);
+        chain(&mut world, late, 2);
+        let before = world.mechs[0].energy;
+        let burst = bursts(&world);
+        let burns = world.mechs[0].burn_ticks > 0;
+        let speed = go(&mut world, Input::default(), 30).last().unwrap().1;
+        (burst, burns, speed, before.to_num::<f64>())
+    };
+    let (in_time, late, early) = (launch(2), launch(20), launch(-12));
+    assert!(in_time.0 && in_time.1 && !late.0 && late.1 && !early.0 && early.1, "{in_time:?} {late:?} {early:?}");
+    assert!(in_time.2 > 1.1 * late.2 && late.2 > early.2, "{in_time:?} {late:?} {early:?}");
+    // The late one also paid for a third of a second more of dashing.
+    assert!(in_time.3 > late.3 + 18.0);
+}
+
+#[test]
+fn a_launch_from_a_stand_can_be_a_burst_too() {
+    let launch = |held: u32| {
+        let mut world = flat(1);
+        go(&mut world, Input { buttons: CHARGE, ..Input::default() }, held);
+        go(&mut world, Input::default(), 2);
+        bursts(&world)
+    };
+    assert!(launch(54) && launch(58) && launch(51));
+    assert!(!launch(46) && !launch(70));
+}
+
+#[test]
+fn a_dash_breaks_out_of_a_burn_and_goes_on_from_there() {
+    let mut world = flat(1);
+    chain(&mut world, 0, 30);
+    let path = go(&mut world, steer(-127, 0, true), 60);
+    assert!(world.mechs[0].burn_ticks == 0 && world.mechs[0].dash_ticks > 0);
+    assert!(path.last().unwrap().0 < 1.0 - top(&world), "{:?}", path.last());
+}

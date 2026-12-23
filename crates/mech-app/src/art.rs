@@ -500,7 +500,7 @@ impl Act {
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
         let quick = mech.dashing();
-        let free = !burning && !mech.charging;
+        let free = !burning && !mech.braced();
         let on_deck = mech.grounded && free;
         let stroll = pace.walk;
         let boosting = thrust > 0.1 || speed > stroll * 2.0;
@@ -524,7 +524,7 @@ impl Act {
         );
         toward(&mut d.launch, f32::from(u8::from(burning)), 26.0, 4.5, seconds);
         toward(&mut d.brake, if free { slowing.max(reversing) } else { 0.0 }, 8.0, 6.0, seconds);
-        toward(&mut d.charge, if mech.charging { 0.35 + 0.65 * charge } else { 0.0 }, 11.0, 30.0, seconds);
+        toward(&mut d.charge, if mech.braced() { 0.35 + 0.65 * charge } else { 0.0 }, 11.0, 30.0, seconds);
         let walks = on_deck && !boosting && slowing == 0.0;
         toward(&mut d.walk, if walks { smooth(1.0, 9.0, speed) } else { 0.0 }, 10.0, 9.0, seconds);
         // A pair of steps covers about this many meters.
@@ -609,11 +609,11 @@ impl Act {
         }
         let full = 1.0 - smooth(0.35, 1.1, self.burned);
         let steady = working * (1.0 + (keeps - 1.0) * engines.burn);
-        d.thrust = if mech.charging { 0.3 * charge } else { steady + (working + 0.4 * engines.burn - steady) * full };
+        d.thrust = if mech.braced() { 0.3 * charge } else { steady + (working + 0.4 * engines.burn - steady) * full };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
-        toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
+        toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
-        toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
+        toward(&mut d.petals, if mech.braced() { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
@@ -828,6 +828,8 @@ fn pose(
                 EventKind::Afterburner { charge } => {
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
+                // It throws out a good deal more, all at once.
+                EventKind::WellTimed => spray.blast(&body, fx, engines.exhaust, 0.45),
                 EventKind::QuickBoost { direction } => {
                     let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
                     spray.dodge(&body, fx, way, 1.0);

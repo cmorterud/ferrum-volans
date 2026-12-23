@@ -27,6 +27,7 @@ C / B                  {down}
 Shift / LT             dash, hold to keep burning and steer it
                        it throws your aim off
 E / RB (hold)          charge the afterburner, let go to launch
+                       just as it is full: a burst. Also in a dash
                        it goes where you look: up too
                        dash or pull back to break off
 X / L3                 boost on and off
@@ -164,7 +165,14 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
             Piece::Charge => {
                 let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
                 node.width = percent(charge * 100.0);
-                color.0 = if charge >= 1.0 { Color::WHITE } else { Color::srgb(1.0, 0.55, 0.15) };
+                // Brightest for as long as letting go gives a burst.
+                color.0 = if mech.at_the_moment(tuning) {
+                    Color::srgb(0.45, 1.0, 0.95)
+                } else if charge >= 1.0 {
+                    Color::WHITE
+                } else {
+                    Color::srgb(1.0, 0.55, 0.15)
+                };
             }
             Piece::Armor => {
                 let left = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
@@ -217,9 +225,13 @@ fn words(
                     "CHEST OPEN: HITS HURT MORE"
                 } else if mech.burnout {
                     "BURNOUT"
+                } else if mech.burst_ticks > 0 {
+                    "BURST"
                 } else if mech.burn_ticks > 0 {
                     "AFTERBURNER"
-                } else if mech.sway > 0.5 && mech.lock_target.is_some() {
+                } else if mech.at_the_moment(&sim.world.tuning_of(PLAYER)) {
+                    "LET GO"
+                } else if mech.sway > 0.5 && mech.lock_target.is_some() && !mech.charging {
                     if mech.locked { "LOCK SLIPPING" } else { "LOCK LOST" }
                 } else if mech.charging && mech.charge == 1 {
                     "CHARGED: LET GO"

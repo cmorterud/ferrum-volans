@@ -143,7 +143,7 @@ const PLATE: f32 = 0.62;
 
 pub struct Textures {
     armor: [Handle<Image>; 3],
-    hull: [Handle<Image>; 3],
+    pub(crate) hull: [Handle<Image>; 3],
     inner: [Handle<Image>; 3],
     windows: Handle<Image>,
     decals: Handle<Image>,

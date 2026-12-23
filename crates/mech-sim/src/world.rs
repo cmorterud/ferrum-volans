@@ -2,6 +2,7 @@
 
 use crate::arena::Arena;
 use crate::combat::{Projectile, Weapon};
+use crate::lanes::Ride;
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
@@ -159,7 +160,10 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
                 let tuning = &self.rigs[index].body;
+                let ride = Ride::begin(&self.arena.lanes, mech.position, &mut mech.velocity);
                 mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
+                // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
+                mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }

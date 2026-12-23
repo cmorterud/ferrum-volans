@@ -43,9 +43,10 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "models/shipfall.glb"
+            "models/shipfall.glb" "models/headlong.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl"
+            "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -64,6 +65,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::FrostMaterial>::default(),
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
+            places::headlong::materials,
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()

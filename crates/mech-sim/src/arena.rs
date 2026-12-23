@@ -1,6 +1,7 @@
 //! Where the fight happens: flat ground with solid blocks on it, and what else a place does to a
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
+use crate::lanes::Lane;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
 use crate::vents::Vent;
@@ -116,16 +117,19 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// The back of a starship at full speed.
+    Headlong,
 }
 
 impl Place {
-    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Headlong];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Headlong => "headlong",
         }
     }
 
@@ -137,6 +141,7 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Headlong => crate::places::headlong(),
         }
     }
 }
@@ -164,6 +169,8 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// Strips of deck that carry a mech along.
+    pub lanes: Vec<Lane>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -243,10 +250,16 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            lanes: Vec::new(),
             props: Vec::new(),
             spawns,
             grid,
         }
+    }
+
+    /// The same arena with these lanes in its deck.
+    pub(crate) fn with_lanes(self, lanes: Vec<Lane>) -> Self {
+        Self { lanes, ..self }
     }
 
     /// The same arena as part of this place. One of metal needs nothing else.

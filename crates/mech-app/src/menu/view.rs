@@ -43,6 +43,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/shipfall.jpg"),
             card: include_bytes!("../../assets/places/shipfall-card.jpg"),
         },
+        Place::Headlong => Showing {
+            name: "Headlong",
+            about: "The back of a starship at full speed, with the stars racing by. Cargo tracks carry a mech along the hull.",
+            from: Vec3::new(-330.0, 210.0, 900.0),
+            to: Vec3::new(60.0, 60.0, 0.0),
+            picture: include_bytes!("../../assets/places/headlong.jpg"),
+            card: include_bytes!("../../assets/places/headlong-card.jpg"),
+        },
     }
 }
 

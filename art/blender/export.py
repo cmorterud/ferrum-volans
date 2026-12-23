@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall] [headlong]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -17,7 +17,7 @@ from mathutils import noise as mnoise
 
 import kit
 
-PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_dark", "trim", "frame", "ship", "ship_dark", "ship_trim")}
+PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_dark", "trim", "frame", "ship", "ship_dark", "ship_trim", "liner", "liner_dark", "liner_deck", "liner_band")}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 
@@ -134,7 +134,7 @@ def export(parts, path, reach, samples, grain, apart=False, groups=None, mech=()
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall"]
+    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall", "headlong"]
     if "mech" in what:
         import mech
         reset()
@@ -164,6 +164,10 @@ if __name__ == "__main__":
         import shipfall
         reset()
         export(shipfall.build_parts(), out / "shipfall.glb", 12.0, 12, 0.12, apart=True)
+    if "headlong" in what:
+        import headlong
+        reset()
+        export(headlong.build_parts(), out / "headlong.glb", 12.0, 12, 0.12, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

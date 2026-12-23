@@ -81,6 +81,7 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Headlong => Place::Headlong,
     }
 }
 
@@ -161,7 +162,10 @@ fn build(
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
-    let arena = places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect() };
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let lanes = arena.lanes.iter().map(|lane| places::Lane { min: flat(lane.min), max: flat(lane.max), flow: lane.flow.z.to_num() });
+    let arena =
+        places::Arena { half: arena.half.to_num(), blocks: blocks(arena), vents: vents.collect(), lanes: lanes.collect() };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     for mech in 0..CREW {
@@ -625,6 +629,11 @@ mod tests {
         for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
+        }
+        let headlong = names("headlong.glb");
+        for block in blocks(&mech_sim::Place::Headlong.arena()) {
+            let name = places::headlong::part_name(block.size());
+            assert!(headlong.contains(&format!("\"{name}\"")), "art/blender/headlong.py has to make {name}");
         }
     }
 

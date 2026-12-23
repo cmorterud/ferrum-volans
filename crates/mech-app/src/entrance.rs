@@ -31,6 +31,17 @@ pub fn watching(sim: Res<Sim>) -> bool {
     sim.watching().is_some()
 }
 
+/// Where the camera is for somebody who comes down at `start`, so far round.
+fn stands(start: Vec3, ahead: Vec3, round: f32, part: f32) -> Vec3 {
+    let way = Quat::from_rotation_y(round.to_radians()) * ahead;
+    start + way * (BACK - CREEPS * part) + Vec3::Y * HIGH
+}
+
+fn clear_round(sim: &Sim, start: Vec3, ahead: Vec3, part: f32) -> Option<f32> {
+    let clear = |round: &f32| clear_view(sim, start + Vec3::Y * CHEST, start, stands(start, ahead, *round, part));
+    ROUND.into_iter().find(clear)
+}
+
 fn look(
     sim: Res<Sim>,
     shown: Res<Shown>,
@@ -42,14 +53,9 @@ fn look(
     let Some((mech, part)) = sim.watching() else { return };
     let feet = shown.0[mech].position;
     let (start, _) = sim.world.arena.spawns[mech];
-    let start = vec3(start);
     let ahead = Quat::from_rotation_y(shown.0[mech].body_yaw) * Vec3::NEG_Z;
-    let place = |round: f32| {
-        let way = Quat::from_rotation_y(round.to_radians()) * ahead;
-        start + way * (BACK - CREEPS * part) + Vec3::Y * HIGH
-    };
-    let clear = |round: &f32| clear_view(&sim, start + Vec3::Y * CHEST, start, place(*round));
-    let at = place(ROUND.into_iter().find(clear).unwrap_or(ROUND[0]));
+    let at = |round: f32| stands(vec3(start), ahead, round, part);
+    let at = at(clear_round(&sim, vec3(start), ahead, part).unwrap_or(ROUND[0]));
 
     // The ground shakes as they touch it.
     let now = time.elapsed_secs();
@@ -68,4 +74,23 @@ fn look(
         perspective.fov = FOV.to_radians();
     }
     sky.translation = at;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::Fight;
+    use mech_sim::{Ace, Place};
+
+    #[test]
+    fn there_is_a_clear_look_at_whoever_arrives_everywhere() {
+        for place in Place::ALL {
+            let sim = Sim::new(place, Fight::Duel, default(), &[default(); 2]).against(Some(Ace::Marrow), 0);
+            let (start, yaw) = sim.world.arena.spawns[1];
+            let ahead = Quat::from_rotation_y(f32::from(yaw) / 65_536.0 * std::f32::consts::TAU) * Vec3::NEG_Z;
+            let round = clear_round(&sim, vec3(start), ahead, 0.0);
+            assert!(round.is_some(), "{}", place.name());
+            assert_eq!(round, clear_round(&sim, vec3(start), ahead, 1.0), "it would jump at {}", place.name());
+        }
+    }
 }

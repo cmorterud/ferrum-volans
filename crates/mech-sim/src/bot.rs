@@ -3,6 +3,7 @@
 
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
+use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward};
@@ -37,6 +38,11 @@ pub struct Bot {
     patience: [u16; MOUNTS],
     /// The same for the guns in its torso.
     gates_wait: u16,
+    /// Ticks until it opens fire with another weapon, until it stops attacking, and until it goes on. Only on the
+    /// lower levels: see [`crate::Level`].
+    gap: u16,
+    attack: u16,
+    lull: u16,
 }
 
 impl Bot {
@@ -57,6 +63,9 @@ impl Bot {
             target_ticks: 0,
             patience: [40, 90, 60],
             gates_wait: 60,
+            gap: 0,
+            attack: 0,
+            lull: 0,
         }
     }
 
@@ -83,6 +92,7 @@ impl Bot {
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
+        let habits = &world.level(me).habits(&world.tuning);
         let mech = &world.mechs[me];
         let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
@@ -90,17 +100,20 @@ impl Bot {
         let sight = world.in_sight(mech.middle(), target.middle());
         self.lost_ticks = if sight { 0 } else { self.lost_ticks.saturating_add(1) };
 
-        self.look_at(target, mech, turn_per_tick(tuning.bot_aim));
+        self.look_at(target, mech, turn_per_tick(habits.aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, mech, target, far, &mut input);
-            self.dodge(world, me, &mut input);
+            self.dodge(world, me, habits, &mut input);
             keep_out_of_the_fire(world, mech, &mut input);
             leap(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
-            self.shoot(world, me, far, &mut input);
-            self.open_gates(world, me, far, &mut input);
+            self.pace(mech, habits);
+            self.shoot(world, me, far, habits, &mut input);
+            if self.lull == 0 {
+                self.open_gates(world, me, far, &mut input);
+            }
             Self::spend_core(world, me, far, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
@@ -213,7 +226,7 @@ impl Bot {
     }
 
     /// Quick boosts out of the way of what is about to arrive, if it notices.
-    fn dodge(&mut self, world: &World, me: usize, input: &mut Input) {
+    fn dodge(&mut self, world: &World, me: usize, habits: &Habits, input: &mut Input) {
         if self.dodge_in > 0 {
             self.dodge_in -= 1;
             if self.dodge_in == 0 {
@@ -230,8 +243,8 @@ impl Bot {
         if world.mechs[me].runs(CoreKind::Floodtide) {
             self.dodge_rest /= 3;
         }
-        if fp_int(i32::from(self.roll(100))) < world.tuning.bot_dodge {
-            self.dodge_in = 1 + self.roll(7);
+        if fp_int(i32::from(self.roll(100))) < habits.dodge {
+            self.dodge_in = 1 + self.roll(7) + habits.late;
             // The way it is already going is quicker to follow, so sometimes it goes the other.
             if self.roll(100) < 40 {
                 self.strafe = -self.strafe;
@@ -274,11 +287,28 @@ impl Bot {
         }
     }
 
-    fn shoot(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+    /// On the lower levels it attacks for a while and then holds its fire for a while.
+    fn pace(&mut self, mech: &Mech, habits: &Habits) {
+        self.gap = self.gap.saturating_sub(1);
+        if habits.lull == 0 {
+            (self.attack, self.lull) = (0, 0);
+        } else if self.lull > 0 {
+            self.lull -= 1;
+        } else if mech.locked {
+            if self.attack == 0 {
+                self.attack = habits.attack / 2 + self.roll(habits.attack) + 1;
+            }
+            self.attack -= 1;
+            if self.attack == 0 {
+                self.lull = habits.lull / 2 + self.roll(habits.lull) + 1;
+            }
+        }
+    }
+
+    fn shoot(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
         /// Ticks before it notices a shield.
         const NOTICES: u16 = 25;
         let mech = &world.mechs[me];
-        let wait = ticks(world.tuning.bot_wait);
         // Whatever it fires at a shield comes back.
         let other = mech.lock_target.and_then(|target| world.mechs.get(usize::from(target)).zip(Some(usize::from(target))));
         let shut = other.is_some_and(|(other, index)| {
@@ -332,8 +362,12 @@ impl Bot {
                 self.patience[index] -= 1;
                 continue;
             }
+            if (self.gap > 0 || self.lull > 0) && mech.loadout.weapon(slot) != Weapon::Ward {
+                continue;
+            }
             input.buttons = input.buttons.with(slot.button());
-            self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
+            self.gap = habits.gap;
+            self.patience[index] = self.roll(habits.wait.saturating_mul(2).saturating_mul(slow).max(1));
         }
     }
 }

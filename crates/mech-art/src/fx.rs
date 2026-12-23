@@ -164,6 +164,8 @@ pub struct Fx {
     pub sun: Vec3,
     /// How far down the crevasses go, in a place that has some.
     pub floor: f32,
+    /// In open space nothing falls, whatever it weighs.
+    pub weightless: bool,
 }
 
 impl Fx {
@@ -357,8 +359,9 @@ impl Fx {
                 continue;
             }
             let t = a / p.life;
+            let weight = if self.weightless { 0.0 } else { p.weight };
             let far = if p.drag > 0.01 { (1.0 - (-p.drag * a).exp()) / p.drag } else { a };
-            let at = p.at + p.velocity * far - Vec3::Y * 0.5 * p.weight * a * a;
+            let at = p.at + p.velocity * far - Vec3::Y * 0.5 * weight * a * a;
             let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
             let fade = 1.0 - t;
             // Clouds roll over the ground instead of being cut off by it.
@@ -379,7 +382,7 @@ impl Fx {
                     t,
                 ),
                 Kind::Streak => {
-                    let v = p.velocity * (-p.drag * a).exp() - Vec3::Y * p.weight * a;
+                    let v = p.velocity * (-p.drag * a).exp() - Vec3::Y * weight * a;
                     self.streak(at - v * a.min(0.05), at, grown, p.color * fade);
                 }
                 Kind::Ring => self.push(

@@ -138,6 +138,22 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
 - **frozen-sea**: made for duels. Open ice with six great waves on it that froze as they broke, and nothing in the
   middle. There is hardly anything to hide behind, so keep moving. Overhead a black hole pulls a star apart, and the
   ice mirrors it. No battles are fought here.
+- **drift**: a fleet that died in orbit over a green planet, and the harbour it was defending. There is no ground and
+  **no gravity**: see [below](#without-gravity). Made for a battle.
+
+### Without gravity
+
+In the drift every mech floats, and flying costs no energy. Up on the screen is always the same way, so you can't lose it.
+
+- You fly where you look: forward goes up when you look up. Space goes straight up, and C straight down.
+- Let go, and you **drift on** and slow down gently. A heavy mech takes clearly longer to turn and to stop than a light one.
+- A **quick boost** goes the way you push, up and down too, and costs energy as anywhere. So does the **afterburner**.
+- Light mechs fly there, round the wrecks, as slowly as they walk elsewhere. They still never dash.
+- The wrecks are cover, whichever way they lie, and what floats between them breaks as it does on the ground. You can stand on
+  a deck that lies level.
+- What needs ground to land on elsewhere works in mid-air: mortar shells go off at the places they were marked for, and a cluster
+  shell throws its bomblets down.
+- Red buoys mark the edge of the field. Past them something pushes you back in, harder the further you go.
 
 ## Build a mech
 
@@ -192,7 +208,7 @@ the missiles that are on their way go after them. The rest still have to be dodg
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `ice` has how long thin ice holds. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -261,6 +277,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models
   and pictures that only it needs, which are loaded when a fight goes there, and `paint` there has its materials.
+- An arena without gravity has a `Space` (`mech-sim/src/space.rs`): its edge, and how bots and light mechs find
+  their way round the wrecks. A block that lies at an angle belongs to a `Hulk` (`mech-sim/src/hulks.rs`). `mech-app/src/wrecks.rs`
+  has the same for the camera and for what hits leave behind.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.

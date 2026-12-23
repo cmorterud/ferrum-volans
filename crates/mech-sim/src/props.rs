@@ -1,7 +1,7 @@
 //! What breaks: containers, fuel tanks, masts and low walls standing about the arena.
 
 use crate::arena::{Arena, Solid};
-use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, wide_mul};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{EventKind, World};
@@ -92,6 +92,19 @@ impl<'a> Ground<'a> {
             self.go_through(prop, velocity);
         }
         goes
+    }
+
+    /// Goes through what floats over a body that flies up fast enough. Its head goes from `from` to `to`.
+    pub fn break_up(&mut self, at: Vec2Fp, from: Fp, to: Fp, velocity: Vec3Fp) {
+        if self.arena.space.is_none() {
+            return;
+        }
+        for (index, prop) in self.arena.props().iter().enumerate() {
+            let solid = &prop.solid;
+            if !self.props[index].broken && (from..to).contains(&solid.min.y) && solid.under(at, self.size.radius) {
+                self.smash(Some(index), velocity.y, velocity);
+            }
+        }
     }
 
     pub fn go_through(&mut self, prop: usize, velocity: Vec3Fp) {
@@ -346,7 +359,9 @@ mod tests {
             }
             let under = arena.solids.iter().chain(props.iter().map(|prop| &prop.solid));
             // Thin ice lies between what it is frozen to.
-            let stands = prop.solid.min.y == 0
+            // In space everything floats.
+            let stands = arena.space.is_some()
+                || prop.solid.min.y == 0
                 || prop.kind == PropKind::Crust && prop.solid.max.y == 0
                 || under.into_iter().any(|under| under.max.y == prop.solid.min.y && prop.solid.overlaps_from_above(under));
             if !stands {

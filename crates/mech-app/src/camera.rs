@@ -8,6 +8,7 @@ use crate::roam;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
+use crate::wrecks::{self, Wreck};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -142,7 +143,8 @@ fn follow(
         chase.lag = Vec3::ZERO;
     } else if seconds > 0.0 {
         // Half of it up and down: a mech that falls out of the picture can't be landed.
-        let settles = moved * Vec3::new(1.0, 0.45, 1.0) / seconds / view.camera_follow;
+        let rise = if sim.in_space() { 0.75 } else { 0.45 };
+        let settles = moved * Vec3::new(1.0, rise, 1.0) / seconds / view.camera_follow;
         chase.lag =
             (settles + (chase.lag - settles) * (-view.camera_follow * seconds).exp()).clamp_length_max(view.camera_most_lag);
     }
@@ -210,10 +212,11 @@ fn follow(
     // The furthest back that still sees the mech. It moves there quickly but not in one frame,
     // unless that would leave it inside a wall.
     let chest = shown.position + Vec3::Y * 11.0;
-    let in_sight = |share: &f32| !blocked(&sim, chest, place(*share));
+    let wrecks = wrecks::near(&sim.world.arena, shown.position, 90.0);
+    let in_sight = |share: &f32| !blocked(&sim, &wrecks, chest, place(*share));
     let seen = (1..=STEPS).rev().map(|step| step as f32 / STEPS as f32).find(in_sight).unwrap_or(1.0 / STEPS as f32);
     chase.share += (seen - chase.share) * ease(if seen < chase.share { 20.0 } else { 5.0 });
-    if inside(&sim, place(chase.share)) {
+    if inside(&sim, &wrecks, place(chase.share)) {
         chase.share = seen;
     }
     let at = place(chase.share);
@@ -240,12 +243,22 @@ fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
     thick.map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
 }
 
-fn blocked(sim: &Sim, from: Vec3, to: Vec3) -> bool {
-    walls(sim).any(|(min, max)| enters(from, to - from, min, max).is_some())
+fn blocked(sim: &Sim, wrecks: &[Wreck], from: Vec3, to: Vec3) -> bool {
+    let meets = |(from, way): (Vec3, Vec3), min: Vec3, max: Vec3| enters(from, way, min, max).is_some();
+    let wreck = |wreck: &Wreck| {
+        let line = wreck.own(from, to - from);
+        wreck.blocks().iter().any(|(min, max)| meets(line, *min - CLEAR, *max + CLEAR))
+    };
+    walls(sim).any(|(min, max)| meets((from, to - from), min, max)) || wrecks.iter().any(wreck)
 }
 
-fn inside(sim: &Sim, at: Vec3) -> bool {
-    walls(sim).any(|(min, max)| at.cmpgt(min).all() && at.cmplt(max).all())
+fn inside(sim: &Sim, wrecks: &[Wreck], at: Vec3) -> bool {
+    let within = |at: Vec3, min: Vec3, max: Vec3| at.cmpgt(min).all() && at.cmplt(max).all();
+    let wreck = |wreck: &Wreck| {
+        let (at, _) = wreck.own(at, Vec3::ZERO);
+        wreck.blocks().iter().any(|(min, max)| within(at, *min - CLEAR, *max + CLEAR))
+    };
+    walls(sim).any(|(min, max)| within(at, min, max)) || wrecks.iter().any(wreck)
 }
 
 /// Where a line from `from` along `way` enters a box, as a share of `way`. Nothing if it misses

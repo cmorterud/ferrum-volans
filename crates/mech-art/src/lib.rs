@@ -30,7 +30,9 @@ pub mod sky;
 pub mod surfaces;
 mod swing;
 
-use bevy::{asset::io::embedded::EmbeddedAssetRegistry, prelude::*};
+use bevy::asset::{AssetEventSystems, io::embedded::EmbeddedAssetRegistry};
+use bevy::camera::visibility::VisibilitySystems;
+use bevy::prelude::*;
 use std::path::{Path, PathBuf};
 
 /// Where the files built into the program are loaded from.
@@ -113,8 +115,6 @@ impl Plugin for ArtPlugin {
             Update,
             (
                 models::prepare,
-                shadows::take_over,
-                places::frozen_sea::reflect.after(shadows::take_over),
                 places::blow,
                 places::tether::climb,
                 places::drift::turn,
@@ -122,6 +122,17 @@ impl Plugin for ArtPlugin {
                 places::refinery::burn,
                 places::forge::burn,
             ),
+        )
+        // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in
+        // full for a frame, with steps that the graphics card has never prepared.
+        .add_systems(
+            PostUpdate,
+            (shadows::take_over, places::frozen_sea::reflect)
+                .chain()
+                .in_set(shadows::TakeOver)
+                .before(AssetEventSystems)
+                .before(TransformSystems::Propagate)
+                .before(VisibilitySystems::VisibilityPropagate),
         )
         .add_systems(PostUpdate, places::refinery::close_in)
         .add_systems(PostUpdate, (scars::upload, places::tether::flow, places::cape::flow));

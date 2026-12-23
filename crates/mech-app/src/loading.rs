@@ -4,7 +4,7 @@
 
 use crate::look::Look;
 use bevy::prelude::*;
-use bevy::render::render_resource::PipelineCache;
+use bevy::render::render_resource::{PipelineCache, PipelineDescriptor};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 
 /// Frames in a row with nothing left to prepare. One isn't enough: what a frame shows is only
@@ -42,8 +42,26 @@ pub fn plugin(app: &mut App) {
     app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, count);
 }
 
-fn count(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>) {
-    main.resource_mut::<Loading>().waiting = pipelines.waiting_pipelines().count();
+fn count(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>, mut known: Local<usize>) {
+    let mut loading = main.resource_mut::<Loading>();
+    loading.waiting = pipelines.waiting_pipelines().count();
+    // On a Mac each of these stops the game for as long as it takes, which can be most of a second. Whatever
+    // is named here should be among what `rehearse.rs` draws while the game loads.
+    if loading.ready && loading.played {
+        for late in pipelines.pipelines().skip(*known) {
+            info!("prepared in the middle of a game: {}", described(&late.descriptor));
+        }
+    }
+    *known = pipelines.pipelines().count();
+}
+
+/// Enough about a step of drawing to find out what it was for.
+fn described(step: &PipelineDescriptor) -> String {
+    let PipelineDescriptor::RenderPipelineDescriptor(step) = step else { return "a step that draws nothing".into() };
+    let shader = step.fragment.as_ref().map_or(&step.vertex.shader, |fragment| &fragment.shader);
+    let defs = step.fragment.as_ref().map_or(&step.vertex.shader_defs, |fragment| &fragment.shader_defs);
+    let shader = shader.path().map_or_else(|| format!("{:?}", shader.id()), ToString::to_string);
+    format!("{} with {shader}, {defs:?}", step.label.as_deref().unwrap_or("something"))
 }
 
 /// `controls::hold` keeps the clock stopped until this says it is ready.

@@ -38,6 +38,7 @@ mod profile;
 mod props;
 mod props_art;
 mod record;
+mod rehearse;
 mod resolution;
 mod roam;
 mod scene;
@@ -262,7 +263,15 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, light::plugin, art::plugin),
-            (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin, screen::plugin),
+            (
+                camera::plugin,
+                resolution::plugin,
+                one_pass::plugin,
+                plain_sky::plugin,
+                roam::plugin,
+                screen::plugin,
+                rehearse::plugin,
+            ),
             effects::plugin,
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),

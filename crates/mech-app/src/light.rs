@@ -6,6 +6,7 @@
 
 use crate::Draw;
 use crate::menu;
+use crate::rehearse::once;
 use crate::sim::{Fight, Happened, Shown, Sim, Team};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
@@ -45,7 +46,7 @@ struct Kind {
 }
 
 #[derive(Resource)]
-struct Kinds {
+pub struct Kinds {
     sides: [Kind; 2],
     metal: Handle<StandardMaterial>,
 }
@@ -93,6 +94,13 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let sides = [side(&LIONFISH, Team::Friend), side(&RIVAL, Team::Foe)];
     let metal = StandardMaterial { perceptual_roughness: 0.52, metallic: 0.35, ..default() };
     commands.insert_resource(Kinds { sides, metal: materials.add(metal) });
+}
+
+/// Has them made ready to be drawn while an arena loads, for a battle there later or for a mission in which they come late.
+pub fn rehearse(mut commands: Commands, kinds: Res<Kinds>) {
+    let [kind, _] = &kinds.sides;
+    once(&mut commands, kind.hulls[0].clone(), kinds.metal.clone());
+    once(&mut commands, kind.lamps.clone(), kind.glow.clone());
 }
 
 /// Puts as many together as the match has, and takes away those of the last one.

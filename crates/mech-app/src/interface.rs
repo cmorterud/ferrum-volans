@@ -9,6 +9,7 @@ use crate::editor::Editor;
 use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::mission;
+use crate::outrush;
 use crate::panel;
 use crate::resolution::Backdrop;
 use crate::sim::Sim;
@@ -59,7 +60,7 @@ fn put_away(
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
     // And only how it ended, once there is no mech left to look at.
-    let outside = sim.as_ref().is_some_and(|sim| candlemas::is_outside(sim));
+    let outside = sim.as_ref().is_some_and(|sim| candlemas::is_outside(sim) || outrush::is_closing(sim));
     let told = sim.is_some_and(|sim| mission::told(&sim));
     for (entity, mut node, put, names, verdict) in &mut others {
         let away = away || (watching && !names) || (outside && !(verdict && told));

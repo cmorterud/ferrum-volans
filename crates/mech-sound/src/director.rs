@@ -3,7 +3,7 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, Strike, TICKS_PER_SECOND,
-    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, candlemas,
+    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -227,6 +227,39 @@ impl Director {
                     .fold(0.05, f32::max);
                 vec![place(Sound::CannonCharge).pitch((0.27 / cannon).clamp(0.3, 2.0))]
             }
+            // The wall of a colony is as large as a hill, so it is heard all over the place.
+            EventKind::WallBroke => {
+                let sounds = [(Sound::FuelTank, 0.42), (Sound::Rubble, 0.5), (Sound::Crumple, 0.36)];
+                sounds
+                    .map(|(sound, pitch)| Play::at(sound, ears.offset(MOUTH).map(|part| part * 0.3)).level(1.3).pitch(pitch))
+                    .into()
+            }
+            EventKind::DoorsClose { place } => {
+                let at = ears.offset(MOUTH).map(|part| part * 0.35);
+                if place + 1 < mech_sim::GAPS.len() {
+                    return vec![Play::at(Sound::GatesOpen, at).level(1.2).pitch(0.4), Play::at(Sound::Crumple, at).pitch(0.45)];
+                }
+                // And then hardly a sound.
+                let sounds = [(Sound::GatesClose, 0.36), (Sound::FuelTank, 0.5), (Sound::Crash, 0.5)];
+                sounds.map(|(sound, pitch)| Play::at(sound, at).level(1.4).pitch(pitch)).into()
+            }
+            EventKind::TornOff { id, .. } | EventKind::TornLoose { id, .. } => {
+                let wreck = world.gale().and_then(|gale| gale.wrecks.iter().find(|wreck| wreck.id == id));
+                let top = matches!(event.kind, EventKind::TornOff { .. });
+                let (level, pitch) = if top { (1.3, 0.5) } else { (0.8, 0.9) };
+                let sounds: &[Sound] = if top { &[Sound::Rubble, Sound::Snap] } else { &[Sound::Snap] };
+                let at = wreck.map(|wreck| wreck.at).unwrap_or(MOUTH);
+                sounds.iter().map(|sound| there(*sound, at).level(level).pitch(pitch)).collect()
+            }
+            EventKind::WreckBroke { kind, at, .. } => match kind {
+                WreckKind::Slab => vec![there(Sound::Rubble, at)],
+                _ => vec![there(Sound::Crumple, at).pitch(0.9)],
+            },
+            EventKind::WreckFell { kind, at, .. } => {
+                let sound = if kind == WreckKind::Slab { Sound::Rubble } else { Sound::Crumple };
+                vec![there(sound, at).pitch(0.75)]
+            }
+            EventKind::Slammed { .. } => vec![place(Sound::Crash), place(Sound::Crumple)],
             // The hum that goes with it is in `levels`.
             EventKind::BeamCharging => match along(world, event.mech, ears) {
                 Some((near, heavy)) => {
@@ -606,6 +639,9 @@ impl Director {
 }
 
 /// The ship underfoot. Only a ship under way has tracks that run.
+/// The hole in the wall of a colony.
+const MOUTH: Vec3Fp = Vec3Fp::ints(0, 160, -800);
+
 fn ship(world: &World, me: usize) -> ShipLevel {
     let (lanes, at) = (&world.arena.lanes, floats(world.mechs[me].position));
     let track = |lane: &mech_sim::Lane| {
@@ -696,6 +732,15 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.85 * ((280.0 - float(fall.height())) / 220.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, [0.0, -30.0, -80.0]);
+        }
+    }
+    // The air of a colony on its way out, from where it goes and all round whoever is in it.
+    if let Some(gale) = world.gale() {
+        let hole = ears.offset(MOUTH);
+        let near = 1.0 - (hole.iter().map(|part| part * part).sum::<f32>().sqrt() / 1_500.0).min(1.0);
+        let level = (float(gale.strength) * (0.3 + 0.45 * near)).min(1.0);
+        if level > loudest.0 {
+            loudest = (level, hole.map(|part| part * 0.15));
         }
     }
     loudest

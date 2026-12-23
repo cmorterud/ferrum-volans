@@ -159,7 +159,8 @@ cargo run --release -- --autotest 30 --no-vsync
 
 `--shots FOLDER` saves pictures along the way, stepping one tick a frame so that they repeat.
 `--only-shots` with it draws nothing but those pictures, which is far quicker without a graphics card.
-`--every 2` with it saves one at every second tick, which makes a film of 30 frames a second.
+`--every 2` with it saves one at every second tick, which makes a film of 30 frames a second, and
+`--from 3000` leaves out what comes before that tick.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 

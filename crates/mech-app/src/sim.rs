@@ -293,6 +293,28 @@ mod tests {
     }
 
     #[test]
+    fn a_battle_gives_each_side_its_picked_mech_and_hires_the_rest() {
+        let [kestrel, gunsmith] = ["kestrel", "gunsmith"].map(|name| crate::design::Design::find(name).unwrap().loadout);
+        let mut sim = Sim::new(default(), Fight::BATTLE, default(), &[kestrel, gunsmith]);
+        let lead = |sim: &Sim, side: usize| sim.world.mechs[sim.fight().lead(side)].loadout;
+        let teams = |sim: &Sim, team: Team| (0..sim.world.crowd()).filter(|unit| sim.team(*unit) == team).count();
+        for _ in 0..2 {
+            assert_eq!((lead(&sim, 0), lead(&sim, 1)), (kestrel, gunsmith));
+            assert_eq!([Team::Own, Team::Friend, Team::Foe].map(|team| teams(&sim, team)), [1, 17, 18]);
+            assert_eq!(sim.world.side(sim.fight().lead(1)), 1);
+            sim.restart();
+        }
+        assert!(!sim.refit(&[kestrel, gunsmith]));
+        assert!(sim.refit(&[gunsmith, gunsmith]) && sim.fight() == Fight::BATTLE);
+        assert_eq!(lead(&sim, 0), gunsmith);
+    }
+
+    #[test]
+    fn a_fight_is_kept_under_a_name_that_finds_it_again() {
+        assert!(Fight::ALL.into_iter().all(|fight| Fight::named(fight.name()) == Some(fight)));
+    }
+
+    #[test]
     fn nothing_ends_free_roam() {
         let mut app = App::new();
         app.insert_resource(Sim::new(default(), Fight::Roam, default(), &[Loadout::default()]))

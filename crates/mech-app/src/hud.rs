@@ -243,7 +243,10 @@ fn words(
             Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
             Piece::Height => format!("{:.0} m up", shown.player().position.y),
             Piece::State => {
-                let state = if !mech.alive() {
+                let state = if sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
+                    // Who won is all there is to say.
+                    ""
+                } else if !mech.alive() {
                     "DESTROYED"
                 } else if mech.stagger_ticks > 0 {
                     "STAGGERED: QUICK BOOST OUT"

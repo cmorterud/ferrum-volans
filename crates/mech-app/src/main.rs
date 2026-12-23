@@ -53,6 +53,8 @@ pub struct Options {
     pub shots: Option<std::path::PathBuf>,
     /// With `shots`, saves one at every so many ticks and not at chosen moments.
     pub every: Option<u32>,
+    /// And none before this tick.
+    pub from: u32,
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
@@ -79,7 +81,7 @@ pub const NAME: &str = "ferrum volans";
 
 const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
     [--roam | --battle | --battle-of FULLxLIGHT] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS]] [--no-window WIDTHxHEIGHT]]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT]]
        mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]";
 
@@ -113,6 +115,10 @@ impl Options {
                 "--every" => {
                     let ticks = args.next().and_then(|value| value.parse().ok()).filter(|ticks| *ticks > 0);
                     options.every = Some(ticks.ok_or("--every needs a number of ticks, 60 to the second")?);
+                }
+                "--from" => {
+                    let tick = args.next().and_then(|value| value.parse().ok());
+                    options.from = tick.ok_or("--from needs a tick, 60 to the second")?;
                 }
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
@@ -151,8 +157,8 @@ impl Options {
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
         }
-        if options.every.is_some() && options.shots.is_none() {
-            return Err("--every only works with --shots".into());
+        if (options.every.is_some() || options.from > 0) && options.shots.is_none() {
+            return Err("--every and --from only work with --shots".into());
         }
         if options.only_shots && options.shots.is_none() {
             return Err("--only-shots only works with --shots".into());
@@ -261,6 +267,7 @@ mod tests {
             "--shots out",
             "--autotest 1 --only-shots",
             "--autotest 1 --every 5",
+            "--autotest 1 --from 5",
             "--autotest 1 --shots out --every 0",
             "--battle-of 0x5",
             "--battle-of 9x200",

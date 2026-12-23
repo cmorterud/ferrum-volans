@@ -89,14 +89,14 @@ impl RenderDevice {
             // No attempt is made to ensure that data is valid SPIR-V.
             _ => unsafe {
                 self.device
-                    .create_shader_module_trusted(desc, wgpu::ShaderRuntimeChecks::unchecked())
+                    .create_shader_module_trusted(desc, if std::env::var("FV_CHECKED").is_ok() { wgpu::ShaderRuntimeChecks::checked() } else { wgpu::ShaderRuntimeChecks::unchecked() })
             },
         }
         #[cfg(not(feature = "spirv_shader_passthrough"))]
         // SAFETY: the caller is responsible for upholding the safety requirements
         unsafe {
             self.device
-                .create_shader_module_trusted(desc, wgpu::ShaderRuntimeChecks::unchecked())
+                .create_shader_module_trusted(desc, if std::env::var("FV_CHECKED").is_ok() { wgpu::ShaderRuntimeChecks::checked() } else { wgpu::ShaderRuntimeChecks::unchecked() })
         }
     }
 

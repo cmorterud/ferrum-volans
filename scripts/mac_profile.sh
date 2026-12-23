@@ -1,43 +1,34 @@
 #!/usr/bin/env bash
-# Not to be merged: starts missions on GitHub's Mac, in a window as a player does, and says whether its picture moves.
+# Not to be merged: starts missions many times with nothing prepared, and says how often the graphics chip hangs.
 set -uo pipefail
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 mkdir -p "$2"
 cd "$2"
-sysctl hw.memsize hw.ncpu; sw_vers
-cat > see.py <<'P'
-import struct, subprocess, sys
-def look(name):
-    subprocess.run(["sips", "-s", "format", "bmp", "-Z", "320", name, "--out", "now.bmp"], capture_output=True)
-    raw = open("now.bmp", "rb").read()
-    start, wide, high, bits = struct.unpack_from("<I", raw, 10)[0], *struct.unpack_from("<ii", raw, 18), struct.unpack_from("<H", raw, 28)[0]
-    step, high = bits // 8, abs(high)
-    row = (wide * step + 3) // 4 * 4
-    return [raw[start + y * row + x * step + 1] for y in range(0, high, 2) for x in range(0, wide, 2)]
-before = None
-for name in sys.argv[1:]:
-    try: now = look(name)
-    except Exception as why: print(name, why); continue
-    moved = sum(abs(a - b) for a, b in zip(before, now)) / len(now) if before else -1
-    print(f"{name}: brightness {sum(now) / len(now):.1f}, changed by {moved:.2f}")
-    before = now
-P
 export RUST_BACKTRACE=1
-play() { # name, seconds, mission, settings
-  local name=$1 long=$2 mission=$3; shift 3
-  env "$@" "$program" --mission "$mission" > "$name.txt" 2>&1 &
-  local game=$!
-  for shot in $(seq -w 1 $((long / 5))); do
-    sleep 5
-    screencapture -x -t jpg "$name-$shot.jpg" || true
-    kill -0 "$game" 2> /dev/null || { echo "$name: gone after $shot"; break; }
+case $3 in checked*) export FV_CHECKED=1 ;; esac
+cache=$(getconf DARWIN_USER_CACHE_DIR)
+starts=0 hung=0
+end=$((SECONDS + 2100))
+while [ $SECONDS -lt $end ]; do
+  for mission in perigee flashover; do
+    find "$cache" -maxdepth 2 -name 'com.apple.metal*' -exec rm -rf {} + 2> /dev/null
+    "$program" --mission $mission > log.txt 2>&1 &
+    game=$!
+    for _ in $(seq 1 180); do
+      sleep 0.5
+      kill -0 $game 2> /dev/null || break
+      grep -q 'ready to draw' log.txt && { sleep 2; break; }
+    done
+    kill $game 2> /dev/null; wait $game 2> /dev/null
+    starts=$((starts + 1))
+    if grep -q 'gave up' log.txt; then
+      hung=$((hung + 1))
+      echo "##### HUNG: $mission, start $starts"
+      [ $hung -le 6 ] && grep -v 'un-applied' log.txt | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-900 | grep -B45 -m1 'takes no more'
+    else
+      [ $starts -le 4 ] && { echo "fine: $mission"; ls -d "$cache"/*/com.apple.metal* 2> /dev/null | head -3; grep 'ready to' log.txt; grep -c NEW log.txt; }
+    fi
   done
-  kill "$game" 2> /dev/null; wait "$game"; echo "=== $name: exit $?"
-  python3 see.py "$name"-*.jpg
-  grep -v 'un-applied\|underrun\|frame took' "$name.txt" | cut -c1-400 | tail -45
-}
-play first 100 flashover A=1
-play second 60 flashover A=1
-play perigee 50 perigee A=1
-play forced 420 flashover MTL_SHADER_VALIDATION=1
+done
+echo "=== $3: $hung of $starts hung"
 exit 0

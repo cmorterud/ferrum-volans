@@ -915,6 +915,11 @@ impl PipelineCache {
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
                     self.left_this_frame -= 1;
+                    match &cached_pipeline.descriptor {
+                        PipelineDescriptor::RenderPipelineDescriptor(d) => bevy_log::info!("NEW {id} {:?} {:?} {:?}", d.label, d.fragment.as_ref().map(|f| f.shader.path().map(|p| p.to_string())), d.fragment.as_ref().map(|f| &f.shader_defs)),
+                        PipelineDescriptor::ComputePipelineDescriptor(d) => bevy_log::info!("NEW {id} compute {:?} {:?}", d.label, d.entry_point),
+                        _ => {}
+                    }
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;
                 }

@@ -46,6 +46,7 @@ pub fn advance(
     }
     let support = below.0;
     if velocity.y > 0 {
+        ground.break_out(at, start + size.height, next + size.height, *velocity);
         for (solid, _) in ground.arena.standing(ground.props) {
             if solid.min.y >= start + size.height && next + size.height > solid.min.y && solid.under(at, size.radius) {
                 next = solid.min.y - size.height;
@@ -113,7 +114,7 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
 fn support(ground: &Ground, at: Vec2Fp, reach: Fp) -> (Fp, Option<usize>) {
     let tops =
         ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
-    let floor = (Fp::ZERO, None);
+    let floor = (ground.arena.floor, None);
     tops.map(|(solid, prop)| (solid.max.y, prop)).chain([floor]).max_by_key(|(top, prop)| (*top, prop.is_none())).unwrap_or(floor)
 }
 

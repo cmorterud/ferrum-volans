@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod drum;
+pub mod glacier;
 pub mod refinery;
 pub mod shipfall;
 
@@ -31,6 +32,8 @@ pub enum Place {
     Drum,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
+    /// A glacier split by crevasses, in the dusk under an aurora.
+    Glacier,
 }
 
 impl Place {
@@ -41,6 +44,7 @@ impl Place {
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Drum => (Some("drum.glb"), &drum::PICTURES),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
+            Self::Glacier => (None, &[]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -55,6 +59,7 @@ impl Place {
             Self::Shipfall => shipfall::sun(),
             Self::Drum => drum::sun(),
             Self::Refinery => refinery::sun(),
+            Self::Glacier => glacier::sun(),
         }
     }
 }
@@ -200,6 +205,7 @@ pub struct Scenery<'w> {
     drums: ResMut<'w, Assets<drum::DrumMaterial>>,
     gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
+    dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -219,6 +225,7 @@ impl Scenery<'_> {
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
+            Place::Glacier => glacier::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

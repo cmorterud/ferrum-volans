@@ -467,3 +467,43 @@ fn what_a_battle_costs() {
         assert_eq!(copy.checksum(), world.checksum());
     }
 }
+
+/// Everybody starts on firm ice, and nobody stays down in a crevasse without somebody to fight there.
+#[test]
+fn a_battle_on_the_glacier_goes_on_above_and_below() {
+    let side = [Loadout::default(); 3];
+    let mut world = World::for_battle(Place::Glacier.arena(), Tuning::default(), [&side, &side], 15);
+    for (unit, body) in world.units() {
+        assert_eq!(world.arena.ground_at(body.position.flat()), Fp::ZERO, "unit {unit} starts over a crevasse");
+        let on_ice = world
+            .arena
+            .props()
+            .iter()
+            .any(|prop| prop.solid.max.y == 0 && prop.solid.nearest(body.position.flat()) == body.position.flat());
+        assert!(!on_ice, "unit {unit} starts on thin ice");
+    }
+    let whole = world.props.iter().filter(|prop| !prop.broken).count();
+    let mut bots = Bots::new(&world, 3);
+    let (mut below, mut longest, mut climbed) = (vec![0; 30], 0, 0);
+    for _ in 0..7_200 {
+        bots.step(&mut world);
+        let first = world.mechs.len();
+        for (down, troop) in below.iter_mut().zip(troops(&world)) {
+            let follows = troop.target.is_some_and(|target| world.unit(usize::from(target)).position.y < 0);
+            if troop.alive() && troop.position.y < 0 && !follows {
+                *down += 1;
+            } else {
+                climbed += usize::from(*down > 60 && troop.alive());
+                *down = 0;
+            }
+            longest = longest.max(*down);
+        }
+        assert_eq!(first, 6);
+    }
+    let battle = world.battle.as_ref().unwrap();
+    let broken = whole - world.props.iter().filter(|prop| !prop.broken).count();
+    println!("strength {:?}, {broken} props gone, {climbed} climbs, longest {longest} ticks", battle.strength);
+    assert!(climbed > 0, "no light mech ever climbed out");
+    assert!(longest < 600, "a light mech stayed down for {longest} ticks");
+    assert!(battle.strength.iter().all(|left| *left < battle.full_strength - 20), "they hardly fought: {:?}", battle.strength);
+}

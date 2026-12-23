@@ -80,13 +80,23 @@ pub struct Loose {
     next: [usize; KINDS.len()],
     /// What things bounce off, besides the ground: the least and greatest corner of each.
     solids: Vec<(Vec3, Vec3)>,
+    /// What nothing falls past.
+    pub floor: f32,
     /// Something that things may have been lying on is gone.
     moved: bool,
 }
 
 impl Default for Loose {
     fn default() -> Self {
-        Self { dice: Dice(31), waiting: Vec::new(), pools: Vec::new(), next: [0; KINDS.len()], solids: Vec::new(), moved: false }
+        Self {
+            dice: Dice(31),
+            waiting: Vec::new(),
+            pools: Vec::new(),
+            next: [0; KINDS.len()],
+            solids: Vec::new(),
+            floor: 0.0,
+            moved: false,
+        }
     }
 }
 
@@ -106,8 +116,8 @@ impl Loose {
 
     /// The first solid that a place is inside of, as the way out and how far.
     fn way_out(&self, at: Vec3) -> Option<(Vec3, f32)> {
-        if at.y < 0.0 {
-            return Some((Vec3::Y, -at.y));
+        if at.y < self.floor {
+            return Some((Vec3::Y, self.floor - at.y));
         }
         let (min, max) = self.solids.iter().find(|(min, max)| at.cmpgt(*min).all() && at.cmplt(*max).all())?;
         let (low, high) = (at - *min, *max - at);

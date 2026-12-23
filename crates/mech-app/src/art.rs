@@ -77,6 +77,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Shipfall => Place::Shipfall,
         mech_sim::Place::Drum => Place::Drum,
         mech_sim::Place::Refinery => Place::Refinery,
+        mech_sim::Place::Glacier => Place::Glacier,
     }
 }
 
@@ -449,7 +450,7 @@ pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
     let under = boxes.filter(|(min, max)| {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
     });
-    under.map(|(_, max)| max.y).fold(0.0, f32::max)
+    under.map(|(_, max)| max.y).fold(sim.world.arena.floor.to_num(), f32::max)
 }
 
 /// Moves every body on to this frame, and lets loose whatever it throws off.

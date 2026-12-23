@@ -214,6 +214,7 @@ fn place_of(name: &str) -> Place {
         _ if name.starts_with("shipfall") || name.starts_with("range ice") => Place::Shipfall,
         _ if name.starts_with("drum") => Place::Drum,
         _ if name.starts_with("refinery") => Place::Refinery,
+        _ if name.starts_with("glacier") => Place::Glacier,
         _ => Place::Colony,
     }
 }
@@ -225,6 +226,7 @@ fn stand(place: Place) -> Arena {
         Place::Shipfall => mech_sim::Place::Shipfall.arena(),
         Place::Drum => mech_sim::Place::Drum.arena(),
         Place::Refinery => mech_sim::Place::Refinery.arena(),
+        Place::Glacier => mech_sim::Place::Glacier.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;

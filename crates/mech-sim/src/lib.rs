@@ -10,6 +10,7 @@ mod body;
 mod bot;
 mod breach;
 mod combat;
+mod crust;
 pub mod loadout;
 pub mod math;
 pub mod mech;

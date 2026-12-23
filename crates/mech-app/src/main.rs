@@ -17,7 +17,6 @@ mod bindings;
 
 mod camera;
 mod candlemas;
-mod ostinato;
 mod combat;
 mod controls;
 mod descent;
@@ -35,6 +34,7 @@ mod hud;
 mod interface;
 mod light;
 mod lines;
+mod ostinato;
 
 mod cuts;
 mod loading;

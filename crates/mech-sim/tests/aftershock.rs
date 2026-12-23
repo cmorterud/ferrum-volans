@@ -1,7 +1,10 @@
 //! The fortress that walks, played headless.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{EventKind, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Tuning, World, fp_int};
+use mech_sim::{
+    Buttons, EventKind, FixtureKind, Fp, Gait, Giant, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Tuning, Vec3Fp, World,
+    fp_int,
+};
 
 fn made_of(items: &[(Slot, &str)]) -> Loadout {
     let mut loadout = Loadout::default();
@@ -56,6 +59,273 @@ fn play(seed: u32, stubborn: bool, mech: Loadout, tuning: Tuning) -> Run {
     Run { goals, cost, world }
 }
 
+/// Runs these seeds side by side, and gives how each ended.
+fn ends(seeds: std::ops::RangeInclusive<u32>, stubborn: bool, mech: Loadout) -> Vec<Run> {
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = seeds.map(|seed| scope.spawn(move || play(seed, stubborn, mech, Tuning::default()))).collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    })
+}
+
+fn won(runs: &[Run]) -> usize {
+    runs.iter().filter(|run| run.world.mission.as_ref().unwrap().outcome == Some(Outcome::Won)).count()
+}
+
+#[test]
+fn it_can_be_won_with_any_mech() {
+    for (name, mech) in mechs() {
+        let runs = ends(1..=6, false, mech);
+        assert!(won(&runs) >= 2, "{name}: won {}", won(&runs));
+        // Nobody runs through it, and nobody has to take all evening.
+        for run in runs.iter().filter(|run| run.goals.len() == 5) {
+            assert!((70..240).contains(&(run.goals[4] / 60)), "{name}: {:?}", run.goals);
+        }
+    }
+}
+
+#[test]
+fn whoever_dodges_nothing_often_loses() {
+    let stubborn = won(&ends(1..=20, true, Loadout::default()));
+    let careful = won(&ends(1..=20, false, Loadout::default()));
+    assert!(stubborn < careful && stubborn <= 16 && careful >= 15, "{stubborn} and {careful} of 20");
+}
+
+#[test]
+fn it_goes_the_same_way_every_time_and_from_any_moment_on() {
+    let mut world = aftershock();
+    let mut pilot = Pilot::new(1);
+    let mut goals = 0;
+    for _ in 0..9 {
+        let (mut copy, mut flown) = (world.clone(), pilot.clone());
+        for _ in 0..900 {
+            let input = pilot.think(&world);
+            world.step(&[input, Input::default()]);
+            let input = flown.think(&copy);
+            copy.step(&[input, Input::default()]);
+            assert_eq!(world.checksum(), copy.checksum());
+        }
+        goals = world.mission.as_ref().unwrap().goal;
+    }
+    assert!(
+        goals >= 3,
+        "it got far enough to see something of it: {:?} {:?}",
+        world.mechs[0],
+        giant(&world).frame.own(world.mechs[0].position)
+    );
+}
+
+fn aftershock() -> World {
+    World::for_mission(MissionKind::Aftershock, Tuning::default(), Loadout::default(), Loadout::default())
+}
+
+fn giant(world: &World) -> &Giant {
+    world.giant.as_ref().expect("it is there")
+}
+
+/// Breaks so many of those that still stand.
+fn shatter(world: &mut World, kind: FixtureKind, count: usize) {
+    let all = &mut world.mission.as_mut().unwrap().fixtures;
+    all.iter_mut()
+        .filter(|fixture| fixture.kind == kind && fixture.standing())
+        .take(count)
+        .for_each(|fixture| fixture.armor = Fp::ZERO);
+}
+
+/// One without its guns, so that only the fortress itself does anything.
+fn unarmed() -> World {
+    let mut world = aftershock();
+    world.mission.as_mut().unwrap().fixtures.iter_mut().filter(|one| one.kind.is_gun()).for_each(|gun| gun.armor = Fp::ZERO);
+    world
+}
+
+/// Steps with somebody who does this, and gives how much armor that cost. Looks at each tick.
+fn wait(world: &mut World, ticks: u32, input: Input, mut look: impl FnMut(&World)) -> Fp {
+    let mut cost = Fp::ZERO;
+    for _ in 0..ticks {
+        let whole = world.tuning_of(0).armor_max;
+        world.mechs[0].armor = whole;
+        world.step(&[input, Input::default()]);
+        cost += whole - world.mechs[0].armor;
+        look(world);
+    }
+    cost
+}
+
+/// Puts the player on it, at a place seen from its deck.
+fn put(world: &mut World, own: Vec3Fp) {
+    let at = giant(world).frame.place(own);
+    let mech = &mut world.mechs[0];
+    (mech.position, mech.velocity, mech.grounded) = (at, Vec3Fp::ZERO, false);
+}
+
+fn down(world: &mut World) {
+    shatter(world, FixtureKind::Ankle, 3);
+    wait(world, 60 * 12, Input::default(), |_| {});
+    assert_eq!(giant(world).gait, Gait::Drags);
+}
+
+#[test]
+fn whoever_stands_on_it_goes_along_and_stays_where_they_are() {
+    let mut world = unarmed();
+    put(&mut world, Vec3Fp::ints(60, 1, 120));
+    wait(&mut world, 60, Input::default(), |_| {});
+    let (own, z) = (giant(&world).frame.own(world.mechs[0].position), world.mechs[0].position.z);
+    wait(&mut world, 60 * 10, Input::default(), |world| assert!(giant(world).carries(0) && world.mechs[0].grounded));
+    let now = giant(&world).frame.own(world.mechs[0].position);
+    assert!((now - own).length() < 1, "{own:?} {now:?}");
+    assert!(world.mechs[0].position.z - z > 80, "it walks");
+}
+
+#[test]
+fn moving_on_its_deck_is_like_moving_anywhere() {
+    let far = |forward: i8| {
+        let mut world = unarmed();
+        put(&mut world, Vec3Fp::ints(-55, 1, 130));
+        wait(&mut world, 60, Input::default(), |_| {});
+        let from = giant(&world).frame.own(world.mechs[0].position);
+        wait(&mut world, 50, Input { move_forward: forward, ..Input::default() }, |_| {});
+        (giant(&world).frame.own(world.mechs[0].position) - from).z
+    };
+    let (ahead, back) = (far(127), far(-127));
+    assert!(ahead < -8 && back > 8 && (ahead + back).abs() < 2, "{ahead} {back}");
+}
+
+#[test]
+fn a_step_strikes_whoever_stands_near_it_and_not_whoever_is_in_the_air() {
+    let lost = |high: i32| {
+        let mut world = unarmed();
+        let mut cost = Fp::ZERO;
+        // Beside where it walks, so that the shoes themselves miss.
+        for _ in 0..60 * 14 {
+            let z = giant(&world).frame.at.z;
+            let mech = &mut world.mechs[0];
+            (mech.position, mech.velocity) = (Vec3Fp::new(fp_int(262), fp_int(high), z), Vec3Fp::ZERO);
+            cost += wait(&mut world, 1, Input::default(), |_| {});
+        }
+        cost
+    };
+    assert!(lost(0) > 120, "{}", lost(0));
+    assert_eq!(lost(30), 0);
+}
+
+#[test]
+fn a_broken_spar_falls_outward_over_the_town_and_lies_there() {
+    let mut world = unarmed();
+    let houses = |world: &World| world.props.iter().filter(|prop| !prop.broken).count();
+    let before = houses(&world);
+    shatter(&mut world, FixtureKind::Ankle, 1);
+    let mut fell = None;
+    wait(&mut world, 60 * 12, Input::default(), |world| {
+        fell = fell.or(world.events.iter().find_map(|event| match event.kind {
+            EventKind::SparFell { from, to } => Some((from, to)),
+            _ => None,
+        }));
+    });
+    let (from, to) = fell.expect("it came down");
+    // The first is on the left.
+    assert!(to.x < from.x - fp_int(550), "{from:?} {to:?}");
+    assert!(houses(&world) < before, "it fell on something");
+    assert!(giant(&world).spars[0].fell && giant(&world).gait == Gait::Walks);
+    // It stops whoever runs into it, and can be stood on.
+    let middle = Vec3Fp::up(fp_int(60)).with_flat((from + (to - from).scaled(Fp::ONE / 2)).flat());
+    let touched = giant(&world).first_touch(middle, Vec3Fp::ints(0, -60, 0)).expect("it is there");
+    assert!(touched * 60 > 15 && touched * 60 < 45, "{touched}");
+    world.mechs[0].position = middle;
+    wait(&mut world, 60 * 4, Input::default(), |_| {});
+    assert!(world.mechs[0].grounded && world.mechs[0].position.y > 20, "{:?}", world.mechs[0].position);
+}
+
+#[test]
+fn it_goes_down_on_its_keel_and_then_heaves() {
+    let mut world = unarmed();
+    let mut told = Vec::new();
+    shatter(&mut world, FixtureKind::Ankle, 3);
+    wait(&mut world, 60 * 9, Input::default(), |world| told.extend(world.events.iter().map(|event| event.kind)));
+    assert!(told.iter().any(|kind| matches!(kind, EventKind::GiantDown { .. })));
+    assert!((giant(&world).frame.at.y - fp_int(158)).abs() < 8, "{}", giant(&world).frame.at.y);
+    // Whoever stands there is thrown off, and whoever is in the air at that moment is not.
+    let shaken = |jumps: bool| {
+        let mut world = world.clone();
+        put(&mut world, Vec3Fp::ints(60, 1, 120));
+        let mut shaken = false;
+        for _ in 0..60 * 12 {
+            let close = giant(&world).heave.is_some_and(|left| left < 20);
+            let buttons = if jumps && close { Buttons::JUMP } else { Buttons::default() };
+            wait(&mut world, 1, Input { buttons, ..Input::default() }, |world| {
+                shaken |= world.events.iter().any(|event| matches!(event.kind, EventKind::ShakenOff));
+            });
+        }
+        shaken
+    };
+    assert!(shaken(false) && !shaken(true));
+}
+
+#[test]
+fn the_hall_opens_and_lets_out_again_and_then_all_of_it_goes_up() {
+    let mut world = unarmed();
+    down(&mut world);
+    let shaft =
+        |world: &World| giant(world).first_touch(giant(world).frame.place(Vec3Fp::ints(0, 160, -90)), Vec3Fp::ints(0, -200, 0));
+    assert!(shaft(&world).is_some() && !giant(&world).hatch);
+    shatter(&mut world, FixtureKind::Lock, 3);
+    wait(&mut world, 5, Input::default(), |_| {});
+    assert!(shaft(&world).is_none() && giant(&world).hatch);
+    // Down the shaft, by falling.
+    put(&mut world, Vec3Fp::ints(0, 140, -90));
+    wait(&mut world, 60 * 9, Input::default(), |_| {});
+    assert!(giant(&world).holds(world.mechs[0].position), "{:?}", giant(&world).frame.own(world.mechs[0].position));
+    assert_eq!(world.mission.as_ref().unwrap().goal, 3);
+    // Its fire goes round, low and high by turns, and burns whoever doesn't mind it.
+    put(&mut world, Vec3Fp::ints(-70, -114, 30));
+    let mut heights = [false; 2];
+    let cost = wait(&mut world, 60 * 20, Input::default(), |world| {
+        if giant(world).beams().is_some() {
+            heights[usize::from(giant(world).high)] = true;
+        }
+    });
+    assert!(cost > 500 && heights == [true; 2], "{cost} {heights:?}");
+    shatter(&mut world, FixtureKind::Furnace, 1);
+    wait(&mut world, 2, Input::default(), |_| {});
+    assert!(giant(&world).gate && giant(&world).fuse.is_some());
+    // Too slow.
+    let mut late = world.clone();
+    wait(&mut late, 60 * 17, Input::default(), |_| {});
+    assert_eq!(late.mission.as_ref().unwrap().outcome, Some(Outcome::Lost));
+    // And far enough away.
+    world.mechs[0].position = giant(&world).frame.at + Vec3Fp::ints(0, 0, 1_000);
+    wait(&mut world, 60 * 17, Input::default(), |_| {});
+    assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won));
+    assert!(!giant(&world).stands() && world.mechs[0].alive());
+}
+
+#[test]
+fn it_is_lost_when_the_fortress_gets_to_the_city() {
+    let mut world = unarmed();
+    let mut seconds = 0;
+    while world.mission.as_ref().unwrap().outcome.is_none() {
+        wait(&mut world, 60, Input::default(), |_| {});
+        seconds += 1;
+        assert!(seconds < 400, "{}", giant(&world).left_to_go());
+    }
+    assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Lost));
+    assert!(seconds > 120 && giant(&world).arrived(), "{seconds}");
+}
+
+/// A gun that hangs in the air looks like a mistake.
+#[test]
+fn every_gun_and_lock_is_on_something() {
+    let world = aftershock();
+    let giant = giant(&world);
+    let near = |at: Vec3Fp, down: i32| giant.first_touch(at + Vec3Fp::ints(0, 4, 0), Vec3Fp::ints(0, down, 0)).is_some();
+    for fixture in &world.mission.as_ref().unwrap().fixtures {
+        if fixture.kind.is_gun() || fixture.kind == FixtureKind::Lock {
+            // Those under it hang from it.
+            let own = giant.frame.own(fixture.position);
+            assert!(near(fixture.position, -8) || near(fixture.position, 26), "{:?} at {own:?}", fixture.kind);
+        }
+    }
+}
+
 /// How it goes over many runs with each of them. For balancing by hand, with SET="ankle_armor=3000 heave_damage=200".
 #[test]
 #[ignore = "prints, and takes a while"]
@@ -69,8 +339,9 @@ fn how_it_goes() {
     let stubborn = [("default, stubborn", Loadout::default(), true)];
     for (name, mech, stubborn) in stubborn.into_iter().chain(mechs().map(|(name, mech)| (name, mech, false))) {
         let runs = std::thread::scope(|scope| {
-            let part =
-                |part: u32| scope.spawn(move || (1..=15).map(|run| play(part * 15 + run, stubborn, mech, tuning)).collect::<Vec<_>>());
+            let part = |part: u32| {
+                scope.spawn(move || (1..=15).map(|run| play(part * 15 + run, stubborn, mech, tuning)).collect::<Vec<_>>())
+            };
             let parts: Vec<_> = (0..4).map(part).collect();
             parts.into_iter().flat_map(|part| part.join().unwrap()).collect::<Vec<_>>()
         });
@@ -99,7 +370,6 @@ fn trace() {
     let mut world = World::for_mission(MissionKind::Aftershock, Tuning::default(), mech, Loadout::default());
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
     let mut pilot = Pilot::new(seed);
-    let start = std::time::Instant::now();
     while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 400 {
         let mut input = pilot.think(&world);
         input.yaw = input.yaw.wrapping_add((seed.wrapping_mul(world.tick / 20 + 7).wrapping_mul(2_654_435_761) >> 25) as u16 * 4);
@@ -124,7 +394,7 @@ fn trace() {
                 println!("{:7.2} {} {:?}", world.tick as f32 / 60.0, event.mech, event.kind);
             }
         }
-        if world.tick % 120 == 0 {
+        if world.tick.is_multiple_of(120) {
             let mech = &world.mechs[0];
             let own = giant.frame.own(mech.position);
             println!(
@@ -148,7 +418,7 @@ fn trace() {
             );
         }
     }
-    println!("{:?} after {} in {:?}", world.mission.as_ref().unwrap().outcome, world.tick / 60, start.elapsed());
+    println!("{:?} after {}", world.mission.as_ref().unwrap().outcome, world.tick / 60);
 }
 
 #[test]
@@ -161,7 +431,14 @@ fn lost() {
         if run.goals.len() < 5 {
             let (giant, mech) = (run.world.giant.as_ref().unwrap(), &run.world.mechs[0]);
             let armor = mech.armor;
-            println!("{seed}: armor {armor} {:?} own {:?} at {:?} {:?} {:?}", run.goals, giant.frame.own(mech.position), mech.position, giant.gait, giant.frame.at);
+            println!(
+                "{seed}: armor {armor} {:?} own {:?} at {:?} {:?} {:?}",
+                run.goals,
+                giant.frame.own(mech.position),
+                mech.position,
+                giant.gait,
+                giant.frame.at
+            );
         }
     }
 }

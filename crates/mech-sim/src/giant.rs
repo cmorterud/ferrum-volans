@@ -67,8 +67,7 @@ impl Frame {
     fn new(at: Vec3Fp, up: Vec3Fp) -> Self {
         let y = up.normalized();
         let x = (Vec3Fp::ints(1, 0, 0) - y.scaled(y.x)).normalized();
-        let z = Vec3Fp::new(mul(x.y, y.z) - mul(x.z, y.y), mul(x.z, y.x) - mul(x.x, y.z), mul(x.x, y.y) - mul(x.y, y.x));
-        Self { at, axes: [x, y, z] }
+        Self { at, axes: [x, y, across_z(x, y)] }
     }
 
     /// A place in the world, as it is seen from here.
@@ -121,6 +120,9 @@ pub struct Spar {
     slant: Fp,
     /// It lies on the ground.
     pub fell: bool,
+    /// How it lies there, to stand on: with its x along it, away from its foot on the right side and toward it on the
+    /// left.
+    lies: Option<(Frame, Vec<Solid>)>,
     /// All of it over its joint, as something solid, and what is under that. The y of each goes along it, up from
     /// the foot.
     pub(crate) body: Hulk,
@@ -175,6 +177,20 @@ impl Spar {
         // It is as thick as this when it lies.
         self.body.middle = self.foot + Vec3Fp::up(sin * 17) - up.scaled(self.drop);
         self.fell = down;
+        if down {
+            let x = up.scaled(fp_int(side));
+            let y = (Vec3Fp::ints(0, 1, 0) - x.scaled(x.y)).normalized();
+            let frame = Frame { at: self.body.middle, axes: [x, y, across_z(x, y)] };
+            let laid = |solid: &Solid| {
+                let ends = [solid.min.y * side, solid.max.y * side];
+                let (min, max) = (
+                    Vec3Fp::new(ends[0].min(ends[1]), solid.min.x, solid.min.z),
+                    Vec3Fp::new(ends[0].max(ends[1]), solid.max.x, solid.max.z),
+                );
+                Solid { min, max }
+            };
+            self.lies = Some((frame, self.body.blocks.iter().map(laid).collect()));
+        }
         down
     }
 }
@@ -186,6 +202,10 @@ const LIES: Fp = fp_int(89);
 /// Square to both, the way x is to y and z.
 fn across(y: Vec3Fp, z: Vec3Fp) -> Vec3Fp {
     Vec3Fp::new(mul(y.y, z.z) - mul(y.z, z.y), mul(y.z, z.x) - mul(y.x, z.z), mul(y.x, z.y) - mul(y.y, z.x))
+}
+
+fn across_z(x: Vec3Fp, y: Vec3Fp) -> Vec3Fp {
+    Vec3Fp::new(mul(x.y, y.z) - mul(x.z, y.y), mul(x.z, y.x) - mul(x.x, y.z), mul(x.x, y.y) - mul(x.y, y.x))
 }
 
 /// Which side a spar is on.
@@ -307,6 +327,7 @@ impl Giant {
             drop: Fp::ZERO,
             slant: Fp::ZERO,
             fell: false,
+            lies: None,
             body: Hulk::new("spar", &SPAR[2..], Vec3Fp::ZERO, [0; 3]),
             shoe: Hulk::new("shoe", &SPAR[..2], Vec3Fp::ZERO, [0; 3]),
         };
@@ -454,6 +475,19 @@ impl Giant {
         self.riders >> mech & 1 == 1
     }
 
+    /// What a body that is anywhere near can stand on: one of its spars that lies there, or its hull.
+    pub(crate) fn footing(&self, at: Vec3Fp) -> Option<Deck<'_>> {
+        let near = |frame: &Frame, solids: &[Solid]| {
+            let own = frame.own(at);
+            let (from, to) =
+                solids.iter().fold((Fp::MAX, Fp::MIN), |(from, to), solid| (from.min(solid.min.x), to.max(solid.max.x)));
+            own.x > from - fp_int(12) && own.x < to + fp_int(12) && own.z.abs() < 44 && own.y.abs() < 64
+        };
+        let lying = self.spars.iter().filter_map(|spar| spar.lies.as_ref()).find(|(frame, solids)| near(frame, solids));
+        let lying = lying.filter(|_| self.stands());
+        lying.map(|(frame, solids)| Deck { frame, solids, under: fp_int(-60) }).or_else(|| self.deck(at))
+    }
+
     /// The deck for a body that is anywhere near.
     pub(crate) fn deck(&self, at: Vec3Fp) -> Option<Deck<'_>> {
         (self.stands() && self.is_near(at)).then(|| Deck { frame: &self.frame, solids: &self.solids, under: fp_int(-118) })
@@ -495,8 +529,8 @@ impl Giant {
         }
         for spar in &self.spars {
             spar.shoe.push_out(size, at, velocity);
-            // One that goes over would sweep up all that is in its way.
-            if spar.broke.is_none() || spar.fell {
+            // One that goes over would sweep up all that is in its way, and one that lies there is footing.
+            if spar.broke.is_none() {
                 spar.body.push_out(size, at, velocity);
             }
         }
@@ -587,9 +621,7 @@ impl Giant {
             return Vec2Fp::ZERO;
         }
         let gone = self.spars.iter().enumerate().filter(|(_, spar)| spar.broke.is_some());
-        gone.fold(Vec2Fp::ZERO, |lean, (index, _)| {
-            lean + Vec2Fp::new(EACH * side_of(index), EACH * (1 - (index % 3) as i32) / 2)
-        })
+        gone.fold(Vec2Fp::ZERO, |lean, (index, _)| lean + Vec2Fp::new(EACH * side_of(index), EACH * (1 - (index % 3) as i32) / 2))
     }
 
     /// Puts what it is of the last tick away, and its frame where it is now.
@@ -626,7 +658,8 @@ impl Giant {
             fuse,
             blown,
             riders,
-            // What the hull is made of follows from the two openings, and the seats never change.
+            // What the hull is made of follows from the two openings, how a spar lies from how it fell, and the seats
+            // never change.
             solids: _,
             seats: _,
         } = self;
@@ -644,7 +677,7 @@ impl Giant {
         for value in [*along, *speed, *height, *rise, lean.x, lean.z, sways.x, sways.z] {
             sum.fp(value);
         }
-        for Spar { foot, from, to, swing, broke, tip, tips, drop, slant, fell, body, shoe: _ } in spars {
+        for Spar { foot, from, to, swing, broke, tip, tips, drop, slant, fell, lies: _, body, shoe: _ } in spars {
             [foot, from, to, &body.middle, &body.axes[1]].into_iter().for_each(|at| sum.vec3(*at));
             [tip, tips, drop, slant].into_iter().for_each(|value| sum.fp(*value));
             sum.add(i64::from(*fell));
@@ -705,7 +738,8 @@ impl World {
             if !ankle.standing() && spar.broke.is_none() {
                 spar.snap(self.tick, side_of(index));
                 // It gives way on that side.
-                giant.sways = giant.sways + Vec2Fp::new(Fp::from_num(side_of(index) * 9) / 100, Fp::from_num(1 - (index % 3) as i32) * 4 / 100);
+                giant.sways = giant.sways
+                    + Vec2Fp::new(Fp::from_num(side_of(index) * 9) / 100, Fp::from_num(1 - (index % 3) as i32) * 4 / 100);
                 giant.rise -= fp_int(9);
                 told.push(EventKind::SparBroke { spar: index });
             }

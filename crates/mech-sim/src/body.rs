@@ -174,6 +174,7 @@ fn deck_roof(deck: &Deck, at: Vec2Fp, from: Fp, to: Fp, size: Size) -> Option<Fp
 }
 
 /// Pushes a body out of a deck's blocks, by their own measure of up, and says how far.
+#[allow(clippy::too_many_arguments)]
 fn push_out_of_deck(
     deck: &Deck,
     size: Size,

@@ -442,7 +442,7 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
-                ground.deck = self.giant.as_ref().and_then(|giant| giant.deck(mech.position));
+                ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 let rig = &self.rigs[index];
                 let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
                 let braced = (mech.beam.is_some() || holds).then(|| rig.braced(mech.loadout.weapon(Slot::RightHand)));

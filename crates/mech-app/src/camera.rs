@@ -2,7 +2,6 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
-use crate::{candlemas, ostinato};
 use crate::controls::Controls;
 use crate::entrance;
 use crate::menu;
@@ -11,6 +10,7 @@ use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks::{self, Wreck};
+use crate::{candlemas, ostinato};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;

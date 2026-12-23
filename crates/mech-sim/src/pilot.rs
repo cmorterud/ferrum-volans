@@ -125,9 +125,8 @@ impl Pilot {
                 let off =
                     if own.y > 10 { Vec3Fp::new(own.x.signum() * 55, fp_int(16), Fp::ZERO) } else { Vec3Fp::ints(40, 14, 40) };
                 let here = giant.frame.own(feet);
-                let to = if here.y < -110 && here.x.abs() < 135 {
-                    // Out from under it first.
-                    Vec3Fp::new(here.x.signum() * 160, here.y, here.z)
+                let to = if let Some(out) = from_under(here) {
+                    out
                 } else if own.y > 10 && here.x * own.x < 0 && here.x.abs() < 100 {
                     // On the other side of the keep: over its top.
                     let to = if here.y < 138 { here } else { own + off };
@@ -141,9 +140,8 @@ impl Pilot {
                 let (hatch, here) = (giant.openings()[0], giant.frame.own(feet));
                 let to = if (hatch - feet).flat().length() < 14 {
                     giant.frame.place(Vec3Fp::ints(0, -115, -90))
-                } else if here.y < -15 && here.x.abs() < 150 {
-                    // It fell off, and is under it.
-                    giant.frame.place(Vec3Fp::new(here.x.signum() * 165, here.y, here.z))
+                } else if let Some(out) = from_under(here) {
+                    giant.frame.place(out)
                 } else {
                     hatch + Vec3Fp::up(fp_int(12))
                 };
@@ -184,7 +182,11 @@ impl Pilot {
             spar.broke.is_none() && spar.swing > 0 && spar.swing < 110 && (spar.to - feet).flat().length() < 62 && feet.y < 100
         });
         let shoe = shoe.filter(|_| !self.stubborn);
-        let to = if let Some(spar) = shoe { feet + Vec3Fp::ZERO.with_flat((feet - spar.to).flat().normalized().scaled(fp_int(60))) } else { to };
+        let to = if let Some(spar) = shoe {
+            feet + Vec3Fp::ZERO.with_flat((feet - spar.to).flat().normalized().scaled(fp_int(60)))
+        } else {
+            to
+        };
         let way = look_at - (feet + Vec3Fp::up(fp_int(9)));
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(240)));
         self.pitch = angle_of(way.flat().length(), way.y) as i16;
@@ -376,4 +378,12 @@ impl Pilot {
         }
         cost
     }
+}
+
+/// The way out from under the deck of the fortress that walks, for whoever fell off it: up beside it, between two of
+/// its spars. Seen from its deck.
+fn from_under(here: Vec3Fp) -> Option<Vec3Fp> {
+    let between = if here.z < 0 { -85 } else { 85 };
+    (here.y < -10 && here.x.abs() < 172 && here.z.abs() < 260)
+        .then(|| Vec3Fp::new(here.x.signum() * 182, fp_int(12), fp_int(between)))
 }

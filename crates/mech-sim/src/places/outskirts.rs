@@ -121,8 +121,8 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
         put(Rake, side * 95, -152, 150, out);
         put(Needle, side * 95, -152, 30, out);
         put(Scythe, side * 95, -152, -125, out);
-        // On what holds the spars.
-        put(Needle, side * 150, -5, 85 * side, out);
+        // Out on the edge.
+        put(Needle, side * 104, 0, 85 * side, out);
         // On its decks.
         put(Scythe, side * 95, 0, 180, BACK);
         put(Needle, side * 84, 45, 0, BACK);

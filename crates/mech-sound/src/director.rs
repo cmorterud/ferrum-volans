@@ -449,8 +449,12 @@ impl Director {
                 Play::here(Sound::Rubble).level(1.2).pitch(0.36),
             ],
             // A horn, as a warning.
-            EventKind::HeaveComes => vec![Play::here(Sound::Bell).level(0.8).pitch(0.5), Play::here(Sound::Gather).level(0.7).pitch(0.6)],
-            EventKind::Heaves => vec![Play::here(Sound::Crumple).level(1.1).pitch(0.42), Play::here(Sound::Crash).level(0.9).pitch(0.45)],
+            EventKind::HeaveComes => {
+                vec![Play::here(Sound::Bell).level(0.8).pitch(0.5), Play::here(Sound::Gather).level(0.7).pitch(0.6)]
+            }
+            EventKind::Heaves => {
+                vec![Play::here(Sound::Crumple).level(1.1).pitch(0.42), Play::here(Sound::Crash).level(0.9).pitch(0.45)]
+            }
             EventKind::ShakenOff => vec![place(Sound::Stagger), place(Sound::Crash).pitch(0.7)],
             EventKind::GiantBlew { .. } => vec![
                 Play::here(Sound::Destroyed).level(1.4).pitch(0.42),

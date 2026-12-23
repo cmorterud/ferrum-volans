@@ -242,7 +242,7 @@ fn struck(world: &mut World, strike: Buttons, yaw: u16) -> Vec<Event> {
 
 #[test]
 fn a_blade_catches_what_comes_from_the_front_by_itself() {
-    for (strike, apart) in [(Buttons::CANNON, 100), (Buttons::MISSILES, 24)] {
+    for (strike, apart) in [(Buttons::RIGHT_HAND, 100), (Buttons::SHOULDERS, 24)] {
         let mut world = fence(apart);
         assert!(world.guards(1, 0));
         let heat = world.mechs[1].blade.heat;
@@ -253,7 +253,7 @@ fn a_blade_catches_what_comes_from_the_front_by_itself() {
     }
     // They slide apart.
     let mut world = fence(100);
-    struck(&mut world, Buttons::CANNON, 0x8000);
+    struck(&mut world, Buttons::RIGHT_HAND, 0x8000);
     let gap = world.mechs[0].position.z - world.mechs[1].position.z;
     assert!(gap > 30, "{gap} m");
 }
@@ -264,12 +264,12 @@ fn nothing_catches_a_strike_from_the_side_or_against_guns() {
         let mut world = fence(100);
         run(&mut world, 20, |_| [Input::default(), Input { yaw, ..Input::default() }]);
         assert!(!world.guards(1, 0));
-        let events = struck(&mut world, Buttons::CANNON, yaw);
+        let events = struck(&mut world, Buttons::RIGHT_HAND, yaw);
         assert_eq!((blocks(&events), cuts(&events).len()), (0, 1), "looking along {yaw:#x}");
     }
     let mut world = duel(100);
     draw(&mut world);
-    let events = struck(&mut world, Buttons::CANNON, 0x8000);
+    let events = struck(&mut world, Buttons::RIGHT_HAND, 0x8000);
     assert_eq!((blocks(&events), cuts(&events).len()), (0, 1), "guns catch nothing");
 }
 
@@ -286,7 +286,7 @@ fn a_guard_breaks_and_the_next_strike_goes_in() {
             strikes += 1;
             assert!(strikes < 10, "a guard doesn't hold forever");
             // As soon as it can.
-            all.extend(run(&mut world, 50, |_| [hold(Buttons::CANNON), other(0, Buttons::default())]));
+            all.extend(run(&mut world, 50, |_| [hold(Buttons::RIGHT_HAND), other(0, Buttons::default())]));
         }
         assert_eq!(breaks(&all), 1, "endless: {endless}");
         assert!((2..=5).contains(&blocks(&all)), "{} blocks", blocks(&all));
@@ -301,7 +301,7 @@ fn a_guard_breaks_and_the_next_strike_goes_in() {
 fn an_endless_blade_only_heats_up_from_what_it_catches() {
     let mut world = fence(100);
     world.tuning.blade_endless = Fp::ONE;
-    let events = struck(&mut world, Buttons::CANNON, 0x8000);
+    let events = struck(&mut world, Buttons::RIGHT_HAND, 0x8000);
     assert_eq!(blocks(&events), 1);
     let hot = world.mechs[1].blade.heat;
     let away = run(&mut world, 60 * 20, |tick| {

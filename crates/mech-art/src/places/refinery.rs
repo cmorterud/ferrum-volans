@@ -172,7 +172,8 @@ pub(super) fn raise(
 fn lights(commands: &mut Commands, parent: Entity) {
     commands.spawn((
         DirectionalLight { color: Color::srgb(1.0, 0.8, 0.58), illuminance: 13_000.0, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1500.0, ..default() }
+        // Three maps and not the colony's four: from 1.1 km on the mist hides what a shadow would show.
+        CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 45.0, maximum_distance: 1100.0, ..default() }
             .build(),
         shadows::layers(),
         Transform::default().looking_to(-sun(), Vec3::Y),

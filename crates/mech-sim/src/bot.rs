@@ -78,6 +78,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, &mut input);
+            keep_out_of_the_fire(world, mech, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
@@ -200,6 +201,21 @@ impl Bot {
             input.buttons = input.buttons.with(slot.button());
             self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
         }
+    }
+}
+
+/// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.
+fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
+    if world.arena.melts.is_empty() {
+        return;
+    }
+    let ahead = mech.position + Vec3Fp::ZERO.with_flat(mech.velocity.flat().scaled(Fp::lit("0.35")));
+    // Nearly down is as good as down.
+    let lands = |at: Vec3Fp| if at.y < 9 { Vec3Fp::ZERO.with_flat(at.flat()) } else { at };
+    let hot = [mech.position, ahead].into_iter().any(|at| world.is_hot(lands(at)));
+    // From the ground it takes a new press.
+    if hot && !(mech.grounded && world.tick.is_multiple_of(4)) {
+        input.buttons = input.buttons.with(Buttons::JUMP);
     }
 }
 

@@ -2,6 +2,7 @@
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
+use crate::melts::Melt;
 use crate::props::{self, Prop, PropState};
 use crate::vents::Vent;
 
@@ -116,16 +117,19 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon.
     Shipfall,
+    /// A foundry that hangs beside a star.
+    Forge,
 }
 
 impl Place {
-    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Forge];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
+            Self::Forge => "forge",
         }
     }
 
@@ -137,6 +141,7 @@ impl Place {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
+            Self::Forge => crate::places::forge(),
         }
     }
 }
@@ -164,6 +169,8 @@ pub struct Arena {
     /// What the ground is made of.
     pub ground: Stuff,
     pub vents: Vec<Vent>,
+    /// Channels and pools of molten metal.
+    pub melts: Vec<Melt>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -243,6 +250,7 @@ impl Arena {
             first_ice,
             ground: Stuff::Metal,
             vents: Vec::new(),
+            melts: Vec::new(),
             props: Vec::new(),
             spawns,
             grid,
@@ -259,6 +267,11 @@ impl Arena {
         let first_ice = self.solids.len();
         let solids: Vec<Solid> = self.solids.into_iter().chain(ice).collect();
         Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, vents, ..self }.in_place(place)
+    }
+
+    /// The same arena with molten metal in these places.
+    pub(crate) fn with_melts(self, melts: Vec<Melt>) -> Self {
+        Self { melts, ..self }
     }
 
     /// What one of the solid blocks is made of.

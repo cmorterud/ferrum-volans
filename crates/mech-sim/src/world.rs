@@ -77,6 +77,10 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
+    /// Hot metal or its fire burned this mech.
+    Burned {
+        damage: Fp,
+    },
     /// This mech damaged a prop without breaking it.
     PropHit {
         prop: usize,
@@ -167,6 +171,7 @@ impl World {
             self.break_prop(prop, way, by);
         }
         self.burn_fuses();
+        self.burn();
         self.fight(inputs, &before);
         self.tick += 1;
     }

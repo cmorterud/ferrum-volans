@@ -38,6 +38,11 @@ SLOTS = [
     "ship_dark",  # what is behind it, and its decks
     "ship_trim",  # its one painted band
     "ship_lit",   # the few windows that still have power
+    "soot",       # the star forge's plating, black from its own smoke
+    "soot_dark",  # the same in the shade
+    "brick",      # what lines a furnace
+    "molten",     # metal that has just been poured
+    "ember",      # metal that has nearly set
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

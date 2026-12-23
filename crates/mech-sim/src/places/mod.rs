@@ -8,9 +8,11 @@ mod forge;
 mod glacier;
 mod refinery;
 mod shipfall;
+mod tether;
 
 pub(crate) use drum::drum;
 pub(crate) use forge::forge;
 pub(crate) use glacier::glacier;
 pub(crate) use refinery::refinery;
 pub(crate) use shipfall::shipfall;
+pub(crate) use tether::tether;

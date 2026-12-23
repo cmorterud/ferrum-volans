@@ -33,6 +33,8 @@ pub enum Surface {
     Plating,
     /// The ground: ceramic over metal.
     Deck,
+    /// The ground where it is flooded. It splashes, and keeps no scars.
+    Water,
     /// Ice, whether it stands or is the ground.
     Ice,
     /// Nothing. It went off in flight.
@@ -123,6 +125,7 @@ pub struct FlashLight(usize);
 const SPARK: Vec3 = Vec3::new(10.0, 5.4, 1.9);
 const MOLTEN: Vec3 = Vec3::new(9.0, 3.0, 0.5);
 const DUST: Vec3 = Vec3::new(0.64, 0.61, 0.57);
+const FOAM: Vec3 = crate::moves::FOAM;
 const SNOW: Vec3 = Vec3::new(0.78, 0.87, 0.96);
 
 fn puff(kind: Kind, born: f32, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
@@ -235,6 +238,10 @@ impl Impacts {
         let near = |most: f32| self.count(most, i.at);
         let bounce = (i.way - i.out * 2.0 * i.way.dot(i.out).min(0.0)).normalize_or(i.out);
         let on_mech = i.surface == Surface::Armor;
+        if i.surface == Surface::Water {
+            self.splash(fx, i);
+            return;
+        }
         let ice = i.surface == Surface::Ice;
         // What crumbles instead of tearing.
         let deck = ice || i.surface == Surface::Deck;
@@ -452,6 +459,81 @@ impl Impacts {
                 }
             }
         }
+    }
+
+    /// What a shot does to water: it stands up in a column, falls back and leaves a ring.
+    fn splash(&mut self, fx: &mut Fx, i: &Impact) {
+        let now = fx.now;
+        // How high it goes, in meters, how wide its foot is, and how much of it there is.
+        let (high, wide, most) = match i.weapon {
+            Weapon::Rotary => (13.0, 0.7, 5.0),
+            Weapon::Plasma { .. } => (12.0, 1.8, 9.0),
+            Weapon::Missile => (26.0, 2.6, 14.0),
+            Weapon::Beam => (30.0, 2.2, 16.0),
+            Weapon::Shell => (46.0, 4.0, 26.0),
+        };
+        const FALL: f32 = 34.0;
+        let count = self.count(most, i.at);
+        let speed = (2.0 * FALL * high).sqrt();
+        for piece in 0..count {
+            // The middle of it goes straight up and highest.
+            let share = piece as f32 / count as f32;
+            let way = Vec3::Y + self.dice.ball() * Vec3::new(0.42, 0.0, 0.42) * share + i.way * Vec3::new(0.12, 0.0, 0.12);
+            let rise = speed * self.dice.range(0.75, 1.0) * (1.0 - 0.6 * share);
+            let life = (rise / FALL * 1.9).max(0.4);
+            fx.puff(Puff {
+                velocity: way * rise,
+                weight: FALL,
+                hide: 0.62,
+                seed: self.dice.unit(),
+                ..puff(Kind::Smoke, now, i.at, life, Vec2::new(wide * 0.7, wide * self.dice.range(1.5, 2.4)), FOAM)
+            });
+        }
+        // Drops, which catch the light.
+        for _ in 0..self.count(most * 1.4, i.at) {
+            let way = self.cone(Vec3::Y, 0.55);
+            let life = self.dice.range(0.5, 1.2);
+            fx.puff(Puff {
+                velocity: way * speed * self.dice.range(0.5, 1.25),
+                weight: FALL,
+                hide: 0.3,
+                ..puff(Kind::Streak, now, i.at, life, Vec2::new(0.16, 0.08), Vec3::new(1.3, 0.9, 0.75))
+            });
+        }
+        self.ring(fx, i.at + Vec3::Y * 0.3, Vec3::Y, Vec2::new(wide, wide * 7.0), 0.9, FOAM * 0.8, 0.3);
+        match i.weapon {
+            Weapon::Rotary => {}
+            Weapon::Shell | Weapon::Missile => {
+                fx.explosion(i.at + Vec3::Y * 2.0, if i.weapon == Weapon::Shell { 8.0 } else { 5.0 }, &mut self.dice);
+                self.flash(now, i.at + Vec3::Y * 4.0, Vec3::new(1.0, 0.6, 0.3), 9.0e7, 0.3);
+            }
+            Weapon::Beam | Weapon::Plasma { .. } => {
+                fx.puff(puff(Kind::Glow, now, i.at + Vec3::Y, 0.22, Vec2::new(12.0, 5.0), i.tint * 1.2 + 0.8));
+                self.flash(now, i.at + Vec3::Y * 3.0, i.tint.normalize_or_zero(), 8.0e7, 0.3);
+                // It boils.
+                let steam = self.count(5.0, i.at);
+                self.smoke(fx, i, steam, Vec2::new(4.0, 16.0), Vec2::new(2.0, 9.0), 2.6, FOAM, 0.4);
+            }
+        }
+    }
+
+    /// The surge going to earth through a mech at `at`.
+    pub fn shock(&mut self, fx: &mut Fx, at: Vec3, carried: Vec3) {
+        let (now, blue) = (fx.now, Vec3::new(1.6, 2.6, 8.0));
+        for piece in 0..26 {
+            let (sin, cos) = self.dice.range(0.0, TAU).sin_cos();
+            let from = at + Vec3::new(cos * 3.4, self.dice.range(0.0, 15.0), sin * 3.4);
+            let to = Vec3::new(self.dice.spread(5.0), -self.dice.range(3.0, 10.0), self.dice.spread(5.0));
+            fx.puff(Puff {
+                born: now + piece as f32 * 0.022,
+                velocity: to,
+                seed: self.dice.unit(),
+                ..puff(Kind::Arc, now, from, 0.16, Vec2::splat(1.3), blue * 1.4)
+            });
+        }
+        fx.puff(Puff { velocity: carried, ..puff(Kind::Glow, now, at + Vec3::Y * 7.0, 0.5, Vec2::new(30.0, 12.0), blue * 0.5) });
+        self.ring(fx, at + Vec3::Y * 0.4, Vec3::Y, Vec2::new(4.0, 34.0), 0.5, blue * 0.5, 0.1);
+        self.flash(now, at + Vec3::Y * 9.0, Vec3::new(0.45, 0.65, 1.0), 2.0e8, 0.5);
     }
 
     /// Fire and light where a shot leaves the gun, and the casing it leaves behind.

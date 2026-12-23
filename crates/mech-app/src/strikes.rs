@@ -115,7 +115,11 @@ fn surface_at(
     floor: f32,
     stuff: impl Fn(Option<&(Vec3, Vec3)>) -> Stuff,
 ) -> Option<(Surface, Vec3)> {
-    let made = |of, metal| if stuff(of) == Stuff::Ice { Surface::Ice } else { metal };
+    let made = |of, metal| match stuff(of) {
+        Stuff::Ice => Surface::Ice,
+        Stuff::Water => Surface::Water,
+        Stuff::Metal => metal,
+    };
     if at.y.abs() < NEAR || at.y < floor + NEAR {
         return Some((made(None, Surface::Deck), Vec3::Y));
     }
@@ -283,10 +287,18 @@ fn strike(
                 let tint = tint(weapon, team);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
-                if there && surface != Surface::Air && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
+                if there
+                    && !matches!(surface, Surface::Air | Surface::Water)
+                    && !broken.iter().any(|(min, max)| inside(at, *min, *max))
+                {
                     let mark = mark(weapon);
                     let reach = mark.reach(false) * (0.85 + 0.3 * seed(id));
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
+                }
+            }
+            EventKind::Shocked { .. } => {
+                for (_, _, body) in bodies.iter().filter(|(_, drawn, _)| drawn.mech == event.mech) {
+                    impacts.shock(&mut fx, body.at, shown.0[event.mech].velocity);
                 }
             }
             EventKind::PropBroken { prop, .. } => {

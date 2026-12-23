@@ -6,6 +6,7 @@ pub mod forge;
 pub mod glacier;
 pub mod refinery;
 pub mod shipfall;
+pub mod tether;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -37,6 +38,8 @@ pub enum Place {
     Glacier,
     /// A foundry on a platform beside a red star.
     Forge,
+    /// A flooded plain at sunset, round the foot of a cable to orbit.
+    Tether,
 }
 
 impl Place {
@@ -49,6 +52,7 @@ impl Place {
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
             Self::Forge => (Some("forge.glb"), &forge::PICTURES),
+            Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -65,6 +69,7 @@ impl Place {
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
+            Self::Tether => tether::sun(),
         }
     }
 }
@@ -220,6 +225,7 @@ pub struct Scenery<'w> {
     dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     star: ResMut<'w, Assets<forge::StarMaterial>>,
     heat: ResMut<'w, Assets<forge::HeatMaterial>>,
+    tether: ResMut<'w, Assets<tether::TetherMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -241,6 +247,7 @@ impl Scenery<'_> {
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
+            Place::Tether => tether::raise(self, commands, parent, half, blocks),
         };
         commands.insert_resource(backdrop);
     }

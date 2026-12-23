@@ -175,7 +175,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",
-            about: "The Ostinato walks on the city on six legs, each as long as a skyscraper is tall. Break three of them, climb it while it tries to shake you off, and get in through the top. Put out its furnace, and be far away when it goes.",
+            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, climb it while it tries to shake you off, and drop in through the top. Put out its furnace, and get far away.",
         },
     }
 }

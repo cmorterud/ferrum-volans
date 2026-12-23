@@ -242,8 +242,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee` and
-`--mission flashover`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
+`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
+`--mission flashover` and `--mission aftershock`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
 of your armor. Once you are destroyed you can go on from the last goal, or start over.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
@@ -264,6 +264,14 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
+- **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each
+  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them. Every step
+  sends a ring over the ground: be in the air when it gets to you, and never be under a foot. A leg that breaks goes over like a
+  tree, on whatever is beside it. Then the hull comes down on its keel, still crawling. Climb it and break the three locks on its
+  decks. When its lamps blink it is about to heave, and whoever isn't in the air then is thrown off. Drop in through the top. The
+  furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
+  under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
+  the mission is lost.
 
 ## Where you fight
 
@@ -574,6 +582,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
+- The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
+  each heave does; `places/outskirts.rs` has its blocks as seen from the middle of its main deck, and the town. A mech near its
+  hull moves in the hull's frame, so its decks are like any others. `mech-app/src/ostinato.rs` tells
+  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, and raises its dust and smoke. The blast it ends in is
+  `mech-art/src/places/fireball.rs`: solid skins with holes and not see-through clouds, so the largest of them covers the screen
+  about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
+  `SET="ankle_armor=3000 heave_damage=100"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

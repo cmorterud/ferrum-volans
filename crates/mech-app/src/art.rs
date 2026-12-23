@@ -1428,6 +1428,14 @@ mod tests {
         {
             assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
         }
+        let outskirts = names("outskirts.glb");
+        let town = mech_sim::Place::Outskirts.arena();
+        let props: Vec<Vec3> = town.props().iter().map(|prop| vec3(prop.solid.max) - vec3(prop.solid.min)).collect();
+        let houses = blocks(&town).iter().map(Block::size).chain(props).map(places::drum::building_name).collect::<Vec<_>>();
+        let whole = ["hull", "hatch", "gate", "wheel", "plate", "spar", "shoe", "step", "land", "hills"].map(String::from);
+        for name in houses.into_iter().chain(whole) {
+            assert!(outskirts.contains(&format!("\"{name}\"")), "art/blender/outskirts.py has to make {name}");
+        }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");
         let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);

@@ -283,29 +283,33 @@ impl World {
         }
     }
 
+    /// Whether nobody comes back any more.
+    fn is_decided(&self) -> bool {
+        self.battle.as_ref().is_some_and(|battle| battle.winner.is_some())
+    }
+
     fn wear_off(&mut self, index: usize) {
-        let leaves = u16::from(self.is_leaving(index));
         // An ace doesn't come back in what they were beaten in.
-        let returns = self.rival(index).map(|rival| rival.loadout());
+        let returns = if self.mechs[index].down_ticks == 1 && !self.is_decided() { self.replacement(index) } else { None };
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
             // Once a battle is decided, nobody comes back.
             if self.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
-                // Whoever is on the way out still goes.
-                mech.down_ticks -= leaves;
                 return;
             }
             mech.down_ticks -= 1;
             if mech.down_ticks == 0 {
                 let (at, yaw) = self.battle.as_ref().map_or(self.arena.spawns[index % 2], |battle| battle.starts[index]);
-                let fresh = Mech::with_loadout(at, yaw, &self.tuning, returns.unwrap_or(mech.loadout));
+                let fresh = Mech::with_loadout(at, yaw, &self.tuning, returns.map_or(mech.loadout, |(made, _)| made));
                 // What its pilot has been through isn't lost with it.
                 let nerve = Nerve { charge: mech.nerve.charge, ..Nerve::default() };
                 *mech = Mech { kills: mech.kills, held: mech.held, nerve, ..fresh };
-                if returns.is_some() {
+                if let Some((_, ace)) = returns {
                     self.rigs[index] = self.rig(index);
-                    self.drop_in(index);
+                    if ace {
+                        self.drop_in(index);
+                    }
                 }
                 self.tell(index, EventKind::Respawned);
             }

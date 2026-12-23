@@ -1,0 +1,39 @@
+# By the time you know where it is, it is where you are.
+name = "Under the Floor"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "heron"
+right_hand = "landslide"
+shoulders = "hammerfall"
+left_hand = "thresher"
+fitting_1 = "gyros"
+core = "floodtide"
+
+[paint]
+armor = "#141617"
+accent = "#2f5f5b"
+bone = "#25292a"
+sensor = "#ff6a4a"
+flame = "#2f7f86"
+shots = "#8ffff0"
+wear = 0.8
+weather = "soot"
+finish = "matte"
+
+[paint.right_hand]
+armor = "#2f5f5b"
+
+[marks]
+name = "Hush"
+number = 0
+emblem = "owl"
+emblem_on = "both"
+color = "#3f7f7a"
+
+[extras]
+crest = "hood"
+antennas = "mast"
+cloak = "full"
+cloth = "#101212"

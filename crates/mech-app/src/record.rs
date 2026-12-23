@@ -11,6 +11,7 @@ use mech_sim::{Ace, EventKind};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "record.toml";
 
@@ -38,6 +39,17 @@ impl Record {
 
     pub fn beaten(&self, ace: Ace) -> u32 {
         self.aces.get(ace.id()).copied().unwrap_or(0)
+    }
+
+    /// Whoever turns up in a battle or a mission: each of them in turn.
+    pub fn next(&self) -> Ace {
+        let met = self.wins + self.aces.values().sum::<u32>();
+        Ace::ALL[met as usize % Ace::ALL.len()]
+    }
+
+    /// Whether an ace turns up in the battle that begins now: about every other time, and nobody knows when.
+    pub fn surprises(&self) -> bool {
+        SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.subsec_micros() % 2 == 0)
     }
 
     fn win(&mut self) {
@@ -100,8 +112,8 @@ fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMu
     for Happened(event) in happened.read() {
         let beaten = matches!(event.kind, EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER })
             && event.mech != PLAYER;
-        if let (EventKind::Withdrew { .. }, Some((ace, beaten))) = (event.kind, sim.ace()) {
-            record.beat(ace, beaten);
+        if let (EventKind::Withdrew { .. }, Some(rival)) = (event.kind, sim.ace()) {
+            record.beat(rival.ace, rival.beaten);
         }
         if beaten && sim.fight() == Fight::Duel && sim.world.is_mech(event.mech) {
             record.win();

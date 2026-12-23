@@ -1,0 +1,37 @@
+# Lightning first, and then you know where it stood.
+name = "Left a Light On"
+
+[parts]
+torso = "crucible"
+legs = "heron"
+engines = "dragonfly"
+right_hand = "stormglass"
+shoulders = "hammerfall"
+left_hand = "landslide"
+fitting_1 = "spare_tank"
+
+[paint]
+armor = "#23292a"
+accent = "#1b1d1f"
+bone = "#2f5f5b"
+sensor = "#d9f27a"
+flame = "#2f7f86"
+shots = "#b6ffe9"
+wear = 0.65
+weather = "soot"
+finish = "matte"
+
+[paint.head]
+armor = "#2f5f5b"
+
+[marks]
+name = "Hush"
+number = 0
+emblem = "owl"
+emblem_on = "both"
+color = "#3f7f7a"
+
+[extras]
+crest = "hood"
+cloak = "half"
+cloth = "#2f5f5b"

@@ -1,0 +1,37 @@
+# The sand is nearly through.
+name = "Last Grain"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "buttress"
+right_hand = "landslide"
+shoulders = "hammerfall"
+left_hand = "floodgate"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "broadside"
+
+[paint]
+armor = "#c79a3b"
+accent = "#1f4a33"
+bone = "#2c2a20"
+sensor = "#ff8a3c"
+flame = "#ffb84a"
+shots = "#ffd98a"
+wear = 0.9
+weather = "dust"
+finish = "metal"
+
+[marks]
+name = "Old Patience"
+number = 60
+emblem = "hourglass"
+emblem_on = "both"
+color = "#c79a3b"
+
+[extras]
+skirts = "both"
+plates = "slabs"
+cloak = "full"
+cloth = "#1f4a33"

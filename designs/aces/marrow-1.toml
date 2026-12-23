@@ -24,3 +24,7 @@ number = 1
 emblem = "antlers"
 emblem_on = "both"
 color = "#d8cdb4"
+
+[extras]
+plates = "door"
+cables = "torn"

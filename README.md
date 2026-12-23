@@ -124,6 +124,7 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   seconds and cracks louder as it goes: keep moving. A hard landing or an explosion breaks it at once,
   what breaks takes the ice beside it along, and so you can drop the enemy through it. From below you break
   straight up through it. In a battle the light mechs weigh half as much on it, and climb out on their thrusters.
+  What stands in the cliffs behind the enemy's side has been dead for a long time.
 - **forge**: a foundry on a platform beside a red star. **Molten channels** cut through the deck and burn any mech that
   stands in them, about a tenth of its armor every second: jump over, quick boost across, or take a bridge. Every 26 seconds
   the ladle over the middle glows for three seconds and then **pours**. A wave of fire runs from there down every channel

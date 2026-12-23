@@ -70,8 +70,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Glacier => Showing {
             name: "Glacier",
             about: "Crevasses 56 m deep under an endless dusk, and thin ice over many of them. Keep moving, or it gives way.",
-            from: Vec3::new(330.0, 190.0, 620.0),
-            to: Vec3::new(20.0, 20.0, 30.0),
+            from: Vec3::new(240.0, 140.0, 610.0),
+            to: Vec3::new(-105.0, 88.0, -90.0),
             picture: include_bytes!("../../assets/places/glacier.jpg"),
             card: include_bytes!("../../assets/places/glacier-card.jpg"),
         },

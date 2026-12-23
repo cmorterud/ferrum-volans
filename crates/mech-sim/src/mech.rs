@@ -136,10 +136,14 @@ pub struct Mech {
     pub dash_ticks: u16,
     /// How far dashing has thrown its aim off, 0 to 1.
     pub sway: Fp,
-    /// Braced and charging the afterburner.
+    /// Charging the afterburner: braced, or in the middle of a held dash.
     pub charging: bool,
     /// How full the charge is, 0 to 1. During a burn, what it was launched with.
     pub charge: Fp,
+    /// Ticks that the charge has been full for.
+    pub full_ticks: u16,
+    /// Ticks left of the extra speed of a launch that was let go at the right moment.
+    pub burst_ticks: u16,
     /// Ticks left of the afterburner.
     pub burn_ticks: u16,
     /// Where the afterburner is headed, which steers toward the aim.
@@ -222,6 +226,8 @@ impl Mech {
             sway: Fp::ZERO,
             charging: false,
             charge: Fp::ZERO,
+            full_ticks: 0,
+            burst_ticks: 0,
             burn_ticks: 0,
             burn_yaw: yaw,
             burn_pitch: 0,
@@ -261,6 +267,23 @@ impl Mech {
     /// In the burst that a dash begins with, or holding one.
     pub fn dashing(&self) -> bool {
         self.quick_ticks > 0 || self.dash_ticks > 0
+    }
+
+    /// Bracing itself to charge the afterburner, which it doesn't have to in a held dash.
+    pub fn braced(&self) -> bool {
+        self.charging && self.dash_ticks == 0
+    }
+
+    /// Whether a launch let go now would be a burst.
+    pub fn at_the_moment(&self, tuning: &Tuning) -> bool {
+        let window = ticks(tuning.burst_window);
+        let nearly = Fp::ONE - Fp::ONE / i32::from(self.charge_ticks(tuning)) * i32::from(window / 2);
+        tuning.dash_holds > 0 && self.charging && window > 0 && self.charge >= nearly && self.full_ticks <= window
+    }
+
+    /// Ticks from nothing to a full charge, as it moves now.
+    fn charge_ticks(&self, tuning: &Tuning) -> u16 {
+        ticks(if self.dash_ticks > 0 { tuning.chain_time } else { tuning.burn_charge_time }).max(1)
     }
 
     /// The middle of its body, which is what gets aimed at.
@@ -303,6 +326,7 @@ impl Mech {
         self.charging = false;
         self.charge = Fp::ZERO;
         self.burn_ticks = 0;
+        self.burst_ticks = 0;
         self.coasting = false;
         self.dash_ticks = 0;
         self.thrust = Fp::ZERO;
@@ -368,6 +392,7 @@ impl Mech {
         for timer in [
             &mut self.quick_ticks,
             &mut self.burn_ticks,
+            &mut self.burst_ticks,
             &mut self.quick_cooldown,
             &mut self.landing_ticks,
             &mut self.quick_pressed,
@@ -495,7 +520,7 @@ impl Mech {
             if !self.fed() {
                 self.charging = false;
                 self.charge = Fp::ZERO;
-                self.burn_ticks = 0;
+                (self.burn_ticks, self.burst_ticks) = (0, 0);
                 self.coasting = false;
             }
             event(EventKind::QuickBoost { direction: self.quick_direction });
@@ -510,7 +535,7 @@ impl Mech {
 
     /// Builds the charge while the button is held, and launches when it is let go.
     fn charge_afterburner(&mut self, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
-        if self.burn_ticks > 0 || self.dashing() {
+        if self.burn_ticks > 0 || self.quick_ticks > 0 {
             return;
         }
         let held = input.buttons.has(Buttons::AFTERBURNER);
@@ -518,14 +543,16 @@ impl Mech {
             self.charging = false;
         } else if held && !self.charging {
             self.charging = true;
-            self.charge = Fp::ZERO;
+            (self.charge, self.full_ticks) = (Fp::ZERO, 0);
         }
         if !self.charging {
             self.charge = Fp::ZERO;
             return;
         }
         self.regen_wait = ticks(tuning.regen_delay).max(1);
-        self.charge = (self.charge + Fp::ONE / i32::from(ticks(tuning.burn_charge_time).max(1))).min(Fp::ONE);
+        let burst = !held && self.at_the_moment(tuning);
+        self.charge = (self.charge + Fp::ONE / i32::from(self.charge_ticks(tuning))).min(Fp::ONE);
+        self.full_ticks = if self.charge == Fp::ONE { self.full_ticks.saturating_add(1) } else { 0 };
         // Let go too early, it launches as soon as there is enough to launch with.
         if held || self.charge < tuning.burn_least_charge / 100 {
             return;
@@ -535,11 +562,24 @@ impl Mech {
         self.hovering = false;
         self.climbing = false;
         self.landing_ticks = 0;
+        // A dash flows into it.
+        self.dash_ticks = 0;
         self.burn_yaw = input.yaw;
         self.burn_pitch = input.pitch;
         self.burn_ticks = ticks(mul(tuning.burn_time, self.burn_strength(tuning))).max(1);
+        let mut cost = tuning.burn_cost;
+        self.burst_ticks = 0;
+        if burst {
+            self.charge = Fp::ONE;
+            self.burn_ticks = ticks(tuning.burn_time).max(1);
+            self.burst_ticks = ticks(tuning.burst_time);
+            cost = mul(cost, tuning.burst_cost / 100);
+        }
         event(EventKind::Afterburner { charge: self.charge });
-        self.spend(tuning.burn_cost, tuning, event);
+        if burst {
+            event(EventKind::WellTimed);
+        }
+        self.spend(cost, tuning, event);
     }
 
     /// What share of a full launch this charge is worth.
@@ -570,9 +610,12 @@ impl Mech {
             self.burn_ticks = 0;
             self.coasting = false;
         }
-        let speed = mul(tuning.burn_speed, self.burn_strength(tuning));
+        let mut speed = mul(tuning.burn_speed, self.burn_strength(tuning));
         let (level, rise) = cos_sin(self.burn_pitch as u16);
-        let step = per_tick(tuning.burn_accel);
+        let mut step = per_tick(tuning.burn_accel);
+        if self.burst_ticks > 0 {
+            (speed, step) = (mul(speed, tuning.burst_speed / 100), mul(step, tuning.burst_speed / 100));
+        }
         let (mut flat, mut kick) = (ahead.scaled(mul(level, speed)), step);
         if fed && self.quick_ticks > 0 {
             (flat, kick) = (flat + self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
@@ -633,7 +676,7 @@ impl Mech {
             return;
         }
         let boosting = self.boosting && !self.burnout;
-        let top = if self.charging {
+        let top = if self.braced() {
             tuning.burn_brace_speed
         } else if boosting {
             tuning.boost_speed
@@ -646,7 +689,7 @@ impl Mech {
         let braking = stick == Vec2Fp::ZERO || speed > top;
         let mut rate = if extra {
             if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake }
-        } else if self.charging {
+        } else if self.braced() {
             tuning.burn_brace_brake
         } else if braking {
             if self.grounded { tuning.ground_brake } else { tuning.air_brake }
@@ -670,7 +713,7 @@ impl Mech {
 
     fn move_up_or_down(&mut self, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         self.climbing = false;
-        if self.charging {
+        if self.braced() {
             // Braced: it holds its height while the charge builds.
             self.velocity.y = approach(self.velocity.y, Fp::ZERO, per_tick(tuning.hover_accel));
             return;

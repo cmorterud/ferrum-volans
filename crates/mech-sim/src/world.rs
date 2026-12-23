@@ -46,6 +46,8 @@ pub enum EventKind {
     Afterburner {
         charge: Fp,
     },
+    /// That launch was let go just as its charge was full. It comes right after it.
+    WellTimed,
     /// An afterburner ended against something, losing this much speed.
     HitWall {
         speed: Fp,
@@ -434,6 +436,8 @@ impl World {
                 dash_ticks,
                 sway,
                 charging,
+                full_ticks,
+                burst_ticks,
                 charge,
                 burn_ticks,
                 burn_yaw,
@@ -500,6 +504,8 @@ impl World {
             if self.tuning.dash_holds > 0 {
                 sum.add(i64::from(*dash_ticks));
                 sum.fp(*sway);
+                sum.add(i64::from(*full_ticks));
+                sum.add(i64::from(*burst_ticks));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

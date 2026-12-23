@@ -174,7 +174,7 @@ fn a_battle_here_ends_and_reaches_the_known_checksum() {
     let battle = world.battle.as_ref().unwrap();
     println!("over after {} s, {kills} lost, {:?} left", world.tick / 60, battle.strength);
     assert!(battle.winner.is_some(), "nobody wins");
-    assert_eq!(known, "4ce60f3e694da2a7");
+    assert_eq!(known, "24c3b86e5636d40d");
 }
 
 #[test]

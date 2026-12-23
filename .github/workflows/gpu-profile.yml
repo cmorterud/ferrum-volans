@@ -9,8 +9,8 @@ name: GPU profile
 # (tools/gpu-runner/guard.mjs). The repository variable GPU_RUNNER=off switches it all off.
 #
 # guard and build (GitHub's machines, no secrets), launch (GitHub's, signs in to Azure), profile
-# (the rented machine, no secrets), teardown (GitHub's, always). Every hour, sweep deletes
-# anything a teardown missed.
+# (the rented machine, no secrets), teardown (GitHub's, always). Launch first deletes
+# anything an earlier teardown missed, and so does sweep, every hour.
 #
 # Kept out of ci.yml, which has no job that can sign in to anything.
 on:
@@ -157,6 +157,14 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # GitHub skips many of the hourly sweeps, so each run sweeps as well. It spares any machine
+      # under 90 minutes old, as another repository may be using it.
+      - name: Delete anything left over
+        # A sweep that fails is no reason not to time this run.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash tools/gpu-runner/reap.sh
       - name: Start the machine
         id: launch
         env:

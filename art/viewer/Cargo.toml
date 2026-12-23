@@ -9,6 +9,7 @@ description = "Shows the mech and colony models in Bevy, so their look can be ju
 
 [dependencies]
 mech-art = { path = "../../crates/mech-art" }
+mech-sim = { path = "../../crates/mech-sim" }
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "pan_orbit_camera"] }
 
 [lints.clippy]

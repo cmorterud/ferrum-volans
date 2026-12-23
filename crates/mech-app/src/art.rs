@@ -14,12 +14,12 @@ use crate::look::{Look, Style, art_shows};
 use crate::props_art;
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, Skybox};
+use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
-    ArtPlugin, colony,
+    ArtPlugin,
     fx::{self, Fx, FxMaterial},
     impacts,
     kit::Kit,
@@ -27,10 +27,11 @@ use mech_art::{
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
-    sky::{self, EarthMaterial, SkyImages},
+    places::{self, Backdrop, Block, Column, Place, Scenery},
+    sky,
     surfaces::Livery,
 };
-use mech_sim::{EventKind, Slot};
+use mech_sim::{EventKind, Slot, Stuff};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -55,12 +56,18 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(ArtPlugin)
         .init_resource::<Owed>()
         .init_resource::<SkyLight>()
-        .add_systems(PreUpdate, bring_in.after(bevy::input::InputSystems))
+        .add_systems(PreUpdate, (move_on, bring_in).chain().after(bevy::input::InputSystems))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
         .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild.run_if(resource_changed::<Designs>), pose.run_if(not(editor::open)), stand.run_if(editor::open), place)
+            (
+                rebuild.run_if(resource_changed::<Designs>),
+                pose.run_if(not(editor::open)),
+                stand.run_if(editor::open),
+                place,
+                blow,
+            )
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -68,10 +75,47 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (sky::follow, flames, fx::draw).chain().in_set(Draw::Effects).run_if(art_shows));
 }
 
+/// What the art calls a place of the simulation's.
+fn art_of(place: mech_sim::Place) -> Place {
+    match place {
+        mech_sim::Place::Colony => Place::Colony,
+        mech_sim::Place::Shipfall => Place::Shipfall,
+    }
+}
+
+/// Clears the art away when the fight goes to another place, so that it is built anew.
+fn move_on(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    sim: Res<Sim>,
+    models: Option<ResMut<Models>>,
+    root: Option<Res<Root>>,
+    mut look: ResMut<Look>,
+    mut light: ResMut<SkyLight>,
+    mut loading: ResMut<Loading>,
+    mut at: Local<Option<mech_sim::Place>>,
+) {
+    let from = at.replace(sim.place());
+    if from.is_none() || from == *at {
+        return;
+    }
+    if let Some(root) = root {
+        commands.entity(root.0).despawn();
+        commands.remove_resource::<Root>();
+    }
+    if let Some(mut models) = models {
+        models.go_to(art_of(sim.place()).models(&assets));
+    }
+    *light = SkyLight::default();
+    look.shown = Style::Plain;
+    loading.again();
+}
+
 /// Loads the art when it is first wanted, puts it together, and shows it once it is ready.
 fn bring_in(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    sim: Res<Sim>,
     models: Option<Res<Models>>,
     root: Option<Res<Root>>,
     mut look: ResMut<Look>,
@@ -88,7 +132,7 @@ fn bring_in(
         return;
     }
     match (models, root) {
-        (None, _) => models::load(&mut commands, &assets),
+        (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).models(&assets)),
         (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
         (_, Some(_)) => look.shown = Style::Art,
         _ => {}
@@ -99,27 +143,30 @@ fn build(
     mut commands: Commands,
     sim: Res<Sim>,
     designs: Res<Designs>,
-    mut workshop: Workshop,
-    sky: Res<SkyImages>,
-    mut earth: ResMut<Assets<EarthMaterial>>,
+    mut scenery: Scenery,
     mut effects: ResMut<Assets<FxMaterial>>,
-    mut images: ResMut<Assets<Image>>,
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.insert_resource(Root(root));
-    sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
+    let place = art_of(sim.place());
+    fx::spawn(&mut commands, root, &mut scenery.workshop.meshes, &mut effects, &mut scenery.images, place.sun());
     impacts::spawn(&mut commands, root);
-    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
+    loose::spawn(&mut commands, root, &mut debris, &mut scenery.workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
-    workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
-    workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
+    let blocks = blocks(arena);
+    let vents = arena.vents.iter().map(|vent| places::Vent {
+        at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
+        radius: vent.radius.to_num(),
+        height: vent.height.to_num(),
+    });
+    let vents: Vec<_> = vents.collect();
+    scenery.raise(&mut commands, root, place, arena.half.to_num(), &blocks, &vents);
     commands.run_system_cached(props_art::dress);
     for mech in 0..sim.world.mechs.len() {
         let made = Made::of(&designs, mech);
-        let body = workshop.mech(&mut commands, root, &made.livery, &made.kit);
+        let body = scenery.workshop.mech(&mut commands, root, &made.livery, &made.kit);
         commands.entity(body).insert(made).insert(Drawn {
             mech,
             act: Act::default(),
@@ -129,6 +176,26 @@ fn build(
         });
         let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
         commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
+    }
+}
+
+fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
+    let solids = arena.solids.iter().enumerate();
+    let block = |(index, solid): (usize, &mech_sim::Solid)| {
+        let ice = arena.stuff(index) == Stuff::Ice;
+        Block { min: vec3(solid.min), max: vec3(solid.max), ice }
+    };
+    solids.map(block).collect()
+}
+
+/// Lets steam rise from the vents. It comes in a burst and drifts off slowly.
+fn blow(time: Res<Time>, sim: Res<Sim>, mut columns: Query<&mut Column>) {
+    for mut column in &mut columns {
+        let target = sim.force(column.vent);
+        toward(&mut column.force, target, 5.0, 1.6, time.delta_secs());
+        if target == 0.0 && column.force < 0.004 {
+            column.force = 0.0;
+        }
     }
 }
 
@@ -170,7 +237,11 @@ fn rebuild(
 
 /// The light of the sky, worked out from its picture.
 #[derive(Resource, Default)]
-struct SkyLight(Option<EnvironmentMapLight>);
+struct SkyLight {
+    light: Option<EnvironmentMapLight>,
+    /// How many frames it has been worked out for.
+    frames: u32,
+}
 
 /// Bevy works the light of the sky out anew in every frame. This sky never changes, so once is enough.
 fn keep_sky_light(
@@ -178,12 +249,11 @@ fn keep_sky_light(
     loading: Res<Loading>,
     mut kept: ResMut<SkyLight>,
     camera: Single<(Entity, &EnvironmentMapLight), (With<ChaseCamera>, With<GeneratedEnvironmentMapLight>)>,
-    mut frames: Local<u32>,
 ) {
-    *frames = if loading.ready { *frames + 1 } else { 0 };
-    if *frames > 5 {
+    kept.frames = if loading.ready { kept.frames + 1 } else { 0 };
+    if kept.frames > 5 {
         let (camera, light) = *camera;
-        kept.0 = Some(light.clone());
+        kept.light = Some(light.clone());
         commands.entity(camera).remove::<GeneratedEnvironmentMapLight>();
     }
 }
@@ -192,8 +262,8 @@ fn keep_sky_light(
 fn dress_camera(
     mut commands: Commands,
     look: Res<Look>,
-    sky: Option<Res<SkyImages>>,
-    light: Res<SkyLight>,
+    backdrop: Option<Res<Backdrop>>,
+    mut light: ResMut<SkyLight>,
     mut ambient: ResMut<GlobalAmbientLight>,
     camera: Single<(Entity, &mut Projection), With<ChaseCamera>>,
     mut plain: Local<Option<(GlobalAmbientLight, f32)>>,
@@ -202,20 +272,22 @@ fn dress_camera(
     let Projection::Perspective(lens) = &mut *projection else { return };
     let (plain_ambient, plain_far) = plain.get_or_insert_with(|| (ambient.clone(), lens.far)).clone();
     let mut camera = commands.entity(camera);
-    match (look.shown, sky) {
-        (Style::Art, Some(sky)) => {
-            let (stars, source) = sky.camera();
-            camera.insert((stars, Tonemapping::AcesFitted, Bloom { intensity: 0.2, ..Bloom::NATURAL }));
-            match &light.0 {
-                Some(light) => camera.insert(light.clone()),
-                None => camera.insert(source),
-            };
+    match (look.shown, backdrop) {
+        (Style::Art, Some(backdrop)) => {
+            backdrop.dress(&mut camera);
+            camera.insert((Tonemapping::AcesFitted, Bloom { intensity: 0.2, ..Bloom::NATURAL }));
+            match &light.light {
+                Some(light) => {
+                    camera.remove::<GeneratedEnvironmentMapLight>().insert(light.clone());
+                }
+                None => light.frames = 0,
+            }
             *ambient = GlobalAmbientLight::default();
             // Earth is that far off.
             lens.far = 90_000.0;
         }
         _ => {
-            camera.remove::<(Skybox, GeneratedEnvironmentMapLight, EnvironmentMapLight)>();
+            places::undress(&mut camera);
             camera.insert((Tonemapping::default(), Bloom::NATURAL));
             *ambient = plain_ambient;
             lens.far = plain_far;
@@ -529,15 +601,24 @@ mod tests {
     use super::*;
     use mech_art::models::block_name;
 
-    #[test]
-    fn every_block_in_the_arena_has_a_model() {
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/arena.glb")).unwrap();
-        // The names are in the text at the front of the file.
+    /// The names in a file of models, which are in the text at its front.
+    fn names(file: &str) -> String {
+        let file = std::fs::read(format!("{}/../mech-art/assets/models/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
-        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
-        for solid in &mech_sim::Arena::colony().solids {
-            let name = block_name(vec3(solid.max) - vec3(solid.min));
-            assert!(text.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
+        String::from_utf8(file[20..20 + length].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn every_block_in_every_arena_has_a_model() {
+        let (colony, shipfall) = (names("arena.glb"), names("shipfall.glb"));
+        for block in blocks(&mech_sim::Place::Colony.arena()) {
+            let name = block_name(block.size());
+            assert!(colony.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
+        }
+        // Ice is made when the game starts.
+        for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
+            let name = places::shipfall::part_name(block.size());
+            assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
         }
     }
 

@@ -4,7 +4,7 @@ use crate::design::Designs;
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Arena, Bot, Input, Loadout, Mech, TICKS_PER_SECOND, Tuning, World as SimWorld};
+use mech_sim::{Blow, Bot, Input, Loadout, Mech, Place, TICKS_PER_SECOND, Tuning, World as SimWorld};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
@@ -22,8 +22,8 @@ pub struct Sim {
 
 impl Sim {
     /// The player's mech is made of the first loadout, and bots drive the others.
-    pub fn new(tuning: Tuning, loadouts: &[Loadout]) -> Self {
-        let world = SimWorld::with_loadouts(Arena::colony(), tuning, loadouts);
+    pub fn new(place: Place, tuning: Tuning, loadouts: &[Loadout]) -> Self {
+        let world = SimWorld::with_loadouts(place.arena(), tuning, loadouts);
         let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
         Self { before: world.mechs.clone(), world, bots }
     }
@@ -32,17 +32,37 @@ impl Sim {
         &self.world.mechs[PLAYER]
     }
 
+    pub fn place(&self) -> Place {
+        self.world.arena.place
+    }
+
     /// Back to the start, with the tuning as it stands.
     pub fn restart(&mut self) {
+        self.go_to(self.place());
+    }
+
+    /// Starts a new fight in this place. What draws the arena looks at [`Sim::place`] and follows.
+    pub fn go_to(&mut self, place: Place) {
         let loadouts: Vec<Loadout> = self.world.mechs.iter().map(|mech| mech.loadout).collect();
-        *self = Self::new(self.world.tuning, &loadouts);
+        *self = Self::new(place, self.world.tuning, &loadouts);
+    }
+
+    /// How hard a vent blows, from 0 to 1, for what is seen and felt of it.
+    pub fn force(&self, vent: usize) -> f32 {
+        // The last place's steam is still there for a frame after the fight has gone elsewhere.
+        let Some(vent) = self.world.arena.vents.get(vent) else { return 0.0 };
+        match vent.blow(self.world.tick) {
+            Blow::Quiet => 0.0,
+            Blow::Rumbles(part) => 0.04 + 0.16 * part.to_num::<f32>(),
+            Blow::Erupts(_) => 1.0,
+        }
     }
 
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
         let changed = self.world.mechs.iter().zip(loadouts).any(|(mech, loadout)| mech.loadout != *loadout);
         if changed {
-            *self = Self::new(self.world.tuning, loadouts);
+            *self = Self::new(self.place(), self.world.tuning, loadouts);
         }
         changed
     }
@@ -77,7 +97,7 @@ pub fn plugin(app: &mut App) {
         if options.shots.is_some() { Duration::from_secs(1) / TICKS_PER_SECOND as u32 } else { Duration::from_millis(100) };
     let scripted = options.scripted();
     let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
-    app.insert_resource(Sim::new(Tuning::default(), &designs.loadouts()))
+    app.insert_resource(Sim::new(options.arena, Tuning::default(), &designs.loadouts()))
         .insert_resource(designs)
         .init_resource::<Shown>()
         .add_message::<Happened>()
@@ -115,4 +135,21 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
 
 pub fn vec3(v: mech_sim::Vec3Fp) -> Vec3 {
     Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn going_elsewhere_keeps_the_mechs_and_leaves_the_vents_behind() {
+        let loadouts = [Loadout::default(); 2];
+        let mut sim = Sim::new(Place::Shipfall, Tuning::default(), &loadouts);
+        let vents = sim.world.arena.vents.len();
+        assert!(vents > 0);
+        sim.go_to(Place::Colony);
+        assert_eq!((sim.place(), sim.world.tick, sim.world.mechs.len()), (Place::Colony, 0, 2));
+        // The wreck's steam still asks for one more frame.
+        assert!((0..vents).all(|vent| sim.force(vent) == 0.0));
+    }
 }

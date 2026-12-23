@@ -2,8 +2,8 @@
 
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
-Right now it is a graybox: your plain mech, a bot in another, and a 2 km arena on the outside of a
-space colony. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, or in the wreck
+of a warship on an ice moon. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 
 ## Play it
 
@@ -30,6 +30,7 @@ The first build takes several minutes, because it builds the engine too.
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
 | Restart | R | |
+| Next arena | N | |
 | Pause | Esc | Start |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
@@ -58,6 +59,16 @@ What is coloured breaks, and stays broken until a restart:
   shoot them. Take out the bottom of a stack and the rest comes down. A laser bolt goes on through.
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
+
+## Where you fight
+
+N goes to the next arena and starts a new fight there. `cargo run --release -- --arena shipfall` starts in it.
+
+- **colony**: a stretch of a space colony's rim, with Earth beside it. Streets, rooftops and a bridge.
+- **shipfall**: a warship 1.4 km long that broke its back on an ice moon, under a ringed giant. Go round it,
+  over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
+  on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
+  far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
 
 ## Build a mech
 
@@ -146,6 +157,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
+- An arena is a list of blocks, props and vents. The colony's is in `mech-sim/src/arena.rs` and each other place
+  has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
+  `Place::ALL`, and the tests then make bots fight in it.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.

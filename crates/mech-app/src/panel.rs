@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn a_tap_shorter_than_a_frame_still_counts_once() {
         let mut app = App::new();
-        app.insert_resource(Sim::new(Tuning::default(), &[default(); 2]))
+        app.insert_resource(Sim::new(default(), Tuning::default(), &[default(); 2]))
             .init_resource::<ViewTuning>()
             .init_resource::<Time<Real>>()
             .init_resource::<ButtonInput<KeyCode>>()

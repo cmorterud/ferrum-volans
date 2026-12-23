@@ -1,0 +1,170 @@
+//! Every place has to be fair, free of traps, and somewhere the bots can fight.
+
+use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Tuning, Vec3Fp, World, fp_int};
+
+fn world(place: Place) -> World {
+    World::new(place.arena(), Tuning::default(), 2)
+}
+
+/// Half a turn round the middle.
+fn turned(at: Vec3Fp) -> Vec3Fp {
+    at.with_flat(-at.flat())
+}
+
+#[test]
+fn a_place_is_found_by_its_name() {
+    for place in Place::ALL {
+        assert_eq!(Place::named(place.name()), Some(place));
+        assert_eq!(place.arena().place, place);
+    }
+    assert_eq!(Place::named("nowhere"), None);
+}
+
+#[test]
+fn neither_side_starts_with_the_better_ground() {
+    for place in Place::ALL {
+        let arena = place.arena();
+        for (index, solid) in arena.solids.iter().enumerate() {
+            let twin = arena.solids.iter().position(|other| {
+                other.max == turned(solid.min).with_flat(-solid.min.flat()) + Vec3Fp::up(solid.max.y - solid.min.y)
+                    && other.min.flat() == -solid.max.flat()
+            });
+            let twin = twin.unwrap_or_else(|| panic!("{solid:?} in the {} has no twin", place.name()));
+            assert_eq!(arena.stuff(index), arena.stuff(twin));
+        }
+        for vent in &arena.vents {
+            assert!(arena.vents.iter().any(|other| other.at == -vent.at && other.first == vent.first), "{vent:?} has no twin");
+        }
+        let [(near, _), (far, _)] = arena.spawns;
+        assert_eq!(near, turned(far));
+    }
+}
+
+#[test]
+fn no_vent_is_under_a_block_or_a_start() {
+    for place in Place::ALL {
+        let arena = place.arena();
+        for vent in &arena.vents {
+            for solid in &arena.solids {
+                // A little room beside it, so that nothing on the way up is hit.
+                assert!(!solid.under(vent.at, vent.radius - fp_int(4)), "{vent:?} is under {solid:?}");
+            }
+            for (start, _) in arena.spawns {
+                assert!((start.flat() - vent.at).length() > vent.radius * 3);
+            }
+        }
+    }
+}
+
+/// Standing in a vent, a mech is thrown higher than it could jump, for no energy.
+#[test]
+fn a_vent_throws_a_mech_up() {
+    let mut world = world(Place::Shipfall);
+    let vent = world.arena.vents[1];
+    world.mechs[0].position = Vec3Fp::ZERO.with_flat(vent.at);
+    let mut highest = Fp::ZERO;
+    let mut left_the_ground = None;
+    for tick in 0..vent.first + 400 {
+        world.step(&[Input::default(); 2]);
+        let mech = &world.mechs[0];
+        if !mech.grounded && left_the_ground.is_none() {
+            left_the_ground = Some(tick);
+        }
+        highest = highest.max(mech.position.y);
+    }
+    assert_eq!(left_the_ground, Some(vent.first), "it must not lift before it erupts");
+    assert!(highest > 150, "it only got to {highest}");
+    assert_eq!(world.mechs[0].energy, world.tuning.energy_max);
+}
+
+/// The steam between two mechs breaks a lock, and it comes back once the steam is gone.
+#[test]
+fn a_vent_cuts_the_line_of_sight() {
+    let mut world = world(Place::Shipfall);
+    let great = world.arena.vents[0];
+    let mut seen = [false; 2];
+    while world.tick < great.first + 500 {
+        let erupts = matches!(great.blow(world.tick), Blow::Erupts(part) if part > Fp::lit("0.3"));
+        world.step(&[Input::default(), Input { yaw: 0x8000, ..Input::default() }]);
+        if world.tick > 100 {
+            seen[usize::from(erupts)] |= world.mechs[0].locked;
+        }
+    }
+    assert_eq!(seen, [true, false], "locked in the open, and locked through the steam");
+    assert!(world.mechs[0].locked, "it should have locked again");
+}
+
+/// Straight down the hull on the afterburner, from one end to the other.
+#[test]
+fn an_afterburner_goes_through_the_wreck() {
+    let mut world = world(Place::Shipfall);
+    let start = Vec3Fp::ints(-740, 0, 0);
+    world.mechs[0].position = start;
+    // Before any vent goes off.
+    for tick in 0..240 {
+        let buttons = if tick < 60 { Buttons::AFTERBURNER } else { Buttons::default() };
+        // A quarter turn to the right is +x.
+        world.step(&[Input { yaw: 0xC000, buttons, ..Input::default() }, Input::default()]);
+        assert!(!world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::HitWall { .. })));
+    }
+    let went = world.mechs[0].position.x - start.x;
+    assert!(went > 500, "it only went {went} m");
+}
+
+/// What a fight between two bots is like in each place, over a few seeds.
+#[test]
+fn bots_can_fight_everywhere() {
+    for place in Place::ALL {
+        for seed in 0..4_u32 {
+            let mut world = world(place);
+            let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
+            let (mut hits, mut blind, mut longest, mut stuck, mut worst, mut broken) = (0, 0_u32, 0, [0_u32; 2], 0, 0);
+            let mut high = 0;
+            for _ in 0..10_800 {
+                let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+                world.step(&inputs);
+                for event in &world.events {
+                    hits += u32::from(matches!(event.kind, EventKind::Hit { .. }));
+                    broken += u32::from(matches!(event.kind, EventKind::PropBroken { .. }));
+                }
+                blind = if world.mechs.iter().any(|mech| mech.locked) { 0 } else { blind + 1 };
+                longest = longest.max(blind);
+                for (mech, stuck) in world.mechs.iter().zip(&mut stuck) {
+                    *stuck = if mech.velocity.flat().length() < 3 && mech.alive() { *stuck + 1 } else { 0 };
+                    worst = worst.max(*stuck);
+                    high += u32::from(mech.position.y > 60);
+                }
+            }
+            let kills: u16 = world.mechs.iter().map(|mech| mech.kills).sum();
+            println!(
+                "{:9} seed {seed}: {kills} kills, {hits} hits, {broken} props, {}% up high, at most {:.1} s with no lock, {:.1} s standing",
+                place.name(),
+                high / 216,
+                f64::from(longest) / 60.0,
+                f64::from(worst) / 60.0
+            );
+            assert!(kills >= 3, "nobody gets anywhere");
+            assert!(longest < 60 * 25, "they lost each other for {longest} ticks");
+        }
+    }
+}
+
+/// The same start and the same inputs reach the same end on every machine, in every place.
+#[test]
+fn a_fight_in_the_wreck_reaches_the_known_checksum() {
+    let mut world = world(Place::Shipfall);
+    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+    for _ in 0..7_200 {
+        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        world.step(&inputs);
+    }
+    assert_eq!(format!("{:016x}", world.checksum()), "1713d0530b9bea2c");
+}
+
+/// The place is part of the arena, so two worlds in different places are different.
+#[test]
+fn the_colony_has_no_vents_and_no_ice() {
+    let arena = Arena::colony();
+    assert!(arena.vents.is_empty());
+    assert!((0..arena.solids.len()).all(|solid| arena.stuff(solid) == mech_sim::Stuff::Metal));
+}

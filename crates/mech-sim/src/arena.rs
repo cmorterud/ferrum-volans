@@ -1,7 +1,9 @@
-//! Where the fight happens: a flat stretch of a colony's outer hull with solid blocks on it.
+//! Where the fight happens: flat ground with solid blocks on it, and what else a place does to a
+//! mech. The colony is here. Every other place has a file of its own in `places`.
 
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
+use crate::vents::Vent;
 
 /// A block nothing passes through.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -106,15 +108,62 @@ impl Grid {
     }
 }
 
+/// The places there are to fight in.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Place {
+    /// A stretch of a space colony's rim.
+    #[default]
+    Colony,
+    /// A warship that broke its back on an ice moon.
+    Shipfall,
+}
+
+impl Place {
+    pub const ALL: [Self; 2] = [Self::Colony, Self::Shipfall];
+
+    /// What the command line and the screen call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Colony => "colony",
+            Self::Shipfall => "shipfall",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|place| place.name() == name)
+    }
+
+    pub fn arena(self) -> Arena {
+        match self {
+            Self::Colony => Arena::colony(),
+            Self::Shipfall => crate::places::shipfall(),
+        }
+    }
+}
+
+/// What something solid is made of. Every place's blocks say, for the marks that hits leave.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Stuff {
+    #[default]
+    Metal,
+    Ice,
+}
+
 /// The floor is y = 0. The play area is a square around the middle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arena {
+    pub place: Place,
     /// From the middle to each edge.
     pub half: Fp,
     /// No mech's feet go higher than this.
     pub ceiling: Fp,
     /// What never breaks.
     pub solids: Vec<Solid>,
+    /// The blocks from this one on are ice, and the ones before it are metal.
+    first_ice: usize,
+    /// What the ground is made of.
+    pub ground: Stuff,
+    pub vents: Vec<Vent>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -123,7 +172,7 @@ pub struct Arena {
 }
 
 /// A block by its middle on the ground, its size, and the height of its underside, in metres.
-const fn block(x: i32, z: i32, wide: i32, deep: i32, bottom: i32, top: i32) -> Solid {
+pub(crate) const fn block(x: i32, z: i32, wide: i32, deep: i32, bottom: i32, top: i32) -> Solid {
     Solid { min: Vec3Fp::ints(x - wide / 2, bottom, z - deep / 2), max: Vec3Fp::ints(x + wide / 2, top, z + deep / 2) }
 }
 
@@ -185,7 +234,31 @@ const NEAR_SIDE: &[Solid] = &[
 impl Arena {
     pub fn new(half: Fp, ceiling: Fp, solids: Vec<Solid>, spawns: [(Vec3Fp, u16); 2]) -> Self {
         let grid = Grid::new(half, solids.iter());
-        Self { half, ceiling, solids, props: Vec::new(), spawns, grid }
+        let first_ice = solids.len();
+        Self {
+            place: Place::default(),
+            half,
+            ceiling,
+            solids,
+            first_ice,
+            ground: Stuff::Metal,
+            vents: Vec::new(),
+            props: Vec::new(),
+            spawns,
+            grid,
+        }
+    }
+
+    /// The same arena in a place of ice, with these blocks of it and these vents.
+    pub(crate) fn on_ice(self, place: Place, ice: Vec<Solid>, vents: Vec<Vent>) -> Self {
+        let first_ice = self.solids.len();
+        let solids: Vec<Solid> = self.solids.into_iter().chain(ice).collect();
+        Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, place, vents, ..self }
+    }
+
+    /// What one of the solid blocks is made of.
+    pub fn stuff(&self, solid: usize) -> Stuff {
+        if solid < self.first_ice { Stuff::Metal } else { Stuff::Ice }
     }
 
     /// The same arena with these standing in it.

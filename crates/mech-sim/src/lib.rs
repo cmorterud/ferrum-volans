@@ -13,12 +13,14 @@ pub mod loadout;
 pub mod math;
 pub mod mech;
 pub mod parts;
+mod places;
 mod props;
 mod threat;
 pub mod tuning;
+mod vents;
 mod world;
 
-pub use arena::{Arena, Solid};
+pub use arena::{Arena, Place, Solid, Stuff};
 pub use bot::Bot;
 pub use combat::{Projectile, Weapon};
 pub use loadout::{Item, Loadout, Rig, Slot};
@@ -27,6 +29,7 @@ pub use mech::{Buttons, Input, Mech, Mount, Part};
 pub use props::{Prop, PropKind, PropState};
 pub use threat::Threat;
 pub use tuning::{Param, Tuning};
+pub use vents::{Blow, Vent};
 pub use world::{Event, EventKind, World};
 
 /// Steps per second. Speeds are stored per second and divided by this each step.

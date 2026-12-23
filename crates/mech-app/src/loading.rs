@@ -26,6 +26,11 @@ pub struct Loading {
 }
 
 impl Loading {
+    /// Waits all over again: what there is to draw has changed.
+    pub fn again(&mut self) {
+        self.prepared = [false; 2];
+    }
+
     /// How many things the graphics card still has to prepare.
     pub fn waiting(&self) -> usize {
         self.waiting

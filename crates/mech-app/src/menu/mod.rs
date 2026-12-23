@@ -294,7 +294,7 @@ impl Menu {
     fn turn(&mut self, row: usize, steps: i32, knobs: &mut Knobs) {
         match self.rows().get(row) {
             Some(Row::Place) => {
-                let next = (self.place as i32 + steps).rem_euclid(Place::ALL.len() as i32);
+                let next = (self.place.index() as i32 + steps).rem_euclid(Place::ALL.len() as i32);
                 self.pick_place(Place::ALL[next as usize]);
             }
             // These stand side by side, so a step to the side goes on to the next of them.
@@ -397,7 +397,7 @@ fn watch(
         }
         None if hands.tapped(&[KeyCode::KeyN], &[]) => {
             // On to the next that the same fight fits.
-            let mut places = Place::ALL.into_iter().cycle().skip(sim.place() as usize + 1).take(Place::ALL.len());
+            let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
             (menu.place, menu.fight) = (next, sim.fight());
             menu.darken(Then::Launch);
@@ -678,6 +678,18 @@ mod tests {
         play.app.world_mut().resource_mut::<Loading>().ready = true;
         play.wait(12);
         assert!(play.is_on() && play.sim().alone() && play.sim().place() == Place::Shipfall);
+    }
+
+    #[test]
+    fn the_arrows_go_through_every_place_in_order() {
+        let mut play = Play::new();
+        play.tap(South);
+        for place in Place::ALL.into_iter().skip(1).chain([Place::ALL[0]]) {
+            play.tap(DPadRight);
+            assert_eq!(play.menu().place, place);
+        }
+        play.tap(DPadLeft);
+        assert_eq!(Some(&play.menu().place), Place::ALL.last());
     }
 
     #[test]

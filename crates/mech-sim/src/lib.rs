@@ -8,11 +8,13 @@
 pub mod arena;
 mod body;
 mod bot;
+mod breach;
 mod combat;
 mod crust;
 pub mod loadout;
 pub mod math;
 pub mod mech;
+mod melts;
 pub mod parts;
 mod places;
 mod props;
@@ -26,10 +28,12 @@ mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use bot::Bot;
+pub use breach::Breach;
 pub use combat::{Projectile, Weapon};
 pub use loadout::{Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Mount, Part};
+pub use melts::{Melt, Pour};
 pub use props::{Prop, PropKind, PropState};
 pub use storm::Storm;
 pub use threat::Threat;

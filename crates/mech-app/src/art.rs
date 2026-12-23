@@ -28,11 +28,11 @@ use mech_art::{
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
-    places::{self, Backdrop, Block, Column, Place, Scenery},
+    places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
     sky,
     surfaces::Livery,
 };
-use mech_sim::{EventKind, Slot, Stuff};
+use mech_sim::{Blow, EventKind, Slot, Stuff};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -62,7 +62,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keep_sky_light.run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, blow)
+            (rebuild, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour))
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -75,8 +75,10 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Drum => Place::Drum,
         mech_sim::Place::Refinery => Place::Refinery,
         mech_sim::Place::Glacier => Place::Glacier,
+        mech_sim::Place::Forge => Place::Forge,
     }
 }
 
@@ -152,16 +154,20 @@ fn build(
     impacts::spawn(&mut commands, root);
     loose::spawn(&mut commands, root, &mut debris, &mut scenery.workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
+    let on_ground = |at: mech_sim::Vec2Fp| Vec3::new(at.x.to_num(), 0.0, at.z.to_num());
     let vents = arena.vents.iter().map(|vent| places::Vent {
-        at: Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num()),
+        at: on_ground(vent.at),
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
+    let breach = arena.breach.map(|breach| places::Breach { at: on_ground(breach.at), radius: breach.radius.to_num() });
     let arena = places::Arena {
         half: arena.half.to_num(),
         blocks: blocks(arena),
         vents: vents.collect(),
+        breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
+        melts: melts(arena),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -177,6 +183,45 @@ fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
     solids.map(block).collect()
 }
 
+fn melts(arena: &mech_sim::Arena) -> Vec<forge::Melt> {
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let melt = |melt: &mech_sim::Melt| forge::Melt {
+        min: flat(melt.min),
+        max: flat(melt.max),
+        level: melt.level.to_num(),
+        source: flat(melt.source),
+        begins: melt.begins.to_num(),
+    };
+    arena.melts.iter().map(melt).collect()
+}
+
+/// Tells the forge what its ladle is doing, and between two ticks what it would be doing.
+fn pour(mut commands: Commands, sim: Res<Sim>, fixed: Res<Time<Fixed>>, shown: Option<Res<forge::Pour>>) {
+    let now = if sim.world.arena.melts.is_empty() { default() } else { pour_at(sim.world.tick, fixed.overstep_fraction()) };
+    if shown.is_none_or(|shown| *shown != now) {
+        commands.insert_resource(now);
+    }
+}
+
+fn pour_at(tick: u32, past: f32) -> forge::Pour {
+    use mech_sim::Pour;
+    // What is shown lies between the last tick and the one before.
+    let last = tick.saturating_sub(1);
+    let mut shown = forge::Pour::default();
+    match Pour::at(tick) {
+        Pour::Quiet => {}
+        Pour::Glows(part) => shown.glows = part.to_num(),
+        Pour::Falls(part) => shown.falls = Some(part.to_num()),
+    }
+    shown.wave = Pour::wave(tick).map(|front| {
+        let front: f32 = front.to_num();
+        let before = Pour::wave(last).map_or(0.0, |before| before.to_num::<f32>());
+        // A new wave does not come back from where the last one went.
+        if before < front { before + (front - before) * past } else { front }
+    });
+    shown
+}
+
 /// Lets steam rise from the vents. It comes in a burst and drifts off slowly.
 fn blow(time: Res<Time>, sim: Res<Sim>, mut columns: Query<&mut Column>) {
     for mut column in &mut columns {
@@ -185,6 +230,26 @@ fn blow(time: Res<Time>, sim: Res<Sim>, mut columns: Query<&mut Column>) {
         if target == 0.0 && column.force < 0.004 {
             column.force = 0.0;
         }
+    }
+}
+
+/// Opens and shuts the hole in the ground, a little behind the simulation, because the shutters are heavy.
+fn pull(time: Res<Time>, sim: Res<Sim>, mut holes: Query<&mut Hole>) {
+    let Some(breach) = sim.world.arena.breach else { return };
+    for mut hole in &mut holes {
+        let (force, blow) = (breach.force(sim.world.tick).to_num(), breach.blow(sim.world.tick));
+        toward(&mut hole.force, force, 6.0, 3.0, time.delta_secs());
+        let open = match blow {
+            Blow::Quiet => 0.0,
+            // They shake in their rails before they give way.
+            Blow::Rumbles(part) => part.to_num::<f32>().powi(3) * 0.12,
+            Blow::Erupts(_) => 1.0,
+        };
+        toward(&mut hole.open, open, 3.2, 1.3, time.delta_secs());
+        if open == 0.0 && hole.open < 0.002 {
+            (hole.open, hole.force) = (0.0, 0.0);
+        }
+        hole.warns = blow != Blow::Quiet;
     }
 }
 
@@ -641,7 +706,8 @@ mod tests {
 
     #[test]
     fn every_block_in_every_arena_has_a_model() {
-        let (colony, shipfall, refinery) = (names("arena.glb"), names("shipfall.glb"), names("refinery.glb"));
+        let (colony, shipfall) = (names("arena.glb"), names("shipfall.glb"));
+        let (drum, refinery) = (names("drum.glb"), names("refinery.glb"));
         for block in blocks(&mech_sim::Place::Colony.arena()) {
             let name = block_name(block.size());
             assert!(colony.contains(&format!("\"{name}\"")), "art/blender/arena.py has to make {name}");
@@ -651,9 +717,19 @@ mod tests {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
         }
+        for block in blocks(&mech_sim::Place::Drum.arena()) {
+            let name = places::drum::building_name(block.size());
+            assert!(drum.contains(&format!("\"{name}\"")), "art/blender/drum.py has to make {name}");
+        }
         for block in blocks(&mech_sim::Place::Refinery.arena()) {
             let name = places::refinery::part_name(&block);
             assert!(refinery.contains(&format!("\"{name}\"")), "art/blender/refinery.py has to make {name}");
+        }
+        let own = names("forge.glb");
+        for block in blocks(&mech_sim::Place::Forge.arena()) {
+            let Some(name) = forge::part_name(block.size()) else { continue };
+            let made = own.contains(&format!("\"{name}\"")) || colony.contains(&format!("\"{}\"", block_name(block.size())));
+            assert!(made, "art/blender/forge.py has to make {name}");
         }
     }
 

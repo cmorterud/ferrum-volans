@@ -494,6 +494,9 @@ impl World {
         flying.retain_mut(|projectile| {
             projectile.age += 1;
             if projectile.weapon == Weapon::Missile {
+                if let Some(breach) = &self.arena.breach {
+                    projectile.velocity = projectile.velocity + breach.bend(self.tick, projectile.position);
+                }
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
@@ -665,6 +668,14 @@ impl World {
             self.tell(victim, EventKind::Blasted { damage, by });
             self.hurt(victim, by, damage, mul(impact, share), away.flat().normalized().scaled(mul(push, share)));
         }
+    }
+
+    /// Burns a mech from below. Nobody gets the credit.
+    pub(crate) fn scorch(&mut self, victim: usize, damage: Fp) {
+        for leg in [Part::LeftLeg, Part::RightLeg] {
+            self.mechs[victim].part_damage[leg as usize] += damage / 2;
+        }
+        self.hurt(victim, victim, damage, Fp::ZERO, Vec2Fp::ZERO);
     }
 
     pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {

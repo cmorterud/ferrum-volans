@@ -19,7 +19,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight { color: Color::srgb(0.6, 0.72, 1.0), brightness: 420.0, ..default() })
         .add_systems(Startup, build_sky)
         .add_systems(PreUpdate, build_arena)
-        .add_systems(Update, blow.in_set(Draw::Mech));
+        .add_systems(Update, (blow, pour).in_set(Draw::Mech));
 }
 
 /// Flat rectangles gathered into one mesh, so that thousands of lines cost one draw.
@@ -55,6 +55,10 @@ impl Quads {
 /// The steam of a vent, by its place in the simulation's list.
 #[derive(Component)]
 struct Steam(usize);
+
+/// The wave of fire in one of the simulation's channels, or what falls into the middle.
+#[derive(Component)]
+struct Wave(Option<usize>);
 
 /// Builds the arena when the game starts, and again when the fight goes to another place.
 fn build_arena(
@@ -142,6 +146,15 @@ fn build_arena(
         cull_mode: None,
         ..default()
     });
+    // The hole in the hull: how wide it is, and how far out it takes hold.
+    if let Some(breach) = &arena.breach {
+        let flat = Transform::from_xyz(breach.at.x.to_num(), 0.12, breach.at.z.to_num())
+            .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+        for (radius, wide) in [(breach.radius.to_num::<f32>(), 3.0), (breach.reach.to_num(), 0.8)] {
+            let ring = meshes.add(Annulus::new(radius - wide, radius).mesh().resolution(96));
+            commands.spawn((Mesh3d(ring), MeshMaterial3d(warning.clone()), flat, NotShadowCaster, ChildOf(root)));
+        }
+    }
     for (index, vent) in arena.vents.iter().enumerate() {
         let at = Vec3::new(vent.at.x.to_num(), 0.0, vent.at.z.to_num());
         let (radius, height): (f32, f32) = (vent.radius.to_num(), vent.height.to_num());
@@ -153,6 +166,46 @@ fn build_arena(
             meshes.add(Cylinder::new(radius, height).mesh().without_caps().build().translated_by(Vec3::Y * height / 2.0));
         let gone = Transform::from_translation(at).with_scale(Vec3::ZERO);
         commands.spawn((Steam(index), Mesh3d(column), MeshMaterial3d(steam.clone()), gone, NotShadowCaster, ChildOf(root)));
+    }
+
+    // Molten metal: a dull glow, and over it the wave, which is as high as it burns.
+    let metal = materials.add(glow(LinearRgba::rgb(0.9, 0.2, 0.02)));
+    let fire = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.55, 0.12, 0.45),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    for (index, melt) in arena.melts.iter().enumerate() {
+        let (min, max): ([f32; 2], [f32; 2]) =
+            ([melt.min.x.to_num(), melt.min.z.to_num()], [melt.max.x.to_num(), melt.max.z.to_num()]);
+        let at = Vec3::new((min[0] + max[0]) / 2.0, melt.level.to_num::<f32>() + 0.14, (min[1] + max[1]) / 2.0);
+        let sheet = meshes.add(Plane3d::default().mesh().size(max[0] - min[0], max[1] - min[1]));
+        let flat = Transform::from_translation(at);
+        commands.spawn((Mesh3d(sheet), MeshMaterial3d(metal.clone()), flat, NotShadowCaster, ChildOf(root)));
+        let gone = Transform::from_scale(Vec3::ZERO);
+        let wave = (Wave(Some(index)), Mesh3d(cube.clone()), MeshMaterial3d(fire.clone()));
+        commands.spawn((wave, gone, NotShadowCaster, ChildOf(root)));
+    }
+    if !arena.melts.is_empty() {
+        let falls = (Wave(None), Mesh3d(cube.clone()), MeshMaterial3d(fire.clone()));
+        commands.spawn((falls, Transform::from_scale(Vec3::ZERO), NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// Moves the plain look's fire along the channels, and lets the metal fall.
+fn pour(sim: Res<Sim>, mut waves: Query<(&Wave, &mut Transform)>) {
+    let (world, half) = (&sim.world, Vec3::splat(0.5));
+    for (Wave(melt), mut place) in &mut waves {
+        let fire = match melt {
+            Some(index) => world.arena.melts.get(*index).and_then(|melt| melt.fire(world.tick)),
+            None => world.arena.stream(world.tick),
+        };
+        let fire = fire.map(|(min, max)| (vec3(min), vec3(max)));
+        let now = fire.map_or(Transform::from_scale(Vec3::ZERO), |(min, max)| {
+            Transform::from_translation((min + max) * half).with_scale(max - min)
+        });
+        place.set_if_neq(now);
     }
 }
 

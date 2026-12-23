@@ -3,8 +3,8 @@
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
-of a warship on an ice moon, on a refinery over a storm, or on a glacier that breaks underfoot. You move, lock on, fire
-a laser cannon, missile barrages and plasma, and dodge the same.
+of a warship on an ice moon, on a refinery over a storm, on a glacier that breaks underfoot, or in a foundry beside
+a star. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
@@ -105,6 +105,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **drum**: a city inside a turning colony. The land closes 6 km overhead, with a lamp down the middle of it.
+  Fight in the streets, on the roofs, or over them. A **hole in the hull** in the square opens every 22 seconds. Lamps
+  flash round it for a moment first, and then the air rushes out: it drags in whatever flies, and bends missiles off
+  their way. Walking mechs are only pulled along a little, so land, or put a building in between.
 - **refinery**: decks on stilts over the storms of a giant planet, held up in part by gasbags. There is no ground.
   Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
   so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy
@@ -116,6 +120,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   what breaks takes the ice beside it along, and so you can drop the enemy through it. From below you break
   straight up through it. In a battle the light mechs weigh half as much on it, and climb out on their thrusters.
   What stands in the cliffs behind the enemy's side has been dead for a long time.
+- **forge**: a foundry on a platform beside a red star. **Molten channels** cut through the deck and burn any mech that
+  stands in them, about a tenth of its armor every second: jump over, quick boost across, or take a bridge. Every 26 seconds
+  the ladle over the middle glows for three seconds and then **pours**. A wave of fire runs from there down every channel
+  at 150 m/s, and burns whoever is lower than 26 m over one. The falling metal itself is worse.
 
 ## Build a mech
 
@@ -218,7 +226,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
-- An arena is a list of blocks, props and vents. With a floor below 0 (`Arena::with_floor`) its ground is made of
+- An arena is a list of blocks, props, and what is dangerous: vents or molten metal. With a floor below 0 (`Arena::with_floor`) its ground is made of
   blocks too, and has holes between them. Thin ice is a prop, and its rules are in `mech-sim/src/crust.rs`. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models

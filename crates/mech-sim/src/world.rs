@@ -83,6 +83,10 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
+    /// Hot metal or its fire burned this mech.
+    Burned {
+        damage: Fp,
+    },
     /// This mech damaged a prop without breaking it. Weight on thin ice only counts at every quarter of
     /// the way.
     PropHit {
@@ -174,6 +178,10 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let tuning = &self.rigs[index].body;
+                if let Some(breach) = &self.arena.breach {
+                    let (at, velocity) = (&mut mech.position, &mut mech.velocity);
+                    breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
+                }
                 mech.step(input, tuning, &mut ground, |kind| {
                     if let EventKind::Landed { speed } = kind {
                         landed.push((index, speed));
@@ -189,6 +197,7 @@ impl World {
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.strike_the_fallen();
+        self.burn();
         self.march();
         self.fight(inputs, &switches, &before);
         self.tick += 1;

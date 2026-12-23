@@ -138,21 +138,27 @@ def ladle(p, w, d, h):
     """It holds a lake of metal and opens at the bottom. Round, a little inside its eight corners."""
     r = 62
     p.lathe((0, 0, 0), (0, 0, h), [
-        (0, 13, "molten"), (0.4, 16, "steel"), (0, 24, "steel"), (5, 27, "soot_dark"), (6, 40, "soot_dark"), (14, 50, "soot"), (30, 55, "soot"), (30.5, 58, "steel"), (36, 58, "steel"), (36.5, 55.5, "soot"),
-        (62, 57, "soot"), (62.5, 60, "steel"), (70, 60, "steel"), (70.5, 57.5, "soot"), (98, 58.5, "brick"), (98.5, r - 1, "steel"), (108, r - 1, "steel"), (109, 59, "soot_dark"), (116, r, "soot_dark"),
-        (h - 0.6, r, "steel"), (h - 0.6, 55, "brick"), (h - 5, 53, "molten"), (h - 5.2, 0.1, "molten")], "soot", 48)
-    for i in range(16):
-        a = 2 * math.pi * (i + 0.5) / 16
+        (0, 13, "molten"), (0.4, 16, "steel"), (0, 24, "steel"), (5, 27, "soot_dark"), (6, 38, "soot_dark"), (12, 48, "soot_dark"), (21, 55, "soot_dark"), (31, 58, "soot"),
+        # Two great girdles, and between them the shell stands back behind its ribs.
+        (31.4, r, "steel"), (33, r, "steel"), (33.4, r - 1, "soot_dark"), (43, r - 1, "soot_dark"), (43.4, r, "steel"), (45, r, "steel"), (45.4, 54.5, "soot"),
+        (64, 54.5, "soot"), (64.2, 54, "molten"), (67.8, 54, "molten"), (68, 54.5, "soot"), (88, 54.5, "soot"),
+        (88.4, r, "steel"), (90, r, "steel"), (90.4, r - 1, "soot_dark"), (103, r - 1, "soot_dark"), (103.4, r, "steel"), (105, r, "steel"), (105.4, 59, "soot_dark"), (115.6, 59, "soot_dark"), (116, r, "trim"),
+        (h - 0.6, r, "trim"), (h - 0.6, 55, "brick"), (h - 5, 53, "molten"), (h - 5.2, 0.1, "molten")], "soot", 48)
+    for i in range(32):
+        a = 2 * math.pi * (i + 0.5) / 32
         c, s = math.cos(a), math.sin(a)
-        p.beam((c * 53, s * 53, 13), (c * 58, s * 58, 97), 4.4, 3.2, "soot_dark", 0.5, up=(c, s, 0))
-        with p.at(rot=(0, 0, math.degrees(a) + 11)):
-            for z0, z1 in ((38, 60), (72, 96)):
-                q = [V(57.2, 5.4, z0), V(57.2, -5.4, z0), V(58.6, -5.4, z1), V(58.6, 5.4, z1)]
-                p.plate(q[::-1], p.rng.choice(["soot", "soot", "brick"]), 0.7, 0.3, 0.2)
-        # Heat shows through the seams at its foot.
-        p.beam((c * 42, s * 42, 7.2), (c * 49, s * 49, 13.4), 1.2, 1.4, "molten", 0.1, up=(c, s, 0))
+        big = i % 4 == 0
+        p.beam((c * 57.4, s * 57.4, 45), (c * 57.4, s * 57.4, 88.6), 3.6 if big else 1.1, 6.4 if big else 5.0, "soot_dark" if big else "steel", 0.3, up=(c, s, 0))
+        # Clamps along the girdles.
+        for z0, z1 in ((34.6, 41.8), (92, 101.6)):
+            p.beam((c * (r - 0.8), s * (r - 0.8), z0), (c * (r - 0.8), s * (r - 0.8), z1), 5.0 if big else 2.2, 1.6, "trim" if big else "soot", 0.25, up=(c, s, 0))
+        if i % 2:
+            # Heat shows through the seams at its foot.
+            p.beam((c * 40, s * 40, 7.2), (c * 47.6, s * 47.6, 13.0), 1.2, 1.4, "molten", 0.1, up=(c, s, 0))
     for s in (1, -1):
         p.lathe((s * 52, 0, 104), (s * 66, 0, 104), [(0, 14, "steel"), (9, 14, "steel"), (9.4, 11, "soot_dark"), (13, 11, "steel"), (14, 9.5, "steel")], "steel", 28)
+        with p.at(rot=(0, 0, 0 if s > 0 else 180)):
+            p.mark((0, 61, 38.3), (0, -1, 0), (0, 0, 1), 26, 3.6, "stripes")
 
 
 def arm(p, w, d, h):
@@ -205,19 +211,23 @@ def furnace(p, w, d, h):
 
 
 def stove(p, w, d, h):
-    """A round tower that heats the furnace's air."""
+    """A round tower that heats the furnace's air: a smooth shell, a heavy collar, and pipes up its sides."""
     r = w / 2
-    p.lathe((0, 0, 0), (0, 0, h), [(0, r, "soot_dark"), (6, r, "soot_dark"), (6.4, r - 1.2, "soot"), (30, r - 1.2, "soot"), (30.3, r - 0.3, "steel"), (32, r - 0.3, "steel"), (32.3, r - 1.2, "brick"), (50, r - 1.2, "brick"),
-            (50.3, r - 0.3, "steel"), (52, r - 0.3, "steel"), (52.3, r - 1.2, "soot"), (78, r - 1.2, "soot"), (78.3, r - 0.3, "steel"), (80, r - 0.3, "steel"), (80.3, r - 1.2, "soot"), (h - 8, r - 1.2, "trim"),
-            (h - 3, r - 2.2, "trim"), (h - 2.6, r - 0.4, "soot_dark"), (h, r - 0.4, "soot_dark")], "soot", 32)
-    for i in range(12):
-        a = 2 * math.pi * i / 12
+    p.lathe((0, 0, 0), (0, 0, h), [(0, r, "soot_dark"), (8, r, "soot_dark"), (9, r - 2.2, "soot"), (56, r - 2.2, "soot"), (56.3, r - 0.6, "soot_dark"), (57, r, "steel"), (60, r, "steel"), (60.7, r - 0.6, "soot_dark"),
+            (70, r - 0.6, "soot_dark"), (71, r - 2.2, "bone"), (76, r - 2.2, "bone"), (76.2, r - 2.2, "soot"), (h - 12, r - 2.2, "soot"), (h - 9, r - 3.6, "soot_dark"), (h - 3.4, r - 3.6, "soot_dark"),
+            (h - 3, r - 0.3, "trim"), (h, r - 0.3, "trim"), (h, 0.1, "soot_dark")], "soot", 32)
+    for i in range(5):
+        a = 2 * math.pi * (i + 0.3) / 5
         c, s = math.cos(a), math.sin(a)
-        p.beam((c * (r - 0.8), s * (r - 0.8), 6), (c * (r - 0.8), s * (r - 0.8), h - 9), 1.0 if i % 3 else 2.4, 0.8, "soot_dark" if i % 3 else "steel", 0.1, up=(c, s, 0))
-    for i in range(6):
-        a = 2 * math.pi * (i + 0.5) / 6
+        p.cyl((c * (r - 1.6), s * (r - 1.6), 6), (c * (r - 1.6), s * (r - 1.6), h - 6), 1.5 if i % 2 else 0.8, "steel" if i % 2 else "trim", 10, ch=0)
+        for z in (24, 42, 86):
+            p.beam((c * (r - 1.9), s * (r - 1.9), z), (c * (r - 1.9), s * (r - 1.9), z + 1.6), 4.2, 3.4, "soot_dark", 0.2, up=(c, s, 0))
+    for i in range(16):
+        a = 2 * math.pi * (i + 0.5) / 16
         c, s = math.cos(a), math.sin(a)
-        p.beam((c * (r - 0.9), s * (r - 0.9), 11), (c * (r - 0.9), s * (r - 0.9), 15), 3.4, 0.8, "molten", 0.1, up=(c, s, 0))
+        p.beam((c * (r - 0.8), s * (r - 0.8), 61.5), (c * (r - 0.8), s * (r - 0.8), 69), 1.6, 1.4, "steel", 0.2, up=(c, s, 0))
+        if i % 3 == 0:
+            p.beam((c * (r - 2.0), s * (r - 2.0), 12), (c * (r - 2.0), s * (r - 2.0), 18), 3.2, 0.8, "molten", 0.1, up=(c, s, 0))
     p.mark((0, d, 40), (0, -1, 0), (0, 0, 1), 11, 8.25, "number")
 
 

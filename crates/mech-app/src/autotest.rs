@@ -66,15 +66,6 @@ pub fn plugin(app: &mut App) {
     }
 }
 
-/// The first tick from this one on that is worth a picture.
-fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
-    // The script is for a duel. A battle has nothing at the same moment twice.
-    match options.every.or(sim.world.battle.as_ref().map(|_| 100)) {
-        Some(every) => Some(from.max(options.from).max(1).next_multiple_of(every)),
-        None => SHOTS.iter().copied().find(|shot| *shot >= from.max(options.from)),
-    }
-}
-
 /// Pictures of two builds can only be compared if nothing in them depends on how long frames took.
 fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>) {
     if loading.ready {
@@ -83,8 +74,8 @@ fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>)
 }
 
 /// With `--shots` each frame is one tick, so the frames to draw are known.
-fn rest_between_shots(options: Res<Options>, sim: Res<Sim>, loading: Res<Loading>, mut cameras: Query<&mut Camera>) {
-    let draw = !loading.ready || next_shot(&options, &sim, sim.world.tick) == Some(sim.world.tick);
+fn rest_between_shots(sim: Res<Sim>, loading: Res<Loading>, mut cameras: Query<&mut Camera>) {
+    let draw = !loading.ready || SHOTS.contains(&sim.world.tick);
     for mut camera in &mut cameras {
         camera.is_active = draw;
     }
@@ -97,14 +88,14 @@ fn watch(
     stats: Res<FrameStats>,
     offscreen: Option<Res<Offscreen>>,
     mut exit: MessageWriter<AppExit>,
-    mut next: Local<u32>,
+    mut taken: Local<usize>,
     mut done: Local<bool>,
 ) {
     let tick = sim.world.tick;
     if let Some(folder) = &options.shots
-        && next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot)
+        && SHOTS.get(*taken).is_some_and(|shot| tick >= *shot)
     {
-        *next = tick + 1;
+        *taken += 1;
         let picture = offscreen.map_or_else(Screenshot::primary_window, |offscreen| Screenshot::image(offscreen.image.clone()));
         commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{tick:04}.png"))));
     }

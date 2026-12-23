@@ -3,6 +3,7 @@
 
 pub mod black_hole;
 pub mod frozen_sea;
+pub mod glacier;
 pub mod refinery;
 pub mod shipfall;
 mod swell;
@@ -31,6 +32,8 @@ pub enum Place {
     Shipfall,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
+    /// A glacier split by crevasses, in the dusk under an aurora.
+    Glacier,
     /// An open sea that froze in a storm, under a black hole.
     FrozenSea,
 }
@@ -42,6 +45,7 @@ impl Place {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
+            Self::Glacier => (None, &[]),
             Self::FrozenSea => (None, frozen_sea::PICTURES),
         };
         Own {
@@ -56,6 +60,7 @@ impl Place {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
             Self::Refinery => refinery::sun(),
+            Self::Glacier => glacier::sun(),
             Self::FrozenSea => frozen_sea::sun(),
         }
     }
@@ -191,6 +196,7 @@ pub struct Scenery<'w> {
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
+    dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     hole: ResMut<'w, Assets<black_hole::HoleMaterial>>,
     sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
@@ -211,6 +217,7 @@ impl Scenery<'_> {
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
+            Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);

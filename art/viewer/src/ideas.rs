@@ -61,6 +61,10 @@ pub fn act(name: &str) -> (Scene, Vec3, Vec3) {
         "frozen-sea-wave" => (Scene::Stand, Vec3::new(-205.0, 0.0, 215.0), Vec3::new(-150.0, 9.0, 150.0)),
         "frozen-sea-behind" => (Scene::Stand, Vec3::new(0.0, 0.0, -300.0), Vec3::new(40.0, 24.0, 60.0)),
         "shipfall-start" => (Scene::Stand, Vec3::new(0.0, 0.0, 440.0), Vec3::new(0.0, 30.0, 60.0)),
+        "glacier-start" => (Scene::Stand, Vec3::new(0.0, 0.0, 440.0), Vec3::new(10.0, 24.0, 40.0)),
+        "glacier-edge" => (Scene::Boost, Vec3::new(170.0, 6.0, 60.0), Vec3::new(300.0, 40.0, -170.0)),
+        "glacier-below" => (Scene::Boost, Vec3::new(330.0, -52.0, -55.0), Vec3::new(120.0, -40.0, -20.0)),
+        "glacier-over" => (Scene::Barrage, Vec3::new(-20.0, 90.0, 330.0), Vec3::new(40.0, 60.0, 40.0)),
         _ => (Scene::Barrage, Vec3::new(0.0, 0.0, 330.0), Vec3::new(40.0, 46.0, 10.0)),
     }
 }
@@ -78,6 +82,10 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "frozen-sea-wave" => (at + Vec3::new(38.0, 11.0, 42.0), at + Vec3::new(-6.0, 26.0, -50.0), 66.0),
         "frozen-sea-behind" => (at + Vec3::new(-14.0, 14.0, -40.0), at + Vec3::new(6.0, 24.0, 60.0), 70.0),
         "shipfall-start" => (at + Vec3::new(9.0, 17.0, 36.0), at + Vec3::new(2.0, 24.0, -60.0), 66.0),
+        "glacier-start" => (at + Vec3::new(9.0, 17.0, 36.0), at + Vec3::new(2.0, 24.0, -60.0), 66.0),
+        "glacier-edge" => (at + Vec3::new(-24.0, 22.0, 34.0), at + Vec3::new(40.0, -14.0, -60.0), 66.0),
+        "glacier-below" => (at + Vec3::new(36.0, 12.0, 8.0), at + Vec3::new(-60.0, 16.0, 14.0), 66.0),
+        "glacier-over" => (at + Vec3::new(-120.0, 50.0, 170.0), at + Vec3::new(30.0, -80.0, -260.0), 60.0),
         _ => (at + Vec3::new(14.0, 10.0, 36.0), at + Vec3::new(5.0, 18.0, -60.0), 62.0),
     }
 }

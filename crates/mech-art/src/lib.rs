@@ -6,6 +6,7 @@
 
 pub mod colony;
 pub mod fx;
+pub mod glacier;
 pub mod heavens;
 pub mod ice;
 pub mod impacts;
@@ -45,7 +46,7 @@ impl Plugin for ArtPlugin {
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/refinery.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
-            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/clouds.wesl"
+            "shaders/dusk.wesl" "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/clouds.wesl"
             "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
@@ -66,6 +67,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
             MaterialPlugin::<places::refinery::CloudMaterial>::default(),
+            MaterialPlugin::<places::glacier::DuskMaterial>::default(),
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))

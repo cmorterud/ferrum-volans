@@ -151,11 +151,10 @@ it that way. With it off, a fight plays exactly as it did before there was any o
   60% on an afterburner. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
   breaks the momentum. So dash to fill up, straighten out, and strike.
 - **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A light one is wrecked.
+- With the [firebrand](#the-firebrand) out, near misses also cool the blade, and a reprisal waits until the guns are back.
 
 `cargo run --release -- --autotest 60 --nerve` shows it in a scripted run, which leaves it off otherwise. Its numbers are
 in the section `nerve` of the tuning panel.
-
-### What breaks
 
 ### Rival aces
 
@@ -169,6 +168,8 @@ A duel can also be against somebody with a name. Pick them in the row under the 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
 their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten.
+
+### What breaks
 
 What is coloured breaks, and stays broken until a restart:
 

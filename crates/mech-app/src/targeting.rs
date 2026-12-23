@@ -145,7 +145,8 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     let full: f32 = sim.world.tuning_of(PLAYER).armor_max.to_num();
     for Happened(event) in happened.read() {
         match event.kind {
-            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } if event.mech == PLAYER => {
+            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } | EventKind::Shocked { damage }
+                if event.mech == PLAYER => {
                 feedback.hurt = (feedback.hurt + 0.2 + damage.to_num::<f32>() / full * 5.0).min(1.0);
             }
             EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,

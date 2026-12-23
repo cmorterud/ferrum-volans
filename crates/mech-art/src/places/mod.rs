@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod shipfall;
+pub mod tether;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -25,6 +26,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A flooded plain at sunset, round the foot of a cable to orbit.
+    Tether,
 }
 
 impl Place {
@@ -33,6 +36,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -45,6 +49,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Tether => tether::sun(),
         }
     }
 }
@@ -176,6 +181,7 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    tether: ResMut<'w, Assets<tether::TetherMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -193,6 +199,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Tether => tether::raise(self, commands, parent, half, blocks),
         };
         commands.insert_resource(backdrop);
     }

@@ -19,7 +19,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{EventKind, Place, Slot, TICKS_PER_SECOND};
+use mech_sim::{EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -102,9 +102,9 @@ fn inside(at: Vec3, min: Vec3, max: Vec3) -> bool {
 
 /// The surface at a place on the outside of the arena's blocks, or on the ground: which it is, and
 /// the way out of it. Nothing if the place is in the open air.
-fn surface_at(at: Vec3, way: Vec3, solids: &[(Vec3, Vec3)]) -> Option<(Surface, Vec3)> {
+fn surface_at(at: Vec3, way: Vec3, solids: &[(Vec3, Vec3)], ground: Surface) -> Option<(Surface, Vec3)> {
     if at.y < NEAR {
-        return Some((Surface::Deck, Vec3::Y));
+        return Some((ground, Vec3::Y));
     }
     let (min, max) = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
     let sides = [Vec3::X, Vec3::Y, Vec3::Z]
@@ -156,6 +156,7 @@ fn strike(
         loose::clear(&mut loose, &mut pieces);
         bodies.iter().for_each(|(_, _, body)| body.heal(&mut scars));
     }
+    let ground = if sim.world.arena.ground == Stuff::Water { Surface::Water } else { Surface::Deck };
     let born = time.elapsed_secs_wrapped();
     let way_of = |id: u32| flights.ways.get(&id).copied().unwrap_or(Vec3::NEG_Y);
     // Different for every shot, and the same in every run.
@@ -206,14 +207,19 @@ fn strike(
             }
             EventKind::Burst { id, weapon: fired, at } => {
                 let (weapon, at, way) = (weapon(fired, event.mech), vec3(at), way_of(id));
-                let (surface, out) = surface_at(at, way, loose.solids()).unwrap_or((Surface::Air, -way));
+                let (surface, out) = surface_at(at, way, loose.solids(), ground).unwrap_or((Surface::Air, -way));
                 let tint = tint(weapon, event.mech);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
-                if surface != Surface::Air && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
+                if !matches!(surface, Surface::Air | Surface::Water) && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
                     let mark = mark(weapon);
                     let reach = mark.reach(false) * (0.85 + 0.3 * seed(id));
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
+                }
+            }
+            EventKind::Shocked { .. } => {
+                for (_, _, body) in bodies.iter().filter(|(_, drawn, _)| drawn.mech == event.mech) {
+                    impacts.shock(&mut fx, body.at, shown.0[event.mech].velocity);
                 }
             }
             EventKind::PropBroken { prop, .. } => {
@@ -243,7 +249,7 @@ mod tests {
     #[test]
     fn a_shot_marks_the_side_it_struck() {
         let solids = [(Vec3::new(-10.0, 0.0, -10.0), Vec3::new(10.0, 30.0, 10.0))];
-        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids);
+        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids, Surface::Deck);
         assert_eq!(at(10.02, 12.0, 3.0, Vec3::NEG_X), Some((Surface::Plating, Vec3::X)));
         assert_eq!(at(2.0, 12.0, -10.0, Vec3::Z), Some((Surface::Plating, Vec3::NEG_Z)));
         assert_eq!(at(2.0, 30.05, 1.0, Vec3::NEG_Y), Some((Surface::Plating, Vec3::Y)));

@@ -148,6 +148,10 @@ fn follow(
         sim.force(index).sqrt() * 0.55 * (1.0 - away / 130.0).max(0.0)
     });
     let rumble = vents.fold(rumble, f32::max);
+    // And the surge, as it gathers and as its ring goes by.
+    let surge = sim.surge(0.0);
+    let passes = surge.runs.map_or(0.0, |ring| 0.5 * (1.0 - (ring - shown.position.xz().length()).abs() / 60.0).max(0.0));
+    let rumble = rumble.max(passes).max(surge.gathers * 0.3 * (1.0 - shown.position.xz().length() / 700.0).max(0.2));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);

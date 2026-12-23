@@ -55,6 +55,10 @@ pub enum Sound {
     Snap,
     Rubble,
     PowerUp,
+    /// The surge: gathering under the cable, letting go, and what it does to armor or the air beside you.
+    Gather,
+    Discharge,
+    Shock,
     /// The menu: going from one thing to the next, picking one, going back, and starting.
     Nudge,
     Pick,
@@ -96,7 +100,7 @@ const fn menu(level: f32) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 38] = [
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -128,6 +132,9 @@ impl Sound {
         Self::Snap,
         Self::Rubble,
         Self::PowerUp,
+        Self::Gather,
+        Self::Discharge,
+        Self::Shock,
         Self::Nudge,
         Self::Pick,
         Self::Back,
@@ -166,6 +173,9 @@ impl Sound {
             Self::Snap => manner(0.5, 0.05, 3, 1.0),
             Self::Rubble => manner(0.75, 0.06, 3, 1.4),
             Self::PowerUp => manner(0.5, 0.2, 2, 2.0),
+            Self::Gather => manner(0.8, 1.0, 1, 5.0),
+            Self::Discharge => great(1.2, 1, (0.5, 0.8)),
+            Self::Shock => manner(0.9, 0.08, 3, 3.0),
             Self::Nudge => menu(0.2),
             Self::Pick | Self::Back => menu(0.34),
             Self::Go => menu(0.6),
@@ -215,6 +225,9 @@ impl Sound {
             Self::Snap => 1.1,
             Self::Rubble => 1.6,
             Self::PowerUp => 1.4,
+            Self::Gather => 3.4,
+            Self::Discharge => 3.2,
+            Self::Shock => 1.0,
             Self::Nudge => 0.09,
             Self::Pick | Self::Back => 0.35,
             Self::Go => 1.3,
@@ -429,6 +442,36 @@ impl Sound {
                 sheet.tone(0.8, |age| slide(age, 38.0, 110.0, 0.4), (0.3, 0.6), 0.8);
                 sheet.rise(0.5, (120.0, 1_100.0, 0.5), (0.4, 0.4));
                 sheet.drop(0.7, (80.0, 45.0, 0.1), (0.01, 0.2));
+            }
+            Self::Gather => {
+                // Three seconds of current looking for a way down: it climbs, and buzzes harder as it does.
+                sheet.tone(0.8, |age| 48.0 + 60.0 * (age / 3.0).powi(2), (2.6, 0.12), 1.4);
+                sheet.tone(0.5, |age| 96.0 + 420.0 * (age / 3.0).powi(3), (2.8, 0.1), 2.6);
+                sheet.rise(0.5, (200.0, 3_600.0, 2.2), (2.7, 0.12));
+                for step in 0..12 {
+                    // Sparks, closer and closer together.
+                    let mut spark = Sheet::new(0.2, 700 + step);
+                    spark.crack(1.0, 0.003);
+                    spark.crackle(0.8, 160.0, 0.08);
+                    sheet.lay(&spark, 3.0 * (1.0 - (1.0 - step as f32 / 12.0).powi(2)), 0.15 + 0.02 * step as f32);
+                }
+            }
+            Self::Discharge => {
+                sheet.crack(1.2, 0.014);
+                sheet.tone(1.0, |age| slide(age, 900.0, 40.0, 0.09), (0.002, 0.4), 2.8);
+                sheet.drop(1.9, (130.0, 23.0, 0.12), (0.002, 0.7));
+                sheet.rush(1.8, (6_000.0, 500.0, 0.3), (0.003, 0.5));
+                sheet.crackle(1.1, 220.0, 1.2);
+                sheet.rumble(1.3, 1.3);
+                sheet.drive(2.6);
+                sheet.echo(0.31, 0.34);
+            }
+            Self::Shock => {
+                sheet.crack(1.0, 0.006);
+                sheet.tone(0.9, |age| slide(age, 420.0, 90.0, 0.2), (0.002, 0.25), 3.0);
+                sheet.crackle(1.4, 260.0, 0.4);
+                sheet.rush(0.8, (6_500.0, 1_200.0, 0.2), (0.002, 0.2));
+                sheet.drive(2.0);
             }
             // Machinery rather than beeps: a relay, a latch closing and opening, and a clamp letting go.
             Self::Nudge => {

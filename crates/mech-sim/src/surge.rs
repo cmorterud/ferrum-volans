@@ -36,6 +36,9 @@ pub enum Current {
 }
 
 impl Surge {
+    /// How far the ring runs in a tick, in metres.
+    pub const PACE: i32 = STRIDE;
+
     pub fn current(&self, tick: u32) -> Current {
         // Counted from when it begins to gather, which is never before the game starts.
         let Some(since) = (tick + WARNING).checked_sub(self.first) else { return Current::Quiet };

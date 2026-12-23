@@ -67,7 +67,7 @@ pub fn plugin(app: &mut App) {
                 pose.run_if(not(menu::on_stage)),
                 stand.run_if(menu::on_stage),
                 place,
-                blow,
+                (blow, surge),
             )
                 .chain()
                 .in_set(Draw::Art)
@@ -81,6 +81,7 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Tether => Place::Tether,
     }
 }
 
@@ -197,6 +198,11 @@ fn blow(time: Res<Time>, sim: Res<Sim>, mut columns: Query<&mut Column>) {
             column.force = 0.0;
         }
     }
+}
+
+/// Says how far the surge has come, a little further on than the last tick.
+fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
+    commands.insert_resource(sim.surge(fixed.overstep_fraction()));
 }
 
 /// What a drawn mech was put together from.
@@ -448,6 +454,7 @@ fn pose(
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
                 EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
+                EventKind::Shocked { .. } => body.flash = 0.5,
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
@@ -497,6 +504,7 @@ fn pose(
         spray.now = fx.now;
         spray.velocity = shown.velocity;
         spray.floor = floor_under(&sim, shown.position);
+        spray.wet = spray.floor < 0.5 && sim.world.arena.ground == Stuff::Water;
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Afterburner { charge } => {
@@ -625,6 +633,14 @@ mod tests {
         for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
+        }
+        // The foot of the cable is one model, and the town is made of the colony's houses.
+        let tether = names("tether.glb");
+        assert!(tether.contains("\"foot\"") && tether.contains("\"climber\""));
+        for block in blocks(&mech_sim::Place::Tether.arena()).iter().filter(|block| !places::tether::is_foot(block)) {
+            let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
+            let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
+            assert!(made, "art/blender/tether.py has to make {own}");
         }
     }
 

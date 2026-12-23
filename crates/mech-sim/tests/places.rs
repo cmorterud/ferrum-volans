@@ -218,5 +218,5 @@ fn a_fight_at_the_tether_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "unknown");
+    assert_eq!(format!("{:016x}", world.checksum()), "209c0009f385d855");
 }

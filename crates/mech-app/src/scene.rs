@@ -19,7 +19,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight { color: Color::srgb(0.6, 0.72, 1.0), brightness: 420.0, ..default() })
         .add_systems(Startup, build_sky)
         .add_systems(PreUpdate, build_arena)
-        .add_systems(Update, blow.in_set(Draw::Mech));
+        .add_systems(Update, (blow, earth).in_set(Draw::Mech));
 }
 
 /// Flat rectangles gathered into one mesh, so that thousands of lines cost one draw.
@@ -56,6 +56,10 @@ impl Quads {
 #[derive(Component)]
 struct Steam(usize);
 
+/// The surge's ring.
+#[derive(Component)]
+struct Ring;
+
 /// Builds the arena when the game starts, and again when the fight goes to another place.
 fn build_arena(
     mut commands: Commands,
@@ -81,7 +85,11 @@ fn build_arena(
 
     // The deck runs on well past the edge of play.
     let deck = meshes.add(Plane3d::default().mesh().size(half * 8.0, half * 8.0));
-    let ground = if arena.ground == Stuff::Ice { Color::srgb(0.27, 0.32, 0.38) } else { Color::srgb(0.19, 0.2, 0.22) };
+    let ground = match arena.ground {
+        Stuff::Ice => Color::srgb(0.27, 0.32, 0.38),
+        Stuff::Water => Color::srgb(0.1, 0.17, 0.24),
+        _ => Color::srgb(0.19, 0.2, 0.22),
+    };
     commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), NotShadowCaster, ChildOf(root)));
 
     // One unit cube for every block, so that they draw together.
@@ -152,6 +160,27 @@ fn build_arena(
             meshes.add(Cylinder::new(radius, height).mesh().without_caps().build().translated_by(Vec3::Y * height / 2.0));
         let gone = Transform::from_translation(at).with_scale(Vec3::ZERO);
         commands.spawn((Steam(index), Mesh3d(column), MeshMaterial3d(steam.clone()), gone, NotShadowCaster, ChildOf(root)));
+    }
+    if arena.surge.is_some() {
+        let ring = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(96).without_caps().build().translated_by(Vec3::Y / 2.0));
+        let paint = materials.add(StandardMaterial {
+            base_color: Color::LinearRgba(LinearRgba::new(0.5, 0.9, 3.0, 0.6)),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        });
+        let gone = Transform::from_scale(Vec3::ZERO);
+        commands.spawn((Ring, Mesh3d(ring), MeshMaterial3d(paint), gone, NoFrustumCulling, NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// Runs the plain ring of the surge out, and grows it in the middle while it gathers.
+fn earth(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut rings: Query<&mut Transform, With<Ring>>) {
+    let surge = sim.surge(fixed.overstep_fraction());
+    let radius = surge.runs.unwrap_or(surge.gathers * 90.0);
+    for mut place in &mut rings {
+        place.set_if_neq(place.with_scale(if radius > 0.0 { Vec3::new(radius, 5.0, radius) } else { Vec3::ZERO }));
     }
 }
 

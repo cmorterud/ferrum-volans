@@ -55,9 +55,11 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 2] = [
+pub(crate) const APART: [(&str, &[&str]); 4] = [
     ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
     ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
+    ("thumbsplitter", &["gimlet", "hogback", "pugilist", "hobnail", "catapult", "haymaker"]),
+    ("man_o_war", &["ocelli", "canopy", "palps", "pendant", "siphon", "medusa", "brood"]),
 ];
 
 /// How a stand-in differs from the default part.
@@ -86,6 +88,8 @@ pub(crate) struct Wanted {
 const HELD: [&str; 3] = ["lance", "rotary", "barrels"];
 /// The main piece of a weapon that takes both hands.
 pub(crate) const GREAT: &str = "great";
+/// The same of one that no hand holds: a hoop round the shoulders that cables hang from.
+pub(crate) const HOOP: &str = "hoop";
 /// What the blade that every mech has goes by in blade.glb.
 const BLADE: &str = "blade";
 /// What only a mech on four legs has. It has none of the default legs then, nor the skirts over them.
@@ -166,7 +170,7 @@ impl Kit {
         let fitted = own.filter_map(|model| model.split_once('/').map(|(item, name)| (model, item, name)));
         let blade = fitted.clone().filter(|(_, item, _)| *item == BLADE);
         let fitted = fitted.filter(|(_, item, name)| body.contains(item) || *item == self.hand(split(name).1));
-        let both = fitted.clone().any(|(_, _, name)| name == GREAT);
+        let both = fitted.clone().any(|(_, _, name)| name == GREAT || name == HOOP);
         let mut all: Vec<Wanted> = fitted
             .clone()
             .map(|(model, item, name)| {

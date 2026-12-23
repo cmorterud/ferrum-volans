@@ -285,6 +285,26 @@ impl Volley {
                 own.coil_wind,
                 Fp::ZERO,
             ),
+            // Drawn all the way, from right in front of whoever gets it.
+            Weapon::Hammer => (
+                1.0,
+                own.hammer_damage,
+                own.hammer_impact,
+                own.hammer_draw + own.hammer_leap + own.hammer_reload,
+                Fp::ZERO,
+                own.hammer_draw,
+                Fp::ZERO,
+            ),
+            // All of it, for one that stays there from first to last.
+            Weapon::Sting => (
+                (own.sting_time.to_num::<f32>() / own.sting_gap.to_num::<f32>()).round(),
+                own.sting_damage,
+                own.sting_impact,
+                own.sting_windup + own.sting_time + own.sting_reload,
+                Fp::ZERO,
+                own.sting_windup,
+                Fp::ZERO,
+            ),
             // Nobody carries it: every mech has it in it.
             Weapon::Spear => (
                 whole(own.reprisal_spears),
@@ -433,7 +453,8 @@ mod tests {
                 let loadout = with(&[(slot, item.id)]);
                 let figures = weapon(slot, &loadout, &loadout, &Tuning::default());
                 // The other one stands in front of it.
-                let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -300), 0x8000)];
+                let far = if loadout.weapon(slot) == Weapon::Sting { 60 } else { 300 };
+                let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
                 let arena = Arena::new(fp_int(1_000), fp_int(1_000), Vec::new(), spawns);
                 let mut world = World::with_loadouts(arena, Tuning::default(), &[loadout, Loadout::default()]);
                 let button = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][slot.mount()];
@@ -441,8 +462,9 @@ mod tests {
                 // Held for as long as it takes to start again.
                 let ticks = (find(&figures, "Loads in").now * TICKS_PER_SECOND as f32).round() as u32;
                 for _ in 0..ticks {
-                    // A coil only fires once it is let go.
-                    let wound = loadout.weapon(slot) == Weapon::Coil && world.charge(0) == Some(Fp::ONE);
+                    // A coil and a hammer only go off once they are let go.
+                    let wound = loadout.weapon(slot) == Weapon::Coil && world.charge(0) == Some(Fp::ONE)
+                        || world.mechs[0].drawn(&world.rig(0)) == Some(Fp::ONE);
                     let buttons = if wound { Buttons::default() } else { button };
                     world.step(&[Input { buttons, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
@@ -460,6 +482,8 @@ mod tests {
                                     | EventKind::Pierced { .. }
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }
+                                    | EventKind::Hammered { .. }
+                                    | EventKind::Stung { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();

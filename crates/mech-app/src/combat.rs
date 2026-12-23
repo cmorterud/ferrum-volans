@@ -12,6 +12,7 @@ use crate::effects::soft_spot;
 use crate::firebrand::{self, Edges};
 use crate::look::{self, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
+use crate::tempest::{self, Tempest};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
@@ -42,7 +43,14 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Ward => 0.3,
         Weapon::Spear => 0.24,
         // Nothing of it flies.
-        Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => 0.0,
+        Weapon::Beam
+        | Weapon::Coil
+        | Weapon::Rail
+        | Weapon::Arc
+        | Weapon::Fan
+        | Weapon::Hammer
+        | Weapon::Sting
+        | Weapon::Blade => 0.0,
     }
 }
 
@@ -704,7 +712,12 @@ fn react(
     let detailed = look.shown == Style::Art;
     for Happened(event) in happened.read() {
         match event.kind {
-            EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } if detailed => {}
+            EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } | EventKind::Hammered { .. }
+                if detailed => {}
+            EventKind::Hammered { at, direction, reach } => {
+                let reach = reach.to_num::<f32>();
+                combat.surge(vec3(at), vec3(direction) * reach * 2.0, reach * 0.8, POWDER, 4.0e8);
+            }
             EventKind::Launched { weapon, mount, at, direction, .. } => {
                 let (at, way) = (vec3(at), vec3(direction));
                 let colors = sides.of(event.mech, usize::from(mount));
@@ -722,7 +735,14 @@ fn react(
                     Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
                     // Their glow is on the mech itself.
                     Weapon::Spear => {}
-                    Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => {}
+                    Weapon::Beam
+                    | Weapon::Coil
+                    | Weapon::Rail
+                    | Weapon::Arc
+                    | Weapon::Fan
+                    | Weapon::Hammer
+                    | Weapon::Sting
+                    | Weapon::Blade => {}
                 }
             }
             EventKind::Hit { id, weapon, at, by, .. } => {
@@ -839,12 +859,14 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Bomblet => combat.explode(at, 1.3 * size, Vec3::new(2.6, 1.1, 0.35)),
         Weapon::Rail => combat.explode(at, 2.4 * size, POWDER),
         Weapon::Arc => combat.explode(at, 1.2 * size, colors.hot),
+        Weapon::Sting => combat.explode(at, 0.6 * size, colors.hot),
         Weapon::Drone => combat.explode(at, 0.4 * size, colors.hot),
         Weapon::Ward | Weapon::Blade => combat.explode(at, 3.0 * size, colors.hot),
         Weapon::Spear => combat.explode(at, 0.9 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
+        Weapon::Hammer => combat.explode(at, 2.4 * size, POWDER),
         Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
     }
 }
@@ -1046,8 +1068,15 @@ fn burn_and_smoke(
 }
 
 /// Lightning from `from` to `to`: a line that is broken again and again, each time half as far, with branches
-/// that lead nowhere. The same `seed` gives the same one.
-fn draw_bolt(from: Vec3, to: Vec3, seed: u32, strong: f32, hot: Vec3, view: &Transform, glow: &mut Quads) {
+/// that lead nowhere. The same `seed` gives the same one. At a width of 1 it is as wide as it gets.
+pub(crate) fn draw_bolt(
+    (from, to): (Vec3, Vec3),
+    seed: u32,
+    (strong, wide): (f32, f32),
+    hot: Vec3,
+    view: &Transform,
+    glow: &mut Quads,
+) {
     let mut state = seed.wrapping_mul(2_654_435_761) | 1;
     let mut dice = || {
         state ^= state << 13;
@@ -1076,7 +1105,7 @@ fn draw_bolt(from: Vec3, to: Vec3, seed: u32, strong: f32, hot: Vec3, view: &Tra
                 // Branches run out to nothing.
                 let ends = if thick < 1.0 { 1.0 - step as f32 / last } else { 1.0 };
                 // Never thinner than about a pixel, however far away.
-                let half = (half * thick * (0.3 + 0.7 * ends)).max(view.translation.distance(*at) * 0.0009);
+                let half = (half * wide * thick * (0.3 + 0.7 * ends)).max(view.translation.distance(*at) * 0.0009);
                 (*at, half, (color * strong).extend(1.0) * (0.15 + 0.85 * ends))
             };
             line.iter().enumerate().map(point).collect::<Vec<_>>()
@@ -1247,7 +1276,7 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges): (Res<Barrage>, Res<Edges>),
+    (barrage, edges, tempest): (Res<Barrage>, Res<Edges>, Res<Tempest>),
     look: Res<look::Look>,
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1343,7 +1372,14 @@ pub(crate) fn draw(
                 glow.stripe(tail, at + way * 4.0, (0.3, 1.0), (0.2, 0.9), view, (hot * 0.5, Vec4::splat(6.0)));
             }
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
-            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => {}
+            Weapon::Beam
+            | Weapon::Coil
+            | Weapon::Rail
+            | Weapon::Arc
+            | Weapon::Fan
+            | Weapon::Hammer
+            | Weapon::Sting
+            | Weapon::Blade => {}
         }
     }
     for drone in &sim.world.drones {
@@ -1405,7 +1441,7 @@ pub(crate) fn draw(
                         let seed = sim.world.tick / 2 * 13 + spark * 101 + index as u32;
                         let turn = (seed.wrapping_mul(2_654_435_761) >> 20) as f32;
                         let away = Vec3::new(turn.sin(), (turn * 0.37).cos(), (turn * 1.7).sin()) * (1.5 + 3.5 * full);
-                        draw_bolt(at, at + away, seed, 0.4 + 0.5 * full, hot, view, &mut glow);
+                        draw_bolt((at, at + away), seed, (0.4 + 0.5 * full, 1.0), hot, view, &mut glow);
                     }
                 }
                 Weapon::Rail => {
@@ -1427,7 +1463,7 @@ pub(crate) fn draw(
         let flicker = 0.75 + 0.25 * (age * 140.0).sin();
         let strong = flicker * (1.0 - ((age - 0.2) / (BOLT - 0.2)).clamp(0.0, 1.0)).powi(2);
         let hot = sides.of(bolt.owner, holding(&sim.world, bolt.owner, Weapon::Arc)).hot;
-        draw_bolt(bolt.from, bolt.to, seed, strong, hot, view, &mut glow);
+        draw_bolt((bolt.from, bolt.to), seed, (strong, 1.0), hot, view, &mut glow);
         if bolt.lands {
             glow.spot(bolt.to, 13.0 * strong, view, hot.extend(1.0) * strong);
             glow.spot(bolt.to, 5.0 * strong, view, Vec4::splat(6.0) * strong);
@@ -1444,6 +1480,7 @@ pub(crate) fn draw(
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
     firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
+    tempest::draw(&tempest, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     if sim.world.has_great_shot() {
         let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
         barrage::great_shot(&sim.world, from, fixed.overstep_fraction(), view, &mut glow);
@@ -1507,7 +1544,14 @@ fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &m
             Weapon::Drone => (0.3 * left, (colors.hot * 0.3).extend(1.0) * left),
             Weapon::Spear => (1.5 * left, (colors.hot * 0.5).extend(1.0) * left * left),
             Weapon::Ward => (3.0 + 5.0 * left, (colors.hot * 0.3).extend(1.0) * left * left),
-            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan | Weapon::Blade => (0.0, Vec4::ZERO),
+            Weapon::Beam
+            | Weapon::Coil
+            | Weapon::Rail
+            | Weapon::Arc
+            | Weapon::Fan
+            | Weapon::Hammer
+            | Weapon::Sting
+            | Weapon::Blade => (0.0, Vec4::ZERO),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());

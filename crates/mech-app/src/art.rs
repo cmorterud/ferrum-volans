@@ -471,6 +471,8 @@ struct Act {
     /// How deep the last landing goes, and how long it still holds.
     landing: f32,
     landing_left: f32,
+    /// Seconds for which hammers that have struck stay out.
+    holds: f32,
     /// Seconds for which the guns stay raised.
     aiming: f32,
     /// The nose's rise during a launch, in radians.
@@ -638,6 +640,18 @@ impl Act {
             mech.loadout.weapon(hand) == mech_sim::Weapon::Rotary && (gun.windup > 0 || gun.left > 0)
         });
         toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
+
+        // The springs over the fists. Once they have gone off it stands there for a moment, and gets them back slowly.
+        let drawn = mech.drawn(rig).map_or(0.0, |drawn| drawn.to_num::<f32>());
+        toward(&mut d.drawn, drawn, 16.0, 9.0, seconds);
+        toward(&mut d.leap, if mech.leaps() { 1.0 } else { 0.0 }, 22.0, 5.0, seconds);
+        self.holds -= seconds;
+        // Flung out while they strike, and only stirring before that.
+        let storm = if mech.stings() { 1.0 } else { 0.45 * f32::from(u8::from(mech.storm(rig).is_some())) };
+        toward(&mut d.storm, storm, 9.0, 3.0, seconds);
+        if self.holds <= 0.0 {
+            toward(&mut d.struck, 0.0, 9.0, 3.4, seconds);
+        }
 
         // The gates are heavy, and swing at one pace. The guns behind them spin up as they come out.
         let chest = mech.chest;
@@ -842,10 +856,14 @@ fn pose(
                         act.drive.kick = 0.5;
                     }
                 }
+                EventKind::Hammered { .. } => (act.drive.struck, act.drive.drawn, act.holds) = (1.0, 0.0, 0.16),
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
                 // What falls or rains was fired long ago.
                 EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Drone, .. } => {}
                 EventKind::Pierced { .. } => (act.aiming, act.drive.kick, act.drive.bolt) = (1.4, 2.4, 1.0),
+                // Nobody aims a storm. Only the left arm throws.
+                EventKind::Primed { .. }
+                    if mech.loadout.weapon(Slot::RightHand) == Weapon::Sting && mech.storm(&sim.world.rig(*index)).is_some() => {}
                 EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging | EventKind::Primed { .. } => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
@@ -951,6 +969,7 @@ fn pose(
                     let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
                     spray.dodge(&body, fx, way, 1.0);
                 }
+                EventKind::Leapt { direction } => spray.blast(&body, fx, -vec3(direction), 0.5),
                 EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction), 0.55),
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
@@ -978,7 +997,7 @@ fn pose(
             }
             spray.sparks(&body, fx, body.drive.damage);
             let speed = over.xz().length();
-            if mech.grounded && speed > 35.0 {
+            if mech.grounded && !mech.loadout.floats() && speed > 35.0 {
                 // Skating strikes a few sparks. Digging in from speed strikes a lot.
                 spray.skid(&body, fx, if body.drive.brake > 0.3 { smooth(35.0, 140.0, speed) } else { 0.12 });
             }
@@ -1030,6 +1049,8 @@ fn stand(
         let bared = show(slot == Some(Slot::Torso));
         d.gates = (d.gates + (bared * 2.0 - 1.0) * seconds / (GATES_OPEN * 2.0)).clamp(0.0, 1.0);
         toward(&mut d.chest, 0.35 * bared, 2.0, 2.0, seconds);
+        toward(&mut d.storm, 0.6 * show(slot == Some(Slot::RightHand)), 2.0, 1.5, seconds);
+        let storm = d.storm;
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
         let (gates, chest) = (d.gates, d.chest);
         let (land, skate, charge, hover, launch) = (d.land, d.skate, d.charge, d.hover, d.launch);
@@ -1050,6 +1071,7 @@ fn stand(
             charge,
             hover,
             launch,
+            storm,
             ..default()
         };
         *d = body.drive;

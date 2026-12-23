@@ -1,0 +1,23 @@
+# A shrimp that hits: hunched and humped, four engines on its back, and a hammer the size of a car on each arm. It has
+# to come close to do anything with them, and once it has, whatever it was after flies.
+name = "Thumbsplitter"
+
+[parts]
+head = "gimlet"
+torso = "hogback"
+arms = "pugilist"
+legs = "hobnail"
+engines = "catapult"
+right_hand = "haymaker"
+shoulders = "stampede"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+
+[paint]
+armor = "#1f3f3c"
+accent = "#b8541a"
+bone = "#a9ad8c"
+sensor = "#ff5a2a"
+wear = 0.75
+flame = "#ffb070"
+shots = "#ffc890"

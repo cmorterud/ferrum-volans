@@ -359,6 +359,13 @@ impl Mech {
             };
             return self.place(right, Fp::lit("11.8"), fp_int(-13));
         }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Hammer {
+            // The stub guns over the fists. They go off together, and this is between them.
+            return self.place(Fp::ZERO, fp_int(10), fp_int(-9));
+        }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Sting && hand == Slot::LeftHand {
+            return self.place(Fp::lit("-3.7"), fp_int(10), fp_int(-5));
+        }
         if self.loadout.two_handed() {
             return self.place(Fp::lit("2.5"), Fp::lit("9"), fp_int(-11));
         }

@@ -62,7 +62,10 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
         Weapon::Beam | Weapon::Coil => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
+        // It is heard as it goes off, whether it strikes anything or not.
+        Weapon::Hammer => (Sound::Shell, Sound::Crumple),
         Weapon::Arc => (Sound::Bolt, Sound::Shock),
+        Weapon::Sting => (Sound::Bolt, Sound::Shock),
         Weapon::Fan => (Sound::Fan, Sound::Sear),
         Weapon::Drone => (Sound::Sting, Sound::Round),
         Weapon::Ward => (Sound::Wave, Sound::BigBlast),
@@ -90,8 +93,10 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Shell => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
             Weapon::Coil => tuning.coil_damage,
+            Weapon::Hammer => tuning.hammer_damage,
             Weapon::Rail => tuning.rail_damage,
             Weapon::Arc => tuning.arc_damage,
+            Weapon::Sting => tuning.sting_damage,
             Weapon::Fan => tuning.fan_damage,
             Weapon::Drone => tuning.drone_damage,
             Weapon::Ward => tuning.ward_least,
@@ -239,8 +244,30 @@ impl Director {
                 vec![place(match weapon {
                     Weapon::Fan => Sound::Fan,
                     Weapon::Ward => Sound::Ward,
+                    // Two great springs, drawn over a ratchet.
+                    Weapon::Hammer => {
+                        return vec![place(Sound::GatesClose).pitch(0.8), place(Sound::SpinUp).level(0.6).pitch(1.3)];
+                    }
                     _ => Sound::Crackle,
                 })]
+            }
+            EventKind::Leapt { .. } => vec![place(Sound::Launch).level(0.7).pitch(1.7), place(Sound::GatesOpen).pitch(1.5)],
+            // The hammers, the clap of the air, and iron that rings on.
+            EventKind::Hammered { reach, .. } => {
+                let hard = (0.4 + float(reach) / 60.0).min(1.2);
+                vec![
+                    place(Sound::Crash).level(hard).pitch(0.6),
+                    place(Sound::BigBlast).level(hard).pitch(0.75),
+                    place(Sound::Rail).level(0.5 * hard).pitch(0.5),
+                ]
+            }
+            // Five times a second for as long as it is held, and never quite the same twice.
+            EventKind::Stung { foe, .. } => {
+                let pitch = 1.25 + 0.07 * (world.tick % 7) as f32;
+                vec![place(Sound::Bolt).level(if foe { 0.5 } else { 0.3 }).pitch(pitch)]
+            }
+            EventKind::Hit { weapon: Weapon::Sting, at, .. } => {
+                vec![if mine { place(Sound::Shock).level(0.7) } else { there(Sound::Shock, at).level(0.45) }]
             }
             // A chain of them is one stroke.
             EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
@@ -371,7 +398,7 @@ impl Director {
         for (index, mech) in world.mechs.iter().enumerate() {
             let speed = float(mech.velocity.x).hypot(float(mech.velocity.z));
             // On its thrusters it slides rather than walks.
-            let walks = mech.alive() && mech.grounded && speed > 4.0 && float(mech.thrust) < 0.2;
+            let walks = mech.alive() && mech.grounded && !mech.loadout.floats() && speed > 4.0 && float(mech.thrust) < 0.2;
             if !walks {
                 // The next step comes soon after it starts again.
                 self.walked[index] = PACE * 0.6;
@@ -530,6 +557,11 @@ fn ray(world: &World, index: usize) -> RayLevel {
     if mech.blade.lit() && mech.alive() {
         // A lit blade hums like a beam that is held back, and higher as it heats up.
         return RayLevel { charge: 0.16 + 0.4 * float(mech.blade.heat).powi(2), burn: 0.0 };
+    }
+    if mech.alive()
+        && let Some(left) = mech.storm(&world.rig(index))
+    {
+        return RayLevel { charge: if mech.stings() { 0.45 + 0.15 * float(left) } else { 0.25 }, burn: 0.0 };
     }
     if mech.beam.is_none() || !mech.alive() {
         RayLevel::default()

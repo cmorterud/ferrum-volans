@@ -35,6 +35,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("portcrane", include_str!("../../../designs/portcrane.toml")),
     ("ammonite", include_str!("../../../designs/ammonite.toml")),
     ("hermit", include_str!("../../../designs/hermit.toml")),
+    ("thumbsplitter", include_str!("../../../designs/thumbsplitter.toml")),
+    ("man_o_war", include_str!("../../../designs/man_o_war.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -183,7 +185,7 @@ pub fn hired(role: Role) -> Design {
 }
 
 /// Those among them whose every piece was made for them, around one idea.
-const SIGNATURE: &[&str] = &["Ammonite", "Hermit"];
+const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War"];
 
 /// The designs that come with the game.
 pub fn built_in() -> impl Iterator<Item = Design> {
@@ -620,7 +622,8 @@ mod tests {
         let designs: Vec<Design> = BUILT_IN.iter().map(|(name, _)| Design::find(name).unwrap()).collect();
         assert_eq!((designs[0].loadout, &designs[0].paint), (Loadout::default(), &Paint::default()));
         for (index, design) in designs.iter().enumerate() {
-            assert_eq!(design.name.to_lowercase(), BUILT_IN[index].0);
+            let file = design.name.to_lowercase().replace('-', "_").replace('\'', "");
+            assert_eq!(file, BUILT_IN[index].0);
             assert!(designs[..index].iter().all(|other| other.loadout != design.loadout));
         }
     }

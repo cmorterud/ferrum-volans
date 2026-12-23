@@ -32,7 +32,7 @@ enum Step {
     Card(Place),
 }
 
-use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyC, KeyD, KeyE, KeyH, KeyP, KeyW, ShiftLeft, Space, Tab};
+use KeyCode::{ArrowDown, ArrowRight, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
 use Step::{Card, Free, Hold, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
@@ -48,7 +48,7 @@ fn steps() -> Vec<Step> {
         }
     }
     steps.extend([Press(ArrowDown), Rest(0.4), Press(ArrowRight), Rest(0.4), Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
-    // A short run and a launch, and then the camera goes up by itself.
+    // A short run and a launch, and then the camera leaves the mech and backs away over the rooftops.
     steps.extend([
         Press(Enter),
         Rest(1.4),
@@ -60,18 +60,9 @@ fn steps() -> Vec<Step> {
         Free(KeyE),
         Rest(1.6),
     ]);
-    steps.extend([
-        Free(KeyW),
-        Press(KeyP),
-        Hold(Space),
-        Hold(KeyD),
-        Hold(ShiftLeft),
-        Rest(1.2),
-        Shot("free-camera"),
-        Press(KeyH),
-    ]);
-    steps.extend([Rest(1.0), Shot("nothing-but-the-picture"), Free(Space), Free(KeyD), Hold(KeyC), Rest(0.6), Free(KeyC)]);
-    steps.extend([Free(ShiftLeft), Press(KeyH), Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
+    steps.extend([Free(KeyW), Press(KeyP), Hold(KeyS), Hold(Space), Rest(1.0), Shot("free-camera"), Free(Space), Press(KeyH)]);
+    steps.extend([Rest(1.2), Shot("nothing-but-the-picture"), Free(KeyS), Hold(KeyD), Rest(1.2), Free(KeyD), Press(KeyH)]);
+    steps.extend([Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
     steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Escape), Rest(0.8), Shot("back-from-the-hangar")]);
     steps
 }

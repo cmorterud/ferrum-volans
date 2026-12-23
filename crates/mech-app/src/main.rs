@@ -91,6 +91,8 @@ pub struct Options {
     pub film: bool,
     /// With `tour`, goes to the hangar and nowhere else.
     pub hangar: bool,
+    /// With `tour`, goes from every fight to every other.
+    pub fights: bool,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -131,7 +133,7 @@ fn usage() -> String {
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --fights] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -200,6 +202,7 @@ impl Options {
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
                 "--hangar" => options.hangar = true,
+                "--fights" => options.fights = true,
                 "--no-vsync" => options.no_vsync = true,
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
@@ -249,8 +252,8 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if (options.film || options.hangar) && options.tour.is_none() {
-            return Err("--film and --hangar only work with --tour".into());
+        if (options.film || options.hangar || options.fights) && options.tour.is_none() {
+            return Err("--film, --hangar and --fights only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
@@ -398,6 +401,7 @@ mod tests {
             "--fly",
             "--profile --autotest 30",
             "--film",
+            "--fights",
             "--tour",
             "--tour out --arena colony",
             "--roam --autotest 30",

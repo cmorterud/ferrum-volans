@@ -472,6 +472,8 @@ tuning! {
         lunge_impact = "70", "0" ..= "500" by "2" "impact", "LUNGE: how far it goes toward a stagger";
         lunge_push = "80", "0" ..= "200" by "2" "m/s", "LUNGE: how hard it shoves the target";
         sweep_reach = "24", "5" ..= "100" by "1" "m", "SWEEP: how far it cuts";
+        sweep_step = "18", "0" ..= "100" by "1" "m", "SWEEP: how far out of reach an enemy in front may be for the mech to step in and cut them. 0: never";
+        sweep_speed = "170", "0" ..= "400" by "5" "m/s", "SWEEP: how fast it steps in";
         sweep_arc = "230", "10" ..= "360" by "10" "deg", "SWEEP: how far round it cuts";
         sweep_windup = "0.1334", "0" ..= "2" by "0.0167" "s", "SWEEP: from the press to the blade coming round";
         sweep_time = "0.2", "0.0167" ..= "2" by "0.0167" "s", "SWEEP: how long it takes to come round. It cuts missiles out of the air for as long";

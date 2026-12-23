@@ -308,6 +308,22 @@ impl Menu {
         self.page.is_some()
     }
 
+    /// Whether there is a fight, and nothing on the way to another.
+    pub fn is_away(&self) -> bool {
+        !self.is_open() && self.then.is_none()
+    }
+
+    /// Goes to this fight from wherever it is.
+    pub fn launch(&mut self, place: Place, fight: Fight) {
+        (self.place, self.fight) = (place, fight);
+        self.darken(Then::Launch);
+    }
+
+    /// Leaves the fight for the title.
+    pub fn leave(&mut self) {
+        self.darken(Then::Title);
+    }
+
     pub fn page(&self) -> Option<Page> {
         self.page
     }
@@ -636,8 +652,7 @@ fn watch(
             // On to the next that the same fight fits.
             let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
-            (menu.place, menu.fight) = (next, sim.fight());
-            menu.darken(Then::Launch);
+            menu.launch(next, sim.fight());
         }
         Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
         Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings | Page::Keys)

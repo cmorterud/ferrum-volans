@@ -5,6 +5,8 @@
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
 //! With `--hangar` it only goes through the pages of the hangar.
+//! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
+//! what one place leaves behind must not be taken for a part of the next.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -12,12 +14,12 @@ use crate::camera::ChaseCamera;
 use crate::menu::Menu;
 use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
-use crate::sim::Sim;
+use crate::sim::{Fight, Happened, Sim};
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{MissionKind, Place};
+use mech_sim::{Event, EventKind, MissionKind, Place, PropKind, Vec3Fp};
 use std::time::Duration;
 
 enum Step {
@@ -33,12 +35,19 @@ enum Step {
     Shot(&'static str),
     /// Saves the picture of the place, without what lies on top.
     Card,
-    /// Saves the screen with the place on it, as `deploy-NAME.png`.
+    /// Saves the screen with the place on it, as `deploy-NAME.png`, or `fight-NAME.png` in a fight.
     Page,
+    /// Goes to this fight, and waits until it has begun.
+    Go(Place, Fight),
+    Begun,
+    /// Breaks everything that can be broken.
+    Wreck,
+    /// Leaves the fight for the title.
+    Leave,
 }
 
 use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
-use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Page, Press, Ready, Rest, Shot, Wreck};
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
@@ -164,6 +173,23 @@ fn hangar() -> Vec<Step> {
     steps
 }
 
+/// From every fight to every other. Every third time it goes by the title, as a player does.
+fn fights() -> Vec<Step> {
+    let duels = Place::ALL.map(|place| (place, Fight::Duel));
+    let missions = MissionKind::ALL.map(|kind| (kind.place(), Fight::Mission(kind)));
+    let all: Vec<_> = missions.into_iter().chain([(Place::Colony, Fight::BATTLE)]).chain(duels).collect();
+    // There and back from each to all that come after it.
+    let pairs = all.iter().enumerate().flat_map(|(at, one)| all[at + 1..].iter().flat_map(move |other| [*one, *other]));
+    let mut steps = vec![Ready];
+    for (count, (place, fight)) in pairs.enumerate() {
+        steps.extend([Go(place, fight), Begun, Rest(0.6), Wreck, Rest(0.6), Page]);
+        if count % 3 == 2 {
+            steps.extend([Leave, Ready]);
+        }
+    }
+    steps
+}
+
 #[derive(Resource)]
 struct Tour {
     steps: std::vec::IntoIter<Step>,
@@ -176,7 +202,9 @@ struct Tour {
 
 pub fn plugin(app: &mut App) {
     if app.world().resource::<Options>().tour.is_some() {
-        let mut steps = if app.world().resource::<Options>().hangar { hangar() } else { steps() }.into_iter();
+        let options = app.world().resource::<Options>();
+        let steps = if options.hangar { hangar() } else { steps() };
+        let mut steps = if options.fights { fights() } else { steps }.into_iter();
         app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
             .add_systems(First, pace)
             .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working));
@@ -197,8 +225,9 @@ fn walk(
     mut commands: Commands,
     options: Res<Options>,
     time: Res<Time<Real>>,
-    menu: Res<Menu>,
-    sim: Res<Sim>,
+    mut menu: ResMut<Menu>,
+    mut sim: ResMut<Sim>,
+    mut happened: MessageWriter<Happened>,
     offscreen: Option<Res<Offscreen>>,
     picture: Res<Picture>,
     saving: Query<(), With<Capturing>>,
@@ -257,8 +286,29 @@ fn walk(
         }
         Some(Page) => {
             if !options.film {
-                save(screen(), format!("deploy-{}.png", sim.place().name()));
+                save(screen(), format!("{}-{}.png", if menu.is_away() { "fight" } else { "deploy" }, sim.place().name()));
             }
+            true
+        }
+        Some(Go(place, fight)) => {
+            info!("tour: to the {} in the {}", fight.name(), place.name());
+            menu.launch(*place, *fight);
+            true
+        }
+        Some(Begun) => menu.is_away(),
+        Some(Wreck) => {
+            let world = &mut sim.world;
+            for (prop, (state, what)) in world.props.iter_mut().zip(world.arena.props()).enumerate() {
+                if !state.broken && what.kind != PropKind::Section {
+                    state.broken = true;
+                    let kind = EventKind::PropBroken { prop, at: what.solid.middle(), way: Vec3Fp::ZERO };
+                    happened.write(Happened(Event { mech: 0, kind }));
+                }
+            }
+            true
+        }
+        Some(Leave) => {
+            menu.leave();
             true
         }
         Some(Card) => {

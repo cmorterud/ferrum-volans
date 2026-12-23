@@ -787,7 +787,8 @@ impl World {
                 sum.add(i64::from(nerve.dashed));
             }
             if *blade != Blade::default() {
-                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, reels, rest, cut } = blade;
+                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, reels, rest, cut, step } =
+                    blade;
                 sum.add(*stance as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
                 sum.add(target.map_or(-1, i64::from));
@@ -796,6 +797,7 @@ impl World {
                 }
                 sum.fp(*heat);
                 sum.fp(*rush);
+                sum.fp(*step);
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));

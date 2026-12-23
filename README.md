@@ -141,7 +141,7 @@ breathe, and half a second later the blade catches fire.
   It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
   it, and whoever hits nothing is left sliding for a moment.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
-  out of the air.
+  out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
@@ -557,6 +557,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   be taken anew when the place or its view changes. They are JPEGs, 1600x900 and 480x270.
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
   it needs no screen, and with `--hangar` it only shows the pages of the hangar.
+- `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
+  anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
+  can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
 - The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.

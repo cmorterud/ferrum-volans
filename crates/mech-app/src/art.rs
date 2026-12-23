@@ -76,7 +76,9 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(ArtPlugin)
         .init_resource::<Owed>()
         .init_resource::<SkyLight>()
-        .add_systems(PreUpdate, (move_on, bring_in).chain().after(bevy::input::InputSystems))
+        // After whatever may go to another place, or what stood in the last one would be drawn once more, with the
+        // world of the next.
+        .add_systems(PreUpdate, (move_on, bring_in).chain().after(menu::Working))
         .add_systems(Update, dress_camera.run_if(resource_changed::<Look>).before(Draw::Mech))
         .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
@@ -416,7 +418,7 @@ fn rebuild(
         }
         recruit(&mut commands, root.0, &mut workshop, made, mech);
     }
-    for (entity, mut drawn, made, body) in &mut bodies {
+    for (entity, mut drawn, made, body) in bodies.iter_mut().filter(|(_, drawn, ..)| fight.has(drawn.mech)) {
         let wanted = Made::of(&designs, fight, drawn.mech);
         if *made == wanted {
             continue;
@@ -691,8 +693,8 @@ impl Act {
         let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
         if blade.open() {
             self.aiming = 0.0;
-            if lunges {
-                toward(&mut d.launch, 0.8, 40.0, 40.0, seconds);
+            if lunges || blade.steps_in().is_some() {
+                toward(&mut d.launch, if lunges { 0.8 } else { 0.45 }, 40.0, 40.0, seconds);
             }
         }
 
@@ -1117,6 +1119,11 @@ fn pose(
                 EventKind::BladeSwung { strike: Strike::Lunge } => {
                     spray.dodge(&body, fx, vec3(mech.blade.way), 1.0);
                 }
+                EventKind::BladeSwung { strike: Strike::Sweep } => {
+                    if let Some(step) = mech.blade.steps_in() {
+                        spray.dodge(&body, fx, vec3(step).normalize_or_zero(), 0.55);
+                    }
+                }
                 // It throws out a good deal more, all at once.
                 EventKind::WellTimed => spray.blast(&body, fx, engines.exhaust, 0.45),
                 EventKind::QuickBoost { direction } => {
@@ -1254,7 +1261,7 @@ fn stand(
 
 /// Says what the engines of each mech burn in.
 fn kindle(sim: Res<Sim>, designs: Res<Designs>, mut bodies: Query<&mut Drawn>) {
-    for mut drawn in &mut bodies {
+    for mut drawn in bodies.iter_mut().filter(|drawn| sim.fight().has(drawn.mech)) {
         drawn.spray.burns = Burns(designs.paint(sim.fight().role(drawn.mech)).and_then(Paint::flame));
     }
 }

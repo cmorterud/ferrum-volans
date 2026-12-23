@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, MissionKind, Pilot, Place, Slot, Solid, Tuning, Vec3Fp, Weapon, World,
-    fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Pilot, Place, Slot, Solid, Tuning, Vec3Fp, Weapon,
+    World, fp_int,
 };
 
 fn on() -> Tuning {
@@ -174,6 +174,30 @@ fn a_dash_lends_a_shot_no_more_than_boosting_does() {
         }
     }
     assert!(most[0] == 0.0 && (0.3..0.35).contains(&most[1]), "{most:?}");
+}
+
+#[test]
+fn the_lesser_bots_get_less_out_of_it_than_a_player() {
+    // What speed adds to a shot, and what is taken off a spear.
+    let extra = |level: Level| {
+        let mut world = facing(300);
+        world.set_level(0, level);
+        world.mechs[0].nerve.charge = Fp::ONE;
+        let mut extra = [0.0_f32; 2];
+        for tick in 0..60 {
+            world.mechs[0].nerve.momentum = Fp::ONE;
+            let fire = Buttons::CANNON.with(Buttons::REPRISAL);
+            let mine = Input { buttons: if tick == 0 { fire } else { Buttons::default() }, ..AHEAD };
+            world.step(&[mine, still(0x8000)]);
+            for shot in &world.projectiles {
+                extra[usize::from(shot.weapon == Weapon::Spear)] = shot.power.to_num();
+            }
+        }
+        extra
+    };
+    let [easy, normal, hard] = Level::ALL.map(extra);
+    assert!(hard[0] > 0.0 && hard[1] > 0.0 && normal[0] == 0.0 && easy[0] == 0.0, "{easy:?} {normal:?} {hard:?}");
+    assert!(easy[1] < normal[1] && normal[1] < 0.0, "{easy:?} {normal:?}");
 }
 
 #[test]

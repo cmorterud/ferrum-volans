@@ -8,6 +8,7 @@
 //! All of it is behind one switch, `nerve_on` in the [`Tuning`]. With that at 0 nothing in here does anything.
 
 use crate::combat::{Projectile, Weapon};
+use crate::level::Level;
 use crate::loadout::CHEST;
 use crate::math::{Fp, FpWide, Vec3Fp, approach, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul};
 use crate::mech::Mech;
@@ -129,7 +130,11 @@ impl World {
         let from = self.clear_of_walls(index, at);
         self.send_off(index, Weapon::Spear, CHEST as u8, from, way.scaled(LEAVES) + carried);
         let target = main.map(|main| self.share_out(index, main, number, most, FINDS));
-        self.projectiles.last_mut().expect("just sent off").target = target;
+        // There are as many of a lesser bot, and each does less.
+        let less = mul(tuning.reprisal_damage, Fp::ONE - self.rewarded(index));
+        let spear = self.projectiles.last_mut().expect("just sent off");
+        spear.target = target;
+        spear.power -= less;
     }
 
     /// The middle of a reprisal: what is locked, or else whoever is nearest the middle of the view.
@@ -173,10 +178,12 @@ impl World {
 
     /// What the speed of whoever deals this damage adds to it.
     pub(crate) fn speed_adds(&self, by: usize, damage: Fp) -> Fp {
-        if !self.tuning.rewards_nerve() {
+        // It is there to reward a player, so the lesser bots go without.
+        if !self.tuning.rewards_nerve() || self.level(by) != Level::Hard {
             return Fp::ZERO;
         }
-        self.mechs.get(by).map_or(Fp::ZERO, |mech| mul(damage, mul(mech.nerve.momentum, self.tuning.momentum_most / 100)))
+        let most = self.tuning.momentum_most / 100;
+        self.mechs.get(by).map_or(Fp::ZERO, |mech| mul(damage, mul(mech.nerve.momentum, most)))
     }
 
     /// How much faster than from a mech that stands this shot hits, as a share of its damage.
@@ -185,7 +192,7 @@ impl World {
             return Fp::ZERO;
         }
         let whole = self.blow_of(shot).damage;
-        shot.power / (whole - shot.power).max(Fp::ONE)
+        (shot.power / (whole - shot.power).max(Fp::ONE)).max(Fp::ZERO)
     }
 
     /// Whether somebody's reprisal is about to come for this unit, or is on its way to it.

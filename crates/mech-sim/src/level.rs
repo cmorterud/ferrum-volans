@@ -89,9 +89,23 @@ impl Level {
             Self::Hard => Fp::ZERO,
         }
     }
+
+    /// How much of a reprisal's damage one from a bot of this level does, as a share.
+    fn rewards(self, tuning: &Tuning) -> Fp {
+        match self {
+            Self::Easy => tuning.easy_reprisal / 100,
+            Self::Normal => tuning.normal_reprisal / 100,
+            Self::Hard => Fp::ONE,
+        }
+    }
 }
 
 impl World {
+    /// What share of its damage a reprisal of this mech does.
+    pub(crate) fn rewarded(&self, mech: usize) -> Fp {
+        self.level(mech).rewards(&self.tuning)
+    }
+
     /// How well this mech is played, if by a bot.
     pub fn level(&self, mech: usize) -> Level {
         self.levels.get(mech).copied().unwrap_or_default()

@@ -397,6 +397,7 @@ tuning! {
         normal_attack = "9", "0.5" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it attacks before it holds its fire";
         normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
         normal_nerve = "4", "0" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it takes to use the reprisal it has ready";
+        normal_reprisal = "30", "0" ..= "200" by "5" "%", "NORMAL: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
         easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
         easy_aim = "80", "10" ..= "1000" by "10" "deg/s", "EASY: how fast the bot turns its aim";
         easy_dodge = "15", "0" ..= "100" by "5" "%", "EASY: how often it tries to dodge";
@@ -406,6 +407,7 @@ tuning! {
         easy_attack = "7", "0.5" ..= "60" by "0.5" "s", "EASY: how long, on average, it attacks before it holds its fire";
         easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
         easy_nerve = "9", "0" ..= "60" by "0.5" "s", "EASY: how long, on average, it takes to use the reprisal it has ready";
+        easy_reprisal = "10", "0" ..= "200" by "5" "%", "EASY: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
     }
     battle {
         battle_strength = "200", "1" ..= "2000" by "5" "", "What each side can lose before it has lost: a full mech is 4 and a light one 1. From the next restart";

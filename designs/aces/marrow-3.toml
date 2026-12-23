@@ -1,0 +1,34 @@
+# The door is back, and there is something behind it.
+name = "Open House"
+
+[parts]
+torso = "portcullis"
+engines = "thunderhead"
+right_hand = "sunspear"
+shoulders = "hammerfall"
+left_hand = "thresher"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+
+[paint]
+armor = "#7c2f22"
+accent = "#d8cdb4"
+bone = "#2b2622"
+sensor = "#ffe08a"
+flame = "#ffb23e"
+shots = "#ff8a3c"
+wear = 0.6
+weather = "soot"
+pattern = "hazard"
+second = "#d8cdb4"
+
+[paint.arms]
+armor = "#d8cdb4"
+pattern = "plain"
+
+[marks]
+name = "Marrow"
+number = 3
+emblem = "antlers"
+emblem_on = "both"
+color = "#d8cdb4"

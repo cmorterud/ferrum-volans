@@ -7,15 +7,18 @@ use crate::editor::Editor;
 use crate::menu::Menu;
 use crate::sim::{Fight, Happened, PLAYER, Sim};
 use bevy::prelude::*;
-use mech_sim::EventKind;
+use mech_sim::{Ace, EventKind};
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "record.toml";
 
 #[derive(Resource, Default)]
-struct Record {
+pub struct Record {
     wins: u32,
+    /// How often each ace has been beaten, by [`Ace::id`], which says what they come in the next time.
+    aces: BTreeMap<String, u32>,
     /// Where it is kept, if it is.
     file: Option<PathBuf>,
 }
@@ -24,7 +27,7 @@ impl Record {
     fn kept_in(folder: &Path) -> Self {
         let file = folder.join(FILE);
         match read(&file) {
-            Ok(wins) => Self { wins, file: Some(file) },
+            Ok((wins, aces)) => Self { wins, aces, file: Some(file) },
             Err(why) => {
                 // Whatever is in there is worth more than a few new wins.
                 warn!("{}: {why}. Wins are not kept until it is mended or gone", file.display());
@@ -33,10 +36,30 @@ impl Record {
         }
     }
 
+    pub fn beaten(&self, ace: Ace) -> u32 {
+        self.aces.get(ace.id()).copied().unwrap_or(0)
+    }
+
     fn win(&mut self) {
+        // Without a file nothing is kept.
+        self.wins += u32::from(self.file.is_some());
+        self.save();
+    }
+
+    /// An ace got away once more. Whoever did it, they come back in something else.
+    fn beat(&mut self, ace: Ace, beaten: u32) {
+        self.aces.insert(ace.id().into(), beaten);
+        self.save();
+    }
+
+    fn save(&self) {
         let Some(file) = &self.file else { return };
-        self.wins += 1;
-        let text = toml::Table::from_iter([("wins".into(), toml::Value::from(self.wins))]).to_string();
+        let mut table = toml::Table::from_iter([("wins".into(), self.wins.into())]);
+        if !self.aces.is_empty() {
+            let aces = self.aces.iter().map(|(ace, beaten)| (ace.clone(), (*beaten).into()));
+            table.insert("beaten".into(), toml::Table::from_iter(aces).into());
+        }
+        let text = table.to_string();
         let folder = file.parent().expect("a file in a folder");
         if let Err(why) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(file, text)) {
             warn!("could not save {}: {why}", file.display());
@@ -44,15 +67,21 @@ impl Record {
     }
 }
 
-fn read(file: &Path) -> Result<u32, String> {
+/// The wins, and how often each ace was beaten.
+fn read(file: &Path) -> Result<(u32, BTreeMap<String, u32>), String> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
-        Err(why) if why.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(why) if why.kind() == ErrorKind::NotFound => return Ok(default()),
         Err(why) => return Err(why.to_string()),
     };
     let table: toml::Table = text.parse().map_err(|why| format!("{why}"))?;
-    let wins = table.get("wins").and_then(toml::Value::as_integer);
-    wins.and_then(|wins| u32::try_from(wins).ok()).ok_or("wins has to be a whole number".into())
+    let number = |value: &toml::Value| value.as_integer().and_then(|number| u32::try_from(number).ok());
+    let wins = table.get("wins").and_then(number).ok_or("wins has to be a whole number")?;
+    let aces = match table.get("beaten") {
+        None => Some(BTreeMap::new()),
+        Some(beaten) => beaten.as_table().and_then(|all| all.iter().map(|(ace, n)| Some((ace.clone(), number(n)?))).collect()),
+    };
+    Ok((wins, aces.ok_or("beaten has to have a whole number for each ace")?))
 }
 
 pub fn plugin(app: &mut App) {
@@ -60,7 +89,7 @@ pub fn plugin(app: &mut App) {
     let record = match (options.as_new(), options.hangar) {
         (false, _) => Record::kept_in(GARAGE.as_ref()),
         // A few to show what they look like.
-        (true, true) => Record { wins: 23, file: None },
+        (true, true) => Record { wins: 23, ..default() },
         (true, false) => Record::default(),
     };
     app.insert_resource(record).add_systems(Update, (count, paint_on).chain());
@@ -69,7 +98,11 @@ pub fn plugin(app: &mut App) {
 /// In a duel it is a win to destroy the rival, and in a battle to be on the side that is left.
 fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMut<Record>, mut was_won: Local<bool>) {
     for Happened(event) in happened.read() {
-        let beaten = matches!(event.kind, EventKind::Destroyed { by: PLAYER }) && event.mech != PLAYER;
+        let beaten = matches!(event.kind, EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER })
+            && event.mech != PLAYER;
+        if let (EventKind::Withdrew { .. }, Some((ace, beaten))) = (event.kind, sim.ace()) {
+            record.beat(ace, beaten);
+        }
         if beaten && sim.fight() == Fight::Duel && sim.world.is_mech(event.mech) {
             record.win();
         }
@@ -118,6 +151,14 @@ mod tests {
         app.update();
         assert_eq!(wins(&app), (2, 2));
         assert_eq!(Record::kept_in(&folder).wins, 2);
+
+        // An ace who gets away is a win as well, and is remembered by name.
+        let sim = Sim::new(default(), Fight::Duel, default(), &[default(); 2]).against(Some(Ace::Odile), 4);
+        app.insert_resource(sim);
+        app.world_mut().write_message(Happened(Event { mech: 1, kind: EventKind::Withdrew { by: PLAYER } }));
+        app.update();
+        let kept = Record::kept_in(&folder);
+        assert_eq!((kept.wins, kept.beaten(Ace::Odile), kept.beaten(Ace::Marrow)), (3, 4, 0));
 
         // What can't be read is left alone.
         std::fs::write(folder.join(FILE), "wins = \"many\"").unwrap();

@@ -16,13 +16,14 @@ use crate::editor::{self, Editor};
 use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::Look;
+use crate::record::Record;
 use crate::sim::{Fight, Sim};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Level, MissionKind, Place};
+use mech_sim::{Ace, Level, MissionKind, Place};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -60,6 +61,8 @@ pub enum Row {
     Quit,
     Place,
     Enemy,
+    /// Who it is, for a duel: the bot, or one of the aces.
+    Rival,
     /// How well the bot plays, for a duel.
     Level,
     Go,
@@ -86,7 +89,7 @@ impl Page {
     pub fn rows(self, fight: Fight) -> &'static [Row] {
         match self {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
-            Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Level, Row::Hangar, Row::Go],
+            Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
@@ -98,6 +101,17 @@ impl Page {
         }
     }
 }
+
+/// Who there is to fight: the bot, in the mech that was picked for it, and the aces.
+pub const RIVALS: [Option<Ace>; Ace::ALL.len() + 1] = {
+    let mut all = [None; Ace::ALL.len() + 1];
+    let mut at = 0;
+    while at < Ace::ALL.len() {
+        all[at + 1] = Some(Ace::ALL[at]);
+        at += 1;
+    }
+    all
+};
 
 /// What happens once the screen is dark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +139,8 @@ pub struct Menu {
     pub place: Place,
     pub fight: Fight,
     pub level: Level,
+    /// The ace in the bot's place, for a duel.
+    pub rival: Option<Ace>,
     /// What was picked on the other page, while a mission is.
     aside: Option<(Place, Fight)>,
     /// Seconds since the page was opened, and since the place was picked.
@@ -161,6 +177,7 @@ impl Default for Menu {
             place: Place::default(),
             fight: Fight::default(),
             level: Level::Normal,
+            rival: None,
             aside: None,
             opened: 0.0,
             picked: 0.0,
@@ -196,11 +213,12 @@ pub fn plugin(app: &mut App) {
         app.init_resource::<Kept>();
         return;
     }
-    let (place, fight, level) = (options.arena, options.fight, options.level);
+    let (place, fight, level, ace) = (options.arena, options.fight, options.level, options.ace);
     let (straight, as_new) = (options.straight(), options.as_new());
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     menu.level = level.unwrap_or(menu.level);
+    menu.rival = ace;
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -231,12 +249,18 @@ pub fn on_stage(menu: Res<Menu>, editor: Res<Editor>) -> bool {
 }
 
 /// Behind the title there is only the player's mech, and what was picked the last time.
-fn first_place(menu: Res<Menu>, designs: Res<Designs>, mut sim: ResMut<Sim>) {
+fn first_place(menu: Res<Menu>, designs: Res<Designs>, record: Res<Record>, mut sim: ResMut<Sim>) {
     let fight = if menu.home == Page::Title { Fight::Roam } else { menu.fight };
-    *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
+    *sim = menu.begins(fight, &sim, &designs, &record);
 }
 
 impl Menu {
+    /// This kind of fight at the chosen place, against whoever was picked.
+    fn begins(&self, fight: Fight, last: &Sim, designs: &Designs, record: &Record) -> Sim {
+        let beaten = self.rival.map_or(0, |ace| record.beaten(ace));
+        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(self.rival, beaten)
+    }
+
     pub fn is_open(&self) -> bool {
         self.page.is_some()
     }
@@ -326,6 +350,13 @@ impl Menu {
         }
     }
 
+    fn pick_rival(&mut self, rival: Option<Ace>) {
+        if self.rival != rival {
+            self.rival = rival;
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
     /// Goes round, as there are only a few.
     fn next_level(&mut self, steps: i32) {
         let at = Level::ALL.iter().position(|level| *level == self.level).unwrap_or(0) as i32 + steps;
@@ -350,13 +381,18 @@ impl Menu {
                     0
                 }
             }
-            // The places are above everything else, which stands side by side. A step to the side goes through the
-            // fights, so the way on from there to the bot's level is down.
-            Some(Page::Deploy) => match rows[self.row] {
-                Row::Place => 1,
-                Row::Enemy if down > 0 && rows[2] == Row::Level => 2,
-                _ => 0,
-            },
+            // Three lines: the places, then the fight and the way into it, and for a duel who it is against.
+            Some(Page::Deploy) => {
+                let on = |row: Row| rows.iter().position(|other| *other == row);
+                let lines = [Some(0), Some(1), on(Row::Rival)];
+                let line = match rows[self.row] {
+                    Row::Place => 0,
+                    Row::Rival | Row::Level => 2,
+                    _ => 1,
+                };
+                let count = lines.iter().flatten().count() as i32;
+                lines[(line + down).rem_euclid(count) as usize].unwrap_or(0)
+            }
             _ => (self.row as i32 + down).rem_euclid(rows.len() as i32) as usize,
         });
     }
@@ -385,9 +421,17 @@ impl Menu {
             }
             Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(if steps > 0 { 2 } else { 1 }),
             Some(Row::Level) if self.page == Some(Page::Pause) => self.next_level(steps),
-            Some(Row::Level | Row::Hangar) if self.page == Some(Page::Deploy) => {
-                self.go_to(if steps > 0 { row + 1 } else { row - 1 })
+            Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
+            // The same as with the fights: through all of them, and on to the level.
+            Some(Row::Rival) => {
+                let at = RIVALS.iter().position(|rival| *rival == self.rival).unwrap_or(0) as i32 + steps;
+                match usize::try_from(at).ok().map(|at| RIVALS.get(at)) {
+                    Some(Some(rival)) => self.pick_rival(*rival),
+                    Some(None) => self.go_to(row + 1),
+                    None => {}
+                }
             }
+            Some(Row::Level) if steps < 0 => self.go_to(row - 1),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
                 knobs.turn(settings::ALL[*which].0, steps);
@@ -408,7 +452,10 @@ impl Menu {
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
-            Row::Enemy | Row::Mission => self.go_to(self.rows().len() - 1),
+            Row::Enemy | Row::Rival | Row::Mission => {
+                let go = self.rows().iter().position(|row| *row == Row::Go);
+                self.go_to(go.unwrap_or(row));
+            }
             Row::Level => self.next_level(1),
             Row::Go => self.darken(Then::Launch),
             Row::Resume => self.darken(Then::Play),
@@ -443,6 +490,7 @@ fn watch(
     look: Res<Look>,
     loading: Res<Loading>,
     designs: Res<Designs>,
+    record: Res<Record>,
     mut editor: ResMut<Editor>,
     mut controls: ResMut<Controls>,
     mut sim: ResMut<Sim>,
@@ -491,7 +539,7 @@ fn watch(
         {
             // The guns of a mission are a part of what there is to see.
             let fight = if menu.page == Some(Page::Mission) { menu.fight } else { Fight::Roam };
-            *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
+            *sim = menu.begins(fight, &sim, &designs, &record);
         }
         _ => {}
     }
@@ -501,6 +549,7 @@ fn watch(
 fn pass(
     time: Res<Time<Real>>,
     designs: Res<Designs>,
+    record: Res<Record>,
     mut menu: ResMut<Menu>,
     mut editor: ResMut<Editor>,
     mut sim: ResMut<Sim>,
@@ -524,7 +573,7 @@ fn pass(
     match then {
         Then::Launch => {
             let there = menu.is_live();
-            *sim = Sim::new(menu.place, menu.fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
+            *sim = menu.begins(menu.fight, &sim, &designs, &record);
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
             if there {
                 play(menu, &mut controls);
@@ -546,7 +595,7 @@ fn pass(
         Then::Title => {
             menu.place = sim.place();
             menu.put_back();
-            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts()).at(menu.level);
+            *sim = menu.begins(Fight::Roam, &sim, &designs, &record);
             controls.away = false;
             (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
             menu.open(Page::Title);
@@ -599,6 +648,7 @@ fn point(
                 match menu.rows()[row] {
                     Row::Place => menu.pick_place(Place::ALL[choice]),
                     Row::Mission => menu.pick_mission(MissionKind::ALL[choice]),
+                    Row::Rival => menu.pick_rival(RIVALS[choice]),
                     _ => menu.pick_fight(Fight::ALL[choice]),
                 }
             }
@@ -678,6 +728,7 @@ mod tests {
                 .insert_resource(Sim::new(default(), Fight::Roam, default(), &[default()]))
                 .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
                 .init_resource::<Loading>()
+                .init_resource::<Record>()
                 .init_resource::<Editor>()
                 .init_resource::<Controls>()
                 .init_resource::<ViewTuning>()
@@ -839,8 +890,13 @@ mod tests {
         assert_eq!(play.row(), Row::Hangar);
         play.taps([DPadLeft, DPadLeft, DPadLeft]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Duel));
-        play.taps([DPadDown, DPadRight, DPadLeft]);
-        assert_eq!(play.row(), Row::Level);
+        play.tap(DPadDown);
+        assert_eq!((play.row(), play.menu().rival), (Row::Rival, None));
+        play.taps([DPadRight; RIVALS.len()]);
+        assert_eq!((play.row(), play.menu().rival), (Row::Level, RIVALS[RIVALS.len() - 1]));
+        play.taps([DPadLeft; RIVALS.len()]);
+        assert_eq!((play.row(), play.menu().rival), (Row::Rival, None));
+        play.taps([DPadRight; RIVALS.len()]);
         play.taps([South, South]);
         assert_eq!(play.menu().level, Level::Easy, "round from hard");
         play.tap(Start);
@@ -853,6 +909,30 @@ mod tests {
         assert!(play.is_on() && play.sim().world.level(1) == Level::Hard);
         assert_eq!(play.sim().world.mechs[1].kills, 3, "the same fight goes on");
         assert_eq!(play.sim().world.level(0), Level::Hard);
+    }
+
+    #[test]
+    fn an_ace_is_picked_and_fought_and_is_gone_with_the_duel() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown, DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().rival), (Row::Rival, Some(Ace::Marrow)));
+        assert!(play.sim().ace().is_none(), "only their name so far");
+        play.tap(South);
+        assert_eq!(play.row(), Row::Go);
+        play.tap(South);
+        assert!(play.is_on() && play.sim().ace() == Some((Ace::Marrow, 0)));
+        assert_eq!(play.sim().world.level(1), Level::Normal, "an ace has the level that was picked");
+        // Changing one's own mech doesn't send them away.
+        let kestrel = crate::design::Design::find("kestrel").unwrap().loadout;
+        let refit = |play: &mut Play| play.app.world_mut().resource_mut::<Sim>().refit(&[kestrel, kestrel]);
+        assert!(refit(&mut play) && play.sim().ace().is_some() && !refit(&mut play));
+
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South, South, DPadDown]);
+        assert!(play.sim().ace().is_none() && play.menu().rival == Some(Ace::Marrow), "picked for the next time");
+        play.taps([DPadRight, Start]);
+        assert!(play.is_on() && play.sim().fight() == Fight::BATTLE && play.sim().ace().is_none());
     }
 
     #[test]

@@ -96,12 +96,22 @@ impl Controls {
         self.stale = Buttons(!0);
     }
 
+    #[cfg(test)]
+    pub fn tap(&mut self, button: Buttons) {
+        self.tapped = self.tapped.with(button);
+    }
+
+    /// Whether the player wants to get on with it. A scripted run always sees all there is.
+    pub fn cuts_short(&self, pressed: Buttons) -> bool {
+        !self.scripted && pressed != Buttons::default()
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
             let input = if let Some(mission) = &world.mission {
                 // One that gets to the end.
-                let seed = if mission.kind == MissionKind::Perigee { 37 } else { 1 };
+                let seed = if mission.kind == MissionKind::Perigee { 9 } else { 1 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
             } else if world.tick < autotest::SCRIPT && world.battle.is_none() {
                 autotest::script(world.tick)

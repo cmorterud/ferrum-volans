@@ -69,6 +69,16 @@ fn steps() -> Vec<Step> {
     steps.extend([
         Press(ArrowDown),
         Rest(0.4),
+        // One of the aces, and back to the bot.
+        Press(ArrowDown),
+        Rest(0.4),
+        Press(ArrowRight),
+        Rest(0.4),
+        Shot("ace-chosen"),
+        Press(ArrowLeft),
+        Rest(0.2),
+        Press(ArrowUp),
+        Rest(0.2),
         Press(ArrowRight),
         Rest(0.4),
         Shot("battle-chosen"),

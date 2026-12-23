@@ -2,16 +2,17 @@
 //! changes. What lights up, fades in or slides is moved along in every frame.
 
 use super::view::{self, Pictures, SHAPE};
-use super::{Menu, Page, Press, Row, settings};
+use super::{Menu, Page, Press, RIVALS, Row, settings};
 use crate::Draw;
 use crate::NAME;
+use crate::aces::billing;
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::sim::{Fight, Sim};
 use bevy::prelude::*;
 use bevy::text::{LetterSpacing, LineHeight};
 use bevy::ui::UiTransform;
-use mech_sim::{Level, MissionKind, Place};
+use mech_sim::{Ace, Level, MissionKind, Place};
 use settings::{Knobs, Reading};
 
 /// Paint on a hull: bone white, and the orange of the markings on the deck.
@@ -180,6 +181,9 @@ struct Shows {
     place: Place,
     fight: Fight,
     level: Level,
+    rival: Option<Ace>,
+    /// Who is being fought, under a pause, and which of their mechs they have.
+    against: Option<(Ace, u32)>,
     /// What is being fought, under a pause.
     now: Fight,
     designs: [String; 2],
@@ -220,6 +224,8 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
+        rival: menu.rival,
+        against: sim.ace(),
         now: sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
         settings: match page {
@@ -311,7 +317,10 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         _ => view::showing(shows.place).name,
     };
     let against = match shows.now {
-        Fight::Duel => format!("Against the {}", shows.designs[1]),
+        Fight::Duel => match shows.against {
+            Some((ace, _)) => format!("Against {}", billing(ace).name),
+            None => format!("Against the {}", shows.designs[1]),
+        },
         Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
@@ -341,7 +350,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Back => ("Back", "Your settings are kept".into()),
         Row::Level => (level(shows.level).1, format!("{}. Enter or A changes it", level(shows.level).2)),
-        Row::Place | Row::Mission | Row::Enemy | Row::Go | Row::Setting(_) => ("", String::new()),
+        Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) => ("", String::new()),
     }
 }
 
@@ -417,7 +426,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let row = index(Row::Enemy);
             for (choice, fight) in Fight::ALL.into_iter().enumerate().filter(|(_, fight)| fight.fits(shows.place)) {
                 let (name, about) = match fight {
-                    Fight::Duel => ("One enemy", format!("A bot in the {}", shows.designs[1])),
+                    Fight::Duel => ("Duel", "One enemy in a full mech".into()),
                     Fight::Battle { full, light } => ("Battle", format!("{full} mechs and {light} light ones a side")),
                     Fight::Roam => ("No enemy", "Free roam: look around".into()),
                     Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
@@ -427,12 +436,6 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                 plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 244.0);
             }
             plates.spawn(Node { width: px(8), ..default() });
-            if shows.fight == Fight::Duel {
-                let row = index(Row::Level);
-                let part = Part::new(On::Row(row), 0.21).fill(PLATE, PLATE_LIT);
-                let name = level(shows.level).0;
-                plate(plates, letters, Press::Row(row), part, [name, "How well the bot plays"], [FAINT, BONE], 190.0);
-            }
             let row = index(Row::Hangar);
             let part = Part::new(On::Row(row), 0.23).fill(PLATE, PLATE_LIT);
             plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 190.0);
@@ -441,6 +444,9 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let where_to = if shows.fight == Fight::Roam { "Look around" } else { "Fight" };
             plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 190.0);
         });
+        if shows.fight == Fight::Duel {
+            low.spawn(line()).with_children(|plates| against(plates, letters, shows));
+        }
         foot(low, letters, shows);
     });
 }
@@ -541,6 +547,25 @@ fn plate(
         plate.spawn((Text::new(name.to_uppercase()), letters.strong(26.0), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
         plate.spawn((Text::new(about), letters.plain(17.0), TextColor(NOTHING), ink));
     });
+}
+
+/// Who a duel is against, and how well they play.
+fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("a duel has both");
+    let row = index(Row::Rival);
+    for (choice, rival) in RIVALS.into_iter().enumerate() {
+        let (name, about) = match rival {
+            None => ("The bot", format!("In the {}", shows.designs[1])),
+            Some(ace) => (billing(ace).name, billing(ace).fights.into()),
+        };
+        let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
+        plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], 176.0);
+    }
+    plates.spawn(Node { width: px(8), ..default() });
+    let row = index(Row::Level);
+    let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
+    let name = level(shows.level).0;
+    plate(plates, letters, Press::Row(row), part, [name, "How well they play"], [FAINT, BONE], 176.0);
 }
 
 fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
@@ -669,6 +694,7 @@ fn light(
         On::Choice(row, choice) => match menu.rows().get(row) {
             Some(Row::Place) => menu.place.index() == choice,
             Some(Row::Mission) => menu.fight == Fight::Mission(MissionKind::ALL[choice]),
+            Some(Row::Rival) => menu.rival == RIVALS[choice],
             _ => menu.fight == Fight::ALL[choice],
         },
     };
@@ -832,6 +858,8 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
+            rival: None,
+            against: None,
             now: Fight::Duel,
             designs: ["Kestrel".into(), "Juggernaut".into()],
             settings: Vec::new(),

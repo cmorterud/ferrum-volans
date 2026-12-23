@@ -1,13 +1,14 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
+use crate::aces;
 use crate::design::{self, Designs};
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop,
-    Tuning, Unit, World as SimWorld,
+    Ace, Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND,
+    Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -118,7 +119,12 @@ pub struct Sim {
     bots: Vec<Bot>,
     /// A mission as it was when the last of its goals was reached, to go on from.
     kept: Option<(SimWorld, Vec<Bot>)>,
+    /// Whether the player has yet to see an ace arrive.
+    opens: bool,
 }
+
+/// How many ticks the look at an ace takes that a duel against them begins with.
+const OPENING: u32 = 135;
 
 impl Sim {
     /// The player's mech is made of the first loadout and the rival's of the second, and bots drive all but
@@ -147,6 +153,7 @@ impl Sim {
             level: Level::Hard,
             bots,
             kept: None,
+            opens: false,
         }
     }
 
@@ -154,6 +161,27 @@ impl Sim {
     pub fn at(mut self, level: Level) -> Self {
         self.set_level(level);
         self
+    }
+
+    /// The same with this ace in the bot's place, who has been beaten so many times before. Only in a duel.
+    pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
+        if let (Some(ace), Fight::Duel) = (ace, self.fight) {
+            self.world.cast(1, ace, &aces::loadouts(ace), beaten);
+            self.before.clone_from(&self.world.mechs);
+            self.opens = true;
+        }
+        self
+    }
+
+    /// The ace who is there in the bot's place, and how often they have been beaten.
+    pub fn ace(&self) -> Option<(Ace, u32)> {
+        self.world.rival(self.fight.lead(1)).map(|rival| (rival.ace, rival.beaten))
+    }
+
+    /// The mech of the ace who is being looked at as they arrive, and how much of that is over, from 0 to 1.
+    pub fn watching(&self) -> Option<(usize, f32)> {
+        let over = self.world.tick as f32 / OPENING as f32;
+        (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
     }
 
     /// Takes effect at once, in the middle of a fight too. Only a duel has levels: in a battle and in a mission
@@ -177,7 +205,12 @@ impl Sim {
     pub fn restart(&mut self) {
         let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
         let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
-        *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts).at(self.level);
+        self.start_over(&loadouts);
+    }
+
+    fn start_over(&mut self, loadouts: &[Loadout]) {
+        let (ace, beaten) = self.ace().unzip();
+        *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level).against(ace, beaten.unwrap_or(0));
     }
 
     /// Whether it was lost with a goal behind the player to go on from.
@@ -256,12 +289,15 @@ impl Sim {
         self.fight == Fight::Roam
     }
 
-    /// Starts over with these loadouts, unless the mechs have them already. Says whether it did.
+    /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
+    /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
         let lead = |side: usize| self.world.mechs.get(self.fight.lead(side));
-        let changed = loadouts.iter().enumerate().any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
+        let sides = if self.ace().is_some() { 1 } else { loadouts.len() };
+        let mut sides = loadouts.iter().enumerate().take(sides);
+        let changed = sides.any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
         if changed {
-            *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level);
+            self.start_over(loadouts);
         }
         changed
     }
@@ -299,7 +335,9 @@ pub fn plugin(app: &mut App) {
     let most = Duration::from_millis(100);
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
-        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()).at(options.level.unwrap_or(Level::Hard)),
+        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts())
+            .at(options.level.unwrap_or(Level::Hard))
+            .against(options.ace, 0),
     )
     .insert_resource(designs)
     .init_resource::<Shown>()
@@ -317,7 +355,14 @@ pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: 
         sim.light_before.clone_from(&battle.troops);
     }
     let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
-    inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+    // Nobody does anything until the ace has arrived, or the player has seen enough of it.
+    sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
+    if sim.watching().is_some() {
+        let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
+        inputs = sim.world.mechs.iter().map(still).collect();
+    } else {
+        inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+    }
     sim.world.step(&inputs);
     if sim.alone() || controls.idle {
         // Only fuel tanks can hurt anybody in free roam, and nothing there should end it. Nor should the guns of a
@@ -376,6 +421,31 @@ mod tests {
         assert!(!sim.refit(&[Loadout::default(), kestrel]), "the mech nobody drives doesn't count");
         assert!(sim.refit(&[kestrel, kestrel]) && sim.alone());
         assert_eq!(sim.player().loadout, kestrel);
+    }
+
+    #[test]
+    fn a_duel_against_an_ace_begins_with_a_look_at_them_that_any_button_ends() {
+        let mut app = App::new();
+        let ace = |ace| Sim::new(default(), Fight::Duel, default(), &[default(); 2]).against(ace, 0);
+        app.insert_resource(ace(Some(Ace::Marrow)))
+            .init_resource::<Controls>()
+            .add_message::<Happened>()
+            .add_systems(Update, step);
+        for _ in 0..OPENING {
+            assert!(app.world().resource::<Sim>().watching().is_some());
+            app.update();
+        }
+        let sim = app.world().resource::<Sim>();
+        assert!(sim.watching().is_none() && sim.world.mechs[1].grounded, "they are down by then");
+        let start = vec3(sim.world.arena.spawns[1].0);
+        assert!(vec3(sim.world.mechs[1].position).distance(start) < 1.0, "and still where they came down");
+        assert!(ace(None).watching().is_none() && ace(Some(Ace::Odile)).watching().is_some());
+        app.insert_resource(ace(Some(Ace::Odile)));
+        app.update();
+        assert!(app.world().resource::<Sim>().watching().is_some());
+        app.world_mut().resource_mut::<Controls>().tap(mech_sim::Buttons::BOOST);
+        app.update();
+        assert!(app.world().resource::<Sim>().watching().is_none());
     }
 
     #[test]

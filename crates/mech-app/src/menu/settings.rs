@@ -12,7 +12,7 @@ use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use mech_sim::{Level, Place};
+use mech_sim::{Ace, Level, Place};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -167,7 +167,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level", ..) => {}
+                ("arena" | "enemy" | "fight" | "level" | "rival", ..) => {}
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
                 // What the command line asks for wins.
                 ("detailed", Some(on), _) => {
@@ -253,6 +253,9 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
             let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
             menu.level = options.level.or(level).unwrap_or(menu.level);
             if !options.straight() {
+                menu.rival = table.get("rival").and_then(|name| name.as_str()).and_then(Ace::named);
+            }
+            if !options.straight() {
                 let place = table.get("arena").and_then(|name| name.as_str()).and_then(Place::named);
                 menu.place = place.unwrap_or(menu.place);
                 let fight = table.get("fight").and_then(|name| name.as_str()).and_then(Fight::named);
@@ -271,6 +274,9 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("arena".into(), place.name().into());
     table.insert("fight".into(), fight.name().into());
     table.insert("level".into(), menu.level.name().into());
+    if let Some(ace) = menu.rival {
+        table.insert("rival".into(), ace.id().into());
+    }
     table
 }
 
@@ -323,6 +329,7 @@ mod tests {
         first.resource_mut::<Menu>().place = Place::Shipfall;
         first.resource_mut::<Menu>().fight = Fight::Roam;
         first.resource_mut::<Menu>().level = Level::Easy;
+        first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         first.resource_mut::<Controls>().playing = true;
         first.run_system_once(keep).unwrap();
 
@@ -339,6 +346,7 @@ mod tests {
         }
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
+        assert_eq!(menu.rival, Some(Ace::Odile));
     }
 
     #[test]

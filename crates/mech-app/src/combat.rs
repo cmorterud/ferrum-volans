@@ -10,6 +10,7 @@ use crate::camera::ChaseCamera;
 use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
+use crate::finish::Finish;
 use crate::firebrand::{self, Edges};
 use crate::great_cannon;
 use crate::lines::{self, Lines};
@@ -717,7 +718,7 @@ fn react(
     sides: Sides,
     shown: Res<Shown>,
     look: Res<look::Look>,
-    severed: Res<Severed>,
+    (severed, finish): (Res<Severed>, Res<Finish>),
 ) {
     // The detailed look has its own for each weapon and surface, in strikes.rs.
     let detailed = look.shown == Style::Art;
@@ -758,6 +759,7 @@ fn react(
                     | Weapon::Blade => {}
                 }
             }
+            EventKind::Hit { .. } if finish.takes(event.mech) => {}
             EventKind::Hit { id, weapon, at, by, .. } => {
                 let colors = sides.of(by, combat.mount_of(id));
                 blast(&mut combat, weapon, vec3(at), &colors, 1.0);

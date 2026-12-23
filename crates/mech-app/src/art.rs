@@ -14,6 +14,7 @@ use crate::cuts;
 use crate::descent;
 use crate::design::{Design, Designs, Paint, SIDES};
 use crate::editor::{Editor, Pose, Stage};
+use crate::finish::Finish;
 use crate::firebrand::swing_of;
 use crate::fortress;
 use crate::great_cannon;
@@ -946,7 +947,7 @@ fn pose(
     mut owed: ResMut<Owed>,
     mut effects: ResMut<Fx>,
     view: Res<ViewTuning>,
-    severed: Res<Severed>,
+    (severed, finish): (Res<Severed>, Res<Finish>),
     mut bodies: Query<(&mut Drawn, &mut Body)>,
 ) {
     let seconds = time.delta_secs();
@@ -1066,6 +1067,11 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
+        let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
+        if let Some(swing) = finish.swing(*index, turn) {
+            act.drive.swing = swing;
+        }
+        act.drive.thrust *= finish.throttle(*index);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -1084,7 +1090,7 @@ fn pose(
         }
         body.drive = act.drive;
         body.grounded = mech.grounded;
-        body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
+        body.turn = turn;
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
         body.at = shown.position + middle - body.turn * middle;

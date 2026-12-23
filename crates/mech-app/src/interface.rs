@@ -6,13 +6,13 @@ use crate::bindings::{Act, Bindings};
 use crate::candlemas;
 use crate::controls::Controls;
 use crate::editor::Editor;
+use crate::finish::Finish;
 use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::mission;
 use crate::outrush;
 use crate::panel;
 use crate::resolution::Backdrop;
-use crate::sever::Severed;
 use crate::sim::Sim;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -52,13 +52,13 @@ fn put_away(
     bare: Res<Bare>,
     controls: Res<Controls>,
     sim: Option<Res<Sim>>,
-    severed: Option<Res<Severed>>,
+    finish: Option<Res<Finish>>,
     mut others: Query<
         (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
         (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
     >,
 ) {
-    let cut = severed.is_some_and(|severed| severed.is_shown());
+    let cut = finish.is_some_and(|finish| finish.is_shown());
     let away = editor.is_open() || menu.is_open() || controls.away || bare.0 || cut;
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());

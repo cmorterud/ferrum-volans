@@ -9,6 +9,7 @@ use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::combat::{Side, Sides};
+use crate::finish::Finish;
 use crate::look::art_shows;
 use crate::props_art::is_ice;
 use crate::sever::Severed;
@@ -302,7 +303,7 @@ fn corners(solid: &mech_sim::Solid) -> (Vec3, Vec3) {
 
 fn strike(
     time: Res<Time>,
-    (sim, sides, severed): (Res<Sim>, Sides, Res<Severed>),
+    (sim, sides, severed, finish): (Res<Sim>, Sides, Res<Severed>, Res<Finish>),
     shown: Res<Shown>,
     mut happened: MessageReader<Happened>,
     mut flights: ResMut<Flights>,
@@ -472,6 +473,7 @@ fn strike(
                     );
                 }
             }
+            EventKind::Hit { .. } if finish.takes(event.mech) => {}
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let colors = colors_of(by, id);

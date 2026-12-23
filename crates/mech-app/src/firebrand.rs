@@ -7,6 +7,7 @@ use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
 use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, clear_of, spark};
 use crate::cuts;
+use crate::finish::Finish;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::prelude::*;
@@ -161,6 +162,8 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
             let angle = 2.6 * done - 0.6;
             Vec3::new(0.1, angle.cos(), -angle.sin())
         }
+        // Only the detailed look has it.
+        Swing::Sever { ahead, .. } => ahead,
         Swing::Sweep(done) => {
             let angle = 2.2 - 4.4 * done;
             Vec3::new(-angle.sin(), 0.0, -angle.cos())
@@ -181,6 +184,7 @@ fn trace(
     bodies: Query<(&Drawn, &Body)>,
     mut edges: ResMut<Edges>,
     mut combat: ResMut<Combat>,
+    finish: Res<Finish>,
 ) {
     let seconds = time.delta_secs();
     let edges = &mut edges.each;
@@ -193,7 +197,7 @@ fn trace(
         let on = (blade.lit() && !blade.broken() || carving.is_some()) && mech.alive();
         // It leaps out, and sinks back.
         let was = edge.lit;
-        edge.lit = (edge.lit + if on { seconds / 0.13 } else { -seconds / 0.2 }).clamp(0.0, 1.0);
+        edge.lit = (edge.lit + if on { seconds / 0.13 } else { -seconds * finish.fades(index) / 0.2 }).clamp(0.0, 1.0);
         if edge.lit == 0.0 {
             edge.strokes.clear();
             edge.flare = 0.0;
@@ -224,9 +228,16 @@ fn trace(
             };
             plain(mech, &shown.0[index], swing)
         });
+        // Along the cut that it makes, and as long as it gets.
+        let guided = finish.guides(index, root, way);
+        let way = guided.unwrap_or(way);
+        if guided.is_some() {
+            edge.drawn_out = SWEEP;
+        }
+        let bright = if guided.is_some() { 0.6 } else { 1.0 };
         let carried = shown.0[index].velocity * CARRIED * seconds;
         for stroke in &mut edge.strokes {
-            stroke.age += seconds;
+            stroke.age += seconds * finish.clears(index);
             stroke.root += carried;
         }
         while edge.strokes.front().is_some_and(|stroke| stroke.age > LINGERS) {
@@ -241,7 +252,7 @@ fn trace(
         // It shoots out further than it is, and falls back.
         let leap = 1.0 + 0.45 * edge.flare * edge.flare;
         let long = (LONG + edge.drawn_out) * edge.lit.sqrt() * leap;
-        edge.strokes.push_back(Stroke { root, way, edge: cuts, long, hard, age: 0.0 });
+        edge.strokes.push_back(Stroke { root, way, edge: cuts, long, hard: hard * bright, age: 0.0 });
         if was < 1.0 && edge.lit == 1.0 && blade.lit() {
             // As it is fully out, light runs off its tip.
             let hot = sides.right_hand(index).hot;
@@ -300,6 +311,7 @@ fn react(
     mut edges: ResMut<Edges>,
     bodies: Query<(&Drawn, &Body)>,
     mut combat: ResMut<Combat>,
+    finish: Res<Finish>,
     mut owed: Local<f32>,
 ) {
     const EVERY: f32 = 1.0 / 30.0;
@@ -317,6 +329,8 @@ fn react(
                 let hot = sides.right_hand(event.mech).hot;
                 combat.surge(shown.position + Vec3::Y * 10.0, shown.velocity, 21.0, hot * 0.8 + 0.4, 4.0e8);
             }
+            // It is only on its way there: see sever.rs.
+            EventKind::Hit { weapon: Weapon::Blade, .. } if finish.takes(event.mech) => {}
             EventKind::Hit { weapon: Weapon::Blade, at, by, .. } => {
                 let hot = sides.right_hand(by).hot;
                 let (at, carried) = (vec3(at), shown.0[event.mech].velocity);

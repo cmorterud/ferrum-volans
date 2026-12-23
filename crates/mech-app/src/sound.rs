@@ -5,13 +5,14 @@ use crate::Options;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
+use crate::finish::Finish;
 use crate::hud::small;
 use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
 use mech_art::places::gates;
-use mech_sim::Place;
+use mech_sim::{EventKind, Place, Weapon};
 use mech_sound::{Bank, Director, Ears, Levels, PASSING, Play};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -99,6 +100,7 @@ fn play(
     volume: Res<Volume>,
     camera: Single<&Transform, With<ChaseCamera>>,
     mut menu: ResMut<Menu>,
+    mut finish: ResMut<Finish>,
 ) {
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
     let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
@@ -120,7 +122,17 @@ fn play(
         back: camera.back().to_array(),
     };
     for Happened(event) in happened.read() {
+        // A cut that is shown has its own, as the blade goes through and as what is left goes up.
+        let own = matches!(event.kind, EventKind::Hit { weapon: Weapon::Blade, .. } | EventKind::Destroyed { .. });
+        if own && finish.takes(event.mech) {
+            continue;
+        }
         director.hear(&sim.world, event, &ears).into_iter().for_each(|play| speakers.play(play));
+    }
+    if controls.playing
+        && let Some(sound) = finish.next_sound()
+    {
+        speakers.play(Play::here(sound));
     }
     cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
     director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
@@ -134,6 +146,7 @@ fn play(
         engine_volume: view.engine_volume,
         cue_volume: view.warning_volume,
         running: controls.playing,
+        slow: finish.slows(),
         ..director.levels(&sim.world, &ears)
     });
 }

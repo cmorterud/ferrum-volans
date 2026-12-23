@@ -121,7 +121,9 @@ pub fn run(
     if t >= CUT && !film.cut {
         film.cut = true;
         for (entity, mech, parent, _) in &mechs {
-            severed::begin(&mut commands, &mut bench, parent.0, made.pieces(mech), Vec3::ZERO);
+            let pieces = made.pieces(mech, &mut bench.meshes);
+            let (owner, severing) = severed::begin(&mut commands, &mut bench, parent.0, pieces, Vec3::ZERO);
+            commands.entity(owner).insert(severing);
             commands.entity(entity).insert(Visibility::Hidden);
         }
     }

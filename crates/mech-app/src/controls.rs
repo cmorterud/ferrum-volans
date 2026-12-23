@@ -37,7 +37,7 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::DPadDown, Buttons::BLADE),
 ];
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct Controls {
     /// Where the camera looks, in radians. The mech aims where it looks.
     pub yaw: f32,

@@ -117,6 +117,12 @@ pub enum Sound {
     Ignite,
     Slash,
     Rend,
+    /// Time holds its breath before a finishing cut.
+    Hush,
+    /// The blade goes all the way through a mech.
+    Sever,
+    /// The halves let go of each other.
+    Part,
     Clash,
     Gutter,
     /// A shot going by so near that it is felt.
@@ -237,6 +243,9 @@ impl Sound {
         Self::Ignite,
         Self::Slash,
         Self::Rend,
+        Self::Hush,
+        Self::Sever,
+        Self::Part,
         Self::Clash,
         Self::Gutter,
         Self::Whip,
@@ -292,6 +301,9 @@ impl Sound {
             Self::Ignite => great(1.15, 2, (0.5, 0.35)),
             Self::Slash => Manner { dips: Some((0.7, 0.15)), ..manner(1.0, 0.08, 3, 3.4) },
             Self::Rend => great(1.4, 2, (0.3, 0.45)),
+            Self::Hush => great(1.0, 1, (0.45, 0.8)),
+            Self::Sever => great(1.5, 1, (0.2, 0.9)),
+            Self::Part => great(1.0, 1, (0.6, 0.6)),
             Self::Clash => great(1.4, 2, (0.3, 0.6)),
             Self::Gutter => manner(0.7, 0.2, 2, 2.2),
             Self::Whip => manner(0.62, 0.05, 3, 3.0),
@@ -404,6 +416,9 @@ impl Sound {
             Self::Ignite => 2.0,
             Self::Slash => 1.0,
             Self::Rend => 1.9,
+            Self::Hush => 1.3,
+            Self::Sever => 2.6,
+            Self::Part => 2.0,
             Self::Clash => 2.4,
             Self::Gutter => 2.0,
             Self::Armor => 0.9,
@@ -708,6 +723,45 @@ impl Sound {
                 sheet.tone(0.6, |age| slide(age, 1_300.0 * tone, 210.0, 0.12), (0.002, 0.24), 3.0);
                 sheet.crackle(1.1, 260.0, 0.45);
                 sheet.drive(2.6);
+            }
+            Self::Hush => {
+                // Everything is drawn in toward the edge: a low blow, and then air that rises until the blade comes.
+                sheet.drop(1.6, (96.0, 26.0, 0.16), (0.004, 0.5));
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| {
+                    let full = (age / 0.6).min(1.0).powi(3) * (1.0 - ((age - 0.6) / 0.1).clamp(0.0, 1.0));
+                    2.6 * soft.run(noise.next(), share(300.0 + 4_800.0 * full, RATE)) * full
+                });
+                sheet.tone(0.35, |age| 62.0 + 40.0 * age, (0.3, 0.5), 1.2);
+                sheet.drive(1.4);
+            }
+            Self::Sever => {
+                // One clean stroke, that sings on in the metal it went through.
+                let near = |age: f32| (-((age - 0.25) / 0.1).powi(2)).exp();
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| 3.4 * soft.run(noise.next(), share(1_100.0 + 7_500.0 * near(age), RATE)) * near(age));
+                let after = |age: f32| (age - 0.23).max(0.0);
+                let mut phase = Phase::default();
+                sheet.layer(|age, _| {
+                    let struck = if age < 0.23 { 0.0 } else { hit(after(age), 0.003, 0.5) };
+                    2.1 * phase.sine(slide(after(age), 150.0, 29.0, 0.09), RATE) * struck
+                });
+                for (note, level) in [(1_244.0, 0.3), (1_867.0, 0.2), (2_793.0, 0.13), (4_190.0, 0.08)] {
+                    let mut phase = Phase::default();
+                    sheet.layer(
+                        |age, _| if age < 0.23 { 0.0 } else { level * phase.sine(note, RATE) * hit(after(age), 0.002, 0.7) },
+                    );
+                }
+                sheet.drive(2.0);
+            }
+            Self::Part => {
+                // Hot metal gives, groans, and drips.
+                sheet.tone(0.8, |age| 88.0 - 26.0 * age + 7.0 * (age * 21.0).sin(), (0.05, 0.7), 3.4);
+                sheet.tone(0.4, |age| 203.0 - 70.0 * age + 15.0 * (age * 13.0).sin(), (0.08, 0.5), 2.8);
+                sheet.rush(0.9, (2_600.0, 500.0, 0.5), (0.02, 0.5));
+                sheet.crackle(1.3, 170.0, 0.7);
+                sheet.ring(0.3, 118.0, 7, 0.5);
+                sheet.drive(1.8);
             }
             Self::Clash => {
                 // Neither gives way: a bright chord that beats against itself, over a blow.

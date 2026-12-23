@@ -467,6 +467,17 @@ pub struct Mech {
     four: Option<(Four, [[usize; 3]; 4])>,
 }
 
+/// A sheet of cloth as it hangs: see [`Mech::cloths`].
+pub(crate) struct Hanging {
+    pub parent: Option<usize>,
+    /// Counted from `from`, as its bounds are.
+    pub mesh: Mesh,
+    pub bounds: (Vec3, Vec3),
+    pub from: Vec3,
+    /// Where it is held.
+    pub at: Vec3,
+}
+
 /// A part of a mech as it stands: see [`Mech::joints`].
 pub struct Jointed {
     pub entity: Entity,
@@ -1582,6 +1593,20 @@ impl Mech {
             }
         };
         seen.iter().map(joint).collect()
+    }
+
+    /// The sheets of the cloak as they hang now, with the piece in [`Mech::joints`] that each hangs from.
+    pub(crate) fn cloths(&self) -> Vec<(Entity, Hanging)> {
+        let Some(cloak) = &self.cloak else { return Vec::new() };
+        let seen: Vec<_> = self.nodes.iter().filter(|n| !self.is_away(n)).collect();
+        let hanging = |(left, mesh, bounds, pin): (bool, Mesh, (Vec3, Vec3), Vec3)| Hanging {
+            parent: seen.iter().position(|n| n.base == "shoulder" && n.left == left),
+            mesh,
+            bounds,
+            from: self.at,
+            at: self.at + pin,
+        };
+        cloak.sheets().map(|sheet| (cloak.entity, hanging(sheet))).collect()
     }
 
     /// How damaged a part is, from 0 to 1.

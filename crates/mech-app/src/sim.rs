@@ -2,6 +2,7 @@
 
 use crate::aces;
 use crate::design::{self, Designs};
+use crate::foresee::{self, Coming, Foresees};
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -123,11 +124,13 @@ pub struct Sim {
     before: Vec<Mech>,
     light_before: Vec<Troop>,
     /// Who drives every mech but the player's, in order.
-    bots: Vec<Bot>,
+    pub(crate) bots: Vec<Bot>,
     /// A mission as it was when the last of its goals was reached, to go on from.
     kept: Option<(SimWorld, Vec<Bot>)>,
     /// Whether the player has yet to see an ace arrive.
     opens: bool,
+    /// A cut that is about to end somebody.
+    pub coming: Option<Coming>,
 }
 
 /// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
@@ -175,6 +178,7 @@ impl Sim {
             bots,
             kept: None,
             opens: false,
+            coming: None,
         }
     }
 
@@ -416,13 +420,22 @@ pub fn plugin(app: &mut App) {
     .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
 }
 
-pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: MessageWriter<Happened>) {
+pub fn step(
+    mut sim: ResMut<Sim>,
+    mut controls: ResMut<Controls>,
+    mut happened: MessageWriter<Happened>,
+    foresees: Option<Res<Foresees>>,
+) {
     let sim = &mut *sim;
     sim.before.clone_from(&sim.world.mechs);
     if let Some(battle) = &sim.world.battle {
         sim.light_before.clone_from(&battle.troops);
     }
     let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
+    // What was seen ahead has to come true, so nothing else counts until then.
+    if let Some(seen) = sim.coming.as_mut().and_then(|coming| coming.inputs.pop_front()) {
+        inputs[0] = seen;
+    }
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
     if sim.watching().is_some() {
@@ -441,6 +454,10 @@ pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: 
     }
     if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
         sim.kept = Some((sim.world.clone(), sim.bots.clone()));
+    }
+    sim.coming = sim.coming.take().filter(|coming| !coming.inputs.is_empty());
+    if sim.coming.is_none() && foresees.is_some_and(|foresees| foresees.0) {
+        sim.coming = foresee::look(sim, &controls);
     }
     happened.write_batch(sim.world.events.iter().copied().map(Happened));
 }

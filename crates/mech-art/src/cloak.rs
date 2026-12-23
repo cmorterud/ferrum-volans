@@ -490,6 +490,17 @@ impl Drape {
         }
     }
 
+    /// Each sheet by itself as it hangs now, to be cut: whether it is the left one, what it looks like, the box round it
+    /// and the middle of where it is held. Counted from where the mech is.
+    pub(crate) fn sheets(&self) -> impl Iterator<Item = (bool, Mesh, (Vec3, Vec3), Vec3)> {
+        self.sheets.iter().filter(|sheet| !sheet.new).map(|sheet| {
+            let mut mesh = mesh(1);
+            Self { sheets: vec![sheet.clone()], mesh: Handle::default(), ..*self }.fill(&mut mesh);
+            let bounds = sheet.at.iter().fold((Vec3::MAX, Vec3::MIN), |(low, high), at| (low.min(*at), high.max(*at)));
+            (sheet.left, mesh, bounds, sheet.at[ACROSS / 2])
+        })
+    }
+
     /// Goes on from how another one hangs.
     pub(crate) fn take_over(&mut self, other: &Self) {
         for sheet in &mut self.sheets {

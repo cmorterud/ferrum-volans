@@ -5,8 +5,9 @@
 //! found by following the joints: an arm that is cut off falls by itself.
 
 use crate::{
+    cloak::ClothMaterial,
     loose::Loose,
-    mech::{Jointed, Mech},
+    mech::{Hanging, Jointed, Mech},
     models::Rehearsal,
     shadows::{self, Caster, Shapes},
     slice::{self, Half, Plane},
@@ -21,6 +22,7 @@ use bevy::{
     shader::ShaderRef,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
+use std::sync::Arc;
 
 /// What shows where something was opened. Which of them it is, as cut.wesl has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +94,7 @@ pub enum Paint {
     Battle(Handle<BattleMaterial>),
     Plain(Handle<StandardMaterial>),
     Colony(Handle<ColonyMaterial>),
+    Cloth(Handle<ClothMaterial>),
 }
 
 /// One model that something is made of.
@@ -115,6 +118,8 @@ pub struct Piece {
     pub shadow: Option<Handle<Mesh>>,
     /// The box round it, in its own space.
     pub bounds: (Vec3, Vec3),
+    /// Cloth: it weighs nothing, and nothing lies on it.
+    pub soft: bool,
 }
 
 impl Piece {
@@ -128,6 +133,9 @@ impl Piece {
 
     /// How much there is of it, more or less.
     fn bulk(&self) -> f32 {
+        if self.soft {
+            return 0.3;
+        }
         ((self.bounds.1 - self.bounds.0) * self.place.scale).element_product().abs().max(0.01)
     }
 }
@@ -174,8 +182,21 @@ pub struct Severing {
     age: f32,
     /// Seconds from the cut until it falls apart, at least.
     holds: f32,
+    /// For a cut that is watched.
+    slowly: Option<Slowly>,
     since: f32,
     pub took: Took,
+}
+
+/// A cut that follows a blade that can be seen going through. Times are those of [`Time::elapsed_secs`].
+#[derive(Clone)]
+pub struct Slowly {
+    /// When the blade is at a place, which is when it begins to glow there.
+    pub passes: Arc<dyn Fn(Vec3) -> f32 + Send + Sync>,
+    /// When the halves begin to move.
+    pub lets_go: f32,
+    /// How much faster than usual they part.
+    pub hard: f32,
 }
 
 /// What a cut cost, for the log.
@@ -203,6 +224,8 @@ pub struct Chunk {
     turns: Vec3,
     /// What touches the ground first, whichever way it lies.
     points: Vec<Vec3>,
+    /// Hangs where it is until then.
+    free: f32,
     /// Its cut: where, the way out of it, and how far it reaches.
     pub face: Option<(Vec3, Vec3, f32)>,
     side: usize,
@@ -247,6 +270,7 @@ fn put_up(commands: &mut Commands, bench: &mut Bench, parent: Entity, drawn: &[D
             Paint::Battle(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Plain(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Colony(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
+            Paint::Cloth(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
         };
     }
     if let Some(shadow) = shadow {
@@ -261,11 +285,12 @@ pub struct Made<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     drawn: Query<'w, 's, (&'static Mesh3d, &'static MeshMaterial3d<BattleMaterial>, &'static MeshTag)>,
     casters: Query<'w, 's, &'static Mesh3d, With<Caster>>,
+    cloths: Query<'w, 's, &'static MeshMaterial3d<ClothMaterial>>,
     paints: Res<'w, Assets<BattleMaterial>>,
 }
 
 impl Made<'_, '_> {
-    pub fn pieces(&self, mech: &Mech) -> Vec<Piece> {
+    pub fn pieces(&self, mech: &Mech, meshes: &mut Assets<Mesh>) -> Vec<Piece> {
         let piece = |part: Jointed| {
             let own = || self.children.get(part.entity).into_iter().flatten();
             let drawn = own().filter_map(|child| self.drawn.get(*child).ok()).map(|(mesh, paint, tag)| Drawn {
@@ -283,14 +308,30 @@ impl Made<'_, '_> {
                 drawn: drawn.collect(),
                 shadow: own().find_map(|child| self.casters.get(*child).ok()).map(|mesh| mesh.0.clone()),
                 bounds: part.bounds.unwrap_or((Vec3::splat(-0.2), Vec3::splat(0.2))),
+                soft: false,
             }
         };
-        mech.joints().into_iter().map(piece).collect()
+        let cloth = |(entity, sheet): (Entity, Hanging)| {
+            let paint = self.cloths.get(entity).ok()?;
+            Some(Piece {
+                place: Transform::from_translation(sheet.from),
+                parent: sheet.parent,
+                joint: sheet.at,
+                drawn: vec![Drawn { mesh: meshes.add(sheet.mesh), paint: Paint::Cloth(paint.0.clone()), solid: false, tag: 0 }],
+                shadow: None,
+                bounds: sheet.bounds,
+                soft: true,
+            })
+        };
+        let mut pieces: Vec<_> = mech.joints().into_iter().map(piece).collect();
+        pieces.extend(mech.cloths().into_iter().filter_map(cloth));
+        pieces
     }
 }
 
-/// Takes a thing over to cut it: it stays as it is until [`Severing::along`] says where the blade went.
-pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: Vec<Piece>, velocity: Vec3) -> Entity {
+/// Takes a thing over to cut it. What it returns goes onto the entity, and it stays as it is until
+/// [`Severing::along`] says where the blade went.
+pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: Vec<Piece>, velocity: Vec3) -> (Entity, Severing) {
     let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(root))).id();
     let pieces = pieces.into_iter().map(|piece| {
         let entity = commands.spawn((piece.place, Visibility::default(), ChildOf(owner))).id();
@@ -298,10 +339,18 @@ pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: V
         (piece, entity, Work::Waiting)
     });
     let pieces = pieces.collect();
-    let severing =
-        Severing { pieces, plane: None, velocity, swing: Vec3::X, age: 0.0, holds: 0.0, since: 0.0, took: Took::default() };
-    commands.entity(owner).insert(severing);
-    owner
+    let severing = Severing {
+        pieces,
+        plane: None,
+        velocity,
+        swing: Vec3::X,
+        age: 0.0,
+        holds: 0.0,
+        slowly: None,
+        since: 0.0,
+        took: Took::default(),
+    };
+    (owner, severing)
 }
 
 impl Severing {
@@ -311,6 +360,12 @@ impl Severing {
 
     pub fn age(&self) -> f32 {
         self.age
+    }
+
+    /// The same as [`Severing::along`] for a cut that is watched.
+    pub fn slowly_along(&mut self, plane: Plane, swing: Vec3, slowly: Slowly) {
+        self.along(plane, swing, 0.0);
+        self.slowly = Some(slowly);
     }
 
     /// The blade went along this plane, that way. It holds together for so many more seconds.
@@ -525,7 +580,9 @@ fn fall_apart(
             };
             mass += bulk;
             middle += at * bulk;
-            points.extend(ends);
+            if !piece.soft || group.iter().all(|(index, _)| pieces[*index].0.soft) {
+                points.extend(ends);
+            }
         }
         middle /= mass;
         total += mass;
@@ -546,7 +603,10 @@ fn fall_apart(
                     for (mesh, inside, lasts) in looks {
                         let Some(mesh) = mesh else { continue };
                         let paint = MeshMaterial3d(bench.insides.of(inside));
-                        let hot = (Hot { born: now, lasts }, MeshTag::new(255), NotShadowCaster);
+                        // It glows from where the blade has already been.
+                        let at = cut.cut.map_or(place.translation + middle, |(at, _)| piece.place.transform_point(at));
+                        let born = severing.slowly.as_ref().map_or(now, |slowly| (slowly.passes)(at));
+                        let hot = (Hot { born, lasts }, MeshTag::new(if born > now { 0 } else { 255 }), NotShadowCaster);
                         commands.spawn((Mesh3d(mesh.clone()), paint, hot, ChildOf(half)));
                     }
                 }
@@ -561,10 +621,12 @@ fn fall_apart(
         let topples = 0.12 + 0.5 * (1.0 - plane.out.y.abs());
         swing -= plane.out * swing.dot(plane.out);
         let small = (0.02 / (mass / total.max(mass))).clamp(1.0, 2.2);
-        let velocity = away * 6.0 * small + swing * if side == 0 { 5.0 } else { -1.2 } + severing.velocity;
+        let (free, hard) = severing.slowly.as_ref().map_or((now, 1.0), |slowly| (slowly.lets_go, slowly.hard));
+        let velocity = (away * 6.0 * small + swing * if side == 0 { 5.0 } else { -1.2 }) * hard + severing.velocity;
         let spin = plane.out.cross(swing) * if side == 0 { 0.2 } else { -0.08 }
             + away.cross(Vec3::Y) * -topples * small
             + Vec3::Y * 0.05 * (index as f32 - 1.0);
+        let spin = spin * hard;
         let face = face.map(|(low, high)| {
             let at = (low + high) / 2.0;
             (at - plane.out * plane.off(at) - middle, -away, low.distance(high) * 0.32)
@@ -576,6 +638,7 @@ fn fall_apart(
             mass,
             turns: stubborn.recip() / mass,
             points,
+            free,
             face,
             side,
             age: 0.0,
@@ -636,7 +699,8 @@ pub fn fall(mut commands: Commands, time: Res<Time>, loose: Res<Loose>, mut chun
     }
     let steps = (seconds * 120.0).ceil().max(1.0);
     let step = seconds / steps;
-    let mut all: Vec<_> = chunks.iter_mut().collect();
+    let now = time.elapsed_secs();
+    let mut all: Vec<_> = chunks.iter_mut().filter(|(_, chunk, _)| chunk.free <= now).collect();
     for _ in 0..steps as u32 {
         for (_, chunk, place) in &mut all {
             if chunk.still > 0.5 {
@@ -726,14 +790,15 @@ pub fn cool(
 ) {
     let skin = insides.of(Inside::Skin);
     for (hot, mut tag, mut visibility, paint) in &mut hot {
-        let left = (-(time.elapsed_secs() - hot.born).max(0.0) / hot.lasts).exp();
+        let age = time.elapsed_secs() - hot.born;
+        let left = if age < 0.0 { 0.0 } else { (-age / hot.lasts).exp() };
         let value = (left * 255.0) as u32;
         if tag.value != value {
             tag.value = value;
         }
         // Cold skin is only a layer over the paint that nobody sees.
-        if paint.0 == skin && left < 0.03 {
-            visibility.set_if_neq(Visibility::Hidden);
+        if paint.0 == skin {
+            visibility.set_if_neq(if left < 0.03 { Visibility::Hidden } else { Visibility::Inherited });
         }
     }
 }
@@ -928,6 +993,7 @@ pub fn crumble(
             // Most of it is thrown back out of the hole, toward where the shot came from.
             let out = -lump.way * dice.range(8.0, 34.0) + dice.ball() * 15.0 + Vec3::Y * dice.range(0.0, 9.0);
             let chunk = Chunk {
+                free: 0.0,
                 of: entity,
                 velocity: out,
                 spin: dice.ball() * 2.6,

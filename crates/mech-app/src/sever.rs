@@ -1,56 +1,41 @@
-//! An experiment, only there with `--breaks`: whatever a blade finishes comes apart along the way the blade went, and
-//! heavy weapons blast holes into the colony's buildings. Who is destroyed and where a hole is, the simulation says;
-//! mech-art cuts the models, and this is what goes between the two.
+//! Whatever a blade finishes comes apart along the way the blade went. With `--breaks`, which is an experiment, heavy weapons
+//! also blast holes into the colony's buildings. Who is destroyed and where a hole is, the simulation says; mech-art cuts the
+//! models, and this is what goes between the two. A cut that the player makes or takes is shown slowly: see finish.rs.
 
 use crate::art::{Drawn as DrawnMech, Root};
-use crate::camera::ChaseCamera;
 use crate::combat::Combat;
+use crate::finish::{self, Finish};
 use crate::firebrand::Edges;
+use crate::foresee::{Foresees, cut_down};
 use crate::light;
 use crate::look::art_shows;
 use crate::rehearse::once;
-use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
+use crate::sim::{Happened, Shown, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::camera::primitives::Aabb;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
-use mech_art::loose::Loose;
 use mech_art::mech::Mech as Body;
 use mech_art::severed::{self, Bench, Breakable, Chunk, Drawn, Inside, Insides, Made, Paint, Piece, Severing, Standing, lump};
 use mech_art::slice::Plane;
-use mech_sim::{EventKind, Place, PropKind, Weapon};
+use mech_sim::{EventKind, Place, PropKind};
 
 /// Seconds for which the blade's way is followed before the cut is made along it, and that whatever was cut holds
-/// together after that: in a fight that goes on, when it is slow, and for a light mech.
-const FOLLOWS: [f32; 3] = [0.16, 0.09, 0.0];
-const HOLDS: [f32; 3] = [0.3, 0.12, 0.08];
-/// How slow everything is when the player cuts somebody down or is, and for how long, in seconds of a clock on the wall.
-const SLOW: f32 = 0.2;
-const SLOW_FOR: f32 = 2.7;
+/// together after that: for a full mech, and for a light one.
+const FOLLOWS: [f32; 2] = [0.09, 0.0];
+const HOLDS: [f32; 2] = [0.12, 0.08];
 /// Seconds after it fell apart that what is left of the core goes up.
 const GOES_UP: f32 = 1.25;
 
-/// Whom a blade has cut down.
+/// Whom a blade has cut down in this frame, and by whom.
 #[derive(Resource, Default)]
-pub struct Severed {
-    /// In this frame, and by whom.
-    fresh: Vec<(usize, usize)>,
-    /// Seconds for which it is still slow.
-    slow: f32,
-    /// What the camera looks at in that time, and from where.
-    view: Option<(Vec3, Vec3)>,
-}
+pub struct Severed(Vec<(usize, usize)>);
 
 impl Severed {
-    /// Whether the camera is on a cut.
-    pub fn is_shown(&self) -> bool {
-        self.view.is_some()
-    }
-
-    /// Whether it was in this frame. It has no explosion then, and keeps its scars.
+    /// It has no explosion then, and keeps its scars.
     pub fn just_now(&self, unit: usize) -> bool {
-        self.fresh.iter().any(|(who, _)| *who == unit)
+        self.0.iter().any(|(who, _)| *who == unit)
     }
 }
 
@@ -59,14 +44,17 @@ impl Severed {
 struct Cutting {
     by: usize,
     middle: Vec3,
-    /// 0 in a fight that goes on, 1 when it is slow, and 2 for a light mech.
-    kind: usize,
+    light: bool,
+    /// Whether it is shown slowly.
+    watched: bool,
 }
 
 /// Goes up in a moment.
 #[derive(Component)]
 struct Fuse {
     left: f32,
+    /// The camera is close by.
+    watched: bool,
     size: f32,
 }
 
@@ -75,22 +63,29 @@ struct Fuse {
 struct Struck(usize);
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Severed>();
-    if !app.world().resource::<Options>().breaks {
-        return;
-    }
-    app.add_systems(PreUpdate, allow)
+    app.init_resource::<Severed>()
+        .add_plugins(finish::plugin)
         .add_systems(Update, rehearse.run_if(resource_exists_and_changed::<Root>))
-        .add_systems(Update, (decide, slow_down).chain().before(Draw::Mech))
+        .add_systems(
+            Update,
+            (finish::look_out, decide, finish::run, finish::clear.run_if(finish::shown)).chain().before(Draw::Mech),
+        )
         .add_systems(
             Update,
             (
-                (take_apart, blow_open, watch).chain().after(Draw::Camera).before(Draw::Effects),
-                (aim, light_fuses, go_up).chain().in_set(Draw::Hud),
+                take_apart.before(finish::watch).after(Draw::Camera).before(Draw::Effects),
+                (aim, spray, light_fuses, go_up).chain().in_set(Draw::Hud),
             )
                 .run_if(resource_exists::<Root>)
                 .run_if(art_shows),
+        )
+        .add_systems(Update, finish::watch.after(Draw::Camera).before(Draw::Effects).run_if(finish::shown));
+    if app.world().resource::<Options>().breaks {
+        app.add_systems(PreUpdate, allow).add_systems(
+            Update,
+            blow_open.after(Draw::Camera).before(Draw::Effects).run_if(resource_exists::<Root>).run_if(art_shows),
         );
+    }
 }
 
 /// Only the colony's blocks can be drawn with holes in them so far.
@@ -111,35 +106,20 @@ fn rehearse(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, insides: R
     }
 }
 
-fn decide(mut severed: ResMut<Severed>, mut happened: MessageReader<Happened>, sim: Res<Sim>) {
-    severed.fresh.clear();
-    let mut cut = Vec::new();
-    for Happened(event) in happened.read() {
-        match event.kind {
-            EventKind::Hit { weapon: Weapon::Blade | Weapon::Crescent, by, .. } => cut.push((event.mech, by)),
-            EventKind::Destroyed { by } if event.mech < sim.world.first_fixture() && cut.contains(&(event.mech, by)) => {
-                severed.fresh.push((event.mech, by));
-                info!("a blade cut {} down at tick {}", event.mech, sim.world.tick);
-                if sim.world.is_mech(event.mech) && (event.mech == PLAYER || by == PLAYER) {
-                    severed.slow = SLOW_FOR;
-                }
-            }
-            _ => {}
-        }
+fn decide(
+    mut severed: ResMut<Severed>,
+    mut happened: MessageReader<Happened>,
+    mut finish: ResMut<Finish>,
+    foresees: Res<Foresees>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+) {
+    let events: Vec<_> = happened.read().map(|Happened(event)| *event).collect();
+    severed.0 = cut_down(&events).filter(|(victim, _)| *victim < sim.world.first_fixture()).collect();
+    for &(victim, by) in &severed.0 {
+        info!("a blade cut {victim} down at tick {}", sim.world.tick);
+        finish::surprised(&mut finish, &foresees, &sim, &shown, victim, by);
     }
-}
-
-/// Time nearly stands still, and picks up again.
-fn slow_down(mut severed: ResMut<Severed>, real: Res<Time<Real>>, mut time: ResMut<Time<Virtual>>) {
-    if severed.slow <= 0.0 {
-        return;
-    }
-    severed.slow -= real.delta_secs();
-    // Slowest until the cut is made, a little faster while the halves slide apart, and then as always.
-    let apart = ((SLOW_FOR - severed.slow - 1.0) / 0.5).clamp(0.0, 1.0);
-    let back = (1.0 - severed.slow / 0.45).clamp(0.0, 1.0);
-    let slow = SLOW + 0.25 * apart;
-    time.set_relative_speed(slow + (1.0 - slow) * back * back);
 }
 
 /// What a light mech is made of.
@@ -180,6 +160,7 @@ impl Troops<'_, '_> {
                 drawn: vec![Drawn { mesh: mesh.0.clone(), paint: Paint::Plain(paint.0.clone()), solid, tag: 0 }],
                 shadow: solid.then(|| mesh.0.clone()),
                 bounds: bounds.map_or((Vec3::NEG_ONE, Vec3::ONE), |bounds| (bounds.min().into(), bounds.max().into())),
+                soft: false,
             }
         };
         own.iter().map(piece).collect()
@@ -189,69 +170,37 @@ impl Troops<'_, '_> {
 /// Puts what is to be cut in the place of whoever was cut down.
 fn take_apart(
     mut commands: Commands,
-    mut severed: ResMut<Severed>,
+    severed: Res<Severed>,
+    mut finish: ResMut<Finish>,
+    time: Res<Time>,
     root: Res<Root>,
     sim: Res<Sim>,
     shown: Res<Shown>,
-    loose: Res<Loose>,
     mut bench: Bench,
     made: Made,
     bodies: Query<(&DrawnMech, &Body)>,
     troops: Troops,
 ) {
     let mechs = sim.world.mechs.len();
-    for (unit, by) in severed.fresh.clone() {
+    for (unit, by) in severed.0.iter().copied() {
         let light = !sim.world.is_mech(unit);
         let pieces = if light {
             troops.pieces(unit - mechs)
         } else {
             let Some((_, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == unit) else { continue };
-            made.pieces(body)
+            made.pieces(body, &mut bench.meshes)
         };
         let ShownPlace { position, velocity } = ShownPlace::of(&shown, unit);
-        let owner = severed::begin(&mut commands, &mut bench, root.0, pieces, velocity * 0.15);
         let middle = position + Vec3::Y * if light { 5.5 } else { 9.5 };
-        let kind = if light { 2 } else { usize::from(severed.slow > 0.0) };
-        commands.entity(owner).insert(Cutting { by, middle, kind });
-        if kind == 1 {
-            severed.view = Some((middle, place_to_look(middle, ShownPlace::of(&shown, by).position, &loose)));
+        let lands = finish.lands(unit, by, time.elapsed_secs());
+        let drifts = if lands.is_some() { Vec3::ZERO } else { velocity * 0.15 };
+        let (owner, mut severing) = severed::begin(&mut commands, &mut bench, root.0, pieces, drifts);
+        let watched = lands.is_some();
+        if let Some((plane, swing, slowly)) = lands {
+            severing.slowly_along(plane, swing, slowly);
         }
+        commands.entity(owner).insert((severing, Cutting { by, middle, light, watched }));
     }
-}
-
-/// From the side, a little behind whoever struck, and not from inside a building.
-fn place_to_look(middle: Vec3, from: Vec3, loose: &Loose) -> Vec3 {
-    let on = (middle - from).with_y(0.0).normalize_or(Vec3::X);
-    let free = |eye: &Vec3| {
-        (0..=12).all(|step| {
-            let at = middle.lerp(*eye, step as f32 / 12.0);
-            let inside = |(low, high): &(Vec3, Vec3)| at.cmpgt(*low - 1.5).all() && at.cmplt(*high + 1.5).all();
-            at.y > loose.floor + 1.0 && !loose.solids().iter().any(inside)
-        })
-    };
-    let turned = |turn: f32| middle + Quat::from_rotation_y(turn) * -on * 25.0 + Vec3::Y * 3.0;
-    let mut turns = [1.1, -1.1, 0.7, -0.7, 1.6, -1.6, 0.3, 2.3, -2.3, 3.1].map(turned).into_iter();
-    turns.find(free).unwrap_or(middle - on * 14.0 + Vec3::Y * 10.0)
-}
-
-/// While it is slow the camera shows the cut.
-fn watch(mut severed: ResMut<Severed>, camera: Single<&mut Transform, With<ChaseCamera>>) {
-    let Some((at, eye)) = severed.view else { return };
-    if severed.slow <= 0.0 {
-        severed.view = None;
-        return;
-    }
-    let into = ((SLOW_FOR - severed.slow) / 0.3).clamp(0.0, 1.0);
-    let back = (severed.slow / 0.45).clamp(0.0, 1.0);
-    let smooth = |share: f32| share * share * (3.0 - 2.0 * share);
-    let share = smooth(into) * smooth(back);
-    // It drifts round a little, or it would look like a still.
-    let round = Quat::from_rotation_y((SLOW_FOR - severed.slow) * 0.07);
-    let eye = at + round * (eye - at);
-    let mut camera = camera.into_inner();
-    let there = Transform::from_translation(eye).looking_at(at - Vec3::Y * 1.5, Vec3::Y);
-    camera.translation = camera.translation.lerp(there.translation, share);
-    camera.rotation = camera.rotation.slerp(there.rotation, share);
 }
 
 struct ShownPlace {
@@ -269,7 +218,8 @@ impl ShownPlace {
 /// Follows the blade for a moment, and cuts along the way it went.
 fn aim(mut severing: Query<(&mut Severing, &Cutting)>, edges: Res<Edges>, shown: Res<Shown>, mut combat: ResMut<Combat>) {
     for (mut severing, cutting) in &mut severing {
-        if severing.is_cut() || severing.age() < FOLLOWS[cutting.kind] {
+        let kind = usize::from(cutting.light);
+        if severing.is_cut() || severing.age() < FOLLOWS[kind] {
             continue;
         }
         let from = ShownPlace::of(&shown, cutting.by).position;
@@ -281,13 +231,13 @@ fn aim(mut severing: Query<(&mut Severing, &Cutting)>, edges: Res<Edges>, shown:
         });
         let out = if out.y < 0.0 { -out } else { out };
         // Not just an antenna: it always goes through the body.
-        let reach = if cutting.kind == 2 { 1.2 } else { 2.6 };
+        let reach = if cutting.light { 1.2 } else { 2.6 };
         let off = out.dot(at - cutting.middle).clamp(-reach, reach);
         let plane = Plane::new(cutting.middle + out * off, out);
-        severing.along(plane, swing, HOLDS[cutting.kind]);
+        severing.along(plane, swing, HOLDS[kind]);
         // Sparks all along it, the way the blade went.
         let along = out.cross(on).normalize_or(Vec3::X);
-        for step in 0..if cutting.kind == 2 { 24 } else { 110 } {
+        for step in 0..if cutting.light { 24 } else { 110 } {
             let place = plane.at + along * combat.dice() * 5.0 + on * combat.dice() * 3.0;
             let away = swing * (30.0 + 45.0 * combat.dice().abs()) + combat.scatter() * 16.0;
             let color = if step % 3 == 0 { Vec3::new(6.0, 5.0, 3.6) } else { Vec3::new(5.0, 1.9, 0.5) };
@@ -295,6 +245,19 @@ fn aim(mut severing: Query<(&mut Severing, &Cutting)>, edges: Res<Edges>, shown:
             combat.add(crate::combat::Particle { drag: 1.6, fall: 40.0, ..crate::combat::spark(place, away, life, 0.3, color) });
         }
     }
+}
+
+/// Metal sprays off the blade from where it goes through, for as long as it does.
+fn spray(finish: Res<Finish>, mut combat: ResMut<Combat>) {
+    let Some((at, way)) = finish.front() else { return };
+    for step in 0..9 {
+        let away = way * (90.0 + 130.0 * combat.dice().abs()) + combat.scatter() * 60.0;
+        let color = if step % 3 == 0 { Vec3::new(8.0, 6.6, 4.4) } else { Vec3::new(6.0, 2.2, 0.5) };
+        let (life, thick) = (0.32 + 0.2 * combat.dice(), 0.2 + 0.08 * combat.dice());
+        let at = at + combat.scatter() * 2.4;
+        combat.add(crate::combat::Particle { drag: 2.4, fall: 40.0, ..crate::combat::spark(at, away, life, thick, color) });
+    }
+    combat.flash(at, Vec3::new(1.0, 0.7, 0.4), 4.0e7, 0.02);
 }
 
 /// Whatever has fallen apart goes up a little later, its largest part first.
@@ -311,8 +274,13 @@ fn light_fuses(mut commands: Commands, new: Query<(Entity, &Chunk), Added<Chunk>
         }
     }
     for (of, _, entity) in largest {
-        let light = cuts.get(of).is_ok_and(|cutting| cutting.kind == 2);
-        commands.entity(entity).insert(Fuse { left: if light { 0.6 } else { GOES_UP }, size: if light { 0.4 } else { 1.0 } });
+        let Ok(cutting) = cuts.get(of) else { continue };
+        let left = match (cutting.light, cutting.watched) {
+            (true, _) => 0.6,
+            (_, true) => Finish::bursts_after(),
+            _ => GOES_UP,
+        };
+        commands.entity(entity).insert(Fuse { left, watched: cutting.watched, size: if cutting.light { 0.4 } else { 1.0 } });
     }
 }
 
@@ -332,9 +300,10 @@ fn go_up(
         commands.entity(entity).remove::<Fuse>();
         let (at, size) = (place.translation, fuse.size);
         let mut dice = Dice((time.elapsed_secs() * 991.0) as u32 | 1);
-        fx.explosion(at, 17.0 * size, &mut dice);
-        combat.explode(at, 3.2 * size, Vec3::new(3.0, 1.6, 0.8));
-        combat.flash(at, Vec3::new(1.0, 0.65, 0.35), 5.0e8 * size, 0.6);
+        let near = if fuse.watched { 0.6 } else { 1.0 };
+        fx.explosion(at, 17.0 * size * (0.5 + near * 0.5), &mut dice);
+        combat.explode(at, 3.2 * size * near * near, Vec3::new(3.0, 1.6, 0.8) * near);
+        combat.flash(at, Vec3::new(1.0, 0.65, 0.35), if fuse.watched { 1.0e8 } else { 5.0e8 } * size, 0.6);
         for (other, mut chunk) in &mut chunks {
             let away = other.translation - at;
             if chunk.of == own.of && away.length() < 24.0 {

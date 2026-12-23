@@ -174,6 +174,8 @@ impl Stage {
             }
         }
         m.drive = d;
+        // Flying on the spot, it is the air that goes by.
+        m.going = if self.scene == Scene::Boost { Vec3::NEG_Z * 130.0 } else { self.velocity };
         m.step(STEP);
         self.spray.velocity = self.velocity;
         if self.scene != Scene::Boost {

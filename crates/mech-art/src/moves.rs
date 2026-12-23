@@ -363,6 +363,7 @@ impl Spray {
 
     /// One step of a damaged machine spitting sparks and trailing smoke.
     pub fn sparks(&mut self, m: &Mech, fx: &mut Fx, damage: f32) {
+        self.embers(m, fx);
         if damage < 0.3 {
             return;
         }
@@ -400,6 +401,27 @@ impl Spray {
                     seed: self.dice.unit(),
                     ..self.puff(Kind::Smoke, p, 2.6, Vec2::new(0.5, 3.4), Vec3::splat(0.09))
                 });
+            }
+        }
+    }
+
+    /// Where a cloak burns, embers and a little smoke come off it, and the wind takes them.
+    fn embers(&mut self, m: &Mech, fx: &mut Fx) {
+        let Some(cloak) = &m.cloak else { return };
+        for _ in 0..5 {
+            let Some(at) = cloak.burning(&mut self.dice) else { continue };
+            let p = m.at + at + self.dice.ball() * 0.3;
+            let velocity = self.velocity * 0.35 + self.dice.ball() * 3.0 + Vec3::Y * 2.5;
+            let life = self.dice.range(0.4, 1.3);
+            let ember = self.puff(Kind::Streak, p, life, Vec2::new(0.05, 0.015), Vec3::new(9.0, 3.0, 0.5));
+            fx.puff(Puff { velocity, drag: 1.3, weight: -1.5, ..ember });
+            if self.dice.unit() < 0.3 {
+                let flame = self.puff(Kind::Fire, p, 0.4, Vec2::new(0.35, 0.8), Vec3::splat(1.1));
+                fx.puff(Puff { velocity: velocity * 0.6, drag: 1.5, hide: 0.4, seed: self.dice.unit(), ..flame });
+            }
+            if self.dice.unit() < 0.25 {
+                let smoke = self.puff(Kind::Smoke, p, 1.5, Vec2::new(0.3, 1.7), Vec3::splat(0.07));
+                fx.puff(Puff { velocity: velocity * 0.5, drag: 0.8, hide: 0.3, seed: self.dice.unit(), ..smoke });
             }
         }
     }

@@ -251,6 +251,7 @@ fn stand(place: Place) -> Arena {
         Place::Tether => mech_sim::Place::Tether.arena(),
         Place::FrozenSea => mech_sim::Place::FrozenSea.arena(),
         Place::Drift => mech_sim::Place::Drift.arena(),
+        Place::Cape => mech_sim::Place::Cape.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;

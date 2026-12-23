@@ -245,7 +245,7 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
 }
 
 /// A height from 0 to about 1 with sharp crests, that repeats nowhere near.
-fn ridges(at: Vec2) -> f32 {
+pub(crate) fn ridges(at: Vec2) -> f32 {
     let noise = |p: Vec2| {
         let (cell, f) = (p.floor(), p - p.floor());
         let u = f * f * (3.0 - 2.0 * f);

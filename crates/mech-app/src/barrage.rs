@@ -1,0 +1,324 @@
+//! The beams of a base's guns: the line that warns, how near it will come, and the beam itself, with the
+//! steam where it meets the water. Dozens of these can be there at once, so all of them are in the one
+//! mesh that everything else that glows is in.
+
+use crate::Draw;
+use crate::combat::{Combat, Quads, side};
+use crate::look::art_shows;
+use crate::sim::{PLAYER, Sim, Team, step, vec3};
+use bevy::prelude::*;
+use mech_art::{
+    fx::{Dice, Fx, Kind, Puff},
+    places::cape::{Beam, Weather},
+};
+use mech_sim::{FixtureKind, Ray, TICKS_PER_SECOND, World};
+
+/// Seconds a beam takes to close once it has burned.
+const CLOSES: f32 = 0.16;
+const LAMP: Vec3 = Vec3::new(5.0, 3.5, 1.7);
+
+/// The beams as they were one tick ago, to draw between, and those that have just gone out.
+#[derive(Resource, Default)]
+pub struct Barrage {
+    now: Vec<Ray>,
+    before: Vec<Ray>,
+    closing: Vec<(Ray, u32)>,
+    last_tick: u32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Barrage>()
+        .init_resource::<Weather>()
+        .add_systems(FixedUpdate, record.after(step))
+        .add_systems(Update, (tell_the_sea, boil.run_if(art_shows)).in_set(Draw::Effects));
+}
+
+fn record(sim: Res<Sim>, mut barrage: ResMut<Barrage>) {
+    let barrage = &mut *barrage;
+    let tick = sim.world.tick;
+    if tick < barrage.last_tick {
+        *barrage = Barrage::default();
+    }
+    barrage.last_tick = tick;
+    std::mem::swap(&mut barrage.now, &mut barrage.before);
+    barrage.now.clear();
+    barrage.now.extend(sim.world.mission.iter().flat_map(|mission| &mission.rays));
+    let burnt = |ray: &&Ray| ray.warning.is_none() && !barrage.now.iter().any(|now| now.gun == ray.gun);
+    let gone: Vec<Ray> = barrage.before.iter().filter(burnt).copied().collect();
+    barrage.closing.extend(gone.into_iter().map(|ray| (ray, tick)));
+    barrage.closing.retain(|(_, since)| ((tick - since) as f32) < CLOSES * TICKS_PER_SECOND as f32);
+}
+
+fn kind(world: &World, ray: &Ray) -> Option<FixtureKind> {
+    Some(world.fixtures().get(ray.gun.checked_sub(world.first_fixture())?)?.kind)
+}
+
+impl Barrage {
+    /// Where a beam ends `part` of the way from the last tick to this one. It is the `nth` of its gun.
+    fn end(&self, ray: &Ray, nth: usize, part: f32) -> Vec3 {
+        let to = vec3(ray.to);
+        let before = self.before.iter().filter(|before| before.gun == ray.gun).nth(nth);
+        let was = before.map_or(to, |before| vec3(before.to));
+        // From the water to something that stands in it, it jumps.
+        let from = vec3(ray.from);
+        if (was - from).normalize_or_zero().dot((to - from).normalize_or_zero()) > 0.995 && was.distance(to) < 400.0 {
+            was.lerp(to, part)
+        } else {
+            to
+        }
+    }
+
+    /// Every beam and warning, with where it ends in this frame.
+    fn shown(&self, part: f32) -> impl Iterator<Item = (&Ray, Vec3)> {
+        let mut nth = (usize::MAX, 0);
+        self.now.iter().map(move |ray| {
+            nth = if nth.0 == ray.gun { (ray.gun, nth.1 + 1) } else { (ray.gun, 0) };
+            (ray, self.end(ray, nth.1, part))
+        })
+    }
+
+    pub fn draw(&self, world: &World, part: f32, view: &Transform, glow: &mut Quads) {
+        let me = world.unit(PLAYER);
+        let (at, velocity) = (vec3(me.middle()), vec3(me.velocity));
+        for (ray, to) in self.shown(part) {
+            let lamp = kind(world, ray) == Some(FixtureKind::Lamp);
+            match ray.warning {
+                Some(left) => {
+                    let left = left.to_num::<f32>();
+                    warn(ray, to, left, lamp, view, glow);
+                    if me.alive {
+                        foretell(ray, to, left, lamp, at, velocity, view, glow);
+                    }
+                }
+                None => burn(ray, to, 1.0, lamp, world.tick, view, glow),
+            }
+        }
+        for (ray, since) in &self.closing {
+            let gone = ((world.tick - since) as f32 + part) / TICKS_PER_SECOND as f32;
+            let left = (1.0 - gone / CLOSES).clamp(0.0, 1.0);
+            let lamp = kind(world, ray) == Some(FixtureKind::Lamp);
+            burn(ray, vec3(ray.to), left, lamp, world.tick, view, glow);
+        }
+    }
+}
+
+fn hot(lamp: bool) -> Vec3 {
+    if lamp { LAMP } else { side(Team::Foe).hot }
+}
+
+/// Places along a line, close together where it goes by the eye.
+fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
+    const STEPS: [f32; 19] = [
+        -9_000.0, -3_600.0, -1_500.0, -640.0, -280.0, -130.0, -62.0, -28.0, -10.0, 0.0, 10.0, 28.0, 62.0, 130.0, 280.0, 640.0,
+        1_500.0, 3_600.0, 9_000.0,
+    ];
+    let long = from.distance(to).max(0.01);
+    let way = (to - from) / long;
+    let near = (eye - from).dot(way).clamp(0.0, long);
+    let between = STEPS.into_iter().map(move |step| near + step).filter(move |at| *at > 0.5 && *at < long - 0.5);
+    std::iter::once(0.0).chain(between).chain([long]).map(move |at| from + way * at)
+}
+
+/// A band that is never thinner on the screen than `least`, as a share of how far off it is.
+fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glow: &mut Quads) {
+    let points: Vec<_> = line
+        .iter()
+        .map(|at| {
+            let far = at.distance(view.translation);
+            let half = half.max(far * least);
+            // Right in front of the eye it would be all there is to see.
+            (*at, half, color * (far / (half * 3.0)).min(1.0))
+        })
+        .collect();
+    glow.band(&points, 0.35, view);
+}
+
+/// The line that shows where it will burn: thin while it follows its target, and bright once it stands still.
+fn warn(ray: &Ray, to: Vec3, left: f32, lamp: bool, view: &Transform, glow: &mut Quads) {
+    let from = vec3(ray.from);
+    let line: Vec<Vec3> = along(from, to, view.translation).collect();
+    let color = hot(lamp).extend(1.0);
+    let near = 1.0 - left;
+    if ray.fixed {
+        band(&line, 1.1, 0.0032, color * 0.34, view, glow);
+        band(&line, 0.36, 0.0011, Vec4::new(5.0, 2.6, 1.8, 1.0), view, glow);
+    } else {
+        band(&line, 0.3, 0.0011, color * (0.16 + 0.3 * near), view, glow);
+    }
+    // The gun fills with light, which can be seen from the far end of the crossing.
+    let far = from.distance(view.translation);
+    let big = (if lamp { 26.0 } else { 6.0_f32 }).max(far * 0.0042) * (0.4 + 0.9 * near);
+    glow.spot(from, big * 2.2, view, color * (0.2 + 0.5 * near));
+    glow.spot(from, big * 0.8, view, Vec4::splat(1.2 + 3.4 * near));
+    if to.y < 2.0 && !ray.fixed {
+        return;
+    }
+    glow.spot(to, 5.0 + 5.0 * near, view, color * 0.4);
+}
+
+/// Shows what of it matters to the player: where it will be when they get there, in a ring that closes until it
+/// burns, and for one that sweeps, how it will go across.
+fn foretell(ray: &Ray, to: Vec3, left: f32, lamp: bool, at: Vec3, velocity: Vec3, view: &Transform, glow: &mut Quads) {
+    let from = vec3(ray.from);
+    let way = (to - from).normalize_or(Vec3::Z);
+    // As long as a warning lasts is how far ahead of the player the guns aim.
+    let ahead = at + velocity * left * if lamp { 2.5 } else { 1.25 };
+    let reach = (ahead - from).dot(way).clamp(0.0, from.distance(to));
+    let there = from + way * reach;
+    let color = hot(lamp).extend(1.0);
+    let ends = vec3(ray.ends);
+    if ends.distance(to) > 1.0 {
+        // A band at the height it will come at, with marks that run the way it will go.
+        let other = from + (ends - from).normalize_or(way) * reach;
+        let half = ray.radius.to_num::<f32>();
+        let strong = if ray.fixed { 0.62 } else { 0.14 + 0.2 * (1.0 - left) };
+        let line: Vec<Vec3> = (0..=10).map(|step| there.lerp(other, step as f32 / 10.0)).collect();
+        band(&line, half, 0.0012, color * strong * 0.6, view, glow);
+        let run = (1.0 - left) * 5.0 % 1.0;
+        for step in 0..6 {
+            let share = (step as f32 + run) / 6.0;
+            let mark = there.lerp(other, share);
+            glow.spot(mark, half * 2.4, view, color * strong * (1.0 - share * 0.6));
+        }
+        return;
+    }
+    if there.distance(ahead) > 70.0 {
+        return;
+    }
+    let radius = 6.0 + 30.0 * left;
+    let color = if ray.fixed { Vec4::new(5.0, 2.8, 2.0, 1.0) } else { color * (0.3 + 0.5 * (1.0 - left)) };
+    ring(there, radius, view, color, glow);
+}
+
+fn ring(at: Vec3, radius: f32, view: &Transform, color: Vec4, glow: &mut Quads) {
+    const PIECES: usize = 24;
+    let (right, up) = (view.right() * radius, view.up() * radius);
+    let line: Vec<Vec3> = (0..=PIECES)
+        .map(|piece| {
+            let (sin, cos) = (piece as f32 / PIECES as f32 * std::f32::consts::TAU).sin_cos();
+            at + right * cos + up * sin
+        })
+        .collect();
+    band(&line, 0.5, 0.0019, color, view, glow);
+}
+
+/// The beam: a white middle in a color, as wide as what it hits. `left` closes it.
+fn burn(ray: &Ray, to: Vec3, left: f32, lamp: bool, tick: u32, view: &Transform, glow: &mut Quads) {
+    let from = vec3(ray.from);
+    let line: Vec<Vec3> = along(from, to, view.translation).collect();
+    // Every other tick it is a little wider.
+    let flicker = 1.0 + 0.07 * ((tick * 5 + ray.gun as u32 * 3) as f32).sin();
+    // The first moment of it is the widest.
+    let opens = 1.0 + 0.7 * ((ray.left.to_num::<f32>() - 0.8) / 0.2).clamp(0.0, 1.0);
+    let half = ray.radius.to_num::<f32>() * left * flicker * opens;
+    let color = hot(lamp).extend(1.0);
+    band(&line, half * if lamp { 3.2 } else { 5.0 }, 0.0085 * left, color * 0.13 * left, view, glow);
+    band(&line, half * 1.9, 0.0036 * left, color * 0.6, view, glow);
+    band(&line, half * 0.45, 0.0012 * left, Vec4::splat(6.0), view, glow);
+    let far = from.distance(view.translation);
+    let big = (half * 5.0).max(far * 0.0085 * left);
+    glow.spot(from, big * 1.8, view, color * 0.7 * left);
+    glow.spot(from, big * 0.8, view, Vec4::splat(5.0) * left);
+    if ray.lands {
+        let big = (half * 5.0).max(to.distance(view.translation) * 0.006 * left);
+        glow.spot(to, big * 1.8, view, color * 0.55 * left);
+        glow.spot(to, big * 0.7, view, Vec4::splat(4.5) * left);
+    }
+}
+
+/// The sea mirrors the beams that burn nearest to the camera.
+fn tell_the_sea(
+    sim: Res<Sim>,
+    shown: Res<crate::sim::Shown>,
+    barrage: Res<Barrage>,
+    fixed: Res<Time<Fixed>>,
+    view: Single<&Transform, With<crate::camera::ChaseCamera>>,
+    mut weather: ResMut<Weather>,
+) {
+    if sim.world.mission.is_none() && weather.beams.is_empty() {
+        return;
+    }
+    weather.player = shown.player().position;
+    let burning = barrage.shown(fixed.overstep_fraction()).filter(|(ray, _)| ray.warning.is_none());
+    let beams = burning.map(|(ray, to)| Beam {
+        from: vec3(ray.from),
+        to,
+        bright: 1.0,
+        lamp: kind(&sim.world, ray) == Some(FixtureKind::Lamp),
+    });
+    let mut beams: Vec<Beam> = beams.collect();
+    let off = |beam: &Beam| {
+        let way = beam.to - beam.from;
+        let share = ((view.translation - beam.from).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
+        (beam.from + way * share).distance_squared(view.translation)
+    };
+    beams.sort_by(|a, b| off(a).total_cmp(&off(b)));
+    weather.beams = beams;
+}
+
+/// Water goes up in steam along the line that a beam draws over it.
+fn boil(
+    sim: Res<Sim>,
+    barrage: Res<Barrage>,
+    view: Single<&Transform, With<crate::camera::ChaseCamera>>,
+    mut fx: ResMut<Fx>,
+    mut combat: ResMut<Combat>,
+    mut last: Local<u32>,
+    mut dice: Local<Option<Dice>>,
+) {
+    /// Further off than this it would not be seen.
+    const FAR: f32 = 2_600.0;
+    let tick = sim.world.tick;
+    if std::mem::replace(&mut *last, tick) == tick {
+        return;
+    }
+    let dice = dice.get_or_insert(Dice(77));
+    let born = fx.now;
+    let burning = barrage.now.iter().filter(|ray| ray.warning.is_none() && ray.lands && ray.to.y < 1);
+    let mut lights = 0;
+    for ray in burning {
+        let at = vec3(ray.to);
+        let far = at.distance(view.translation);
+        if far > FAR {
+            continue;
+        }
+        let lamp = kind(&sim.world, ray) == Some(FixtureKind::Lamp);
+        let big = if lamp { 3.0 } else { 1.0 } * (1.0 + far / 900.0);
+        // Less of it the further off, where it is also larger.
+        if dice.unit() > 1.3 - far / FAR {
+            continue;
+        }
+        let steam = Puff {
+            kind: Kind::Smoke,
+            born,
+            life: dice.range(0.9, 1.7),
+            at: at + dice.ball() * Vec3::new(3.0, 0.5, 3.0) * big,
+            velocity: Vec3::new(dice.spread(7.0), dice.range(24.0, 44.0), dice.spread(7.0)) * big.sqrt(),
+            drag: 1.6,
+            size: Vec2::new(2.6, dice.range(8.0, 13.0)) * big,
+            color: Vec3::new(0.5, 0.52, 0.53) + hot(lamp) * 0.05,
+            hide: 0.55,
+            seed: dice.unit(),
+            weight: 6.0,
+        };
+        fx.puff(steam);
+        for _ in 0..2 {
+            fx.puff(Puff {
+                kind: Kind::Streak,
+                life: dice.range(0.4, 0.9),
+                velocity: Vec3::new(dice.spread(34.0), dice.range(30.0, 66.0), dice.spread(34.0)) * big.sqrt(),
+                size: Vec2::new(0.3, 0.12) * big,
+                color: hot(lamp) * 0.5 + 0.8,
+                hide: 0.2,
+                weight: 46.0,
+                drag: 0.5,
+                at,
+                ..steam
+            });
+        }
+        if lights < 2 {
+            lights += 1;
+            combat.flash(at + Vec3::Y * 6.0, hot(lamp).normalize(), 1.6e8 * big, 0.06);
+        }
+    }
+}

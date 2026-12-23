@@ -890,6 +890,10 @@ impl World {
     }
 
     pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
+        if victim >= self.first_fixture() {
+            self.hurt_fixture(victim, by, damage);
+            return;
+        }
         if !self.is_mech(victim) {
             self.hurt_troop(victim, by, damage, push);
             self.feed_core(by, damage);

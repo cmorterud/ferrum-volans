@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod black_hole;
+pub mod cape;
 pub mod drift;
 pub mod drum;
 pub mod forge;
@@ -52,6 +53,8 @@ pub enum Place {
     FrozenSea,
     /// A field of wrecks in orbit, with no ground at all.
     Drift,
+    /// A fortress on a coast, and the open sea in front of it.
+    Cape,
 }
 
 impl Place {
@@ -68,6 +71,7 @@ impl Place {
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
             Self::FrozenSea => (None, frozen_sea::PICTURES),
             Self::Drift => (Some("drift.glb"), &drift::PICTURES),
+            Self::Cape => (Some("cape.glb"), &cape::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -88,6 +92,7 @@ impl Place {
             Self::Tether => tether::sun(),
             Self::FrozenSea => frozen_sea::sun(),
             Self::Drift => drift::sun(),
+            Self::Cape => cape::sun(),
         }
     }
 }
@@ -102,6 +107,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         forge::paint(name, textures)
     } else if textures.has(&drift::PICTURES) {
         drift::paint(name, textures)
+    } else if textures.has(&cape::PICTURES) {
+        cape::paint(name, textures)
     } else {
         headlong::paint(name, textures)
     }
@@ -265,6 +272,7 @@ pub struct Scenery<'w> {
     hole: ResMut<'w, Assets<black_hole::HoleMaterial>>,
     sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
+    cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -290,6 +298,7 @@ impl Scenery<'_> {
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
             Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
             Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
+            Place::Cape => cape::raise(self, commands, parent, blocks),
         };
         commands.insert_resource(backdrop);
     }

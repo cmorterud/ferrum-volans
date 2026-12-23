@@ -10,6 +10,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::Sides;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
+use crate::fortress;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
@@ -41,7 +42,7 @@ use mech_sim::{Blow, CoreKind, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, We
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
-struct Root(Entity);
+pub struct Root(pub Entity);
 
 /// A drawn mech, and which of the simulation's it is.
 #[derive(Component)]
@@ -94,6 +95,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Tether => Place::Tether,
         mech_sim::Place::FrozenSea => Place::FrozenSea,
         mech_sim::Place::Drift => Place::Drift,
+        mech_sim::Place::Cape => Place::Cape,
     }
 }
 
@@ -192,6 +194,7 @@ fn build(
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
+    commands.run_system_cached(fortress::dress);
     scenery.workshop.rehearse(&mut commands, root);
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
 }
@@ -1040,6 +1043,12 @@ mod tests {
             let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
             let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
             assert!(made, "art/blender/tether.py has to make {own}");
+        }
+        // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
+        let cape = names("cape.glb");
+        let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);
+        for name in built.map(|block| places::cape::part_name(block.size())) {
+            assert!(cape.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
         }
     }
 

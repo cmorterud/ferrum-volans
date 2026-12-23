@@ -11,6 +11,7 @@ use crate::lanes::Ride;
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
+use crate::mission::Mission;
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
 use crate::salvo::Marked;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 /// Something that happened during a step, for effects and sound. Never read by the simulation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Event {
-    /// Which mech, by its place in [`World::mechs`], or in a battle a light one, by [`World::unit`].
+    /// Which mech, by its place in [`World::mechs`], or something else that can be shot at, by [`World::unit`].
     pub mech: usize,
     pub kind: EventKind,
 }
@@ -145,6 +146,12 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
+    /// This mech did what a mission asked for: the goal of this number.
+    GoalReached {
+        goal: usize,
+    },
+    /// The tanks that fed its afterburner fell off this mech.
+    TanksDropped,
     /// Hot metal or its fire burned this mech.
     Burned {
         damage: Fp,
@@ -175,6 +182,8 @@ pub struct World {
     pub mechs: Vec<Mech>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
+    /// How the mission is going, if this is one. It is a battle too.
+    pub mission: Option<Mission>,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
@@ -210,6 +219,7 @@ impl World {
             arena: Arc::new(arena),
             mechs,
             battle: None,
+            mission: None,
             props,
             projectiles: Vec::new(),
             flares: Vec::new(),
@@ -281,8 +291,10 @@ impl World {
         self.burn();
         self.march();
         self.earth(&before);
+        self.fire_guns();
         let presses = Presses { switches, gates, cores };
         self.fight(inputs, &presses, &before);
+        self.judge();
         self.tick += 1;
     }
 
@@ -306,6 +318,7 @@ impl World {
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
+            "mission" => self.mission.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
@@ -372,6 +385,9 @@ impl World {
         if let Some(battle) = &self.battle {
             battle.add_to(&mut sum);
         }
+        if let Some(mission) = &self.mission {
+            mission.add_to(&mut sum);
+        }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.
             let Mech {
@@ -398,6 +414,7 @@ impl World {
                 burn_yaw,
                 burn_pitch,
                 coasting,
+                tanks,
                 landing_ticks,
                 armor,
                 part_damage,
@@ -451,6 +468,9 @@ impl World {
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
             if let Some(way) = beam {
                 sum.vec3(*way);
+            }
+            if let Some(left) = tanks {
+                sum.add(i64::from(*left));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

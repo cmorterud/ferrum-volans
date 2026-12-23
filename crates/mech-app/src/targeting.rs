@@ -271,6 +271,9 @@ fn place_lock(
 
 /// How much of its armor a unit has left, from 0 to 1.
 fn left_of(sim: &Sim, unit: usize) -> f32 {
+    if let Some(fixture) = unit.checked_sub(sim.world.first_fixture()).map(|index| &sim.world.fixtures()[index]) {
+        return fixture.armor.to_num::<f32>() / fixture.kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
+    }
     let (left, full) = match unit.checked_sub(sim.world.mechs.len()) {
         Some(light) => (sim.light()[light].armor, sim.world.tuning.troop_armor),
         None => (sim.world.mechs[unit].armor, sim.world.tuning_of(unit).armor_max),

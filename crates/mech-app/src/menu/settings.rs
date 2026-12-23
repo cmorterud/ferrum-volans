@@ -265,8 +265,9 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
 
 fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     let mut table = knobs.as_table();
-    table.insert("arena".into(), menu.place.name().into());
-    table.insert("fight".into(), menu.fight.name().into());
+    let (place, fight) = menu.picked();
+    table.insert("arena".into(), place.name().into());
+    table.insert("fight".into(), fight.name().into());
     table
 }
 

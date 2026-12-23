@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, space, bot or battle.
+    /// What it belongs to: movement, weapons, props, ice, space, bot, battle or mission.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -373,6 +373,23 @@ tuning! {
         rocket_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
         rocket_speed = "190", "20" ..= "1000" by "10" "m/s", "ROCKETS: top speed";
         rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
+    }
+    mission {
+        tank_burn = "42", "0" ..= "300" by "2" "s", "How long the tanks for the way in feed the afterburner. From the next restart";
+        goal_repair = "900", "0" ..= "20000" by "50" "armor", "What the player gets back for each goal reached";
+        target_repair = "600", "0" ..= "20000" by "50" "armor", "And for each thing destroyed that had to be";
+        gun_pace = "100", "10" ..= "500" by "10" "% of normal", "GUNS: how fast they take turns";
+        gun_warning = "0.8", "0.1" ..= "5" by "0.05" "s", "GUNS: how long a line follows its target before it stands still";
+        gun_holds = "0.45", "0.05" ..= "3" by "0.05" "s", "GUNS: how long it stands still before it burns. That is the time to get off it";
+        gun_impact = "12", "0" ..= "500" by "2" "impact", "GUNS: how far one hit goes toward a stagger";
+        gun_armor = "240", "10" ..= "20000" by "10" "armor", "GUNS: what one takes before it is destroyed";
+        needle_damage = "170", "0" ..= "5000" by "10" "armor", "NEEDLE: damage of its one beam";
+        scythe_damage = "210", "0" ..= "5000" by "10" "armor", "SCYTHE: damage of its sweeping beam";
+        rake_damage = "140", "0" ..= "5000" by "10" "armor", "RAKE: damage of each of its beams";
+        lamp_damage = "500", "0" ..= "5000" by "10" "armor", "THE LAMP: damage";
+        lamp_armor = "2600", "10" ..= "20000" by "100" "armor", "THE LAMP: what it takes";
+        generator_armor = "1500", "10" ..= "20000" by "50" "armor", "GENERATORS: what one takes";
+        gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
 }
 

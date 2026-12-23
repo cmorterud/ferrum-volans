@@ -64,6 +64,7 @@ fn model(kind: PropKind, index: usize) -> &'static str {
         PropKind::Tank => "tank",
         PropKind::Mast => "mast",
         PropKind::Barrier => "barrier",
+        PropKind::Gate => "gate",
         // It is only ever made of ice.
         PropKind::Crust => "ice",
     }
@@ -110,7 +111,13 @@ pub fn dress(
             commands.spawn((Mesh3d(workshop.meshes.add(mesh)), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
             continue;
         }
-        for (mesh, material) in workshop.prop(model(prop.kind, index)) {
+        // The gate is a part of the fortress, and in the fortress's file.
+        let own = workshop.pieces(model(prop.kind, index)).filter(|_| prop.kind == PropKind::Gate);
+        let parts = match own {
+            Some(own) => own.into_iter().map(|(mesh, slot)| (mesh, workshop.paint(&slot))).collect(),
+            None => workshop.prop(model(prop.kind, index)),
+        };
+        for (mesh, material) in parts {
             let both = [material.clone(), workshop.scorched(&material)];
             let paints = Paints { prop: index, both, scorched: false };
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), paints, ChildOf(cover)));
@@ -207,7 +214,12 @@ fn cover(
         cover.0 = piece.uses;
         // What it broke off may have stood in another place.
         let Some(&Prop { kind, .. }) = sim.world.arena.props().get(piece.of) else { continue };
-        let name = if is_ice(&sim, kind) { "ice" } else { model(kind, piece.of) };
+        let name = match kind {
+            // Its plates come off like a tank's.
+            PropKind::Gate => "tank",
+            _ if is_ice(&sim, kind) => "ice",
+            _ => model(kind, piece.of),
+        };
         let Some((_, all)) = scraps.0.iter().find(|(of, _)| *of == name) else { continue };
         // A scrap is thin from top to bottom, and has to be thin where the piece is.
         transform.rotation = lying(piece.half).inverse();

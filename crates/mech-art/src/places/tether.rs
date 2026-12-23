@@ -410,7 +410,7 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
 
 /// The water, all the way to the horizon. Its corners are close together near the middle, because
 /// where a pixel lies is worked out from them.
-fn sheet() -> Mesh {
+pub(super) fn sheet() -> Mesh {
     const ROUND: u32 = 64;
     let rings: [f32; 12] = [60.0, 160.0, 320.0, 560.0, 900.0, 1_400.0, 2_400.0, 4_500.0, 9_000.0, 18_000.0, 36_000.0, 58_000.0];
     let (mut at, mut index) = (vec![[0.0, 0.0, 0.0]], Vec::new());

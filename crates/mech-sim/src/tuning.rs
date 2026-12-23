@@ -267,7 +267,7 @@ tuning! {
         space_accel = "125", "10" ..= "2000" by "5" "m/s2", "IN SPACE: boost pickup, and how hard it changes direction";
         space_brake = "26", "0" ..= "2000" by "2" "m/s2", "IN SPACE: how fast it slows with the stick let go. 0 drifts for ever";
         space_weight = "1.6", "0" ..= "3" by "0.1" "x", "IN SPACE: how much more weight counts there than on the ground";
-        space_regen = "42", "0" ..= "500" by "2" "energy/s", "IN SPACE: refill while flying";
+        space_regen = "84", "0" ..= "500" by "2" "energy/s", "IN SPACE: refill while flying";
         space_drain = "0", "0" ..= "200" by "1" "energy/s", "IN SPACE: cost of flying. 0 is free";
         space_troop_speed = "46", "0" ..= "150" by "2" "m/s", "IN SPACE: how fast a light mech flies";
     }

@@ -87,7 +87,7 @@ impl Weapon {
             | Self::Bomblet
             | Self::Fan
             | Self::Drone => Fp::ONE,
-            Self::Ward => fp_int(8),
+            Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
         }

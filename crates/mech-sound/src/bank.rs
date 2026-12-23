@@ -106,7 +106,7 @@ pub enum Sound {
     /// A drone thrown out of its rack, and the gun of one.
     Release,
     Sting,
-    /// A shield going up and humming for as long as it stands, what it sounds like when it swallows a shot, and
+    /// A shield going up, what it sounds like when it swallows a shot, and
     /// all of it thrown back.
     Ward,
     Swallow,
@@ -355,7 +355,7 @@ impl Sound {
             Self::Molt => 2.2,
             Self::Release => 0.7,
             Self::Sting => 0.4,
-            Self::Ward => 3.0,
+            Self::Ward => 1.5,
             Self::Swallow => 0.6,
             Self::Wave => 2.4,
             Self::Armor => 0.9,
@@ -689,11 +689,11 @@ impl Sound {
                 sheet.drive(1.9);
             }
             Self::Ward => {
-                // Two leaves part, and then a low chord stands in the air and leans a little higher all the time.
+                // Two leaves part, and then a low chord stands in the air and dies away.
                 sheet.crack(0.7, 0.004);
                 sheet.drop(0.9, (150.0, 48.0, 0.05), (0.002, 0.16));
                 sheet.rise(0.6, (400.0, 3_600.0, 0.3), (0.2, 0.16));
-                let stands = |age: f32| (age / 0.2).min(1.0) * ((2.95 - age) / 0.12).clamp(0.0, 1.0);
+                let stands = |age: f32| (age / 0.12).min(1.0) * ((1.45 - age) / 1.1).clamp(0.0, 1.0);
                 for (note, loud) in [(73.0, 0.34), (110.0, 0.26), (147.0, 0.2), (221.0, 0.12)] {
                     let mut phase = Phase::default();
                     let beat = move |age: f32| 1.0 + 0.25 * (age * note * 0.05 * std::f32::consts::TAU).sin();

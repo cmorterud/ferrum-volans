@@ -1221,7 +1221,7 @@ fn draw(
         let shield = Shield {
             middle: shown.position + Vec3::Y * 9.0,
             ahead: vec3(mech_sim::mech::look(mech.aim_yaw, 0)),
-            // It springs open, and is drawn in before the wave.
+            // It springs open, and is drawn in when its time is up.
             open: (up / 0.16).clamp(0.0, 1.0).min((left / 0.12).clamp(0.0, 1.0)),
             store: store.to_num(),
         };

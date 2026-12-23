@@ -60,7 +60,7 @@ pub fn act(name: &str) -> (Scene, Vec3, Vec3) {
         "shipfall-over" => (Scene::Barrage, Vec3::new(210.0, 120.0, 200.0), Vec3::new(120.0, 140.0, -200.0)),
         "frozen-sea" => (Scene::Boost, Vec3::new(20.0, 0.0, 330.0), Vec3::new(-20.0, 24.0, 40.0)),
         "frozen-sea-wave" => (Scene::Stand, Vec3::new(-205.0, 0.0, 215.0), Vec3::new(-150.0, 9.0, 150.0)),
-        "frozen-sea-behind" => (Scene::Stand, Vec3::new(0.0, 0.0, -300.0), Vec3::new(40.0, 24.0, 60.0)),
+        "frozen-sea-behind" => (Scene::Stand, Vec3::new(-150.0, 0.0, 10.0), Vec3::new(-110.0, 24.0, 60.0)),
         "shipfall-start" => (Scene::Stand, Vec3::new(0.0, 0.0, 440.0), Vec3::new(0.0, 30.0, 60.0)),
         "glacier-start" => (Scene::Stand, Vec3::new(0.0, 0.0, 440.0), Vec3::new(10.0, 24.0, 40.0)),
         "glacier-edge" => (Scene::Boost, Vec3::new(170.0, 6.0, 60.0), Vec3::new(300.0, 40.0, -170.0)),

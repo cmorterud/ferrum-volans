@@ -34,7 +34,7 @@ macro_rules! built_in {
 
 /// Keeps a shader that only other shaders use.
 #[derive(Resource)]
-struct Shared(#[expect(dead_code)] Handle<Shader>);
+struct Shared(#[expect(dead_code)] [Handle<Shader>; 2]);
 
 /// Gets everything ready to be loaded and drawn. Nothing is loaded until [`models::load`] asks.
 pub struct ArtPlugin;
@@ -50,7 +50,7 @@ impl Plugin for ArtPlugin {
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
             "models/tether.glb" "shaders/tether.wesl" "models/headlong.glb"
-            "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
+            "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "shaders/sea_mirror.wesl" "shaders/sea_mech.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -88,6 +88,7 @@ impl Plugin for ArtPlugin {
         .add_plugins((
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
+            MaterialPlugin::<places::frozen_sea::MirrorMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
@@ -99,6 +100,7 @@ impl Plugin for ArtPlugin {
             (
                 models::prepare,
                 shadows::take_over,
+                places::frozen_sea::reflect.after(shadows::take_over),
                 places::blow,
                 places::tether::climb,
                 places::drum::pull,
@@ -108,8 +110,9 @@ impl Plugin for ArtPlugin {
         )
         .add_systems(PostUpdate, places::refinery::close_in)
         .add_systems(PostUpdate, (scars::upload, places::tether::flow));
-        // Two other shaders are written with this one. It is found by name, once it is loaded.
-        let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
+        // Other shaders are written with these. They are found by name, once they are loaded.
+        let assets = app.world().resource::<AssetServer>();
+        let shared = ["scars", "sea_mirror"].map(|name| assets.load(format!("{ROOT}/shaders/{name}.wesl")));
         app.insert_resource(Shared(shared));
     }
 }

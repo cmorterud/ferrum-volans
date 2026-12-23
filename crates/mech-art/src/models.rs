@@ -169,6 +169,10 @@ pub struct Workshop<'w> {
     pub scars: ResMut<'w, Scars>,
 }
 
+/// A piece of a mech, and about what color it is from afar.
+#[derive(Component)]
+pub struct MechPart(pub Vec3);
+
 /// The names of a file's materials, which is all it says about them.
 fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
     file.named_materials.iter().map(|(name, h)| (h.id(), name.to_string())).collect()
@@ -220,7 +224,14 @@ impl Workshop<'_> {
                 2
             };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
-            let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+            let part = commands
+                .spawn((
+                    Transform::default(),
+                    Visibility::default(),
+                    MechPart(livery.armor.lerp(livery.accent, 0.3)),
+                    ChildOf(owner),
+                ))
+                .id();
             for p in node.mesh.as_ref().and_then(|m| self.gmeshes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                 let slot = slot(&known[from], p);
                 let paint = paints

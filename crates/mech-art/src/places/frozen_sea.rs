@@ -6,15 +6,20 @@ use super::{Arena, Backdrop, Block, Picture, Scenery, black_hole, swell};
 use crate::{
     fx::Dice,
     heavens, ice,
+    models::MechPart,
     scars::Scars,
     shadows,
     surfaces::{self, FrostMaterial, Kind, Textures},
 };
 use bevy::{
+    camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    pbr::{ExtendedMaterial, MaterialExtension},
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::render_resource::{
+        AsBindGroup, ColorWrites, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 use std::f32::consts::PI;
@@ -91,48 +96,209 @@ fn water(mirrors: Option<&[Block]>, t: &Textures, scars: &Scars) -> SeaMaterial 
     }
 }
 
-/// The blocks that make up a wave to fight round.
-struct Wave<'a> {
-    step: &'a Block,
-    wall: &'a Block,
-    lip: &'a Block,
+/// A mech as the ice mirrors it. The ice itself only works out how the sky and what stands still look
+/// in it.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(OnlyDepth)]
+pub struct MirrorMaterial {
+    /// Toward the star, toward the hole, and the mech's color.
+    #[uniform(0)]
+    lights: [Vec4; 3],
+    #[texture(1)]
+    #[sampler(2)]
+    maps: Handle<Image>,
+    #[texture(3)]
+    mirrored: Handle<Image>,
+    /// Every shape is drawn twice. The first time only finds out what is in front, because all of
+    /// them are see-through and one mustn't show through another.
+    only_depth: bool,
 }
 
-/// Sorts the blocks into waves and the rest. A lip is a block off the ground, its wall is what it
-/// lies on, and the step is what stands against the wall.
-fn sort(blocks: &[Block]) -> (Vec<Wave<'_>>, Vec<&Block>) {
-    let meet = |a: &Block, b: &Block| {
-        let room = (a.max.min(b.max) - a.min.max(b.min)).xz();
-        // They share a side, or one lies over the other.
-        room.min_element() > -0.01 && room.max_element() > 1.0
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OnlyDepth(bool);
+
+impl From<&MirrorMaterial> for OnlyDepth {
+    fn from(material: &MirrorMaterial) -> Self {
+        Self(material.only_depth)
+    }
+}
+
+impl Material for MirrorMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/sea_mech.wesl".into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/sea_mech.wesl".into()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+    /// After the sky, and before smoke and fire.
+    fn depth_bias(&self) -> f32 {
+        if self.only_depth { -9.0e6 } else { -8.0e6 }
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialPipeline,
+        pipeline: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Upside down, its faces turn the other way.
+        pipeline.primitive.cull_mode = Some(Face::Front);
+        if let Some(depth) = &mut pipeline.depth_stencil {
+            depth.depth_write_enabled = key.bind_group_data.0.into();
+        }
+        if let (true, Some(fragment)) = (key.bind_group_data.0, &mut pipeline.fragment) {
+            fragment.shader_defs.push("ONLY_DEPTH".into());
+            for target in fragment.targets.iter_mut().flatten() {
+                target.write_mask = ColorWrites::empty();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// On the ice: what mechs of each color are drawn with in it, and the pictures that takes.
+#[derive(Component)]
+pub(crate) struct Mirrors {
+    paints: Vec<(Vec3, [Handle<MirrorMaterial>; 2])>,
+    maps: Handle<Image>,
+    mirrored: Handle<Image>,
+}
+
+impl Mirrors {
+    fn paint(&mut self, color: Vec3, materials: &mut Assets<MirrorMaterial>) -> [Handle<MirrorMaterial>; 2] {
+        if let Some((_, paint)) = self.paints.iter().find(|(of, _)| *of == color) {
+            return paint.clone();
+        }
+        let paint = [true, false].map(|only_depth| {
+            materials.add(MirrorMaterial {
+                lights: [black_hole::star(), black_hole::hole(), color].map(|part| part.extend(0.0)),
+                maps: self.maps.clone(),
+                mirrored: self.mirrored.clone(),
+                only_depth,
+            })
+        });
+        self.paints.push((color, paint.clone()));
+        paint
+    }
+}
+
+/// A shape that has been looked at, and a mech's shape in the ice.
+#[derive(Component)]
+pub(crate) struct Reflected;
+#[derive(Component)]
+pub(crate) struct Reflection;
+
+/// Gives every piece of a mech that casts a shadow a reflection, for as long as there is ice.
+pub(crate) fn reflect(
+    mut commands: Commands,
+    mut ice: Query<&mut Mirrors>,
+    mut materials: ResMut<Assets<MirrorMaterial>>,
+    shapes: Query<(Entity, &Mesh3d, &Transform, &ChildOf), (With<shadows::Caster>, Without<Reflected>)>,
+    parts: Query<&MechPart>,
+    old: Query<Entity, With<Reflection>>,
+    seen: Query<Entity, With<Reflected>>,
+) {
+    let Some(mut mirrors) = ice.iter_mut().next() else {
+        for shape in &old {
+            commands.entity(shape).despawn();
+        }
+        for shape in &seen {
+            commands.entity(shape).remove::<Reflected>();
+        }
+        return;
     };
-    let mut waves = Vec::new();
-    let mut rest: Vec<&Block> = blocks.iter().filter(|block| block.min.y == 0.0).collect();
-    for lip in blocks.iter().filter(|block| block.min.y > 0.0) {
-        let mut take = |found: &dyn Fn(&Block) -> bool| {
-            let at = rest.iter().position(|block| found(block))?;
-            Some(rest.swap_remove(at))
-        };
-        let Some(wall) = take(&|block| meet(block, lip) && block.max.y == lip.min.y) else { continue };
-        let Some(step) = take(&|block| meet(block, wall)) else { continue };
-        waves.push(Wave { step, wall, lip });
+    for (shape, mesh, place, parent) in &shapes {
+        commands.entity(shape).insert(Reflected);
+        let Ok(MechPart(color)) = parts.get(parent.0) else { continue };
+        for material in mirrors.paint(*color, &mut materials) {
+            commands.spawn((
+                Reflection,
+                Mesh3d(mesh.0.clone()),
+                MeshMaterial3d(material),
+                *place,
+                NotShadowCaster,
+                // It shows where the mech itself is out of sight.
+                NoFrustumCulling,
+                ChildOf(parent.0),
+            ));
+        }
+    }
+}
+
+/// Sorts the blocks into waves, each a heap of blocks that touch with something hanging over, and
+/// the rest.
+fn sort(blocks: &[Block]) -> (Vec<Vec<&Block>>, Vec<&Block>) {
+    let touch = |a: &Block, b: &Block| (a.max.min(b.max) - a.min.max(b.min)).xz().min_element() > -0.01;
+    let mut left: Vec<&Block> = blocks.iter().collect();
+    let (mut waves, mut rest) = (Vec::new(), Vec::new());
+    while let Some(block) = left.pop() {
+        let mut heap = vec![block];
+        let mut next = 0;
+        while let Some(block) = heap.get(next).copied() {
+            heap.extend(left.extract_if(.., |other| touch(block, other)));
+            next += 1;
+        }
+        if heap.iter().any(|block| block.min.y > 0.0) { waves.push(heap) } else { rest.extend(heap) }
     }
     (waves, rest)
 }
 
-impl Wave<'_> {
-    /// Where it stands with its front turned to +x, its parts seen from the side, and its length.
-    fn lie(&self) -> (Transform, swell::Parts, f32) {
-        let middle = |block: &Block| ((block.min + block.max) / 2.0).with_y(0.0);
-        let front = (middle(self.lip) - middle(self.step)).normalize_or(Vec3::X);
-        let stand = Transform::from_translation(middle(self.wall)).with_rotation(Quat::from_rotation_arc(Vec3::X, front));
-        let part = |block: &Block| {
-            let (far, half) = ((middle(block) - stand.translation).dot(front), (block.size() / 2.0).dot(front.abs()));
-            Vec3::new(far - half, far + half, block.max.y)
-        };
-        let parts = swell::Parts { step: part(self.step), wall: part(self.wall), lip: part(self.lip), under: self.lip.min.y };
-        (stand, parts, self.wall.size().dot(front.cross(Vec3::Y).abs()))
-    }
+/// Where a wave stands with its front turned to +x, and what each stretch of it is made of.
+fn lie(wave: &[&Block]) -> Option<(Transform, Vec<(Vec2, swell::Parts)>)> {
+    let middle = |block: &Block| ((block.min + block.max) / 2.0).with_y(0.0);
+    // A lip hangs over the front of the wall that it lies on.
+    let (lip, wall) = wave.iter().filter(|block| block.min.y > 0.0).find_map(|lip| {
+        let under = |wall: &&&Block| wall.max.y == lip.min.y && (middle(wall) - middle(lip)).abs().min_element() < 0.01;
+        Some((lip, wave.iter().find(under)?))
+    })?;
+    let front = (middle(lip) - middle(wall)).try_normalize()?;
+    let stand = Transform::from_translation(middle(wall)).with_rotation(Quat::from_rotation_arc(Vec3::X, front));
+    let back = stand.rotation.inverse();
+    let turned: Vec<(Vec3, Vec3)> = wave
+        .iter()
+        .map(|block| {
+            let (a, b) = (back * (block.min - stand.translation), back * (block.max - stand.translation));
+            (a.min(b), a.max(b))
+        })
+        .collect();
+    let mut cuts: Vec<f32> = turned.iter().flat_map(|(low, high)| [low.z, high.z]).collect();
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    let stretches = cuts.windows(2).filter_map(|reach| {
+        let at = (reach[0] + reach[1]) / 2.0;
+        let mut here: Vec<_> = turned.iter().filter(|(low, high)| low.z < at && at < high.z).collect();
+        here.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+        let (hung, ground): (Vec<_>, Vec<_>) =
+            here.into_iter().map(|(low, high)| [low.xy(), high.xy()]).partition(|[low, _]| low.y > 0.0);
+        Some((Vec2::new(reach[0], reach[1]), swell::Parts::new(&ground, &hung)?))
+    });
+    Some((stand, stretches.collect()))
+}
+
+/// What the ice mirrors of a wave: three boxes, each lower and longer than the one before.
+fn mirrored(wave: &[&Block]) -> Vec<Block> {
+    let mut tops: Vec<f32> = wave.iter().map(|block| block.max.y).collect();
+    tops.sort_by(f32::total_cmp);
+    let highest = tops.last().copied().unwrap_or_default();
+    [(0.8, 1.0), (0.55, 0.62), (0.3, 0.36)]
+        .into_iter()
+        .filter_map(|(from, high)| {
+            let tall = wave.iter().filter(|block| block.max.y >= highest * from);
+            let hangs = from > 0.7;
+            tall.filter(|block| !hangs || block.min.y > 0.0)
+                .map(|block| Block { min: block.min, max: block.max.with_y(highest * high), ice: true })
+                .reduce(|a, b| Block { min: a.min.min(b.min), max: a.max.max(b.max), ice: true })
+        })
+        .collect()
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &Arena) -> Backdrop {
@@ -142,7 +308,9 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     lights(commands, parent);
 
     let (textures, scars) = (&scenery.workshop.models.textures, &scenery.workshop.scars);
-    let ground = scenery.sea.add(water(Some(&arena.blocks), textures, scars));
+    let (waves, rest) = sort(&arena.blocks);
+    let mirrored: Vec<Block> = waves.iter().flat_map(|wave| mirrored(wave)).chain(rest.iter().map(|block| **block)).collect();
+    let ground = scenery.sea.add(water(Some(&mirrored), textures, scars));
     let water = scenery.sea.add(water(None, textures, scars));
     let ice = scenery.frost.add(surfaces::ice(textures, scars));
     // The fall of the horizon would be less than a pixel, and flat ice is a better mirror.
@@ -150,13 +318,12 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     // The shader wants what the waves have as well.
     let plain = plain.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0_f32; 4]; 4]);
     let plain = scenery.workshop.meshes.add(plain);
-    commands.spawn((Mesh3d(plain), MeshMaterial3d(ground), NotShadowCaster, ChildOf(parent)));
+    let mirrors = Mirrors { paints: Vec::new(), maps: textures.ice[0].clone(), mirrored: textures.own("sea_sky.jpg") };
+    commands.spawn((Mesh3d(plain), MeshMaterial3d(ground), mirrors, NotShadowCaster, ChildOf(parent)));
 
-    let (waves, rest) = sort(&arena.blocks);
-    for wave in &waves {
-        let (stand, parts, long) = wave.lie();
+    for (stand, stretches) in waves.iter().filter_map(|wave| lie(wave)) {
         // Twins are the same wave, turned.
-        let mesh = swell::wave(&parts, long, long as u32 * 31 + 5);
+        let mesh = swell::wave(&stretches, stand.translation.length() as u32);
         let face = ice::Face::new(&mesh);
         let mesh = scenery.workshop.meshes.add(mesh);
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(water.clone()), face, stand, ChildOf(parent)));
@@ -294,21 +461,26 @@ mod tests {
     }
 
     #[test]
-    fn three_blocks_make_a_wave_whichever_way_it_breaks() {
-        // One that breaks toward -z, and a slab on its own.
+    fn touching_blocks_make_a_wave_whichever_way_it_breaks() {
+        // One that breaks toward -z, with an arm on one side, and a slab on its own.
         let blocks = [
             block([-50.0, 0.0, 10.0], [50.0, 20.0, 30.0]),
             block([-50.0, 0.0, -10.0], [50.0, 36.0, 10.0]),
             block([-50.0, 36.0, -28.0], [50.0, 56.0, 10.0]),
+            block([50.0, 0.0, -4.0], [70.0, 12.0, 12.0]),
             block([200.0, 0.0, 0.0], [240.0, 14.0, 12.0]),
         ];
         let (waves, rest) = sort(&blocks);
         assert_eq!((waves.len(), rest.len()), (1, 1));
-        let (stand, parts, long) = waves[0].lie();
+        let (stand, stretches) = lie(&waves[0]).unwrap();
         assert!((stand.rotation * Vec3::X).distance(Vec3::NEG_Z) < 1e-4);
-        assert!((long - 100.0).abs() < 1e-3);
-        assert!(parts.step.distance(Vec3::new(-30.0, -10.0, 20.0)) < 1e-3, "{parts:?}");
-        assert!(parts.lip.distance(Vec3::new(-10.0, 28.0, 56.0)) < 1e-3 && parts.under == 36.0, "{parts:?}");
+        assert_eq!(stretches.len(), 2);
+        let long: Vec<f32> = stretches.iter().map(|(reach, _)| (reach.y - reach.x).round()).collect();
+        let (middle, arm) =
+            if long[0] == 100.0 { (&stretches[0].1, &stretches[1].1) } else { (&stretches[1].1, &stretches[0].1) };
+        assert!(middle.terraces[1].distance(Vec2::new(-30.0, 20.0)) < 1e-3, "{middle:?}");
+        assert!(middle.lip.distance(Vec3::new(28.0, 36.0, 56.0)) < 1e-3, "{middle:?}");
+        assert!(arm.wall.distance(Vec3::new(-12.0, 4.0, 12.0)) < 1e-3, "{arm:?}");
     }
 
     #[test]

@@ -220,7 +220,10 @@ fn edge(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ice: &Ha
         (Vec3::new(44.0, 8.0, 22.0), 1.0),
         (Vec3::new(26.0, 23.0, 12.0), 0.15),
     ];
-    let kinds = sizes.iter().enumerate().map(|(i, (size, flat))| (scenery.workshop.meshes.add(ice::berg(*size, 60 + i as u32, *flat)), *size));
+    let kinds = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, (size, flat))| (scenery.workshop.meshes.add(ice::berg(*size, 60 + i as u32, *flat)), *size));
     let kinds: Vec<_> = kinds.collect();
     for side in 0..4 {
         let turn = Quat::from_rotation_y(side as f32 * PI / 2.0);

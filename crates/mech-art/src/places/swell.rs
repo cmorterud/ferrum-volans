@@ -293,7 +293,8 @@ pub fn wave(parts: &Parts, long: f32, seed: u32) -> Mesh {
                 place.y += crest * (1.2 + 2.2 * quick.max(0.0) + 1.8 * sways[2].at(z * 0.31)).clamp(0.0, SPRAY);
             }
             // The ends are broken off unevenly.
-            let edge = if step_along == 0 || step_along == steps { DEEP * sways[2].at(at.y * 0.2 + at.x * 0.13).abs() } else { 0.0 };
+            let edge =
+                if step_along == 0 || step_along == steps { DEEP * sways[2].at(at.y * 0.2 + at.x * 0.13).abs() } else { 0.0 };
             points.push(place.extend(z - z.signum() * edge));
         }
     }
@@ -330,7 +331,13 @@ mod tests {
         for seed in 0..5 {
             let mesh = wave(&PARTS, 110.0, seed);
             for p in read(&mesh, Mesh::ATTRIBUTE_POSITION) {
-                let outside = boxes.map(|(part, low)| p.xy().distance(p.xy().clamp(Vec2::new(part.x, low), Vec2::new(part.y, part.z + if p.x > part.y - 8.0 { SPRAY } else { 0.0 }))));
+                let outside =
+                    boxes.map(|(part, low)| {
+                        p.xy().distance(p.xy().clamp(
+                            Vec2::new(part.x, low),
+                            Vec2::new(part.y, part.z + if p.x > part.y - 8.0 { SPRAY } else { 0.0 }),
+                        ))
+                    });
                 let off = outside.into_iter().fold(f32::INFINITY, f32::min);
                 assert!(off <= DEEP && p.z.abs() <= 55.0, "{p} stands {off} m out of its blocks");
             }
@@ -342,7 +349,8 @@ mod tests {
         let wave = wave(&PARTS, 110.0, 3);
         let up = |mesh: &Mesh, high: f32| {
             let (points, normals) = (read(mesh, Mesh::ATTRIBUTE_POSITION), read(mesh, Mesh::ATTRIBUTE_NORMAL));
-            let top = points.iter().zip(normals).filter(|(p, n)| p.y > high && n.z.abs() < 0.9).map(|(_, n)| n.y).collect::<Vec<_>>();
+            let top =
+                points.iter().zip(normals).filter(|(p, n)| p.y > high && n.z.abs() < 0.9).map(|(_, n)| n.y).collect::<Vec<_>>();
             top.iter().sum::<f32>() / top.len() as f32
         };
         assert!(up(&wave, 55.9) > 0.6);
@@ -351,7 +359,8 @@ mod tests {
 
     #[test]
     fn ears_cover_a_hollow_shape() {
-        let shape = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [3.0, 4.0], [3.0, 1.0], [1.0, 1.0], [1.0, 4.0], [0.0, 4.0]].map(Vec2::from);
+        let shape =
+            [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [3.0, 4.0], [3.0, 1.0], [1.0, 1.0], [1.0, 4.0], [0.0, 4.0]].map(Vec2::from);
         let area: f32 = ears(&shape).iter().map(|[a, b, c]| (shape[*b] - shape[*a]).perp_dot(shape[*c] - shape[*a]) / 2.0).sum();
         assert!((area - 10.0).abs() < 1e-4, "{area}");
     }

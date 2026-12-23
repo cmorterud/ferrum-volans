@@ -2,8 +2,8 @@
 
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
-Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, or in the wreck
-of a warship on an ice moon. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
+of a warship on an ice moon, or on a frozen sea under a black hole. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 
 ## Play it
 
@@ -85,6 +85,9 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **frozen-sea**: made for duels. Open ice with six great waves on it that froze as they broke, and nothing in the
+  middle. There is hardly anything to hide behind, so keep moving. Overhead a black hole pulls a star apart, and the
+  ice mirrors it.
 
 ## Build a mech
 

@@ -2,7 +2,7 @@
 //!
 //!     cargo run --release -p art-viewer                          look round it yourself
 //!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
-//!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
+//!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall, frozen-sea,
 //!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 //!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
@@ -182,7 +182,8 @@ fn furnish(
     } else {
         let place = place_of(name);
         fx.sun = place.sun();
-        let arena = if on_range { Arena { blocks: vec![range::wall(place == Place::Shipfall)], ..default() } } else { stand(place) };
+        let arena =
+            if on_range { Arena { blocks: vec![range::wall(place == Place::Shipfall)], ..default() } } else { stand(place) };
         debris.set_solids(arena.blocks.iter().map(|block| (block.min, block.max)));
         scenery.raise(&mut commands, root, place, &Arena { half: 1000.0, ..arena });
         if place == Place::Colony && !on_range {

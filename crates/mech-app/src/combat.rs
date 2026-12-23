@@ -40,7 +40,7 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Drone => 0.09,
         Weapon::Ward => 0.3,
         // Nothing of it flies.
-        Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => 0.0,
+        Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => 0.0,
     }
 }
 
@@ -112,6 +112,8 @@ struct Ray {
     /// Which of those side by side, and whether it is one of the thin ones of a fan.
     strand: u8,
     thin: bool,
+    /// How wide it is next to a common one.
+    size: f32,
     /// Where it ended a tick ago, and where it ends now.
     before: Vec3,
     to: Vec3,
@@ -534,7 +536,8 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             (ray.to, ray.lands, ray.seen) = (to, beam.lands, now);
         } else {
             let thin = world.mechs[owner].loadout.weapon(slot) == Weapon::Fan;
-            combat.rays.push(Ray { owner, slot, strand, thin, before: to, to, lands: beam.lands, since: now, seen: now });
+            let size = if world.mechs[owner].loadout.weapon(slot) == Weapon::Coil { 2.1 } else { 1.0 };
+            combat.rays.push(Ray { owner, slot, strand, thin, size, before: to, to, lands: beam.lands, since: now, seen: now });
         }
     }
     combat.rays.retain(|ray| now - ray.seen < CLOSES);
@@ -612,6 +615,11 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
             return None;
         }
         let own = &world.rig(index).weapons[slot.mount()];
+        if mech.loadout.weapon(slot) == Weapon::Coil {
+            // It gathers in the muzzle once it is let go, and before that there is only a glimmer.
+            let full = world.charge(index)?.to_num::<f32>();
+            return Some(Glow { slot, full: full * if mech.burns_soon() { 1.0 } else { 0.35 }, size: 2.6 });
+        }
         let (whole, size) = match mech.loadout.weapon(slot) {
             Weapon::Cannon => (own.cannon_windup, 1.0),
             Weapon::Beam => (own.beam_charge, 1.9),
@@ -656,7 +664,7 @@ fn react(
                     Weapon::Mortar | Weapon::Bomblet => {}
                     Weapon::Drone => combat.muzzle(at, way, 0.6, colors.hot),
                     Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
-                    Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
+                    Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
                 }
             }
             EventKind::Hit { id, weapon, at, by, .. } => {
@@ -757,6 +765,7 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
+        Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
     }
 }
 
@@ -1198,7 +1207,7 @@ fn draw(
                 glow.stripe(tail, at + way, (0.1, 0.5), (0.3, 0.8), view, (hot * 0.3, Vec4::splat(4.0)));
             }
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
-            Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
+            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => {}
         }
     }
     for drone in &sim.world.drones {
@@ -1353,7 +1362,7 @@ fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &m
             Weapon::Bomblet => (0.9 * left, Vec3::new(1.6, 0.5, 0.1).extend(1.0) * left * left),
             Weapon::Drone => (0.3 * left, (colors.hot * 0.3).extend(1.0) * left),
             Weapon::Ward => (3.0 + 5.0 * left, (colors.hot * 0.3).extend(1.0) * left * left),
-            Weapon::Beam | Weapon::Rail | Weapon::Arc | Weapon::Fan => (0.0, Vec4::ZERO),
+            Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Arc | Weapon::Fan => (0.0, Vec4::ZERO),
         }
     };
     let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());
@@ -1631,7 +1640,7 @@ fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Tran
     let opens = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0);
     let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
     // It closes to a thread before it is gone, and the first moment of it is the widest.
-    let wide = opens * left * (1.0 + 0.5 * (-(now - ray.since) * 9.0).exp());
+    let wide = opens * left * (1.0 + 0.5 * (-(now - ray.since) * 9.0).exp()) * ray.size;
     let white = Vec3::splat(7.0);
     // Close together near the gun, where they are seen large.
     let places: Vec<f32> =

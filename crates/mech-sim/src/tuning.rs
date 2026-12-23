@@ -188,6 +188,19 @@ tuning! {
         beam_brace = "55", "5" ..= "100" by "5" "% of normal", "BEAM CANNON: how fast the shooter still moves";
         beam_recoil = "50", "0" ..= "500" by "5" "m/s2", "BEAM CANNON: how hard it pushes the shooter back";
     }
+    coil {
+        coil_wind = "3", "0.2" ..= "15" by "0.1" "s", "COIL: held this long, all of it is wound. It waits like that";
+        coil_fuse = "0.3", "0" ..= "3" by "0.05" "s", "COIL: from letting go to the beam. This is the warning";
+        coil_burn = "2.6", "0.1" ..= "10" by "0.1" "s", "COIL: how long the beam burns if all of it was wound";
+        coil_vent = "5", "0.1" ..= "30" by "0.1" "s", "COIL: how long it cools after that, and less if less was wound";
+        coil_damage = "56", "0" ..= "1000" by "2" "armor", "COIL: damage, 12 times a second";
+        coil_impact = "9", "0" ..= "500" by "1" "impact", "COIL: how far each of those goes toward a stagger";
+        coil_push = "5", "0" ..= "200" by "1" "m/s", "COIL: how hard each of those shoves the target";
+        coil_turn = "16", "0" ..= "720" by "1" "deg/s", "COIL: how fast the beam swings to the aim. Lower is easier to dodge";
+        coil_reach = "1800", "50" ..= "2000" by "50" "m", "COIL: how far it reaches";
+        coil_brace = "70", "5" ..= "100" by "5" "% of normal", "COIL: how fast the shooter still moves";
+        coil_recoil = "80", "0" ..= "500" by "5" "m/s2", "COIL: how hard it pushes the shooter back";
+    }
     flares {
         flare_count = "12", "2" ..= "60" by "2" "", "FLARES: how many in a salvo";
         flare_gap = "0.07", "0" ..= "1" by "0.01" "s", "FLARES: from one pair to the next";

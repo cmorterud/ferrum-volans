@@ -132,7 +132,8 @@ fn bring_in(
     mut commands: Commands,
     assets: Res<AssetServer>,
     sim: Res<Sim>,
-    models: Option<Res<Models>>,
+    designs: Res<Designs>,
+    models: Option<ResMut<Models>>,
     root: Option<Res<Root>>,
     mut look: ResMut<Look>,
     mut visibility: Query<&mut Visibility>,
@@ -149,9 +150,15 @@ fn bring_in(
     }
     match (models, root) {
         (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
-        (Some(models), None) if models.is_ready() => commands.run_system_cached(build),
+        (Some(mut models), None) => {
+            let crew = (0..CREW).map(|mech| designs.of(sim.fight().role(mech)).0);
+            // Asks for all of them, so that they load at once.
+            let all_here = crew.fold(true, |here, kit| models.fetch(&assets, &kit) && here);
+            if all_here && models.is_ready() {
+                commands.run_system_cached(build);
+            }
+        }
         (_, Some(_)) => look.shown = Style::Art,
-        _ => {}
     }
 }
 
@@ -345,11 +352,22 @@ fn rebuild(
     }
     *fought = Some(fight);
     for mech in bodies.iter().len()..sim.world.mechs.len() {
-        recruit(&mut commands, root.0, &mut workshop, Made::of(&designs, fight, mech), mech);
+        let made = Made::of(&designs, fight, mech);
+        if !workshop.fetch(&made.kit) {
+            // They come in order, so the next ones wait for it too.
+            *fought = None;
+            break;
+        }
+        recruit(&mut commands, root.0, &mut workshop, made, mech);
     }
     for (entity, mut drawn, made, body) in &mut bodies {
         let wanted = Made::of(&designs, fight, drawn.mech);
         if *made == wanted {
+            continue;
+        }
+        // Until its models are loaded it stays what it is.
+        if !workshop.fetch(&wanted.kit) {
+            *fought = None;
             continue;
         }
         let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit, &wanted.marks);
@@ -528,11 +546,31 @@ impl Act {
             let ahead = mech.beam.unwrap_or(mech_sim::mech::look(mech.aim_yaw, mech.aim_pitch));
             d.great = Some(vec3(ahead).normalize_or(Vec3::NEG_Z));
             // The housing stays hot for a while.
-            toward(&mut d.open, full.unwrap_or(if bolt { 0.45 } else { 0.0 }), 16.0, 1.4, seconds);
-            let burns = full == Some(1.0);
+            let burns = mech.burns();
+            let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
+            // The jaws of a coil's cannon only part once it is let go.
+            let open = match full {
+                Some(_) if coil => {
+                    if burns || mech.burns_soon() {
+                        1.0
+                    } else {
+                        0.12
+                    }
+                }
+                Some(full) => full,
+                None => {
+                    if bolt {
+                        0.45
+                    } else {
+                        0.0
+                    }
+                }
+            };
+            toward(&mut d.open, open, 16.0, 1.4, seconds);
+            toward(&mut d.wound, full.filter(|_| coil).unwrap_or(0.0), 20.0, 3.0, seconds);
             toward(&mut d.kick, if burns { 0.55 } else { 0.0 }, 30.0, 5.0, seconds);
         } else {
-            (d.great, d.open, d.kick) = (None, 0.0, 0.0);
+            (d.great, d.open, d.kick, d.wound) = (None, 0.0, 0.0, 0.0);
         }
         toward(&mut d.stagger, if mech.stagger_ticks > 0 && on_deck { 1.0 } else { 0.0 }, 24.0, 4.5, seconds);
 
@@ -601,7 +639,7 @@ impl Act {
             d.shake += 0.3;
         }
         if mech.beam.is_some() {
-            d.shake += 0.45 * d.open;
+            d.shake += 0.45 * d.open.max(d.wound * 0.5);
         }
         // The stances lean forward by themselves.
         d.lean = Vec2::new(engines.lean.x * 0.3 * (1.0 - d.launch) * (1.0 - d.charge), engines.lean.y).map(f32::to_degrees);

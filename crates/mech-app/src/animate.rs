@@ -432,7 +432,9 @@ fn hold(
             EventKind::Released { .. } => pose.squat.speed += 1.6 * view.squat,
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Fan, .. } => pose.lean_forward.speed -= 0.3 * view.lean,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, .. } => {
+                pose.lean_forward.speed -= 0.3 * view.lean
+            }
             EventKind::Hit { damage, .. } => {
                 pose.lean_forward.speed -= (damage.to_num::<f32>() * 0.02).min(3.0) * view.lean;
                 pose.squat.speed += (damage.to_num::<f32>() * 0.05).min(6.0) * view.squat;

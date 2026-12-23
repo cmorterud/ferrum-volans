@@ -80,6 +80,13 @@ pub static ITEMS: &[Item] = &[
         "Locks from much farther and sooner, but only near the middle of the view",
         changes![lock_range * "1.4", lock_time * "0.7", lock_cone * "0.7"],
     ),
+    part(
+        Fits::Head,
+        ("anchorite", "Anchorite"),
+        7,
+        "A thick hood with one slit: hard to daze, and it sees far, but it is slow to find a target",
+        changes![stagger_limit * "1.12", lock_range * "1.2", lock_time * "1.25"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -104,6 +111,13 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "0.85",
             armor_max * "0.88"
         ],
+    ),
+    part(
+        Fits::Torso,
+        ("whorl", "Whorl"),
+        36,
+        "A round boiler of a hull: shots glance off, and its tank is deep but slow to fill",
+        changes![armor_max * "1.14", energy_max * "1.2", stagger_limit * "1.1", regen_ground * "0.85", regen_boost * "0.85"],
     ),
     Item {
         chest: Some(changes![
@@ -146,6 +160,21 @@ pub static ITEMS: &[Item] = &[
             beam_vent * "0.88"
         ],
     ),
+    part(
+        Fits::Arms,
+        ("stevedore", "Stevedore"),
+        19,
+        "A dock worker's arms: they swing a great beam round sooner, and brace it so that the mech still moves",
+        changes![
+            coil_turn * "1.2",
+            beam_turn * "1.2",
+            coil_brace * "1.15",
+            beam_brace * "1.15",
+            coil_recoil * "0.6",
+            beam_recoil * "0.6",
+            armor_max * "1.03"
+        ],
+    ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
     part(
@@ -186,6 +215,20 @@ pub static ITEMS: &[Item] = &[
             turn_speed * "0.8",
         ],
     ),
+    part(
+        Fits::Legs,
+        ("pedestal", "Pedestal"),
+        44,
+        "Piers to stand on under anything: the most armor of all legs, and the slowest walk",
+        changes![
+            armor_max * "1.16",
+            stagger_limit * "1.25",
+            heavy_landing * "1.6",
+            walk_speed * "0.8",
+            jump_speed * "0.8",
+            ground_brake * "1.3"
+        ],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -208,6 +251,20 @@ pub static ITEMS: &[Item] = &[
         14,
         "Quick boosts come sooner and cost less, and the afterburner is shorter",
         changes![quick_cooldown * "0.7", quick_cost * "0.8", boost_spool * "0.7", burn_speed * "0.88", burn_time * "0.8"],
+    ),
+    part(
+        Fits::Engines,
+        ("bellows", "Bellows"),
+        22,
+        "Low on the sides, they breathe deep: strong lift and a cheap climb, a modest top speed",
+        changes![
+            climb_speed * "1.25",
+            climb_accel * "1.2",
+            climb_drain * "0.75",
+            boost_accel * "1.15",
+            boost_speed * "0.95",
+            burn_speed * "0.95"
+        ],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
@@ -278,6 +335,14 @@ pub static ITEMS: &[Item] = &[
         18,
         "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
         changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
+    ),
+    great_weapon(
+        (Weapon::Coil, Weapon::Cannon),
+        ("volute", "Volute"),
+        34,
+        "A coil on the back and a cannon over the shoulder. Hold it to wind up a colossal beam, let go and it burns for as long as you wound it. \
+         The left trigger fires a heavy bolt",
+        changes![cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.7", cannon_windup * "1.5"],
     ),
     weapon(
         Weapon::Ward,

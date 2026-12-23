@@ -38,11 +38,12 @@ pub(crate) const AT_ONCE: Fp = fp_int(30_000);
 
 impl Rig {
     /// How a mech moves with a beam cannon charging or burning in its hands.
-    pub(crate) fn braced(&self) -> Tuning {
+    pub(crate) fn braced(&self, weapon: Weapon) -> Tuning {
         /// It slides to that speed, where a mech that is too fast would otherwise brake hard.
         const SLIDE: Fp = fp_int(220);
         let mut body = self.body;
-        let share = self.weapons[Slot::RightHand.mount()].beam_brace / 100;
+        let own = &self.weapons[Slot::RightHand.mount()];
+        let share = if weapon == Weapon::Coil { own.coil_brace } else { own.beam_brace } / 100;
         for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
             *speed = mul(*speed, share);
         }
@@ -52,13 +53,23 @@ impl Rig {
 }
 
 impl Mech {
-    /// How full the charge of the weapon in both hands is, from 0 to 1, if it charges or burns.
+    /// How full the charge of the weapon in both hands is, from 0 to 1, if it charges or burns. A coil runs
+    /// out again as it burns.
     pub fn loaded(&self, rig: &Rig) -> Option<Fp> {
         self.beam?;
         let own = &rig.weapons[Slot::RightHand.mount()];
-        let whole = if self.loadout.weapon(Slot::RightHand) == Weapon::Rail { own.rail_charge } else { own.beam_charge };
+        let whole = match self.loadout.weapon(Slot::RightHand) {
+            Weapon::Coil => return Some(self.wound(rig)),
+            Weapon::Rail => own.rail_charge,
+            _ => own.beam_charge,
+        };
         let left = Fp::from_num(self.weapons[Slot::RightHand.mount()].windup) / i32::from(ticks(whole).max(1));
         Some((Fp::ONE - left).clamp(Fp::ZERO, Fp::ONE))
+    }
+
+    /// Whether the beam from both its hands burns right now.
+    pub fn burns(&self) -> bool {
+        self.beam.is_some() && self.weapons[Slot::RightHand.mount()].windup == 0
     }
 }
 
@@ -123,7 +134,11 @@ impl World {
         let tuning = &self.rigs[index].weapons[slot.mount()];
         let weapon = self.mechs[index].loadout.weapon(slot);
         let Blow { damage, impact, push, .. } = weapon.blow(tuning);
-        let line = way.scaled(if weapon == Weapon::Fan { tuning.fan_reach } else { tuning.beam_reach });
+        let line = way.scaled(match weapon {
+            Weapon::Fan => tuning.fan_reach,
+            Weapon::Coil => tuning.coil_reach,
+            _ => tuning.beam_reach,
+        });
         let wall = loop {
             let wall = self.arena.first_touch(&self.props, from, line);
             let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
@@ -178,13 +193,24 @@ pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
     /// Nobody gets out of the way of it sooner than this, in ticks.
     const SOON: u16 = 12;
     const CLOSE: Fp = fp_int(9);
+    /// The same for a coil's, which is wider.
+    const WIDE: Fp = fp_int(14);
     let here = &world.mechs[me];
     world.mechs.iter().enumerate().filter(|(index, _)| world.side(*index) != world.side(me)).any(|(index, mech)| {
         let Some(way) = mech.beam else { return false };
         let from = mech.muzzle(Slot::RightHand);
-        let rail = mech.loadout.weapon(Slot::RightHand) == Weapon::Rail;
-        let reach = |own: &Tuning| if rail { own.rail_reach } else { own.beam_reach };
+        let weapon = mech.loadout.weapon(Slot::RightHand);
+        // It may stay wound for as long as it likes.
+        if mech.winds() {
+            return false;
+        }
+        let reach = |own: &Tuning| match weapon {
+            Weapon::Rail => own.rail_reach,
+            Weapon::Coil => own.coil_reach,
+            _ => own.beam_reach,
+        };
+        let close = if weapon == Weapon::Coil { WIDE } else { CLOSE };
         let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| reach(&rig.weapons[0])));
-        mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, Size::MECH, CLOSE).is_some()
+        mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, Size::MECH, close).is_some()
     })
 }

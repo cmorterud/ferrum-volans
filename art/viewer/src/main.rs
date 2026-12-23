@@ -4,10 +4,12 @@
 //!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
 //!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall, frozen-sea,
 //!                                                                or one of the ideas, see ideas.rs
+//!     cargo run --release -p art-viewer -- shot ammonite <file>  the same, of a signature mech, see cast.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 //!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
 //!                                                                or with `ice` or `ice-wall` after it, ice
 
+mod cast;
 mod ideas;
 mod paints;
 mod range;
@@ -146,12 +148,15 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
 /// Puts the scene together once everything is in.
 fn build(
     mut commands: Commands,
-    models: Option<Res<Models>>,
+    assets: Res<AssetServer>,
+    models: Option<ResMut<Models>>,
     built: Option<Res<Built>>,
     mut stage: ResMut<Stage>,
     job: Option<Res<Job>>,
 ) {
-    if built.is_some() || !models.is_some_and(|m| m.is_ready()) {
+    let Some(mut models) = models.filter(|_| built.is_none()) else { return };
+    let own = job.as_ref().and_then(|job| cast::look(&job.name));
+    if !own.is_none_or(|own| models.fetch(&assets, &own.kit)) || !models.is_ready() {
         return;
     }
     commands.insert_resource(Built);
@@ -204,7 +209,8 @@ fn furnish(
     let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
     let row = paints::row(name);
     let plain = paints::Look { paint: [LIONFISH; ZONES], kit, marks: Marks::default() };
-    let own = row.first().unwrap_or(&plain);
+    let cast = cast::look(name);
+    let own = row.first().or(cast.as_ref()).unwrap_or(&plain);
     workshop.mech(&mut commands, root, &own.paint, &own.kit, &own.marks);
     for look in row.iter().skip(1) {
         let other = workshop.mech(&mut commands, root, &look.paint, &look.kit, &look.marks);
@@ -483,6 +489,9 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         m.drive.great = Some(Vec3::NEG_Z);
         (0..240).for_each(|_| m.step(STEP));
     }
+    if cast::look(name).is_some() {
+        cast::pose(name, m);
+    }
     if let Some(mut e) = extra {
         match name {
             "wear" => {
@@ -530,6 +539,7 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "great-carried" => (m.at + Vec3::new(-13.0, 6.0, -26.0), m.at + Vec3::new(0.5, 8.5, -3.0), 46.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
         _ if ideas::known(name) || place_of(name) != Place::Colony => ideas::view(name, m.at),
+        _ if cast::look(name).is_some() => cast::view(name, m.at),
         _ if !paints::row(name).is_empty() => paints::view(paints::row(name).len()),
         _ => stage.camera(m),
     }

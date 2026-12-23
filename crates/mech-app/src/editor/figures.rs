@@ -266,6 +266,16 @@ impl Volley {
                 Fp::ZERO,
                 own.ward_recoil,
             ),
+            // Wound up all the way.
+            Weapon::Coil => (
+                (own.coil_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).ceil(),
+                own.coil_damage,
+                own.coil_impact,
+                own.coil_wind + own.coil_fuse + own.coil_burn + own.coil_vent,
+                Fp::ZERO,
+                own.coil_wind,
+                Fp::ZERO,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -410,7 +420,10 @@ mod tests {
                 // Held for as long as it takes to start again.
                 let ticks = (find(&figures, "Loads in").now * TICKS_PER_SECOND as f32).round() as u32;
                 for _ in 0..ticks {
-                    world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
+                    // A coil only fires once it is let go.
+                    let wound = loadout.weapon(slot) == Weapon::Coil && world.charge(0) == Some(Fp::ONE);
+                    let buttons = if wound { Buttons::default() } else { button };
+                    world.step(&[Input { buttons, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
                     let shell = |kind| {
                         matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
@@ -422,7 +435,7 @@ mod tests {
                                 kind,
                                 EventKind::Launched { .. }
                                     | EventKind::Lobbed { .. }
-                                    | EventKind::Hit { weapon: Weapon::Beam, .. }
+                                    | EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. }
                                     | EventKind::Pierced { .. }
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }

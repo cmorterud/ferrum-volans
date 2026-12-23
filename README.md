@@ -203,17 +203,20 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer` and `undertow`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow` and `ammonite`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
+
+`ammonite` is a signature mech: every piece of it is its own, built around one idea. It can be flown as it is, and its pieces
+go on any other mech too.
 
 | Slot | Choices, the default first |
 | --- | --- |
-| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest |
-| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
-| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands |
+| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone; `anchorite` is hard to daze and sees far, but is slow to lock |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly |
+| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster; `stevedore` swings great beams round sooner and keeps the mech moving under them |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk |
+| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts; `bellows` lifts and climbs |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so does `volute`, the coil |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
@@ -226,6 +229,11 @@ hand's trigger fires single heavy bolts from the same gun.
 `plumbline` takes both hands too. Hold the trigger for 1.2 seconds, while a thin line shows where it points, and one slug goes
 through everything on that line: walls, and everybody behind them. The line follows the aim slowly and stands still at the end,
 which is the moment to get off it. The left hand's trigger is a small rotary cannon beside the barrel.
+
+`volute` is a coil on the back and a cannon over the shoulder, and takes both hands. Hold the trigger to wind it up, three
+seconds for all of it: its chambers light up one after another, from the middle out. It stays wound for as long as you hold on. Let
+go, and after a third of a second a beam as wide as a mech burns for as long as you have wound it, up to two and a half
+seconds, and nothing calls it back. The afterburner or a stagger costs you all that is in it. The left hand's trigger fires heavy bolts.
 
 `stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
 boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close

@@ -268,7 +268,7 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let rig = &self.rigs[index];
-                let braced = mech.beam.map(|_| rig.braced());
+                let braced = mech.beam.map(|_| rig.braced(mech.loadout.weapon(Slot::RightHand)));
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -326,6 +326,7 @@ impl World {
             "battle" => self.battle.is_some(),
             "mission" => self.mission.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
+            "coil" => carried(Weapon::Coil),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
             "fan" => carried(Weapon::Fan),

@@ -48,6 +48,20 @@ fn heavy() -> Loadout {
     ])
 }
 
+/// As in designs/ammonite.toml.
+fn ammonite() -> Loadout {
+    made_of(&[
+        (Slot::Head, "anchorite"),
+        (Slot::Torso, "whorl"),
+        (Slot::Arms, "stevedore"),
+        (Slot::Legs, "pedestal"),
+        (Slot::Engines, "bellows"),
+        (Slot::RightHand, "volute"),
+        (Slot::Fitting1, "gyros"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -96,6 +110,7 @@ fn every_item_is_sound() {
                     Weapon::Rotary => "rotary_",
                     Weapon::Shell => "shell_",
                     Weapon::Beam => "beam_",
+                    Weapon::Coil => "coil_",
                     Weapon::Scatter => "scatter_",
                     Weapon::Rocket => "volley_",
                     Weapon::Rail => "rail_",
@@ -377,7 +392,13 @@ fn every_item_wins_fights_and_loses_some() {
 #[ignore = "prints how each item fares against the default mech, to tune by. ONLY=stampede,thresher picks some"]
 fn balance_table() {
     let rows: Vec<_> = std::thread::scope(|scope| {
-        let whole = [("(heavy)", heavy()), ("(light)", light()), ("(two cannons)", two_cannons()), ("(gunner)", gunner())];
+        let whole = [
+            ("(heavy)", heavy()),
+            ("(light)", light()),
+            ("(two cannons)", two_cannons()),
+            ("(gunner)", gunner()),
+            ("(ammonite)", ammonite()),
+        ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))
             .filter(|(name, _)| only.is_empty() || only.split(',').any(|one| one == *name))

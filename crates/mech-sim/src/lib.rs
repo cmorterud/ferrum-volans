@@ -11,6 +11,7 @@ mod beam;
 mod body;
 mod bot;
 mod breach;
+mod coil;
 mod combat;
 mod cores;
 mod crust;

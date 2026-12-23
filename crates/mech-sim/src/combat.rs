@@ -27,6 +27,8 @@ pub enum Weapon {
     /// Charges, and then burns everything along a line for as long as it is held. Nothing of it is
     /// ever in flight: see [`crate::Beam`].
     Beam,
+    /// Wound up for as long as it is held, and then a beam as wide as a mech until all of that has burnt.
+    Coil,
     /// Many heavy slugs at once, which spread. Brutal close by.
     Scatter,
     /// A long volley of rockets that go straight.
@@ -87,6 +89,7 @@ impl Weapon {
             | Self::Bomblet
             | Self::Fan
             | Self::Drone => Fp::ONE,
+            Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
@@ -100,7 +103,7 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam | Self::Rail | Self::Arc | Self::Fan => 0,
+            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan => 0,
             Self::Drone => 60,
             Self::Ward => 180,
             Self::Scatter => 26,
@@ -117,6 +120,7 @@ impl Weapon {
             Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
+            Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
             Self::Mortar => (tuning.mortar_damage, tuning.mortar_impact, tuning.mortar_push, tuning.mortar_blast),
@@ -356,6 +360,7 @@ impl World {
                 // The two ways one weapon fires share its barrel.
                 Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Beam => self.fire_beam(index, slot, pulled),
+                Weapon::Coil => self.fire_coil(index, slot, pulled),
                 Weapon::Rail => self.fire_rail(index, slot, pulled),
                 Weapon::Arc => self.fire_arc(index, slot, pulled),
                 Weapon::Fan => self.fire_fan(index, slot, pulled),
@@ -624,6 +629,7 @@ impl World {
                 Weapon::Cluster => Some(own.cluster_speed),
                 Weapon::Missile
                 | Weapon::Beam
+                | Weapon::Coil
                 | Weapon::Rocket
                 | Weapon::Mortar
                 | Weapon::Bomblet

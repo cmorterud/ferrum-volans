@@ -47,6 +47,8 @@ pub struct Drive {
     pub open: f32,
     /// How far it has been pushed back, in metres.
     pub kick: f32,
+    /// How much of the coil on its back is wound, 0 to 1. Its chambers light up one after another.
+    pub wound: f32,
     /// How far it has lost its footing, 0 to 1. Only four legs show it.
     pub stagger: f32,
     /// How far the gates in the torso are open, how fast the guns behind them turn, both 0 to 1, and how hard
@@ -246,6 +248,14 @@ const AIM: &[Joint] =
 const GRIPS: [Vec3; 2] = [Vec3::new(1.55, -0.45, -0.35), Vec3::new(-1.5, -0.35, -3.1)];
 /// How far the chest turns to bring the left shoulder forward for one, in degrees.
 const TWIST: f32 = -28.0;
+/// The same for a cannon that rests on the shoulder. Only the right hand is on it.
+const SHOULDER_GRIP: Vec3 = Vec3::new(0.5, -2.7, -4.6);
+/// What such a cannon draws on, behind the back.
+const COIL: &str = "coil";
+/// How many pieces of a coil light up in turn.
+const LIGHTS: f32 = 8.0;
+/// How much further back it all hangs where engines are in its way, and how far up from the waist those are.
+const CLEAR: (f32, f32) = (2.9, 1.0);
 
 /// Where the lift jets under four legs' hips blow, one ahead of the other. As in art/blender/trestle.py.
 const BELLY: Vec3 = Vec3::new(0.0, 6.0, 1.0);
@@ -304,6 +314,8 @@ pub struct Mech {
     /// The way that points now.
     points: Quat,
     /// Four legs, and which parts are the thigh, the shin and the foot of each.
+    /// Its great weapon is a cannon on the shoulder, fed by a coil on the back.
+    coiled: bool,
     four: Option<(Four, [[usize; 3]; 4])>,
 }
 
@@ -407,7 +419,12 @@ impl Mech {
             }
             assert!(pieces.len() < before, "a part names a parent that is not there");
         }
+        let coiled = nodes.iter().any(|n| n.base == COIL);
+        if coiled && nodes.iter().any(|n| n.base == "engine" && n.rest.y > CLEAR.1) {
+            nodes.iter_mut().filter(|n| n.base == COIL || n.base == GREAT).for_each(|n| n.rest.z += CLEAR.0);
+        }
         let mut m = Self {
+            coiled,
             four: four_legs(&nodes),
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
@@ -468,8 +485,9 @@ impl Mech {
             let open = (d.vanes * 1.5 - 0.25 * i as f32).clamp(0.0, 1.0);
             return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
         }
-        if let Some(jaw) = n.base.strip_prefix("jaw") {
-            return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
+        if n.base.starts_with("jaw") {
+            // Away from the barrel, whichever side of it they are on.
+            return Vec3::X * d.open * if self.coiled { 11.0 } else { 7.5 };
         }
         // These don't swing: `local` and `slid` move them.
         if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone"]
@@ -514,7 +532,7 @@ impl Mech {
         {
             a = a.lerp(b, d.aim);
         }
-        if self.great.is_some() {
+        if self.great.is_some() && !self.coiled {
             match n.base.as_str() {
                 "torso" => a.y += TWIST,
                 "head" => a.y -= TWIST,
@@ -676,11 +694,14 @@ impl Mech {
     fn hold(&mut self, great: usize, dt: f32) {
         /// Carried, it hangs down a little and across.
         const CARRIED: Vec3 = Vec3::new(-13.0, 9.0, 0.0);
+        /// On the shoulder it looks up a little instead.
+        const SHOULDERED: Vec3 = Vec3::new(8.0, 0.0, 0.0);
         let Some(chest) = self.nodes[great].parent else { return };
         // It goes with the chest wherever that leans, but not where it twists.
-        let untwisted = Quat::from_rotation_y(-self.nodes[chest].angle.y.to_radians());
+        let untwisted = if self.coiled { 0.0 } else { -self.nodes[chest].angle.y.to_radians() };
+        let untwisted = Quat::from_rotation_y(untwisted);
         let (_, body, at) = (self.nodes[chest].world * Affine3A::from_quat(untwisted)).to_scale_rotation_translation();
-        let carried = body * quat(CARRIED);
+        let carried = body * quat(if self.coiled { SHOULDERED } else { CARRIED });
         let want = self.drive.great.map_or(carried, |way| {
             let aimed = Transform::default().looking_to(way, body * Vec3::Y).rotation;
             carried.slerp(aimed, self.drive.aim.clamp(0.0, 1.0))
@@ -700,7 +721,10 @@ impl Mech {
             }
         }
 
-        for (left, grip, out) in [(false, GRIPS[0], 1.0), (true, GRIPS[1], -1.0)] {
+        // A cannon on the shoulder is only held while it aims, and the left arm stays free.
+        let (hands, held) = if self.coiled { (1, self.drive.aim.clamp(0.0, 1.0)) } else { (2, 1.0) };
+        let grips = if self.coiled { [SHOULDER_GRIP, GRIPS[1]] } else { GRIPS };
+        for (left, grip, out) in [(false, grips[0], 1.0), (true, grips[1], -1.0)].into_iter().take(hands) {
             let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
             let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { continue };
             // The wrist is above and behind what the fist closes round.
@@ -715,15 +739,23 @@ impl Mech {
                 let up = -way.normalize_or(Vec3::NEG_Y);
                 Quat::from_mat3(&Mat3::from_cols(hinge, up, hinge.cross(up)))
             };
-            self.nodes[upper].world = Affine3A::from_rotation_translation(along(elbow - shoulder), shoulder);
-            self.nodes[fore].world = Affine3A::from_rotation_translation(along(wrist - elbow), elbow);
-            self.nodes[hand].world = Affine3A::from_rotation_translation(fist, wrist);
+            for (part, turn, at) in
+                [(upper, along(elbow - shoulder), shoulder), (fore, along(wrist - elbow), elbow), (hand, fist, wrist)]
+            {
+                let (_, free, hangs) = self.nodes[part].world.to_scale_rotation_translation();
+                let (turn, at) = if held < 1.0 { (free.slerp(turn, held), hangs.lerp(at, held)) } else { (turn, at) };
+                self.nodes[part].world = Affine3A::from_rotation_translation(turn, at);
+            }
         }
     }
 
     fn local(&self, n: &Node) -> Quat {
         if let Some(out) = n.out {
             return Quat::from_axis_angle(out.cross(Vec3::Y).normalize_or(Vec3::X), n.angle.x.to_radians());
+        }
+        if n.base.starts_with("jaw") {
+            let axis = Vec3::NEG_Z.cross(n.rest.with_z(0.0)).normalize_or(Vec3::X);
+            return Quat::from_axis_angle(axis, n.angle.x.to_radians());
         }
         match n.base.as_str() {
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
@@ -978,7 +1010,11 @@ impl Mech {
         let d = &self.drive;
         let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
         let great = part == GREAT || part.starts_with("jaw");
-        let heat = if great {
+        let heat = if let Some(light) = part.strip_prefix("light").and_then(|light| light.parse::<f32>().ok()) {
+            (d.wound * LIGHTS - light).clamp(0.0, 1.0) * 0.7
+        } else if part == COIL {
+            0.0
+        } else if great {
             d.open * 0.6
         } else if hot {
             d.heat

@@ -116,6 +116,13 @@ impl Bot {
             }
             Self::spend_core(world, me, far, &mut input);
         }
+        if mech.winds() {
+            // The afterburner would cost it what is in the coil, and out of sight there is nothing to let it go at.
+            input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+            if !sight {
+                input.buttons = input.buttons.with(Slot::RightHand.button());
+            }
+        }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
             return space::pilot(world, me, target, sight, input);
         }
@@ -308,6 +315,7 @@ impl Bot {
     fn shoot(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
         /// Ticks before it notices a shield.
         const NOTICES: u16 = 25;
+        const HALF: Fp = Fp::lit("0.5");
         let mech = &world.mechs[me];
         // Whatever it fires at a shield comes back.
         let other = mech.lock_target.and_then(|target| world.mechs.get(usize::from(target)).zip(Some(usize::from(target))));
@@ -326,6 +334,7 @@ impl Bot {
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
                 Weapon::Beam => (far < 800, 1),
+                Weapon::Coil => (far < 1000, 1),
                 Weapon::Rail => (true, 1),
                 Weapon::Arc => (far < 260, 1),
                 Weapon::Fan => (far < 300, 2),
@@ -337,6 +346,14 @@ impl Bot {
                 Weapon::Mortar => (far < 700, 3),
                 Weapon::Cluster | Weapon::Bomblet => (true, 1),
             };
+            if mech.loadout.weapon(slot) == Weapon::Coil && mech.beam.is_some() {
+                // Lets go when no more goes in, or when its target can't get out of the way.
+                let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);
+                if !(mech.locked && !shut && (mech.is_wound_up() || caught)) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {

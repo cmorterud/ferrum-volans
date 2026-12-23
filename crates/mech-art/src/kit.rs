@@ -4,7 +4,8 @@
 //! mech.glb has the default mech. parts.glb has the pieces of the others, called `millstone/gun_L`:
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
 //! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way, and
-//! trestle.glb the four legs. What has no pieces of its own yet is shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
+//! trestle.glb the four legs. The pieces of a signature mech are in a file of their own, which is only loaded
+//! when somebody wears one of them. What has no pieces of its own yet is shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use bevy::prelude::*;
 
@@ -51,6 +52,10 @@ pub enum Zone {
 
 pub const ZONES: usize = 8;
 
+/// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
+pub(crate) const APART: [(&str, &[&str]); 1] =
+    [("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"])];
+
 /// How a stand-in differs from the default part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Build {
@@ -84,6 +89,13 @@ const TWO_LEGS: [&str; 7] = ["thigh", "shin", "foot", "toe", "skirt_front", "ski
 impl Kit {
     fn hand(&self, left: bool) -> &'static str {
         if left { self.left_hand } else { self.right_hand }
+    }
+
+    /// Which of [`APART`] it takes.
+    pub(crate) fn apart(&self) -> impl Iterator<Item = usize> {
+        let worn = [self.head, self.torso, self.arms, self.legs, self.engines, self.right_hand, self.shoulders, self.left_hand];
+        let any = move |(_, items): &(&str, &[&str])| worn.iter().any(|item| items.contains(item));
+        APART.iter().enumerate().filter(move |(_, file)| any(file)).map(|(index, _)| index)
     }
 
     /// What a piece of the default mech is a part of.
@@ -160,10 +172,12 @@ impl Kit {
             })
             .collect();
         let four = fitted.clone().any(|(_, _, name)| name == FOURTH);
+        // An engine brings all that is on it.
+        let engines = fitted.clone().any(|(_, item, name)| item == self.engines && name == "engine_R");
         for name in default {
             let ((base, left), item) = (split(name), self.item(name));
             let (held, zone) = (HELD.contains(&base), Self::zone(name));
-            if held && both || four && TWO_LEGS.contains(&base) {
+            if held && both || four && TWO_LEGS.contains(&base) || engines && zone == Zone::Engines {
                 continue;
             }
             // A weapon has pieces of its own number and kind, and a body part only takes the place of others.
@@ -260,6 +274,24 @@ mod tests {
     fn a_weapon_for_both_hands_is_there_once_and_leaves_no_other() {
         let all = made(&Kit { right_hand: "solstice", left_hand: "solstice", ..default() });
         assert_eq!(names(&all), ["engine_L", "great", "hand_L", "hand_R", "jaw0", "rack_R", "thigh_R", "torso"]);
+    }
+
+    #[test]
+    fn an_engine_leaves_nothing_of_the_default_one() {
+        let parts = ["bellows/engine_R", "bellows/petal0_R", "pedestal/pelvis"];
+        let names = |engines| -> Vec<String> {
+            let plain = ["engine_R", "petal0_R", "petal1_R", "vane0_R"];
+            let all = Kit { engines, ..default() }.pieces(plain.into_iter(), parts.into_iter());
+            all.into_iter().map(|piece| piece.model).collect()
+        };
+        assert_eq!(names("bellows"), ["bellows/engine_R", "bellows/petal0_R"]);
+        assert_eq!(names("tradewind").len(), 4);
+    }
+
+    #[test]
+    fn a_file_is_only_wanted_for_what_is_in_it() {
+        assert_eq!(Kit::default().apart().count(), 0);
+        assert_eq!(Kit { legs: "pedestal", head: "anchorite", ..default() }.apart().collect::<Vec<_>>(), [0]);
     }
 
     #[test]

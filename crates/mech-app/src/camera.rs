@@ -130,7 +130,7 @@ fn follow(
             EventKind::Arced { .. } => chase.trauma += 0.3,
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
-            EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } => chase.trauma += 1.0,
@@ -141,7 +141,7 @@ fn follow(
 
     // A beam shakes whoever holds it for as long as it burns, and before that harder and harder.
     if let Some(full) = sim.world.charge(PLAYER).map(|full| full.to_num::<f32>()) {
-        chase.trauma = chase.trauma.max(if full >= 1.0 { 0.42 } else { 0.24 * full });
+        chase.trauma = chase.trauma.max(if sim.world.mechs[PLAYER].burns() { 0.42 } else { 0.24 * full });
     }
     if sim.world.beams.iter().any(|beam| usize::from(beam.owner) == PLAYER) {
         chase.trauma = chase.trauma.max(0.22);

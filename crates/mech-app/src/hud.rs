@@ -50,6 +50,7 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
+        Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -319,6 +320,12 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                         let full = sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>());
                         (percent(full * 100.0), Color::WHITE)
                     }
+                    // White while it winds, and then it runs out.
+                    Weapon::Coil if mech.beam.is_some() => {
+                        let full = sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>());
+                        (percent(full * 100.0), if state.left > 0 { bright } else { Color::WHITE })
+                    }
+                    Weapon::Coil => load(state.wait, own.coil_vent, bright),
                     Weapon::Rail => load(state.wait, own.rail_reload, bright),
                     Weapon::Arc => load(state.wait, own.arc_reload, bright),
                     Weapon::Fan if state.left > 0 => {

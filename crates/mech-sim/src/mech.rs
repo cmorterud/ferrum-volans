@@ -1,6 +1,7 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
 use crate::body;
+use crate::combat::Weapon;
 use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward};
@@ -264,6 +265,10 @@ impl Mech {
 
     /// Where a hand weapon's shots leave it.
     pub fn muzzle(&self, hand: Slot) -> Vec3Fp {
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Coil {
+            // Over the shoulder.
+            return self.place(Fp::lit("3.2"), Fp::lit("18.4"), fp_int(-11));
+        }
         if self.loadout.two_handed() {
             return self.place(Fp::lit("2.5"), Fp::lit("9"), fp_int(-11));
         }

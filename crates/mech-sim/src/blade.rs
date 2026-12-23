@@ -286,7 +286,7 @@ impl World {
                 let level = Vec3Fp::ZERO.with_flat(forward(mech.aim_yaw));
                 mech.blade.way = if mech.grounded { level } else { ahead };
                 // Whatever else moved it is over.
-                (mech.charging, mech.charge, mech.burn_ticks, mech.coasting) = (false, Fp::ZERO, 0, false);
+                (mech.charging, mech.charge, mech.burn_ticks, mech.burst_ticks, mech.coasting) = (false, Fp::ZERO, 0, 0, false);
                 (mech.quick_ticks, mech.quick_windup, mech.dash_ticks, mech.hovering) = (0, 0, 0, false);
                 if let Some(want) = self.way_to_prey(index) {
                     self.mechs[index].blade.way = want;

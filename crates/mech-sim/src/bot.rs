@@ -34,6 +34,8 @@ pub struct Bot {
     dodge_rest: u16,
     /// Ticks that it still holds the dash down for, and the way it pushes meanwhile: right and forward.
     dash_left: u16,
+    /// Ticks that it holds a full charge for before it lets go.
+    launch_late: u16,
     dash_way: (i8, i8),
     /// Whom it is after in a battle, and ticks until it looks for somebody else.
     target: Option<u8>,
@@ -67,6 +69,7 @@ impl Bot {
             dodge_in: 0,
             dodge_rest: 0,
             dash_left: 0,
+            launch_late: 0,
             dash_way: (0, 0),
             target: None,
             target_ticks: 0,
@@ -228,6 +231,10 @@ impl Bot {
         if mech.position.y < 0 && target.position.y > mech.position.y + fp_int(10) && spare {
             self.climb_ticks = self.climb_ticks.max(20);
         }
+        // Right over or under each other they would never meet: every so often it backs out from there.
+        if self.lost_ticks > 480 && self.lost_ticks % 360 < 150 {
+            (input.move_forward, self.climb_ticks) = (-127, 0);
+        }
         // A jump takes a new press, and climbing takes a held one.
         if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
@@ -237,11 +244,18 @@ impl Bot {
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
         let from_far = far > range + fp_int(330);
         if mech.charging {
-            if mech.charge < Fp::ONE {
+            if mech.charge < Fp::ONE || mech.full_ticks < self.launch_late {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            } else {
+                self.dash_left = 0;
             }
         } else if from_far && ready && sight && mech.burn_ticks == 0 && !mech.coasting {
-            input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            if tuning.dash_holds > 0 && self.dash_left == 0 && !mech.dashing() && mech.quick_windup == 0 {
+                self.come_in(tuning);
+            }
+            if self.dash_left == 0 || mech.dash_ticks > 0 {
+                input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            }
         }
         // Close enough: break out of it to one side.
         if mech.burn_ticks > 0 {
@@ -258,6 +272,16 @@ impl Bot {
     /// is going on.
     pub(crate) fn dash(&mut self, way: (i8, i8), ticks: u16) {
         (self.dash_way, self.dash_left) = (way, ticks);
+    }
+
+    /// Makes up its mind about a launch: out of a dash or from where it stands, and let go in time or late.
+    fn come_in(&mut self, tuning: &Tuning) {
+        let in_time = fp_int(i32::from(self.roll(100))) < tuning.burst_bot;
+        self.launch_late = if in_time { 0 } else { ticks(tuning.burst_window) + 2 + self.roll(10) };
+        if self.roll(100) < 60 {
+            // Longer than it takes to charge: the launch ends it.
+            self.dash((self.strafe * 60, 127), 90);
+        }
     }
 
     fn keep_dashing(&mut self, mech: &Mech, input: &mut Input) {

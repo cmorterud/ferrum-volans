@@ -76,6 +76,12 @@ It costs you your aim. Shots go wide, the lock slips if you keep it up, and a ha
 round the middle of the view show how far off a shot can go, and red means that the lock is slipping. All of it settles within a
 second of letting go, so dash to get out of the way or into a better place, and then shoot.
 
+**Chain** it into the afterburner: hold the afterburner's button too, in the middle of a dash, and the charge winds up without
+bracing. Let go, and the dash flows into the launch.
+
+Let go of any charge just as it is full and the launch is a **burst**: faster for a moment, at half the cost. The bar over the
+energy lights up and a tone sounds while it is time.
+
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
 it takes time to charge and hardly turns.
 
@@ -333,7 +339,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain and no burst. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.

@@ -322,7 +322,7 @@ fn strike(
         loose.set_solids(sim.world.solids().map(corners));
         (loose.weightless, fx.weightless) = (sim.in_space(), sim.in_space());
     }
-    fx.bottomless = candlemas::is_outside(&sim);
+    fx.bottomless = sim.in_space() || candlemas::is_outside(&sim);
     if again {
         scars.clear();
         impacts.clear();

@@ -201,10 +201,10 @@ impl Bot {
                 if self.fencer.steps > 0 && guarded {
                     // Not before it is round it.
                 } else if ready && far < SWEEPS {
-                    input.buttons = input.buttons.with(Buttons::MISSILES);
+                    input.buttons = input.buttons.with(Buttons::SHOULDERS);
                     self.fencer.phase = Phase::Strikes;
                 } else if ready && sight && far < LUNGES {
-                    input.buttons = input.buttons.with(Buttons::CANNON);
+                    input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
                     self.fencer.phase = Phase::Strikes;
                 } else if can_dash && far > LUNGES && sight {
                     (self.fencer.steps, self.fencer.way) = (16, ahead);
@@ -220,7 +220,7 @@ impl Bot {
                 } else if self.fencer.more > 0 && far < APART && !is_open(mech) {
                     if mech.blade.wait == 0 {
                         self.fencer.more -= 1;
-                        let button = if far < SWEEPS { Buttons::MISSILES } else { Buttons::CANNON };
+                        let button = if far < SWEEPS { Buttons::SHOULDERS } else { Buttons::RIGHT_HAND };
                         input.buttons = input.buttons.with(button);
                     }
                 } else {
@@ -301,7 +301,7 @@ impl Bot {
             }
             Answer::Strikes => {
                 if mech.blade.wait == 0 {
-                    input.buttons = input.buttons.with(Buttons::MISSILES);
+                    input.buttons = input.buttons.with(Buttons::SHOULDERS);
                 }
                 go(input, ahead);
                 true

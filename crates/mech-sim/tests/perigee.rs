@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, PropKind, Slot, Tuning, Vec3Fp, World,
-    fp_int,
+    Bot, Buttons, EventKind, FixtureKind, Fp, GreatShot, Input, Loadout, MissionKind, Outcome, Pilot, PropKind, Slot, Tuning,
+    Vec3Fp, World, fp_int,
 };
 
 fn perigee() -> World {
@@ -237,29 +237,41 @@ fn hang(world: &mut World, at: Vec3Fp, ticks: u32, input: Input) {
 
 /// Straight in front of the shaft, and looking down it.
 const IN_FRONT: Vec3Fp = Vec3Fp::ints(0, 1_090, -5_300);
-const ASTERN: Input = Input { move_forward: 0, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::RIGHT_HAND };
+/// Dashing away from it with the trigger held.
+const ASTERN: Input =
+    Input { move_forward: -127, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::RIGHT_HAND.with(Buttons::QUICK_BOOST) };
+const LETS_GO: Input = Input { buttons: Buttons::QUICK_BOOST, ..ASTERN };
+
+fn shot(world: &World) -> GreatShot {
+    world.mission.as_ref().unwrap().shot
+}
+
+/// Gathers until it is full, and on until it points at the heart, or away from it.
+fn fill(world: &mut World, on_it: bool) {
+    let mut ticks = 0;
+    while shot(world).charge < 1 || (shot(world).sure > 0) != on_it {
+        hang(world, IN_FRONT, 1, ASTERN);
+        ticks += 1;
+        assert!(ticks < 60 * 30, "{:?}", shot(world));
+    }
+}
 
 #[test]
 fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {
     for (name, mech) in mechs() {
         let mut world = armed(mech);
-        let looks = Input { buttons: Buttons::default(), ..ASTERN };
         // Let go too early nothing comes of it.
         hang(&mut world, IN_FRONT, 120, ASTERN);
-        assert!(world.mission.as_ref().unwrap().shot.charge > 0, "{name}");
-        hang(&mut world, IN_FRONT, 200, looks);
-        let shot = world.mission.as_ref().unwrap().shot;
-        assert!(shot.charge == 0 && shot.burning == 0, "{name}: {shot:?}");
-        let mut ticks = 0;
-        while world.mission.as_ref().unwrap().outcome.is_none() {
-            let full = world.mission.as_ref().unwrap().shot.charge == 1;
-            hang(&mut world, IN_FRONT, 1, if full { looks } else { ASTERN });
-            ticks += 1;
-            assert!(ticks < 60 * 40, "{name}: {:?}", world.mission.as_ref().unwrap().shot);
-        }
+        assert!(shot(&world).charge > 0, "{name}");
+        hang(&mut world, IN_FRONT, 400, LETS_GO);
+        assert!(shot(&world).charge == 0 && shot(&world).burning == 0, "{name}: {:?}", shot(&world));
+        fill(&mut world, true);
+        hang(&mut world, IN_FRONT, 1, LETS_GO);
+        assert!(shot(&world).hits && shot(&world).burning > 0, "{name}");
+        hang(&mut world, IN_FRONT, 90, LETS_GO);
         assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won), "{name}");
         // And then all of the head goes.
-        hang(&mut world, IN_FRONT, 60 * 4, looks);
+        hang(&mut world, IN_FRONT, 60 * 4, LETS_GO);
         assert_eq!(["hilt", "shank", "brow", "tusk"].map(|name| whole(&world, name)), [0; 4]);
     }
 }
@@ -280,12 +292,70 @@ fn the_great_shot_is_only_good_from_straight_in_front() {
     }
     // Whoever slips to the side with a full charge burns the armor and not the heart.
     let mut world = armed(Loadout::default());
-    while world.mission.as_ref().unwrap().shot.charge < 1 {
-        hang(&mut world, IN_FRONT, 1, ASTERN);
-    }
+    fill(&mut world, true);
     let aside = IN_FRONT + Vec3Fp::ints(700, 0, 0);
-    hang(&mut world, aside, 60 * 4, Input { buttons: Buttons::default(), ..ASTERN });
+    hang(&mut world, aside, 20, ASTERN);
+    hang(&mut world, aside, 60 * 2, LETS_GO);
     assert_eq!(world.mission.as_ref().unwrap().outcome, None);
+}
+
+#[test]
+fn a_shot_that_misses_leaves_half_of_the_charge() {
+    let mut world = armed(Loadout::default());
+    fill(&mut world, false);
+    hang(&mut world, IN_FRONT, 1, LETS_GO);
+    assert!(shot(&world).burning > 0 && !shot(&world).hits && shot(&world).charge == Fp::ONE / 2);
+    // With the trigger held again the next one is on its way.
+    hang(&mut world, IN_FRONT, 90, ASTERN);
+    assert_eq!(world.mission.as_ref().unwrap().outcome, None);
+    assert!(shot(&world).charge > Fp::ONE / 3, "{:?}", shot(&world));
+    fill(&mut world, true);
+    hang(&mut world, IN_FRONT, 90, LETS_GO);
+    assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won));
+}
+
+/// It is meant to be forgiving: even whoever only looks at the heart and does nothing about the pull has it in
+/// the sight often enough.
+#[test]
+fn the_cannon_pulls_but_not_too_hard() {
+    let mut world = armed(Loadout::default());
+    fill(&mut world, true);
+    let (mut sure, mut longest, mut off) = (0, 0, 0);
+    for _ in 0..60 * 20 {
+        hang(&mut world, IN_FRONT, 1, ASTERN);
+        off = if shot(&world).sure > 0 { 0 } else { off + 1 };
+        sure += u32::from(off == 0);
+        longest = longest.max(off);
+    }
+    assert!((60 * 9..60 * 18).contains(&sure), "{sure} of 1200 ticks");
+    assert!(longest < 60 * 2, "{longest} ticks without a chance");
+}
+
+#[test]
+fn only_a_dash_astern_stays_ahead_of_it() {
+    let goes = |input: Input, ticks: u32| {
+        let mut world = armed(Loadout::default());
+        world.mechs[0].position = IN_FRONT;
+        for _ in 0..ticks {
+            wait(&mut world, 1, input, |_| {});
+        }
+        world
+    };
+    let start = 1_500;
+    let astern = goes(ASTERN, 60 * 8);
+    assert!(astern.lead() > start && astern.lead() < 2_600 && astern.lined_up(), "{}", astern.lead());
+    assert_eq!(shot(&astern).charge, 1);
+    // Without the dash it comes nearer, and nothing gathers.
+    let back = goes(Input { buttons: Buttons::RIGHT_HAND, ..ASTERN }, 60 * 8);
+    assert!(back.lead() < start - 200 && shot(&back).charge == 0, "{}", back.lead());
+    // In the end the air burns, but it runs nobody over.
+    let mut idles = goes(Input { move_forward: 0, buttons: Buttons::RIGHT_HAND, ..ASTERN }, 60 * 20);
+    assert!(idles.too_near() && idles.lead() > 200, "{}", idles.lead());
+    let mut burns = false;
+    wait(&mut idles, 12, Input::default(), |world| {
+        burns |= world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::Burned { .. }));
+    });
+    assert!(burns);
 }
 
 #[test]

@@ -6,6 +6,7 @@
 
 use super::{
     Backdrop, Picture, Scenery,
+    fireball::{self, Blast, Shape, swells},
     headlong::{Ribbons, StreakMaterial},
 };
 use crate::{
@@ -57,6 +58,31 @@ pub struct Plume {
     pub radius: f32,
 }
 
+/// Seconds after which all of the ship's head is inside the fire. From then on it isn't drawn.
+const SWALLOWED: f32 = 1.75;
+
+/// The end of its head: first out of the shaft in its face, which is toward -z, then out of its sides, and then
+/// all of it.
+const BLAST: Shape = Shape {
+    balls: &[
+        swells([0.0, 20.0, -330.0], [0.0, 14.0, -70.0], 0.05, 900.0),
+        swells([-470.0, 90.0, 60.0], [-60.0, 20.0, -20.0], 0.3, 960.0),
+        swells([500.0, -60.0, 140.0], [66.0, -8.0, -26.0], 0.42, 920.0),
+        swells([90.0, 430.0, 180.0], [10.0, 66.0, -10.0], 0.52, 900.0),
+        swells([-120.0, -400.0, 260.0], [-14.0, -50.0, -14.0], 0.6, 860.0),
+        swells([-330.0, -130.0, -640.0], [-40.0, -20.0, -80.0], 0.7, 640.0),
+        swells([360.0, 170.0, -660.0], [44.0, 30.0, -76.0], 0.78, 660.0),
+        swells([0.0, 0.0, 900.0], [0.0, 10.0, 30.0], 0.66, 1_150.0),
+        swells([0.0, 40.0, 1_600.0], [0.0, 20.0, 60.0], 0.85, 1_100.0),
+        swells([-620.0, 620.0, 500.0], [-70.0, 90.0, 0.0], 1.3, 820.0),
+        swells([680.0, 520.0, 700.0], [84.0, 76.0, 10.0], 1.5, 880.0),
+    ],
+    cools: 0.1,
+    grows: 30.0,
+    front_tears: (2.75, 1.5),
+    tears: (6.0, 17.0),
+};
+
 /// How the fall is going. The game says so in every frame.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Descent {
@@ -68,14 +94,21 @@ pub struct Descent {
     pub burns: Vec<bool>,
     /// How far the fall has been stopped, from 0 to 1.
     pub saved: f32,
-    /// Burning pieces: their middles and half their sizes.
-    pub chunks: Vec<(Vec3, f32)>,
+    /// Burning pieces: their middles and half their sizes, and which way each is thrown if it is.
+    pub chunks: Vec<(Vec3, f32, Option<Vec3>)>,
+    /// The end of the ship's head.
+    pub blast: Option<Blast>,
 }
 
 impl Descent {
     /// How much of the air round the ship burns, from 0 to 1.
     pub fn burn(&self) -> f32 {
         smooth((190.0 - self.height) / 150.0) * (1.0 - smooth(self.saved))
+    }
+
+    /// Nothing of the ship's head is left to see.
+    fn swallowed(&self) -> bool {
+        self.blast.is_some_and(|blast| blast.seconds > SWALLOWED)
     }
 
     /// How far down it is, from 0 to 1.
@@ -191,6 +224,8 @@ pub(crate) struct Piece {
     side: f32,
     /// How much further than others it is thrown to that side.
     wide: f32,
+    /// It is part of what falls on to the end, and goes in the last blast.
+    head: bool,
     /// It is a fire round more than this section.
     whole: bool,
 }
@@ -244,6 +279,7 @@ const FACE: f32 = -3_800.0;
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
         .init_resource::<Descent>()
+        .add_plugins(fireball::materials)
         .add_systems(Update, (fall, drift, burn, tumble).run_if(resource_exists::<Falling>));
 }
 
@@ -293,7 +329,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             section: index,
             home: section.at,
             side,
-            wide: if in_the_head(section.name) { 5.0 } else { 1.0 },
+            wide: if in_the_head(section.name) { 2.0 } else { 1.0 },
+            head: in_the_head(section.name),
             whole: false,
         };
         put(scenery, commands, parent, section.name, section.at, |piece| {
@@ -361,6 +398,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             piece.insert((Chunk(index), Visibility::Hidden));
         });
     }
+    fireball::raise(scenery, commands, parent, sun(), &BLAST);
     put(scenery, commands, parent, "great_cannon", Transform::default(), |piece| {
         piece.insert((GreatCannon, Visibility::Hidden));
     });
@@ -666,7 +704,8 @@ fn drift(descent: Res<Descent>, mut pieces: Query<(&Piece, &mut Transform, &mut 
                 visibility.set_if_neq(Visibility::Inherited);
             }
             Some(seconds) => {
-                visibility.set_if_neq(if seconds < LOST { Visibility::Inherited } else { Visibility::Hidden });
+                let swallowed = piece.head && descent.swallowed();
+                visibility.set_if_neq(if seconds < LOST && !swallowed { Visibility::Inherited } else { Visibility::Hidden });
                 *place = adrift(piece, seconds);
             }
         }
@@ -688,6 +727,7 @@ fn burn(
                     place.translation = adrift(piece, gone.unwrap_or_default()).translation;
                 }
                 match gone {
+                    _ if piece.is_some_and(|piece| piece.head) && descent.swallowed() => 0.0,
                     None => share * burn,
                     // The one round all of the head goes out as that comes apart.
                     Some(seconds) if piece.is_some_and(|piece| piece.whole) => share * burn * (1.0 - seconds),
@@ -700,8 +740,10 @@ fn burn(
                 if descent.burns.get(drive).copied().unwrap_or(false) { flicker } else { 0.0 }
             }
             Fire::Chunk(index) => match descent.chunks.get(index) {
-                Some(&(at, radius)) => {
+                Some(&(at, radius, thrown)) => {
                     place.translation = at;
+                    // The fire is behind it, whichever way it goes.
+                    place.rotation = thrown.map_or(Quat::IDENTITY, |way| Quat::from_rotation_arc(Vec3::NEG_Z, way));
                     place.scale = Vec3::new(radius, radius, radius * 1.3);
                     0.85
                 }
@@ -718,7 +760,7 @@ fn tumble(time: Res<Time>, descent: Res<Descent>, mut chunks: Query<(&Chunk, &mu
     /// Half the size of the model.
     const MODEL: f32 = 17.0;
     for (chunk, mut place, mut visibility) in &mut chunks {
-        let Some(&(at, radius)) = descent.chunks.get(chunk.0) else {
+        let Some(&(at, radius, _)) = descent.chunks.get(chunk.0) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
@@ -732,6 +774,26 @@ fn tumble(time: Res<Time>, descent: Res<Descent>, mut chunks: Query<(&Chunk, &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fireball::tests::drawn;
+
+    /// From the moment that the ship is no longer drawn, there is fire round all of its head.
+    #[test]
+    fn the_fire_has_swallowed_all_of_the_head_by_the_time_it_is_gone() {
+        let balls = drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds: SWALLOWED, front: 0.0 });
+        // As far as it reaches from its heart, as the simulation has it: its body, and then its tusks.
+        for (x, y, z) in [(650.0, 400.0, -390.0), (650.0, 400.0, 600.0), (500.0, 330.0, 1_900.0), (420.0, 260.0, -1_000.0)] {
+            for (one, other) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                let corner = Vec3::new(x * one, y * other, z);
+                assert!(balls.iter().any(|(at, radius)| at.distance(corner) < *radius), "{corner}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_fire_goes_in_the_end() {
+        let left = |seconds| drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds, front: 3_000.0 }).len();
+        assert_eq!((left(2.5), left(5.0), left(22.0)), (12, 11, 0));
+    }
 
     #[test]
     fn earth_only_ever_grows() {
@@ -745,7 +807,7 @@ mod tests {
     fn what_breaks_away_falls_behind() {
         for section in 0..60 {
             let home = Transform::from_xyz(220.0, 400.0, 0.0);
-            let piece = Piece { section, home, side: 1.0, wide: 1.0, whole: false };
+            let piece = Piece { section, home, side: 1.0, wide: 1.0, head: false, whole: false };
             let late = adrift(&piece, 10.0);
             assert!(late.translation.z > 700.0 && late.translation.x > home.translation.x);
             assert_eq!(adrift(&piece, 0.0).translation, home.translation);

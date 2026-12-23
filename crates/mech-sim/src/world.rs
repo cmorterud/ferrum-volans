@@ -10,11 +10,12 @@ use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::giant::Giant;
+use crate::great_shot;
 use crate::harpoon::Line;
 use crate::lanes::Ride;
 use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
-use crate::math::{Fp, Vec2Fp, Vec3Fp};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, per_tick};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::mission::Mission;
 use crate::parts::EMPTY;
@@ -432,6 +433,7 @@ impl World {
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         self.walk_on();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
+        let nearer = self.comes_nearer();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
@@ -446,8 +448,14 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 let rig = &self.rigs[index];
-                let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
-                let braced = (mech.beam.is_some() || holds).then(|| rig.braced(mech.loadout.weapon(Slot::RightHand)));
+                let braced = match nearer.filter(|_| index == 0) {
+                    Some(speed) => {
+                        great_shot::feed(mech, input, &rig.body);
+                        mech.position.z += per_tick(speed);
+                        Some(great_shot::burdened(&rig.body))
+                    }
+                    None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
+                };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -482,6 +490,7 @@ impl World {
         self.march();
         self.earth(&before);
         self.fall();
+        self.scorch_before_it();
         self.burn_down();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };

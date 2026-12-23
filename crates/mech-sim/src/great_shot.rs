@@ -1,19 +1,23 @@
 //! The great shot that ends a mission. A cannon as long as a mech is tall waits in front of what falls, and
 //! whoever gets there has it in both hands. So it is the same for every mech, whatever that carries. With its
-//! fire held it gathers all it has for one beam.
+//! fire held it gathers all it has for one beam, and let go once it is full it fires.
 //!
-//! What it is for lies at the bottom of a shaft, so it only gathers straight in front of that.
+//! What it is for lies at the bottom of a shaft, so it only gathers straight in front of that. And what falls
+//! is faster than a mech is: only a dash astern stays ahead of it, and only then does the cannon gather. The
+//! cannon feeds the engines, so that dash costs nothing and lasts as long as it is held.
 //!
-//! While it gathers, the mech is braced and slow, and what hits it costs it some of the charge. So does every
-//! dash, and nothing gathers while one is held. Letting go before it is full lets it leak away again.
+//! The cannon is heavy. It follows the eyes of its pilot late, and the more it holds the more it pulls to all
+//! sides. It has to be on the heart when it is let go. From close enough it finds the rest of the way itself, and
+//! a shot that missed leaves half of the charge for the next.
 
 use crate::beam::AT_ONCE;
 use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
-use crate::math::{Fp, Vec3Fp, fp_int, mul, radians_per_tick, ticks};
-use crate::mech::Input;
+use crate::math::{Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks};
+use crate::mech::{Buttons, Input, Mech, look};
 use crate::mission::Objective;
 use crate::places::gravamen;
+use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
 /// How the great shot is doing.
@@ -23,8 +27,12 @@ pub struct GreatShot {
     pub charge: Fp,
     /// Ticks left of its beam.
     pub burning: u16,
-    /// The way it points, while it gathers or burns.
+    /// The way it points.
     pub way: Vec3Fp,
+    /// Ticks for which letting it go still hits. It goes on for a moment after it has slipped off the heart.
+    pub sure: u8,
+    /// Its beam was let go on the heart, and stays there.
+    pub hits: bool,
     /// Where its beam went in the last step, from and to, and whether the heart was in it. Worked out anew
     /// each time.
     pub line: Option<(Vec3Fp, Vec3Fp, bool)>,
@@ -34,8 +42,17 @@ pub struct GreatShot {
 pub(crate) const RADIUS: Fp = fp_int(20);
 /// Its beam goes this far.
 const REACH: Fp = fp_int(5_000);
-/// How far off the middle of the view the heart may be for it to be aimed at: the cosine of 14 degrees.
-const NEAR_THE_VIEW: Fp = Fp::lit("0.97");
+/// How far off the heart it may point and still hit it, as the sine of the angle: 4.2 degrees.
+pub const NEAR_ENOUGH: Fp = Fp::lit("0.0732");
+/// Ticks that it is still good for after it has slipped off.
+const LATE: u8 = 10;
+/// What a shot that missed leaves of the charge.
+const LEFT: Fp = Fp::lit("0.5");
+/// How much faster than the falling head a dash astern is.
+const GAINS: Fp = fp_int(26);
+/// This near the face the air burns, and this far off a mech gets no further ahead.
+const TOO_NEAR: Fp = fp_int(560);
+const FAR_ENOUGH: Fp = fp_int(2_300);
 /// How far off the shaft's own line a mech may be and still see down it: the cosine of 11 degrees.
 const DOWN_THE_SHAFT: Fp = Fp::lit("0.9816");
 
@@ -51,11 +68,52 @@ impl GreatShot {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { charge, burning, way, line: _ } = self;
+        let Self { charge, burning, way, sure, hits, line: _ } = self;
         sum.fp(*charge);
         sum.add(i64::from(*burning));
         sum.vec3(*way);
+        sum.add(i64::from(*sure) << 1 | i64::from(*hits));
     }
+}
+
+/// What the great cannon makes of the mech that carries it. It is slow with it, but as fast as any other in a
+/// dash, which the cannon feeds.
+pub(crate) fn burdened(body: &Tuning) -> Tuning {
+    let mut body = *body;
+    for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
+        *speed = mul(*speed, Fp::lit("0.6"));
+    }
+    // Also for whoever plays with the old, short dash.
+    body.dash_holds = Fp::ONE;
+    body.dash_speed = body.head_gains + GAINS;
+    body.quick_speed = body.dash_speed + fp_int(20);
+    (body.dash_drain, body.quick_cost, body.heat_dash, body.heat_quick) = Default::default();
+    body
+}
+
+/// Keeps its engines going, and a dash for as long as it is held: also after something threw it out of that.
+pub(crate) fn feed(mech: &mut Mech, input: Input, tuning: &Tuning) {
+    (mech.energy, mech.burnout) = (tuning.energy_max, false);
+    (mech.heat, mech.overheated) = (Fp::ZERO, false);
+    if input.buttons.has(Buttons::QUICK_BOOST) && mech.dash_ticks == 0 && mech.quick_ticks == 0 && mech.quick_windup == 0 {
+        mech.quick_pressed = mech.quick_pressed.max(2);
+    }
+}
+
+/// Where the cannon pulls to while its pilot looks one way: slowly from side to side and up and down, and further
+/// the more it holds.
+fn pulled(mech: &Mech, charge: Fp, tick: u32) -> Vec3Fp {
+    /// Degrees that it is pulled off when it is empty, and on top of that when it is full.
+    const PULLS: (Fp, Fp) = (Fp::lit("0.8"), Fp::lit("4.2"));
+    // One wave of so many ticks, 1 at most.
+    let wave = |every: u32, from: u32| cos_sin(((tick % every) * 65_536 / every + from) as u16).1;
+    let two = |slow: Fp, fast: Fp| mul(slow, Fp::lit("0.7")) + mul(fast, Fp::lit("0.3"));
+    let most = PULLS.0 + mul(PULLS.1, charge);
+    // 65,536 to a full turn.
+    let off = |share: Fp| (mul(share, most) * 182).to_num::<i32>();
+    let aside = off(two(wave(233, 0), wave(97, 9_000)));
+    let up = off(mul(two(wave(171, 20_000), wave(79, 0)), Fp::lit("0.8")));
+    look(mech.aim_yaw.wrapping_add(aside as u16), mech.aim_pitch.saturating_add(up as i16))
 }
 
 impl World {
@@ -73,36 +131,35 @@ impl World {
 
     /// Gathers, fires and burns. Says what is left of the player's orders for its own weapons.
     pub(crate) fn great_shot(&mut self, input: Input) -> Input {
-        /// What a dash costs, as a share of a full charge.
-        const DODGE: Fp = Fp::lit("0.2");
         if !self.has_great_shot() {
             return input;
         }
         let held = input.buttons.has(Slot::RightHand.button());
         let mech = &self.mechs[0];
-        // A dash that is held costs no more of it, but nothing gathers either.
-        let dashes = mech.dash_ticks > 0;
         let free = !mech.charging && mech.burn_ticks == 0 && mech.stagger_ticks == 0;
-        let lined_up = self.lined_up();
+        let (lined_up, ahead) = (self.lined_up(), self.stays_ahead());
         let from = self.clear_of_walls(0, mech.muzzle(Slot::RightHand));
-        let want = self.at_the_heart(from).unwrap_or_else(|| (self.looked_at(0) - from).normalized());
-        let dodged = self.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::QuickBoost { .. }));
+        let heart = self.to_the_heart(from);
+        let shot = &self.mission.as_ref().expect("there is one").shot;
+        let pulled = pulled(mech, shot.charge, self.tick);
         let tuning = self.tuning;
         let shot = &mut self.mission.as_mut().expect("there is one").shot;
         shot.line = None;
         if shot.burning > 0 {
             shot.burning -= 1;
-            shot.way = shot.way.turned_toward(want, radians_per_tick(fp_int(26)));
-            let way = shot.way;
-            self.burn_the_heart(from, way);
-        } else {
-            shot.way = want;
-            if dodged {
-                shot.lose(DODGE);
+            if let Some(heart) = heart.filter(|_| shot.hits) {
+                shot.way = shot.way.turned_toward(heart, radians_per_tick(fp_int(26)));
             }
-            if held && (dashes || !lined_up) {
-                // It waits.
-            } else if held && free {
+            let (way, hits) = (shot.way, shot.hits);
+            self.burn_the_heart(from, way, hits);
+        } else {
+            /// How much of the way to where it is wanted it goes in a tick.
+            const FOLLOWS: Fp = Fp::lit("0.14");
+            shot.way =
+                if shot.way == Vec3Fp::ZERO { pulled } else { (shot.way + (pulled - shot.way).scaled(FOLLOWS)).normalized() };
+            let on_it = lined_up && heart.is_some_and(|heart| (shot.way - heart).length() < NEAR_ENOUGH);
+            shot.sure = if on_it { LATE } else { shot.sure.saturating_sub(1) };
+            if held && free && lined_up && ahead {
                 if shot.charge == 0 {
                     self.events.push(crate::Event { mech: 0, kind: EventKind::GreatShotGathers });
                 }
@@ -111,14 +168,62 @@ impl World {
                 if shot.charge > Fp::lit("0.998") {
                     shot.charge = Fp::ONE;
                 }
+            } else if held {
+                // It waits.
             } else if shot.charge == Fp::ONE {
-                (shot.charge, shot.burning) = (Fp::ZERO, ticks(tuning.shot_burn).max(1));
+                shot.hits = shot.sure > 0;
+                let lasts = if shot.hits { tuning.shot_burn } else { tuning.shot_burn / 2 };
+                (shot.charge, shot.burning) = (if shot.hits { Fp::ZERO } else { LEFT }, ticks(lasts).max(1));
                 self.events.push(crate::Event { mech: 0, kind: EventKind::GreatShotFired });
             } else {
-                shot.lose(Fp::ONE / i32::from(ticks(tuning.shot_charge / 2).max(1)));
+                shot.lose(Fp::ONE / i32::from(ticks(tuning.shot_charge * 2).max(1)));
             }
         }
         Input { buttons: input.buttons.without(Slot::RightHand.button()), ..input }
+    }
+
+    /// Whether the player dashes away from what falls, which is all that is fast enough to stay ahead of it.
+    pub fn stays_ahead(&self) -> bool {
+        let mech = &self.mechs[0];
+        mech.dashing() && mech.dash_way().z < Fp::lit("-0.4")
+    }
+
+    /// Metres from the face of what falls to the player.
+    pub fn lead(&self) -> Fp {
+        fp_int(gravamen::FACE) - self.mechs[0].position.z
+    }
+
+    /// Whether it is so close behind the player that the air burns.
+    pub fn too_near(&self) -> bool {
+        self.lead() < TOO_NEAR
+    }
+
+    /// How fast what falls comes nearer to the player, who holds the cannon.
+    pub(crate) fn comes_nearer(&self) -> Option<Fp> {
+        /// It isn't all there at once: ticks until it is.
+        const BEGINS: u32 = 90;
+        let mission = self.mission.as_ref().filter(|_| self.has_great_shot())?;
+        if mission.shot.burning > 0 {
+            return Some(Fp::ZERO);
+        }
+        let lead = self.lead();
+        let since = Fp::from_num(self.tick.saturating_sub(mission.since).min(BEGINS)) / BEGINS as i32;
+        // It never runs anybody over, and nobody gets away from it.
+        let near = ((lead - TOO_NEAR / 2) / 200).clamp(Fp::ZERO, Fp::ONE);
+        let far = ((lead - FAR_ENOUGH) / 200).clamp(Fp::ZERO, Fp::ONE);
+        Some(mul(mul(self.tuning.head_gains, since), near) + mul(GAINS, far))
+    }
+
+    /// Burns whoever let it come too near.
+    pub(crate) fn scorch_before_it(&mut self) {
+        /// Ticks from one bite of it to the next.
+        const BITE: u32 = 6;
+        if !self.has_great_shot() || !self.too_near() || !self.tick.is_multiple_of(BITE) || !self.mechs[0].alive() {
+            return;
+        }
+        let damage = per_tick(self.tuning.plume_damage * BITE as i32) / 4;
+        self.tell(0, EventKind::Burned { damage });
+        self.scorch(0, damage);
     }
 
     /// Whether the player is straight in front of the shaft, where the heart can be seen.
@@ -135,15 +240,13 @@ impl World {
         matches!(goal.objective, Objective::Take(_)).then_some(gravamen::CANNON)
     }
 
-    /// The way to the heart, if it is near the middle of the view.
-    fn at_the_heart(&self, from: Vec3Fp) -> Option<Vec3Fp> {
-        let mech = &self.mechs[0];
+    /// The way to the heart, while there is one.
+    fn to_the_heart(&self, from: Vec3Fp) -> Option<Vec3Fp> {
         let heart = self.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart && fixture.standing())?;
-        let way = (crate::combat::lead(from, &heart.unit(), AT_ONCE) - from).normalized();
-        (way.dot(crate::mech::look(mech.aim_yaw, mech.aim_pitch)) > NEAR_THE_VIEW).then_some(way)
+        Some((crate::combat::lead(from, &heart.unit(), AT_ONCE) - from).normalized())
     }
 
-    fn burn_the_heart(&mut self, from: Vec3Fp, way: Vec3Fp) {
+    fn burn_the_heart(&mut self, from: Vec3Fp, way: Vec3Fp, hits: bool) {
         let line = way.scaled(REACH);
         let time = Fp::from_num(ticks(self.tuning.heart_holds).max(1));
         let damage = FixtureKind::Heart.armor(&self.tuning) / time + Fp::lit("0.1");
@@ -157,8 +260,8 @@ impl World {
             }
         }
         let heart = self.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Heart && fixture.standing());
-        // Off to the side the beam ends on the armor.
-        let share = heart.filter(|_| self.lined_up()).and_then(|index| {
+        // One that missed ends on the armor.
+        let share = heart.filter(|_| hits).and_then(|index| {
             let unit = self.unit(first + index);
             let share = crate::combat::touch(from - unit.position, line, unit.size, RADIUS)?;
             Some((index, share))
@@ -184,8 +287,8 @@ impl World {
     /// A hit makes the player's hands shake.
     pub(crate) fn shake(&mut self, damage: Fp) {
         /// What a hit of a hundred costs, as a share of a full charge, and the most that one can.
-        const HIT: Fp = Fp::lit("0.09");
-        const MOST: Fp = Fp::lit("0.2");
+        const HIT: Fp = Fp::lit("0.05");
+        const MOST: Fp = Fp::lit("0.1");
         if let Some(mission) = &mut self.mission {
             mission.shot.lose(mul(damage / 100, HIT).min(MOST));
         }

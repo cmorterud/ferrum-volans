@@ -256,7 +256,9 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
   and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the
   afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
-  in the middle of the head's face, so stand straight in front of that, hold the trigger until it is charged, and let go.
+  in the middle of the head's face, and the head comes after you. Only a dash held backwards stays ahead of it, which costs
+  nothing while you have the cannon. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,
+  and let go once it is full and in the ring. A shot that misses leaves half of the charge.
   The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 - **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
   firebrand, which never goes out in here. The view follows your rival, so that your blade is between you and theirs. Look at them

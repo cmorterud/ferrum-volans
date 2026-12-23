@@ -4,20 +4,22 @@
 use crate::Draw;
 use crate::combat::Combat;
 use crate::look::{Look, Style};
-use crate::sim::{Happened, Sim, vec3};
+use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
-    fx::{Dice, Fx},
+    fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
-    places::gravamen::{Descent, Plume, Section},
+    places::{
+        fireball,
+        gravamen::{Descent, Plume, Section},
+    },
 };
 use mech_sim::{EventKind, FixtureKind, Lies, Outcome, TICKS_PER_SECOND, World};
 use std::f32::consts::PI;
 
-/// The end of the ship's head: how many blasts, over how many seconds, and how far they run outward in one.
-const LAST_BLASTS: usize = 72;
-const LAST_SECONDS: f32 = 4.2;
-const LAST_SPEED: f32 = 340.0;
+/// Blasts that break out of the ship's head before the great one swallows it, and over how many seconds.
+const LAST_BLASTS: usize = 26;
+const LAST_SECONDS: f32 = 1.5;
 /// How far the shaft in its face is open in front of the heart, in metres.
 const SHAFT: f32 = 400.0;
 /// Seconds after that until the air no longer burns.
@@ -46,7 +48,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Breakup { broke: Vec::new(), last_tick: 0, chunks: default(), blasts: Vec::new(), dice: Dice(59) })
         .init_resource::<Descent>()
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
-        .add_systems(Update, (break_up, go_off).chain().in_set(Draw::Effects));
+        .add_systems(Update, (break_up, go_off, shine, engulf).chain().in_set(Draw::Effects));
 }
 
 /// The sections of the ship there is, if there is one.
@@ -120,8 +122,35 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut breakup: ResMut<Breakup>, mu
     descent.chunks.extend(
         now.iter()
             .enumerate()
-            .map(|(index, &(at, radius))| (before.get(index).map_or(at, |(before, _)| before.lerp(at, part)), radius)),
+            .map(|(index, &(at, radius))| (before.get(index).map_or(at, |(before, _)| before.lerp(at, part)), radius, None)),
     );
+    descent.blast = world.last_blast().map(|(middle, ticks, front)| fireball::Blast {
+        middle: vec3(middle),
+        seconds: (ticks as f32 + part) / TICKS_PER_SECOND as f32,
+        front: front.to_num(),
+    });
+    if let Some(blast) = descent.blast {
+        let pieces = (0..descent.chunks.len()).filter_map(|index| thrown(index as u32, &blast)).collect();
+        descent.chunks = pieces;
+    }
+}
+
+/// What the last blast throws out: where one of the pieces is, half its size, and the way it goes. Those that fell
+/// beside the ship until then are gone in the fire, and these come out of it.
+fn thrown(index: u32, blast: &fireball::Blast) -> Option<(Vec3, f32, Option<Vec3>)> {
+    /// Seconds until they are on their way.
+    const BEGINS: f32 = 1.2;
+    let t = blast.seconds - BEGINS;
+    if t < 0.0 {
+        return None;
+    }
+    let mut dice = Dice(index * 97 + 41);
+    // To all sides, but more of them toward whoever set it off.
+    let way = (dice.ball().normalize_or(Vec3::Y) + Vec3::new(0.0, 0.15, -0.55)).normalize_or(Vec3::NEG_Z);
+    let far = dice.range(2_600.0, 5_200.0) * (1.0 - (-t * dice.range(0.22, 0.4)).exp());
+    let radius = if index.is_multiple_of(6) { dice.range(80.0, 130.0) } else { dice.range(20.0, 58.0) };
+    // They fall on with everything else, but the air holds them back.
+    Some((blast.middle + way * far + Vec3::new(0.0, -4.0, 9.0) * t * t, radius, Some(way)))
 }
 
 /// Blasts run along where a section tears loose, for a few seconds.
@@ -167,25 +196,85 @@ fn break_up(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happened
 }
 
 impl Breakup {
-    /// The heart goes in one great blast that comes out of its shaft, and then in many that run through the whole
-    /// head and out at its sides.
+    /// The heart goes in one blast that comes out of its shaft, and then others break out of the hull on all sides
+    /// until the great one has swallowed it.
     fn last_blasts(&mut self, heart: Vec3, now: f32) {
         self.blasts.push(Blast { at: heart, size: 520.0, when: now });
-        for step in 1..=6 {
-            let far = SHAFT * step as f32 / 4.0;
-            let blast = Blast { at: heart - Vec3::Z * far, size: 170.0 + 30.0 * step as f32, when: now + 0.07 * step as f32 };
+        for step in 1..=4 {
+            let far = SHAFT * step as f32 / 3.0;
+            let blast = Blast { at: heart - Vec3::Z * far, size: 180.0 + 40.0 * step as f32, when: now + 0.05 * step as f32 };
             self.blasts.push(blast);
         }
         for index in 1..LAST_BLASTS {
-            let after = LAST_SECONDS * (index as f32 / LAST_BLASTS as f32).powf(1.4);
+            let after = LAST_SECONDS * index as f32 / LAST_BLASTS as f32;
             let dice = &mut self.dice;
-            let out = 120.0 + LAST_SPEED * after;
-            let mut off = dice.ball().normalize_or(Vec3::Y) * out * Vec3::new(0.7, 0.55, 1.0);
-            // Every other one breaks out of its face, where whoever shot it sees it. The rest are further back, which
-            // is where most of the head is.
-            off.z = if index % 2 == 0 { -SHAFT - dice.range(20.0, 160.0) } else { off.z + out * 0.6 };
-            let size = dice.range(190.0, 400.0) * (1.0 - 0.4 * after / LAST_SECONDS);
-            self.blasts.push(Blast { at: heart + off, size, when: now + after });
+            // On the skin of the hull, further and further back.
+            let round = dice.ball().with_z(0.0).normalize_or(Vec3::Y) * Vec3::new(720.0, 440.0, 0.0);
+            let at = heart + round + Vec3::Z * (dice.range(-500.0, 0.0) + 900.0 * after);
+            self.blasts.push(Blast { at, size: dice.range(120.0, 260.0), when: now + after });
+        }
+    }
+}
+
+/// Light bursts out of the ship from inside before the fire does, and then everything glows.
+fn shine(look: Res<Look>, descent: Res<Descent>, mut fx: ResMut<Fx>) {
+    /// Seconds that the lances of light last, and how many there are.
+    const LANCES: (f32, usize) = (1.6, 34);
+    let Some(blast) = descent.blast.filter(|_| look.shown == Style::Art) else { return };
+    let t = blast.seconds;
+    if t < LANCES.0 {
+        let strong = (t / 0.12).min(1.0) * (1.0 - t / LANCES.0);
+        for index in 0..LANCES.1 {
+            let mut dice = Dice(index as u32 * 53 + 7);
+            let way = dice.ball().normalize_or(Vec3::Y);
+            let begins = dice.range(0.0, 0.5);
+            let long = (t - begins).max(0.0) * dice.range(2_600.0, 5_200.0);
+            if long > 0.0 {
+                let color = Vec3::new(5.0, 3.6, 2.2) * strong;
+                fx.streak(blast.middle, blast.middle + way * long.min(4_200.0), dice.range(7.0, 22.0), color);
+            }
+        }
+    }
+    let glow = (t / 0.25).min(1.0) * (-t * 0.55).exp();
+    if glow > 0.01 {
+        fx.glow(blast.middle, 2_200.0 + 1_500.0 * t, Vec3::new(1.5, 0.62, 0.2) * glow);
+        fx.glow(blast.middle - Vec3::Z * SHAFT, 900.0, Vec3::new(5.0, 3.6, 2.4) * (-t * 2.2).exp());
+    }
+}
+
+/// Flames tear past whoever the front of the blast goes over.
+fn engulf(
+    mut happened: MessageReader<Happened>,
+    look: Res<Look>,
+    shown: Res<Shown>,
+    descent: Res<Descent>,
+    mut breakup: ResMut<Breakup>,
+    mut fx: ResMut<Fx>,
+) {
+    for Happened(event) in happened.read() {
+        // Other missions end in such a blast too, and see to it themselves.
+        if !matches!(event.kind, EventKind::Engulfed) || descent.blast.is_none() || look.shown != Style::Art {
+            continue;
+        }
+        let (dice, me) = (&mut breakup.dice, shown.player().position);
+        for index in 0..90 {
+            let born = fx.now + index as f32 * 0.016;
+            // In front of the mech, which is where the camera looks, and off along with the front.
+            let at = me + Vec3::new(dice.spread(90.0), dice.spread(60.0), dice.range(40.0, 260.0));
+            let puff = Puff {
+                kind: Kind::Fire,
+                born,
+                life: dice.range(0.35, 0.8),
+                at,
+                velocity: Vec3::new(dice.spread(60.0), dice.spread(60.0), -dice.range(300.0, 700.0)),
+                drag: 0.4,
+                size: Vec2::new(dice.range(8.0, 16.0), dice.range(26.0, 60.0)),
+                color: Vec3::splat(1.2),
+                hide: 0.8,
+                seed: dice.unit(),
+                weight: 0.0,
+            };
+            fx.puff(puff);
         }
     }
 }

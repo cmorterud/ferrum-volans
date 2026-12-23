@@ -5,7 +5,7 @@
 //! those are what is dear.
 
 use super::Scenery;
-use super::outskirts::Walk;
+use super::{gravamen::Descent, outskirts::Walk};
 use crate::fx::{Dice, clouds};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -123,9 +123,10 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 }
 
 /// Lets it grow, cool and go.
-fn swell(walk: Res<Walk>, mut balls: Query<(&Ball, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+fn swell(descent: Res<Descent>, walk: Res<Walk>, mut balls: Query<(&Ball, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+    let blast = descent.blast.or(walk.blast);
     for (ball, mut place, mut tag, mut visibility) in &mut balls {
-        let seen = walk.blast.and_then(|blast| ball.at(&blast));
+        let seen = blast.and_then(|blast| ball.at(&blast));
         visibility.set_if_neq(if seen.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((to, looks)) = seen {
             *place = to;

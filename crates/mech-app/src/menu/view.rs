@@ -118,8 +118,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Gravamen => Showing {
             name: "The Gravamen",
             about: "A fortress ship nine kilometres long, on its way down to Earth.",
-            from: Vec3::new(-1_250.0, 1_010.0, 3_300.0),
-            to: Vec3::new(-60.0, 330.0, 600.0),
+            from: Vec3::new(-2_750.0, 2_500.0, 6_900.0),
+            to: Vec3::new(-150.0, 1_000.0, 900.0),
             picture: include_bytes!("../../assets/places/gravamen.jpg"),
             card: include_bytes!("../../assets/places/gravamen-card.jpg"),
         },

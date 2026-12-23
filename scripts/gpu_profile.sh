@@ -124,7 +124,7 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   for name in nerve "${duels[@]}" battle battle-hush battle-patience $missions; do
     length="$seconds"
     [[ "$name" == battle* ]] && length=75
-    [[ " ${missions//$'\n'/ } " == *" $name "* ]] && length=97
+    [[ " ${missions//$'\n'/ } " == *" $name "* ]] && length=114
     echo "Branch, $name: ${how[$name]}"
     # shellcheck disable=SC2086 # These are several options.
     play branch "$out/arena-$name-1" --no-vsync --autotest "$length" ${how[$name]} \
@@ -203,7 +203,7 @@ fi
 missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' || true)
 for mission in $missions; do
   echo "Branch, the mission $mission"
-  play branch "$out/arena-$mission-1" --no-vsync --autotest 97 --mission "$mission" \
+  play branch "$out/arena-$mission-1" --no-vsync --autotest 114 --mission "$mission" \
     || echo "::warning::The mission ended with a failure; see arena-$mission-1/log.txt."
 done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"

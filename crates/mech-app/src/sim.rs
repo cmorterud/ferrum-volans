@@ -7,8 +7,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop,
-    Tuning, Unit, World as SimWorld,
+    Ace, Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND,
+    Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -18,6 +18,9 @@ pub const PLAYER: usize = 0;
 /// How many full mechs are always there to be drawn: the player's and the bot's. In free roam the second
 /// stands aside. A battle adds more when it first needs them.
 pub const CREW: usize = 2;
+
+/// How readily the bots draw their blades, from 0 for never to 100. The levels take some off that.
+const EAGER: u8 = 30;
 
 /// What kind of match it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,7 +81,7 @@ impl Fight {
     /// Whether it can be fought there.
     pub fn fits(self, place: Place) -> bool {
         match self {
-            Self::Duel | Self::Roam => place != Place::Cape,
+            Self::Duel | Self::Roam => !Place::OF_MISSIONS.contains(&place),
             Self::Battle { .. } => place.holds_battles(),
             Self::Mission(kind) => kind.place() == place,
         }
@@ -144,7 +147,8 @@ impl Sim {
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
-        let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
+        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
+        let bots = (1..world.mechs.len()).map(bot).collect();
         Self {
             before: world.mechs.clone(),
             light_before: light(&world).to_vec(),
@@ -385,8 +389,9 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let light = sim.light_before.iter().zip(sim.light());
     let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
     let fixed = sim.world.fixtures().iter().map(|fixture| {
-        let still = (fixture.position, mech_sim::Vec3Fp::ZERO, fixture.yaw);
-        [still, still]
+        // Those on the heart of a falling ship fall with it.
+        let was = fixture.position - fixture.velocity.scaled(Fp::ONE / TICKS_PER_SECOND);
+        [was, fixture.position].map(|at| (at, fixture.velocity, fixture.yaw))
     });
     shown.0.extend(full.chain(light).chain(fixed).map(|[from, to]| {
         // The short way round.

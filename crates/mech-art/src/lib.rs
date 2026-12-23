@@ -4,6 +4,7 @@
 //! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
 //! into the program, so it runs from anywhere.
 
+pub mod blade;
 pub mod cloak;
 pub mod coats;
 pub mod colony;
@@ -50,7 +51,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/blade.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
@@ -72,6 +73,7 @@ impl Plugin for ArtPlugin {
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
+            "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "textures/descent.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
@@ -101,6 +103,7 @@ impl Plugin for ArtPlugin {
         ))
         .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
+        .add_plugins(places::gravamen::materials)
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

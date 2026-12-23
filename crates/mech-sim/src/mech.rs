@@ -1,5 +1,6 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
+use crate::blade::Blade;
 use crate::body;
 use crate::cores::Core;
 use crate::loadout::{Loadout, MOUNTS, Slot};
@@ -48,6 +49,9 @@ impl Buttons {
     pub const GATES: Self = Self(1 << 9);
     /// Press to spend the core, once it is full.
     pub const CORE: Self = Self(1 << 10);
+    /// Press to stow the guns and draw the blade, and again to put it away. While it is out, the right hand's
+    /// button lunges and the shoulders' sweeps.
+    pub const BLADE: Self = Self(1 << 11);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -189,6 +193,7 @@ pub struct Mech {
     /// The ways the middles of its fans of beams point, right hand and left, while they burn.
     pub fans: [Vec3Fp; 2],
     pub core: Core,
+    pub blade: Blade,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
     /// What it is made of. It stays the same for a whole game.
@@ -258,6 +263,7 @@ impl Mech {
             chest: Mount::default(),
             fans: [Vec3Fp::ZERO; 2],
             core: Core::default(),
+            blade: Blade::default(),
             wards: [Fp::ZERO; 2],
             beam: None,
             loadout,
@@ -350,7 +356,8 @@ impl Mech {
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {
         let bursts = self.quick_ticks > 0;
-        self.read_buttons(input, tuning, ground.arena.space.is_some(), &mut event);
+        let pressed = self.read_buttons(input, tuning);
+        self.press_to_glide(pressed, ground.arena.space.is_some(), tuning, &mut event);
         self.hold_dash(bursts, tuning, &mut event);
         self.keep_gliding(ground.arena.space.is_some(), tuning);
         self.turn(input, tuning);
@@ -358,11 +365,17 @@ impl Mech {
         let in_space = ground.arena.space.is_some();
         // The way it is pushed while it flies in space. Standing on a wreck it moves as on any ground.
         let push = (in_space && !self.grounded).then(|| space::push(input, tuning));
-        self.quick_boost(stick, push, input, tuning, &mut event);
-        self.charge_afterburner(input, tuning, &mut event);
+        let lunges = self.blade.lunging();
+        if !lunges {
+            self.quick_boost(stick, push, input, tuning, &mut event);
+            self.charge_afterburner(input, tuning, &mut event);
+        }
         self.build_thrust(push.map_or(stick != Vec2Fp::ZERO, |push| push != Vec3Fp::ZERO), push.is_some(), tuning);
         let before = self.velocity;
-        if self.burn_ticks > 0 {
+        if lunges {
+            self.velocity = self.blade.way.scaled(tuning.lunge_speed);
+            self.grounded &= self.velocity.y <= 0;
+        } else if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
             self.drift(push, tuning, &mut event);
@@ -399,7 +412,17 @@ impl Mech {
         self.refill(tuning, stick != Vec2Fp::ZERO, in_space, &mut event);
     }
 
-    fn read_buttons(&mut self, input: Input, tuning: &Tuning, in_space: bool, event: &mut impl FnMut(EventKind)) {
+    /// A tick in which it doesn't move at all. What is pressed meanwhile is acted on after it.
+    pub(crate) fn hang(&mut self, input: Input, tuning: &Tuning) {
+        self.read_buttons(input, tuning);
+        self.blade.still -= 1;
+        for pressed in [&mut self.quick_pressed, &mut self.jump_pressed] {
+            *pressed += u16::from(*pressed > 0);
+        }
+    }
+
+    /// Gives those that were pressed just now.
+    fn read_buttons(&mut self, input: Input, tuning: &Tuning) -> Buttons {
         // Held down, a press that comes too early waits for its turn.
         let waits = tuning.dash_holds > 0 && self.quick_pressed > 0 && input.buttons.has(Buttons::QUICK_BOOST);
         for timer in [
@@ -430,15 +453,19 @@ impl Mech {
         if pressed.has(Buttons::BOOST) {
             self.boosting = !self.boosting;
         }
-        // Launched already, its button cuts the engines.
+        if pressed.has(Buttons::HOVER) {
+            self.hovering = !self.hovering && !self.grounded && !self.burnout;
+        }
+        pressed
+    }
+
+    /// Launched already, the afterburner's button cuts the engines.
+    fn press_to_glide(&mut self, pressed: Buttons, in_space: bool, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         let launched = self.burn_ticks > 0 || self.coasting && !self.charging;
         let free = launched && self.boosting && !self.dashing() && !self.gliding && !self.fed();
         let fast = tuning.dash_holds > 0 && self.speed(in_space) >= tuning.glide_from;
         if pressed.has(Buttons::AFTERBURNER) && free && fast {
             self.cut_engines(event);
-        }
-        if pressed.has(Buttons::HOVER) {
-            self.hovering = !self.hovering && !self.grounded && !self.burnout;
         }
     }
 

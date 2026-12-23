@@ -4,8 +4,9 @@
 //! mech.glb has the default mech. parts.glb has the pieces of the others, called `millstone/gun_L`:
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
 //! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way, and
-//! trestle.glb the four legs. What has no pieces of its own yet is shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
+//! trestle.glb the four legs. blade.glb has what comes out of every mech with its blade. What has no pieces of its own yet is shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
+use crate::blade::CALF;
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +78,8 @@ pub(crate) struct Wanted {
 const HELD: [&str; 3] = ["lance", "rotary", "barrels"];
 /// The main piece of a weapon that takes both hands.
 pub(crate) const GREAT: &str = "great";
+/// What the blade that every mech has goes by in blade.glb.
+const BLADE: &str = "blade";
 /// What only a mech on four legs has. It has none of the default legs then, nor the skirts over them.
 const FOURTH: &str = "thigh_rear_L";
 const TWO_LEGS: [&str; 7] = ["thigh", "shin", "foot", "toe", "skirt_front", "skirt_side", "skirt_rear"];
@@ -146,6 +149,7 @@ impl Kit {
     ) -> Vec<Wanted> {
         let body = [self.head, self.torso, self.arms, self.legs, self.engines, self.shoulders];
         let fitted = own.filter_map(|model| model.split_once('/').map(|(item, name)| (model, item, name)));
+        let blade = fitted.clone().filter(|(_, item, _)| *item == BLADE);
         let fitted = fitted.filter(|(_, item, name)| body.contains(item) || *item == self.hand(split(name).1));
         let both = fitted.clone().any(|(_, _, name)| name == GREAT);
         let mut all: Vec<Wanted> = fitted
@@ -160,6 +164,15 @@ impl Kit {
             })
             .collect();
         let four = fitted.clone().any(|(_, _, name)| name == FOURTH);
+        // Every mech has one. What hangs from two legs has nowhere to go on four.
+        all.extend(blade.filter(|(_, _, name)| !(four && name.starts_with(CALF))).map(|(model, _, name)| {
+            let zone = match split(name).0 {
+                CALF => Zone::Legs,
+                "emitter" => Zone::RightHand,
+                _ => Zone::Arms,
+            };
+            Wanted { own: true, model: model.into(), name: name.into(), build: AS_IT_IS, zone }
+        }));
         for name in default {
             let ((base, left), item) = (split(name), self.item(name));
             let (held, zone) = (HELD.contains(&base), Self::zone(name));

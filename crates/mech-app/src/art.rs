@@ -9,8 +9,10 @@ use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
+use crate::descent;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
+use crate::firebrand::swing_of;
 use crate::fortress;
 use crate::light;
 use crate::loading::Loading;
@@ -41,7 +43,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Ace, Blow, CoreKind, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Ace, Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -99,6 +101,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::FrozenSea => Place::FrozenSea,
         mech_sim::Place::Drift => Place::Drift,
         mech_sim::Place::Cape => Place::Cape,
+        mech_sim::Place::Gravamen => Place::Gravamen,
     }
 }
 
@@ -194,6 +197,8 @@ fn build(
         melts: melts(arena),
         high: arena.ceiling.to_num(),
         hulks: hulks(arena),
+        sections: descent::sections(&sim.world),
+        plumes: descent::plumes(&sim.world),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -453,6 +458,8 @@ struct Act {
     climb: f32,
     /// Seconds since the afterburner was let go.
     burned: f32,
+    /// The last strike with the blade, and seconds since it was over.
+    struck: Option<(Strike, f32)>,
 }
 
 fn toward(value: &mut f32, target: f32, up: f32, down: f32, seconds: f32) {
@@ -489,7 +496,8 @@ impl Act {
         pace: Pace,
         (shown, over): (&ShownMech, Vec3),
         (engines, keeps): (&MechEngines, f32),
-        seconds: f32,
+        // `past` is how far this is from the last tick to the next.
+        (seconds, past): (f32, f32),
     ) {
         let d = &mut self.drive;
         let top = pace.boost;
@@ -552,6 +560,34 @@ impl Act {
         } else {
             (d.great, d.open, d.kick) = (None, 0.0, 0.0);
         }
+        // With the blade out the gun arm swings that, and all that lets heat out is open.
+        let (blade, own) = (&mech.blade, &rig.body);
+        let part = |ticks: u16, whole: mech_sim::Fp| {
+            ((f32::from(ticks) - past) / (whole.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0)).clamp(0.0, 1.0)
+        };
+        d.bare = match blade.stance {
+            Stance::Guns => 0.0,
+            Stance::Drawing => 1.0 - part(blade.shift, own.blade_draw),
+            Stance::Drawn => 1.0,
+            // One that got too hot stays open for as long as it can.
+            Stance::Stowing => d.bare.min(part(blade.shift, own.blade_stow)),
+        };
+        if let Some(strike) = blade.strike {
+            self.struck = Some((strike, 0.0));
+        } else if let Some((_, ago)) = &mut self.struck {
+            // The blade is slow to go through what it cuts.
+            *ago += if blade.still > 0 { seconds * 0.6 } else { seconds };
+        }
+        d.swing = swing_of(mech, own.sweep_time.to_num(), self.struck, past);
+        toward(&mut d.fast, (over.length() / top).min(1.0), 5.0, 5.0, seconds);
+        let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
+        if blade.open() {
+            self.aiming = 0.0;
+            if lunges {
+                toward(&mut d.launch, 0.8, 40.0, 40.0, seconds);
+            }
+        }
+
         toward(&mut d.stagger, if mech.stagger_ticks > 0 && on_deck { 1.0 } else { 0.0 }, 24.0, 4.5, seconds);
 
         self.aiming -= seconds;
@@ -577,7 +613,8 @@ impl Act {
         let shoulders = Slot::Shoulders;
         let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
         toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
-        toward(&mut d.white, if mech.runs(CoreKind::Floodtide) { 1.0 } else { 0.0 }, 12.0, 2.0, seconds);
+        let white = if mech.runs(CoreKind::Floodtide) { 1.0 } else { 0.7 * f32::from(u8::from(blade.lit())) };
+        toward(&mut d.white, white, 12.0, 2.0, seconds);
         // The bolt is thrown back by the shot, waits there, and rams the next slug home.
         d.bolt = (d.bolt - seconds * if d.bolt > 0.85 { 0.35 } else { 3.2 }).max(0.0);
         for (hand, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
@@ -614,6 +651,11 @@ impl Act {
         toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.braced() { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
+        if lunges {
+            d.thrust = d.thrust.max(1.5);
+        }
+        d.heat = d.heat.max(d.bare * (0.55 + 0.45 * blade.heat.to_num::<f32>()));
+        d.vanes = d.vanes.max(d.bare);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
@@ -787,7 +829,15 @@ fn pose(
         // Standing on a cargo track, it goes nowhere as far as its legs can tell.
         let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
         let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
-        act.read(mech, &rig, sim.in_space(), pace, (shown, over), (engines, view.burn_flame), seconds);
+        act.read(
+            mech,
+            &rig,
+            sim.in_space(),
+            pace,
+            (shown, over),
+            (engines, view.burn_flame),
+            (seconds, fixed.overstep_fraction()),
+        );
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -827,6 +877,9 @@ fn pose(
             match event.kind {
                 EventKind::Afterburner { charge } => {
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
+                }
+                EventKind::BladeSwung { strike: Strike::Lunge } => {
+                    spray.dodge(&body, fx, vec3(mech.blade.way), 1.0);
                 }
                 // It throws out a good deal more, all at once.
                 EventKind::WellTimed => spray.blast(&body, fx, engines.exhaust, 0.45),
@@ -961,14 +1014,17 @@ fn kindle(sim: Res<Sim>, designs: Res<Designs>, mut bodies: Query<&mut Drawn>) {
 fn place(
     bodies: Query<(&Drawn, &Body)>,
     children: Query<&Children>,
-    mut parts: Query<&mut Transform, Without<EngineLight>>,
+    mut parts: Query<(&mut Transform, &mut Visibility), Without<EngineLight>>,
     mut tags: Query<&mut MeshTag>,
     mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>,
 ) {
     for (drawn, body) in &bodies {
         for (name, part, at) in body.placed() {
-            if let Ok(mut transform) = parts.get_mut(part) {
+            if let Ok((mut transform, mut visibility)) = parts.get_mut(part) {
                 *transform = if drawn.present { at } else { at.with_scale(Vec3::ZERO) };
+                // What is tucked away in the armor, or lost, costs nothing.
+                let seen = transform.scale.max_element() > 0.01;
+                visibility.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
             }
             let tag = body.tag(name);
             for child in children.get(part).into_iter().flatten() {
@@ -1085,6 +1141,11 @@ mod tests {
             let (own, house) = (places::tether::part_name(block.size()), block_name(block.size()));
             let made = tether.contains(&format!("\"{own}\"")) || colony.contains(&format!("\"{house}\""));
             assert!(made, "art/blender/tether.py has to make {own}");
+        }
+        let gravamen = names("gravamen.glb");
+        let sections = descent::sections(&descent::mission());
+        for name in sections.iter().map(|section| section.name).chain(["drive", "heart", "chunk_a", "chunk_b"]) {
+            assert!(gravamen.contains(&format!("\"{name}\"")), "art/blender/gravamen.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

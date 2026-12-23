@@ -120,6 +120,11 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 flights.ways.insert(id, way);
                 flights.last.insert(event.mech, way);
             }
+            // From where the attacker stands, or its blade would seem to come from above.
+            EventKind::Hit { id, weapon: mech_sim::Weapon::Blade, by, .. } => {
+                let gap = world.unit(event.mech).middle() - world.unit(by).middle();
+                flights.ways.insert(id, vec3(gap).normalize_or(Vec3::NEG_Z));
+            }
             // Told just before the hit.
             EventKind::Arced { from, to, .. } => {
                 flights.last.insert(event.mech, (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
@@ -148,7 +153,7 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
 /// How the art names what the simulation fires.
 fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
-        mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc => Weapon::Beam,
+        mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
@@ -463,7 +468,21 @@ fn strike(
                 let tint = tint(weapon, &colors);
                 let impact = Impact { weapon, surface: Surface::Armor, at, out, way, carried: shown.velocity, part, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
-                if part.is_some() && mech.alive() {
+                if fired == mech_sim::Weapon::Blade {
+                    // One long cut across the whole of it, from the shoulder down.
+                    let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
+                    let lean = if seed(id) > 0.5 { 0.55 } else { -0.55 };
+                    let down = (across + Vec3::Y * lean).normalize();
+                    for step in -4..=4 {
+                        let from = middle + down * step as f32 * 1.15 - way * 12.0;
+                        let Some((_, touch)) = body.first_touch(from, way, 24.0) else { continue };
+                        let reach = 1.5 + 0.5 * seed(id.wrapping_add(step as u32));
+                        let scar = Scar { at: touch.at, out: touch.out, way, reach, mark: Mark::Beam, seed: seed(id), born };
+                        if mech.alive() {
+                            body.wound(&mut scars, scar);
+                        }
+                    }
+                } else if part.is_some() && mech.alive() {
                     let mark = mark(weapon);
                     let reach = mark.reach(true) * (0.85 + 0.3 * seed(id));
                     body.wound(&mut scars, Scar { at, out, way, reach, mark, seed: seed(id), born });
@@ -494,6 +513,14 @@ fn strike(
                 let (min, max) = corners(&sim.world.arena.props()[prop].solid);
                 scars.clear_box(min - NEAR, max + NEAR);
                 broken.push((min, max));
+            }
+            // Its marks would stay behind where it was.
+            EventKind::BrokeAway { section } => {
+                for solid in sim.world.sections()[section].solids() {
+                    let (min, max) = corners(&solid);
+                    scars.clear_box(min - NEAR, max + NEAR);
+                    broken.push((min, max));
+                }
             }
             EventKind::Destroyed { .. } | EventKind::Respawned => {
                 // What comes back is a new machine.

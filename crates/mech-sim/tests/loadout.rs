@@ -103,6 +103,7 @@ fn every_item_is_sound() {
                     Weapon::Fan => "fan_",
                     Weapon::Drone => "drone_",
                     Weapon::Ward => "ward_",
+                    Weapon::Blade => "lunge_",
                     Weapon::Mortar => "mortar_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",
                 };

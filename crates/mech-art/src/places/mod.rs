@@ -9,6 +9,7 @@ pub mod forge;
 pub mod frozen_sea;
 pub mod gates;
 pub mod glacier;
+pub mod gravamen;
 pub mod headlong;
 pub mod refinery;
 pub mod shipfall;
@@ -55,6 +56,8 @@ pub enum Place {
     Drift,
     /// A fortress on a coast, and the open sea in front of it.
     Cape,
+    /// A fortress ship that is falling to Earth.
+    Gravamen,
 }
 
 impl Place {
@@ -72,6 +75,7 @@ impl Place {
             Self::FrozenSea => (None, frozen_sea::PICTURES),
             Self::Drift => (Some("drift.glb"), &drift::PICTURES),
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
+            Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -93,6 +97,7 @@ impl Place {
             Self::FrozenSea => frozen_sea::sun(),
             Self::Drift => drift::sun(),
             Self::Cape => cape::sun(),
+            Self::Gravamen => gravamen::sun(),
         }
     }
 }
@@ -109,6 +114,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&gravamen::PICTURES) {
+        gravamen::paint(name, textures)
     } else {
         headlong::paint(name, textures)
     }
@@ -141,6 +148,10 @@ pub struct Arena {
     pub high: f32,
     /// The wrecks of open space. Those that float level have their blocks in `blocks` as well.
     pub hulks: Vec<drift::Hulk>,
+    /// What a ship that breaks up is made of.
+    pub sections: Vec<gravamen::Section>,
+    /// The fires of its drives.
+    pub plumes: Vec<gravamen::Plume>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -273,13 +284,15 @@ pub struct Scenery<'w> {
     sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
+    descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
+    plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, lanes, storm, breach, melts, high, hulks } = arena;
+        let Arena { half, blocks, vents, lanes, storm, breach, melts, high, hulks, .. } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -299,6 +312,7 @@ impl Scenery<'_> {
             Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
             Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
             Place::Cape => cape::raise(self, commands, parent, blocks),
+            Place::Gravamen => gravamen::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

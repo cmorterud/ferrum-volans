@@ -180,7 +180,8 @@ jobs:
     needs: launch
     if: ${{ needs.launch.outputs.ready == 'true' }}
     runs-on: ${{ needs.launch.outputs.name }}
-    timeout-minutes: 40
+    # The whole of scripts/gpu_profile.sh takes about 50. The sweeps delete a machine after 90.
+    timeout-minutes: 60
     # No secrets, no sign-in to Azure, and a token that can only read this public repository.
     permissions:
       contents: read

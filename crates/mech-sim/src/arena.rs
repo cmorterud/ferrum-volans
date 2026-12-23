@@ -141,9 +141,14 @@ pub enum Place {
     Drift,
     /// A fortress by the sea, and the sea. Only a mission goes there.
     Cape,
+    /// A fortress ship on its way down from orbit. Only a mission goes there, and everybody flies.
+    Gravamen,
 }
 
 impl Place {
+    /// The places that only missions go to.
+    pub const OF_MISSIONS: [Self; 2] = [Self::Cape, Self::Gravamen];
+
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
         Self::Colony,
@@ -177,6 +182,7 @@ impl Place {
             Self::FrozenSea => "frozen-sea",
             Self::Drift => "drift",
             Self::Cape => "cape",
+            Self::Gravamen => "gravamen",
         }
     }
 
@@ -190,7 +196,7 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
-            Self::Cape => false,
+            Self::Cape | Self::Gravamen => false,
         }
     }
 
@@ -207,6 +213,7 @@ impl Place {
             Self::FrozenSea => crate::places::frozen_sea(),
             Self::Drift => crate::places::drift(),
             Self::Cape => crate::places::cape(),
+            Self::Gravamen => crate::places::gravamen(),
         }
     }
 }

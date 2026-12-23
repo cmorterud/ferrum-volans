@@ -17,4 +17,6 @@ What is changed in them has "Ferrum volans" in a comment beside it, or is descri
 
 When Bevy is updated, copy its new `bevy_render` here and take the two mentions of `target_os = "macos"` above
 `create_pipeline_task` out again, or drop the first change if Bevy does it by then. Put `NEW_IN_A_FRAME` and
-`left_this_frame` back in, and `held` too unless `pipelines_are_loaded` asks for all of them.
+`left_this_frame` back in, and `held` too. After 0.20.1 `pipelines_are_loaded` asks for all of them, but that only holds
+back the drawing: `early_gpu_preprocess` still ran before the uniforms were allocated on Bevy's main branch in December
+2026, and wrote past the end of what it had. `held` can go once that waits as well.

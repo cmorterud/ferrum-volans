@@ -252,6 +252,8 @@ fn ridges(at: Vec2) -> f32 {
         let value = |x: f32, z: f32| chance((cell.x + x) as i32, 91, (cell.y + z) as i32).x;
         value(0.0, 0.0).lerp(value(1.0, 0.0), u.x).lerp(value(0.0, 1.0).lerp(value(1.0, 1.0), u.x), u.y)
     };
+    // Bent out of line, or crests stand in rows.
+    let at = at + Vec2::new(noise(at * 1.3 + 9.4), noise(at * 1.3 + 31.7)) * 0.4;
     let (mut sum, mut size, mut place, mut weight) = (0.0, 0.52, at + 40.0, 1.0);
     for _ in 0..6 {
         let crest = (1.0 - noise(place).abs() * 1.5).max(0.0).powi(2) * weight;

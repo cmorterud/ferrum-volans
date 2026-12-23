@@ -73,7 +73,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         }
         let (size, stand) = (block.size(), block.stand());
         let seed = (size.x * 7.0 + size.z * 131.0 + size.y * 1_709.0) as u32;
-        let mesh = ice::block(size, seed, 5.0);
+        let mesh = ice::tower(size, seed, 5.0);
         let face = ice::Face::new(&mesh);
         let mesh = scenery.workshop.meshes.add(mesh);
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, stand, ChildOf(parent)));

@@ -29,6 +29,7 @@ Shift / LT             dash, hold to keep burning and steer it
 E / RB (hold)          charge the afterburner, let go to launch
                        just as it is full: a burst. Also in a dash
                        it goes where you look: up too
+                       press again in flight: cut the engines and glide
                        dash or pull back to break off
 X / L3                 boost on and off
 Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
@@ -233,6 +234,8 @@ fn words(
                     "AFTERBURNER"
                 } else if mech.at_the_moment(&sim.world.tuning_of(PLAYER)) {
                     "LET GO"
+                } else if mech.gliding && !mech.charging {
+                    "ENGINES CUT"
                 } else if mech.sway > 0.5 && mech.lock_target.is_some() && !mech.charging {
                     if mech.locked { "LOCK SLIPPING" } else { "LOCK LOST" }
                 } else if mech.charging && mech.charge == 1 {

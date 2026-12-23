@@ -63,7 +63,8 @@ fn it_can_be_won_and_lost_with_any_mech() {
     std::thread::scope(|scope| {
         for (name, mech) in mechs() {
             scope.spawn(move || {
-                let ends: Vec<_> = (1..=16).map(|seed| play(seed, false, mech).1).collect();
+                // It wins about six of seven, so a few runs may all end the same way.
+                let ends: Vec<_> = (1..=28).map(|seed| play(seed, false, mech).1).collect();
                 let count = |wanted| ends.iter().filter(|world| world.mission.as_ref().unwrap().outcome == Some(wanted)).count();
                 let (won, lost) = (count(Outcome::Won), count(Outcome::Lost));
                 assert!(won >= 1 && lost >= 1 && won + lost == ends.len(), "{name}: won {won}, lost {lost}");

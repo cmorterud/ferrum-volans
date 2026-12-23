@@ -20,7 +20,7 @@ use bevy::{
     ecs::system::SystemParam,
     gltf::{Gltf, GltfMesh, GltfNode},
     light::{NotShadowCaster, NotShadowReceiver},
-    mesh::MeshTag,
+    mesh::{Indices, MeshTag, VertexAttributeValues},
     platform::collections::{HashMap, HashSet},
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
@@ -224,6 +224,7 @@ pub fn prepare(
         let pool = AsyncComputeTaskPool::get();
         let finish = |mut mesh: Mesh| {
             pool.spawn(async move {
+                drop_slivers(&mut mesh);
                 if let Err(why) = mesh.generate_tangents() {
                     warn!("a model is left without a normal map: {why}");
                 }
@@ -381,6 +382,28 @@ pub struct Workshop<'w> {
 /// A piece of a mech, and about what color it is from afar.
 #[derive(Component)]
 pub struct MechPart(pub Vec3);
+
+/// Leaves out triangles with two corners in one place. They show nothing, but to give them tangents each is compared with
+/// all the others, which took seconds for the largest models.
+fn drop_slivers(mesh: &mut Mesh) {
+    let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return };
+    let shows = |[a, b, c]: [usize; 3]| at[a] != at[b] && at[b] != at[c] && at[c] != at[a];
+    let kept = match mesh.indices() {
+        Some(Indices::U16(all)) => {
+            let shown = all.as_chunks::<3>().0.iter().filter(|corners| shows(corners.map(usize::from)));
+            Indices::U16(shown.flatten().copied().collect())
+        }
+        Some(Indices::U32(all)) => {
+            let shown = all.as_chunks::<3>().0.iter().filter(|corners| shows(corners.map(|corner| corner as usize)));
+            Indices::U32(shown.flatten().copied().collect())
+        }
+        None => return,
+    };
+    // A mesh without any triangles can't be drawn.
+    if !kept.is_empty() {
+        mesh.insert_indices(kept);
+    }
+}
 
 /// The names of a file's materials, which is all it says about them.
 fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
@@ -902,6 +925,7 @@ pub fn block_name(size: Vec3) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
 
     /// The first win brings a marking that the arm didn't have, and only later ones are just another picture.
     #[test]
@@ -912,5 +936,21 @@ mod tests {
         assert!(only_won_more(&worn(1, None), &worn(2, None)));
         assert!(!only_won_more(&worn(0, None), &worn(1, None)));
         assert!(!only_won_more(&worn(1, None), &worn(2, Some(7))));
+    }
+
+    #[test]
+    fn slivers_go_and_all_that_shows_stays() {
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        // The last corner is where the first one is.
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0; 3]]);
+        for all in [Indices::U16(vec![0, 1, 2, 0, 1, 3, 1, 1, 2]), Indices::U32(vec![0, 1, 2, 0, 1, 3, 1, 1, 2])] {
+            mesh.insert_indices(all);
+            drop_slivers(&mut mesh);
+            assert_eq!(mesh.indices().unwrap().iter().collect::<Vec<_>>(), [0, 1, 2]);
+            assert_eq!(mesh.count_vertices(), 4);
+        }
+        mesh.insert_indices(Indices::U16(vec![0, 1, 3]));
+        drop_slivers(&mut mesh);
+        assert_eq!(mesh.indices().unwrap().len(), 3);
     }
 }

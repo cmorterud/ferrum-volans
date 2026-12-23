@@ -86,6 +86,10 @@ impl Shape {
         self.triangles.is_empty()
     }
 
+    pub fn middle(&self) -> Vec3 {
+        self.whole.map_or(Vec3::ZERO, |whole| (whole.min + whole.max) / 2.0)
+    }
+
     /// The middle of its foremost end, which is where a gun's shots come out.
     pub fn front(&self) -> Option<Vec3> {
         let end = self.whole?.min.z + 0.2;

@@ -1,7 +1,7 @@
 //! What a choice in the editor changes, in numbers a player can use: each one for the mech as it
 //! is and as it would be, and which way is better.
 
-use mech_sim::{CHEST, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
+use mech_sim::{CHEST, CoreKind, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Better {
@@ -95,7 +95,18 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
             if loadout.has_flares() { rig.body.flare_fools.to_num() } else { 0.0 }
         },
     ),
+    (("Core: full energy for", "s", 1, Better::More), |rig, loadout| core(loadout, CoreKind::Floodtide, rig.body.flood_time)),
+    (("Core: every weapon at once for", "s", 2, Better::More), |rig, loadout| {
+        core(loadout, CoreKind::Broadside, rig.body.broadside_time)
+    }),
+    (("Core: blast of armor", "AP", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_damage)),
+    (("Core: weight thrown off", "t", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_weight)),
 ];
+
+/// A number that only means something with one of the cores.
+fn core(loadout: &Loadout, kind: CoreKind, value: Fp) -> f32 {
+    if loadout.core() == Some(kind) { value.to_num() } else { 0.0 }
+}
 
 const WEAPON: &[(Kind, fn(&Volley) -> f32)] = &[
     (("Damage, all hits", "AP", 0, Better::More), |volley| volley.shots * volley.damage),
@@ -215,6 +226,46 @@ impl Volley {
                 Fp::ZERO,
                 own.cluster_recoil,
             ),
+            Weapon::Rail => (
+                1.0,
+                own.rail_damage,
+                own.rail_impact,
+                own.rail_charge + own.rail_reload,
+                Fp::ZERO,
+                own.rail_charge,
+                own.rail_recoil,
+            ),
+            // Just the first it leaps to.
+            Weapon::Arc => (1.0, own.arc_damage, own.arc_impact, own.arc_reload, Fp::ZERO, own.arc_windup, Fp::ZERO),
+            // What one of its beams does that stays on a mech from first to last.
+            Weapon::Fan => {
+                let bites = own.fan_burn * TICKS_PER_SECOND / i32::from(mech_sim::BITE);
+                let (damage, impact) = (own.fan_damage * bites, own.fan_impact * bites);
+                (whole(own.fan_beams), damage, impact, own.fan_reload, Fp::ZERO, own.fan_windup, Fp::ZERO)
+            }
+            // What one drone does if it lives as long as it can and never misses.
+            Weapon::Drone => {
+                let damage = own.drone_life / own.drone_fire / own.drone_count.max(Fp::ONE);
+                (
+                    whole(own.drone_count),
+                    own.drone_damage * damage,
+                    own.drone_impact * damage,
+                    own.drone_reload,
+                    own.drone_bolt,
+                    Fp::ZERO,
+                    Fp::ZERO,
+                )
+            }
+            // The most it can throw back.
+            Weapon::Ward => (
+                1.0,
+                own.ward_least + own.ward_most,
+                own.ward_impact + own.ward_most / 10,
+                own.ward_reload,
+                own.ward_speed,
+                own.ward_time,
+                own.ward_recoil,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -263,7 +314,9 @@ pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) ->
         let top = others.iter().map(read).fold(read(&now), f32::max);
         let figure = Figure { name, unit, digits, better, now: read(&now), then: read(&then), top };
         let moves = |here: &Vec<_>| here.iter().map(read).any(|then| Figure { then, ..figure }.change().is_some());
-        here.as_ref().is_none_or(moves).then_some(figure)
+        // Of a whole mech, nothing about what it doesn't have.
+        let has = figure.now != 0.0 || figure.then != 0.0;
+        here.as_ref().map_or(has, moves).then_some(figure)
     };
     BODY.iter().filter_map(figure).collect()
 }
@@ -359,8 +412,10 @@ mod tests {
                 for _ in 0..ticks {
                     world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
-                    let shell = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar, .. });
-                    // What was thrown up comes down later, and a shell is counted by what is in it.
+                    let shell = |kind| {
+                        matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
+                    };
+                    // What was thrown up comes down later, a shell is counted by what is in it, and a pack by its drones.
                     let counts = |kind| {
                         !shell(kind)
                             && matches!(
@@ -368,9 +423,15 @@ mod tests {
                                 EventKind::Launched { .. }
                                     | EventKind::Lobbed { .. }
                                     | EventKind::Hit { weapon: Weapon::Beam, .. }
+                                    | EventKind::Pierced { .. }
+                                    | EventKind::Arced { .. }
+                                    | EventKind::Released { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();
+                    if loadout.weapon(slot) == Weapon::Fan {
+                        fired = fired.max(world.beams.len());
+                    }
                 }
                 assert_eq!(fired as f32, find(&figures, "Shots").now, "{} in {}", item.id, slot.id());
             }

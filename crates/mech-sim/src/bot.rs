@@ -2,6 +2,7 @@
 //! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
 
 use crate::combat::Weapon;
+use crate::cores::CoreKind;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward};
@@ -92,8 +93,9 @@ impl Bot {
             leap(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
-            self.shoot(world, mech, far, &mut input);
+            self.shoot(world, me, far, &mut input);
             self.open_gates(world, me, far, &mut input);
+            Self::spend_core(world, me, far, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
             return space::pilot(world, me, target, sight, input);
@@ -243,8 +245,38 @@ impl Bot {
         }
     }
 
-    fn shoot(&mut self, world: &World, mech: &Mech, far: Fp, input: &mut Input) {
+    /// Spends its core when that would do the most.
+    fn spend_core(world: &World, me: usize, far: Fp, input: &mut Input) {
+        let mech = &world.mechs[me];
+        if !mech.core_ready() || mech.held.has(Buttons::CORE) {
+            return;
+        }
+        let body = world.tuning_of(me);
+        let now = match mech.loadout.core() {
+            Some(CoreKind::Floodtide) => mech.energy < body.energy_max / 3,
+            Some(CoreKind::Broadside) => mech.locked && far < 350 && mech.weapons.iter().all(|mount| mount.windup == 0),
+            // Its armor is worth least when there is little of it.
+            Some(CoreKind::Molt) => (mech.armor < body.armor_max / 3 && far < 60) || mech.armor < body.armor_max / 5,
+            None => false,
+        };
+        if now {
+            input.buttons = input.buttons.with(Buttons::CORE);
+        }
+    }
+
+    fn shoot(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+        /// Ticks before it notices a shield.
+        const NOTICES: u16 = 25;
+        let mech = &world.mechs[me];
         let wait = ticks(world.tuning.bot_wait);
+        // Whatever it fires at a shield comes back.
+        let other = mech.lock_target.and_then(|target| world.mechs.get(usize::from(target)).zip(Some(usize::from(target))));
+        let shut = other.is_some_and(|(other, index)| {
+            other.warded(mech.position).is_some_and(|hand| {
+                let whole = ticks(world.rig(index).weapons[hand.mount()].ward_time);
+                other.weapons[hand.mount()].left + NOTICES < whole
+            })
+        });
         // It waits for a lock: a shot without one is a guess.
         for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
             let (reaches, slow) = match mech.loadout.weapon(slot) {
@@ -254,6 +286,12 @@ impl Bot {
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
                 Weapon::Beam => (far < 800, 1),
+                Weapon::Rail => (true, 1),
+                Weapon::Arc => (far < 260, 1),
+                Weapon::Fan => (far < 300, 2),
+                Weapon::Drone => (far < 600, 2),
+                // Up when something is coming.
+                Weapon::Ward => (far < 450 && threatened(world, me), 1),
                 Weapon::Scatter => (far < 120, 1),
                 Weapon::Rocket => (far < 420, 3),
                 Weapon::Mortar => (far < 700, 3),
@@ -263,14 +301,14 @@ impl Bot {
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
-                Weapon::Beam => mech.beam.is_some(),
+                Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
                 _ => false,
             };
             if busy {
                 input.buttons = input.buttons.with(slot.button());
                 continue;
             }
-            if mech.weapons[index].wait > 0 || !mech.locked || !reaches {
+            if mech.weapons[index].wait > 0 || !mech.locked || !reaches || shut {
                 continue;
             }
             if self.patience[index] > 0 {
@@ -327,6 +365,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
         || world.about_to_fall_on(me)
+        || world.about_to_leap_at(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

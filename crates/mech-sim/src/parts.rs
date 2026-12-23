@@ -14,7 +14,7 @@ pub const EMPTY: &str = "empty";
 
 /// What the default mech is made of, by [`crate::Slot`].
 pub(crate) const DEFAULT: [&str; SLOTS] =
-    ["watchman", "cuirass", "journeyman", "strider", "tradewind", "sunspear", "hailstorm", "breakwater", EMPTY, EMPTY];
+    ["watchman", "cuirass", "journeyman", "strider", "tradewind", "sunspear", "hailstorm", "breakwater", EMPTY, EMPTY, EMPTY];
 
 /// `boost_speed * "1.1"` is a tenth more, and `missile_count + "8"` is eight more.
 macro_rules! changes {
@@ -42,7 +42,11 @@ const fn weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar) { Fits::Shoulders } else { Fits::Hand };
+    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar | Weapon::Drone) {
+        Fits::Shoulders
+    } else {
+        Fits::Hand
+    };
     Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None }
 }
 
@@ -123,6 +127,9 @@ pub static ITEMS: &[Item] = &[
             rotary_recoil * "0.5",
             shell_recoil * "0.5",
             beam_recoil * "0.5",
+            scatter_recoil * "0.5",
+            cluster_recoil * "0.5",
+            rail_recoil * "0.5",
             cannon_reload * "0.88",
             plasma_reload * "0.88",
             rotary_reload * "0.88",
@@ -263,6 +270,34 @@ pub static ITEMS: &[Item] = &[
         "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
         changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
     ),
+    weapon(
+        Weapon::Ward,
+        ("floodgate", "Floodgate"),
+        9,
+        "A shield that swallows all fire from the front for three seconds, and throws it back as one wave",
+        &[],
+    ),
+    great_weapon(
+        (Weapon::Rail, Weapon::Rotary),
+        ("plumbline", "Plumbline"),
+        17,
+        "Rail gun for both hands: hold it to charge, and one slug goes through walls and everybody behind them. The left trigger pours out rounds",
+        changes![rotary_rounds + "-8", rotary_reload * "1.1"],
+    ),
+    weapon(
+        Weapon::Arc,
+        ("stormglass", "Stormglass"),
+        8,
+        "Lightning that leaps to your target and on to everybody near it. A quick boost at the right moment breaks it",
+        &[],
+    ),
+    weapon(
+        Weapon::Fan,
+        ("loom", "Loom"),
+        9,
+        "Eight thin beams that open like a fan and close again. Hard to get round, easy to jump over",
+        &[],
+    ),
     //
     weapon(Weapon::Missile, ("hailstorm", "Hailstorm"), 4, "Sixteen missiles that arrive together", &[]),
     weapon(
@@ -307,8 +342,15 @@ pub static ITEMS: &[Item] = &[
         "Siege mortars: eight great shells fall on places that are marked a moment before",
         &[],
     ),
+    weapon(
+        Weapon::Drone,
+        ("wolfpack", "Wolfpack"),
+        9,
+        "Six small jets that circle whoever you lock and fire in turn. They can be shot down, or left behind",
+        &[],
+    ),
     //
-    part(Fits::Fitting, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),
+    part(Fits::Nothing, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),
     part(
         Fits::Fitting,
         (crate::flares::FLARES, "Flares"),
@@ -326,6 +368,9 @@ pub static ITEMS: &[Item] = &[
             rotary_recoil * "0.5",
             shell_recoil * "0.5",
             beam_recoil * "0.5",
+            scatter_recoil * "0.5",
+            cluster_recoil * "0.5",
+            rail_recoil * "0.5",
             landing_time * "0.5",
             heavy_landing * "1.2",
         ],
@@ -337,5 +382,21 @@ pub static ITEMS: &[Item] = &[
         2,
         "Marks the place where your shots will meet the target, and locks in a wider cone",
         changes![lock_cone * "1.4"],
+    ),
+    //
+    part(
+        Fits::Core,
+        ("floodtide", "Floodtide"),
+        4,
+        "For eight seconds its energy doesn't run dry, and its engines burn white",
+        &[],
+    ),
+    part(Fits::Core, ("broadside", "Broadside"), 4, "Loads every weapon at once and fires all of them together", &[]),
+    part(
+        Fits::Core,
+        ("molt", "Molt"),
+        3,
+        "Throws off its outer armor in all directions, which stops missiles. From then on it is lighter, faster and easier to destroy",
+        &[],
     ),
 ];

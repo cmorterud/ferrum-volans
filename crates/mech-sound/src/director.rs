@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, Current, Event, EventKind, Fp, LANE_REACH, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp,
-    Weapon, World,
+    Blow, CoreKind, Current, Event, EventKind, Fp, LANE_REACH, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning,
+    Vec3Fp, Weapon, World,
 };
 
 /// Metres walked from one footfall to the next.
@@ -58,6 +58,11 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Rotary => (Sound::Gun, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
         Weapon::Beam => (Sound::Ray, Sound::Sear),
+        Weapon::Rail => (Sound::Rail, Sound::BigBlast),
+        Weapon::Arc => (Sound::Bolt, Sound::Shock),
+        Weapon::Fan => (Sound::Fan, Sound::Sear),
+        Weapon::Drone => (Sound::Sting, Sound::Round),
+        Weapon::Ward => (Sound::Wave, Sound::BigBlast),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -78,6 +83,11 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Rotary => tuning.rotary_damage,
             Weapon::Shell => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
+            Weapon::Rail => tuning.rail_damage,
+            Weapon::Arc => tuning.arc_damage,
+            Weapon::Fan => tuning.fan_damage,
+            Weapon::Drone => tuning.drone_damage,
+            Weapon::Ward => tuning.ward_least,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
@@ -173,14 +183,37 @@ impl Director {
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
+            EventKind::Pierced { to, .. } => vec![place(Sound::Rail), there(Sound::BigBlast, to).level(0.7)],
+            EventKind::CoreReady => only_mine(Sound::CoreReady),
+            EventKind::CoreSpent => only_mine(Sound::Burnout),
+            EventKind::Core { kind } => vec![place(match kind {
+                CoreKind::Floodtide => Sound::Flood,
+                CoreKind::Broadside => Sound::Muster,
+                CoreKind::Molt => Sound::Molt,
+            })],
+            EventKind::Primed { mount } => {
+                let weapon = world.mechs[event.mech].loadout.weapon(Slot::MOUNTS[usize::from(mount)]);
+                vec![place(match weapon {
+                    Weapon::Fan => Sound::Fan,
+                    Weapon::Ward => Sound::Ward,
+                    _ => Sound::Crackle,
+                })]
+            }
+            // A chain of them is one stroke.
+            EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
             // Twelve of these a second. It hisses through armor rather than ringing it.
-            EventKind::Hit { weapon: Weapon::Beam, at, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Fan, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Lobbed { at, .. } => {
                 // It is thrown here, and comes down whistling there.
                 vec![place(Sound::Shell).level(0.55).pitch(1.25), there(Sound::Whistle, at)]
             }
+            EventKind::Released { at } => vec![there(Sound::Release, at)],
+            EventKind::DroneDown { at } => vec![there(Sound::Blast, at).level(0.7).pitch(1.3)],
+            EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
+            // From where the drone is, even one's own.
+            EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],
             // Heard when it was thrown, or when what it was in burst open.
             EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => Vec::new(),
             EventKind::Launched { weapon, mount, at, .. } => {
@@ -270,7 +303,7 @@ impl Director {
         self.next_sear -= seconds;
         if self.next_sear <= 0.0 && !world.beams.is_empty() {
             self.next_sear = 0.11;
-            let ends = world.beams.iter().filter(|beam| beam.lands);
+            let ends = world.beams.iter().filter(|beam| beam.lands && beam.strand % 4 == 0);
             plays.extend(ends.map(|beam| Play::at(Sound::Sear, ears.offset(beam.to))));
         }
         let pour = if world.arena.melts.is_empty() { Pour::Quiet } else { Pour::at(world.tick) };
@@ -383,8 +416,7 @@ fn ray(world: &World, index: usize) -> RayLevel {
     if mech.beam.is_none() || !mech.alive() {
         RayLevel::default()
     } else if mount.windup > 0 {
-        let whole = float(world.rig(index).weapons[hand].beam_charge) * TICKS_PER_SECOND as f32;
-        RayLevel { charge: (1.0 - f32::from(mount.windup) / whole.max(1.0)).clamp(0.05, 1.0), burn: 0.0 }
+        RayLevel { charge: world.charge(index).map_or(0.0, float).clamp(0.05, 1.0), burn: 0.0 }
     } else {
         RayLevel { charge: 0.0, burn: 1.0 }
     }

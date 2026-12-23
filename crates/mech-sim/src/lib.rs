@@ -5,13 +5,17 @@
 //! [`World::checksum`], and a [`World`] can be cloned and stepped again from the copy, which is
 //! what rollback needs if online play ever comes.
 
+mod arcs;
 pub mod arena;
 mod beam;
 mod body;
 mod bot;
 mod breach;
 mod combat;
+mod cores;
 mod crust;
+mod drones;
+mod fan;
 mod flares;
 mod gates;
 mod hulks;
@@ -23,6 +27,7 @@ mod melts;
 pub mod parts;
 mod places;
 mod props;
+mod rail;
 mod salvo;
 mod space;
 mod storm;
@@ -32,6 +37,7 @@ mod troops;
 pub mod tuning;
 mod units;
 mod vents;
+mod ward;
 mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
@@ -39,6 +45,8 @@ pub use beam::{BITE, Beam};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use combat::{Projectile, Weapon};
+pub use cores::{Core, CoreKind};
+pub use drones::Drone;
 pub use flares::Flare;
 pub use hulks::Hulk;
 pub use lanes::{Lane, REACH as LANE_REACH};

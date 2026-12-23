@@ -1,0 +1,17 @@
+# Lets the pack hunt, and stands behind its shield while it does.
+name = "Falconer"
+
+[parts]
+right_hand = "sunspear"
+shoulders = "wolfpack"
+left_hand = "floodgate"
+fitting_1 = "flares"
+fitting_2 = "range_finder"
+core = "molt"
+
+[paint]
+armor = "#5b2f2a"
+accent = "#d8b04a"
+bone = "#d9cfb8"
+sensor = "#b6ff7a"
+wear = 0.4

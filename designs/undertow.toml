@@ -1,0 +1,19 @@
+# Takes everything you have from the front, gives it back, and is on you with the scatter cannon.
+name = "Undertow"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+right_hand = "floodgate"
+shoulders = "hammerfall"
+left_hand = "thresher"
+fitting_1 = "gyros"
+fitting_2 = "spare_tank"
+core = "broadside"
+
+[paint]
+armor = "#1f3f46"
+accent = "#e8e2d2"
+bone = "#7c8a88"
+sensor = "#7ad7ff"
+wear = 0.5

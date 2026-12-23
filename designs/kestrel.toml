@@ -8,6 +8,7 @@ engines = "dragonfly"
 left_hand = "millstone"
 fitting_1 = "flares"
 fitting_2 = "spare_tank"
+core = "molt"
 
 [paint]
 armor = "#d8dde2"

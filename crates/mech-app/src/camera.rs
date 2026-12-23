@@ -14,7 +14,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Blow, EventKind, Pour, PropKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -114,8 +114,15 @@ fn follow(
             EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
+            EventKind::Swallowed { .. } => chase.trauma += 0.08,
+            EventKind::Released { .. } => chase.trauma += 0.06,
             EventKind::Gates { open } => chase.trauma += if open { 0.3 } else { 0.2 },
             EventKind::Flares => chase.trauma += 0.22,
+            EventKind::Core { .. } => chase.trauma += 0.7,
+            EventKind::Pierced { .. } => chase.trauma += 1.0,
+            EventKind::Arced { .. } => chase.trauma += 0.3,
+            EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
             EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
@@ -127,11 +134,11 @@ fn follow(
     }
 
     // A beam shakes whoever holds it for as long as it burns, and before that harder and harder.
-    if mech.beam.is_some() {
-        let hand = Slot::RightHand.mount();
-        let whole = sim.world.rig(PLAYER).weapons[hand].beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
-        let full = 1.0 - f32::from(mech.weapons[hand].windup) / whole.max(1.0);
-        chase.trauma = chase.trauma.max(if full >= 1.0 { 0.42 } else { 0.24 * full.max(0.0) });
+    if let Some(full) = sim.world.charge(PLAYER).map(|full| full.to_num::<f32>()) {
+        chase.trauma = chase.trauma.max(if full >= 1.0 { 0.42 } else { 0.24 * full });
+    }
+    if sim.world.beams.iter().any(|beam| usize::from(beam.owner) == PLAYER) {
+        chase.trauma = chase.trauma.max(0.22);
     }
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the

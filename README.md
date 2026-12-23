@@ -252,10 +252,12 @@ goal, or start over.
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
-- **perigee**: a ship three kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, where three
-  gates only open once their locks are broken. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
-  and it tears apart. Its reactor falls on alone, with guns of its own: catch up with it, stay close until the great shot is charged, and
-  hold the trigger. The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
+- **perigee**: a ship nine kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, past three
+  bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
+  and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the
+  afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
+  in the middle of the head's face, so stand straight in front of that, hold the trigger until it is charged, and let go.
+  The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 
 ## Where you fight
 
@@ -558,7 +560,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
-  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/descent.rs` hands both to
+  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
+  hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
   `mech-art/src/places/gravamen.rs`, which moves the sections, the fire on the hull and the sky.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are

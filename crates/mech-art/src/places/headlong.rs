@@ -91,7 +91,7 @@ impl Material for RushMaterial {
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct StreakMaterial {
     /// x is how fast they go by, y how much dimmer they are than they could be, and z how far along the way
-    /// what they go by has come.
+    /// what they go by has come. w is how high the middle of it all is.
     #[uniform(0)]
     pub(super) rush: Vec4,
 }

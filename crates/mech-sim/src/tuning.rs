@@ -620,7 +620,7 @@ tuning! {
         drive_armor = "2000", "10" ..= "20000" by "50" "armor", "THE DRIVES: what one takes";
         plume_damage = "420", "0" ..= "5000" by "10" "armor/s", "THE DRIVES: what their fire does to whoever is in it";
         chunk_damage = "260", "0" ..= "5000" by "10" "armor", "BURNING PIECES: what flying into one costs";
-        fall_time = "130", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the drives";
+        fall_time = "170", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the drives";
         last_fall = "50", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the heart";
         shot_charge = "4.2", "0.2" ..= "20" by "0.1" "s", "THE GREAT SHOT: how long it gathers";
         shot_burn = "2.2", "0.2" ..= "10" by "0.1" "s", "THE GREAT SHOT: how long it burns";

@@ -30,8 +30,8 @@ pub enum Objective {
     Reach(i32),
     /// Destroy these, all but as many as the goal spares.
     Destroy(FixtureKind),
-    /// Get this near to the heart.
-    Catch(i32),
+    /// Get this near to the great cannon, which waits in front of what falls.
+    Take(i32),
 }
 
 /// A time that can be tuned.
@@ -54,9 +54,9 @@ pub struct Goal {
     lands: bool,
     /// The other side's full mech comes, so many ticks after it begins.
     rival: Option<u16>,
-    /// The whole place breaks up under everybody else, and its heart falls on alone.
+    /// The place breaks up under everybody else, and its head falls on alone.
     pub breaks_up: bool,
-    /// The player has the great shot.
+    /// The player has the great cannon.
     pub great_shot: bool,
 }
 
@@ -111,9 +111,6 @@ pub struct Mission {
     pub rays: Vec<Ray>,
     /// How far down the place is, if it falls.
     pub fall: Option<Fall>,
-    /// Where the heart of a falling ship is, and how fast it falls ahead of the rest.
-    pub(crate) heart: Vec3Fp,
-    pub(crate) heart_speed: Fp,
     pub shot: GreatShot,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
@@ -132,7 +129,7 @@ const PERIGEE: &[Goal] = &[
         order: "FLY THROUGH THE SHIP",
         tanks: true,
         falls: Some((300, |_| fp_int(90))),
-        gap: Some(18),
+        gap: Some(16),
         ..PLAIN
     },
     Goal {
@@ -147,13 +144,13 @@ const PERIGEE: &[Goal] = &[
     Goal {
         objective: Objective::Destroy(FixtureKind::Drive),
         order: "BREAK THE LAST TWO DRIVES",
-        gap: Some(190),
-        rival: Some(1_500),
+        gap: Some(195),
+        rival: Some(1_950),
         ..PLAIN
     },
     Goal {
-        objective: Objective::Catch(900),
-        order: "CATCH ITS HEART",
+        objective: Objective::Take(130),
+        order: "TAKE THE CANNON AHEAD",
         falls: Some((0, |tuning| tuning.last_fall)),
         gap: Some(13),
         tanks: true,
@@ -162,8 +159,8 @@ const PERIGEE: &[Goal] = &[
     },
     Goal {
         objective: Objective::Destroy(FixtureKind::Heart),
-        order: "GATHER EVERYTHING FOR ONE SHOT",
-        gap: Some(34),
+        order: "SHOOT IT DOWN HEAD ON",
+        gap: Some(24),
         breaks_up: true,
         great_shot: true,
         ..PLAIN
@@ -253,7 +250,7 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, heart, heart_speed, shot, quiet, dice } = self;
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, quiet, dice } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -261,8 +258,6 @@ impl Mission {
         fixtures.iter().for_each(|fixture| fixture.add_to(sum));
         if let Some(fall) = fall {
             fall.add_to(sum);
-            sum.vec3(*heart);
-            sum.fp(*heart_speed);
             shot.add_to(sum);
         }
     }
@@ -288,7 +283,7 @@ impl World {
         world.mechs[0].tanks = first.tanks.then(|| ticks(tuning.tank_burn));
         let fixtures = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
-        let mut mission = Mission {
+        world.mission = Some(Mission {
             kind,
             goal: 0,
             since: 0,
@@ -297,16 +292,10 @@ impl World {
             fixtures,
             rays: Vec::new(),
             fall,
-            heart: gravamen::HEART,
-            heart_speed: Fp::ZERO,
             shot: GreatShot::default(),
             quiet: 90,
             dice: 4_241,
-        };
-        if mission.fall.is_some() {
-            world.drop_the_heart(&mut mission);
-        }
-        world.mission = Some(mission);
+        });
         world.keep_away();
         world
     }
@@ -338,12 +327,7 @@ impl World {
         let reached = match goals[mission.goal].objective {
             Objective::Reach(z) => me.position.z <= fp_int(z),
             Objective::Destroy(_) => mission.left().is_some_and(|(_, left)| left == 0),
-            // Not before it has met the air and slowed down.
-            Objective::Catch(_) => {
-                self.tick.saturating_sub(mission.since) > 300
-                    && mission.heart_speed < 160
-                    && self.way_to_go().is_some_and(|way| way == 0)
-            }
+            Objective::Take(_) => self.way_to_go().is_some_and(|way| way == 0),
         };
         // It is down.
         let too_late = mission.fall.is_some_and(|fall| fall.left == 0) && !reached;
@@ -416,13 +400,13 @@ impl World {
         }
     }
 
-    /// How far it still is to the line that has to be reached, or until the heart is near enough, in metres.
+    /// How far it still is to the line that has to be reached, or to the great cannon, in metres.
     pub fn way_to_go(&self) -> Option<Fp> {
         let mission = self.mission.as_ref()?;
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) => None,
-            Objective::Catch(near) => Some(((mission.heart - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
+            Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }
     }
 }

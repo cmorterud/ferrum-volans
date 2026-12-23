@@ -134,6 +134,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Stance::Drawing | Stance::Stowing => (name, color, 1.0 - heat, false, false),
             }
         }
+        // It takes the place of whatever that hand has.
+        Spot::Arm(Slot::RightHand) if sim.world.has_great_shot() => {
+            let full = sim.world.mission.as_ref().map_or(0.0, |mission| mission.shot.charge.to_num());
+            ("GREAT CANNON", label(Weapon::Beam).2, full, sim.world.lined_up(), false)
+        }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
             let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));

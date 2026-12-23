@@ -60,8 +60,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Needle | FixtureKind::Scythe | FixtureKind::Rake => (9.0, 18.0),
         FixtureKind::Generator => (20.0, 36.0),
         FixtureKind::Lamp => (34.0, 60.0),
-        FixtureKind::Drive => (50.0, 144.0),
-        FixtureKind::Heart => (70.0, 150.0),
+        FixtureKind::Drive => (100.0, 290.0),
+        FixtureKind::Heart => (110.0, 220.0),
     }
 }
 
@@ -170,12 +170,16 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Lamp => (5.0, 26, BURNS),
             FixtureKind::Generator => (2.6, 9, BURNS),
             // They break away, and leave nothing behind that could smoke.
-            FixtureKind::Drive => (4.6, 18, 4.0),
+            FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
             _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
-        let up = if matches!(fixture.kind, FixtureKind::Drive | FixtureKind::Heart) { 78.0 } else { 5.0 * size };
+        let up = match fixture.kind {
+            FixtureKind::Drive => 168.0,
+            FixtureKind::Heart => 110.0,
+            _ => 5.0 * size,
+        };
         fires.all.push(Fire {
             at: vec3(fixture.position) + Vec3::Y * up,
             size,

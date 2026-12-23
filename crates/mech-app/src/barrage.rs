@@ -12,6 +12,7 @@ use mech_art::{
     places::cape::{Beam, Weather},
 };
 use mech_sim::{FixtureKind, Place, Ray, TICKS_PER_SECOND, World};
+use std::f32::consts::TAU;
 
 /// Seconds a beam takes to close once it has burned.
 const CLOSES: f32 = 0.16;
@@ -240,7 +241,39 @@ fn burn(ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, tick: u32, view:
     }
 }
 
-/// The great shot: light that gathers at the muzzle, and then the beam, as wide as a mech is tall.
+/// Light that streams into the shaft in the face of what falls, on the edges of where the great shot is good for
+/// anything. It shows whoever has the cannon where to go, and is gone once that is there.
+pub fn lane(world: &World, part: f32, view: &Transform, glow: &mut Quads) {
+    /// How wide the shaft is from its middle, how far the light reaches, and how steeply it opens out: as the
+    /// simulation has it in great_shot.rs.
+    const SHAFT: f32 = 150.0;
+    const FAR: f32 = 2_800.0;
+    const OPENS: f32 = 0.194;
+    let Some(mission) = &world.mission else { return };
+    let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart && fixture.standing());
+    let Some(heart) = heart.filter(|_| mission.shot.burning == 0 && !world.lined_up()).map(|heart| vec3(heart.muzzle())) else {
+        return;
+    };
+    let clock = (world.tick as f32 + part) / TICKS_PER_SECOND as f32;
+    let color = Vec3::new(2.6, 1.0, 0.22);
+    for edge in 0..12 {
+        let (sin, cos) = (edge as f32 / 12.0 * TAU).sin_cos();
+        let at = |far: f32| {
+            let out = SHAFT.max(far * OPENS);
+            heart + Vec3::new(cos * out, sin * out, -far)
+        };
+        // One dash after another runs in along each.
+        for dash in 0..5 {
+            let run = (clock * 0.55 + dash as f32 / 5.0 + edge as f32 * 0.382).fract();
+            let (head, tail) = (FAR * (1.0 - run) + 420.0, FAR * (1.0 - run) + 700.0);
+            let strong = (run * 5.0).min(1.0) * (0.35 + 0.65 * run);
+            let points = [(at(tail), 1.2, (color * 0.0).extend(1.0)), (at(head), 2.6, (color * strong).extend(1.0))];
+            glow.band(&points, 0.05, view);
+        }
+    }
+}
+
+/// The great shot: light that gathers at the muzzle, and then the beam, wider than a mech is tall.
 pub fn great_shot(world: &World, from: Vec3, part: f32, view: &Transform, glow: &mut Quads) {
     let Some(mission) = &world.mission else { return };
     let shot = &mission.shot;
@@ -258,22 +291,22 @@ pub fn great_shot(world: &World, from: Vec3, part: f32, view: &Transform, glow: 
                 line.iter().map(|at| (*at, half * wide * (0.12 + at.distance(from) / 170.0).min(1.0), color)).collect();
             glow.band(&points, 0.35, view);
         };
-        drawn(62.0, color * 0.16, glow);
-        drawn(30.0, color * 0.7, glow);
-        drawn(13.0, Vec4::splat(7.0), glow);
+        drawn(96.0, color * 0.16, glow);
+        drawn(46.0, color * 0.7, glow);
+        drawn(20.0, Vec4::splat(7.0), glow);
         // Knots of light run down it.
         let long = from.distance(to).max(1.0);
         for knot in 0..14 {
             let share = (knot as f32 / 14.0 + clock * 1.9).fract();
             if share * long > 90.0 {
-                glow.spot(from.lerp(to, share), 34.0 * wide, view, color * 0.8);
+                glow.spot(from.lerp(to, share), 48.0 * wide, view, color * 0.8);
             }
         }
         glow.spot(from, 11.0 * wide, view, color * 1.4);
         glow.spot(from, 5.0 * wide, view, Vec4::splat(6.0));
         if hits {
-            glow.spot(to, 130.0 * wide, view, color * 0.5);
-            glow.spot(to, 36.0 * wide, view, Vec4::splat(5.0));
+            glow.spot(to, 300.0 * wide, view, color * 0.5);
+            glow.spot(to, 90.0 * wide, view, Vec4::splat(5.0));
         }
         return;
     }

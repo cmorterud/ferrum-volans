@@ -55,15 +55,18 @@ pub enum Sound {
     Snap,
     Rubble,
     PowerUp,
-    /// The surge: gathering under the cable, letting go, and what it does to armor or the air beside you.
-    Gather,
-    Discharge,
-    Shock,
     /// The menu: going from one thing to the next, picking one, going back, and starting.
     Nudge,
     Pick,
     Back,
     Go,
+    /// The forge: the bell before a pour, and the metal coming down.
+    Bell,
+    Pour,
+    /// The surge: gathering under the cable, letting go, and what it does to armor or the air beside you.
+    Gather,
+    Discharge,
+    Shock,
 }
 
 /// How one kind of sound behaves in the mix.
@@ -100,7 +103,7 @@ const fn menu(level: f32) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 40] = [
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -132,13 +135,15 @@ impl Sound {
         Self::Snap,
         Self::Rubble,
         Self::PowerUp,
-        Self::Gather,
-        Self::Discharge,
-        Self::Shock,
         Self::Nudge,
         Self::Pick,
         Self::Back,
         Self::Go,
+        Self::Bell,
+        Self::Pour,
+        Self::Gather,
+        Self::Discharge,
+        Self::Shock,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -179,6 +184,8 @@ impl Sound {
             Self::Nudge => menu(0.2),
             Self::Pick | Self::Back => menu(0.34),
             Self::Go => menu(0.6),
+            Self::Bell => manner(0.8, 1.0, 2, 5.0),
+            Self::Pour => manner(1.2, 1.0, 2, 5.0),
         }
     }
 
@@ -231,6 +238,8 @@ impl Sound {
             Self::Nudge => 0.09,
             Self::Pick | Self::Back => 0.35,
             Self::Go => 1.3,
+            Self::Bell => 3.4,
+            Self::Pour => 6.5,
         }
     }
 
@@ -429,6 +438,28 @@ impl Sound {
                 sheet.drop(0.6, (120.0, 60.0, 0.03), (0.002, 0.08));
                 sheet.crackle(0.3, 40.0, 0.3);
                 sheet.drive(1.4);
+            }
+            Self::Bell => {
+                // Three strokes on something as big as a mech.
+                for after in [0.0, 0.85, 1.7] {
+                    let mut stroke = Sheet::new(self.seconds() - after, 733);
+                    stroke.crack(0.5, 0.004);
+                    stroke.ring(1.0, 196.0, 8, 0.75);
+                    stroke.ring(0.5, 98.0, 4, 1.1);
+                    sheet.lay(&stroke, after, 0.8);
+                }
+                sheet.drive(1.3);
+            }
+            Self::Pour => {
+                // It strikes the pool, and then roars for as long as it falls.
+                sheet.crack(0.5, 0.012);
+                sheet.drop(1.4, (90.0, 25.0, 0.2), (0.01, 0.7));
+                sheet.rush(1.6, (2_600.0, 700.0, 0.8), (0.05, 2.6));
+                sheet.rush(1.2, (420.0, 260.0, 2.0), (0.12, 3.2));
+                sheet.rise(0.7, (900.0, 500.0, 2.0), (0.3, 2.8));
+                sheet.crackle(0.7, 240.0, 3.0);
+                sheet.rumble(1.2, 3.0);
+                sheet.drive(1.9);
             }
             Self::Rubble => {
                 sheet.crack(0.5, 0.008);

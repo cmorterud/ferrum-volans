@@ -3,8 +3,8 @@
 
 use crate::combat::Weapon;
 use crate::loadout::{MOUNTS, Slot};
-use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
-use crate::mech::{Buttons, Input, Mech};
+use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
+use crate::mech::{Buttons, Input, Mech, forward};
 use crate::storm;
 use crate::tuning::Tuning;
 use crate::units::Unit;
@@ -84,6 +84,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, mech, target, far, &mut input);
             self.dodge(world, me, &mut input);
+            keep_out_of_the_fire(world, mech, &mut input);
             leap(world, me, &mut input);
         }
         if tuning.bot_fights > 0 && sight {
@@ -243,6 +244,28 @@ impl Bot {
             input.buttons = input.buttons.with(slot.button());
             self.patience[index] = self.roll(wait.saturating_mul(2).saturating_mul(slow).max(1));
         }
+    }
+}
+
+/// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.
+fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
+    if world.arena.melts.is_empty() {
+        return;
+    }
+    let ahead = mech.position + Vec3Fp::ZERO.with_flat(mech.velocity.flat().scaled(Fp::lit("0.35")));
+    // Nearly down is as good as down.
+    let lands = |at: Vec3Fp| if at.y < 9 { Vec3Fp::ZERO.with_flat(at.flat()) } else { at };
+    let hot = [mech.position, ahead].into_iter().any(|at| world.is_hot(lands(at)));
+    // From the ground it takes a new press.
+    if hot && !(mech.grounded && world.tick.is_multiple_of(4)) {
+        input.buttons = input.buttons.with(Buttons::JUMP);
+    }
+    // And with nothing left to fly on, the shortest way out.
+    if hot && let Some(out) = world.arena.melts.iter().find_map(|melt| melt.way_out(mech.position.flat())) {
+        let ahead = forward(input.yaw);
+        let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
+        input.move_forward = part(out.dot(ahead));
+        input.move_right = part(out.dot(Vec2Fp::new(-ahead.z, ahead.x)));
     }
 }
 

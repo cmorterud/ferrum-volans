@@ -4,12 +4,14 @@
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
 mod drum;
+mod forge;
 mod glacier;
 mod refinery;
 mod shipfall;
 mod tether;
 
 pub(crate) use drum::drum;
+pub(crate) use forge::forge;
 pub(crate) use glacier::glacier;
 pub(crate) use refinery::refinery;
 pub(crate) use shipfall::shipfall;

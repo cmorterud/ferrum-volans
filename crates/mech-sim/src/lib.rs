@@ -15,7 +15,9 @@ pub mod mech;
 pub mod parts;
 mod props;
 mod threat;
+mod troops;
 pub mod tuning;
+mod units;
 mod world;
 
 pub use arena::{Arena, Solid};
@@ -26,7 +28,9 @@ pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Mount, Part};
 pub use props::{Prop, PropKind, PropState};
 pub use threat::Threat;
+pub use troops::{Battle, Troop, TroopKind};
 pub use tuning::{Param, Tuning};
+pub use units::{Size, Unit};
 pub use world::{Event, EventKind, World};
 
 /// Steps per second. Speeds are stored per second and divided by this each step.

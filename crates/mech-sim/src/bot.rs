@@ -6,6 +6,7 @@ use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech};
 use crate::tuning::Tuning;
+use crate::units::Unit;
 use crate::world::World;
 
 /// What it remembers from tick to tick. Part of the game's state: copy it along with the [`World`].
@@ -26,6 +27,9 @@ pub struct Bot {
     /// Ticks until a dodge it decided on, and until it will consider another. 0 is none.
     dodge_in: u16,
     dodge_rest: u16,
+    /// Whom it is after in a battle, and ticks until it looks for somebody else.
+    target: Option<u8>,
+    target_ticks: u16,
     /// Ticks each weapon stays quiet once it is loaded, by mount.
     patience: [u16; MOUNTS],
 }
@@ -44,6 +48,8 @@ impl Bot {
             stuck_ticks: 0,
             dodge_in: 0,
             dodge_rest: 0,
+            target: None,
+            target_ticks: 0,
             patience: [40, 90, 60],
         }
     }
@@ -63,11 +69,10 @@ impl Bot {
             *timer = timer.saturating_sub(1);
         }
         let idle = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
-        let others = world.mechs.iter().enumerate().filter(|(index, other)| *index != me && other.alive());
-        let nearest = others.min_by_key(|(_, other)| (other.position - mech.position).length_squared());
-        let Some((_, target)) = nearest.filter(|_| mech.alive()) else {
+        let Some(target) = self.pick(world, me).filter(|_| mech.alive()) else {
             return idle;
         };
+        let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
         let far = gap.length();
         let sight = world.arena.in_sight(&world.props, mech.middle(), target.middle());
@@ -85,7 +90,39 @@ impl Bot {
         input
     }
 
-    fn look_at(&mut self, target: &Mech, mech: &Mech, most: i32) {
+    /// Whom to fight. In a duel that is the only other one. In a battle it is somebody near whom few of
+    /// its own side are after, and it stays with them for a while.
+    fn pick(&mut self, world: &World, me: usize) -> Option<usize> {
+        /// Metres that another mech of its side being after somebody is worth.
+        const TAKEN: Fp = fp_int(140);
+        /// Metres that being a full mech is worth.
+        const WORTHY: Fp = fp_int(90);
+        const STAYS: u16 = 240;
+        let mech = &world.mechs[me];
+        let side = world.side(me);
+        let foes = world.units().filter(|(_, other)| other.alive && other.side != side);
+        if world.battle.is_none() {
+            return foes.min_by_key(|(_, other)| (other.position - mech.position).length_squared()).map(|(index, _)| index);
+        }
+        self.target_ticks = self.target_ticks.saturating_sub(1);
+        let current = self.target.map(usize::from).filter(|&target| world.unit(target).alive);
+        if current.is_some() && self.target_ticks > 0 {
+            return current;
+        }
+        let friends = world.mechs.iter().enumerate().filter(|(index, _)| *index != me && world.side(*index) == side);
+        let taken: Vec<u8> = friends.filter_map(|(_, friend)| friend.lock_target).collect();
+        let cost = |(index, other): &(usize, Unit)| {
+            let after = taken.iter().filter(|target| usize::from(**target) == *index).count() as i32;
+            let worthy = if world.is_mech(*index) { WORTHY } else { Fp::ZERO };
+            (other.position - mech.position).length() + TAKEN * after - worthy
+        };
+        let best = foes.min_by_key(cost).map(|(index, _)| index);
+        self.target = best.map(|index| index as u8);
+        self.target_ticks = STAYS;
+        best
+    }
+
+    fn look_at(&mut self, target: &Unit, mech: &Mech, most: i32) {
         // From where the view looks from, so that the target ends up in the middle of it.
         let way = target.middle() - (mech.position + Vec3Fp::up(fp_int(20)));
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);
@@ -93,7 +130,7 @@ impl Bot {
         self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
     }
 
-    fn move_about(&mut self, world: &World, tuning: &Tuning, mech: &Mech, target: &Mech, far: Fp, input: &mut Input) {
+    fn move_about(&mut self, world: &World, tuning: &Tuning, mech: &Mech, target: &Unit, far: Fp, input: &mut Input) {
         let sight = self.lost_ticks == 0;
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < 65 { -self.strafe } else { self.strafe };
@@ -208,9 +245,10 @@ fn threatened(world: &World, me: usize) -> bool {
     /// How soon, in seconds.
     const SOON: FpWide = FpWide::lit("0.33");
     let mech = &world.mechs[me];
+    let side = world.side(me);
     world.projectiles.iter().any(|projectile| {
         // Nobody reacts to a shot the moment it leaves the barrel.
-        if usize::from(projectile.owner) == me || projectile.age < 9 {
+        if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {
             return false;
         }
         let from = projectile.position - mech.middle();

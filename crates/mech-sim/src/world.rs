@@ -311,6 +311,8 @@ pub enum EventKind {
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     GreatShotFired,
+    /// The front of the blast that ends a mission went over this mech and took it along.
+    Engulfed,
     /// Hot metal or its fire burned this mech.
     Burned {
         damage: Fp,

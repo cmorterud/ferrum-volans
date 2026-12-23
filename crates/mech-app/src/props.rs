@@ -190,6 +190,12 @@ fn react(
                 half[side] *= 0.25 + 0.1 * rubble.dice();
                 half[(side + 1) % 3] *= 1.15;
             }
+            // Walls and floors: flat, and no two alike, or a whole house would fly off as a neat stack.
+            let mut at = share * size;
+            if matches!(kind, PropKind::House | PropKind::Tower) {
+                half *= Vec3::new(0.7 + 0.8 * rubble.dice(), 0.25 + 0.7 * rubble.dice(), 0.7 + 0.8 * rubble.dice());
+                at += rubble.scatter() * size / count.as_vec3() * 0.6;
+            }
             // What went through it takes the near pieces along, and a mast goes over from the top.
             let along = if kind == PropKind::Mast { 0.15 + (share.y + 0.5) * 0.9 } else { 0.7 + 0.3 * rubble.dice() };
             let burst = match kind {
@@ -207,7 +213,7 @@ fn react(
                 continue;
             };
             *piece = Piece { of: prop, uses: piece.uses + 1, velocity, spin, half, moving: true };
-            *transform = Transform::from_translation(middle + share * size).with_scale(half * 2.0);
+            *transform = Transform::from_translation(middle + at).with_scale(half * 2.0);
             *visibility = Visibility::Inherited;
             material.0 = if spot % 3 == 0 {
                 rubble.insides[kind as usize].clone()

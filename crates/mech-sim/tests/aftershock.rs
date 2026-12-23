@@ -83,6 +83,27 @@ fn it_can_be_won_with_any_mech() {
     }
 }
 
+/// The one that `--mission aftershock --autotest` shows. If it no longer wins, controls.rs needs another seed.
+#[test]
+fn the_run_that_the_app_shows_is_won() {
+    let mut world = aftershock();
+    let mut pilot = Pilot::new(1);
+    while world.mission.as_ref().unwrap().outcome.is_none() {
+        let input = pilot.think(&world);
+        world.step(&[input, Input::default()]);
+    }
+    println!("over at tick {}", world.tick);
+    assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won));
+    // And it is seen from afar as it goes up.
+    for _ in 0..60 * 9 {
+        let input = pilot.think(&world);
+        world.step(&[input, Input::default()]);
+    }
+    let (middle, _, out) = world.giant_goes().unwrap();
+    let far = (world.mechs[0].position - middle).length();
+    assert!(world.mechs[0].alive() && far > 900 && far < 1_500 && out > far, "{far}");
+}
+
 #[test]
 fn whoever_dodges_nothing_often_loses() {
     let stubborn = won(&ends(1..=20, true, Loadout::default()));

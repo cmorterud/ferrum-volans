@@ -47,6 +47,13 @@ impl Pilot {
         if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
+        if let Some((middle, ticks, _)) = world.giant_goes() {
+            let rises = fp_int(ticks.saturating_sub(120).min(500) as i32);
+            let way = middle + Vec3Fp::up(fp_int(90) + rises) - mech.position;
+            self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(210)));
+            self.pitch = angle_of(way.flat().length(), way.y) as i16;
+            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        }
         if world.blades_only() {
             return self.bot.think(world, 0);
         }

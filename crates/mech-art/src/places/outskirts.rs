@@ -4,7 +4,11 @@
 //! Its models are made as seen from the middle of its main deck, with its bow toward +z. The spars are made as seen from
 //! their feet, in two parts: when one breaks, its shoe stays where it stood.
 
-use super::{Backdrop, Block, Picture, Scenery, candlemas, drum, tether};
+use super::{
+    Backdrop, Block, Picture, Scenery, candlemas, drum,
+    fireball::{self, Blast, Shape, swells},
+    tether,
+};
 use crate::{
     heavens, shadows,
     surfaces::{Kind, Textures, flat, lit, works},
@@ -77,7 +81,35 @@ pub struct Walk {
     pub jets: [f32; 2],
     /// The places it has stepped on.
     pub steps: Vec<Vec3>,
+    /// The blast it ends in.
+    pub blast: Option<Blast>,
 }
+
+/// Seconds after which its hull is all inside the fire. From then on it isn't drawn.
+pub const SWALLOWED: f32 = 1.35;
+
+/// Out of its furnace and its hatch first, then out of its sides, and then all of it goes up over the fields. Seen
+/// from the middle of its main deck.
+const BLAST: Shape = Shape {
+    balls: &[
+        swells([0.0, -20.0, 20.0], [0.0, 10.0, 0.0], 0.04, 330.0),
+        swells([-10.0, -40.0, 230.0], [0.0, 2.0, 8.0], 0.18, 300.0),
+        swells([10.0, -20.0, -230.0], [0.0, 6.0, -12.0], 0.26, 300.0),
+        swells([-230.0, -70.0, 60.0], [-16.0, 0.0, 2.0], 0.4, 290.0),
+        swells([240.0, -60.0, -30.0], [17.0, 0.0, -4.0], 0.46, 300.0),
+        swells([0.0, 210.0, 10.0], [0.0, 40.0, -2.0], 0.42, 340.0),
+        swells([30.0, -60.0, -470.0], [2.0, 6.0, -20.0], 0.95, 380.0),
+        // The head of the cloud, which goes on up.
+        swells([-120.0, 470.0, -60.0], [-9.0, 62.0, -8.0], 0.85, 370.0),
+        swells([190.0, 560.0, 10.0], [13.0, 70.0, -4.0], 1.2, 380.0),
+        swells([-20.0, 760.0, -120.0], [-3.0, 82.0, -10.0], 1.6, 420.0),
+        swells([-330.0, 640.0, -90.0], [-22.0, 66.0, -8.0], 1.9, 300.0),
+    ],
+    cools: 0.15,
+    grows: 8.0,
+    front_tears: (3.1, 1.5),
+    tears: (9.0, 22.0),
+};
 
 /// What a part goes by. All but the spars and the steps hang on the hull.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -105,7 +137,7 @@ const WHEEL: Vec3 = Vec3::new(56.0, -72.0, -250.0);
 pub const STEPS: usize = 48;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.init_resource::<Walk>().add_systems(Update, walk);
+    app.init_resource::<Walk>().add_plugins(fireball::materials).add_systems(Update, walk);
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, blocks: &[Block]) -> Backdrop {
@@ -130,6 +162,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     for part in 0..5 {
         put(scenery, commands, parent, &format!("skyline_{part}"), Transform::IDENTITY, Shadow::None);
     }
+
+    fireball::raise(scenery, commands, parent, sun(), &BLAST);
 
     let limb = |commands: &mut Commands, on: Entity, limb: Limb, at: Transform| {
         commands.spawn((limb, at, Visibility::Hidden, ChildOf(on))).id()
@@ -265,5 +299,37 @@ fn walk(walk: Res<Walk>, mut limbs: Query<(&Limb, &mut Transform, &mut Visibilit
         if let Some(at) = at {
             place.set_if_neq(at);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fireball::tests::drawn;
+
+    /// From the moment that the hull is no longer drawn, there is fire round all of it.
+    #[test]
+    fn the_fire_has_swallowed_the_hull_by_the_time_it_is_gone() {
+        let balls = drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds: SWALLOWED, front: 0.0 });
+        // Its bow, its stern, its keel, the top of its keep and what holds its spars.
+        for (x, y, z) in [
+            (40.0, -10.0, 380.0),
+            (115.0, 0.0, 250.0),
+            (115.0, 0.0, -270.0),
+            (50.0, 150.0, -60.0),
+            (165.0, -5.0, 200.0),
+            (30.0, -158.0, 270.0),
+        ] {
+            for side in [-1.0, 1.0] {
+                let corner = Vec3::new(x * side, y, z);
+                assert!(balls.iter().any(|(at, radius)| at.distance(corner) < *radius), "{corner}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_all_goes_in_the_end() {
+        let left = |seconds| drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds, front: 2_000.0 }).len();
+        assert_eq!((left(3.0), left(6.0), left(30.0)), (BLAST.balls.len() + 1, BLAST.balls.len(), 0));
     }
 }

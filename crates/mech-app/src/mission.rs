@@ -8,6 +8,7 @@ use crate::candlemas;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
+use crate::ostinato;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -150,6 +151,8 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
     let after = match sim.world.ship_goes() {
         Some(_) => candlemas::ENDS,
+        None if sim.world.giant_goes().is_some() && sim.player().alive() => ostinato::ENDS.0,
+        None if sim.world.giant_goes().is_some() => ostinato::ENDS.1,
         None if great => AFTER_GREAT_SHOT,
         None => AFTER,
     };

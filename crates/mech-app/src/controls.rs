@@ -65,7 +65,7 @@ pub struct Controls {
     stale: Buttons,
     /// Both sticks were clicked together, and neither has a click of its own until both are up again.
     both_sticks: bool,
-    scripted: bool,
+    pub scripted: bool,
     /// It goes straight to the fight, and for its blade.
     blades: bool,
     /// Plays for the player once a scripted run is through its script.

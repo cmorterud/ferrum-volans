@@ -43,6 +43,16 @@ const HEAVES: u16 = 500;
 pub const WARNS: u16 = 84;
 /// How far from its middle a mech has to be when it goes up.
 const CLEAR: Fp = fp_int(900);
+/// The wall of fire at the front of its last blast: the tick it comes out in, how far out that is, how far it gets in each
+/// tick, and how far in all.
+const FRONT: (u32, Fp, Fp, Fp) = (150, fp_int(420), fp_int(9), fp_int(2_600));
+/// How fast that takes a mech along, and for how many ticks.
+const SWEPT: (Fp, u32) = (fp_int(120), 40);
+/// How far out it still breaks what stands there.
+const RAZED: Fp = fp_int(1_050);
+/// How high over the ground somebody waits for it, and what share of their speed they keep from one tick to the next.
+const WATCHES: Fp = fp_int(74);
+const BRAKES: Fp = Fp::lit("0.962");
 /// How high over the floor of the hall the sheets of fire from its furnace are, from and to: the low ones to jump over,
 /// and then the high ones to stay under. And half their width.
 const SHEETS: [[i32; 2]; 2] = [[0, 12], [23, 100]];
@@ -726,6 +736,7 @@ impl World {
         let Some(mut giant) = self.giant.take() else { return };
         if !giant.stands() {
             self.giant = Some(giant);
+            self.watch_it_go();
             return;
         }
         let mission = self.mission.as_mut().expect("it only walks in a mission");
@@ -791,7 +802,7 @@ impl World {
         let at = giant.spars[spar].foot;
         self.tell(Self::ITS, EventKind::Footfall { spar, at });
         giant.rings.push(Ring { at, ticks: 0, reach: self.tuning.step_reach, caught: 0 });
-        self.crush(|solid| solid.under(at.flat(), CRUSHES) && solid.min.y < 60, at);
+        self.crush(|solid| solid.under(at.flat(), CRUSHES) && solid.min.y < 60, at, 45);
         let (damage, impact) = (self.tuning.step_crush, self.tuning.gun_impact * 5);
         for victim in 0..self.first_fixture() {
             let unit = self.unit(victim);
@@ -826,6 +837,7 @@ impl World {
                 off(solid.middle()).length() < HALF + half
             },
             from,
+            45,
         );
         let (damage, impact) = (self.tuning.step_crush, self.tuning.gun_impact * 5);
         for victim in 0..self.first_fixture() {
@@ -838,12 +850,12 @@ impl World {
         }
     }
 
-    /// Breaks whatever is not as strong as its weight.
-    fn crush(&mut self, on_it: impl Fn(&Solid) -> bool, at: Vec3Fp) {
+    /// Breaks whatever is not as strong as its weight, and throws the pieces away from there so fast.
+    fn crush(&mut self, on_it: impl Fn(&Solid) -> bool, at: Vec3Fp, throws: i32) {
         for index in 0..self.props.len() {
             let solid = self.arena.props()[index].solid;
             if !self.props[index].broken && on_it(&solid) {
-                let out = (solid.middle() - at).flat().normalized().scaled(fp_int(45));
+                let out = (solid.middle() - at).flat().normalized().scaled(fp_int(throws));
                 self.break_prop(index, Vec3Fp::up(fp_int(12)).with_flat(out), Self::ITS);
             }
         }
@@ -855,7 +867,7 @@ impl World {
         let under = |solid: &Solid| {
             solid.min.x < 125 && solid.max.x > -125 && solid.max.z > bow - fp_int(230) && solid.min.z < bow + fp_int(255)
         };
-        self.crush(under, giant.frame.at);
+        self.crush(under, giant.frame.at, 45);
     }
 
     /// The rings that its steps send out over the ground. Whoever is in the air is over them.
@@ -931,6 +943,44 @@ impl World {
                 top.is_some_and(|top| (top - mech.position.y).abs() < Fp::lit("0.5"))
             });
         giant.riders = giant.riders & !(1 << index) | u32::from(stands) << index;
+    }
+
+    /// The blast it went up in: its middle, the ticks since then, and how far out its front is.
+    pub fn giant_goes(&self) -> Option<(Vec3Fp, u32, Fp)> {
+        let giant = self.giant.as_ref()?;
+        let ticks = self.tick.saturating_sub(giant.blown?);
+        let (begins, least, step, most) = FRONT;
+        let out = ticks.checked_sub(begins).map_or(Fp::ZERO, |ticks| least + step * ticks.min(300) as i32);
+        Some((giant.frame.at, ticks, out.min(most)))
+    }
+
+    /// Whoever got away stops and hangs in the air, and the front of the blast takes them along as it goes by. It breaks
+    /// what is left of the town, and does no more harm than that.
+    fn watch_it_go(&mut self) {
+        let Some((middle, _, out)) = self.giant_goes() else { return };
+        if out > 0 && out < RAZED {
+            self.crush(|solid| (solid.middle() - middle).flat().length() < out, middle, 130);
+        }
+        let mech = &mut self.mechs[0];
+        if !mech.alive() {
+            return;
+        }
+        let off = mech.middle() - middle;
+        // The ticks since it went by.
+        let since = if out > 0 { ((out - off.length()) / FRONT.2).to_num::<i32>() } else { -1 };
+        (mech.burn_ticks, mech.dash_ticks, mech.coasting) = (0, 0, true);
+        if (0..SWEPT.1 as i32).contains(&since) {
+            let way = off.flat().normalized().scaled(SWEPT.0 * (SWEPT.1 as i32 - since) / SWEPT.1 as i32);
+            mech.velocity = Vec3Fp::up(fp_int(6)).with_flat(way);
+        } else {
+            let climbs = ((WATCHES - mech.position.y) * 2).clamp(fp_int(-60), fp_int(60));
+            mech.velocity = mech.velocity.scaled(BRAKES);
+            mech.velocity.y = climbs;
+        }
+        mech.grounded = false;
+        if since == 0 {
+            self.tell(0, EventKind::Engulfed);
+        }
     }
 
     /// Lets the fortress go up, and whoever is too near with it.

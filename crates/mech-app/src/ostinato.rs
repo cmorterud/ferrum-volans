@@ -3,16 +3,21 @@
 
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::combat::Combat;
+use crate::controls::Controls;
 use crate::look::{Look, Style};
-use crate::sim::{Happened, Sim, step, vec3};
+use crate::sim::{Happened, Shown, Sim, step, vec3};
 use bevy::prelude::*;
 use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
-    places::outskirts::{STEPS, Walk},
+    places::{
+        fireball,
+        outskirts::{STEPS, SWALLOWED, Walk},
+    },
 };
-use mech_sim::{EventKind, FixtureKind, Frame, Gait, Giant, HEAVE_WARNS, MissionKind, Place, TICKS_PER_SECOND, World};
-use std::f32::consts::TAU;
+use mech_sim::{EventKind, FixtureKind, Frame, Gait, Giant, HEAVE_WARNS, MissionKind, Place, PropKind, TICKS_PER_SECOND, World};
+use std::f32::consts::{PI, TAU};
 
 /// How large the wheels are that haul its spars, in metres from the middle.
 const WHEEL: f32 = 46.0;
@@ -34,6 +39,16 @@ const LAMPS: [Vec3; 8] = [
 const DUST: Vec3 = Vec3::new(0.36, 0.265, 0.2);
 /// How strong its fire shows while it is only seen coming.
 const SEEN_COMING: f32 = 0.24;
+
+/// Seconds from the last blast to the words about how it ended: for whoever got away, who sees all of it, and for
+/// whoever didn't.
+pub const ENDS: (f32, f32) = (10.5, 5.5);
+/// Seconds that fire breaks out of its hull for before all of it goes: enough to turn round.
+const BREAKS: f32 = 0.95;
+/// How long the player's view is turned back to it, and how fast.
+const LOOKS_BACK: (f32, f32) = (9.0, 5.0);
+/// How often something bursts on its hull while its fuse burns: at first, and in the end, in seconds.
+const BURSTS: (f32, f32) = (0.85, 0.16);
 
 /// Where all of it was in one tick.
 #[derive(Clone)]
@@ -64,16 +79,21 @@ struct Smokes {
     /// When the next smoke comes out of the funnels and from under its keel, in seconds.
     funnels: f32,
     keel: f32,
+    /// And the next burst on its hull.
+    bursts: f32,
+    /// Those that wait for their turn once it goes up: where, how large and when.
+    waiting: Vec<(Vec3, f32, f32)>,
     dice: Dice,
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Stride>()
         .init_resource::<Walk>()
-        .insert_resource(Smokes { funnels: 0.0, keel: 0.0, dice: Dice(83) })
+        .insert_resource(Smokes { funnels: 0.0, keel: 0.0, bursts: 0.0, waiting: Vec::new(), dice: Dice(83) })
         .add_systems(FixedUpdate, record.after(step))
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects).before(Draw::Camera))
-        .add_systems(Update, (stir, smoke).in_set(Draw::Effects));
+        .add_systems(Update, look_back.before(Draw::Camera))
+        .add_systems(Update, (stir, smoke, shine, burst, engulf).chain().in_set(Draw::Effects));
 }
 
 fn placed(frame: &Frame) -> Transform {
@@ -101,6 +121,30 @@ impl Pose {
         let turned = (next.spin - self.spin + 0.5).rem_euclid(1.0) - 0.5;
         Self { hull: between(&self.hull, &next.hull), spars: spars.collect(), spin: self.spin + turned * part }
     }
+}
+
+/// Where a spar that was whole is, so many seconds after the fortress went up: it is thrown out to its own side, turns
+/// over and over, and lies where it comes down.
+fn thrown(shaft: &Transform, middle: Vec3, seconds: f32, index: usize) -> Transform {
+    /// Things this large seem to fall slowly.
+    const FALLS: f32 = 24.0;
+    /// From its foot to its middle, along it.
+    const HALF: Vec3 = Vec3::new(0.0, 386.0, 0.0);
+    let t = (seconds - 0.55).max(0.0);
+    if t == 0.0 {
+        return *shaft;
+    }
+    let mut dice = Dice(index as u32 * 61 + 5);
+    let center = shaft.transform_point(HALF);
+    let out = (center - middle).with_y(0.0).normalize_or(Vec3::X);
+    let velocity = out * dice.range(150.0, 215.0) + Vec3::Y * dice.range(125.0, 180.0);
+    // Until it is on the ground.
+    let up = velocity.y + (velocity.y.powi(2) + 2.0 * FALLS * (center.y - 20.0).max(0.0)).sqrt();
+    let t = t.min(up / FALLS);
+    let turn = Quat::from_axis_angle(out.cross(Vec3::Y), -dice.range(0.3, 0.52) * t);
+    let rotation = turn * shaft.rotation;
+    let center = center + velocity * t - Vec3::Y * FALLS * t * t / 2.0;
+    Transform { translation: center - rotation * HALF, rotation, scale: Vec3::ONE }
 }
 
 impl Stride {
@@ -177,6 +221,21 @@ fn tell(
                 .clone(),
         ),
     };
+    walk.blast = None;
+    if let (Some(giant), Some((middle, ticks, front))) = (&world.giant, world.giant_goes()) {
+        let part = fixed.overstep_fraction();
+        let seconds = (ticks as f32 + part) / TICKS_PER_SECOND as f32;
+        let mut pose = Pose::of(giant);
+        for (index, (spar, [shaft, _])) in giant.spars.iter().zip(&mut pose.spars).enumerate() {
+            if spar.broke.is_none() {
+                *shaft = thrown(shaft, vec3(middle), seconds - BREAKS, index);
+            }
+        }
+        stride.shown = Some(pose);
+        let seconds = seconds - BREAKS;
+        walk.blast = (seconds > 0.0).then(|| fireball::Blast { middle: vec3(middle), seconds, front: front.to_num() });
+    }
+    let gone = walk.blast.is_some_and(|blast| blast.seconds > SWALLOWED);
     let burns = world.giant.as_ref().and_then(|giant| Some((usize::from(giant.high), giant.beams()?.1)));
     let ease = 1.0 - (-14.0 * time.delta_secs()).exp();
     for (index, strong) in stride.jets.iter_mut().enumerate() {
@@ -188,7 +247,7 @@ fn tell(
         *strong += (to - *strong) * ease;
     }
     let giant = world.giant.as_ref();
-    walk.hull = stride.shown.as_ref().map(|pose| pose.hull);
+    walk.hull = stride.shown.as_ref().filter(|_| !gone).map(|pose| pose.hull);
     walk.spars = stride.shown.as_ref().map(|pose| pose.spars.clone()).unwrap_or_default();
     walk.spin = stride.shown.as_ref().map_or(0.0, |pose| pose.spin * TAU);
     walk.wheels = stride.walked * 3.0 / WHEEL;
@@ -210,7 +269,7 @@ pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
         }
         EventKind::SparFell { from: foot, to } => 0.5 + 0.5 * near(vec3(foot).midpoint(vec3(to)), 900.0).sqrt(),
         EventKind::Groans => 0.45,
-        EventKind::GiantDown { .. } | EventKind::GiantBlew { .. } => 1.0,
+        EventKind::GiantDown { .. } | EventKind::GiantBlew { .. } | EventKind::Engulfed => 1.0,
         EventKind::Heaves | EventKind::ShakenOff => 0.8,
         _ => 0.0,
     }
@@ -259,6 +318,18 @@ impl Smokes {
             self.dust(fx, at + out * 34.0 + Vec3::Y * 4.0, velocity, Vec2::new(13.0, 40.0), 3.4, 1.1);
         }
         self.debris(fx, loose, at, 16, 46.0, 3.4);
+    }
+
+    /// A house or a tower comes down in its own dust.
+    fn come_down(&mut self, fx: &mut Fx, min: Vec3, max: Vec3) {
+        let size = max - min;
+        let wide = size.x.max(size.z);
+        for index in 0..(size.y / 14.0).ceil().clamp(2.0, 12.0) as u32 {
+            let share = Vec3::new(self.dice.unit(), index as f32 * 14.0 / size.y.max(28.0), self.dice.unit());
+            let at = min + size * share;
+            let velocity = self.dice.ball() * Vec3::new(20.0, 5.0, 20.0) + Vec3::Y * 4.0;
+            self.dust(fx, at, velocity, Vec2::new(0.5, 1.3) * wide, 4.4, 0.8);
+        }
     }
 
     /// Something long comes down between two places.
@@ -312,6 +383,17 @@ fn stir(
             EventKind::SparFell { from, to } => {
                 smokes.crash(&mut fx, &mut loose, vec3(from), vec3(to), 62.0);
             }
+            EventKind::PropBroken { prop, .. } => {
+                let Some(solid) = sim.world.arena.props().get(prop).map(|prop| (prop.kind, prop.solid)) else { continue };
+                let (kind, solid) = solid;
+                if matches!(kind, PropKind::House | PropKind::Tower) {
+                    smokes.come_down(&mut fx, vec3(solid.min), vec3(solid.max));
+                }
+            }
+            EventKind::GiantBlew { at } => {
+                let now = fx.now;
+                smokes.last_bursts(vec3(at), now);
+            }
             EventKind::GiantDown { at } => {
                 let at = vec3(at).with_y(0.0);
                 for side in [-1.0, 1.0] {
@@ -328,6 +410,149 @@ fn stir(
     }
 }
 
+impl Smokes {
+    /// Fire breaks out of its hull on all sides, until the great blast has swallowed that.
+    fn last_bursts(&mut self, middle: Vec3, now: f32) {
+        self.waiting.clear();
+        for index in 0..34 {
+            let part = index as f32 / 34.0;
+            let along = 60.0 + if index % 2 == 0 { 1.0 } else { -1.0 } * (60.0 + 240.0 * part);
+            let side = Vec3::new(self.dice.spread(1.0), self.dice.spread(1.0), 0.0).normalize_or(Vec3::Y);
+            let at = middle + side * Vec3::new(130.0, 110.0, 0.0) + Vec3::Z * along;
+            self.waiting.push((at, self.dice.range(50.0, 90.0) * (1.0 + part), now + (BREAKS + 1.0) * part));
+        }
+    }
+}
+
+/// Whoever got away sees it go: their view is turned round to it for a moment, and is their own again after that.
+fn look_back(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut controls: ResMut<Controls>) {
+    let Some((middle, ticks, _)) = sim.world.giant_goes().filter(|_| sim.player().alive() && !controls.scripted) else { return };
+    if ticks as f32 / TICKS_PER_SECOND as f32 > LOOKS_BACK.0 {
+        return;
+    }
+    // At the cloud over it, and not at the ground, and on up with that.
+    let rises = (ticks as f32 / TICKS_PER_SECOND as f32 - 2.0).max(0.0) * 62.0;
+    let way = vec3(middle) + Vec3::Y * (90.0 + rises) - shown.player().position;
+    let to = (-way.x).atan2(-way.z);
+    let ease = 1.0 - (-LOOKS_BACK.1 * time.delta_secs()).exp();
+    let turn = (to - controls.yaw + PI).rem_euclid(TAU) - PI;
+    controls.yaw = (controls.yaw + turn * ease).rem_euclid(TAU);
+    controls.pitch += (way.y.atan2(way.xz().length()) - controls.pitch) * ease;
+}
+
+/// Light bursts out of it before the fire does, and then everything glows.
+fn shine(look: Res<Look>, walk: Res<Walk>, mut fx: ResMut<Fx>, mut combat: ResMut<Combat>) {
+    /// Seconds that the lances of light last, and how many there are.
+    const LANCES: (f32, usize) = (1.3, 30);
+    let Some(blast) = walk.blast.filter(|_| look.shown == Style::Art) else { return };
+    let t = blast.seconds;
+    if t < LANCES.0 {
+        let strong = (t / 0.1).min(1.0) * (1.0 - t / LANCES.0);
+        for index in 0..LANCES.1 {
+            let mut dice = Dice(index as u32 * 53 + 11);
+            let way = dice.ball().normalize_or(Vec3::Y);
+            let way = way.with_y(way.y.abs());
+            let long = (t - dice.range(0.0, 0.4)).max(0.0) * dice.range(1_100.0, 2_400.0);
+            if long > 0.0 {
+                let color = Vec3::new(5.0, 3.2, 1.7) * strong;
+                fx.streak(blast.middle, blast.middle + way * long.min(1_700.0), dice.range(3.0, 10.0), color);
+            }
+        }
+    }
+    let glow = (t / 0.2).min(1.0) * (-t * 0.6).exp();
+    if glow > 0.01 {
+        fx.glow(blast.middle + Vec3::Y * 90.0 * t, 1_100.0 + 700.0 * t, Vec3::new(1.4, 0.56, 0.17) * glow);
+        combat.flash(blast.middle + Vec3::Y * 320.0, Vec3::new(1.0, 0.56, 0.24), 4.0e10 * glow, 0.06);
+    }
+}
+
+/// What bursts on its hull: now and then while its fuse burns, ever more often, and then all of that at once.
+fn burst(
+    sim: Res<Sim>,
+    look: Res<Look>,
+    stride: Res<Stride>,
+    mut smokes: ResMut<Smokes>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+    mut combat: ResMut<Combat>,
+) {
+    let now = fx.now;
+    let smokes = &mut *smokes;
+    let giant = sim.world.giant.as_ref().filter(|giant| giant.stands());
+    if let (Some(fuse), Some(pose)) = (giant.and_then(|giant| giant.fuse), &stride.shown) {
+        let whole = sim.world.tuning.giant_fuse.to_num::<f32>();
+        let left = (f32::from(fuse) / TICKS_PER_SECOND as f32 / whole).clamp(0.0, 1.0);
+        if smokes.bursts <= now {
+            smokes.bursts = now + BURSTS.1 + (BURSTS.0 - BURSTS.1) * left;
+            let side = if smokes.dice.unit() < 0.5 { -1.0 } else { 1.0 };
+            let own = Vec3::new(side * 118.0, smokes.dice.range(-110.0, 4.0), smokes.dice.range(-240.0, 240.0));
+            smokes.waiting.push((pose.hull.transform_point(own), smokes.dice.range(16.0, 46.0) * (1.6 - left), now));
+        }
+    } else if giant.is_some() {
+        // From the last goal once more.
+        smokes.waiting.clear();
+    }
+    let Smokes { waiting, dice, .. } = smokes;
+    waiting.retain(|&(at, size, when)| {
+        if when > now {
+            return true;
+        }
+        if look.shown == Style::Art {
+            fx.explosion(at, size, dice);
+            let far = (size / 50.0).max(0.6);
+            for _ in 0..3 {
+                let away = (dice.ball() + Vec3::Y * 0.5) * dice.range(40.0, 110.0) * far;
+                loose.throw(Thing::Shard, at + dice.ball() * 9.0 * far, away, dice.range(3.0, 7.0) * far.sqrt(), true, fx.now);
+            }
+        } else {
+            combat.explode(at, size / 4.0, Vec3::new(2.8, 1.4, 0.6));
+        }
+        combat.flash(at, Vec3::new(1.0, 0.6, 0.28), 6.0e5 * size * size, 0.5);
+        false
+    });
+}
+
+/// Flames tear past whoever the front of the blast goes over, and embers are left in the air.
+fn engulf(
+    mut happened: MessageReader<Happened>,
+    look: Res<Look>,
+    walk: Res<Walk>,
+    shown: Res<Shown>,
+    mut smokes: ResMut<Smokes>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+) {
+    for Happened(event) in happened.read() {
+        let Some(blast) = walk.blast.filter(|_| matches!(event.kind, EventKind::Engulfed) && look.shown == Style::Art) else {
+            continue;
+        };
+        let (dice, me) = (&mut smokes.dice, shown.player().position);
+        let out = (me - blast.middle).with_y(0.0).normalize_or(Vec3::Z);
+        let side = out.cross(Vec3::Y);
+        for index in 0..80 {
+            let at = me - out * dice.range(30.0, 230.0) + side * dice.spread(90.0) + Vec3::Y * dice.range(-40.0, 70.0);
+            let born = fx.now + index as f32 * 0.016;
+            fx.puff(Puff {
+                kind: Kind::Fire,
+                born,
+                life: dice.range(0.35, 0.8),
+                at,
+                velocity: out * dice.range(260.0, 620.0) + dice.ball() * 60.0,
+                drag: 0.4,
+                size: Vec2::new(dice.range(8.0, 16.0), dice.range(26.0, 56.0)),
+                color: Vec3::splat(1.2),
+                hide: 0.8,
+                seed: dice.unit(),
+                weight: 0.0,
+            });
+        }
+        for _ in 0..26 {
+            let at = me - out * dice.range(60.0, 420.0) + side * dice.spread(260.0) + Vec3::Y * dice.range(60.0, 260.0);
+            loose.throw(Thing::Shard, at, out * dice.range(30.0, 120.0) + dice.ball() * 20.0, dice.range(1.5, 5.0), true, fx.now);
+        }
+    }
+}
+
 /// What goes on for as long as it walks: the smoke of its funnels, the dust under its keel once it drags, and the lamps
 /// that warn of a heave.
 fn smoke(
@@ -339,7 +564,8 @@ fn smoke(
     mut smokes: ResMut<Smokes>,
     mut fx: ResMut<Fx>,
 ) {
-    let Some(pose) = stride.shown.as_ref().filter(|_| look.shown == Style::Art) else { return };
+    let stands = sim.world.giant.as_ref().is_none_or(Giant::stands);
+    let Some(pose) = stride.shown.as_ref().filter(|_| stands && look.shown == Style::Art) else { return };
     let (now, smokes) = (time.elapsed_secs(), &mut *smokes);
     if smokes.funnels <= now {
         smokes.funnels = now + 0.42;

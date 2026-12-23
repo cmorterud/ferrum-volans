@@ -217,18 +217,23 @@ impl Bot {
         const LOOKS: u32 = 12;
         let mech = &world.mechs[me];
         let whole = world.tuning_of(me).energy_max;
+        // A lamp goes out with them if it is ready, but they don't wait for it.
+        let mut guns = Slot::MOUNTS
+            .into_iter()
+            .filter(|slot| mech.loadout.weapon(*slot) != Weapon::Lure)
+            .map(|slot| mech.weapons[slot.mount()]);
         if self.mind.strikes > 0 {
             self.mind.strikes -= 1;
-            // Once most of it is on its way there is no reason to stay.
-            let spent = mech.weapons.iter().filter(|mount| mount.wait > 0 && mount.left == 0).count();
-            if self.mind.strikes == 0 || (spent > 1 && mech.beam.is_none()) {
+            // Once most of it is on its way there is no reason to stay, unless somebody is on the hook.
+            let spent = guns.filter(|mount| mount.wait > 0 && mount.windup == 0 && mount.left == 0).count();
+            if self.mind.strikes == 0 || (spent > 1 && mech.beam.is_none() && mech.line.is_none()) {
                 (self.mind.strikes, self.mind.rest) = (0, AWAY + self.roll(120));
                 self.mind.cover = None;
                 self.burst(&world.tuning, (0, -127), 30, input);
             }
             return;
         }
-        let loaded = mech.weapons.iter().all(|mount| mount.wait == 0);
+        let loaded = guns.all(|mount| mount.wait == 0);
         let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
         if arrived && self.mind.rest == 0 && loaded && mech.energy > whole / 2 {
             self.mind.strikes = STRIKES;
@@ -323,7 +328,9 @@ impl Bot {
         self.let_go();
         let done = self.mind.seen[0];
         let mech = &world.mechs[me];
-        if far < 520 {
+        // A sword that doesn't reach is no answer.
+        let sword = mech.loadout.weapon(Slot::RightHand) == Weapon::Crescent;
+        if far < if sword { 220 } else { 520 } {
             (input.move_right, input.move_forward) = (done.right, done.forward);
             for button in MOVES {
                 input.buttons = input.buttons.without(button);
@@ -335,6 +342,10 @@ impl Bot {
         if arrived && mech.locked && world.in_sight(mech.middle(), other.middle()) {
             for button in SHOOTS.into_iter().filter(|button| done.buttons.has(*button)) {
                 input.buttons = input.buttons.with(button);
+            }
+            // One shot of yours, and every cut they have.
+            if sword && mech.carving(&world.rig(me)).is_some() {
+                input.buttons = input.buttons.with(Slot::RightHand.button());
             }
         }
     }

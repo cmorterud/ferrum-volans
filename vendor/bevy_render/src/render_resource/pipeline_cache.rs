@@ -209,6 +209,14 @@ impl BindGroupLayoutCache {
 /// whatever else the program wants to draw. Elsewhere there is no such limit.
 const NEW_IN_A_FRAME: usize = if cfg!(target_os = "macos") { 2 } else { usize::MAX };
 
+fn late(d: &PipelineDescriptor) -> bool {
+    static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let PipelineDescriptor::ComputePipelineDescriptor(d) = d else { return false };
+    std::env::var("FV_LATE").is_ok()
+        && d.label.as_deref() == Some("uniform allocation, global scan")
+        && FIRST.get_or_init(std::time::Instant::now).elapsed().as_secs() < 25
+}
+
 /// Cache for render and compute pipelines.
 ///
 /// The cache stores existing render and compute pipelines allocated on the GPU, as well as
@@ -231,6 +239,11 @@ pub struct PipelineCache {
     waiting_pipelines: HashSet<CachedPipelineId>,
     /// Ferrum volans: how many more may be drawn with from this frame on. See [`NEW_IN_A_FRAME`].
     left_this_frame: usize,
+    /// Ferrum volans: compute pipelines that are done, while others are not. They come into use together, because some
+    /// only make sense together: `bevy_pbr` draws meshes once its own have come, but forgets to ask for those that
+    /// allocate the uniforms ("bin unpacking" and "uniform allocation"). Until these come too, the numbers of instances
+    /// to draw are never set back, only added to, and a graphics chip can hang on what that makes it draw.
+    held: HashMap<CachedPipelineId, Pipeline>,
     new_pipelines: Mutex<Vec<CachedPipeline>>,
     global_shader_defs: Vec<ShaderDefVal>,
     /// If `true`, disables asynchronous pipeline compilation.
@@ -288,6 +301,7 @@ impl PipelineCache {
             bindgroup_layout_cache: default(),
             waiting_pipelines: default(),
             left_this_frame: 0,
+            held: default(),
             new_pipelines: default(),
             pipelines: default(),
             global_shader_defs,
@@ -890,12 +904,23 @@ impl PipelineCache {
             self.process_pipeline(&mut pipelines[id], id);
         }
 
+        let compute = |id: &CachedPipelineId| {
+            matches!(pipelines[*id].descriptor, PipelineDescriptor::ComputePipelineDescriptor(_))
+        };
+        if !self.held.is_empty() && !self.waiting_pipelines.iter().any(compute) {
+            bevy_log::info!("NEW all {} compute", self.held.len());
+            for (id, pipeline) in self.held.drain() {
+                pipelines[id].state = CachedPipelineState::Ok(pipeline);
+            }
+        }
+
         self.pipelines = pipelines;
     }
 
     fn process_pipeline(&mut self, cached_pipeline: &mut CachedPipeline, id: usize) {
         match &mut cached_pipeline.state {
             CachedPipelineState::Queued => {
+                self.held.remove(&id);
                 cached_pipeline.state = match &cached_pipeline.descriptor {
                     PipelineDescriptor::RenderPipelineDescriptor(descriptor) => {
                         self.start_create_render_pipeline(id, *descriptor.clone())
@@ -910,15 +935,21 @@ impl PipelineCache {
             }
 
             // It stays among those that are waited for.
-            CachedPipelineState::Creating(_) if self.left_this_frame == 0 => (),
+            CachedPipelineState::Creating(_) if self.left_this_frame == 0 && !matches!(cached_pipeline.descriptor, PipelineDescriptor::ComputePipelineDescriptor(_)) => (),
+
+            CachedPipelineState::Creating(_) if late(&cached_pipeline.descriptor) => (),
 
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
-                    self.left_this_frame -= 1;
-                    match &cached_pipeline.descriptor {
-                        PipelineDescriptor::RenderPipelineDescriptor(d) => bevy_log::info!("NEW {id} {:?} {:?} {:?}", d.label, d.fragment.as_ref().map(|f| f.shader.path().map(|p| p.to_string())), d.fragment.as_ref().map(|f| &f.shader_defs)),
-                        PipelineDescriptor::ComputePipelineDescriptor(d) => bevy_log::info!("NEW {id} compute {:?} {:?}", d.label, d.entry_point),
-                        _ => {}
+                    if let PipelineDescriptor::ComputePipelineDescriptor(d) = &cached_pipeline.descriptor {
+                        bevy_log::info!("NEW {id} compute {:?} {:?}", d.label, d.entry_point);
+                        if std::env::var("FV_LOOSE").is_err() {
+                            self.held.insert(id, pipeline);
+                            return;
+                        }
+                    } else {
+                        bevy_log::info!("NEW {id}");
+                        self.left_this_frame -= 1;
                     }
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;

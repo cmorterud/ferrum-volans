@@ -5,10 +5,12 @@ program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 mkdir -p "$2"
 cd "$2"
 export RUST_BACKTRACE=1
-case $3 in checked*) export FV_CHECKED=1 ;; esac
+minutes=35
+case $3 in *late*) export FV_LATE=1; minutes=12 ;; esac
+case $3 in loose*) export FV_LOOSE=1 ;; esac
 cache=$(getconf DARWIN_USER_CACHE_DIR)
 starts=0 hung=0
-end=$((SECONDS + 2100))
+end=$((SECONDS + minutes * 60))
 while [ $SECONDS -lt $end ]; do
   for mission in perigee flashover; do
     find "$cache" -maxdepth 2 -name 'com.apple.metal*' -exec rm -rf {} + 2> /dev/null

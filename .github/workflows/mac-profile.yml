@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [plain-1, plain-2, checked-1, checked-2]
+        shard: [loose-late, held-late, held-1, held-2, held-3]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

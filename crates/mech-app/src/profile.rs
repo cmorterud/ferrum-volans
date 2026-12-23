@@ -114,7 +114,7 @@ enum Part {
     All,
 }
 
-const CUTS: [(Cut, &str); 32] = [
+const CUTS: [(Cut, &str); 31] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),

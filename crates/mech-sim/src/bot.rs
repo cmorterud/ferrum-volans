@@ -33,6 +33,8 @@ pub struct Bot {
     target_ticks: u16,
     /// Ticks each weapon stays quiet once it is loaded, by mount.
     patience: [u16; MOUNTS],
+    /// The same for the guns in its torso.
+    gates_wait: u16,
 }
 
 impl Bot {
@@ -52,6 +54,7 @@ impl Bot {
             target: None,
             target_ticks: 0,
             patience: [40, 90, 60],
+            gates_wait: 60,
         }
     }
 
@@ -89,6 +92,7 @@ impl Bot {
         }
         if tuning.bot_fights > 0 && sight {
             self.shoot(world, mech, far, &mut input);
+            self.open_gates(world, me, far, &mut input);
         }
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }
@@ -143,7 +147,9 @@ impl Bot {
                 self.climb_ticks = 25 + self.roll(50);
             }
         }
-        let range = tuning.bot_range;
+        // A scatter cannon is no use from further off.
+        let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
+        let range = if close { tuning.bot_range.min(fp_int(75)) } else { tuning.bot_range };
         input.move_right = self.strafe * 127;
         input.move_forward = if !sight || far > range + range / 4 {
             127
@@ -218,6 +224,21 @@ impl Bot {
         }
     }
 
+    /// Opens its torso when the guns in there would hit, and nothing is on its way that would hurt more then.
+    fn open_gates(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+        const NEAR: Fp = fp_int(380);
+        let mech = &world.mechs[me];
+        if !mech.loadout.has_chest_guns() || mech.chest.wait > 0 || !mech.locked || far > NEAR || threatened(world, me) {
+            return;
+        }
+        self.gates_wait = self.gates_wait.saturating_sub(1);
+        // A press, so it has to have been up before.
+        if self.gates_wait == 0 && !mech.held.has(Buttons::GATES) {
+            input.buttons = input.buttons.with(Buttons::GATES);
+            self.gates_wait = 20 + self.roll(60);
+        }
+    }
+
     fn shoot(&mut self, world: &World, mech: &Mech, far: Fp, input: &mut Input) {
         let wait = ticks(world.tuning.bot_wait);
         // It waits for a lock: a shot without one is a guess.
@@ -229,6 +250,10 @@ impl Bot {
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
                 Weapon::Beam => (far < 800, 1),
+                Weapon::Scatter => (far < 120, 1),
+                Weapon::Rocket => (far < 420, 3),
+                Weapon::Mortar => (far < 700, 3),
+                Weapon::Cluster | Weapon::Bomblet => (true, 1),
             };
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
@@ -297,6 +322,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let mech = &world.mechs[me];
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
+        || world.about_to_fall_on(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

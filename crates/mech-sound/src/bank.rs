@@ -80,6 +80,16 @@ pub enum Sound {
     Passing,
     /// A salvo of flares shot out one pair after another, and burning.
     Flares,
+    /// Heavy plates swinging out of the way of two rotary cannons, which spin up.
+    GatesOpen,
+    /// And slamming shut.
+    GatesClose,
+    /// Fourteen slugs from one barrel.
+    Scatter,
+    /// A great shell coming down, lower and louder until it is there.
+    Whistle,
+    /// A shell opening in the air, and what was in it burning.
+    Shower,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -169,6 +179,11 @@ impl Sound {
         Self::Vent,
         Self::Passing,
         Self::Flares,
+        Self::GatesOpen,
+        Self::GatesClose,
+        Self::Scatter,
+        Self::Whistle,
+        Self::Shower,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -196,6 +211,11 @@ impl Sound {
             Self::Sear => manner(0.5, 0.07, 5, 1.2),
             Self::Vent => manner(0.4, 0.2, 2, 1.0),
             Self::Flares => manner(0.8, 0.2, 3, 2.4),
+            Self::GatesOpen => manner(0.85, 0.1, 2, 2.6),
+            Self::GatesClose => manner(0.8, 0.1, 2, 2.0),
+            Self::Scatter => Manner { dips: Some((0.6, 0.2)), ..manner(1.15, 0.1, 3, 4.0) },
+            Self::Whistle => manner(0.5, 0.05, 5, 1.6),
+            Self::Shower => manner(0.75, 0.1, 3, 2.2),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -273,6 +293,11 @@ impl Sound {
             Self::Sear => 0.6,
             Self::Vent => 2.2,
             Self::Flares => 3.2,
+            Self::GatesOpen => 1.5,
+            Self::GatesClose => 1.4,
+            Self::Scatter => 2.0,
+            Self::Whistle => 1.7,
+            Self::Shower => 1.8,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -468,6 +493,62 @@ impl Sound {
                 sheet.rush(0.42, (6_200.0, 2_600.0, 1.8), (0.25, 1.1));
                 sheet.crackle(0.45, 90.0, 1.5);
                 sheet.drive(1.4);
+            }
+            Self::Scatter => {
+                // A wide, flat boom with an edge on it, and the pump that brings up the next one.
+                sheet.crack(1.3, 0.008);
+                sheet.drop(1.7, (170.0 * tone, 30.0, 0.05), (0.0015, 0.26));
+                sheet.rush(2.3, (7_200.0 * tone, 520.0, 0.09), (0.0015, 0.17));
+                sheet.rush(1.4, (900.0, 260.0, 0.22), (0.003, 0.25));
+                sheet.rumble(0.7, 0.5);
+                sheet.drive(3.0);
+                for (after, pitch) in [(0.62, 210.0), (0.86, 260.0)] {
+                    let mut pump = Sheet::new(0.4, 3_100 + pitch as u32);
+                    pump.crack(0.5, 0.004);
+                    pump.drop(0.5, (150.0, 70.0, 0.04), (0.002, 0.07));
+                    pump.ring(0.3, pitch, 6, 0.09);
+                    sheet.lay(&pump, after, 0.6);
+                }
+            }
+            Self::Whistle => {
+                let fall = |age: f32| 1_750.0 * tone - 1_150.0 * tone * (age / 1.6).min(1.0).powf(1.4);
+                sheet.tone(0.5, fall, (1.5, 0.05), 0.25);
+                sheet.tone(0.22, |age| fall(age) * 1.503, (1.55, 0.05), 0.25);
+                sheet.rush(0.45, (2_600.0, 700.0, 1.5), (1.5, 0.06));
+            }
+            Self::Shower => {
+                sheet.crack(1.1, 0.006);
+                sheet.drop(1.2, (190.0 * tone, 60.0, 0.05), (0.002, 0.14));
+                sheet.rush(1.2, (6_800.0, 1_100.0, 0.2), (0.002, 0.2));
+                // What burns on the way down.
+                sheet.crackle(1.0, 170.0, 0.9);
+                sheet.rise(0.5, (3_200.0, 1_200.0, 0.8), (0.12, 0.7));
+                sheet.drive(1.8);
+            }
+            Self::GatesOpen => {
+                // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.
+                sheet.crack(0.9, 0.005);
+                sheet.ring(0.5, 96.0, 9, 0.35);
+                sheet.drop(1.1, (120.0, 48.0, 0.06), (0.002, 0.16));
+                sheet.rush(0.8, (900.0, 2_400.0, 0.35), (0.08, 0.18));
+                let mut stop = Sheet::new(1.0, 2_310);
+                stop.crack(0.8, 0.005);
+                stop.drop(1.3, (92.0, 36.0, 0.05), (0.002, 0.2));
+                stop.ring(0.45, 71.0, 8, 0.3);
+                sheet.lay(&stop, 0.4, 1.0);
+                sheet.tone(0.6, |age| 38.0 + 240.0 * (age / 0.75).min(1.15).powi(2), (0.35, 0.5), 1.8);
+                sheet.tone(0.4, |age| 41.0 + 251.0 * (age / 0.75).min(1.15).powi(2), (0.35, 0.5), 1.8);
+                sheet.drive(1.7);
+            }
+            Self::GatesClose => {
+                sheet.rise(0.5, (1_300.0, 260.0, 0.4), (0.05, 0.3));
+                sheet.tone(0.35, |age| 230.0 - 190.0 * (age / 0.7).min(1.0), (0.02, 0.4), 1.6);
+                let mut slam = Sheet::new(0.9, 2_311);
+                slam.crack(1.0, 0.006);
+                slam.drop(1.6, (110.0, 34.0, 0.05), (0.002, 0.24));
+                slam.ring(0.55, 82.0, 10, 0.32);
+                sheet.lay(&slam, 0.46, 1.1);
+                sheet.drive(1.7);
             }
             Self::Vent => {
                 // Steam under pressure, and the housing ticking as it cools.

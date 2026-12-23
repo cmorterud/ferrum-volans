@@ -29,7 +29,11 @@ fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Missile => 1.1,
         Weapon::Plasma => 0.12,
         Weapon::Rotary => 0.08,
-        Weapon::Shell => 0.35,
+        Weapon::Shell | Weapon::Cluster => 0.35,
+        Weapon::Scatter => 0.1,
+        Weapon::Rocket => 0.8,
+        Weapon::Mortar => 0.6,
+        Weapon::Bomblet => 0.5,
         // Nothing of it flies.
         Weapon::Beam => 0.0,
     }
@@ -488,7 +492,11 @@ fn react(
                     Weapon::Missile => combat.muzzle(at, -way, 0.45, Vec3::new(3.0, 1.4, 0.5)),
                     Weapon::Plasma => combat.muzzle(at, way, 0.8, colors.plasma),
                     Weapon::Rotary => combat.muzzle(at, way, 0.7, POWDER),
-                    Weapon::Shell => combat.muzzle(at, way, 2.6, POWDER),
+                    Weapon::Shell | Weapon::Cluster => combat.muzzle(at, way, 2.6, POWDER),
+                    Weapon::Scatter => combat.muzzle(at, way, 1.2, POWDER),
+                    Weapon::Rocket => combat.muzzle(at, -way, 0.7, Vec3::new(3.0, 1.4, 0.5)),
+                    // Those come out of the sky, or out of another shell.
+                    Weapon::Mortar | Weapon::Bomblet => {}
                     Weapon::Beam => {}
                 }
             }
@@ -533,6 +541,11 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, team: Team, size: f32) {
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
         Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
         Weapon::Shell => combat.explode(at, 2.1 * size, POWDER),
+        Weapon::Scatter => combat.explode(at, 0.45 * size, POWDER),
+        Weapon::Rocket => combat.explode(at, 1.25 * size, Vec3::new(2.0, 1.0, 0.4)),
+        Weapon::Mortar => combat.explode(at, 3.0 * size, POWDER),
+        Weapon::Cluster => combat.explode(at, 1.4 * size, POWDER),
+        Weapon::Bomblet => combat.explode(at, 1.3 * size, Vec3::new(2.6, 1.1, 0.35)),
         // A bite of many.
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
     }
@@ -760,6 +773,20 @@ impl Quads {
         self.quad([a - wide_a, a + wide_a, b + wide_b, b - wide_b], ends, (colors.0 * clear, colors.1 * clear));
     }
 
+    /// A flat ring on the ground.
+    fn hoop(&mut self, at: Vec3, radius: f32, half: f32, color: Paint) {
+        const SIDES: u32 = 28;
+        let edge = |step: u32| {
+            let (sin, cos) = (step as f32 / SIDES as f32 * TAU).sin_cos();
+            let out = Vec3::new(cos, 0.0, sin);
+            (at + out * (radius - half).max(0.0), at + out * (radius + half))
+        };
+        for step in 0..SIDES {
+            let ((a, b), (c, d)) = (edge(step), edge(step + 1));
+            self.quad([a, b, d, c], (0.5, 0.5), (color, color));
+        }
+    }
+
     /// A line with a width and colour at each point, that bends without creasing.
     fn ribbon(&mut self, line: &[(Vec3, f32, Paint)], view: &Transform) {
         self.band(line, 0.0, view);
@@ -837,7 +864,7 @@ fn draw(
                 glow.stripe(tail, at + way * 2.0, (0.5, 1.9), (0.3, 0.8), view, (white * 0.3, white));
                 glow.spot(at, 7.0, view, hot);
             }
-            Weapon::Missile => {
+            Weapon::Missile | Weapon::Rocket => {
                 // A pale dart with a flame longer than itself. It flares when it commits.
                 let flare = if shot.committed { 1.7 } else { 1.0 };
                 let flicker = 1.0 + 0.25 * ((shot.id * 37 + sim.world.tick * 5) as f32).sin();
@@ -855,12 +882,25 @@ fn draw(
                 glow.spot(tail, 2.6 * flare, view, fire * 0.4);
             }
             // A tracer, and a big one.
-            Weapon::Rotary | Weapon::Shell => {
-                let (big, flown) = (if shot.weapon == Weapon::Shell { 2.2 } else { 1.0 }, f32::from(shot.age));
+            Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Cluster | Weapon::Mortar => {
+                let big = match shot.weapon {
+                    Weapon::Rotary => 1.0,
+                    Weapon::Scatter => 1.25,
+                    Weapon::Mortar => 4.6,
+                    _ => 2.2,
+                };
+                let flown = f32::from(shot.age);
                 let tail = at - way * (velocity.length() * flown / TICKS_PER_SECOND as f32).min(14.0 * big);
                 let hot = POWDER.extend(1.0);
                 glow.stripe(tail, at + way * big, (0.2 * big, 0.9 * big), (0.2, 0.8), view, (hot * 0.3, hot * 1.4));
                 glow.spot(at, 1.6 * big, view, hot);
+            }
+            // Burning, and flickering as it tumbles.
+            Weapon::Bomblet => {
+                let flicker = 1.0 + 0.3 * ((shot.id * 41 + sim.world.tick * 9) as f32).sin();
+                let hot = Vec3::new(3.4, 1.3, 0.35).extend(1.0);
+                glow.spot(at, 3.0 * flicker, view, hot * 0.7);
+                glow.spot(at, 1.3, view, Vec3::new(4.5, 3.4, 1.8).extend(1.0));
             }
             Weapon::Plasma => {
                 let pulse = 1.0 + 0.1 * ((shot.id * 11) as f32 + now * 26.0).sin();
@@ -871,6 +911,11 @@ fn draw(
             }
             Weapon::Beam => {}
         }
+    }
+    for mark in &sim.world.marked {
+        let whole = sim.world.rig(usize::from(mark.owner)).weapons[usize::from(mark.mount)].mortar_fall.to_num::<f32>();
+        let left = seconds(mark.ticks.into()) + behind;
+        draw_mark(vec3(mark.at), (left / whole).clamp(0.0, 1.0), side(sim.team(usize::from(mark.owner))).hot, view, &mut glow);
     }
     for burning in &combat.flares {
         let flare = sim.world.flares.iter().find(|flare| flare.id == burning.id);
@@ -933,7 +978,11 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
             Weapon::Missile => (0.7 + 2.6 * age.sqrt(), colors.smoke.extend(0.5 * left.powf(1.4))),
             Weapon::Plasma => (2.6 * left, (colors.plasma * 0.35).extend(1.0) * left),
             Weapon::Rotary => (0.35 * left, (POWDER * 0.2).extend(1.0) * left),
-            Weapon::Shell => (0.5 + 1.3 * age, colors.smoke.extend(0.4 * left)),
+            Weapon::Shell | Weapon::Cluster => (0.5 + 1.3 * age, colors.smoke.extend(0.4 * left)),
+            Weapon::Scatter => (0.4 * left, (POWDER * 0.25).extend(1.0) * left),
+            Weapon::Rocket => (0.6 + 2.2 * age.sqrt(), colors.smoke.extend(0.42 * left.powf(1.4))),
+            Weapon::Mortar => (1.4 + 3.0 * age, colors.smoke.extend(0.5 * left)),
+            Weapon::Bomblet => (0.9 * left, Vec3::new(1.6, 0.5, 0.1).extend(1.0) * left * left),
             Weapon::Beam => (0.0, Vec4::ZERO),
         }
     };
@@ -952,8 +1001,27 @@ fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke
         }
         break;
     }
-    let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell) { smoke } else { glow };
+    let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell | Weapon::Cluster | Weapon::Rocket | Weapon::Mortar) {
+        smoke
+    } else {
+        glow
+    };
     into.ribbon(&line, view);
+}
+
+/// Where a shell will land: a ring as wide as it is dangerous, another that closes to the middle as it comes
+/// down, and a thread of light up to where it falls from. `left` goes from 1 to 0.
+fn draw_mark(at: Vec3, left: f32, hot: Vec3, view: &Transform, glow: &mut Quads) {
+    const WIDE: f32 = 15.0;
+    let at = at + Vec3::Y * 0.5;
+    let shows = ((1.0 - left) * 8.0).min(1.0);
+    // It blinks faster and faster.
+    let blink = 0.75 + 0.25 * (40.0 / (left + 0.35)).sin();
+    let color = hot.extend(1.0) * shows * blink;
+    glow.hoop(at, WIDE, 0.9, color * 0.8);
+    glow.hoop(at, WIDE * left + 0.6, 0.6, color);
+    let thread = 90.0 * shows;
+    glow.stripe(at, at + Vec3::Y * thread, (0.55, 0.1), (0.5, 0.9), view, (color * 0.7, color * 0.0));
 }
 
 /// White-hot magnesium with a halo, on a line of smoke that it lights itself. `heat` goes from 1 to 0 as it

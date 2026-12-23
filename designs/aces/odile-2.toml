@@ -1,0 +1,32 @@
+# For those who came too close the last time: drones to keep them busy, and a fan to keep them off.
+name = "Arm's Length"
+
+[parts]
+head = "lookout"
+legs = "heron"
+engines = "dragonfly"
+right_hand = "sunspear"
+shoulders = "wolfpack"
+left_hand = "loom"
+fitting_1 = "range_finder"
+fitting_2 = "flares"
+
+[paint]
+armor = "#f0c419"
+accent = "#1d2f52"
+bone = "#8d99a8"
+sensor = "#7fd4ff"
+flame = "#8fb8ff"
+shots = "#ffe45c"
+wear = 0.3
+finish = "gloss"
+
+[paint.engines]
+armor = "#1d2f52"
+
+[marks]
+name = "Odile Tarn"
+number = 12
+emblem = "compass"
+emblem_on = "both"
+color = "#1d2f52"

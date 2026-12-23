@@ -293,6 +293,8 @@ impl Director {
             }
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
+            // The blast that would have been the end of it, and the engines that take it away.
+            EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::GoalReached { .. } => vec![Play::here(Sound::PowerUp)],
             EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
@@ -515,7 +517,7 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
 /// What a mech's engines are doing.
 fn engine(world: &World, index: usize) -> EngineLevel {
     let mech = &world.mechs[index];
-    if !mech.alive() {
+    if !world.is_there(index) {
         return EngineLevel::default();
     }
     let tuning = world.tuning_of(index);

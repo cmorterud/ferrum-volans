@@ -5,6 +5,7 @@
 // clippy.toml bans clocks and hash maps for the simulation's sake. This crate is not the simulation.
 #![allow(clippy::disallowed_types)]
 
+mod aces;
 mod animate;
 mod arms;
 mod arrival;
@@ -19,6 +20,7 @@ mod controls;
 mod design;
 mod editor;
 mod effects;
+mod entrance;
 mod firebrand;
 mod fortress;
 mod frame_stats;
@@ -85,6 +87,8 @@ pub struct Options {
     pub level: Option<mech_sim::Level>,
     /// A scripted run is a fight from the start, in which the player's mech goes for its blade.
     pub blades: bool,
+    /// Who is in the bot's place, in a duel.
+    pub ace: Option<mech_sim::Ace>,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
@@ -105,9 +109,10 @@ pub const NAME: &str = "ferrum volans";
 fn usage() -> String {
     let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
     let levels = mech_sim::Level::ALL.map(mech_sim::Level::name).join("|");
+    let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
-        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}] [--level {levels}]
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces}] [--arena {arenas}] [--level {levels}]
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
@@ -118,7 +123,7 @@ fn usage() -> String {
 impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
-        self.arena_named || self.fight != sim::Fight::default() || self.designs.iter().any(Option::is_some)
+        self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
     }
 
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
@@ -138,6 +143,11 @@ impl Options {
                 "--mech" | "--rival" => {
                     let name = args.next().ok_or_else(|| format!("{arg} needs the name of a design, or a file"))?;
                     options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
+                }
+                "--ace" => {
+                    let ace = args.next().and_then(|name| mech_sim::Ace::named(&name));
+                    let names = || mech_sim::Ace::ALL.map(mech_sim::Ace::id).join(", ");
+                    options.ace = Some(ace.ok_or_else(|| format!("--ace needs one of: {}", names()))?);
                 }
                 "--level" => {
                     let level = args.next().and_then(|name| mech_sim::Level::named(&name));
@@ -292,7 +302,7 @@ fn main() {
             (combat::plugin, firebrand::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
-            (hud::plugin, arms::plugin, record::plugin, arrival::plugin),
+            (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
@@ -318,6 +328,8 @@ mod tests {
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
         assert_eq!((read("--level easy").unwrap().level, read("").unwrap().level), (Some(mech_sim::Level::Easy), None));
+        let ace = read("--ace marrow").unwrap();
+        assert!(ace.ace == Some(mech_sim::Ace::Marrow) && ace.straight() && read("--ace nobody").is_err());
         assert!(read("--level").is_err() && read("--level impossible").is_err());
         let mission = read("--mission landfall").unwrap();
         assert_eq!((mission.fight.name(), mission.arena, mission.straight()), ("landfall", mech_sim::Place::Cape, true));

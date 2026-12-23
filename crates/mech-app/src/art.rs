@@ -5,6 +5,7 @@
 //! same as in the plain look.
 
 use crate::Draw;
+use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::camera::ChaseCamera;
 use crate::combat::Sides;
@@ -41,7 +42,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Ace, Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -343,12 +344,21 @@ fn rebuild(
     mut workshop: Workshop,
     mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
     mut fought: Local<Option<Fight>>,
+    mut guests: Local<Option<Ace>>,
 ) {
     let fight = sim.fight();
     if !designs.is_changed() && *fought == Some(fight) {
         return;
     }
     *fought = Some(fight);
+    // Whatever an ace comes back in is put together during the fight, so what takes long about it is done now, as
+    // the fight begins.
+    if let Some((ace, _)) = designs.guest.filter(|guest| *guests != Some(guest.0)) {
+        for design in aces::mechs(ace) {
+            workshop.foresee(&design.kit(), &design.marks);
+        }
+        *guests = Some(ace);
+    }
     for mech in bodies.iter().len()..sim.world.mechs.len() {
         recruit(&mut commands, root.0, &mut workshop, Made::of(&designs, fight, mech), mech);
     }
@@ -787,6 +797,11 @@ fn pose(
                     body.flash = 0.6;
                     places::refinery::strike(fx, shown.position, &mut spray.dice);
                 }
+                // The rest of it leaves in one piece.
+                EventKind::Withdrew { .. } => {
+                    body.flash = 0.6;
+                    fx.explosion(shown.position + Vec3::Y * 12.0, 15.0, &mut spray.dice);
+                }
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {
@@ -797,7 +812,7 @@ fn pose(
                 _ => {}
             }
         }
-        *present = mech.alive();
+        *present = sim.world.is_there(*index);
         if !*present {
             // Whatever comes back is a new machine.
             *act = Act::default();

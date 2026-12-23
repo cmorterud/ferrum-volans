@@ -38,7 +38,16 @@ impl Bot {
                 if faced(world, target) {
                     self.back_off(world, me, target, far, input);
                 }
-                if self.blade == 0 || self.lull > 0 || self.duelist.rest > 0 || !mech.blade_ready(&own) || !sight || far > DRAWS {
+                // An ace has a way of their own to win, and keeps to it.
+                let ace = world.rival(me).is_some();
+                if ace
+                    || self.blade == 0
+                    || self.lull > 0
+                    || self.duelist.rest > 0
+                    || !mech.blade_ready(&own)
+                    || !sight
+                    || far > DRAWS
+                {
                     return;
                 }
                 self.duelist.rest = 50 + self.roll(50);

@@ -150,6 +150,11 @@ impl Place {
         Self::FrozenSea,
     ];
 
+    /// Where it is in [`Place::ALL`], which need not be the order they are written down in above.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|place| *place == self).expect("every place is in ALL")
+    }
+
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {

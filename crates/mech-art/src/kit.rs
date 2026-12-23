@@ -3,8 +3,8 @@
 //!
 //! mech.glb has the default mech. parts.glb has the pieces of the others, called `millstone/gun_L`:
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
-//! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way. What has no pieces of its own yet is shown as the
-//! default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
+//! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way, and
+//! trestle.glb the four legs. What has no pieces of its own yet is shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use bevy::prelude::*;
 
@@ -77,6 +77,9 @@ pub(crate) struct Wanted {
 const HELD: [&str; 3] = ["lance", "rotary", "barrels"];
 /// The main piece of a weapon that takes both hands.
 pub(crate) const GREAT: &str = "great";
+/// What only a mech on four legs has. It has none of the default legs then, nor the skirts over them.
+const FOURTH: &str = "thigh_rear_L";
+const TWO_LEGS: [&str; 7] = ["thigh", "shin", "foot", "toe", "skirt_front", "skirt_side", "skirt_rear"];
 
 impl Kit {
     fn hand(&self, left: bool) -> &'static str {
@@ -156,10 +159,11 @@ impl Kit {
                 Wanted { own: true, model: model.into(), name: name.into(), build: AS_IT_IS, zone }
             })
             .collect();
+        let four = fitted.clone().any(|(_, _, name)| name == FOURTH);
         for name in default {
             let ((base, left), item) = (split(name), self.item(name));
             let (held, zone) = (HELD.contains(&base), Self::zone(name));
-            if held && both {
+            if held && both || four && TWO_LEGS.contains(&base) {
                 continue;
             }
             // A weapon has pieces of its own number and kind, and a body part only takes the place of others.
@@ -205,7 +209,10 @@ mod tests {
     use super::*;
 
     const MECH: [&str; 9] = ["torso", "thigh_R", "engine_L", "hand_R", "lance_R", "hand_L", "rotary_L", "barrels_L", "rack_R"];
-    const PARTS: [&str; 11] = [
+    const PARTS: [&str; 14] = [
+        "trestle/thigh_front_R",
+        "trestle/thigh_rear_L",
+        "trestle/skirt_side_R",
         "solstice/great",
         "solstice/jaw0",
         "hand_R",
@@ -270,6 +277,17 @@ mod tests {
         ] {
             assert_eq!(zone(name), of, "{name}");
         }
+    }
+
+    #[test]
+    fn four_legs_leave_nothing_of_the_two() {
+        let mut all =
+            Kit { legs: "trestle", ..default() }.pieces(MECH.into_iter().chain(["skirt_side_R", "toe_R"]), PARTS.into_iter());
+        all.retain(|piece| split(&piece.name).1 || piece.name.contains("thigh") || piece.name.contains("skirt"));
+        all.retain(|piece| TWO_LEGS.iter().any(|part| piece.name.starts_with(part)));
+        let mut names: Vec<_> = all.iter().map(|piece| (piece.name.as_str(), piece.own)).collect();
+        names.sort_unstable();
+        assert_eq!(names, [("skirt_side_R", true), ("thigh_front_R", true), ("thigh_rear_L", true)]);
     }
 
     #[test]

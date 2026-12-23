@@ -30,6 +30,8 @@ pub struct Models {
     parts: Handle<Gltf>,
     /// The weapons that take both hands.
     great: Handle<Gltf>,
+    /// Four legs.
+    trestle: Handle<Gltf>,
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
@@ -89,6 +91,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
         parts: assets.load(format!("{ROOT}/models/parts.glb")),
         great: assets.load(format!("{ROOT}/models/great.glb")),
+        trestle: assets.load(format!("{ROOT}/models/trestle.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
@@ -125,7 +128,7 @@ pub fn prepare(
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let files = [&models.mech, &models.parts, &models.great, &models.colony, &models.arena, &models.props];
+        let files = [&models.mech, &models.parts, &models.great, &models.trestle, &models.colony, &models.arena, &models.props];
         let ids: Vec<_> =
             files.into_iter().chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
@@ -144,7 +147,7 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let mech = [&models.mech, &models.parts, &models.great].iter().any(|mech| mech.id() == *id);
+            let mech = [&models.mech, &models.parts, &models.great, &models.trestle].iter().any(|mech| mech.id() == *id);
             let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
@@ -318,11 +321,13 @@ impl Workshop<'_> {
     /// A mech, under `parent`, made of these parts, each painted in its own way. Its [`Mech`] is on the entity
     /// that comes back.
     pub fn mech(&mut self, commands: &mut Commands, parent: Entity, liveries: &[Livery; ZONES], kit: &Kit) -> Entity {
-        let files = [&self.models.mech, &self.models.parts, &self.models.great].map(|file| self.gltfs.get(file).expect("loaded"));
+        let models = &self.models;
+        let files =
+            [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
         // Parts that are painted alike share their materials.
         let mut paints: HashMap<(String, usize), Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
-        let mut parents: [HashMap<String, String>; 3] = default();
+        let mut parents: [HashMap<String, String>; 4] = default();
         for (file, parents) in files.iter().zip(&mut parents) {
             for (name, h) in &file.named_nodes {
                 for child in &self.nodes.get(h).expect("loaded").children {
@@ -332,15 +337,10 @@ impl Workshop<'_> {
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
-        let [default, parts, great] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        for Wanted { own, model, name, build, zone } in kit.pieces(default, parts.chain(great)) {
-            let from = if !own {
-                0
-            } else if files[1].named_nodes.contains_key(model.as_str()) {
-                1
-            } else {
-                2
-            };
+        let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        for Wanted { own, model, name, build, zone } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+            let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
+            let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));

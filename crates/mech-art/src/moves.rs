@@ -236,8 +236,7 @@ impl Spray {
 
     /// One step of feet dragging on the deck: sparks and dust.
     pub fn skid(&mut self, m: &Mech, fx: &mut Fx, k: f32) {
-        for (part, s) in [("foot_R", 1.0), ("foot_L", -1.0)] {
-            let p = m.point(part, Vec3::new(1.98 * s, 0.1, 0.0));
+        for (p, s) in m.feet() {
             if self.wet {
                 self.plough(fx, p, s, k);
                 continue;
@@ -259,6 +258,25 @@ impl Spray {
                 seed: self.dice.unit(),
                 ..self.puff(Kind::Smoke, p + Vec3::Y * 0.5, 1.3, Vec2::new(1.0, 4.0), Vec3::splat(0.6))
             });
+        }
+    }
+
+    /// One foot of a mech that has four coming down in a walk. `hard` is 0 to 1.
+    pub fn tread(&mut self, fx: &mut Fx, at: Vec3, hard: f32) {
+        for _ in 0..(2.0 + 7.0 * hard) as usize {
+            let out = self.round(0.1);
+            let size = Vec2::new(0.7, self.dice.range(1.8, 3.4) * (0.6 + hard));
+            let life = self.dice.range(0.7, 1.5);
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * self.dice.range(4.0, 15.0) * (0.5 + hard),
+                    drag: 2.6,
+                    hide: 0.16 + 0.2 * hard,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, at + out * 1.1 + Vec3::Y * 0.3, life, size, DUST)
+                },
+            ));
         }
     }
 

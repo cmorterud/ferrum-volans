@@ -51,6 +51,9 @@ impl Loading {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Loading>().add_systems(First, judge);
+    app.add_systems(PostStartup, |device: Res<bevy::render::renderer::RenderDevice>| {
+        info!("features {:?}; limits {:?}", device.features(), device.limits());
+    });
     app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, count);
 }
 

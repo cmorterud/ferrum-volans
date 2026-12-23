@@ -123,7 +123,7 @@ fn walk(
     let mut save = |shot: Screenshot, name: String| {
         commands.spawn(shot).observe(save_to_disk(folder.join(name)));
     };
-    if options.film && !menu.is_waiting() {
+    if options.film && tour.now.is_some() && !menu.is_waiting() {
         save(screen(), format!("frame-{:05}.png", tour.frame));
         tour.frame += 1;
     }
@@ -160,7 +160,10 @@ fn walk(
         Some(Rest(seconds)) => tour.spent >= *seconds,
         Some(Ready) => menu.is_live(),
         Some(Shot(name)) => {
-            save(screen(), format!("{name}.png"));
+            // The screen can be saved only once a frame, and a film has this one already.
+            if !options.film {
+                save(screen(), format!("{name}.png"));
+            }
             true
         }
         Some(Card(place)) => {

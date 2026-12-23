@@ -55,8 +55,6 @@ pub enum Sound {
     Snap,
     Rubble,
     PowerUp,
-    /// Something vast going by, loudest [`PASSING`] seconds in.
-    Passing,
     /// The menu: going from one thing to the next, picking one, going back, and starting.
     Nudge,
     Pick,
@@ -69,6 +67,8 @@ pub enum Sound {
     Gather,
     Discharge,
     Shock,
+    /// Something vast going by, loudest [`PASSING`] seconds in.
+    Passing,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -140,7 +140,6 @@ impl Sound {
         Self::Snap,
         Self::Rubble,
         Self::PowerUp,
-        Self::Passing,
         Self::Nudge,
         Self::Pick,
         Self::Back,
@@ -150,6 +149,7 @@ impl Sound {
         Self::Gather,
         Self::Discharge,
         Self::Shock,
+        Self::Passing,
     ];
 
     pub(crate) fn manner(self) -> Manner {

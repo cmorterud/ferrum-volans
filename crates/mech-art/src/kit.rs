@@ -53,8 +53,10 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 1] =
-    [("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"])];
+pub(crate) const APART: [(&str, &[&str]); 2] = [
+    ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
+    ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
+];
 
 /// How a stand-in differs from the default part.
 #[derive(Clone, Copy, Debug, PartialEq)]

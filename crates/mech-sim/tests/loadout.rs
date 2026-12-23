@@ -62,6 +62,21 @@ fn ammonite() -> Loadout {
     ])
 }
 
+/// As in designs/hermit.toml.
+fn hermit() -> Loadout {
+    made_of(&[
+        (Slot::Head, "masthead"),
+        (Slot::Torso, "barbette"),
+        (Slot::Arms, "bosun"),
+        (Slot::Legs, "outrigger"),
+        (Slot::Engines, "stokehold"),
+        (Slot::RightHand, "epitaph"),
+        (Slot::Shoulders, "carillon"),
+        (Slot::Fitting1, "range_finder"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -398,6 +413,7 @@ fn balance_table() {
             ("(two cannons)", two_cannons()),
             ("(gunner)", gunner()),
             ("(ammonite)", ammonite()),
+            ("(hermit)", hermit()),
         ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))

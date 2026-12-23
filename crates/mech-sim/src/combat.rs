@@ -398,8 +398,9 @@ impl World {
                 Weapon::Ward => self.hold_ward(index, slot, pulled),
                 Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => {
+                    let count = self.rigs[index].weapons[slot.mount()].shell_count;
                     let reload = self.rigs[index].weapons[slot.mount()].shell_reload;
-                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_shell);
+                    self.burst_of(index, slot, pulled, count, reload, Self::launch_shell);
                 }
                 Weapon::Scatter => {
                     let reload = self.rigs[index].weapons[slot.mount()].scatter_reload;
@@ -482,7 +483,11 @@ impl World {
 
     fn launch_shell(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];
-        self.mechs[index].weapons[slot.mount()].left -= 1;
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        mount.left -= 1;
+        if mount.left > 0 {
+            mount.next = ticks(tuning.shell_gap).max(1);
+        }
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.aim(index, from, tuning.shell_speed);
         self.fire_round(index, slot, from, way, tuning.shell_speed, tuning.shell_recoil);

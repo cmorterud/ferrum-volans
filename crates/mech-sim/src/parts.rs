@@ -87,6 +87,13 @@ pub static ITEMS: &[Item] = &[
         "A thick hood with one slit: hard to daze, and it sees far, but it is slow to find a target",
         changes![stagger_limit * "1.12", lock_range * "1.2", lock_time * "1.25"],
     ),
+    part(
+        Fits::Head,
+        ("masthead", "Masthead"),
+        8,
+        "A battleship's conning tower with a range finder: it locks from the horizon, in its own time",
+        changes![lock_range * "1.5", lock_cone * "1.1", lock_time * "1.2"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -118,6 +125,13 @@ pub static ITEMS: &[Item] = &[
         36,
         "A round boiler of a hull: shots glance off, and its tank is deep but slow to fill",
         changes![armor_max * "1.14", energy_max * "1.2", stagger_limit * "1.1", regen_ground * "0.85", regen_boost * "0.85"],
+    ),
+    part(
+        Fits::Torso,
+        ("barbette", "Barbette"),
+        42,
+        "A dead ship's gun turret: walls of armor and a hoist that feeds shells faster, with little room for a tank",
+        changes![armor_max * "1.2", energy_max * "0.88", shell_reload * "0.92", mortar_reload * "0.92", cluster_reload * "0.92"],
     ),
     Item {
         chest: Some(changes![
@@ -175,6 +189,13 @@ pub static ITEMS: &[Item] = &[
             armor_max * "1.03"
         ],
     ),
+    part(
+        Fits::Arms,
+        ("bosun", "Bosun"),
+        17,
+        "Arms that pass ammunition: whatever sits on the shoulders is loaded again sooner",
+        changes![missile_reload * "0.86", volley_reload * "0.86", mortar_reload * "0.86", drone_reload * "0.86"],
+    ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
     part(
@@ -229,6 +250,30 @@ pub static ITEMS: &[Item] = &[
             ground_brake * "1.3"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("outrigger", "Outrigger"),
+        50,
+        "Four long legs with their knees up: hardly any gun moves it and it walks over walls, but it turns and jumps like a ship",
+        changes![
+            cannon_recoil * "0.25",
+            rotary_recoil * "0.25",
+            shell_recoil * "0.25",
+            beam_recoil * "0.25",
+            scatter_recoil * "0.25",
+            cluster_recoil * "0.25",
+            stagger_limit * "1.3",
+            ground_brake * "1.8",
+            heavy_landing * "1.5",
+            step_height * "1.8",
+            walk_speed * "1.35",
+            walk_accel * "1.3",
+            jump_speed * "0.65",
+            climb_speed * "0.8",
+            climb_drain * "1.25",
+            turn_speed * "0.75",
+        ],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -265,6 +310,13 @@ pub static ITEMS: &[Item] = &[
             boost_speed * "0.95",
             burn_speed * "0.95"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("stokehold", "Stokehold"),
+        26,
+        "Two ship's furnaces under funnels: slow to answer a dash, but they burn long and fill the tank quickly",
+        changes![regen_ground * "1.2", regen_boost * "1.2", burn_time * "1.25", boost_accel * "1.1", quick_cooldown * "1.15"],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
@@ -343,6 +395,14 @@ pub static ITEMS: &[Item] = &[
         "A coil on the back and a cannon over the shoulder. Hold it to wind up a colossal beam, let go and it burns for as long as you wound it. \
          The left trigger fires a heavy bolt",
         changes![cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.7", cannon_windup * "1.5"],
+    ),
+    great_weapon(
+        (Weapon::Shell, Weapon::Scatter),
+        ("epitaph", "Epitaph"),
+        36,
+        "The three guns of a battleship, bolted to the chest. They fire one after another, each shell as heavy as a truck. The left trigger \
+         empties grapeshot from the middle one",
+        changes![shell_count + "2", shell_reload * "2.5", scatter_reload * "1.5"],
     ),
     weapon(
         Weapon::Ward,

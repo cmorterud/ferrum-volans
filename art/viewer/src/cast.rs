@@ -1,10 +1,10 @@
-//! The signature mechs, one at a time and from several sides: `shot ammonite`, and then with `-behind`,
+//! The signature mechs, one at a time and from several sides: `shot ammonite` or `shot hermit`, and then with `-behind`,
 //! `-left`, `-above`, `-carried` (at rest) or `-half` (half wound, from behind) after the name.
 
 use bevy::prelude::*;
 use mech_art::{
     extras::Extras,
-    kit::{Kit, ZONES},
+    kit::{Kit, ZONES, Zone},
     marks::Marks,
     mech::Mech,
     surfaces::{LIONFISH, Livery},
@@ -35,6 +35,33 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "hermit" => {
+            let paint = |armor: [f32; 3], accent: [f32; 3], bone: [f32; 3]| Livery {
+                armor: armor.into(),
+                accent: accent.into(),
+                bone: bone.into(),
+                sensor: Vec3::new(2.0, 5.2, 6.5),
+                wear: 0.7,
+                ..LIONFISH
+            };
+            let crab = paint([0.195, 0.034, 0.009], [0.546, 0.323, 0.098], [0.361, 0.397, 0.347]);
+            let ship = paint([0.105, 0.138, 0.156], [0.258, 0.028, 0.008], [0.27, 0.319, 0.328]);
+            let mut paint = [crab; ZONES];
+            for zone in [Zone::Head, Zone::Torso, Zone::RightHand, Zone::Shoulders] {
+                paint[zone as usize] = ship;
+            }
+            let kit = Kit {
+                head: "masthead",
+                torso: "barbette",
+                arms: "bosun",
+                legs: "outrigger",
+                engines: "stokehold",
+                right_hand: "epitaph",
+                left_hand: "epitaph",
+                shoulders: "carillon",
+            };
+            Some(Look { paint, kit, marks: Marks::default(), extras: Extras::default() })
+        }
         _ => None,
     }
 }
@@ -59,5 +86,7 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "carried" => (Vec3::new(-13.0, 7.0, -34.0), Vec3::new(0.5, 10.8, 0.0)),
         _ => (Vec3::new(22.0, 10.0, -33.0), Vec3::new(0.5, 11.0, -3.0)),
     };
-    (at + from, at + to, 46.0)
+    // Its legs reach further than those of others.
+    let lens = if name.starts_with("hermit") { 54.0 } else { 46.0 };
+    (at + from, at + to, lens)
 }

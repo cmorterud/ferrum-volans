@@ -597,6 +597,7 @@ impl Act {
         d.chest_kick = if firing { f32::from(chest.left % 4) / 3.0 } else { 0.0 };
 
         // Barrels are thrown back at once and creep home.
+        d.bores.iter_mut().for_each(|kick| toward(kick, 0.0, 4.0, 4.0, seconds));
         d.recoil.iter_mut().chain([&mut d.tubes]).for_each(|kick| toward(kick, 0.0, 6.5, 6.5, seconds));
         let shoulders = Slot::Shoulders;
         let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
@@ -751,10 +752,21 @@ fn pose(
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
-                EventKind::Launched { weapon: Weapon::Scatter | Weapon::Cluster | Weapon::Shell, mount, .. } => {
+                EventKind::Launched { weapon: weapon @ (Weapon::Scatter | Weapon::Cluster | Weapon::Shell), mount, .. } => {
                     act.aiming = 1.2;
                     if let Some(kick) = act.drive.recoil.get_mut(usize::from(mount) / 2) {
                         *kick = 1.0;
+                    }
+                    if mech.loadout.two_handed() {
+                        // As in `Mech::muzzle`: left, right, middle, and the middle one for grapeshot.
+                        let left = mech.weapons[Slot::RightHand.mount()].left;
+                        let bore = match left {
+                            2 if weapon == Weapon::Shell => 0,
+                            1 if weapon == Weapon::Shell => 2,
+                            _ => 1,
+                        };
+                        act.drive.bores[bore] = 1.0;
+                        act.drive.kick = 0.5;
                     }
                 }
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,

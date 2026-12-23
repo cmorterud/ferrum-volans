@@ -230,6 +230,10 @@ tuning! {
         volley_push = "5", "0" ..= "200" by "1" "m/s", "ROCKETS: how hard each shoves the target";
         volley_blast = "11", "0" ..= "60" by "1" "m", "ROCKETS: reach of a blast on a wall or the ground";
     }
+    salvo {
+        shell_count = "1", "1" ..= "12" by "1" "", "SHELL CANNON: barrels that fire one after another on one pull";
+        shell_gap = "0.24", "0.0167" ..= "2" by "0.0167" "s", "SHELL CANNON: from one barrel to the next";
+    }
     mortar {
         mortar_count = "8", "1" ..= "40" by "1" "", "MORTARS: shells in a salvo";
         mortar_gap = "0.18", "0.0167" ..= "2" by "0.0167" "s", "MORTARS: from one to the next";

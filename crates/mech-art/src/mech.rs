@@ -62,6 +62,8 @@ pub struct Drive {
     /// shoulders are pushed down, 0 to 1.
     pub recoil: [f32; 2],
     pub tubes: f32,
+    /// The same for the barrels of a gun that has three side by side, from left to right.
+    pub bores: [f32; 3],
     /// How fast the drums on the shoulders turn, 0 to 1.
     pub drums: f32,
     /// How far the bolt of a rail gun has slid back, 0 to 1.
@@ -254,6 +256,8 @@ const TWIST: f32 = -28.0;
 const SHOULDER_GRIP: Vec3 = Vec3::new(0.5, -2.7, -4.6);
 /// What such a cannon draws on, behind the back.
 const COIL: &str = "coil";
+/// The barrels of three guns in one cradle, which is bolted to the chest. No hand is on it.
+const BORE: &str = "bore";
 /// How many pieces of a coil light up in turn.
 const LIGHTS: f32 = 8.0;
 /// How much further back it all hangs where engines are in its way, and how far up from the waist those are.
@@ -331,6 +335,8 @@ pub struct Mech {
     /// Four legs, and which parts are the thigh, the shin and the foot of each.
     /// Its great weapon is a cannon on the shoulder, fed by a coil on the back.
     coiled: bool,
+    /// Its great weapon is fixed to the chest.
+    chested: bool,
     four: Option<(Four, [[usize; 3]; 4])>,
 }
 
@@ -443,6 +449,7 @@ impl Mech {
         }
         let mut m = Self {
             coiled,
+            chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
             four: four_legs(&nodes),
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
@@ -521,7 +528,7 @@ impl Mech {
             return Vec3::X * d.open * if self.coiled { 11.0 } else { 7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone"]
+        if ["gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone"]
             .iter()
             .any(|part| n.base.starts_with(part))
         {
@@ -558,12 +565,14 @@ impl Mech {
             "head" => a += Vec3::X * (d.look * 0.6).clamp(-14.0, 26.0) - lean * 0.7,
             _ => {}
         }
+        // Empty hands have nothing to aim.
         if d.aim > 0.0
+            && !(self.chested && n.base != "torso")
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
             a = a.lerp(b, d.aim);
         }
-        if self.great.is_some() && !self.coiled {
+        if self.great.is_some() && !self.coiled && !self.chested {
             match n.base.as_str() {
                 "torso" => a.y += TWIST,
                 "head" => a.y -= TWIST,
@@ -791,12 +800,18 @@ impl Mech {
         const CARRIED: Vec3 = Vec3::new(-13.0, 9.0, 0.0);
         /// On the shoulder it looks up a little instead.
         const SHOULDERED: Vec3 = Vec3::new(8.0, 0.0, 0.0);
+        const CHESTED: Vec3 = Vec3::new(-3.0, 0.0, 0.0);
         let Some(chest) = self.nodes[great].parent else { return };
         // It goes with the chest wherever that leans, but not where it twists.
-        let untwisted = if self.coiled { 0.0 } else { -self.nodes[chest].angle.y.to_radians() };
+        let untwisted = if self.coiled || self.chested { 0.0 } else { -self.nodes[chest].angle.y.to_radians() };
         let untwisted = Quat::from_rotation_y(untwisted);
         let (_, body, at) = (self.nodes[chest].world * Affine3A::from_quat(untwisted)).to_scale_rotation_translation();
-        let carried = body * quat(if self.coiled { SHOULDERED } else { CARRIED });
+        let carried = match (self.coiled, self.chested) {
+            (true, _) => SHOULDERED,
+            (_, true) => CHESTED,
+            _ => CARRIED,
+        };
+        let carried = body * quat(carried);
         let want = self.drive.great.map_or(carried, |way| {
             let aimed = Transform::default().looking_to(way, body * Vec3::Y).rotation;
             carried.slerp(aimed, self.drive.aim.clamp(0.0, 1.0))
@@ -816,6 +831,9 @@ impl Mech {
             }
         }
 
+        if self.chested {
+            return;
+        }
         // A cannon on the shoulder is only held while it aims, and the left arm stays free.
         let (hands, held) = if self.coiled { (1, self.drive.aim.clamp(0.0, 1.0)) } else { (2, 1.0) };
         let grips = if self.coiled { [SHOULDER_GRIP, GRIPS[1]] } else { GRIPS };
@@ -875,6 +893,9 @@ impl Mech {
             // They come out once the gates are out of their way.
             "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
+            "bore0" => Vec3::Z * BORE_KICK * self.drive.bores[0],
+            "bore1" => Vec3::Z * BORE_KICK * self.drive.bores[1],
+            "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
             "leaf0" => Vec3::Y * LEAVES * self.drive.leaves[usize::from(n.left)],
@@ -1060,7 +1081,12 @@ impl Mech {
         let place = |n: Option<&Node>, spot: &dyn Fn(&Shape) -> Option<Vec3>| {
             n.and_then(|n| Some(n.drawn().transform_point3(spot(&n.shape)?))).unwrap_or(self.at + Vec3::Y * 9.0)
         };
-        let muzzle = place(find(&["barrels", "barrel"]).or(body), &Shape::front);
+        // Of three barrels it is the one that has just fired, or the middle one.
+        let kicks = |n: &&Node| self.drive.bores[usize::from(n.base.as_bytes()[BORE.len()] - b'0')];
+        let bores = self.nodes.iter().filter(|n| self.chested && n.base.starts_with(BORE));
+        let bore =
+            bores.max_by(|a, b| (kicks(a), a.name == "bore1").partial_cmp(&(kicks(b), b.name == "bore1")).expect("no NaN"));
+        let muzzle = place(bore.or_else(|| find(&["barrels", "barrel"])).or(body), &Shape::front);
         let way = (Vec3::Y * 0.8 + self.direction("torso", Vec3::X * side)).normalize();
         (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
@@ -1162,6 +1188,7 @@ const GUNS_OUT: f32 = 1.1;
 /// How far a barrel slides back, and mortar tubes down along their own axis, in metres.
 const BARREL_KICK: f32 = 0.85;
 const TUBES_KICK: f32 = 0.8;
+const BORE_KICK: f32 = 1.7;
 /// How far the bolt of a rail gun slides back, in metres, and how far the arms of a fan open, in radians.
 const BOLT: f32 = 1.2;
 const FAN_ARMS: f32 = 0.489;

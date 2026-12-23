@@ -644,8 +644,10 @@ mod tests {
         play.taps([South, DPadRight]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Deploy), Place::Shipfall));
         assert_eq!(play.sim().place(), Place::Shipfall, "it is there to look at");
-        // Down to the enemy, over to none, on to the mech and to the start.
+        // Down to the enemy, past the battle to none, on to the mech and to the start.
         play.taps([DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
+        play.tap(DPadRight);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Roam));
         play.tap(DPadRight);
         assert_eq!(play.row(), Row::Hangar);
@@ -682,6 +684,18 @@ mod tests {
         play.tap(South);
         assert_eq!(play.menu().page, Some(Page::Title));
         assert!(play.sim().alone() && play.controls().idle);
+    }
+
+    #[test]
+    fn a_battle_is_picked_and_started_and_left_for_free_roam() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown, DPadRight, Start]);
+        assert!(play.is_on() && play.sim().fight() == Fight::BATTLE);
+        assert_eq!((play.sim().world.mechs.len(), play.sim().light().len()), (6, 30));
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South]);
+        assert!(play.sim().alone() && play.sim().light().is_empty());
     }
 
     #[test]

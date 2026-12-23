@@ -8,6 +8,8 @@
 mod animate;
 mod art;
 mod autotest;
+mod battle;
+
 mod camera;
 mod combat;
 mod controls;
@@ -19,6 +21,8 @@ mod gpu_times;
 mod hands;
 mod hud;
 mod interface;
+mod light;
+
 mod loading;
 mod look;
 mod menu;
@@ -47,6 +51,8 @@ pub struct Options {
     pub autotest: Option<u32>,
     /// With `autotest`, saves pictures here, and steps one tick a frame so that they repeat.
     pub shots: Option<std::path::PathBuf>,
+    /// With `shots`, saves one at every so many ticks and not at chosen moments.
+    pub every: Option<u32>,
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
@@ -72,8 +78,8 @@ pub struct Options {
 pub const NAME: &str = "ferrum volans";
 
 const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
-    [--roam] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]]
-    [--no-window WIDTHxHEIGHT]]
+    [--roam | --battle | --battle-of FULLxLIGHT] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--every TICKS]] [--no-window WIDTHxHEIGHT]]
        mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]";
 
@@ -98,6 +104,16 @@ impl Options {
                 }
                 "--plain" => options.plain = true,
                 "--roam" => options.fight = sim::Fight::Roam,
+                "--battle" => options.fight = sim::Fight::BATTLE,
+                "--battle-of" => {
+                    let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
+                    options.fight =
+                        size.ok_or("--battle-of needs a size for each side, such as 3x15: full mechs and light ones")?;
+                }
+                "--every" => {
+                    let ticks = args.next().and_then(|value| value.parse().ok()).filter(|ticks| *ticks > 0);
+                    options.every = Some(ticks.ok_or("--every needs a number of ticks, 60 to the second")?);
+                }
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
                 "--no-vsync" => options.no_vsync = true,
@@ -134,6 +150,9 @@ impl Options {
         }
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
+        }
+        if options.every.is_some() && options.shots.is_none() {
+            return Err("--every only works with --shots".into());
         }
         if options.only_shots && options.shots.is_none() {
             return Err("--only-shots only works with --shots".into());
@@ -194,12 +213,12 @@ fn main() {
             sim::plugin,
             controls::plugin,
             scene::plugin,
-            (animate::plugin, art::plugin),
+            (animate::plugin, light::plugin, art::plugin),
             (camera::plugin, resolution::plugin, roam::plugin),
             effects::plugin,
             (combat::plugin, strikes::plugin),
             (props::plugin, props_art::plugin),
-            targeting::plugin,
+            (targeting::plugin, battle::plugin),
             hud::plugin,
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
@@ -230,6 +249,8 @@ mod tests {
         }
         assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
+        assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
+        assert!(read("--battle").unwrap().straight());
         for wrong in [
             "--mech",
             "--rival no-such-design",
@@ -239,6 +260,11 @@ mod tests {
             "--autotest x",
             "--shots out",
             "--autotest 1 --only-shots",
+            "--autotest 1 --every 5",
+            "--autotest 1 --shots out --every 0",
+            "--battle-of 0x5",
+            "--battle-of 9x200",
+            "--battle-of 3",
             "--no-window 1920x1080",
             "--fly",
             "--profile --autotest 30",

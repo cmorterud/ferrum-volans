@@ -1,16 +1,17 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
-use crate::design::Designs;
+use crate::design::{self, Designs};
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
-use mech_sim::{Blow, Bot, Input, Loadout, Mech, Place, TICKS_PER_SECOND, Tuning, World as SimWorld};
+use mech_sim::{Blow, Bot, Input, Loadout, Mech, Place, TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
 /// Which mech the person at the screen drives. Bots have the ones after it.
 pub const PLAYER: usize = 0;
-/// How many mechs are drawn at most: the player's and the bot's. In free roam the second isn't there.
+/// How many full mechs are always there to be drawn: the player's and the bot's. In free roam the second
+/// stands aside. A battle adds more when it first needs them.
 pub const CREW: usize = 2;
 
 /// What kind of match it is.
@@ -19,17 +20,38 @@ pub enum Fight {
     /// Against one bot.
     #[default]
     Duel,
+    /// Two sides, each with so many full mechs and so many light ones.
+    Battle { full: u8, light: u8 },
     /// Nobody but the player, who can't be hurt.
     Roam,
 }
 
+/// Which mech this is of which side. The first of each side is made of the design picked for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Role {
+    /// 0 for the player's.
+    pub side: usize,
+    pub place: usize,
+}
+
+/// What somebody is to the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Team {
+    Own,
+    Friend,
+    Foe,
+}
+
 impl Fight {
-    pub const ALL: [Self; 2] = [Self::Duel, Self::Roam];
+    /// The battle there is to pick.
+    pub const BATTLE: Self = Self::Battle { full: 3, light: 15 };
+    pub const ALL: [Self; 3] = [Self::Duel, Self::BATTLE, Self::Roam];
 
     /// What it is called in the file with the settings.
     pub fn name(self) -> &'static str {
         match self {
             Self::Duel => "duel",
+            Self::Battle { .. } => "battle",
             Self::Roam => "roam",
         }
     }
@@ -38,12 +60,32 @@ impl Fight {
         Self::ALL.into_iter().find(|fight| fight.name() == name)
     }
 
-    /// How many mechs are in it, the player's included.
+    /// A battle of the size that was asked for, such as `3x15` a side.
+    pub fn battle_of(size: &str) -> Option<Self> {
+        let (full, light) = size.split_once('x')?;
+        let (full, light) = (full.parse::<u8>().ok()?, light.parse::<u8>().ok()?);
+        ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
+    }
+
+    /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
             Self::Duel => 2,
+            Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
+    }
+
+    /// Whose a full mech is, by its place in the simulation. In free roam the second is still the rival's,
+    /// though it isn't there.
+    pub fn role(self, mech: usize) -> Role {
+        let full = if let Self::Battle { full, .. } = self { usize::from(full).max(1) } else { 1 };
+        Role { side: mech / full, place: mech % full }
+    }
+
+    /// The place in the simulation of the mech that a side's picked design is for.
+    pub fn lead(self, side: usize) -> usize {
+        if let Self::Battle { full, .. } = self { side * usize::from(full) } else { side }
     }
 }
 
@@ -53,18 +95,30 @@ pub struct Sim {
     fight: Fight,
     /// The mechs one tick earlier, to draw between.
     before: Vec<Mech>,
+    light_before: Vec<Troop>,
     /// Who drives every mech but the player's, in order.
     bots: Vec<Bot>,
 }
 
 impl Sim {
-    /// The player's mech is made of the first loadout, and bots drive the others. There may be more
-    /// loadouts than the fight has mechs. What draws the
+    /// The player's mech is made of the first loadout and the rival's of the second, and bots drive all but
+    /// the player's. There may be more loadouts than the fight has mechs. What draws the
     /// arena looks at [`Sim::place`] and follows.
     pub fn new(place: Place, fight: Fight, tuning: Tuning, loadouts: &[Loadout]) -> Self {
-        let world = SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]);
+        let world = match fight {
+            Fight::Battle { light, .. } => {
+                let of = |mech: usize| match fight.role(mech) {
+                    Role { side, place: 0 } => loadouts[side],
+                    role => design::hired(role).loadout,
+                };
+                let crew: Vec<Loadout> = (0..fight.crew()).map(of).collect();
+                let (ours, theirs) = crew.split_at(crew.len() / 2);
+                SimWorld::for_battle(place.arena(), tuning, [ours, theirs], usize::from(light))
+            }
+            _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
+        };
         let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
-        Self { before: world.mechs.clone(), world, fight, bots }
+        Self { before: world.mechs.clone(), light_before: light(&world).to_vec(), world, fight, bots }
     }
 
     pub fn player(&self) -> &Mech {
@@ -77,12 +131,31 @@ impl Sim {
 
     /// Back to the start, with the tuning as it stands.
     pub fn restart(&mut self) {
-        let loadouts: Vec<Loadout> = self.world.mechs.iter().map(|mech| mech.loadout).collect();
+        let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
+        let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
         *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts);
     }
 
     pub fn fight(&self) -> Fight {
         self.fight
+    }
+
+    pub fn light(&self) -> &[Troop] {
+        light(&self.world)
+    }
+
+    /// What this unit, full or light, is to the player.
+    pub fn team(&self, unit: usize) -> Team {
+        match unit {
+            PLAYER => Team::Own,
+            _ if self.world.side(unit) == self.world.side(PLAYER) => Team::Friend,
+            _ => Team::Foe,
+        }
+    }
+
+    /// Whoever the player can shoot at, by number.
+    pub fn foes(&self) -> impl Iterator<Item = (usize, Unit)> {
+        self.world.units().filter(|(index, unit)| unit.alive && self.team(*index) == Team::Foe)
     }
 
     /// How hard a vent blows, from 0 to 1, for what is seen and felt of it.
@@ -103,7 +176,8 @@ impl Sim {
 
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
-        let changed = self.world.mechs.iter().zip(loadouts).any(|(mech, loadout)| mech.loadout != *loadout);
+        let lead = |side: usize| self.world.mechs.get(self.fight.lead(side));
+        let changed = loadouts.iter().enumerate().any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
         if changed {
             *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts);
         }
@@ -115,7 +189,11 @@ impl Sim {
 #[derive(Message, Clone, Copy)]
 pub struct Happened(pub mech_sim::Event);
 
-/// Every mech as this frame shows it, in the simulation's order.
+fn light(world: &SimWorld) -> &[Troop] {
+    world.battle.as_ref().map_or(&[], |battle| &battle.troops)
+}
+
+/// Every mech as this frame shows it, in the simulation's order: the full ones and then the light ones.
 #[derive(Resource, Default)]
 pub struct Shown(pub Vec<ShownMech>);
 
@@ -153,6 +231,9 @@ pub fn plugin(app: &mut App) {
 pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: MessageWriter<Happened>) {
     let sim = &mut *sim;
     sim.before.clone_from(&sim.world.mechs);
+    if let Some(battle) = &sim.world.battle {
+        sim.light_before.clone_from(&battle.troops);
+    }
     let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
     inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     sim.world.step(&inputs);
@@ -168,16 +249,20 @@ pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: 
 fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let part = fixed.overstep_fraction();
     shown.0.clear();
-    shown.0.extend(sim.before.iter().zip(&sim.world.mechs).map(|(from, to)| {
+    let full = sim.before.iter().zip(&sim.world.mechs);
+    let full = full.map(|(a, b)| [(a.position, a.velocity, a.body_yaw), (b.position, b.velocity, b.body_yaw)]);
+    let light = sim.light_before.iter().zip(sim.light());
+    let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
+    shown.0.extend(full.chain(light).map(|[from, to]| {
         // The short way round.
-        let turned = f32::from(to.body_yaw.wrapping_sub(from.body_yaw) as i16);
-        let (was, is) = (vec3(from.position), vec3(to.position));
+        let turned = f32::from(to.2.wrapping_sub(from.2) as i16);
+        let (was, is) = (vec3(from.0), vec3(to.0));
         // One that was put back at its start didn't fly there.
         let put = was.distance(is) > 60.0;
         ShownMech {
             position: if put { is } else { was.lerp(is, part) },
-            velocity: vec3(from.velocity).lerp(vec3(to.velocity), part),
-            body_yaw: (f32::from(from.body_yaw) + turned * part) / 65_536.0 * TAU,
+            velocity: vec3(from.1).lerp(vec3(to.1), part),
+            body_yaw: (f32::from(from.2) + turned * part) / 65_536.0 * TAU,
         }
     }));
 }

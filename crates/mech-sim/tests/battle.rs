@@ -40,9 +40,8 @@ fn range(places: &[(i32, i32)]) -> World {
     world.mechs[0].position = Vec3Fp::ZERO;
     world.mechs[0].aim_yaw = 0;
     let count = places.len();
-    for index in 0..count {
+    for (index, &(x, z)) in places.iter().enumerate() {
         troop(&mut world, index).position = Vec3Fp::ints(index as i32 * 30, 0, 3_000);
-        let (x, z) = places[index];
         troop(&mut world, count + index).position = Vec3Fp::ints(x, 0, z);
     }
     // They stand where they are put.

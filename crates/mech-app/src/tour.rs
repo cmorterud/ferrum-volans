@@ -44,7 +44,16 @@ fn steps() -> Vec<Step> {
             steps.push(Shot("deploy-other"));
         }
     }
-    steps.extend([Press(ArrowDown), Rest(0.4), Press(ArrowRight), Rest(0.4), Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
+    steps.extend([
+        Press(ArrowDown),
+        Rest(0.4),
+        Press(ArrowRight),
+        Rest(0.4),
+        Shot("battle-chosen"),
+        Press(ArrowRight),
+        Rest(0.4),
+    ]);
+    steps.extend([Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
     steps.extend([Press(Enter), Rest(1.4), Shot("free-roam"), Press(KeyP), Rest(0.4), Shot("free-camera"), Press(KeyH)]);
     steps.extend([Rest(0.4), Shot("nothing-but-the-picture"), Press(KeyH), Press(KeyP), Press(Escape), Rest(1.0), Shot("pause")]);
     steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Escape), Rest(0.8), Shot("back-from-the-hangar")]);

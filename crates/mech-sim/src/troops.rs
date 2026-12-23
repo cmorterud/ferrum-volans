@@ -519,7 +519,7 @@ impl Battle {
         let troop = &mut self.troops[index];
         // Without a line to its target it has to come closer, whatever its post is.
         let middle = troop.unit().middle();
-        let target = troop.target.map(|target| usize::from(target)).filter(|target| world.is_mech(*target));
+        let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
         let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
         let way = (goal - troop.position).flat();
@@ -529,7 +529,7 @@ impl Battle {
         }
         let way = way.normalized();
         // Half of them go round the other side.
-        let hand = if index % 2 == 0 { 1 } else { -1 };
+        let hand = if index.is_multiple_of(2) { 1 } else { -1 };
         let from = troop.position + Vec3Fp::up(fp_int(4));
         let ways = TRIES.map(|off| turned(way, degrees(fp_int(off * hand)) as u16));
         let clear = |way: &Vec2Fp| {
@@ -619,7 +619,7 @@ impl Battle {
             TroopKind::Rocketeer => {
                 troop.gun.next = ticks(self.arms.missile_gap).max(1);
                 let ahead = forward(troop.yaw);
-                let side = Vec2Fp::new(-ahead.z, ahead.x).scaled(if troop.gun.left % 2 == 0 {
+                let side = Vec2Fp::new(-ahead.z, ahead.x).scaled(if troop.gun.left.is_multiple_of(2) {
                     Fp::lit("0.35")
                 } else {
                     Fp::lit("-0.35")

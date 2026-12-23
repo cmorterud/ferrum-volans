@@ -17,6 +17,8 @@ Left click / RT        {}
 Right click / X        {}
 Q / Y                  {}
 F / R3                 view follows the target
+T / wheel / D-pad right  next target
+
 Space / LB or A        jump, hold to climb
 Shift / LT             quick boost
 E / RB (hold)          charge the afterburner, let go to launch
@@ -267,6 +269,7 @@ fn words(
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
             Piece::Score if sim.alone() => "free roam".to_string(),
+            Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 format!("you {} : {lost} bot", mech.kills)

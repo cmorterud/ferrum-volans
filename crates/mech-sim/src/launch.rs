@@ -10,8 +10,8 @@
 use crate::arena::Arena;
 use crate::fixtures::{Fixture, FixtureKind};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, ticks, yaw_of};
-use crate::mech;
-use crate::mission::{Mission, Outcome};
+use crate::mech::{self, Mech};
+use crate::mission::{Mission, Objective, Outcome};
 use crate::places::spaceport::{self, ABOARD, DECKS, GUNSHIPS, Of, Stage, TRACKS};
 use crate::props::PropKind;
 use crate::tuning::Tuning;
@@ -265,8 +265,14 @@ impl World {
             self.bring_up_siege_guns(&mut mission, &launch);
             self.bring_up_gunships(&mut mission, &launch);
         }
+        // On the way from one deck to the next nobody new comes.
+        let breather = matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Climb(_)));
         self.mission = Some(mission);
         self.hurt_rocket(burnt);
+        if breather && let Some(battle) = &mut self.battle {
+            let down = battle.troops.iter_mut().filter(|troop| troop.side == 1 && troop.down_ticks > 0);
+            down.for_each(|troop| troop.down_ticks = troop.down_ticks.max(90));
+        }
         self.keep_off_the_guns();
         if launch.flies() {
             // Whoever fights for the player stayed behind.
@@ -401,7 +407,11 @@ impl World {
         for index in 0..self.mechs.len() {
             let gravity = self.rigs[index].body.gravity;
             let mech = &mut self.mechs[index];
-            if !mech.alive() || mech.position.y > low {
+            if !mech.alive() {
+                continue;
+            }
+            if mech.position.y > low {
+                draw_in(mech, deck);
                 continue;
             }
             // Out from under the deck, or it would only be thrown against that.
@@ -427,6 +437,21 @@ impl World {
             }
         }
     }
+}
+
+/// The air that streams past the rocket takes whoever sinks beside a deck back in over it.
+fn draw_in(mech: &mut Mech, deck: Fp) {
+    /// How fast that is, and how much faster it gets in a tick.
+    const FAST: Fp = fp_int(34);
+    const GAINS: Fp = Fp::lit("1.9");
+    let flat = mech.position.flat();
+    let beside = flat.length() > 122 && flat.length() < 320 && !mech.grounded;
+    if !beside || mech.velocity.y > 0 || mech.position.y < deck + fp_int(2) || mech.position.y > deck + fp_int(130) {
+        return;
+    }
+    let inward = -flat.normalized();
+    let more = (FAST - mech.velocity.flat().dot(inward)).clamp(Fp::ZERO, GAINS);
+    mech.velocity = mech.velocity + Vec3Fp::ZERO.with_flat(inward.scaled(more));
 }
 
 /// Whether something can be shot at, and shoots, at this stage. Gunships have a goal of their own.

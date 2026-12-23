@@ -367,7 +367,9 @@ mod tests {
     }
 
     fn check(arena: &Arena) {
-        let props = arena.props();
+        // The rocket is built of blocks that lie in each other and is held by its tower, as what falls is by nothing.
+        let sections = arena.place.sections().iter().map(|section| section.count()).sum::<usize>();
+        let props = if arena.space.is_some() { arena.props() } else { &arena.props()[sections..] };
         println!("{} props in the {}", props.len(), arena.place.name());
         let meet = |a: &Solid, b: &Solid| a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y;
         let mut wrong = Vec::new();

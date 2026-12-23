@@ -288,7 +288,7 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
     all.extend(TRACKS.map(|(from, _)| (Breaker, from, BACK)));
     all.extend([(Gunship, Vec3Fp::ints(0, -200, 0), AHEAD); GUNSHIPS]);
     let mut put = |kind, x, y, z| all.push((kind, Vec3Fp::ints(SHIP[0] + x, SHIP[1] + y, SHIP[2] + z), BACK));
-    put(Generator, -720, -30, 96);
+    put(Generator, -1_010, 70, 40);
     put(Generator, -10, -30, 184);
     put(Generator, 640, 10, 170);
     put(Breaker, -330, 120, 60);
@@ -327,4 +327,27 @@ pub(crate) fn arena(stage: Stage) -> Arena {
         Stage::Orbit => arena.in_space(Place::Spaceport, Space { edge: fp_int(300) }, Vec::new()),
     };
     arena.with_props(props)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Loadout, MissionKind, Tuning, World};
+
+    #[test]
+    fn nothing_that_has_to_go_is_shut_in() {
+        let mut world = World::for_mission(MissionKind::Liftoff, Tuning::default(), Loadout::default(), Loadout::default());
+        world.arena = std::sync::Arc::new(arena(Stage::Orbit));
+        world.set_ship(false);
+        let on_the_ship = world.fixtures().iter().filter(|fixture| fixture.position.z < -1_500 && fixture.position.y > 1_000);
+        let mut seen = 0;
+        for fixture in on_the_ship {
+            let at = fixture.muzzle();
+            let ways = [[0, 60, 220], [160, 60, 160], [-160, 60, 160]].map(|[x, y, z]| at + Vec3Fp::ints(x, y, z));
+            let open = ways.iter().filter(|from| world.arena.in_sight(&world.props, **from, at)).count();
+            assert!(open >= 2, "{:?} at {at:?} is seen from {open}", fixture.kind);
+            seen += 1;
+        }
+        assert_eq!(seen, 11);
+    }
 }

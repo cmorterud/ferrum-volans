@@ -329,7 +329,7 @@ impl World {
         let first = self.mechs.len();
         let plans = (0..battle.squads.len()).filter(|squad| (self.tick + *squad as u32 * 7).is_multiple_of(PLAN));
         let flies = self.light_ones_fly();
-        let fixed = self.first_fixture();
+        let fixed = first + battle.troops.len();
         plans.for_each(|squad| battle.plan(squad, first, &units, &self.tuning, flies, fixed));
         let mut smashed = Vec::new();
         for index in 0..battle.troops.len() {
@@ -656,6 +656,7 @@ impl Battle {
         const FACING: i32 = 0x0AAA;
         let me = world.mechs.len() + index;
         let tuning = world.tuning;
+        let fixed = world.mechs.len() + self.troops.len();
         let troop = &mut self.troops[index];
         troop.gun.wait = troop.gun.wait.saturating_sub(1);
         troop.gun.next = troop.gun.next.saturating_sub(1);
@@ -694,7 +695,7 @@ impl Battle {
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());
         // Nothing hides a rocket.
-        let large = target >= world.first_fixture();
+        let large = target >= fixed;
         let reach = troop.kind.range(&tuning) * 3 / 2 + if large { ROCKET } else { Fp::ZERO };
         if (to - from).length_squared() > wide_mul(reach, reach) || !large && !world.in_sight(from, to) {
             // It costs too much to ask in every tick.

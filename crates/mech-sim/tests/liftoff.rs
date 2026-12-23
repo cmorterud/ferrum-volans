@@ -2,7 +2,7 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Objective, Outcome, Pilot, Slot, Tuning, Vec3Fp, World,
+    Bot, EventKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, Tuning, Vec3Fp, World,
     fp_int,
 };
 
@@ -105,32 +105,122 @@ fn how_it_goes() {
     });
 }
 
-#[test]
-#[ignore = "debug"]
-fn debug_orbit() {
-    for seed in 1..=4 {
-        let mut world = liftoff();
-        world.mechs[0].position.x += fp_int(seed as i32 % 9 * 11 - 44);
-        let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
-        let mut hits = std::collections::BTreeMap::new();
-        while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 6 {
-            let inputs = [pilot.think(&world), rival.think(&world, 1)];
-            let (hull, goal) = (world.rocket().unwrap().hull, world.mission.as_ref().unwrap().goal);
-            world.step(&inputs);
-            for event in world.events.iter().filter(|event| event.mech == 0) {
-                if let EventKind::Hit { by, damage, .. } = event.kind {
-                    let who = if by == 1 { "rival".into() } else if by < world.first_fixture() { "light".into() } else { format!("{:?}", world.fixtures()[by - world.first_fixture()].kind) };
-                    *hits.entry((goal, who)).or_insert(0) += damage.to_num::<i32>();
-                }
-            }
-            let lost = (hull - world.rocket().unwrap().hull).to_num::<i32>();
-            if lost > 0 { *hits.entry((goal, "rocket".into())).or_insert(0) += lost; }
-            if goal == 5 && world.tick % 300 == 0 {
-                let gens: Vec<i32> = world.fixtures().iter().filter(|f| f.kind == FixtureKind::Generator).map(|f| f.armor.to_num()).collect();
-                let p = world.mechs[0].position;
-                println!("{seed} t{} at {:.0} {:.0} {:.0} armor {} gens {gens:?} hull {} rival {}", world.tick / 60, p.x.to_num::<f32>(), p.y.to_num::<f32>(), p.z.to_num::<f32>(), world.mechs[0].armor, world.rocket().unwrap().hull, world.mechs[1].armor);
-            }
-        }
-        println!("{seed} {:?} {hits:?}", world.mission.as_ref().unwrap().outcome);
+fn goal(world: &World) -> usize {
+    world.mission.as_ref().unwrap().goal
+}
+
+fn outcome(world: &World) -> Option<Outcome> {
+    world.mission.as_ref().unwrap().outcome
+}
+
+/// Leaves the player where it is, and unhurt, for this many ticks.
+fn idle(world: &mut World, count: u32, mut each: impl FnMut(&World)) {
+    for _ in 0..count {
+        world.mechs[0].armor = fp_int(2_000);
+        world.step(&[Input::default(); 2]);
+        each(world);
     }
+}
+
+/// On the rocket on its way up, with the goals before that behind it.
+fn on_the_way_up() -> World {
+    let mut world = liftoff();
+    let hold = world.tuning.hold_time.to_num::<u32>() * 60 + 5;
+    idle(&mut world, hold, |_| {});
+    world.mechs[0].position = Vec3Fp::ints(0, 152, 118);
+    world.mechs[0].velocity = Vec3Fp::ZERO;
+    while goal(&world) < 2 {
+        idle(&mut world, 1, |_| {});
+        assert!(world.tick < 60 * 120, "it never lifts off");
+    }
+    world
+}
+
+#[test]
+fn every_kind_of_mech_can_win() {
+    std::thread::scope(|scope| {
+        for (name, mech) in mechs() {
+            scope.spawn(move || {
+                let won = (1..=8).map(|seed| play(seed, mech)).find(|run| outcome(&run.world) == Some(Outcome::Won));
+                let run = won.unwrap_or_else(|| panic!("{name} never wins"));
+                assert_eq!(run.goals.len(), MissionKind::Liftoff.goals().len(), "{name}");
+                assert!(run.world.rocket().unwrap().hull > 0, "{name}");
+            });
+        }
+    });
+}
+
+#[test]
+fn a_rocket_that_nobody_defends_is_lost_and_doesnt_leave_without_the_player() {
+    let mut world = liftoff();
+    let far = world.mechs[0].position + Vec3Fp::ints(0, 0, 500);
+    while outcome(&world).is_none() {
+        world.mechs[0].position = far;
+        idle(&mut world, 1, |_| {});
+        assert!(goal(&world) < 2, "it left without the player");
+        assert!(world.tick < 60 * 60 * 5, "nothing ever comes of it");
+    }
+    assert_eq!(outcome(&world), Some(Outcome::Lost));
+    assert_eq!(world.rocket().unwrap().hull, 0);
+}
+
+#[test]
+fn whoever_falls_off_is_thrown_back_up() {
+    let mut world = on_the_way_up();
+    world.mechs[0].position = Vec3Fp::ints(0, 120, 240);
+    let mut thrown = false;
+    let mut back = false;
+    idle(&mut world, 60 * 12, |world| {
+        thrown |= world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::Backwash { .. }));
+        back |= thrown && world.mechs[0].grounded && world.mechs[0].position.y >= 148;
+    });
+    assert!(thrown, "it fell for good");
+    assert!(back, "it never got back on a deck");
+}
+
+#[test]
+fn the_ground_is_gone_once_it_lifts_off() {
+    let mut world = on_the_way_up();
+    idle(&mut world, 5, |_| {});
+    let launch = world.rocket().unwrap();
+    assert!(launch.lifted.is_some() && launch.height(world.tick + 600) > launch.height(world.tick + 60));
+    let goals = MissionKind::Liftoff.goals();
+    assert_eq!(goals.iter().filter_map(|goal| goal.step).collect::<Vec<_>>(), [
+        Step::Ignites,
+        Step::LiftsOff,
+        Step::DropsBoosters,
+        Step::Floats
+    ]);
+    // Nobody who was down there comes along.
+    let first = world.first_fixture();
+    assert!((2..first).all(|unit| !world.unit(unit).alive || world.unit(unit).position.y > Fp::ZERO));
+}
+
+#[test]
+fn it_goes_the_same_way_again_from_any_moment() {
+    let mut world = liftoff();
+    let (mut pilot, mut rival) = (Pilot::new(3), Bot::new(53, 0x8000));
+    let mut saved = Vec::new();
+    let mut sums = Vec::new();
+    while outcome(&world).is_none() && world.tick < 60 * 240 {
+        if world.tick.is_multiple_of(1_500) {
+            saved.push((world.clone(), pilot.clone(), rival.clone()));
+        }
+        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        world.step(&inputs);
+        sums.push(world.checksum());
+    }
+    assert!(goal(&world) >= 4, "the run is too short to say much");
+    std::thread::scope(|scope| {
+        for (mut world, mut pilot, mut rival) in saved {
+            let sums = &sums;
+            scope.spawn(move || {
+                for _ in 0..1_700.min(sums.len() - world.tick as usize) {
+                    let inputs = [pilot.think(&world), rival.think(&world, 1)];
+                    world.step(&inputs);
+                    assert_eq!(world.checksum(), sums[world.tick as usize - 1], "tick {}", world.tick);
+                }
+            });
+        }
+    });
 }

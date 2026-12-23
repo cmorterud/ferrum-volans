@@ -227,7 +227,7 @@ const LIFTOFF: &[Goal] = &[
         objective: Objective::Destroy(FixtureKind::Generator),
         order: "BREAK THE BLOCKADE",
         gap: Some(75),
-        rival: Some(600),
+        rival: Some(1_320),
         step: Some(Step::Floats),
         ..PLAIN
     },

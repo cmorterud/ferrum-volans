@@ -149,6 +149,12 @@ impl Pilot {
         self.climbs = near && !over && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
         if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
+        } else if near && mech.grounded && world.rocket().is_some_and(|launch| launch.lifted.is_some()) {
+            // It defends itself until its engines are full again.
+            let fights = self.bot.think(world, 0);
+            let mut input = self.stay_aboard(world, fights);
+            input.buttons = input.buttons.without(Buttons::QUICK_BOOST).without(Buttons::JUMP);
+            return input;
         }
         input
     }

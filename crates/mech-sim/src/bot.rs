@@ -294,7 +294,6 @@ impl Bot {
     /// Lets go of a reprisal once it has somebody in front of it, near enough that not all of it can be dodged. On the
     /// lower levels it takes a while to think of it.
     fn strike_back(&mut self, world: &World, me: usize, far: Fp, habits: &Habits, input: &mut Input) {
-        const NEAR: Fp = fp_int(420);
         let mech = &world.mechs[me];
         if !mech.nerve_ready() {
             self.nerve_in = None;
@@ -306,7 +305,7 @@ impl Bot {
             Some(left) => left.saturating_sub(1),
         };
         self.nerve_in = Some(left);
-        if left == 0 && self.lull == 0 && mech.locked && far < NEAR && !mech.held.has(Buttons::REPRISAL) {
+        if left == 0 && self.lull == 0 && mech.locked && far < Weapon::Spear.range() && !mech.held.has(Buttons::REPRISAL) {
             input.buttons = input.buttons.with(Buttons::REPRISAL);
         }
     }
@@ -343,24 +342,14 @@ impl Bot {
         });
         // It waits for a lock: a shot without one is a guess.
         for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
-            let (reaches, slow) = match mech.loadout.weapon(slot) {
-                Weapon::Cannon => (true, 1),
-                Weapon::Missile => (true, 3),
-                Weapon::Plasma => (far < 420, 2),
-                Weapon::Rotary => (far < 600, 2),
-                Weapon::Shell => (true, 1),
-                Weapon::Beam => (far < 800, 1),
-                Weapon::Rail => (true, 1),
-                Weapon::Arc => (far < 260, 1),
-                Weapon::Fan => (far < 300, 2),
-                Weapon::Drone => (far < 600, 2),
-                // Up when something is coming.
-                Weapon::Ward => (far < 450 && threatened(world, me), 1),
-                Weapon::Scatter => (far < 120, 1),
-                Weapon::Rocket => (far < 420, 3),
-                Weapon::Mortar => (far < 700, 3),
-                Weapon::Cluster | Weapon::Bomblet | Weapon::Spear => (true, 1),
+            let weapon = mech.loadout.weapon(slot);
+            let slow = match weapon {
+                Weapon::Missile | Weapon::Rocket | Weapon::Mortar => 3,
+                Weapon::Plasma | Weapon::Rotary | Weapon::Fan | Weapon::Drone => 2,
+                _ => 1,
             };
+            // A shield goes up when something is coming.
+            let reaches = far < weapon.range() && (weapon != Weapon::Ward || threatened(world, me));
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
             let busy = match mech.loadout.weapon(slot) {

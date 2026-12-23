@@ -239,8 +239,8 @@ fn show(
     }
 }
 
-fn name_key(pads: Query<(), With<Gamepad>>, mut name: Single<&mut Text, With<KeyName>>) {
-    let words = if pads.is_empty() { "V" } else { "V or L3+R3" };
+fn name_key(controls: Res<Controls>, mut name: Single<&mut Text, With<KeyName>>) {
+    let words = if controls.on_pad { "L3 + R3" } else { "V" };
     if name.0 != words {
         name.0 = words.into();
     }

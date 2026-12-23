@@ -11,6 +11,7 @@ use crate::combat::Sides;
 use crate::design::{Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
 use crate::fortress;
+use crate::light;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
@@ -195,6 +196,7 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
+    commands.run_system_cached(light::rehearse);
     scenery.workshop.rehearse(&mut commands, root);
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));
 }

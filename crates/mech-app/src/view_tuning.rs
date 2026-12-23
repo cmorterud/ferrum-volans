@@ -59,6 +59,7 @@ view_tuning! {
     invert_y = 0.0, 0.0 ..= 1.0 by 1.0 "", "1 makes up look down";
     track_rate = 7.0, 0.5 ..= 30.0 by 0.5 "/s", "How hard the view follows a locked target, with tracking on";
     rumble = 1.0, 0.0 ..= 1.0 by 0.1 "x", "Controller rumble";
+    weapon_hints = 8.0, 0.0 ..= 60.0 by 1.0 "s", "A weapon that could have been fired for this long gets a word. 0 is never";
     fov = 58.0, 30.0 ..= 100.0 by 1.0 "deg", "Vertical field of view, standing still";
     fov_boost = 7.0, 0.0 ..= 40.0 by 1.0 "deg", "Extra at boost speed";
     fov_burn = 24.0, 0.0 ..= 60.0 by 2.0 "deg", "Extra at afterburner speed";

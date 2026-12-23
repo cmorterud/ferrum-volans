@@ -421,6 +421,14 @@ impl Arena {
         self.hulks.iter().filter(|hulk| !hulk.level)
     }
 
+    /// The same arena with these in place of the metal blocks and the ice that it has.
+    pub(crate) fn with_solids(mut self, solids: Vec<Solid>) -> Self {
+        // The ice comes last, and none of it was touched.
+        self.first_ice = solids.len() - (self.solids.len() - self.first_ice);
+        let props = std::mem::take(&mut self.props);
+        Self { solids, ..self }.with_props(props)
+    }
+
     pub fn props(&self) -> &[Prop] {
         &self.props
     }

@@ -26,6 +26,16 @@ const PACE: f32 = 15.0;
 #[derive(Component)]
 pub struct Piece(usize, Part);
 
+impl Piece {
+    pub fn of(&self) -> usize {
+        self.0
+    }
+
+    pub fn part(&self) -> Part {
+        self.1
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Part {
     Hull,

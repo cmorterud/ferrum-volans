@@ -22,6 +22,7 @@ use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::props_art;
+use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks;
@@ -932,6 +933,7 @@ fn pose(
     mut owed: ResMut<Owed>,
     mut effects: ResMut<Fx>,
     view: Res<ViewTuning>,
+    severed: Res<Severed>,
     mut bodies: Query<(&mut Drawn, &mut Body)>,
 ) {
     let seconds = time.delta_secs();
@@ -1018,6 +1020,7 @@ fn pose(
                     body.flash = 0.6;
                     fx.explosion(shown.position + Vec3::Y * 12.0, 15.0, &mut spray.dice);
                 }
+                EventKind::Destroyed { .. } if severed.just_now(*index) => {}
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {

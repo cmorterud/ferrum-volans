@@ -118,7 +118,7 @@ impl Loose {
     }
 
     /// The first solid that a place is inside of, as the way out and how far.
-    fn way_out(&self, at: Vec3) -> Option<(Vec3, f32)> {
+    pub(crate) fn way_out(&self, at: Vec3) -> Option<(Vec3, f32)> {
         if at.y < self.floor {
             return Some((Vec3::Y, self.floor - at.y));
         }

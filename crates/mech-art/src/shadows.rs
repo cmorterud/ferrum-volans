@@ -56,6 +56,21 @@ impl Shapes {
     }
 }
 
+impl Shapes {
+    /// What all of them are drawn with.
+    pub(crate) fn paint(&mut self, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+        // Only the far side of a shape casts. The near side is not exactly where the model's is, and
+        // would shade it in patches.
+        let paint = || materials.add(StandardMaterial { cull_mode: Some(Face::Front), ..default() });
+        self.paint.get_or_insert_with(paint).clone()
+    }
+}
+
+/// A shape that casts a shadow and is seen by nobody.
+pub(crate) fn cast(shape: Handle<Mesh>, paint: Handle<StandardMaterial>) -> impl Bundle {
+    (Caster, Mesh3d(shape), MeshMaterial3d(paint), RenderLayers::layer(LAYER))
+}
+
 /// What gives new things their shapes. Before it has, they still cast shadows of their own.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TakeOver;
@@ -98,12 +113,7 @@ pub(crate) fn take_over(
     }
     // Those of a place that was left.
     shapes.made.retain(|of, _| of.iter().all(|mesh| meshes.contains(*mesh)));
-    let paint = shapes.paint.get_or_insert_with(|| {
-        // Only the far side of a shape casts. The near side is not exactly where the model's is, and
-        // would shade it in patches.
-        materials.add(StandardMaterial { cull_mode: Some(Face::Front), ..default() })
-    });
-    let paint = paint.clone();
+    let paint = shapes.paint(&mut materials);
     for ((parent, _), (place, mut parts)) in things {
         parts.sort_unstable_by_key(|(_, mesh)| *mesh);
         let of: Vec<_> = parts.iter().map(|(_, mesh)| *mesh).collect();
@@ -111,14 +121,13 @@ pub(crate) fn take_over(
         for (part, _) in parts {
             commands.entity(part).insert(NotShadowCaster);
         }
-        let shape = (Caster, Mesh3d(shape), MeshMaterial3d(paint.clone()), RenderLayers::layer(LAYER));
-        commands.spawn((shape, place, ChildOf(parent)));
+        commands.spawn((cast(shape, paint.clone()), place, ChildOf(parent)));
     }
 }
 
 /// One mesh with the outline of several and few of their triangles: all corners that lie in one
 /// small cell become the one furthest out. Nothing if they hold no triangles that can be read.
-fn simple<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Option<Mesh> {
+pub(crate) fn simple<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Option<Mesh> {
     let (mut corners, mut triangles) = (Vec::<Vec3>::new(), Vec::<[u32; 3]>::new());
     for mesh in parts {
         let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };

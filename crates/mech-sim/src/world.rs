@@ -1,7 +1,7 @@
 //! The whole simulated state and its one operation: step.
 
 use crate::aces::Rival;
-use crate::arena::Arena;
+use crate::arena::{Arena, Solid};
 use crate::beam::Beam;
 use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
@@ -299,6 +299,11 @@ pub enum EventKind {
         at: Vec3Fp,
         way: Vec3Fp,
     },
+    /// This mech blasted a hole into a building. `way` is the way that it went in.
+    WallBroken {
+        hole: Solid,
+        way: Vec3Fp,
+    },
 }
 
 /// Cloning copies everything that changes; the arena is shared.
@@ -322,6 +327,10 @@ pub struct World {
     pub mission: Option<Mission>,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
+    /// Whether heavy weapons blast holes into buildings, and those that they have. The arena is no longer the one
+    /// that it began as then.
+    pub walls_break: bool,
+    pub holes: Vec<Solid>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
     /// Every flare that burns, oldest first.
@@ -360,6 +369,8 @@ impl World {
             battle: None,
             mission: None,
             props,
+            walls_break: false,
+            holes: Vec::new(),
             projectiles: Vec::new(),
             flares: Vec::new(),
             drones: Vec::new(),
@@ -581,6 +592,11 @@ impl World {
         for PropState { damage, broken, fuse, lit_by } in &self.props {
             sum.fp(*damage);
             sum.add(i64::from(*broken) << 32 | i64::from(*fuse) << 8 | i64::from(*lit_by));
+        }
+        // What is left of the buildings follows from the holes, in their order.
+        for Solid { min, max } in &self.holes {
+            sum.vec3(*min);
+            sum.vec3(*max);
         }
         if let Some(battle) = &self.battle {
             battle.add_to(&mut sum);

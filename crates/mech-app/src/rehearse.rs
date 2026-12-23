@@ -20,7 +20,7 @@ use mech_art::places::{
 };
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
-use mech_art::{cloak::ClothMaterial, fx::FxMaterial, heavens::HeavensMaterial, sky::EarthMaterial};
+use mech_art::{cloak::ClothMaterial, fx::FxMaterial, heavens::HeavensMaterial, severed::CutMaterial, sky::EarthMaterial};
 
 const TINY: f32 = 1e-4;
 
@@ -36,6 +36,7 @@ pub fn plugin(app: &mut App) {
                 all::<FrostMaterial>,
                 all::<FxMaterial>,
                 all::<ClothMaterial>,
+                all::<CutMaterial>,
             ),
             (all::<EarthMaterial>, all::<HeavensMaterial>, all::<places::SteamMaterial>),
             (all::<drum::DrumMaterial>, all::<drum::GaleMaterial>, all::<refinery::CloudMaterial>),

@@ -59,6 +59,21 @@ struct Gash {
     age: f32,
 }
 
+impl Edges {
+    /// The plane that somebody's blade went through in the last so many seconds, as a place on it and the way out of it, and
+    /// the way that the blade went.
+    pub fn swept(&self, by: usize, seconds: f32) -> Option<(Vec3, Vec3, Vec3)> {
+        let strokes = &self.each.get(by)?.strokes;
+        let last = strokes.back()?;
+        let first = strokes.iter().find(|stroke| stroke.age <= seconds)?;
+        let tip = |stroke: &Stroke| stroke.root + stroke.way * stroke.long;
+        let way = (tip(last) - tip(first)).normalize_or(last.edge);
+        // One that hardly turned was pushed along its edge.
+        let out = if first.way.angle_between(last.way) > 0.3 { first.way.cross(last.way) } else { last.way.cross(last.edge) };
+        Some((last.root, out.normalize_or(Vec3::Y), way))
+    }
+}
+
 #[derive(Component)]
 struct Lamp(usize);
 

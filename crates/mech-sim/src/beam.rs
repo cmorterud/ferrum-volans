@@ -152,6 +152,9 @@ impl World {
         if !bites {
             return;
         }
+        if wall.is_some_and(|(_, prop)| prop.is_none()) {
+            self.break_wall(index, weapon, to, way);
+        }
         let damage = self.sped_up(index, damage);
         self.pass_line(index, from, line.scaled(share), weapon.radius(), damage);
         self.hurt_drones_along(self.side(index), from, line.scaled(share), damage);

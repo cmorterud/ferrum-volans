@@ -14,6 +14,7 @@ use crate::firebrand::{self, Edges};
 use crate::great_cannon;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::sever::Severed;
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
 use bevy::asset::RenderAssetUsages;
@@ -716,6 +717,7 @@ fn react(
     sides: Sides,
     shown: Res<Shown>,
     look: Res<look::Look>,
+    severed: Res<Severed>,
 ) {
     // The detailed look has its own for each weapon and surface, in strikes.rs.
     let detailed = look.shown == Style::Art;
@@ -830,7 +832,7 @@ fn react(
             }
             // A light mech goes up in one blast. The detailed look has its own.
             // What a base is defended by has its own as well (fortress.rs).
-            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() => {}
+            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
                 if !detailed {
                     let at = shown.0[event.mech].position + Vec3::Y * 6.0;

@@ -465,6 +465,18 @@ pub struct Mech {
     four: Option<(Four, [[usize; 3]; 4])>,
 }
 
+/// A part of a mech as it stands: see [`Mech::joints`].
+pub struct Jointed {
+    pub entity: Entity,
+    pub place: Transform,
+    /// Which of the others it hangs from.
+    pub parent: Option<usize>,
+    /// Where the joint is.
+    pub at: Vec3,
+    /// The box round it, in its own space. Nothing for what is too thin to be hit.
+    pub bounds: Option<(Vec3, Vec3)>,
+}
+
 /// The lower end of something that hangs down this far.
 fn end_of(n: &Node, low: f32) -> Vec3 {
     n.world.transform_point3(Vec3::Y * low)
@@ -1545,6 +1557,25 @@ impl Mech {
         });
         let cloak = self.cloak.as_ref().map(|cloak| (CLOAK, cloak.entity, Transform::from_translation(self.at)));
         parts.chain(cloak)
+    }
+
+    /// Every part that can be seen, as a rigid thing on a joint, for whoever takes the mech apart.
+    pub fn joints(&self) -> Vec<Jointed> {
+        let seen: Vec<usize> = (0..self.nodes.len()).filter(|&i| !self.is_away(&self.nodes[i])).collect();
+        let place = |i: &usize| seen.iter().position(|other| other == i);
+        let joint = |&i: &usize| {
+            let n = &self.nodes[i];
+            let mut place_of = Transform::from_matrix(Mat4::from(n.world));
+            place_of.scale *= n.bulk;
+            Jointed {
+                entity: n.entity,
+                place: place_of,
+                parent: n.parent.as_ref().and_then(place),
+                at: n.world.translation.into(),
+                bounds: n.shape.bounds(),
+            }
+        };
+        seen.iter().map(joint).collect()
     }
 
     /// How damaged a part is, from 0 to 1.

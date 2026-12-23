@@ -11,6 +11,7 @@ use crate::menu::Menu;
 use crate::mission;
 use crate::panel;
 use crate::resolution::Backdrop;
+use crate::sever::Severed;
 use crate::sim::Sim;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -50,12 +51,14 @@ fn put_away(
     bare: Res<Bare>,
     controls: Res<Controls>,
     sim: Option<Res<Sim>>,
+    severed: Option<Res<Severed>>,
     mut others: Query<
         (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
         (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
     >,
 ) {
-    let away = editor.is_open() || menu.is_open() || controls.away || bare.0;
+    let cut = severed.is_some_and(|severed| severed.is_shown());
+    let away = editor.is_open() || menu.is_open() || controls.away || bare.0 || cut;
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
     // And only how it ended, once there is no mech left to look at.

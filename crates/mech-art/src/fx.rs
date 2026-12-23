@@ -187,6 +187,8 @@ pub struct Fx {
     pub floor: f32,
     /// In open space nothing falls, whatever it weighs.
     pub weightless: bool,
+    /// There is nothing below, not even a deck that smoke and light would end at.
+    pub bottomless: bool,
 }
 
 impl Fx {
@@ -533,10 +535,11 @@ impl Material for FxMaterial {
 #[derive(Component)]
 pub struct FxMesh;
 
+/// Stands for how softly it fades into the ground where there is none. The shader knows it too.
+const NO_GROUND: f32 = 200.0;
+
 /// One mesh of these, drawn in this order.
-fn mesh_of(quads: &[([Vec3; 4], Sprite)], order: &[(f32, u32)], in_space: bool) -> Mesh {
-    /// Says that there is no ground.
-    const NO_GROUND: f32 = 4_096.0;
+fn mesh_of(quads: &[([Vec3; 4], Sprite)], order: &[(f32, u32)], bottomless: bool) -> Mesh {
     // Never empty, so there is always a mesh to draw.
     let n = order.len().max(1);
     let (mut p, mut nrm, mut uv, mut uvb, mut col, mut idx) = (
@@ -556,7 +559,7 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)], order: &[(f32, u32)], in_space: bool) 
             uv.push([if k == 0 || k == 3 { 0.0 } else { 1.0 }, end]);
             // How many eighths of a meter over the ground it fades out in, so that the ground
             // doesn't cut it off along a line.
-            let soft = if in_space {
+            let soft = if bottomless {
                 NO_GROUND
             } else if matches!(s.shape, Shape::Billboard(_)) {
                 (s.size * 0.5).min(if s.kind == Kind::Glow { 14.0 } else { 4.0 }) * 8.0
@@ -658,7 +661,7 @@ pub fn draw(
     for ribbon in std::mem::take(&mut fx.ribbons) {
         ribbon.quads(eye, &mut quads);
     }
-    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads, &farthest_first(&quads, eye), fx.weightless));
+    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads, &farthest_first(&quads, eye), fx.bottomless));
 }
 
 #[cfg(test)]

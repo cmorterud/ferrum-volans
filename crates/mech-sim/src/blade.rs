@@ -145,6 +145,16 @@ impl Mech {
 }
 
 impl World {
+    /// In a duel of nothing but blades the rival winds up for longer, or nobody could answer it.
+    pub(crate) fn slow_the_rival(&mut self) {
+        if self.blades_only()
+            && let Some(rig) = self.rigs.get_mut(1)
+        {
+            rig.body.lunge_windup = rig.body.lunge_windup.max(self.tuning.duel_windup);
+            rig.body.sweep_windup = rig.body.sweep_windup.max(self.tuning.duel_windup * 3 / 4);
+        }
+    }
+
     /// Takes this share of a whole blade's heat off it, and does nothing to one that isn't burning.
     pub fn cool_blade(&mut self, index: usize, share: Fp) {
         let blade = &mut self.mechs[index].blade;
@@ -162,6 +172,7 @@ impl World {
     pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
         let needs_hand = self.needs_its_hand(index);
+        let never_out = self.blades_only();
         let mech = &mut self.mechs[index];
         let ready = mech.blade_ready(&tuning) && !needs_hand;
         let staggered = mech.stagger_ticks > 0;
@@ -169,7 +180,12 @@ impl World {
         let blade = &mut mech.blade;
         blade.wait = blade.wait.saturating_sub(1);
         blade.shift = blade.shift.saturating_sub(1);
-        let endless = tuning.blade_endless > 0;
+        let endless = never_out || tuning.blade_endless > 0;
+        if never_out {
+            // Whatever knocked it out of the mech's hand, it is back.
+            (blade.stance, blade.shift) = (Stance::Drawn, 0);
+        }
+        let pressed = pressed && !never_out;
         if blade.reels > 0 {
             blade.reels -= 1;
             if blade.reels == 0 && endless {
@@ -570,7 +586,7 @@ impl World {
         mech.stagger_ticks = reels;
         mech.blade.reels = reels;
         self.tell(index, EventKind::GuardBroken { by });
-        if tuning.blade_endless == 0 {
+        if tuning.blade_endless == 0 && !self.blades_only() {
             self.stow_blade(index, tuning.blade_vent, true);
         }
     }

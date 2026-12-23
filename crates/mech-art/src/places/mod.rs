@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod black_hole;
+pub mod candlemas;
 pub mod cape;
 pub mod drift;
 pub mod drum;
@@ -59,6 +60,8 @@ pub enum Place {
     Cape,
     /// A fortress ship that is falling to Earth.
     Gravamen,
+    /// The halls of a ship that burns.
+    Candlemas,
 }
 
 impl Place {
@@ -77,6 +80,7 @@ impl Place {
             Self::Drift => (Some("drift.glb"), &drift::PICTURES),
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
+            Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -99,6 +103,7 @@ impl Place {
             Self::Drift => drift::sun(),
             Self::Cape => cape::sun(),
             Self::Gravamen => gravamen::sun(),
+            Self::Candlemas => candlemas::sun(),
         }
     }
 }
@@ -117,6 +122,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         cape::paint(name, textures)
     } else if textures.has(&gravamen::PICTURES) {
         gravamen::paint(name, textures)
+    } else if textures.has(&candlemas::PICTURES) {
+        candlemas::paint(name, textures)
     } else {
         headlong::paint(name, textures)
     }
@@ -153,6 +160,8 @@ pub struct Arena {
     pub sections: Vec<gravamen::Section>,
     /// The fires of its drives.
     pub plumes: Vec<gravamen::Plume>,
+    /// The ship that burns, if this is one.
+    pub ship: Option<candlemas::Ship>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -288,6 +297,7 @@ pub struct Scenery<'w> {
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
+    blaze: ResMut<'w, Assets<candlemas::BlazeMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -315,6 +325,7 @@ impl Scenery<'_> {
             Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
             Place::Cape => cape::raise(self, commands, parent, blocks),
             Place::Gravamen => gravamen::raise(self, commands, parent, arena),
+            Place::Candlemas => candlemas::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

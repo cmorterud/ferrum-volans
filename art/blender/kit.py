@@ -77,6 +77,12 @@ SLOTS = [
     "grave_trim", # its bands, like tarnished brass
     "grave_lit",  # its windows
     "grave_hot",  # its drives, its heart, and wherever it is torn open
+    "candle",     # the burning ship's pale plates and ribs
+    "candle_dark", # its iron
+    "candle_deck", # what is walked on
+    "candle_trim", # its brass
+    "candle_lit", # its lamps
+    "candle_hot", # where the fire shows
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

@@ -49,7 +49,7 @@ fn burning(usual: vec3<f32>, color: vec3<f32>) -> vec3<f32> {
 
 // in.color is the light it gives (rgb) and how much it hides (a).
 // in.uv_b is the kind, with a seed in its fraction, and the age from 0 to 1 on top of how many
-// eighths of a meter it takes to fade into the ground. 4096 is where there is no ground.
+// eighths of a meter it takes to fade into the ground: 200 where there is none, as fx.rs has it.
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let kind = u32(floor(in.uv_b.x));
@@ -59,7 +59,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let q = in.uv * 2.0 - 1.0;
     let r = length(q);
     let level = log2(max(length(dpdx(q)), length(dpdy(q))) * 64.0);
-    let ground = select(clamp(in.world_position.y * 8.0 / max(soft, 0.01), 0.0, 1.0), 1.0, soft >= 4096.0);
+    let ground = select(clamp(in.world_position.y * 8.0 / max(soft, 0.01), 0.0, 1.0), 1.0, soft > 199.0);
     if kind == 0u {
         // Glow.
         let g = max(0.0, (exp(-r * r * 9.0) + 0.22 * exp(-r * 4.0)) * (1.0 - r * r)) * ground;

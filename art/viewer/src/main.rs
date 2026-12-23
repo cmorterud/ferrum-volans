@@ -5,7 +5,8 @@
 //!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
 //!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
-//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck
+//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
+//!                                                                or with `ice` or `ice-wall` after it, ice
 
 mod ideas;
 mod range;
@@ -181,7 +182,8 @@ fn furnish(
     } else {
         let place = place_of(name);
         fx.sun = place.sun();
-        let arena = if on_range { Arena { blocks: vec![range::wall()], ..default() } } else { stand(place) };
+        let arena =
+            if on_range { Arena { blocks: vec![range::wall(place == Place::Shipfall)], ..default() } } else { stand(place) };
         debris.set_solids(arena.blocks.iter().map(|block| (block.min, block.max)));
         scenery.raise(&mut commands, root, place, &Arena { half: 1000.0, ..arena });
         if place == Place::Colony && !on_range {
@@ -208,7 +210,7 @@ fn furnish(
 
 /// The place a picture is of.
 fn place_of(name: &str) -> Place {
-    if name.starts_with("shipfall") { Place::Shipfall } else { Place::Colony }
+    if name.starts_with("shipfall") || name.starts_with("range ice") { Place::Shipfall } else { Place::Colony }
 }
 
 /// What the simulation has standing there. The colony's own scenes have landmarks instead.

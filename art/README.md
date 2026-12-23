@@ -27,6 +27,7 @@ It can also draw without a window, which works on a machine with no graphics car
 
 `range` fires every weapon at a mech, a wall and the deck and saves pictures of the hits and of the
 scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that one.
+`ice` and `ice-wall` are only drawn by name, because they are in another place.
 
 Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
 Shots of places that are only ideas so far: drum, tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:

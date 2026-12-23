@@ -2,7 +2,7 @@
 
 use crate::ROOT;
 use crate::kit::{Kit, Wanted};
-use crate::mech::{Mech, Piece};
+use crate::mech::{Drive, Mech, Piece};
 use crate::places::Own;
 use crate::scars::Scars;
 use crate::shape::Shape;
@@ -25,6 +25,8 @@ use std::sync::Arc;
 pub struct Models {
     mech: Handle<Gltf>,
     parts: Handle<Gltf>,
+    /// The weapons that take both hands.
+    great: Handle<Gltf>,
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
@@ -72,6 +74,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
     commands.insert_resource(Models {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
         parts: assets.load(format!("{ROOT}/models/parts.glb")),
+        great: assets.load(format!("{ROOT}/models/great.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
@@ -102,7 +105,7 @@ pub fn prepare(
     }
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let files = [&models.mech, &models.parts, &models.colony, &models.arena, &models.props];
+        let files = [&models.mech, &models.parts, &models.great, &models.colony, &models.arena, &models.props];
         let ids: Vec<_> =
             files.into_iter().chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
@@ -193,11 +196,11 @@ fn on_the_side_of(name: &str, parent: &str) -> String {
 impl Workshop<'_> {
     /// A mech, under `parent`, made of these parts. Its [`Mech`] is on the entity that comes back.
     pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery, kit: &Kit) -> Entity {
-        let files = [&self.models.mech, &self.models.parts].map(|file| self.gltfs.get(file).expect("loaded"));
+        let files = [&self.models.mech, &self.models.parts, &self.models.great].map(|file| self.gltfs.get(file).expect("loaded"));
         let known = files.map(names);
         let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
-        let mut parents: [HashMap<String, String>; 2] = default();
+        let mut parents: [HashMap<String, String>; 3] = default();
         for (file, parents) in files.iter().zip(&mut parents) {
             for (name, h) in &file.named_nodes {
                 for child in &self.nodes.get(h).expect("loaded").children {
@@ -207,9 +210,15 @@ impl Workshop<'_> {
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
-        let [default, own] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        for Wanted { own, model, name, build } in kit.pieces(default, own) {
-            let from = usize::from(own);
+        let [default, parts, great] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        for Wanted { own, model, name, build } in kit.pieces(default, parts.chain(great)) {
+            let from = if !own {
+                0
+            } else if files[1].named_nodes.contains_key(model.as_str()) {
+                1
+            } else {
+                2
+            };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
             for p in node.mesh.as_ref().and_then(|m| self.gmeshes.get(m)).into_iter().flat_map(|m| &m.primitives) {
@@ -244,6 +253,47 @@ impl Workshop<'_> {
         }
         commands.entity(owner).insert(Mech::new(pieces));
         owner
+    }
+
+    /// A mech that never moves again, for scenery: one mesh for each of its materials, by name. It faces -z.
+    /// Pieces whose names begin with one of `lost` are gone.
+    pub fn still(&self, kit: &Kit, drive: Drive, lost: &[&str]) -> Vec<(String, Mesh)> {
+        let files = [&self.models.mech, &self.models.parts].map(|file| self.gltfs.get(file).expect("loaded"));
+        let known = files.map(names);
+        let node = |h: &Handle<GltfNode>| self.nodes.get(h).expect("loaded");
+        let hangs_from = |own: usize, name: &str, model: &str| {
+            let parent = files[own].named_nodes.iter().find(|(_, h)| node(h).children.iter().any(|c| node(c).name == model));
+            parent.map(|(parent, _)| on_the_side_of(name, plain(parent)))
+        };
+        let [default, own] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        let wanted = kit.pieces(default, own);
+        let pieces = wanted.iter().map(|Wanted { own, model, name, build }| Piece {
+            name: name.clone(),
+            parent: hangs_from(usize::from(*own), name, model),
+            rest: node(&files[usize::from(*own)].named_nodes[model.as_str()]).transform.translation,
+            bulk: build.bulk,
+            entity: Entity::PLACEHOLDER,
+            shape: Arc::default(),
+            scars: 0,
+        });
+        let mut mech = Mech::new(pieces.collect());
+        mech.drive = drive;
+        (0..300).for_each(|_| mech.step(1.0 / 60.0));
+        let mut whole: Vec<(String, Mesh)> = Vec::new();
+        for (name, _, place) in mech.placed().filter(|(name, ..)| !lost.iter().any(|lost| name.starts_with(lost))) {
+            let Some(Wanted { own, model, .. }) = wanted.iter().find(|wanted| wanted.name == name) else { continue };
+            let from = usize::from(*own);
+            let mesh = node(&files[from].named_nodes[model.as_str()]).mesh.as_ref().and_then(|mesh| self.gmeshes.get(mesh));
+            for part in mesh.into_iter().flat_map(|mesh| &mesh.primitives) {
+                let slot = slot(&known[from], part);
+                let Some(mesh) = self.meshes.get(&part.mesh).map(|mesh| mesh.clone().transformed_by(place)) else { continue };
+                match whole.iter_mut().find(|(its, _)| its == slot) {
+                    Some((_, all)) => all.merge(&mesh).expect("the pieces of a mech have the same attributes"),
+                    None => whole.push((slot.to_string(), mesh)),
+                }
+            }
+        }
+        whole
     }
 
     /// Colony pieces at the places given, under `parent`.

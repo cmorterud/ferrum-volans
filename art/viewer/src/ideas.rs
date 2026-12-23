@@ -89,7 +89,7 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "glacier-start" => (at + Vec3::new(9.0, 17.0, 36.0), at + Vec3::new(2.0, 24.0, -60.0), 66.0),
         "glacier-edge" => (at + Vec3::new(-24.0, 22.0, 34.0), at + Vec3::new(40.0, -14.0, -60.0), 66.0),
         "glacier-below" => (at + Vec3::new(36.0, 12.0, 8.0), at + Vec3::new(-60.0, 16.0, 14.0), 66.0),
-        "glacier-over" => (at + Vec3::new(-120.0, 50.0, 170.0), at + Vec3::new(30.0, -80.0, -260.0), 60.0),
+        "glacier-over" => (Vec3::new(240.0, 100.0, 610.0), Vec3::new(-105.0, 92.0, -90.0), 60.0),
         _ => (at + Vec3::new(14.0, 10.0, 36.0), at + Vec3::new(5.0, 18.0, -60.0), 62.0),
     }
 }

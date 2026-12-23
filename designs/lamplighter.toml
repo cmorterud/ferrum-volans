@@ -1,0 +1,16 @@
+# One great beam cannon in both hands, and arms that can bear it.
+name = "Lamplighter"
+
+[parts]
+head = "lookout"
+arms = "stonemason"
+right_hand = "solstice"
+shoulders = "hammerfall"
+left_hand = "solstice"
+
+[paint]
+armor = "#c9c4b4"
+accent = "#1f4a5c"
+bone = "#33383c"
+sensor = "#ffd27a"
+wear = 0.45

@@ -38,7 +38,7 @@ def arenas(folder, branch):
     others = {name: runs for name in names if (runs := rounds(folder, f"arena-{name}"))}
     if not others:
         return []
-    lines = ["", "The same run in the branch's other arenas, and a battle:", ""]
+    lines = ["", "The same run in the branch's other arenas, a battle, and a duel with two beam cannons:", ""]
     lines += [f"| | first arena | {' | '.join(others)} |", "|---|---:|" + "---:|" * len(others)]
     for label, column in ROWS:
         cells = [f"{average(values(runs, column)):.2f}" for runs in [branch, *others.values()]]

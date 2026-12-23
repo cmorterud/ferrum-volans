@@ -59,6 +59,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/shipfall.jpg"),
             card: include_bytes!("../../assets/places/shipfall-card.jpg"),
         },
+        Place::Headlong => Showing {
+            name: "Headlong",
+            about: "The back of a starship at full speed, with the stars racing by. Cargo tracks carry a mech along the hull.",
+            from: Vec3::new(-330.0, 210.0, 900.0),
+            to: Vec3::new(60.0, 60.0, 0.0),
+            picture: include_bytes!("../../assets/places/headlong.jpg"),
+            card: include_bytes!("../../assets/places/headlong-card.jpg"),
+        },
         Place::Drum => Showing {
             name: "Drum city",
             about: "A city inside a turning colony, with land overhead. When the hole in the hull opens, it drags in whatever flies.",
@@ -70,8 +78,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Glacier => Showing {
             name: "Glacier",
             about: "Crevasses 56 m deep under an endless dusk, and thin ice over many of them. Keep moving, or it gives way.",
-            from: Vec3::new(330.0, 190.0, 620.0),
-            to: Vec3::new(20.0, 20.0, 30.0),
+            from: Vec3::new(240.0, 140.0, 610.0),
+            to: Vec3::new(-105.0, 88.0, -90.0),
             picture: include_bytes!("../../assets/places/glacier.jpg"),
             card: include_bytes!("../../assets/places/glacier-card.jpg"),
         },

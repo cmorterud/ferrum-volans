@@ -1,7 +1,7 @@
 //! Measures what the mixer makes. Nothing here can tell whether it sounds good.
 
 use mech_sim::{Arena, Bot, Buttons, Fp, Input, Loadout, Place, Slot, TICKS_PER_SECOND, Tuning, World};
-use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, Sound};
+use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, RayLevel, ShipLevel, Sound};
 use std::sync::{Arc, LazyLock};
 
 const RATE: f32 = 48_000.0;
@@ -43,7 +43,7 @@ fn with_engine(engine: EngineLevel) -> Levels {
 
 #[test]
 fn every_sound_is_heard_and_ends_in_silence() {
-    for (index, sound) in Sound::ALL.into_iter().enumerate() {
+    for (index, sound) in Sound::ALL.iter().copied().enumerate() {
         assert_eq!(sound as usize, index, "the list is in order");
         for clip in BANK.versions(sound) {
             let peak = clip.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
@@ -96,7 +96,7 @@ fn a_storm_of_sounds_stays_within_limits() {
     mixer.set(with_engine(EngineLevel { idle: 1.0, burn: 1.0, lift: 1.0, charge: 1.0, after: 1.0, air: 1.0 }));
     let mut samples = Vec::new();
     for turn in 0..60 {
-        for sound in Sound::ALL {
+        for &sound in Sound::ALL {
             mixer.play(Play::here(sound));
             mixer.play(Play::at(sound, [turn as f32 * 7.0 - 200.0, 10.0, -90.0]));
         }
@@ -113,7 +113,7 @@ fn a_storm_of_sounds_stays_within_limits() {
 fn the_players_own_sounds_are_never_lost_in_a_crowd() {
     let mut mixer = ready();
     for turn in 0..200 {
-        for sound in Sound::ALL {
+        for &sound in Sound::ALL {
             mixer.play(Play::at(sound, [30.0, 0.0, -(turn as f32)]));
         }
         run(&mut mixer, 0.01);
@@ -211,18 +211,20 @@ fn a_fight_asks_for_every_kind_of_sound_it_should() {
     let mut guns = Loadout::default();
     guns.set(Slot::RightHand, "millstone").unwrap();
     guns.set(Slot::LeftHand, "bellringer").unwrap();
-    let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[Loadout::default(), guns]);
-    let mut bots: Vec<_> = (0..2).map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw)).collect();
-    let mut director = Director::new(0);
+    let mut great = Loadout::default();
+    great.set(Slot::RightHand, "solstice").unwrap();
     let mut counts = [0; Sound::ALL.len()];
-    for _ in 0..90 * TICKS_PER_SECOND {
-        let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
-        world.step(&inputs);
-        for play in world.events.iter().flat_map(|event| director.hear(&world, event, &EARS)) {
-            counts[play.sound as usize] += 1;
-        }
-        for play in director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32) {
-            counts[play.sound as usize] += 1;
+    for pair in [[Loadout::default(), guns], [great, Loadout::default()]] {
+        let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &pair);
+        let mut bots = [0, 1].map(|index| Bot::new(900 + index as u32, world.mechs[index].aim_yaw));
+        let mut director = Director::new(0);
+        for _ in 0..90 * TICKS_PER_SECOND {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            let heard: Vec<_> = world.events.iter().flat_map(|event| director.hear(&world, event, &EARS)).collect();
+            for play in heard.into_iter().chain(director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32)) {
+                counts[play.sound as usize] += 1;
+            }
         }
     }
     for sound in [
@@ -243,6 +245,9 @@ fn a_fight_asks_for_every_kind_of_sound_it_should() {
         Sound::Round,
         Sound::SpinUp,
         Sound::Shell,
+        Sound::Ray,
+        Sound::Sear,
+        Sound::Vent,
         Sound::Armor,
         Sound::Blast,
         Sound::BigBlast,
@@ -271,6 +276,73 @@ fn the_engines_follow_a_charge_and_a_launch() {
         launched |= engine.after > 0.9 && engine.charge == 0.0;
     }
     assert!(charge > 0.9 && launched, "{charge} {launched}");
+}
+
+/// A ship under way is heard all the time, so it has to stay well under the fight.
+#[test]
+fn a_ship_under_way_is_felt_and_stays_under_the_fight() {
+    let heard = |ship: ShipLevel| {
+        let mut mixer = ready();
+        mixer.set(Levels { ship, ..Levels::default() });
+        run(&mut mixer, 1.5);
+        loudness(&run(&mut mixer, 3.0))
+    };
+    let (still, under_way) = (heard(ShipLevel::default()), heard(ShipLevel { drive: 1.0, track: 0.0 }));
+    let riding = heard(ShipLevel { drive: 1.0, track: 1.0 });
+    assert_eq!(still, 0.0);
+    assert!(under_way > 0.008 && riding > under_way * 1.2, "{under_way} {riding}");
+    let mut mixer = ready();
+    mixer.set(with_engine(EngineLevel { idle: 1.0, burn: 1.0, ..Default::default() }));
+    run(&mut mixer, 1.0);
+    let boost = loudness(&run(&mut mixer, 3.0));
+    assert!(riding < boost * 0.8, "{riding} against {boost}");
+}
+
+#[test]
+fn a_track_is_heard_from_on_it_and_not_from_far_off() {
+    let track = |place: Place, x: i32, y: i32| {
+        let mut world = World::new(place.arena(), Tuning::default(), 2);
+        world.mechs[0].position = mech_sim::Vec3Fp::ints(x, y, 0);
+        Director::new(0).levels(&world, &EARS).ship
+    };
+    assert_eq!(track(Place::Headlong, 170, 0), ShipLevel { drive: 1.0, track: 1.0 });
+    let beside = track(Place::Headlong, 200, 0).track;
+    assert!(beside > 0.3 && beside < 0.9, "{beside}");
+    assert_eq!(track(Place::Headlong, 0, 0).track, 0.0);
+    assert_eq!(track(Place::Headlong, 170, 60).track, 0.0);
+    assert_eq!(track(Place::Colony, 170, 0), ShipLevel::default());
+}
+
+#[test]
+fn a_beam_cannon_hums_louder_until_it_roars_and_then_stops() {
+    let mut loadout = Loadout::default();
+    loadout.set(Slot::RightHand, "solstice").unwrap();
+    let mut world = World::with_loadouts(Arena::flat(1_000), Tuning::default(), &[loadout]);
+    let director = Director::new(0);
+    let (mut charge, mut burnt) = (0.0, 0);
+    for _ in 0..5 * TICKS_PER_SECOND {
+        world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }]);
+        let ray = director.levels(&world, &EARS).rays[0];
+        if burnt == 0 && ray.burn == 0.0 {
+            assert!(ray.charge >= charge);
+            charge = ray.charge;
+        }
+        burnt += u32::from(ray.burn > 0.0);
+    }
+    assert!(charge > 0.9 && (100..150).contains(&burnt), "{charge} {burnt}");
+
+    let ray = |charge, burn| Levels { rays: [RayLevel { charge, burn }, RayLevel::default()], ..Levels::default() };
+    let mut mixer = ready();
+    mixer.set(ray(0.3, 0.0));
+    run(&mut mixer, 0.3);
+    let hum = loudness(&run(&mut mixer, 0.4));
+    mixer.set(ray(0.0, 1.0));
+    run(&mut mixer, 0.1);
+    let roar = loudness(&run(&mut mixer, 0.5));
+    mixer.set(Levels::default());
+    run(&mut mixer, 1.5);
+    let after = loudness(&run(&mut mixer, 0.3));
+    assert!(hum > 0.01 && roar > 2.0 * hum && after < 0.002, "{hum} {roar} {after}");
 }
 
 #[test]

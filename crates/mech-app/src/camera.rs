@@ -84,7 +84,9 @@ struct Chase {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,
-        follow.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching))),
+        follow.in_set(Draw::Camera).run_if(
+            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(candlemas::outside)),
+        ),
     );
 }
 

@@ -88,6 +88,9 @@ pub const LEAVES: usize = 6;
 /// How many things come down, girders first.
 pub const LOOSE: usize = GIRDERS.len() + (PLATES.0 * PLATES.1 * 2) as usize;
 
+/// When the ship breaks in two and then once more, in ticks after the end of the duel.
+pub const BREAKS: [u32; 2] = [330, 440];
+
 /// The arena's prop of one of the things that come down.
 pub fn prop_of(loose: usize) -> usize {
     LEAVES + loose

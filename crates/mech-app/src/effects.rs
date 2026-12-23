@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
+use crate::candlemas;
 use crate::look::{Plain, plain_shows};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
@@ -343,10 +344,11 @@ const REACH: f32 = 150.0;
 
 fn specks(
     camera: Single<&Transform, With<ChaseCamera>>,
-    shown: Res<Shown>,
+    (sim, shown): (Res<Sim>, Res<Shown>),
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
-    let velocity = shown.player().velocity;
+    // The camera out there doesn't fly along with anybody.
+    let velocity = if candlemas::is_outside(&sim) { Vec3::ZERO } else { shown.player().velocity };
     let speed = velocity.length();
     let along = velocity.normalize_or(Vec3::Z);
     let turn = Quat::from_rotation_arc(Vec3::Z, along);

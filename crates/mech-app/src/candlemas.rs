@@ -2,23 +2,32 @@
 //! comes down, and sets off the blasts as the halls go, one after the other, and the ship after them.
 
 use crate::Draw;
+use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Style};
-use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::menu;
+use crate::scene::Sky;
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
-    places::candlemas::{Burning, Ship, lies},
+    places::candlemas::{Burning, Outside, Ship, lies},
 };
 use mech_sim::{EventKind, GROANS, SHAKES, TICKS_PER_SECOND, World, candlemas, hangs_at};
 use std::f32::consts::TAU;
 
 /// How high a girder is as long as it holds, right under the arches of the roof.
 const UP: f32 = 138.0;
-/// Seconds that a leaf of a gate is seen flying, and that the ship's end goes on for.
+/// Seconds that a leaf of a gate is seen flying.
 const LEAF_FLIES: f32 = 2.6;
-const LAST_SECONDS: f32 = 9.0;
+/// Seconds after the duel until it is seen from outside how the ship goes up, and until there is nothing more to see.
+const CUTS: f32 = 1.7;
+pub const ENDS: f32 = 10.2;
+/// Where the ship breaks, along z: ahead of the engines, and behind the last hall.
+const SEAMS: [f32; 2] = [430.0, -390.0];
+/// What the camera takes in out there.
+const FOV: f32 = 42.0;
 /// Blasts that wait for their turn. No more than this many, however much breaks at once.
 const MOST_BLASTS: usize = 120;
 /// How fast the smoke and the light change, per second.
@@ -56,7 +65,22 @@ pub fn plugin(app: &mut App) {
     })
     .init_resource::<Burning>()
     .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
-    .add_systems(Update, (fall_apart, go_off).chain().in_set(Draw::Effects));
+    .add_systems(Update, (fall_apart, fly_off, go_off).chain().in_set(Draw::Effects))
+    .add_systems(Update, look_back.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(outside)));
+}
+
+/// Seconds since the camera has been outside the ship, if it is.
+fn since_outside(world: &World) -> Option<f32> {
+    world.ship_goes().map(|ticks| ticks as f32 / TICKS_PER_SECOND as f32 - CUTS).filter(|since| *since >= 0.0)
+}
+
+/// A run condition: the duel is over, and the ship is seen from far off as it goes up.
+pub fn outside(sim: Res<Sim>) -> bool {
+    is_outside(&sim)
+}
+
+pub fn is_outside(sim: &Sim) -> bool {
+    since_outside(&sim.world).is_some()
 }
 
 /// The ship, if this is a fight in it. It is there without a fight as well, for the menu.
@@ -131,6 +155,7 @@ fn tell(
             *broke = if state.broken { broke.or(Some(since)) } else { None };
         }
     }
+    burning.outside = since_outside(world).map(|since| apart(since + part / TICKS_PER_SECOND as f32));
     let over = world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
     let gone: f32 = blaze.gone().to_num();
     for hall in 0..4 {
@@ -144,8 +169,14 @@ fn tell(
     let last = blaze.is_last();
     burning.front = collapse.front[0] + (front - collapse.front[0]) * part;
     burning.wall = if blaze.hall > 0 || blaze.going > 0 { 1.0 } else { 0.25 + 0.75 * smooth(gone * 1.6) };
-    burning.ring = if last { blaze.ring.to_num() } else { 900.0 };
-    burning.closes = if last { smooth((blaze.total - blaze.left) as f32 / 240.0) * (0.72 + 0.28 * gone) } else { 0.0 };
+    burning.ring = if last || burning.outside.is_some() { blaze.ring.to_num::<f32>() } else { 900.0 };
+    burning.closes = if burning.outside.is_some() {
+        1.0
+    } else if last {
+        smooth((blaze.total - blaze.left) as f32 / 240.0) * (0.72 + 0.28 * gone)
+    } else {
+        0.0
+    };
     // How the light and the air change, a little behind what changes them.
     let ease = if anew { 1.0 } else { 1.0 - (-EASES * time.delta_secs()).exp() };
     let near = (1.0 - (burning.front - shown.player().position.z) / 240.0).clamp(0.0, 1.0) * burning.wall;
@@ -170,6 +201,23 @@ fn tell(
             if girder(index) { comes_down(index, prop, ticks, part, broke.is_some()) } else { drops(index, prop, ticks, broke) }
         })
         .collect();
+}
+
+/// How the ship lies out there, so many seconds after the camera has been put outside.
+fn apart(since: f32) -> Outside {
+    let after = |tick: u32| {
+        let past = (since + CUTS - tick as f32 / TICKS_PER_SECOND as f32).max(0.0);
+        // Something this large takes its time to get going.
+        past * past / (past + 1.2)
+    };
+    let drifts = |middle: f32, along: Vec3, turns: Vec3, past: f32| {
+        let (middle, turn) = (Vec3::new(0.0, 20.0, middle), Quat::from_scaled_axis(turns * past));
+        Transform { translation: middle + along * past - turn * middle, rotation: turn, scale: Vec3::ONE }
+    };
+    let [first, second] = candlemas::BREAKS.map(after);
+    let middle = drifts(20.0, Vec3::new(-10.0, -30.0, 50.0), Vec3::new(-0.065, 0.02, 0.05), second);
+    let stern = drifts(925.0, Vec3::new(-26.0, -34.0, 74.0), Vec3::new(0.08, 0.05, -0.09), first);
+    Outside { burns: 0.12 + 0.88 * smooth(since / 5.5), parts: [stern * middle, middle, Transform::IDENTITY] }
 }
 
 /// All that comes down or flies off, by its place among the props.
@@ -296,7 +344,9 @@ fn fall_apart(
     let over = world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
     if over && !collapse.ended {
         collapse.ended = true;
-        collapse.the_end(blaze.hall, now);
+        if world.ship_goes().is_some() {
+            collapse.the_end(now);
+        }
     }
     // Somewhere something always goes, more and more of it.
     if now > collapse.next && !over {
@@ -381,19 +431,112 @@ impl Collapse {
         }
     }
 
-    /// The ship goes, whoever has won: along both sides at once, and nearer and nearer.
-    fn the_end(&mut self, hall: usize, now: f32) {
-        let hall = candlemas::HALLS[hall];
-        let middle = Vec3::new(0.0, 40.0, (hall.from + hall.to) as f32 / 2.0);
-        for index in 0..70 {
-            let share = index as f32 / 70.0;
+    /// The ship goes: first round whoever is still in it, and then, seen from outside, from the stern to the bow.
+    fn the_end(&mut self, now: f32) {
+        for index in 0..9 {
             let angle = self.dice.unit() * TAU;
-            let out = 178.0 + 150.0 * (1.0 - share);
-            let at = middle + Vec3::new(angle.cos() * out, self.dice.range(-20.0, 110.0), angle.sin() * out * 1.15);
-            let size = self.dice.range(44.0, 100.0) * (0.7 + 0.6 * share);
-            self.blasts.push(Blast { at, size, when: now + 1.1 + LAST_SECONDS * share.sqrt() });
+            let at = Vec3::new(
+                angle.cos() * 176.0,
+                self.dice.range(0.0, 110.0),
+                candlemas::MIDDLE.z.to_num::<f32>() + angle.sin() * 200.0,
+            );
+            let size = self.dice.range(40.0, 80.0);
+            self.blasts.push(Blast { at, size, when: now + 0.6 + 0.12 * index as f32 });
+        }
+        let breaks = candlemas::BREAKS.map(|tick| tick as f32 / TICKS_PER_SECOND as f32);
+        for index in 0..62 {
+            let share = index as f32 / 62.0;
+            let side = if self.dice.unit() < 0.7 { 1.0 } else { -1.0 };
+            let (x, y) =
+                if index % 2 == 0 { (self.dice.range(20.0, 190.0), 200.0) } else { (250.0, self.dice.range(-90.0, 130.0)) };
+            let at = Vec3::new(side * x, y, 1_400.0 - 1_900.0 * share + self.dice.spread(160.0));
+            let size = self.dice.range(26.0, 60.0) * (1.0 + 0.9 * share);
+            self.blasts.push(Blast { at, size, when: now + CUTS + 0.15 + (breaks[1] - CUTS + 0.6) * share.powf(0.7) });
+        }
+        // Where it breaks it goes up from side to side.
+        for (seam, when) in SEAMS.into_iter().zip(breaks) {
+            for index in 0..26 {
+                let angle = index as f32 / 13.0 * TAU + 0.2;
+                let at = Vec3::new(angle.cos() * 215.0, 25.0 + angle.sin() * 165.0, seam + self.dice.spread(60.0));
+                let size = self.dice.range(120.0, 210.0);
+                self.blasts.push(Blast { at, size, when: now + when - 0.12 + 0.045 * index as f32 });
+            }
+            self.blasts.push(Blast { at: Vec3::new(60.0, 60.0, seam), size: 420.0, when: now + when });
+        }
+        // And the last hall after them.
+        for index in 0..8 {
+            let at = Vec3::new(self.dice.spread(190.0), self.dice.range(0.0, 170.0), -420.0 - 55.0 * index as f32);
+            let size = self.dice.range(100.0, 180.0);
+            self.blasts.push(Blast { at, size, when: now + breaks[1] + 0.5 + 0.16 * index as f32 });
         }
     }
+}
+
+/// The two who fought get out of it: a spark each, that leaves a line behind.
+fn fly_off(sim: Res<Sim>, time: Res<Time>, mut fx: ResMut<Fx>, mut dice: Local<Option<Dice>>) {
+    let Some(since) = since_outside(&sim.world) else { return };
+    let dice = dice.get_or_insert(Dice(9));
+    let from = Vec3::new(0.0, 190.0, candlemas::MIDDLE.z.to_num());
+    let ways = [
+        (PLAYER, 1.7, Vec3::new(0.62, 0.52, 0.3), Vec3::new(1.6, 2.6, 5.0)),
+        (1, 0.7, Vec3::new(-0.3, 0.62, -0.7), Vec3::new(5.0, 1.7, 0.6)),
+    ];
+    for (mech, starts, way, color) in ways {
+        let flown = since - starts;
+        // Who has fallen stays in there.
+        if flown < 0.0 || !sim.world.mechs[mech].alive() && mech == PLAYER {
+            continue;
+        }
+        let at = |flown: f32| from + way * (70.0 * flown + 85.0 * flown * flown);
+        let base = Puff {
+            kind: Kind::Glow,
+            born: fx.now,
+            life: 0.05,
+            at: at(flown),
+            velocity: Vec3::ZERO,
+            drag: 0.0,
+            size: Vec2::new(26.0, 20.0),
+            color: color * 1.4,
+            hide: 0.0,
+            seed: dice.unit(),
+            weight: 0.0,
+        };
+        fx.puff(base);
+        let step = time.delta_secs() / 4.0;
+        for index in 0..4 {
+            let at = at((flown - step * index as f32).max(0.0));
+            fx.puff(Puff { life: dice.range(1.1, 1.5), at, size: Vec2::new(7.0, 1.5), color: color * 0.5, ..base });
+        }
+    }
+}
+
+/// The camera stands far off, astern and to one side: the ship from end to end, and the planet that it was on its
+/// way to.
+fn look_back(
+    sim: Res<Sim>,
+    fixed: Res<Time<Fixed>>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
+) {
+    let Some(since) = since_outside(&sim.world) else { return };
+    let since = since + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
+    let part = since / (ENDS - CUTS);
+    let at = Vec3::new(850.0, 420.0, 2_500.0).lerp(Vec3::new(930.0, 540.0, 2_250.0), part);
+    let to = Vec3::new(80.0, 190.0, 150.0);
+    // It arrives out here too, a while after it is seen.
+    let felt = candlemas::BREAKS.map(|tick| {
+        let past = since + CUTS - tick as f32 / TICKS_PER_SECOND as f32 - 0.25;
+        if past < 0.0 { 0.0 } else { (-past * 2.2).exp() }
+    });
+    let force = 0.012 * felt[0].max(felt[1]);
+    let shake = Quat::from_euler(EulerRot::YXZ, (since * 61.0).sin() * force, (since * 73.0).sin() * force, 0.0);
+    let (mut transform, mut projection) = camera.into_inner();
+    *transform = Transform::from_translation(at).looking_at(to, Vec3::Y);
+    transform.rotation *= shake;
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.fov = FOV.to_radians();
+    }
+    sky.translation = at;
 }
 
 fn go_off(

@@ -104,11 +104,13 @@ fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static 
 fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     let mech = sim.player();
     let rig = sim.world.rig(PLAYER);
+    // Whoever has fallen in a duel of blades holds none, but no guns either.
+    let blade = mech.blade.open() || sim.world.blades_only();
     let seconds = |ticks: u16| f32::from(ticks) / TICKS_PER_SECOND as f32;
     let share = |part: f32, whole: mech_sim::Fp| part / whole.to_num::<f32>().max(0.02);
     let loaded = |wait: u16, reload: mech_sim::Fp| 1.0 - share(seconds(wait), reload);
     let (name, color, full, ready, tells) = match spot {
-        Spot::Arm(slot) if mech.blade.open() => {
+        Spot::Arm(slot) if blade => {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
             let near = |reach: mech_sim::Fp| sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= reach);
             let (name, wait, tells) = match slot {
@@ -121,6 +123,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let full = if ready { 1.0 } else { loaded(mech.blade.wait, wait).min(0.99) };
             (name, color, full, ready, tells)
         }
+        // There it is never put away.
+        Spot::Blade if sim.world.blades_only() => return None,
         Spot::Blade => {
             let (name, _, color) = label(Weapon::Blade);
             let (heat, near) = (mech.blade.heat.to_num::<f32>(), rig.body.lunge_reach);
@@ -246,14 +250,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
     };
     let able = mech.alive() && mech.stagger_ticks == 0;
-    Some(Entry {
-        name,
-        key: key(spot, bindings, mech.blade.open()),
-        color,
-        full: full.clamp(0.0, 1.0),
-        ready,
-        tells: tells && able,
-    })
+    Some(Entry { name, key: key(spot, bindings, blade), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
 }
 
 /// How long each weapon has been of use and not used, in seconds, and what is being said about it.

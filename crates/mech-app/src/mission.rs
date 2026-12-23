@@ -4,6 +4,7 @@ use crate::Draw;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
+use crate::candlemas;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
@@ -147,7 +148,17 @@ fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
 /// Whether it ended long enough ago for the words about it.
 fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
-    ended(sim, mission).is_some_and(|since| since > if great { AFTER_GREAT_SHOT } else { AFTER })
+    let after = match sim.world.ship_goes() {
+        Some(_) => candlemas::ENDS,
+        None if great => AFTER_GREAT_SHOT,
+        None => AFTER,
+    };
+    ended(sim, mission).is_some_and(|since| since > after)
+}
+
+/// Whether the words about how it ended are up.
+pub fn told(sim: &Sim) -> bool {
+    sim.world.mission.as_ref().is_some_and(|mission| is_over(sim, mission))
 }
 
 /// Once it is over: from the last goal, or all of it once more.

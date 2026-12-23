@@ -10,7 +10,7 @@
 use crate::blade::Stance;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks};
 use crate::mech::Mech;
-use crate::mission::{Mission, MissionKind, Objective};
+use crate::mission::{Mission, MissionKind, Objective, Outcome};
 use crate::places::candlemas::{self, HALLS, LEAVES, LOOSE, MIDDLE, SPINE, WALL};
 use crate::props::PropKind;
 use crate::tuning::Tuning;
@@ -122,6 +122,13 @@ impl Blaze {
 }
 
 impl World {
+    /// Ticks since the ship began to go up for good: once the duel in it is won, or it has lasted too long.
+    pub fn ship_goes(&self) -> Option<u32> {
+        let mission = self.mission.as_ref()?;
+        let late = mission.blaze.as_ref()?.left == 0;
+        (mission.outcome? == Outcome::Won || late).then(|| self.tick - mission.ended)
+    }
+
     /// How the ship burns, if this is the duel in it.
     pub fn blaze(&self) -> Option<&Blaze> {
         self.mission.as_ref()?.blaze.as_ref()

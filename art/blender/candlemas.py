@@ -650,6 +650,211 @@ def plate(name, seed):
     return finish(p)
 
 
+# The ship from outside ------------------------------------------------------------------------------
+# It is only seen once the duel is over, from more than half a mile off, as it breaks into these three. So this is
+# all silhouette, ribs and rows of windows.
+
+# Half of the way round it, from the top to the keel: x and z.
+AROUND = [(0, 214), (104, 208), (178, 178), (236, 112), (252, 22), (238, -62), (176, -124), (84, -158), (0, -166)]
+# Which face of that is covered with what.
+FACES = ["candle", "candle", "candle", "candle_dark", "candle", "candle_dark", "candle", "candle_dark"]
+
+
+def skin(p, y0, y1, faces, at, burned=0.05):
+    """The hull from y0 to y1. `at` gives the corners all round at one y, from the top on the right to the keel."""
+    count = max(1, round((y1 - y0) / PITCH))
+    for i in range(count):
+        a, b = y0 + (y1 - y0) * i / count, y0 + (y1 - y0) * (i + 1) / count
+        near, far = at(a), at(b)
+        for s in (1, -1):
+            for k in faces:
+                q = [V(s * x, y, z) for (x, z), y in ((near[k], a), (near[k + 1], a), (far[k + 1], b), (far[k], b))]
+                if s < 0:
+                    q.reverse()
+                if (q[0] - q[2]).length < 8 or min((q[0] - q[1]).length, (q[1] - q[2]).length) < 4:
+                    p.add(q, [(0, 1, 2, 3)], "candle_dark", solid=False)
+                    continue
+                # Rows of windows along the flank, and plates everywhere else.
+                panels(p, q if s > 0 else [q[1], q[2], q[3], q[0]], 26.0, 38.0, FACES[k], h=1.8, gap=1.0, gone=burned, other="candle_dark", odds=0.12)
+                if k in (3, 4) or k == 2 and i % 2:
+                    windows(p, q)
+
+
+def windows(p, q):
+    """Rows of windows in a plate of the hull, on five decks."""
+    n = normal_of(q)
+    if n.x * q[0].x < 0:
+        n = -n
+    along = V(0, 1, 0)
+    down = (n.cross(along)).normalized()
+    c = sum(q, V(0, 0, 0)) / 4
+    for row in range(5):
+        for i in range(9):
+            if p.rng.random() < 0.45:
+                continue
+            m = c + down * (row - 2) * 9.5 + along * (i - 4) * 4 + n * 2.2
+            quad = [m - along * 0.8 - down * 1.5, m + along * 0.8 - down * 1.5, m + along * 0.8 + down * 1.5, m - along * 0.8 + down * 1.5]
+            p.add(quad, [(0, 1, 2, 3)], "candle_lit" if p.rng.random() < 0.8 else "candle_hot", solid=False)
+            turn(p, n)
+
+
+def hoop(p, y, at, faces, wide=7.0, proud=9.0, paint="candle"):
+    """A rib that goes all the way round the hull and stands out from it."""
+    ring = at(y)
+    for s in (1, -1):
+        for k in faces:
+            (x0, z0), (x1, z1) = ring[k], ring[k + 1]
+            p.beam((s * x0, y, z0), (s * x1, y, z1), proud * 2, wide, paint, 0.6, up=(0, 1, 0))
+            if k in (2, 3, 4):
+                p.beam((s * x0 * 1.012, y, z0), (s * x1 * 1.012, y, z1), proud * 2 + 2, wide * 0.3, "candle_trim", 0.3, up=(0, 1, 0))
+
+
+def spire(p, x, y, z, wide, high):
+    """A tower on its back, with a point on it, as on a church."""
+    rng, h = p.rng, wide / 2
+    with p.at((x, y, z)):
+        for low, top, share in ((0, high * 0.42, 1.0), (high * 0.42, high * 0.68, 0.74), (high * 0.68, high * 0.8, 0.5)):
+            r = h * share
+            block_box(p, -r + 1.5, r - 1.5, -r + 1.5, r - 1.5, low, top, "candle_dark", 0.6)
+            for turned in (0, 90, 180, 270):
+                with p.at(rot=(0, 0, turned)):
+                    for k in range(3):
+                        a = -r + 2 * r * k / 2
+                        block_box(p, a - 1.5, a + 1.5, r - 2.2, r + 0.8, low, top + 6, "candle", 0.4)
+                    for k in range(4):
+                        # Tall and narrow in the middle of each side, and rows of small ones beside them.
+                        m = r * (-0.76 + 0.24 * k + (0.8 if k > 1 else 0.0))
+                        for level in range(int((top - low) / 8)):
+                            if rng.random() < 0.5:
+                                sheet(p, m - 0.9, m + 0.9, low + 3 + 8 * level, low + 6.4 + 8 * level, r - 1.3, "candle_lit")
+                    for m in (-r * 0.12, r * 0.12):
+                        sheet(p, m - 0.6, m + 0.6, low + (top - low) * 0.15, low + (top - low) * 0.85, r - 1.2, "candle_lit" if rng.random() < 0.6 else "candle_hot")
+            block_box(p, -r - 1, r + 1, -r - 1, r + 1, top - 2, top + 1, "candle_trim", 0.5)
+        r = h * 0.44
+        p.loft([[V(a * r * t, b * r * t, high * (0.8 + 0.2 * (1 - t))) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for t in (1.0, 0.45, 0.04)], "candle")
+        main(p, (0, 0, high * 0.98), (0, 0, high * 1.12), 0.7, "candle_trim", 6)
+
+
+def buttress(p, y, s, at):
+    """A flying one: from the shoulder of the hull out to a pier that stands beside it."""
+    x = 330
+    p.beam((s * 150, y, 192), (s * x, y, 120), 9, 6, "candle", 0.5, up=(0, 1, 0))
+    p.beam((s * 236, y, 30), (s * x, y, 60), 8, 6, "candle", 0.5, up=(0, 1, 0))
+    p.beam((s * 214, y, -92), (s * x, y, -10), 7, 6, "candle_dark", 0.5, up=(0, 1, 0))
+    block_box(p, s * x - 9, s * x + 9, y - 12, y + 12, -40, 150, "candle", 1.0)
+    block_box(p, s * x - 10, s * x + 10, y - 13, y + 13, 112, 118, "candle_trim", 0.6)
+    for z in (0, 32, 64):
+        for w in (-6, 0, 6):
+            block_box(p, s * x - 9.4, s * x + 9.4, y + w - 0.9, y + w + 0.9, z, z + 17, "candle_lit" if p.rng.random() < 0.7 else "recess", 0.0)
+    with p.at((s * x, y, 150)):
+        p.loft([[V(a * 9 * t, b * 12 * t, 62 * (1 - t)) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for t in (1.0, 0.5, 0.05)], "candle_dark")
+
+
+def torn(p, y, way, ring, count=46):
+    """Where it broke: girders and pipes that end in the air, and all of it glowing."""
+    rng = p.rng
+    pts = [V(s * x, y - way * 3, z) for s in (1, -1) for x, z in ring]
+    c = V(0, y - way * 3, 20)
+    order = [V(x, y - way * 3, z) for x, z in ring] + [V(-x, y - way * 3, z) for x, z in reversed(ring[1:-1])]
+    p.add(order + [c], [(i, (i + 1) % len(order), len(order)) for i in range(len(order))], "recess", solid=False)
+    for _ in range(count):
+        at = c.lerp(rng.choice(pts), rng.uniform(0.15, 0.97))
+        out_ = V(rng.uniform(-9, 9), way * rng.uniform(10, 52), rng.uniform(-9, 9))
+        p.beam(at, at + out_, rng.uniform(4, 11), rng.uniform(3, 8), rng.choice(["candle_dark", "candle", "steel"]), 0.2)
+        p.beam(at + out_ * 0.9, at + out_ * 1.04, 5, 5, "candle_hot", 0.0)
+    for z in (-60, 0, 60, 120):
+        block_box(p, -190, 190, y - way * 2 - 2, y - way * 2 + 2, z, z + rng.uniform(3, 14), "candle_hot", 0.0)
+
+
+def whole(y):
+    """The middle of the ship is as wide all along."""
+    return AROUND
+
+
+def stern():
+    """The boats and the engines, and what drove it."""
+    p = hall("hull_stern")
+    y0, y1 = -1420.0, -430.0
+    # It swells over the engines, and closes behind them.
+    def at(y):
+        t = min(max((y + 1420) / 420, 0.0), 1.0)
+        k = 1.0 + 0.2 * math.sin(t * math.pi) - 0.16 * (1 - t) ** 2
+        return [(x * k, 20 + (z - 20) * k) for x, z in AROUND]
+    skin(p, y0, y1, range(8), at)
+    for i in range(13):
+        hoop(p, y0 + 10 + (y1 - y0 - 20) * i / 12, at, range(8), 9.0 if i % 3 else 16.0)
+    for i in range(5):
+        for s in (1, -1):
+            buttress(p, -960 + 112 * i, s, at)
+    for x, y, wide, high in ((0, -620, 62, 300), (0, -800, 46, 190), (52, -700, 30, 150), (-52, -700, 30, 150), (0, -1010, 74, 236), (66, -920, 28, 120), (-66, -920, 28, 120)):
+        spire(p, x, y, 200, wide, high)
+    # Seven engines, out for good but for what still burns in them.
+    ring = [(0.0, 20.0)] + [(136 * math.cos(math.radians(60 * i + 30)), 20 + 122 * math.sin(math.radians(60 * i + 30))) for i in range(6)]
+    back = at(y0)
+    p.add([V(x, y0 + 2, z) for x, z in back] + [V(-x, y0 + 2, z) for x, z in reversed(back[1:-1])], [tuple(range(16))], "recess", solid=False)
+    turn(p, V(0, -1, 0))
+    for x, z in ring:
+        p.lathe((x, y0 + 20, z), (x, y0 - 150, z), [(0, 40), (30, 46), (60, 38), (110, 54), (170, 62), (170, 58), (110, 48), (62, 30), (50, 0.5)], "candle_dark", 28)
+        for d, r in ((62, 41), (108, 56), (166, 64)):
+            p.lathe((x, y0 + 20 - d, z), (x, y0 + 14 - d, z), [(0, r - 3), (0, r), (6, r), (6, r - 3)], "candle_trim", 28, closed=True)
+        p.lathe((x, y0 - 38, z), (x, y0 - 40, z), [(0, 29), (2, 0.5)], "candle_hot", 20)
+    torn(p, y1, 1, AROUND)
+    return finish(p)
+
+
+def midship():
+    """The engine hall's end and the well: the longest stretch of plain hull, and the tallest towers."""
+    p = hall("hull_mid")
+    y0, y1 = -430.0, 390.0
+    skin(p, y0, y1, range(8), whole)
+    for i in range(11):
+        hoop(p, y0 + 10 + (y1 - y0 - 20) * i / 10, whole, range(8), 9.0 if i % 3 else 16.0)
+    for i in range(6):
+        for s in (1, -1):
+            buttress(p, -350 + 130 * i, s, whole)
+    for x, y, wide, high in ((0, -250, 84, 420), (0, -60, 54, 250), (62, -330, 32, 190), (-62, -330, 32, 190), (62, -170, 32, 210), (-62, -170, 32, 210), (0, 130, 44, 200), (0, 290, 36, 150), (48, 60, 24, 110), (-48, 60, 24, 110)):
+        spire(p, x, y, 200, wide, high)
+    torn(p, y0, -1, AROUND)
+    torn(p, y1, 1, AROUND)
+    return finish(p)
+
+
+def bow():
+    """What the last hall stands on, which is open to the sky: the lower half of the hull, and a prow ahead of the
+    great window."""
+    p = hall("hull_bow")
+    y0, y1, end = 390.0, 850.0, 1380.0
+    low = [(252, 0), (252, -6), (238, -62), (176, -124), (84, -158), (0, -166)]
+    def at(y):
+        t = min(max((y - y1) / (end - y1), 0.0), 1.0)
+        k = (1 - t) ** 0.62
+        return [(0, 0), (0, 0), (0, 0)] + [(x * k, z * (0.18 + 0.82 * k) - 26 * t) for x, z in low]
+    skin(p, y0, end - 8, range(3, 8), at, 0.03)
+    for i in range(12):
+        hoop(p, y0 + 10 + (end - y0 - 60) * i / 11, at, range(4, 8), 8.0 if i % 3 else 14.0, 7.0)
+    # The deck round the hall and ahead of it.
+    count = 14
+    for i in range(count):
+        a, b = y1 + (end - 10 - y1) * i / count, y1 + (end - 10 - y1) * (i + 1) / count
+        (xa, za), (xb, zb) = at(a)[3], at(b)[3]
+        panels(p, [V(-xa, a, za), V(xa, a, za), V(xb, b, zb), V(-xb, b, zb)], 24.0, 30.0, "candle", h=1.6, gap=0.9, gone=0.03, other="candle_dark", odds=0.2)
+    for s in (1, -1):
+        block_box(p, min(s * OUTSIDE, s * 252), max(s * OUTSIDE, s * 252), y0, y1, -6, 0, "candle", 0.6)
+        for i in range(4):
+            y = 440 + 120 * i
+            block_box(p, s * 236 - 8, s * 236 + 8, y - 10, y + 10, 0, 176, "candle", 1.0)
+            p.beam((s * 232, y, 150), (s * 186, y, 128), 6, 5, "candle", 0.4, up=(0, 1, 0))
+            block_box(p, s * 236 - 9, s * 236 + 9, y - 11, y + 11, 128, 134, "candle_trim", 0.6)
+            with p.at((s * 236, y, 176)):
+                p.loft([[V(a * 8 * t, b * 10 * t, 66 * (1 - t)) for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))] for t in (1.0, 0.5, 0.05)], "candle_dark")
+    # A bowsprit, with what it is held by.
+    p.beam((0, end - 120, -20), (0, end + 230, 34), 16, 14, "candle", 1.0, taper=(0.3, 0.3))
+    for s in (1, -1):
+        p.beam((s * 60, end - 170, -16), (0, end + 90, 12), 4, 4, "candle_trim", 0.2)
+    torn(p, y0, -1, [(x, min(z, 0)) for x, z in AROUND if z < 30] , 30)
+    return finish(p)
+
+
 def middle(index):
     return sum(HALLS[index]) / 2
 
@@ -677,7 +882,7 @@ def finish(p):
 
 
 def build_parts():
-    return [boats(), engines(), well(), window_hall(), bulkhead(), leaf(), girder(), plate("plate_a", 0), plate("plate_b", 1)]
+    return [boats(), engines(), well(), window_hall(), bulkhead(), leaf(), girder(), plate("plate_a", 0), plate("plate_b", 1), stern(), midship(), bow()]
 
 
 if __name__ == "__main__":

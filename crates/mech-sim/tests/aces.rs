@@ -2,29 +2,13 @@
 //! level, and gets away and comes back when they are.
 #![allow(clippy::float_arithmetic)]
 
+mod common;
+
+use common::forms;
 use mech_sim::{
-    Ace, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Place, Slot, Tuning, Vec3Fp, World,
-    fp_int,
+    Ace, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Place, Tuning, Vec3Fp, World, fp_int,
 };
 use std::f64::consts::{PI, TAU};
-use std::path::PathBuf;
-
-/// What an ace flies, from the files that the game reads.
-fn forms(ace: Ace) -> Vec<Loadout> {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../designs/aces");
-    let read = |number: u32| {
-        let text = std::fs::read_to_string(folder.join(format!("{}-{number}.toml", ace.id()))).ok()?;
-        let parts = text.split_once("[parts]").expect("it has parts").1;
-        let mut made = Loadout::default();
-        for line in parts.lines().skip(1).take_while(|line| !line.starts_with('[')).filter(|line| !line.is_empty()) {
-            let (slot, item) = line.split_once(" = ").expect("a slot and what is in it");
-            let slot = Slot::ALL.into_iter().find(|known| known.id() == slot).expect("a slot");
-            made.set(slot, item.trim_matches('"')).unwrap_or_else(|why| panic!("{item}: {why:?}"));
-        }
-        Some(made)
-    };
-    (1..).map_while(read).collect()
-}
 
 /// What a fight against somebody looks like, all in all.
 #[derive(Default, Clone, Copy, Debug)]

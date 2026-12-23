@@ -100,12 +100,14 @@ fn glow(heat: f32) -> vec4<f32> {
 }
 
 // Flames that rise. `at` is in repeats of the picture, and `up` from 0 at the foot to 1 at the top.
-fn burning(at: vec2<f32>, up: f32, edge: f32, rise: f32) -> f32 {
+fn burning(at: vec2<f32>, up: f32, edge: f32, rise: f32, far: f32) -> f32 {
     let t = globals.time * rise;
+    // Close by, the threads of the picture would look like marble.
+    let soft = 3.2 * (1.0 - smoothstep(20.0, 130.0, far));
     let pull = textureSample(maps, maps_sampler, at * 0.31 + vec2(0.17, t * 0.22)).b - 0.5;
     let p = vec2(at.x + pull * 0.2 * (0.3 + up), -at.y);
-    let one = textureSample(maps, maps_sampler, p + vec2(0.0, t)).r;
-    let two = textureSample(maps, maps_sampler, p * vec2(1.7, 1.5) + vec2(0.41, t * 1.9)).g;
+    let one = textureSampleBias(maps, maps_sampler, p + vec2(0.0, t), soft).r;
+    let two = textureSampleBias(maps, maps_sampler, p * vec2(1.7, 1.5) + vec2(0.41, t * 1.9), soft).g;
     let body = one * 0.62 + two * 0.38;
     // Whole at the foot. Further up, less and less of it is left.
     let left = edge * (1.28 - up * 1.12);
@@ -120,7 +122,7 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
     let kind = in.about.w;
     let far = distance(view.world_position, in.world);
     // Right before the eye it would be all there is to see.
-    let near = smoothstep(4.0, 34.0, far);
+    let near = smoothstep(6.0, 44.0, far);
     if kind == EMBER {
         let across = 1.0 - in.share.x * in.share.x;
         let along = 4.0 * in.share.y * (1.0 - in.share.y);
@@ -150,9 +152,10 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
     }
     if kind == WALL {
         // Forty metres high tongues, over a foot that is one white glare.
-        let heat = burning(vec2(in.at.x / 170.0 + seed, in.at.y / 215.0), in.share.y, 1.0, 0.62) + 0.42 * exp(-in.at.y / 13.0);
+        let heat = burning(vec2(in.at.x / 170.0 + seed, in.at.y / 215.0), in.share.y, 1.0, 0.62, far) + 0.42 * exp(-in.at.y / 13.0);
         let gone = glow(heat * strong);
-        return gone * vec4(vec3(blaze.state.w), 1.0) * near;
+        // It is far too large to be flown through without a word.
+        return gone * vec4(vec3(blaze.state.w), 1.0) * smoothstep(15.0, 80.0, far);
     }
     let wide = in.about.z;
     let across = abs(in.share.x);
@@ -162,7 +165,7 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
     let edge = clamp(round, 0.0, 1.0) * smoothstep(0.0, 0.03, up + 0.012);
     let rise = select(0.55 + 12.0 / (wide + 14.0), 1.9, kind == VENT);
     let repeat = max(wide * 2.6, 22.0);
-    let heat = burning(vec2(in.at.x / repeat + seed * 7.3, in.at.y / (repeat * 1.3) + seed * 3.1), up, edge, rise);
+    let heat = burning(vec2(in.at.x / repeat + seed * 7.3, in.at.y / (repeat * 1.3) + seed * 3.1), up, edge, rise, far);
     let more = select(1.0, 1.35, kind == VENT);
     return glow(heat * more * (0.35 + 0.65 * strong)) * vec4(vec3(blaze.state.w), 1.0) * smoothstep(0.0, 0.2, strong) * near;
 }

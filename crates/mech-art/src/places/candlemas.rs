@@ -70,6 +70,17 @@ pub struct Burning {
     pub smoke: f32,
     /// Where each of the loose things is now. Nothing is one that is no more.
     pub loose: Vec<Option<Transform>>,
+    /// The ship from outside, once somebody looks at it from there.
+    pub outside: Option<Outside>,
+}
+
+/// The ship as it breaks up. Nobody sees its halls from out there, but for the last, which is all glass.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Outside {
+    /// How much of the hull burns, from 0 to 1.
+    pub burns: f32,
+    /// How far its stern, its middle and its bow have come from where they belong.
+    pub parts: [Transform; 3],
 }
 
 pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
@@ -235,6 +246,8 @@ pub(crate) enum Fire {
     /// The ring in the last hall, and what burns outside of it.
     Ring,
     Outside,
+    /// What burns on a part of the hull, for who looks at it from outside.
+    Hull(usize),
     /// What is always there: the bottom of the well, and embers.
     Sea,
     Embers,
@@ -243,6 +256,14 @@ pub(crate) enum Fire {
 /// One of the things that come down, by its place in the list.
 #[derive(Component)]
 pub(crate) struct Loose(usize);
+
+/// What of the ship is seen from inside.
+#[derive(Component)]
+pub(crate) struct Inside;
+
+/// What is seen from outside: which part of the hull it goes with, and where it stands in the ship.
+#[derive(Component)]
+pub(crate) struct Hull(usize, Vec3);
 
 /// The light of the fire astern.
 #[derive(Component)]
@@ -254,7 +275,7 @@ struct Alight(Handle<BlazeMaterial>);
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<BlazeMaterial>::default())
         .init_resource::<Burning>()
-        .add_systems(Update, (burn, come_down, shine).run_if(resource_exists::<Alight>));
+        .add_systems(Update, (burn, come_down, step_outside, shine).run_if(resource_exists::<Alight>));
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &super::Arena) -> Backdrop {
@@ -277,11 +298,27 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     };
 
     let names = ["hall_boats", "hall_engines", "hall_well", "hall_window"];
-    for (name, (from, to)) in names.into_iter().zip(&ship.halls) {
-        put(scenery, commands, parent, name, Transform::from_xyz(0.0, 0.0, (from + to) / 2.0), |_| ());
+    for (hall, (name, (from, to))) in names.into_iter().zip(&ship.halls).enumerate() {
+        let at = Vec3::Z * (from + to) / 2.0;
+        put(scenery, commands, parent, name, Transform::from_translation(at), |piece| {
+            // The last one can be looked into from everywhere.
+            if hall < 3 {
+                piece.insert(Inside)
+            } else {
+                piece.insert(Hull(2, at))
+            };
+        });
     }
     for pair in ship.halls.windows(2) {
-        put(scenery, commands, parent, "bulkhead", Transform::from_xyz(0.0, 0.0, (pair[0].1 + pair[1].0) / 2.0), |_| ());
+        let at = Transform::from_xyz(0.0, 0.0, (pair[0].1 + pair[1].0) / 2.0);
+        put(scenery, commands, parent, "bulkhead", at, |piece| {
+            piece.insert(Inside);
+        });
+    }
+    for (part, name) in ["hull_stern", "hull_mid", "hull_bow"].into_iter().enumerate() {
+        put(scenery, commands, parent, name, Transform::default(), |piece| {
+            piece.insert((Hull(part, Vec3::ZERO), Visibility::Hidden));
+        });
     }
     for (index, name) in ship.loose.iter().enumerate() {
         put(scenery, commands, parent, name, Transform::default(), |piece| {
@@ -440,6 +477,9 @@ fn fires(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ship: &
         }
         fire(Fire::Sea, sea);
     }
+    for (part, (from, to)) in HULL.into_iter().enumerate() {
+        fire(Fire::Hull(part), aflame(from, to, &mut dice));
+    }
     let mut embers = Flames::default();
     for _ in 0..700 {
         let at = Vec3::new(dice.spread(0.5), dice.spread(0.5), dice.spread(0.5));
@@ -512,6 +552,32 @@ fn spreading(ship: &Ship, hall: usize, dice: &mut Dice) -> Flames {
     flames
 }
 
+/// Where the parts of the hull begin and end, along z. art/blender/candlemas.py has the same numbers.
+const HULL: [(f32, f32); 3] = [(1_420.0, 430.0), (430.0, -390.0), (-390.0, -1_300.0)];
+
+/// What burns on the back and the flanks of the hull: the more of it, the further the ship is gone.
+fn aflame(from: f32, to: f32, dice: &mut Dice) -> Flames {
+    let mut flames = Flames::default();
+    // Nothing but a prow is left of it ahead of the last hall, which burns by itself.
+    let (count, bow) = if to < -1_000.0 { (22, true) } else { (74, false) };
+    for index in 0..count {
+        let share = (index as f32 + dice.unit()) / count as f32;
+        let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+        let (x, y) = match index % 3 {
+            _ if bow => (side * 236.0, dice.range(-40.0, 4.0)),
+            0 => (side * dice.range(20.0, 130.0), 196.0),
+            1 => (side * 236.0, dice.range(60.0, 110.0)),
+            _ => (side * 252.0, dice.range(-40.0, 30.0)),
+        };
+        let z = if bow { from + (-840.0 - from) * share } else { from + (to - from) * share };
+        let wide = dice.range(18.0, 56.0);
+        // Astern it began.
+        let when = (0.55 * share + 0.4 * dice.unit()).min(0.86);
+        flames.card(Vec3::new(x, y, z), Vec2::new(wide, wide * dice.range(2.0, 3.4)), dice.unit(), What::Spreads(when));
+    }
+    flames
+}
+
 // As it burns --------------------------------------------------------------------------------------
 
 fn burn(
@@ -522,10 +588,21 @@ fn burn(
 ) {
     if let Some(mut paint) = paints.get_mut(&alight.0) {
         paint.state.x = burning.front;
-        paint.state.y = burning.ring;
+        // From outside all of it has to be in the last hall.
+        paint.state.y = burning.ring.min(if burning.outside.is_some() { 165.0 } else { f32::MAX });
     }
+    let state = paints.get(&alight.0).map_or(Vec4::ZERO, |paint| paint.state);
     for (fire, mut place, mut tag, mut visibility) in &mut fires {
         let strong = match *fire {
+            Fire::Hull(part) => {
+                let Some(outside) = &burning.outside else {
+                    visibility.set_if_neq(Visibility::Hidden);
+                    continue;
+                };
+                *place = outside.parts[part];
+                outside.burns
+            }
+            _ if burning.outside.is_some() && !matches!(*fire, Fire::Hall(3) | Fire::Ring | Fire::Outside) => 0.0,
             Fire::Hall(hall) => burning.gone[hall],
             Fire::Smoke(hall) => 0.3 + 0.65 * burning.gone[hall],
             Fire::Front => {
@@ -534,9 +611,8 @@ fn burn(
             }
             Fire::Behind(hall) => burning.wall * f32::from(u8::from(burning.gone[hall] >= 1.0)),
             Fire::Ring => {
-                let middle = paints.get(&alight.0).map_or(0.0, |paint| paint.state.z);
-                place.translation.z = middle;
-                place.scale = Vec3::new(burning.ring / 100.0, 1.0, burning.ring / 100.0);
+                place.translation.z = state.z;
+                place.scale = Vec3::new(state.y / 100.0, 1.0, state.y / 100.0);
                 burning.closes
             }
             Fire::Outside => burning.closes,
@@ -551,11 +627,32 @@ fn burn(
 /// Moves what comes down.
 fn come_down(burning: Res<Burning>, mut pieces: Query<(&Loose, &mut Transform, &mut Visibility)>) {
     for (piece, mut place, mut visibility) in &mut pieces {
-        let now = burning.loose.get(piece.0).copied().flatten();
+        let now = burning.loose.get(piece.0).copied().flatten().filter(|_| burning.outside.is_none());
         visibility.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(now) = now {
             place.set_if_neq(now);
         }
+    }
+}
+
+type Parts<'a> = (Option<&'a Hull>, &'a mut Transform, &'a mut Visibility);
+
+/// Puts away the halls for as long as somebody looks at the ship from outside, and puts up its hull.
+fn step_outside(burning: Res<Burning>, mut pieces: Query<Parts, Or<(With<Inside>, With<Hull>)>>) {
+    for (hull, mut place, mut visibility) in &mut pieces {
+        // The last hall is there either way, and has a place of its own.
+        let shown = match (hull, &burning.outside) {
+            (None, outside) => outside.is_none(),
+            (Some(Hull(_, home)), None) => {
+                place.set_if_neq(Transform::from_translation(*home));
+                *home != Vec3::ZERO
+            }
+            (Some(Hull(part, home)), Some(outside)) => {
+                place.set_if_neq(outside.parts[*part] * Transform::from_translation(*home));
+                true
+            }
+        };
+        visibility.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -572,10 +669,15 @@ fn shine(
     let t = time.elapsed_secs();
     let flicker = 1.0 + 0.09 * (t * 11.0).sin() * (t * 4.3).sin() + 0.05 * (t * 23.0 + 1.0).sin();
     for mut light in &mut glare {
-        light.illuminance = (1_700.0 + 11_500.0 * burning.glare * burning.glare) * flicker;
+        let inside = f32::from(u8::from(burning.outside.is_none()));
+        light.illuminance = (1_700.0 + 11_500.0 * burning.glare * burning.glare) * flicker * inside;
     }
     for mut fog in &mut views {
         *fog = haze(burning.smoke, burning.glare);
+        if burning.outside.is_some() {
+            // There is no air out there.
+            fog.falloff = FogFalloff::Exponential { density: 0.0 };
+        }
     }
 }
 

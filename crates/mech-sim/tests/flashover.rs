@@ -1,6 +1,9 @@
 //! The duel in the burning ship, played headless.
 #![allow(clippy::float_arithmetic)]
 
+mod common;
+
+use common::forms;
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, Fp, GROANS, HALLS, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot, Strike, Tuning,
     Vec3Fp, World, candlemas, fp_int,
@@ -14,9 +17,12 @@ fn flashover() -> World {
 fn made_of(items: &[(Slot, &str)]) -> World {
     let mut mech = Loadout::default();
     items.iter().for_each(|(slot, id)| mech.set(*slot, id).unwrap());
-    let rival = Loadout::default();
+    let rival = forms(Ace::Marrow)[0];
     let mut world = World::for_mission(MissionKind::Flashover, tuning(), mech, rival);
     world.cast(1, Ace::Marrow, &[rival], 0);
+    // As in `LEVEL=Easy`.
+    let named = |level: &Level| std::env::var("LEVEL").is_ok_and(|name| name == format!("{level:?}"));
+    world.set_level(1, Level::ALL.into_iter().find(named).unwrap_or(Level::Hard));
     world
 }
 

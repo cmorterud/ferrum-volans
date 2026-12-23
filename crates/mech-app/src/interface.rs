@@ -3,10 +3,12 @@
 
 use crate::arrival::Names;
 use crate::bindings::{Act, Bindings};
+use crate::candlemas;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::hands::Hands;
 use crate::menu::Menu;
+use crate::mission;
 use crate::panel;
 use crate::resolution::Backdrop;
 use crate::sim::Sim;
@@ -52,7 +54,7 @@ fn put_away(
 ) {
     let away = editor.is_open() || menu.is_open() || controls.away || bare.0;
     // Only who it is, while an ace arrives.
-    let watching = sim.is_some_and(|sim| sim.watching().is_some());
+    let watching = sim.is_some_and(|sim| sim.watching().is_some() || candlemas::is_outside(&sim) && !mission::told(&sim));
     for (entity, mut node, put, names) in &mut others {
         let away = away || (watching && !names);
         match put {

@@ -203,6 +203,12 @@ impl BindGroupLayoutCache {
     }
 }
 
+/// Ferrum volans: how many new pipelines one frame may bring in at most. The first time that one is drawn with takes the
+/// graphics chip of a Mac a good while: with 27 at once, as they come when they are prepared side by side, GitHub's M1
+/// took 3.8 seconds over a single pass. macOS stops work that takes that long, and after a few times it ignores
+/// whatever else the program wants to draw. Elsewhere there is no such limit.
+const NEW_IN_A_FRAME: usize = if cfg!(target_os = "macos") { 2 } else { usize::MAX };
+
 /// Cache for render and compute pipelines.
 ///
 /// The cache stores existing render and compute pipelines allocated on the GPU, as well as
@@ -223,6 +229,8 @@ pub struct PipelineCache {
     device: RenderDevice,
     pipelines: Vec<CachedPipeline>,
     waiting_pipelines: HashSet<CachedPipelineId>,
+    /// Ferrum volans: how many more may be drawn with from this frame on. See [`NEW_IN_A_FRAME`].
+    left_this_frame: usize,
     new_pipelines: Mutex<Vec<CachedPipeline>>,
     global_shader_defs: Vec<ShaderDefVal>,
     /// If `true`, disables asynchronous pipeline compilation.
@@ -279,6 +287,7 @@ impl PipelineCache {
             layout_cache: default(),
             bindgroup_layout_cache: default(),
             waiting_pipelines: default(),
+            left_this_frame: 0,
             new_pipelines: default(),
             pipelines: default(),
             global_shader_defs,
@@ -876,6 +885,7 @@ impl PipelineCache {
             }
         }
 
+        self.left_this_frame = NEW_IN_A_FRAME;
         for id in waiting_pipelines {
             self.process_pipeline(&mut pipelines[id], id);
         }
@@ -899,8 +909,12 @@ impl PipelineCache {
                 };
             }
 
+            // It stays among those that are waited for.
+            CachedPipelineState::Creating(_) if self.left_this_frame == 0 => (),
+
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
+                    self.left_this_frame -= 1;
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;
                 }

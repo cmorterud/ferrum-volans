@@ -1,40 +1,43 @@
 #!/usr/bin/env bash
-# Profiles a build on this Mac's graphics with no window, in a duel and in a battle, and prints the tables:
-#
-#     scripts/mac_profile.sh <program> <out dir>
-#
-# The profile's screen is a MacBook's in size, because what goes over all of it costs time there. The fight
-# itself is drawn no larger than 1920x1200 on any screen.
-#
-# The Mac profile workflow runs it on GitHub's Mac. It works on any other just as well.
-set -euo pipefail
+# Not to be merged: starts missions on GitHub's Mac, in a window as a player does, and says whether its picture moves.
+set -uo pipefail
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2/pictures" "$2/pictures--battle"
+mkdir -p "$2"
 cd "$2"
-
-for fight in "" --battle; do
-  log="profile$fight.txt"
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --profile --no-window 3200x1800 --shots "pictures$fight" $fight > "$log" 2>&1 || true
-  grep -m1 -o 'AdapterInfo.*' "$log" || true
-  if ! grep -q '^==== end' "$log"; then
-    grep -v 'un-applied commands' "$log" | tail -40
-    echo "::error::The profile is not complete."
-    exit 1
-  fi
-  sed -n '/^==== profile/,/^==== end/p' "$log"
-done
-
-# The same fight with the picture always whole, and shrinking while frames run late as it does in play.
-# The mission goes through the fortress's gate, behind which much shows up for the first time.
-for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
-  log="fight${way// /}.txt"
-  seconds=30
-  [[ "$way" == *mission* ]] && seconds=60
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
-  echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
-  grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
-  # Whatever is only prepared then is missing for a moment.
-  grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
-done
+sysctl hw.memsize hw.ncpu; sw_vers
+cat > see.py <<'P'
+import struct, subprocess, sys
+def look(name):
+    subprocess.run(["sips", "-s", "format", "bmp", "-Z", "320", name, "--out", "now.bmp"], capture_output=True)
+    raw = open("now.bmp", "rb").read()
+    start, wide, high, bits = struct.unpack_from("<I", raw, 10)[0], *struct.unpack_from("<ii", raw, 18), struct.unpack_from("<H", raw, 28)[0]
+    step, high = bits // 8, abs(high)
+    row = (wide * step + 3) // 4 * 4
+    return [raw[start + y * row + x * step + 1] for y in range(0, high, 2) for x in range(0, wide, 2)]
+before = None
+for name in sys.argv[1:]:
+    try: now = look(name)
+    except Exception as why: print(name, why); continue
+    moved = sum(abs(a - b) for a, b in zip(before, now)) / len(now) if before else -1
+    print(f"{name}: brightness {sum(now) / len(now):.1f}, changed by {moved:.2f}")
+    before = now
+P
+export RUST_BACKTRACE=1
+play() { # name, seconds, mission, settings
+  local name=$1 long=$2 mission=$3; shift 3
+  env "$@" "$program" --mission "$mission" > "$name.txt" 2>&1 &
+  local game=$!
+  for shot in $(seq -w 1 $((long / 5))); do
+    sleep 5
+    screencapture -x -t jpg "$name-$shot.jpg" || true
+    kill -0 "$game" 2> /dev/null || { echo "$name: gone after $shot"; break; }
+  done
+  kill "$game" 2> /dev/null; wait "$game"; echo "=== $name: exit $?"
+  python3 see.py "$name"-*.jpg
+  grep -v 'un-applied\|underrun\|frame took' "$name.txt" | cut -c1-400 | tail -45
+}
+play first 100 flashover A=1
+play second 60 flashover A=1
+play perigee 50 perigee A=1
+play forced 420 flashover MTL_SHADER_VALIDATION=1
+exit 0

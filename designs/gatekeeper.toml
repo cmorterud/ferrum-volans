@@ -1,0 +1,18 @@
+# Iron doors in its chest, and two rotary cannons behind them. It wants to be close.
+name = "Gatekeeper"
+
+[parts]
+torso = "portcullis"
+arms = "stonemason"
+right_hand = "millstone"
+shoulders = "monsoon"
+left_hand = "bellringer"
+fitting_1 = "flares"
+fitting_2 = "gyros"
+
+[paint]
+armor = "#474d52"
+accent = "#b18a3f"
+bone = "#25282b"
+sensor = "#8fe3ff"
+wear = 0.55

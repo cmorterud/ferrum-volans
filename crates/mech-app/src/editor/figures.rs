@@ -1,7 +1,7 @@
 //! What a choice in the editor changes, in numbers a player can use: each one for the mech as it
 //! is and as it would be, and which way is better.
 
-use mech_sim::{Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
+use mech_sim::{CHEST, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Better {
@@ -64,7 +64,11 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
     (("Armor", "AP", 0, Better::More), |rig, _| rig.body.armor_max.to_num()),
     (("Staggers after", "", 0, Better::More), |rig, _| rig.body.stagger_limit.to_num()),
     (("Firepower, all weapons", "/s", 0, Better::More), |rig, loadout| {
-        Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot).each_second()).sum()
+        let held: f32 = Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot).each_second()).sum();
+        held + Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.each_second())
+    }),
+    (("Chest guns, all hits", "AP", 0, Better::More), |rig, loadout| {
+        Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.shots * volley.damage)
     }),
     (("Boost speed", "m/s", 0, Better::More), |rig, _| rig.body.boost_speed.to_num()),
     (("Boost push", "m/s2", 0, Better::More), |rig, _| rig.body.boost_accel.to_num()),
@@ -122,10 +126,19 @@ struct Volley {
 
 impl Volley {
     fn of(rig: &Rig, loadout: &Loadout, slot: Slot) -> Self {
-        let own: &Tuning = &rig.weapons[slot.mount()];
+        Self::from(&rig.weapons[slot.mount()], loadout.weapon(slot))
+    }
+
+    /// Of the guns in the torso, if it has any.
+    fn of_chest(rig: &Rig, loadout: &Loadout) -> Option<Self> {
+        loadout.has_chest_guns().then(|| Self::from(&rig.weapons[CHEST], Weapon::Rotary))
+    }
+
+    /// What a weapon with these numbers does.
+    fn from(own: &Tuning, weapon: Weapon) -> Self {
         // The simulation fires whole shots only.
         let whole = |count: Fp| count.to_num::<i32>() as f32;
-        let (shots, damage, impact, reload, speed, windup, recoil) = match loadout.weapon(slot) {
+        let (shots, damage, impact, reload, speed, windup, recoil) = match weapon {
             Weapon::Cannon => (
                 1.0,
                 own.cannon_damage,
@@ -165,6 +178,43 @@ impl Volley {
             Weapon::Shell => {
                 (1.0, own.shell_damage, own.shell_impact, own.shell_reload, own.shell_speed, Fp::ZERO, own.shell_recoil)
             }
+            Weapon::Scatter => (
+                whole(own.scatter_slugs),
+                own.scatter_damage,
+                own.scatter_impact,
+                own.scatter_reload,
+                own.scatter_speed,
+                Fp::ZERO,
+                own.scatter_recoil,
+            ),
+            Weapon::Rocket => (
+                whole(own.volley_count),
+                own.volley_damage,
+                own.volley_impact,
+                own.volley_reload,
+                own.volley_speed,
+                Fp::ZERO,
+                Fp::ZERO,
+            ),
+            // They come from above, so their speed says nothing.
+            Weapon::Mortar => (
+                whole(own.mortar_count),
+                own.mortar_damage,
+                own.mortar_impact,
+                own.mortar_reload,
+                Fp::ZERO,
+                own.mortar_fall,
+                Fp::ZERO,
+            ),
+            Weapon::Cluster | Weapon::Bomblet => (
+                whole(own.cluster_count),
+                own.cluster_damage,
+                own.cluster_impact,
+                own.cluster_reload,
+                own.cluster_speed,
+                Fp::ZERO,
+                own.cluster_recoil,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -309,7 +359,17 @@ mod tests {
                 for _ in 0..ticks {
                     world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
-                    let counts = |kind| matches!(kind, EventKind::Launched { .. } | EventKind::Hit { weapon: Weapon::Beam, .. });
+                    let shell = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar, .. });
+                    // What was thrown up comes down later, and a shell is counted by what is in it.
+                    let counts = |kind| {
+                        !shell(kind)
+                            && matches!(
+                                kind,
+                                EventKind::Launched { .. }
+                                    | EventKind::Lobbed { .. }
+                                    | EventKind::Hit { weapon: Weapon::Beam, .. }
+                            )
+                    };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();
                 }
                 assert_eq!(fired as f32, find(&figures, "Shots").now, "{} in {}", item.id, slot.id());

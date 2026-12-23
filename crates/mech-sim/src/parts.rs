@@ -32,7 +32,7 @@ const fn part(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes }
+    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes, chest: None }
 }
 
 const fn weapon(
@@ -42,8 +42,8 @@ const fn weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    let fits = if matches!(fires, Weapon::Missile) { Fits::Shoulders } else { Fits::Hand };
-    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes }
+    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar) { Fits::Shoulders } else { Fits::Hand };
+    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None }
 }
 
 /// One weapon in both hands: `fires` on the right hand's trigger, and `also_fires` on the left's.
@@ -54,7 +54,17 @@ const fn great_weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits: Fits::BothHands, fires: Some(fires), also_fires: Some(also_fires), weight, changes }
+    Item {
+        id,
+        name,
+        about,
+        fits: Fits::BothHands,
+        fires: Some(fires),
+        also_fires: Some(also_fires),
+        weight,
+        changes,
+        chest: None,
+    }
 }
 
 pub static ITEMS: &[Item] = &[
@@ -82,6 +92,24 @@ pub static ITEMS: &[Item] = &[
         "A bigger reactor behind thinner plates",
         changes![energy_max * "1.25", regen_ground * "1.2", regen_boost * "1.3", regen_air * "1.5", armor_max * "0.85"],
     ),
+    Item {
+        chest: Some(changes![
+            rotary_rounds + "34",
+            rotary_gap * "0.4",
+            rotary_windup * "2.5",
+            rotary_reload * "4",
+            rotary_damage * "0.85",
+            rotary_spread * "2.2",
+            rotary_recoil * "0.3",
+        ]),
+        ..part(
+            Fits::Torso,
+            ("portcullis", "Portcullis"),
+            31,
+            "Gates in its chest open on a pair of rotary cannons. Open, it takes more from every hit",
+            changes![armor_max * "0.9"],
+        )
+    },
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
     part(
@@ -190,6 +218,20 @@ pub static ITEMS: &[Item] = &[
         "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
         &[],
     ),
+    weapon(
+        Weapon::Scatter,
+        ("thresher", "Thresher"),
+        9,
+        "Scatter cannon: fourteen heavy slugs at once. Brutal close by, and wasted past a hundred metres",
+        &[],
+    ),
+    weapon(
+        Weapon::Cluster,
+        ("chandelier", "Chandelier"),
+        10,
+        "Its shell opens high over the target and rains burning bomblets, behind cover too",
+        &[],
+    ),
     great_weapon(
         (Weapon::Beam, Weapon::Cannon),
         ("solstice", "Solstice"),
@@ -226,6 +268,20 @@ pub static ITEMS: &[Item] = &[
             missile_blast * "2",
             missile_speed * "0.9",
         ],
+    ),
+    weapon(
+        Weapon::Rocket,
+        ("stampede", "Stampede"),
+        10,
+        "Forty rockets in one long roll. They don't home: sweep them where the target will be",
+        &[],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("carillon", "Carillon"),
+        12,
+        "Siege mortars: eight great shells fall on places that are marked a moment before",
+        &[],
     ),
     //
     part(Fits::Fitting, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),

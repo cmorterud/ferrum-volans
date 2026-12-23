@@ -196,6 +196,53 @@ tuning! {
         flare_burn = "3.2", "0.5" ..= "15" by "0.1" "s", "FLARES: how long each burns";
         flare_fools = "65", "0" ..= "100" by "5" "% of missiles", "FLARES: how many missiles go after them. The rest must be dodged";
     }
+    scatter {
+        scatter_slugs = "14", "1" ..= "40" by "1" "", "SCATTER CANNON: slugs in one shot";
+        scatter_spread = "6", "0" ..= "30" by "0.5" "deg", "SCATTER CANNON: how far off its line a slug can go";
+        scatter_reload = "2.4", "0.1" ..= "30" by "0.1" "s", "SCATTER CANNON: from one shot to the next";
+        scatter_speed = "800", "50" ..= "3000" by "20" "m/s", "SCATTER CANNON: speed of the slugs";
+        scatter_damage = "54", "0" ..= "1000" by "2" "armor", "SCATTER CANNON: damage of each slug";
+        scatter_impact = "8", "0" ..= "500" by "1" "impact", "SCATTER CANNON: how far each goes toward a stagger";
+        scatter_push = "7", "0" ..= "200" by "1" "m/s", "SCATTER CANNON: how hard each shoves the target";
+        scatter_recoil = "44", "0" ..= "200" by "2" "m/s", "SCATTER CANNON: how hard a shot shoves the shooter";
+    }
+    volley {
+        volley_count = "40", "2" ..= "100" by "2" "", "ROCKETS: how many in a volley";
+        volley_gap = "0.05", "0.0167" ..= "1" by "0.0167" "s", "ROCKETS: from one to the next";
+        volley_reload = "9", "0.5" ..= "30" by "0.5" "s", "ROCKETS: from one volley to the next";
+        volley_speed = "390", "20" ..= "1500" by "10" "m/s", "ROCKETS: how fast they fly";
+        volley_spread = "2.4", "0" ..= "20" by "0.1" "deg", "ROCKETS: how far off its line each can go";
+        volley_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
+        volley_impact = "6", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
+        volley_push = "5", "0" ..= "200" by "1" "m/s", "ROCKETS: how hard each shoves the target";
+        volley_blast = "11", "0" ..= "60" by "1" "m", "ROCKETS: reach of a blast on a wall or the ground";
+    }
+    mortar {
+        mortar_count = "8", "1" ..= "40" by "1" "", "MORTARS: shells in a salvo";
+        mortar_gap = "0.18", "0.0167" ..= "2" by "0.0167" "s", "MORTARS: from one to the next";
+        mortar_reload = "9", "0.5" ..= "60" by "0.5" "s", "MORTARS: from one salvo to the next";
+        mortar_fall = "1.6", "0.4" ..= "6" by "0.1" "s", "MORTARS: from a place being marked to the shell landing on it. This is the warning";
+        mortar_scatter = "20", "0" ..= "120" by "2" "m", "MORTARS: how far from the target a place can be";
+        mortar_damage = "360", "0" ..= "2000" by "10" "armor", "MORTARS: damage in the middle of the blast";
+        mortar_impact = "55", "0" ..= "500" by "1" "impact", "MORTARS: how far that goes toward a stagger";
+        mortar_push = "60", "0" ..= "200" by "2" "m/s", "MORTARS: how hard that shoves the target";
+        mortar_blast = "26", "0" ..= "80" by "1" "m", "MORTARS: reach of the blast";
+    }
+    cluster {
+        cluster_reload = "3.4", "0.1" ..= "30" by "0.1" "s", "CLUSTER SHELL: from one shell to the next";
+        cluster_speed = "560", "50" ..= "3000" by "20" "m/s", "CLUSTER SHELL: speed of the shell";
+        cluster_height = "40", "5" ..= "200" by "1" "m", "CLUSTER SHELL: how high over the target it opens";
+        cluster_count = "22", "1" ..= "60" by "1" "", "CLUSTER SHELL: bomblets in it";
+        cluster_spread = "34", "0" ..= "200" by "2" "m/s", "CLUSTER SHELL: how fast they fly apart";
+        cluster_damage = "110", "0" ..= "1000" by "2" "armor", "CLUSTER SHELL: damage of each bomblet";
+        cluster_impact = "14", "0" ..= "500" by "1" "impact", "CLUSTER SHELL: how far each goes toward a stagger";
+        cluster_push = "9", "0" ..= "200" by "1" "m/s", "CLUSTER SHELL: how hard each shoves the target";
+        cluster_blast = "12", "0" ..= "60" by "1" "m", "CLUSTER SHELL: reach of each blast";
+        cluster_recoil = "26", "0" ..= "200" by "2" "m/s", "CLUSTER SHELL: how hard a shot shoves the shooter";
+    }
+    gates {
+        gates_weak = "150", "100" ..= "300" by "5" "% of normal", "CHEST GUNS: what a hit does while the gates are open";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";

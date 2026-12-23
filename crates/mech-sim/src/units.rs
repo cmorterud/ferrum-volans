@@ -61,6 +61,15 @@ impl World {
         battle.troops[unit - self.mechs.len()].unit()
     }
 
+    /// Whether a unit stands on something.
+    pub(crate) fn grounded(&self, unit: usize) -> bool {
+        match (self.mechs.get(unit), &self.battle) {
+            (Some(mech), _) => mech.grounded,
+            (None, Some(battle)) => battle.troops[unit - self.mechs.len()].grounded,
+            (None, None) => false,
+        }
+    }
+
     /// Everybody, by number.
     pub fn units(&self) -> impl Iterator<Item = (usize, Unit)> {
         (0..self.crowd()).map(|unit| (unit, self.unit(unit)))

@@ -38,7 +38,7 @@ impl Face {
 
 /// Triangles with one normal each: ice breaks flat.
 #[derive(Default)]
-struct Facets {
+pub(crate) struct Facets {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     colors: Vec<[f32; 4]>,
@@ -46,7 +46,7 @@ struct Facets {
 
 impl Facets {
     /// Four corners in turn, counter-clockwise from outside, and how much light reaches each.
-    fn quad(&mut self, corners: [Vec3; 4], shade: [f32; 4]) {
+    pub(crate) fn quad(&mut self, corners: [Vec3; 4], shade: [f32; 4]) {
         for [a, b, c] in [[0, 1, 2], [0, 2, 3]] {
             let normal = (corners[b] - corners[a]).cross(corners[c] - corners[a]).normalize_or(Vec3::Y);
             for i in [a, b, c] {
@@ -57,8 +57,14 @@ impl Facets {
         }
     }
 
+    pub(crate) fn triangle(&mut self, [a, b, c]: [Vec3; 3], shade: f32) {
+        self.positions.extend([a, b, c]);
+        self.normals.extend([(b - a).cross(c - a).normalize_or(Vec3::Y); 3]);
+        self.colors.extend([[shade, shade, shade, 1.0]; 3]);
+    }
+
     /// A crystal from `foot` to a point at `tip`, `thick` across, with five sides.
-    fn splinter(&mut self, foot: Vec3, tip: Vec3, thick: f32, dice: &mut Dice) {
+    pub(crate) fn splinter(&mut self, foot: Vec3, tip: Vec3, thick: f32, dice: &mut Dice) {
         let way = (tip - foot).normalize_or(Vec3::Y);
         let across = way.any_orthonormal_vector();
         let other = way.cross(across);
@@ -77,7 +83,7 @@ impl Facets {
         }
     }
 
-    fn mesh(self) -> Mesh {
+    pub(crate) fn mesh(self) -> Mesh {
         let count = self.positions.len() as u32;
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
@@ -99,17 +105,19 @@ struct Side {
     wide: f32,
     high: f32,
     breaks: Vec<Break>,
+    /// From 0 to 1, how much its corners and its upper edge have broken away.
+    worn: f32,
 }
 
 impl Side {
-    fn new(wide: f32, high: f32, dice: &mut Dice) -> Self {
+    fn new(wide: f32, high: f32, worn: f32, dice: &mut Dice) -> Self {
         let count = ((wide / 15.0).ceil() * (high / 30.0).ceil()) as usize + 2;
         let breaks = (0..count).map(|_| Break {
             at: Vec2::new(dice.unit() * wide, dice.unit() * high),
-            back: dice.unit().powf(1.4) * DEEP * 0.8,
+            back: dice.unit().powf(1.4) * DEEP * (0.8 + 0.7 * worn),
             lean: Vec2::new(dice.spread(0.16), dice.spread(0.035)),
         });
-        Self { wide, high, breaks: breaks.collect() }
+        Self { wide, high, breaks: breaks.collect(), worn }
     }
 
     /// How far back the face is at a place on it.
@@ -119,9 +127,12 @@ impl Side {
         let Some(one) = self.breaks.iter().min_by(|a, b| off(a).total_cmp(&off(b))) else { return 0.0 };
         let corner = at.x.min(self.wide - at.x);
         // The corners are broken off, here more and there less.
-        let bite = 2.0 + 2.4 * ((at.y * 0.21 + one.lean.x * 40.0).sin() + 1.0);
-        let rounded = (bite - corner).max(0.0) * 0.6 + (2.5 - (self.high - at.y)).max(0.0) * 0.45;
-        (one.back + (at - one.at).dot(one.lean) + rounded).clamp(0.0, if corner < 6.0 { DEEP + 1.5 } else { DEEP })
+        let bite = (2.0 + 2.4 * ((at.y * 0.21 + one.lean.x * 40.0).sin() + 1.0)) * (1.0 + 1.5 * self.worn);
+        // Slabs have come off its upper edge, from some places more than from others.
+        let brow = 2.5 + self.worn * (5.0 + 60.0 * one.lean.x.abs());
+        let rounded = (bite - corner).max(0.0) * 0.6 + (brow - (self.high - at.y)).max(0.0) * 0.45;
+        let most = if corner < 6.0 { DEEP + 1.5 } else { DEEP };
+        (one.back + (at - one.at).dot(one.lean) + rounded).clamp(0.0, most + 4.5 * self.worn)
     }
 }
 
@@ -133,8 +144,19 @@ fn cuts(length: f32, each: f32) -> usize {
 /// A block of ice of this size, its foot in the middle of the ground. The same seed gives the same
 /// block. `fine` is how long its smallest edges are.
 pub fn block(size: Vec3, seed: u32, fine: f32) -> Mesh {
+    broken(size, seed, fine, 0.0)
+}
+
+/// A block of ice whose corners and upper edge are the further gone the taller it is, up to eight metres. It is
+/// for places where few get up to that edge.
+pub fn tower(size: Vec3, seed: u32, fine: f32) -> Mesh {
+    let (tall, thick) = ((size.y - 24.0) / 50.0, (size.x.min(size.z) - 16.0) / 28.0);
+    broken(size, seed, fine, tall.min(thick).clamp(0.0, 1.0))
+}
+
+fn broken(size: Vec3, seed: u32, fine: f32, worn: f32) -> Mesh {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
-    let mut out = solid(size, fine, &mut dice);
+    let mut out = solid(size, fine, worn, &mut dice);
     splinters(&mut out, size, &mut dice);
     out.mesh()
 }
@@ -152,9 +174,9 @@ fn turns(size: Vec3) -> [(Vec3, Vec3, f32, f32); 4] {
 }
 
 /// The sides and the top of a block.
-fn solid(size: Vec3, fine: f32, dice: &mut Dice) -> Facets {
+fn solid(size: Vec3, fine: f32, worn: f32, dice: &mut Dice) -> Facets {
     let turns = turns(size);
-    let sides: Vec<Side> = turns.iter().map(|(_, _, wide, _)| Side::new(*wide, size.y, dice)).collect();
+    let sides: Vec<Side> = turns.iter().map(|(_, _, wide, _)| Side::new(*wide, size.y, worn, dice)).collect();
     let rows = cuts(size.y, fine * 1.4);
     let mut out = Facets::default();
     let mut rims: Vec<Vec<Vec3>> = Vec::new();
@@ -163,16 +185,17 @@ fn solid(size: Vec3, fine: f32, dice: &mut Dice) -> Facets {
         let columns = cuts(wide, fine);
         let place = |column: usize, row: usize| {
             let (u, v) = (wide * column as f32 / columns as f32, size.y * row as f32 / rows as f32);
-            // At a corner it has to meet the side that comes next.
-            let mut across = u - wide / 2.0;
-            if column == 0 {
-                across += before.back(Vec2::new(before.wide, v));
-            } else if column == columns {
-                across -= after.back(Vec2::new(0.0, v));
-            }
+            // At a corner it has to meet the side that comes next. Where much of the corner is gone, what is next to
+            // it moves along.
+            let near = |away: f32| (1.0 - away * columns as f32 / wide / (1.0 + 5.0 * worn)).max(0.0);
+            let across = u - wide / 2.0 + before.back(Vec2::new(before.wide, v)) * near(u)
+                - after.back(Vec2::new(0.0, v)) * near(wide - u);
             let back = sides[index].back(Vec2::new(u, v));
             let shade = (0.5 + 0.5 * (v / 14.0).min(1.0)) * (1.0 - 0.16 * back / DEEP);
-            (along * across + outward * (far - back) + Vec3::Y * v, shade)
+            // The rim goes up and down. Two sides agree about it at the corner that they share.
+            let rim = along * (u - wide / 2.0) + outward * far;
+            let dip = if row == rows { ((rim.x * 0.19 + size.y).sin() + (rim.z * 0.23 + size.x).sin() + 2.0) * 1.2 } else { 0.0 };
+            (along * across + outward * (far - back) + Vec3::Y * (v - dip * worn), shade)
         };
         for row in 0..rows {
             for column in 0..columns {
@@ -194,7 +217,10 @@ fn solid(size: Vec3, fine: f32, dice: &mut Dice) -> Facets {
         } else if i == 0 {
             rims[3][k]
         } else {
-            Vec3::new(size.x * (i as f32 / nx as f32 - 0.5), size.y, size.z * (k as f32 / nz as f32 - 0.5))
+            // Between the edges as they are, or it would stick out where much has broken off.
+            let x = rims[3][k].x.lerp(rims[1][nz - k].x, i as f32 / nx as f32);
+            let z = rims[2][nx - i].z.lerp(rims[0][i].z, k as f32 / nz as f32);
+            Vec3::new(x, size.y, z)
         }
     };
     for i in 0..nx {
@@ -330,15 +356,26 @@ pub fn crater(radius: f32, seed: u32) -> Mesh {
 
 /// The ground from the middle out to where it curves away under the sky. Flat as far as `flat`.
 pub fn plain(flat: f32, far: f32) -> Mesh {
+    ground(flat, far, true)
+}
+
+/// The same without the flat part, for a place that has a ground of its own there.
+pub fn surroundings(flat: f32, far: f32) -> Mesh {
+    ground(flat, far, false)
+}
+
+fn ground(flat: f32, far: f32, whole: bool) -> Mesh {
     const ROUND: usize = 96;
     /// The moon's radius, small enough for the ground to fall away before the horizon.
     const MOON: f32 = 420_000.0;
     let mut dice = Dice(77);
     let mut out = Facets::default();
-    out.quad(
-        [Vec3::new(-flat, 0.0, flat), Vec3::new(flat, 0.0, flat), Vec3::new(flat, 0.0, -flat), Vec3::new(-flat, 0.0, -flat)],
-        [1.0; 4],
-    );
+    if whole {
+        out.quad(
+            [Vec3::new(-flat, 0.0, flat), Vec3::new(flat, 0.0, flat), Vec3::new(flat, 0.0, -flat), Vec3::new(-flat, 0.0, -flat)],
+            [1.0; 4],
+        );
+    }
     let mut rings: Vec<Vec<Vec3>> = Vec::new();
     // The first ring lies along the edge of the square, and the ones after it get rounder.
     let mut radius = flat;
@@ -405,10 +442,29 @@ mod tests {
     }
 
     #[test]
+    fn a_worn_tower_stays_in_its_box_and_nowhere_folds_over() {
+        for (seed, size) in
+            [Vec3::new(50.0, 112.0, 44.0), Vec3::new(36.0, 128.0, 36.0), Vec3::new(160.0, 290.0, 170.0)].into_iter().enumerate()
+        {
+            let mesh = solid(size, 5.0, 1.0, &mut Dice(seed as u32 * 2 + 1)).mesh();
+            let normals = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap().to_vec();
+            let (mut inward, all) = (0, normals.len());
+            for (p, n) in points(&mesh).iter().zip(normals) {
+                let inside = (size.x / 2.0 - p.x.abs()).min(size.z / 2.0 - p.z.abs());
+                assert!(inside > -0.01 && p.y <= size.y, "{p} stands out of {size}");
+                assert!(inside.min(size.y - p.y) < 9.1, "{p} is {inside} m inside {size}");
+                let out = (*p - Vec3::Y * size.y / 2.0) / size;
+                inward += usize::from(out.dot(Vec3::from(n)) < 0.0);
+            }
+            assert!(inward * 50 < all, "{inward} of {all} corners of {size} face inward");
+        }
+    }
+
+    #[test]
     fn faces_look_outward() {
         let size = Vec3::new(60.0, 40.0, 50.0);
         // Without its splinters, which have a far side.
-        let mesh = solid(size, 5.0, &mut Dice(3)).mesh();
+        let mesh = solid(size, 5.0, 0.0, &mut Dice(3)).mesh();
         let normals = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|a| a.as_float3()).unwrap().to_vec();
         for (p, n) in points(&mesh).iter().zip(normals) {
             let out = (*p - Vec3::Y * 20.0) / size;

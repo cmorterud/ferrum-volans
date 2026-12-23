@@ -2,8 +2,9 @@
 
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
-Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, or in the wreck
-of a warship on an ice moon. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
+of a warship on an ice moon, on a refinery over a storm, or on a glacier that breaks underfoot. You move, lock on, fire
+a laser cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
@@ -108,6 +109,12 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
   so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy
   and throws you back up over the edge.
+- **glacier**: towers, arches and bridges of ice at dusk, over crevasses 56 m deep. They all join up below, so they
+  are a way round as much as a hole to fall in, and the thrusters lift you out anywhere. **Thin ice**
+  lies over many of them, darker and greener than the rest and without snow. It holds a standing mech for under two
+  seconds and cracks louder as it goes: keep moving. A hard landing or an explosion breaks it at once,
+  what breaks takes the ice beside it along, and so you can drop the enemy through it. From below you break
+  straight up through it. In a battle the light mechs weigh half as much on it, and climb out on their thrusters.
 
 ## Build a mech
 
@@ -146,7 +153,7 @@ some made larger or smaller.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `ice` has how long thin ice holds. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -178,6 +185,9 @@ It opens no window and takes about two minutes. It stops at five moments, from s
 blowing up, and times each again with one thing at a time left out: shadows, explosions, half the pixels.
 It draws at the size the game was last played at. The table is printed at the end and saved in `logs/`.
 
+Two runs on GitHub do this without a machine of your own. The `gpu-profile` label on a pull request does it on a rented
+NVIDIA T4 (`tools/gpu-runner/README.md`). The `mac-profile` label does it on the Apple chip of GitHub's free Mac.
+
 ## How it is put together
 
 | Path | What it holds |
@@ -207,7 +217,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
-- An arena is a list of blocks, props and vents. The colony's is in `mech-sim/src/arena.rs` and each other place
+- An arena is a list of blocks, props and vents. With a floor below 0 (`Arena::with_floor`) its ground is made of
+  blocks too, and has holes between them. Thin ice is a prop, and its rules are in `mech-sim/src/crust.rs`. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models
   and pictures that only it needs, which are loaded when a fight goes there, and `paint` there has its materials.

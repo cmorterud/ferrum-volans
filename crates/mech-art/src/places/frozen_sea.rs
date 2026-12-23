@@ -17,8 +17,9 @@ use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{
-        AsBindGroup, ColorWrites, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    render::{
+        batching::NoAutomaticBatching,
+        render_resource::{AsBindGroup, ColorWrites, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
     },
     shader::ShaderRef,
 };
@@ -228,6 +229,8 @@ pub(crate) fn reflect(
                 NotShadowCaster,
                 // It shows where the mech itself is out of sight.
                 NoFrustumCulling,
+                // Joined into one draw, most of a mech's pieces go missing in the game.
+                NoAutomaticBatching,
                 ChildOf(parent.0),
             ));
         }

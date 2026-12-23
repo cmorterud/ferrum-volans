@@ -39,9 +39,8 @@ fn vertex(v: Vertex) -> Seen {
     let ice = position_world_to_clip(on_ice);
     var out: Seen;
     out.position = position_world_to_clip(under);
-    // A little nearer than the ice, and what is nearer under it still comes first. The ice is one
-    // huge sheet, and far off its depth is out by about a fixed amount.
-    out.position.z = out.position.w * (ice.z / ice.w * 1.0006 + 1.5e-6) + out.position.z * 0.004;
+    // A hair nearer than the ice, and what is nearer under it still comes first.
+    out.position.z = out.position.w * (ice.z / ice.w) * 1.0006 + out.position.z * 0.001;
     out.at = p;
     return out;
 }

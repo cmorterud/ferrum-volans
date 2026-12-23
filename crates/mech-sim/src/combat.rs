@@ -8,6 +8,7 @@ use crate::math::{
     Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul, yaw_of,
 };
 use crate::mech::{self, Input, Mech, Mount, Part, look};
+use crate::nerve::Nerve;
 use crate::props::Ground;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
@@ -48,6 +49,8 @@ pub enum Weapon {
     Drone,
     /// A shield that swallows shots, and the wave that it throws back.
     Ward,
+    /// One of the many that a reprisal lets go. No gun fires it.
+    Spear,
     /// The blade that every mech carries. It is never in a slot: see [`crate::Blade`].
     Blade,
 }
@@ -73,8 +76,10 @@ pub struct Projectile {
     pub age: u16,
     /// The age it goes off at by itself, if that was set when it was fired. 0 is none.
     pub fuse: u16,
-    /// Damage on top of its weapon's, for what a shield throws back.
+    /// Damage on top of its weapon's, for what a shield throws back and for the speed of whoever fired it.
     pub power: Fp,
+    /// Which full mechs it has only just missed, a bit for each.
+    pub passed: u32,
 }
 
 impl Weapon {
@@ -91,7 +96,7 @@ impl Weapon {
             | Self::Fan
             | Self::Drone => Fp::ONE,
             Self::Ward => fp_int(10),
-            Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
+            Self::Cluster | Self::Rail | Self::Arc | Self::Spear => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
     }
@@ -102,7 +107,7 @@ impl Weapon {
             Self::Scatter => fp_int(120),
             Self::Arc => fp_int(260),
             Self::Fan => fp_int(300),
-            Self::Plasma | Self::Rocket => fp_int(420),
+            Self::Plasma | Self::Rocket | Self::Spear => fp_int(420),
             Self::Ward => fp_int(450),
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
@@ -122,7 +127,7 @@ impl Weapon {
             Self::Shell => 180,
             Self::Beam | Self::Rail | Self::Arc | Self::Fan | Self::Blade => 0,
             Self::Drone => 60,
-            Self::Ward => 180,
+            Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
             Self::Rocket => 150,
             Self::Mortar | Self::Cluster | Self::Bomblet => 240,
@@ -145,6 +150,7 @@ impl Weapon {
             Self::Fan => (tuning.fan_damage, tuning.fan_impact, tuning.fan_push, Fp::ZERO),
             Self::Drone => (tuning.drone_damage, tuning.drone_impact, Fp::ZERO, Fp::ZERO),
             Self::Ward => (tuning.ward_least, tuning.ward_impact, tuning.ward_push, Fp::ZERO),
+            Self::Spear => (tuning.reprisal_damage, tuning.reprisal_impact, tuning.reprisal_push, tuning.reprisal_blast),
             Self::Blade => (tuning.lunge_damage, tuning.lunge_impact, tuning.lunge_push, Fp::ZERO),
             // The whole shell, on somebody who was in its way.
             Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
@@ -160,7 +166,7 @@ pub(crate) struct Blow {
     pub impact: Fp,
     pub push: Fp,
     /// How far a burst reaches.
-    blast: Fp,
+    pub blast: Fp,
 }
 
 /// The fitting that shows [`World::meeting_point`].
@@ -181,11 +187,13 @@ const BOMBLET_FALL: Fp = fp_int(130);
 const TOO_HIGH: Fp = fp_int(3_000);
 
 /// Which mechs pressed a button in this tick that they didn't hold in the one before: to go on to the next
-/// target, to move their gates, to spend their cores, to draw their blades or put them away.
+/// target, to move their gates, to spend their cores, to draw their blades or put them away, to let go of a
+/// reprisal.
 pub(crate) struct Presses {
     pub switches: Vec<bool>,
     pub gates: Vec<bool>,
     pub cores: Vec<bool>,
+    pub reprisals: Vec<bool>,
     pub blades: Vec<bool>,
 }
 
@@ -193,6 +201,7 @@ impl World {
     /// Everything about a step that isn't a mech moving by itself. `before` is where each was.
     pub(crate) fn fight(&mut self, inputs: &[Input], presses: &Presses, before: &[Vec3Fp]) {
         self.push_apart();
+        self.run_nerve(&presses.reprisals);
         for (index, input) in inputs.iter().enumerate() {
             self.wear_off(index);
             if self.mechs[index].alive() {
@@ -226,14 +235,14 @@ impl World {
     }
 
     /// What it does to whatever it strikes.
-    fn blow_of(&self, projectile: &Projectile) -> Blow {
+    pub(crate) fn blow_of(&self, projectile: &Projectile) -> Blow {
         let blow = projectile.weapon.blow(self.maker(projectile));
         Blow { damage: blow.damage + projectile.power, impact: blow.impact + projectile.power / 10, ..blow }
     }
 
     /// Two mechs can't stand in the same place. The lighter one gives way more.
     fn push_apart(&mut self) {
-        let mut smashed = Vec::new();
+        let (mut smashed, mut met) = (Vec::new(), Vec::new());
         for second in 1..self.mechs.len() {
             let (front, back) = self.mechs.split_at_mut(second);
             let b = &mut back[0];
@@ -254,6 +263,7 @@ impl World {
                 // They share the speed they met with.
                 let closing = (a.velocity.flat() - b.velocity.flat()).dot(apart);
                 if closing > 0 {
+                    met.push((first, second, closing, apart));
                     a.velocity = a.velocity.with_flat(a.velocity.flat() - apart.scaled(mul(closing, gives_a)));
                     b.velocity = b.velocity.with_flat(b.velocity.flat() + apart.scaled(mul(closing, gives_b)));
                 }
@@ -267,6 +277,9 @@ impl World {
         }
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
+        }
+        for (first, second, closing, apart) in met {
+            self.ram(first, second, closing, apart);
         }
     }
 
@@ -289,7 +302,9 @@ impl World {
             if mech.down_ticks == 0 {
                 let (at, yaw) = self.battle.as_ref().map_or(self.arena.spawns[index % 2], |battle| battle.starts[index]);
                 let fresh = Mech::with_loadout(at, yaw, &self.tuning, returns.map_or(mech.loadout, |(made, _)| made));
-                *mech = Mech { kills: mech.kills, held: mech.held, ..fresh };
+                // What its pilot has been through isn't lost with it.
+                let nerve = Nerve { charge: mech.nerve.charge, ..Nerve::default() };
+                *mech = Mech { kills: mech.kills, held: mech.held, nerve, ..fresh };
                 if let Some((_, ace)) = returns {
                     self.rigs[index] = self.rig(index);
                     if ace {
@@ -328,7 +343,7 @@ impl World {
     }
 
     /// Everybody that `index` can lock on to, and the cosines of their angles off the view.
-    fn seen_in(&self, index: usize, cone: Fp) -> impl Iterator<Item = (Fp, usize)> {
+    pub(crate) fn seen_in(&self, index: usize, cone: Fp) -> impl Iterator<Item = (Fp, usize)> {
         (0..self.crowd()).filter_map(move |target| Some((self.sees(index, target, cone)?, target)))
     }
 
@@ -441,6 +456,8 @@ impl World {
                     let reload = self.rigs[index].weapons[slot.mount()].mortar_reload;
                     self.burst_of(index, slot, pulled, count, reload, Self::mark_for_a_shell);
                 }
+                // Nothing that a mech is built with.
+                Weapon::Spear => {}
                 Weapon::Cluster | Weapon::Bomblet => {
                     let reload = self.rigs[index].weapons[slot.mount()].cluster_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_cluster);
@@ -562,20 +579,20 @@ impl World {
         let main = if mech.locked { mech.lock_target } else { None };
         let rack = mech.place(side * 3, fp_int(15), fp_int(2));
         let from = self.clear_of_walls(index, rack);
-        let target = main.map(|main| self.share_out(index, main, number, most));
+        let cone = self.rigs[index].body.lock_cone;
+        let target = main.map(|main| self.share_out(index, main, number, most, cone));
         self.launch(index, slot, from, way.scaled(EJECT) + carried);
         self.projectiles.last_mut().expect("just launched").target = target;
     }
 
-    /// Whom one missile of a barrage goes after. All of them go after a full mech that is alone. In a
+    /// Whom one missile of a barrage goes after, among those within `cone` of the view. All of them go after a full mech that is alone. In a
     /// crowd it gets half of them and everybody round it some, enough to bring down a light one.
-    fn share_out(&self, index: usize, main: u8, number: i32, most: i32) -> u8 {
+    pub(crate) fn share_out(&self, index: usize, main: u8, number: i32, most: i32, cone: Fp) -> u8 {
         /// Missiles for each light mech.
         const EACH: i32 = 4;
         if self.battle.is_none() {
             return main;
         }
-        let cone = self.rigs[index].body.lock_cone;
         let near = self.seen_in(index, cone);
         let mut near: Vec<_> = near.filter(|(_, target)| !self.is_mech(*target) && *target != usize::from(main)).collect();
         near.sort_by_key(|&(on, target)| (std::cmp::Reverse(on), target));
@@ -697,6 +714,7 @@ impl World {
                 | Weapon::Rail
                 | Weapon::Arc
                 | Weapon::Fan
+                | Weapon::Spear
                 | Weapon::Drone
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
@@ -714,6 +732,13 @@ impl World {
     pub(crate) fn send_off(&mut self, owner: usize, weapon: Weapon, mount: u8, position: Vec3Fp, velocity: Vec3Fp) {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
+        // A drone has a speed of its own.
+        let faster = self.is_mech(owner) && self.tuning.rewards_nerve() && weapon != Weapon::Drone;
+        let power = if faster {
+            self.speed_adds(owner, weapon.blow(&self.rigs[owner].weapons[usize::from(mount)]).damage)
+        } else {
+            Fp::ZERO
+        };
         self.projectiles.push(Projectile {
             id,
             weapon,
@@ -726,7 +751,8 @@ impl World {
             velocity,
             age: 0,
             fuse: 0,
-            power: Fp::ZERO,
+            power,
+            passed: 0,
         });
         self.tell(owner, EventKind::Launched { id, weapon, mount, at: position, direction: velocity.normalized() });
     }
@@ -746,6 +772,9 @@ impl World {
                     self.burst(projectile, projectile.position, None);
                     return false;
                 }
+            }
+            if projectile.weapon == Weapon::Spear {
+                self.guide_spear(projectile);
             }
             if projectile.weapon == Weapon::Bomblet && self.arena.space.is_none() {
                 projectile.velocity.y -= per_tick(BOMBLET_FALL);
@@ -789,9 +818,11 @@ impl World {
                 // A bolt goes on through what it breaks.
                 if !(broke && projectile.weapon == Weapon::Cannon) {
                     self.burst(projectile, at, prop);
+                    self.pass_by(projectile, way, before, Some(share));
                     return false;
                 }
             }
+            self.pass_by(projectile, way, before, None);
             projectile.position = from + way;
             let at = projectile.position;
             let out = at.x.abs().max(at.z.abs()) > self.arena.half + fp_int(400) || at.y > TOO_HIGH;

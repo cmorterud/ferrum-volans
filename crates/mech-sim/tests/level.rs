@@ -45,6 +45,9 @@ fn fight(level: Level, bots_mech: Loadout, seed: u32, seconds: u32) -> Tally {
     for _ in 0..seconds * 60 {
         let mut inputs = [0, 1].map(|index| bots[index].think(&world, index));
         inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+        if std::env::var_os("FORGETS").is_some() {
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::REPRISAL);
+        }
         world.step(&inputs);
         for event in &world.events {
             match event.kind {
@@ -130,12 +133,14 @@ fn an_easy_bot_misses_who_keeps_moving() {
     assert!(easy < normal && normal < 0.75, "{easy} {normal}");
 }
 
-/// `cargo test --release -p mech-sim --test level -- --ignored --nocapture`, with ONLY=sunspear,loom for some, and SET.
+/// `cargo test --release -p mech-sim --test level -- --ignored --nocapture`, with ONLY=sunspear,loom for some, and
+/// SET. With FORGETS=1 the player never uses a reprisal either. FIGHTS=96 is surer.
 #[test]
 #[ignore = "prints how a player with two weapons fares against each level, to tune by"]
 fn level_table() {
     println!("the bot's   level   a minute: destroys it, is destroyed, damage dealt, taken, shots at it");
     let only = std::env::var("ONLY").unwrap_or_default();
+    let many = std::env::var("FIGHTS").map_or(32, |many| many.parse().expect("a number"));
     let mechs = ITEMS.iter().filter(|item| item.fires.is_some()).filter_map(|item| {
         let mut loadout = Loadout::default();
         let slot = Slot::MOUNTS.into_iter().find(|slot| slot.choices().any(|choice| choice.id == item.id))?;
@@ -146,7 +151,7 @@ fn level_table() {
             continue;
         }
         for level in Level::ALL {
-            let all = fights(level, mech, if name == "standard" { 32 } else { 12 }, 180);
+            let all = fights(level, mech, if name == "standard" { many } else { 12 }, 180);
             let [won, lost, dealt, taken, shots] =
                 [all.kills[0], all.kills[1], all.damage[0], all.damage[1], all.shots].map(|sum| sum / all.minutes);
             println!("{name:11} {:7} {won:5.2} {lost:5.2} {dealt:6.0} {taken:6.0} {shots:5.0}", level.name());

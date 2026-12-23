@@ -2,7 +2,7 @@
 
 use crate::aces;
 use crate::design::{self, Designs};
-use crate::{Options, controls::Controls};
+use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
@@ -140,7 +140,7 @@ impl Sim {
     /// the player's. There may be more loadouts than the fight has mechs. What draws the
     /// arena looks at [`Sim::place`] and follows.
     pub fn new(place: Place, fight: Fight, tuning: Tuning, loadouts: &[Loadout]) -> Self {
-        let world = match fight {
+        let mut world = match fight {
             Fight::Battle { light, .. } => {
                 let of = |mech: usize| match fight.role(mech) {
                     Role { side, place: 0 } => loadouts[side],
@@ -153,6 +153,10 @@ impl Sim {
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
+        // Everybody plays as well as they can there, and near misses and speed are to make it no harder.
+        if matches!(fight, Fight::Battle { .. } | Fight::Mission(_)) {
+            (0..world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| world.set_rewards(mech, Level::Normal));
+        }
         let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
         let bots = (1..world.mechs.len()).map(bot).collect();
         Self {
@@ -366,9 +370,11 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
+    // On from the first start, for whoever plays. Runs that are compared with each other stay as they were.
+    let tuning = nerve::tuning(options.nerve || !options.as_new());
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
-        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts())
+        Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
             .against(options.ace, options.beaten),
     )
@@ -515,6 +521,18 @@ mod tests {
         assert_eq!(levels(&sim), [Level::Hard, Level::Normal]);
         let battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
         assert!((0..battle.world.mechs.len()).all(|mech| battle.world.level(mech) == Level::Hard));
+    }
+
+    /// What the others get out of near misses and speed doesn't make a battle or the mission harder.
+    #[test]
+    fn the_others_in_a_battle_and_a_mission_get_less_for_their_speed() {
+        for fight in [Fight::BATTLE, Fight::Mission(MissionKind::Landfall)] {
+            let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
+            sim.restart();
+            let paid: Vec<Level> = (0..sim.world.mechs.len()).map(|mech| sim.world.pay(mech)).collect();
+            assert_eq!(paid[PLAYER], Level::Hard);
+            assert!(paid.len() > 1 && paid[1..].iter().all(|level| *level == Level::Normal), "{paid:?}");
+        }
     }
 
     #[test]

@@ -384,6 +384,9 @@ impl World {
                 let (mech, unit) = (self.unit(index), self.unit(victim));
                 if unit.alive && unit.side != mech.side && inside(&mech, &unit).is_some() {
                     self.tell(victim, EventKind::Blasted { damage: self.tuning.troop_armor, by: index });
+                    if self.tuning.rewards_nerve() {
+                        self.tell(index, EventKind::Rammed { other: victim, at: unit.middle(), speed: mech.velocity.length() });
+                    }
                     self.hurt(victim, index, Fp::MAX, Fp::ZERO, mech.velocity.flat());
 
                     let slower = Fp::ONE - self.tuning.smash_slows / 100;

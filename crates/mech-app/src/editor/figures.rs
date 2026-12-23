@@ -269,6 +269,16 @@ impl Volley {
                 Fp::ZERO,
                 own.ward_recoil,
             ),
+            // Nobody carries it: every mech has it in it.
+            Weapon::Spear => (
+                whole(own.reprisal_spears),
+                own.reprisal_damage,
+                own.reprisal_impact,
+                Fp::ZERO,
+                own.reprisal_speed,
+                own.reprisal_windup,
+                Fp::ZERO,
+            ),
             // Nobody carries it as a gun: it is in every mech.
             Weapon::Blade => (1.0, own.lunge_damage, own.lunge_impact, own.lunge_wait, Fp::ZERO, Fp::ZERO, Fp::ZERO),
             // All of it on one mech, and each bite counted as a shot. It is there at once.

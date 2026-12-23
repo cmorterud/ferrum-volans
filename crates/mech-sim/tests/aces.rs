@@ -360,7 +360,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["58fb9ee98dda544f", "c0a0870768554b0a", "a6ed29d65c0b727a", "8d21106bda5b6b78", "c64507addeae40d2", "6ba618b0b4b3c211"];
+        ["58fb9ee98dda544f", "c0a0870768554b0a", "a6ed29d65c0b727a", "d9b61dcb09427543", "c64507addeae40d2", "6ba618b0b4b3c211"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 

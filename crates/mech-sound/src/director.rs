@@ -66,6 +66,8 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Fan => (Sound::Fan, Sound::Sear),
         Weapon::Drone => (Sound::Sting, Sound::Round),
         Weapon::Ward => (Sound::Wave, Sound::BigBlast),
+        // All of them leave in one sound.
+        Weapon::Spear => (Sound::Reprisal, Sound::Blast),
         Weapon::Blade => (Sound::Slash, Sound::Rend),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
@@ -92,6 +94,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Fan => tuning.fan_damage,
             Weapon::Drone => tuning.drone_damage,
             Weapon::Ward => tuning.ward_least,
+            Weapon::Spear => tuning.reprisal_damage,
             Weapon::Blade => tuning.lunge_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
@@ -261,8 +264,8 @@ impl Director {
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
             // From where the drone is, even one's own.
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],
-            // Heard when it was thrown, or when what it was in burst open.
-            EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => Vec::new(),
+            // Heard when it was thrown, or when what it was in burst open, or with all the others.
+            EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Spear, .. } => Vec::new(),
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
@@ -278,6 +281,20 @@ impl Director {
             EventKind::Burned { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
+            // From where it went by, sharper the nearer that was.
+            EventKind::NearMiss { at, close, .. } if mine => {
+                let close = float(close);
+                vec![there(Sound::Whip, at).level(0.7 + 0.6 * close).pitch(0.85 + 0.35 * close)]
+            }
+            EventKind::NearMiss { .. } => Vec::new(),
+            EventKind::NerveFull => only_mine(Sound::Nerve),
+            EventKind::Reprisal => vec![place(Sound::Reprisal)],
+            EventKind::Rammed { other, at, .. } => {
+                // A light one gives way.
+                let whole = world.is_mech(other);
+                let play = if mine { Play::here(Sound::Ram) } else { there(Sound::Ram, at) };
+                vec![if whole { play } else { play.level(0.6).pitch(1.3) }]
+            }
             EventKind::Staggered => vec![place(Sound::Stagger)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],
             // A light mech goes up in one blast, not in a row of them.

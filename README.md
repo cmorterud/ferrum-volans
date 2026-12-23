@@ -142,7 +142,11 @@ breathe, and half a second later the blade catches fire.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
-- **Two blades that meet** throw each other back, and neither cuts.
+- **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
+  whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
+- **Two strikes at once** lock in a burst of light, and throw both back.
+- **Every blow you catch heats your blade.** At its hottest your guard breaks, and for a second nothing stops the next strike.
+  So get past a guard by dashing round to the side, or wear it down. Guns go through it as ever.
 - It **heats up** for as long as it burns, and is too hot to hold after ten seconds. Every full mech it cuts cools it by a fifth. Tab puts it
   away in time. One that overheats goes out by itself, and the armor stays open for almost two seconds.
 

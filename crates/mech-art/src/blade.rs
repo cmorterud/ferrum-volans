@@ -27,6 +27,10 @@ pub enum Swing {
     Through(f32),
     /// A cut all round the front, from 0 to 1.
     Sweep(f32),
+    /// Held up across the front, to catch another blade.
+    Guard,
+    /// Thrown back up and to the right by the blade it met, from 0 to 1.
+    Thrown(f32),
     /// From high over the head straight down in front, from 0 to 1.
     Cleave(f32),
 }
@@ -62,6 +66,9 @@ impl Swing {
             Swing::Through(done) => through(done),
             Swing::Sweep(done) => sweeping(done),
             Swing::Cleave(done) => cleaving(done),
+            // Two that face each other like this cross over their heads, where neither hides it.
+            Swing::Guard => place(Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28), Vec3::new(0.0, 0.4, -1.0)),
+            Swing::Thrown(done) => through(0.46 - 0.4 * done),
         }
     }
 
@@ -75,6 +82,8 @@ impl Swing {
             Swing::Raised { lunge: false } => 52.0,
             Swing::Sweep(done) => 52.0 - 110.0 * done,
             Swing::Cleave(done) => -22.0 + 40.0 * done,
+            Swing::Guard => -14.0,
+            Swing::Thrown(done) => -10.0 - 30.0 * done,
         }
     }
 
@@ -83,6 +92,7 @@ impl Swing {
             Swing::Low => 9.0,
             Swing::Raised { .. } => 24.0,
             Swing::Lunge => 34.0,
+            Swing::Guard | Swing::Thrown(_) => 42.0,
             // Up over the head is a long way, and it takes its time for that.
             Swing::Cleave(0.0) => 20.0,
             Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) => 70.0,
@@ -208,10 +218,11 @@ mod tests {
 
     #[test]
     fn the_arm_can_reach_every_stance() {
-        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge];
+        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Guard];
         let done = (0..=10).map(|step| step as f32 / 10.0);
-        for swing in
-            swings.into_iter().chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done), Swing::Cleave(done)]))
+        for swing in swings
+            .into_iter()
+            .chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done), Swing::Cleave(done), Swing::Thrown(done)]))
         {
             for fast in [0.0, 1.0] {
                 let held = swing.held(fast);

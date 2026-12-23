@@ -250,6 +250,10 @@ fn words(
                     ""
                 } else if !mech.alive() {
                     "DESTROYED"
+                } else if mech.blade.broken() {
+                    "GUARD BROKEN: DASH OUT"
+                } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
+                    "THEIR GUARD IS BROKEN: STRIKE"
                 } else if mech.stagger_ticks > 0 {
                     "STAGGERED: DASH OUT"
                 } else if sim.at_the_edge() > 0.4 {

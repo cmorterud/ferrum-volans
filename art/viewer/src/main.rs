@@ -197,7 +197,10 @@ fn furnish(
     loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     // On the range it has the guns that throw out casings.
     let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
-    workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
+    let great = Kit { right_hand: "solstice", left_hand: "solstice", ..default() };
+    let kit = if on_range { guns } else { great };
+    let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
+    workshop.mech(&mut commands, root, &LIONFISH, &kit);
     if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || place_of(name) != Place::Colony {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
@@ -453,6 +456,11 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         _ => 2.4,
     };
     run(stage, m, fx, until);
+    if name.starts_with("great") {
+        (m.drive.aim, m.drive.open) = if name == "great-carried" { (0.0, 0.0) } else { (1.0, 1.0) };
+        m.drive.great = Some(Vec3::NEG_Z);
+        (0..240).for_each(|_| m.step(STEP));
+    }
     if let Some(mut e) = extra {
         match name {
             "wear" => {
@@ -493,6 +501,11 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "barrage" => (m.at + Vec3::new(15.0, 10.0, 34.0), m.at + Vec3::new(4.0, 16.0, -60.0), 58.0),
         "vista" => (Vec3::new(-40.0, 34.0, 78.0), Vec3::new(60.0, 74.0, -200.0), 66.0),
         "wear" => (Vec3::new(4.5, 6.5, 31.0), Vec3::new(7.4, 9.2, 0.0), 40.0),
+        "great" => (m.at + Vec3::new(17.0, 7.0, -24.0), m.at + Vec3::new(1.0, 9.0, -5.0), 46.0),
+        "great-left" => (m.at + Vec3::new(-20.0, 13.0, -16.0), m.at + Vec3::new(0.0, 9.0, -4.0), 46.0),
+        "great-above" => (m.at + Vec3::new(3.0, 34.0, -9.0), m.at + Vec3::new(1.0, 9.0, -5.0), 46.0),
+        "great-behind" => (m.at + Vec3::new(9.0, 15.0, 24.0), m.at + Vec3::new(1.5, 10.0, -8.0), 46.0),
+        "great-carried" => (m.at + Vec3::new(-13.0, 6.0, -26.0), m.at + Vec3::new(0.5, 8.5, -3.0), 46.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
         _ if ideas::known(name) || place_of(name) != Place::Colony => ideas::view(name, m.at),
         _ => stage.camera(m),

@@ -3,6 +3,7 @@
 use crate::bank::{Bank, Manner, Sound};
 use crate::dsp::{Noise, Soft, fade, share};
 use crate::engine::{Engine, EngineLevel};
+use crate::ray::{Ray, RayLevel};
 use crate::ship::{Ship, ShipLevel};
 use crate::{BANK_RATE, dsp::Cut};
 use std::f32::consts::FRAC_PI_4;
@@ -68,6 +69,9 @@ pub struct Levels {
     pub swarm: (f32, Offset),
     /// The ship underfoot, if there is one.
     pub ship: ShipLevel,
+    /// Beam cannons: the player's, and the nearest of the others, and where that one is.
+    pub rays: [RayLevel; 2],
+    pub ray_at: Offset,
     /// What a place lets loose, such as steam or the air through a hole: 0 to 1, and from where.
     pub roar: (f32, Offset),
 }
@@ -82,6 +86,8 @@ impl Default for Levels {
             engines: Default::default(),
             swarm: (0.0, [0.0; 3]),
             ship: ShipLevel::default(),
+            rays: Default::default(),
+            ray_at: [0.0; 3],
             roar: (0.0, [0.0; 3]),
         }
     }
@@ -203,6 +209,7 @@ pub struct Mixer {
     ship: Ship,
     swarm: Rush,
     roar: Rush,
+    rays: [(Ray, Place, Soft); 2],
     noise: Noise,
     echo: Echo,
     levels: Levels,
@@ -265,6 +272,7 @@ impl Mixer {
             ship: Ship::new(41),
             swarm: Rush::new(77),
             roar: Rush::new(78),
+            rays: [101, 102].map(|seed| (Ray::new(seed), Place::new(None), Soft::default())),
             noise: Noise::new(5),
             echo: Echo::new(rate),
             levels: Levels { running: false, ..Levels::default() },
@@ -398,6 +406,7 @@ impl Mixer {
         let mut send = 0.0;
         self.engines(&mut out, &mut send);
         self.swarm(&mut out, &mut send, hush);
+        self.rays(&mut out, &mut send, hush);
         self.roar(&mut out, &mut send, under);
         self.clips(&mut out, &mut send, under, false);
         let ship = self.ship.next(&self.levels.ship, rate);
@@ -449,6 +458,21 @@ impl Mixer {
         out[0] += made * swarm.place.left;
         out[1] += made * swarm.place.right;
         *send += made * 0.1;
+    }
+
+    fn rays(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32) {
+        let places = [None, Some(self.levels.ray_at)];
+        for (((ray, place, dull), level), at) in self.rays.iter_mut().zip(&self.levels.rays).zip(places) {
+            if ray.rests(level) {
+                *place = Place::new(at);
+                continue;
+            }
+            place.toward(&Place::new(at), fade(0.05, self.rate));
+            let made = dull.run(ray.next(level, self.rate), share(place.bright, self.rate)) * under;
+            out[0] += made * place.left;
+            out[1] += made * place.right;
+            *send += made * place.echo * place.left.hypot(place.right);
+        }
     }
 
     fn roar(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32) {

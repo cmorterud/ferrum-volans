@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+// Levels in a box would have the sound's thread free memory, which can take too long there.
+#[expect(clippy::large_enum_variant)]
 enum Tell {
     Bank(Arc<Bank>),
     Levels(Levels),

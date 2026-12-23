@@ -32,7 +32,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, EventKind, Slot, Stuff};
+use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -424,7 +424,7 @@ impl Act {
     }
 
     /// Reads one mech's state as a stance and what its engines are doing.
-    fn read(&mut self, mech: &mech_sim::Mech, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
+    fn read(&mut self, mech: &mech_sim::Mech, rig: &Rig, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
         let d = &mut self.drive;
         let top = pace.boost;
         let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity / top;
@@ -466,6 +466,23 @@ impl Act {
         let landing = if self.landing_left > 0.0 && on_deck { self.landing } else { 0.0 };
         toward(&mut d.land, landing, 24.0, 4.0, seconds);
 
+        // A weapon in both hands points where the simulation has it, and opens as it charges.
+        if mech.loadout.two_handed() {
+            let (mount, bolt) = (&mech.weapons[Slot::RightHand.mount()], mech.weapons[Slot::LeftHand.mount()].windup > 0);
+            let whole = rig.weapons[Slot::RightHand.mount()].beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            let full = mech.beam.map(|_| 1.0 - (f32::from(mount.windup) / whole.max(1.0)).min(1.0));
+            if full.is_some() {
+                self.aiming = self.aiming.max(0.5);
+            }
+            let ahead = mech.beam.unwrap_or(mech_sim::mech::look(mech.aim_yaw, mech.aim_pitch));
+            d.great = Some(vec3(ahead).normalize_or(Vec3::NEG_Z));
+            // The housing stays hot for a while.
+            toward(&mut d.open, full.unwrap_or(if bolt { 0.45 } else { 0.0 }), 16.0, 1.4, seconds);
+            let burns = full == Some(1.0);
+            toward(&mut d.kick, if burns { 0.55 } else { 0.0 }, 30.0, 5.0, seconds);
+        } else {
+            (d.great, d.open, d.kick) = (None, 0.0, 0.0);
+        }
         self.aiming -= seconds;
         toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
 
@@ -483,6 +500,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        if mech.beam.is_some() {
+            d.shake += 0.45 * d.open;
+        }
         // The stances lean forward by themselves.
         d.lean = Vec2::new(engines.lean.x * 0.3 * (1.0 - d.launch) * (1.0 - d.charge), engines.lean.y).map(f32::to_degrees);
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
@@ -538,7 +558,15 @@ fn pose(
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
-                EventKind::CannonWindup | EventKind::Launched { .. } => act.aiming = 1.2,
+                EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging => {
+                    act.aiming = 1.2;
+                    if mech.loadout.two_handed()
+                        && let EventKind::Launched { weapon: mech_sim::Weapon::Cannon, .. } = event.kind
+                    {
+                        act.drive.kick = 1.1;
+                    }
+                }
+                EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
                 EventKind::Shocked { .. } => body.flash = 0.5,
                 EventKind::Hit { damage, .. } => body.flash = (0.08 + damage.to_num::<f32>() / 500.0).min(0.4),
                 EventKind::Struck { .. } => {
@@ -562,9 +590,10 @@ fn pose(
             body.hurt = [0.0; PLACES];
             continue;
         }
-        let tuning = sim.world.tuning_of(*index);
+        let rig = sim.world.rig(*index);
+        let tuning = &rig.body;
         let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
-        act.read(mech, pace, shown, engines, seconds);
+        act.read(mech, &rig, pace, shown, engines, seconds);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -651,8 +680,10 @@ fn stand(
         toward(&mut d.petals, 0.7 * running, 5.0, 5.0, seconds);
         toward(&mut d.vanes, running, 3.0, 2.0, seconds);
         toward(&mut d.heat, 0.6 * running, 2.0, 1.0, seconds);
-        let (aim, thrust, petals, vanes, heat) = (d.aim, d.thrust, d.petals, d.vanes, d.heat);
-        body.drive = Drive { aim, thrust, petals, vanes, heat, ..default() };
+        toward(&mut d.open, 0.7 * show(armed), 3.0, 2.0, seconds);
+        let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
+        let great = Some(stage.turn * Vec3::NEG_Z);
+        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, ..default() };
         *d = body.drive;
         (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);
         let parts = (seconds / STEP).ceil().max(1.0);

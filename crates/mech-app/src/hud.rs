@@ -41,6 +41,7 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
         Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
         Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
+        Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
 
@@ -214,6 +215,16 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                         (percent(f32::from(state.left) / own.rotary_rounds.to_num::<f32>() * 100.0), bright)
                     }
                     Weapon::Rotary => load(state.wait, own.rotary_reload, bright),
+                    // It fills with white light, and then runs out as it burns.
+                    Weapon::Beam if mech.beam.is_some() && state.windup > 0 => {
+                        let whole = own.beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent((1.0 - f32::from(state.windup) / whole.max(1.0)) * 100.0), Color::WHITE)
+                    }
+                    Weapon::Beam if mech.beam.is_some() => {
+                        let whole = own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)
+                    }
+                    Weapon::Beam => load(state.wait, own.beam_vent, bright),
                 };
             }
             _ => {}

@@ -6,6 +6,7 @@
 //! what rollback needs if online play ever comes.
 
 pub mod arena;
+mod beam;
 mod body;
 mod bot;
 mod breach;
@@ -29,6 +30,7 @@ mod vents;
 mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
+pub use beam::{BITE, Beam};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use combat::{Projectile, Weapon};

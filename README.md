@@ -152,7 +152,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel` and `gunsmith`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith` and `lamplighter`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -162,8 +162,13 @@ the path of your file instead of a name.
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater` |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
+
+`solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
+braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
+masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
+hand's trigger fires single heavy bolts from the same gun.
 
 `[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
 The heads, `stonemason`, `crucible`, `breakwater` and `landslide` have no models of their own yet: they are the default ones,

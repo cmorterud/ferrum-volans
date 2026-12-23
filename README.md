@@ -22,13 +22,14 @@ The first build takes several minutes, because it builds the engine too.
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
 - **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
-  place to itself, takes no damage, and no fight begins or ends.
+  place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also [how well it
+  plays](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture.
 
-Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, and the
-place picked last, are kept in `garage/settings.toml`.
+Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, the
+place and the bot's level picked last are kept in `garage/settings.toml`.
 
 | | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
@@ -75,6 +76,17 @@ lead it by themselves, and missiles home on it. With no lock, shots go to the mi
 - The **laser cannon** glows for a moment before it fires. Quick boost on the flash.
 - **Plasma** comes in waves with gaps between the orbs.
 - Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can quick boost.
+
+### Easy, normal and hard
+
+The bot in a duel plays on one of three levels. It is picked before the fight, or changed in the middle of one: press Esc, and it is in
+the list. `--level easy` names one at the start. It fires nearly as much on all of them. On the lower ones
+
+- its shots go wide of you while you move, and wider the faster you are. Whoever stands still is hit on every level,
+- it doesn't open fire with everything at once, and after some seconds it holds its fire for a moment: strike back then,
+- it dodges less, and later.
+
+**normal** is what the game starts with. **hard** is the bot as good as it gets. In a battle or a mission everybody plays on hard.
 
 What is coloured breaks, and stays broken until a restart:
 
@@ -273,7 +285,7 @@ strikes whoever is near. From then on the mech is lighter, faster and easier to 
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -347,7 +359,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   has the same for the camera and for what hits leave behind.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
-- The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.
+- The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat. `World::set_level` says how well it
+  plays (`mech-sim/src/level.rs`): the numbers of the lower levels are the `[levels]` part of the tuning, and hard has none, so
+  the known checksums are those of a hard bot.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
@@ -376,6 +390,7 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
+cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```

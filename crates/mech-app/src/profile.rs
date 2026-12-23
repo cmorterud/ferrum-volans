@@ -12,6 +12,7 @@ use crate::light::Piece;
 use crate::offscreen::{Offscreen, Waited};
 use crate::one_pass::OnePass;
 use crate::resolution::{Backdrop, Resolution};
+use crate::screen::in_one_go;
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
 use bevy::camera::visibility::RenderLayers;
@@ -24,6 +25,7 @@ use bevy::light::{
 };
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::camera::CameraRenderGraph;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
@@ -103,6 +105,8 @@ enum Cut {
     Mechs,
     LightMechs,
     Words,
+    Screen,
+    CopiedScreen,
     HalfPixels,
     QuarterPixels,
     FewPixels,
@@ -125,9 +129,11 @@ enum Part {
     Mechs,
     Effects,
     All,
+    /// All of that, and the picture isn't put on the screen either.
+    Screen,
 }
 
-const CUTS: [(Cut, &str); 37] = [
+const CUTS: [(Cut, &str); 40] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -151,6 +157,8 @@ const CUTS: [(Cut, &str); 37] = [
     (Cut::Mechs, "no mechs"),
     (Cut::LightMechs, "no light mechs"),
     (Cut::Words, "no readouts"),
+    (Cut::Screen, "not stretched over the screen"),
+    (Cut::CopiedScreen, "copied to the screen"),
     (Cut::HalfPixels, "half the pixels"),
     (Cut::QuarterPixels, "a quarter of the pixels"),
     // What is left is hardly pixels any more: triangles, shadows and the processor's work.
@@ -164,6 +172,7 @@ const CUTS: [(Cut, &str); 37] = [
     (Cut::Few(Part::Mechs), "  and no mechs"),
     (Cut::Few(Part::Effects), "  and no effects"),
     (Cut::Few(Part::All), "  and nothing but the sky"),
+    (Cut::Few(Part::Screen), "  and not even the screen"),
     (Cut::Everything, "nothing but the sky"),
     // How far this is from the first row is how much the rest can be trusted.
     (Cut::Nothing, "as it is, again"),
@@ -404,6 +413,12 @@ impl Profile {
             let cells = self.held.iter().map(|scene| Summary::of(&scene[row].times).p50);
             let _ = writeln!(out, "{name:<32}{}", cells.map(|ms| format!("{ms:>11.2}")).collect::<String>());
         }
+        // The rest of a frame is the processor's: working out what to draw, and saying so to the card.
+        let _ = writeln!(out, "\n{:<32}{names}", "of that, the card's own time");
+        for (row, (_, name)) in CUTS.iter().enumerate() {
+            let cells = self.held.iter().map(|scene| scene[row].steps.get(WAITED).map_or(0.0, |(sum, n)| sum / f64::from(*n)));
+            let _ = writeln!(out, "{name:<32}{}", cells.map(|ms| format!("{ms:>11.2}")).collect::<String>());
+        }
         // Each step of each scene as it is, the dearest first.
         let mut steps: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
         for (index, scene) in self.held.iter().enumerate() {
@@ -591,6 +606,23 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             }));
         }
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
+        Cut::Screen => {
+            let screens: Vec<_> = world.query_filtered::<Entity, With<IsDefaultUiCamera>>().iter(world).collect();
+            for screen in screens {
+                let Some(mut camera) = world.get_mut::<Camera>(screen) else { continue };
+                camera.is_active = false;
+                undo.push(Box::new(move |world| {
+                    if let Some(mut camera) = world.get_mut::<Camera>(screen) {
+                        camera.is_active = true;
+                    }
+                }));
+            }
+        }
+        Cut::CopiedScreen => {
+            let mut steps = world.query_filtered::<&mut CameraRenderGraph, With<IsDefaultUiCamera>>();
+            steps.iter_mut(world).for_each(|mut steps| *steps = in_one_go(false));
+            undo.push(Box::new(move |world| steps.iter_mut(world).for_each(|mut steps| *steps = in_one_go(true))));
+        }
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
         Cut::FewPixels => shrink(world, 0.1, undo),
@@ -615,6 +647,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 Part::Mechs => &[Cut::Mechs],
                 Part::Effects => &[Cut::Shots, Cut::Flames],
                 Part::All => &[Cut::Everything],
+                Part::Screen => &[Cut::Everything, Cut::Screen],
             };
             for cut in cuts {
                 leave_out(world, *cut, undo);

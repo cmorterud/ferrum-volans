@@ -7,15 +7,16 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     mesh_view_bindings::{globals, view},
 };
+import mech_art::shaders::sea_mirror::{cover_at, downwind, dust, mirror_share, sky_at};
 import mech_art::shaders::scars::{ICE, Skin, cell_at, marks_at, scarred_ice, word};
 
 struct Sea {
     // Toward the star, and 0 for the ground or 1 for a wave.
     star: vec4<f32>,
-    // Toward the hole, and how many boxes stand on the ice.
+    // Toward the hole, and how many things stand on the ice.
     hole: vec4<f32>,
-    // Two corners of each.
-    boxes: array<vec4<f32>, 48>,
+    // Two corners of a box, or the middle of a dome with 1 and how far it reaches each way.
+    solids: array<vec4<f32>, 32>,
 }
 
 @group(3) @binding(50) var<uniform> sea: Sea;
@@ -24,35 +25,36 @@ struct Sea {
 @group(3) @binding(54) var bumps: texture_2d<f32>;
 @group(3) @binding(55) var mirrored: texture_2d<f32>;
 
-const PI = 3.14159265;
 const CLEAR = vec3<f32>(0.008, 0.034, 0.05);
 const PALE = vec3<f32>(0.62, 0.7, 0.78);
-
-// As black_hole.wesl has it, where the sky meets the ice.
-fn dust(d: vec3<f32>) -> vec3<f32> {
-    let warm = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sea.hole.x, 0.0, sea.hole.z))), 0.0), 7.0);
-    return vec3(0.012, 0.021, 0.033) + vec3(0.085, 0.036, 0.018) * warm;
-}
-
-// The sky in one direction, blurred by so many radians up and down and to the sides.
-fn sky_at(d: vec3<f32>, blur: vec2<f32>) -> vec3<f32> {
-    let u = atan2(d.x, -d.z) / (2.0 * PI) + 0.5;
-    let v = (75.0 - degrees(asin(clamp(d.y, -1.0, 1.0)))) / 90.0;
-    let c = textureSampleGrad(mirrored, maps_sampler, vec2(u, clamp(v, 0.01, 0.99)), vec2(blur.x / (2.0 * PI), 0.0), vec2(0.0, blur.y / (0.5 * PI))).rgb;
-    return c * c * 9.0 * smoothstep(0.0, 0.12, v);
-}
 
 // Whether something stands on the ice in this direction, for it to be mirrored instead of the sky.
 fn blocked(p: vec3<f32>, d: vec3<f32>) -> f32 {
     let over = 1.0 / d;
     var hit = 0.0;
     for (var i = 0u; i < u32(sea.hole.w); i++) {
-        let a = (sea.boxes[i * 2u].xyz - p) * over;
-        let b = (sea.boxes[i * 2u + 1u].xyz - p) * over;
-        let lo = min(a, b);
-        let hi = max(a, b);
-        let near = max(lo.x, max(lo.y, lo.z));
-        let last = min(hi.x, min(hi.y, hi.z));
+        let one = sea.solids[i * 2u];
+        let two = sea.solids[i * 2u + 1u];
+        var near = 0.0;
+        var last = -1.0;
+        if one.w > 0.5 {
+            // A dome, for a wave.
+            let start = (p - one.xyz) / two.xyz;
+            let way = d / two.xyz;
+            let a = dot(way, way);
+            let b = dot(start, way);
+            let left = b * b - a * (dot(start, start) - 1.0);
+            if left <= 0.0 { continue; }
+            near = (-b - sqrt(left)) / a;
+            last = (-b + sqrt(left)) / a;
+        } else {
+            let a = (one.xyz - p) * over;
+            let b = (two.xyz - p) * over;
+            let lo = min(a, b);
+            let hi = max(a, b);
+            near = max(lo.x, max(lo.y, lo.z));
+            last = min(hi.x, min(hi.y, hi.z));
+        }
         // Its edges are soft, more so the further off it is.
         hit = max(hit, smoothstep(0.0, 0.08, (last - max(near, 0.0)) / max(near, 8.0)));
     }
@@ -86,16 +88,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var thin = 0.0;
 
     if sea.star.w < 0.5 {
-        // Where the wind left snow: long drifts, all lying the same way.
-        let wind = vec2(p.x * 0.86 + p.z * 0.51, p.z * 0.86 - p.x * 0.51);
-        let wx = vec2(dx.x * 0.86 + dx.z * 0.51, dx.z * 0.86 - dx.x * 0.51);
-        let wy = vec2(dy.x * 0.86 + dy.z * 0.51, dy.z * 0.86 - dy.x * 0.51);
-        let long = vec2(1.0 / 640.0, 1.0 / 150.0);
-        let drift = textureSampleGrad(maps, maps_sampler, wind * long, wx * long, wy * long).rgb;
-        let near = textureSampleGrad(maps, maps_sampler, p.xz / 40.0, dx.xz / 40.0, dy.xz / 40.0).rgb;
-        let combed = textureSampleGrad(maps, maps_sampler, wind * vec2(0.008, 0.06) + 0.37, wx * vec2(0.008, 0.06), wy * vec2(0.008, 0.06)).rgb;
-        let lies = drift.b * 1.15 + combed.r * 0.34 + near.r * 0.2 - 1.05;
-        snow = smoothstep(0.0, 0.3, lies);
+        let cover = cover_at(maps, maps_sampler, p, dx, dy);
+        let near = cover.near;
+        snow = cover.snow;
 
         // Looking down into it. Light bends as it goes in, so it never gets very slanted.
         let down = refract(-v, vec3(0.0, 1.0, 0.0), 1.0 / 1.31);
@@ -115,10 +110,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         light += vec3(0.004, 0.018, 0.026) * (0.4 + deep) * (1.0 - snow);
 
         let bump = textureSampleGrad(bumps, maps_sampler, p.xz / 40.0, dx.xz / 40.0, dy.xz / 40.0).xyz * 2.0 - 1.0;
-        let swell = textureSampleGrad(bumps, maps_sampler, wind * vec2(0.0021, 0.0065), wx * vec2(0.0021, 0.0065), wy * vec2(0.0021, 0.0065)).xyz * 2.0 - 1.0;
+        let swell = textureSampleGrad(bumps, maps_sampler, downwind(p.xz) * vec2(0.0021, 0.0065), downwind(dx.xz) * vec2(0.0021, 0.0065), downwind(dy.xz) * vec2(0.0021, 0.0065)).xyz * 2.0 - 1.0;
         let tilt = bump.xy * mix(0.022, 0.5, snow) / (1.0 + distance * 0.004) + swell.xy * 0.018;
         n = normalize(vec3(tilt.x, 1.0, -tilt.y));
-        rough = mix(0.02 + 0.12 * white + 0.04 * combed.r, 0.8, snow);
+        rough = mix(0.02 + 0.12 * white + 0.04 * cover.combed, 0.8, snow);
     } else {
         // A wave: ribs run up its face the way the water went.
         thin = in.color.g;
@@ -178,10 +173,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var r = reflect(-v, n);
         r.y = max(r.y, 0.004);
         r = normalize(r);
-        let share = 0.02 + (max(1.0 - rough * 1.4, 0.02) - 0.02) * pow(1.0 - facing, 5.0);
+        let share = mirror_share(facing, rough);
         // Far off, bumps smaller than a pixel smear it out, mostly up and down.
         let blur = rough * 0.4 + 0.022 * smoothstep(60.0, 900.0, distance);
-        var seen = sky_at(r, vec2(blur * mix(0.25, 1.0, facing), blur)) + dust(r) * exp(-r.y * 13.0);
+        var seen = sky_at(mirrored, maps_sampler, r, vec2(blur * mix(0.25, 1.0, facing), blur)) + dust(r, sea.hole.xyz) * exp(-r.y * 13.0);
         if sea.star.w < 0.5 {
             seen = mix(seen, vec3(0.01, 0.035, 0.045), blocked(p + vec3(0.0, 0.05, 0.0), r));
         }
@@ -190,7 +185,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // The far ice fades into the sky's lowest glow, so that no line shows between them.
     let haze = 1.0 - exp(-max(distance - 300.0, 0.0) * 0.00016);
-    out.color = vec4(mix(out.color.rgb, dust(-v), haze * exp(-max(-v.y, 0.0) * 13.0)), 1.0);
+    out.color = vec4(mix(out.color.rgb, dust(-v, sea.hole.xyz), haze * exp(-max(-v.y, 0.0) * 13.0)), 1.0);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

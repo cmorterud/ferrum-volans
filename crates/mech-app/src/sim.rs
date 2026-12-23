@@ -6,8 +6,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Blow, Bot, Current, EventKind, Fp, Input, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop, Tuning,
-    Unit, World as SimWorld,
+    Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop,
+    Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -109,6 +109,8 @@ impl Fight {
 pub struct Sim {
     pub world: SimWorld,
     fight: Fight,
+    /// How well the bot plays in a duel.
+    level: Level,
     /// The mechs one tick earlier, to draw between.
     before: Vec<Mech>,
     light_before: Vec<Troop>,
@@ -137,7 +139,30 @@ impl Sim {
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
         let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
-        Self { before: world.mechs.clone(), light_before: light(&world).to_vec(), world, fight, bots, kept: None }
+        Self {
+            before: world.mechs.clone(),
+            light_before: light(&world).to_vec(),
+            world,
+            fight,
+            level: Level::Hard,
+            bots,
+            kept: None,
+        }
+    }
+
+    /// The same with bots of this level. Without it they are as good as they get.
+    pub fn at(mut self, level: Level) -> Self {
+        self.set_level(level);
+        self
+    }
+
+    /// Takes effect at once, in the middle of a fight too. Only a duel has levels: in a battle and in a mission
+    /// everybody plays as well as they can.
+    pub fn set_level(&mut self, level: Level) {
+        self.level = level;
+        if self.fight == Fight::Duel {
+            (0..self.world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| self.world.set_level(mech, level));
+        }
     }
 
     pub fn player(&self) -> &Mech {
@@ -152,7 +177,7 @@ impl Sim {
     pub fn restart(&mut self) {
         let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
         let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
-        *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts);
+        *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts).at(self.level);
     }
 
     /// Whether it was lost with a goal behind the player to go on from.
@@ -236,7 +261,7 @@ impl Sim {
         let lead = |side: usize| self.world.mechs.get(self.fight.lead(side));
         let changed = loadouts.iter().enumerate().any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
         if changed {
-            *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts);
+            *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level);
         }
         changed
     }
@@ -273,14 +298,16 @@ pub fn plugin(app: &mut App) {
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
-    app.insert_resource(Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()))
-        .insert_resource(designs)
-        .init_resource::<Shown>()
-        .add_message::<Happened>()
-        .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .insert_resource(Time::<Virtual>::from_max_delta(most))
-        .add_systems(FixedUpdate, step)
-        .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
+    app.insert_resource(
+        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()).at(options.level.unwrap_or(Level::Hard)),
+    )
+    .insert_resource(designs)
+    .init_resource::<Shown>()
+    .add_message::<Happened>()
+    .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
+    .insert_resource(Time::<Virtual>::from_max_delta(most))
+    .add_systems(FixedUpdate, step)
+    .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
 }
 
 pub fn step(mut sim: ResMut<Sim>, mut controls: ResMut<Controls>, mut happened: MessageWriter<Happened>) {
@@ -349,6 +376,21 @@ mod tests {
         assert!(!sim.refit(&[Loadout::default(), kestrel]), "the mech nobody drives doesn't count");
         assert!(sim.refit(&[kestrel, kestrel]) && sim.alone());
         assert_eq!(sim.player().loadout, kestrel);
+    }
+
+    #[test]
+    fn a_duel_keeps_its_level_and_nothing_else_has_one() {
+        let mut sim = Sim::new(default(), Fight::Duel, default(), &[default(); 2]).at(Level::Easy);
+        let levels = |sim: &Sim| [0, 1].map(|mech| sim.world.level(mech));
+        assert_eq!(levels(&sim), [Level::Hard, Level::Easy], "the player's own is left alone");
+        sim.restart();
+        assert_eq!(levels(&sim), [Level::Hard, Level::Easy]);
+        let kestrel = crate::design::Design::find("kestrel").unwrap().loadout;
+        assert!(sim.refit(&[kestrel, kestrel]) && levels(&sim) == [Level::Hard, Level::Easy]);
+        sim.set_level(Level::Normal);
+        assert_eq!(levels(&sim), [Level::Hard, Level::Normal]);
+        let battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
+        assert!((0..battle.world.mechs.len()).all(|mech| battle.world.level(mech) == Level::Hard));
     }
 
     #[test]

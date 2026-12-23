@@ -22,7 +22,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{MissionKind, Place};
+use mech_sim::{Level, MissionKind, Place};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -60,6 +60,8 @@ pub enum Row {
     Quit,
     Place,
     Enemy,
+    /// How well the bot plays, for a duel.
+    Level,
     Go,
     Resume,
     Restart,
@@ -80,12 +82,17 @@ const SETTINGS: [Row; settings::ALL.len() + 1] = {
 };
 
 impl Page {
-    pub fn rows(self) -> &'static [Row] {
+    /// `fight` is the one that is picked, or being fought.
+    pub fn rows(self, fight: Fight) -> &'static [Row] {
         match self {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
+            Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Level, Row::Hangar, Row::Go],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
+            Self::Pause if fight == Fight::Duel => {
+                &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
+            }
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Starting => &[],
         }
@@ -117,6 +124,7 @@ pub struct Menu {
     left_at: usize,
     pub place: Place,
     pub fight: Fight,
+    pub level: Level,
     /// What was picked on the other page, while a mission is.
     aside: Option<(Place, Fight)>,
     /// Seconds since the page was opened, and since the place was picked.
@@ -152,6 +160,7 @@ impl Default for Menu {
             left_at: 0,
             place: Place::default(),
             fight: Fight::default(),
+            level: Level::Normal,
             aside: None,
             opened: 0.0,
             picked: 0.0,
@@ -187,9 +196,11 @@ pub fn plugin(app: &mut App) {
         app.init_resource::<Kept>();
         return;
     }
-    let (place, fight, straight, as_new) = (options.arena, options.fight, options.straight(), options.as_new());
+    let (place, fight, level) = (options.arena, options.fight, options.level);
+    let (straight, as_new) = (options.straight(), options.as_new());
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
+    menu.level = level.unwrap_or(menu.level);
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -222,7 +233,7 @@ pub fn on_stage(menu: Res<Menu>, editor: Res<Editor>) -> bool {
 /// Behind the title there is only the player's mech, and what was picked the last time.
 fn first_place(menu: Res<Menu>, designs: Res<Designs>, mut sim: ResMut<Sim>) {
     let fight = if menu.home == Page::Title { Fight::Roam } else { menu.fight };
-    *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts());
+    *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
 }
 
 impl Menu {
@@ -249,7 +260,7 @@ impl Menu {
     }
 
     fn rows(&self) -> &'static [Row] {
-        self.page.map_or(&[], Page::rows)
+        self.page.map_or(&[], |page| page.rows(self.fight))
     }
 
     fn open(&mut self, page: Page) {
@@ -315,6 +326,13 @@ impl Menu {
         }
     }
 
+    /// Goes round, as there are only a few.
+    fn next_level(&mut self, steps: i32) {
+        let at = Level::ALL.iter().position(|level| *level == self.level).unwrap_or(0) as i32 + steps;
+        self.level = Level::ALL[at.rem_euclid(Level::ALL.len() as i32) as usize];
+        self.cues.push(Sound::Nudge);
+    }
+
     fn darken(&mut self, then: Then) {
         self.then = Some(then);
         self.cues.push(if matches!(then, Then::Launch | Then::Play | Then::Restart) { Sound::Go } else { Sound::Pick });
@@ -324,8 +342,6 @@ impl Menu {
     fn step(&mut self, down: i32) {
         let rows = self.rows();
         self.go_to(match self.page {
-            // The places are above everything else, which stands side by side.
-            Some(Page::Deploy) => usize::from(rows[self.row] == Row::Place),
             // Launch is what one comes here for.
             Some(Page::Mission) => {
                 if rows[self.row] == Row::Mission {
@@ -334,6 +350,13 @@ impl Menu {
                     0
                 }
             }
+            // The places are above everything else, which stands side by side. A step to the side goes through the
+            // fights, so the way on from there to the bot's level is down.
+            Some(Page::Deploy) => match rows[self.row] {
+                Row::Place => 1,
+                Row::Enemy if down > 0 && rows[2] == Row::Level => 2,
+                _ => 0,
+            },
             _ => (self.row as i32 + down).rem_euclid(rows.len() as i32) as usize,
         });
     }
@@ -361,7 +384,10 @@ impl Menu {
                 self.pick_mission(MissionKind::ALL[next as usize]);
             }
             Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(if steps > 0 { 2 } else { 1 }),
-            Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
+            Some(Row::Level) if self.page == Some(Page::Pause) => self.next_level(steps),
+            Some(Row::Level | Row::Hangar) if self.page == Some(Page::Deploy) => {
+                self.go_to(if steps > 0 { row + 1 } else { row - 1 })
+            }
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
                 knobs.turn(settings::ALL[*which].0, steps);
@@ -382,7 +408,8 @@ impl Menu {
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
-            Row::Enemy | Row::Mission => self.go_to(row + 2),
+            Row::Enemy | Row::Mission => self.go_to(self.rows().len() - 1),
+            Row::Level => self.next_level(1),
             Row::Go => self.darken(Then::Launch),
             Row::Resume => self.darken(Then::Play),
             Row::Restart => self.darken(Then::Restart),
@@ -464,7 +491,7 @@ fn watch(
         {
             // The guns of a mission are a part of what there is to see.
             let fight = if menu.page == Some(Page::Mission) { menu.fight } else { Fight::Roam };
-            *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts());
+            *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
         }
         _ => {}
     }
@@ -497,7 +524,7 @@ fn pass(
     match then {
         Then::Launch => {
             let there = menu.is_live();
-            *sim = Sim::new(menu.place, menu.fight, sim.world.tuning, &designs.loadouts());
+            *sim = Sim::new(menu.place, menu.fight, sim.world.tuning, &designs.loadouts()).at(menu.level);
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
             if there {
                 play(menu, &mut controls);
@@ -505,8 +532,12 @@ fn pass(
                 (menu.page, menu.opened, menu.there) = (Some(Page::Starting), 0.0, 0);
             }
         }
-        Then::Play => play(menu, &mut controls),
+        Then::Play => {
+            sim.set_level(menu.level);
+            play(menu, &mut controls);
+        }
         Then::Restart => {
+            sim.set_level(menu.level);
             sim.restart();
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
             play(menu, &mut controls);
@@ -515,7 +546,7 @@ fn pass(
         Then::Title => {
             menu.place = sim.place();
             menu.put_back();
-            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts());
+            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts()).at(menu.level);
             controls.away = false;
             (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
             menu.open(Page::Title);
@@ -796,6 +827,32 @@ mod tests {
         play.tap(South);
         assert_eq!(play.menu().page, Some(Page::Title));
         assert!(play.sim().alone() && play.controls().idle);
+    }
+
+    #[test]
+    fn the_bots_level_is_picked_before_a_duel_and_changed_in_the_middle_of_it() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown]);
+        assert_eq!((play.row(), play.menu().level), (Row::Enemy, Level::Normal));
+        // Past the battle there is no level to pick.
+        play.taps([DPadRight, DPadRight, DPadRight]);
+        assert_eq!(play.row(), Row::Hangar);
+        play.taps([DPadLeft, DPadLeft, DPadLeft]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Duel));
+        play.taps([DPadDown, DPadRight, DPadLeft]);
+        assert_eq!(play.row(), Row::Level);
+        play.taps([South, South]);
+        assert_eq!(play.menu().level, Level::Easy, "round from hard");
+        play.tap(Start);
+        assert!(play.is_on() && play.sim().world.level(1) == Level::Easy);
+
+        play.controls().playing = false;
+        play.wait(1);
+        play.app.world_mut().resource_mut::<Sim>().world.mechs[1].kills = 3;
+        play.taps([DPadDown, DPadRight, DPadRight, East]);
+        assert!(play.is_on() && play.sim().world.level(1) == Level::Hard);
+        assert_eq!(play.sim().world.mechs[1].kills, 3, "the same fight goes on");
+        assert_eq!(play.sim().world.level(0), Level::Hard);
     }
 
     #[test]

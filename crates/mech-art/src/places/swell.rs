@@ -75,6 +75,11 @@ struct Sheet {
 }
 
 impl Sheet {
+    fn empty() -> Mesh {
+        let none = Self { points: vec![], uvs: vec![], colors: vec![], normals: vec![], indices: vec![] };
+        none.mesh()
+    }
+
     /// `rows` points for each step along the crest, already in `points`. The outside is to the left of
     /// the way along the outline when +z points at whoever looks.
     fn new(points: Vec<Vec3>, thin: impl Fn(usize) -> f32, shade: impl Fn(Vec3, usize) -> f32, rows: usize) -> Self {
@@ -113,23 +118,6 @@ impl Sheet {
         Self { points, uvs, colors, normals, indices }
     }
 
-    /// Closes an end with flat faces. `ring` is the outline there, and `out` the way it faces.
-    fn close(&mut self, ring: &[Vec3], out: Vec3) {
-        let first = self.points.len() as u32;
-        for point in ring {
-            self.points.push(*point);
-            self.normals.push(out);
-            self.uvs.push(Vec2::new(point.x, point.y));
-            self.colors.push([0.85, 0.25, 0.0, 1.0]);
-        }
-        let flat: Vec<Vec2> = ring.iter().map(|p| Vec2::new(p.x, p.y)).collect();
-        for [a, b, c] in ears(&flat) {
-            let turned = out.z * (flat[b] - flat[a]).perp_dot(flat[c] - flat[a]) < 0.0;
-            let [b, c] = if turned { [c, b] } else { [b, c] };
-            self.indices.extend([a, b, c].map(|corner| first + corner as u32));
-        }
-    }
-
     fn mesh(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
@@ -138,29 +126,6 @@ impl Sheet {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
             .with_inserted_indices(Indices::U32(self.indices))
     }
-}
-
-/// Cuts a flat shape with one edge, which may be hollow in places, into triangles.
-fn ears(shape: &[Vec2]) -> Vec<[usize; 3]> {
-    let area: f32 = (0..shape.len()).map(|i| shape[i].perp_dot(shape[(i + 1) % shape.len()])).sum();
-    let mut left: Vec<usize> = (0..shape.len()).collect();
-    let mut cut = Vec::new();
-    while left.len() > 3 {
-        let count = left.len();
-        let ear = (0..count).find(|&i| {
-            let [a, b, c] = [left[(i + count - 1) % count], left[i], left[(i + 1) % count]];
-            let turn = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a) * area.signum();
-            let [pa, pb, pc] = [shape[a], shape[b], shape[c]];
-            let holds = |p: Vec2| turn(pa, pb, p) >= 0.0 && turn(pb, pc, p) >= 0.0 && turn(pc, pa, p) >= 0.0;
-            turn(pa, pb, pc) > 0.0 && !left.iter().any(|&i| ![a, b, c].contains(&i) && holds(shape[i]))
-        });
-        // What is left without one has no area worth covering.
-        let ear = ear.unwrap_or(0);
-        cut.push([left[(ear + count - 1) % count], left[ear], left[(ear + 1) % count]]);
-        left.remove(ear);
-    }
-    cut.push([left[0], left[1], left[2]]);
-    cut
 }
 
 /// Chance that changes slowly along a line, from -1 to 1.
@@ -216,96 +181,159 @@ pub fn great_wave(long: f32, high: f32, seed: u32) -> Mesh {
     Sheet::new(points, |row| breaking[row].z, shade, ROWS).mesh()
 }
 
-/// Where the parts of a wave to fight round begin and end, seen from the side: how far back its step,
-/// wall and lip reach (x), how far to the front (y) and how high (z).
+/// The blocks in one stretch of a wave to fight round, seen from the side with its front to +x. What
+/// a stretch doesn't have lies inside what it has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Parts {
-    pub step: Vec3,
+    /// The two terraces up its back: how far back they reach (x), and how high (y).
+    pub terraces: [Vec2; 2],
+    /// How far back the wall reaches (x), how far to the front (y), and how high (z).
     pub wall: Vec3,
+    /// How far to the front the lip reaches (x), how low (y) and how high (z).
     pub lip: Vec3,
-    /// The underside of the lip.
-    pub under: f32,
+    /// The same of the lip's edge.
+    pub nose: Vec3,
+}
+
+impl Parts {
+    /// `ground` are the blocks on the ground and `hung` the ones off it, each from the back to the
+    /// front as its two corners.
+    pub fn new(ground: &[[Vec2; 2]], hung: &[[Vec2; 2]]) -> Option<Self> {
+        let ([.., [low, high]], back) = (ground, &ground[..ground.len().checked_sub(1)?]) else { return None };
+        let wall = Vec3::new(low.x, high.x, high.y);
+        let second = back.last().map_or(Vec2::new(low.x, high.y * 0.5), |[low, high]| Vec2::new(low.x, high.y));
+        let first = back.iter().rev().nth(1).map_or(Vec2::new(second.x, second.y * 0.5), |[low, high]| Vec2::new(low.x, high.y));
+        let part = |[low, high]: &[Vec2; 2]| Vec3::new(high.x, low.y, high.y);
+        // Where nothing hangs over, the crest only leans.
+        let lip = hung.first().map_or(Vec3::new(wall.y, wall.z - (wall.z * 0.2).min(4.0), wall.z), part);
+        let nose = hung.get(1).map_or(Vec3::new(lip.x, lip.y, lip.z - (lip.z - lip.y) * 0.25), part);
+        Some(Self { terraces: [first, second], wall, lip, nose })
+    }
+
+    fn mix(&self, other: &Self, t: f32) -> Self {
+        Self {
+            terraces: [0, 1].map(|i| self.terraces[i].lerp(other.terraces[i], t)),
+            wall: self.wall.lerp(other.wall, t),
+            lip: self.lip.lerp(other.lip, t),
+            nose: self.nose.lerp(other.nose, t),
+        }
+    }
+
+    /// Always the same number of points, one for one from stretch to stretch.
+    fn outline(&self) -> Vec<[f32; 3]> {
+        let Self { terraces: [first, second], wall, lip, nose } = *self;
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let (front, under, top) = (lip.x, lip.y, lip.z);
+        // How far it has broken.
+        let open = ((front - wall.y) / 6.0).clamp(0.0, 1.0);
+        // How much of a terrace there is to stand on.
+        let deep = |from: f32, to: f32| ((to - from) / 12.0).clamp(0.0, 1.0);
+        let (low, high) = (deep(first.x, second.x), deep(second.x, wall.x));
+        vec![
+            [first.x - 3.0, -1.5, 0.05],
+            [first.x - 0.8, first.y * 0.4, 0.05],
+            [first.x + 2.6 * low, first.y - 1.3, 0.1],
+            [first.x + 6.0 * low, first.y, 0.14],
+            [second.x - 4.0 * low, first.y + 0.2, 0.12],
+            [second.x - 0.8, mix(first.y, second.y, 0.35), 0.12],
+            [second.x + 2.6 * high, second.y - 1.5, 0.16],
+            [second.x + 6.0 * high, second.y, 0.2],
+            [wall.x - 4.0 * high, second.y + 0.2, 0.14],
+            [wall.x - 1.2, mix(second.y, top, 0.25), 0.16],
+            [wall.x + 1.2, mix(second.y, top, 0.7), 0.26],
+            [wall.x + 3.6, top - 1.4, 0.4],
+            [wall.x + 7.0, top, 0.5],
+            [front - 6.0, top, 0.7],
+            [front - 1.2, mix(top, nose.z, 0.35), 0.88],
+            [mix(front, nose.x, 0.5), nose.z + 0.4, 0.95],
+            [nose.x - 1.4, nose.z - 2.0, 1.0],
+            [nose.x - 0.3, mix(nose.z, nose.y, 0.5), 1.0],
+            [nose.x - 1.2, nose.y + 0.8, 1.0],
+            [mix(front, nose.x, 0.4), nose.y + 0.9, 0.9],
+            [front - 1.5, mix(nose.y, under, 0.7), 0.75],
+            [mix(front, wall.y, 0.5), under + 0.7 * open, 0.5],
+            [wall.y + 2.8 * open, under - 0.6, 0.34],
+            [wall.y + 0.7 * open, under - 4.0, 0.25],
+            [wall.y - 1.4, under * 0.66, 0.2],
+            [wall.y - 2.4, under * 0.42, 0.15],
+            [wall.y - 1.9, under * 0.2, 0.12],
+            [wall.y - 0.2, 3.0, 0.08],
+            [wall.y + 2.0, 0.6, 0.06],
+            [wall.y + 4.0, -1.5, 0.05],
+        ]
+    }
 }
 
 /// The most that the ice lies inside its blocks, or that an icicle hangs out of them.
 pub const DEEP: f32 = 3.0;
 
 /// How high the spray on its crest stands.
-pub const SPRAY: f32 = 5.0;
+pub const SPRAY: f32 = 3.0;
 
-/// A wave that fills three blocks, `long` from end to end. It runs along z and breaks toward +x.
-pub fn wave(parts: &Parts, long: f32, seed: u32) -> Mesh {
-    let Parts { step, wall, lip, under } = *parts;
+/// A wave that fills its blocks, stretch by stretch. It runs along z and breaks toward +x. Each
+/// stretch comes with where it begins and ends.
+pub fn wave(stretches: &[(Vec2, Parts)], seed: u32) -> Mesh {
+    // How far to either side of where two stretches meet the ice goes from one to the other.
+    const JOINT: f32 = 6.5;
+    const ROWS: usize = 88;
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
-    // Tops are level, because a mech stands on them.
-    let outline: Vec<[f32; 3]> = vec![
-        [step.x, -1.0, 0.05],
-        [step.x + 0.4, step.z * 0.5, 0.05],
-        [step.x + 1.6, step.z - 1.2, 0.1],
-        [step.x + 3.0, step.z, 0.12],
-        [wall.x - 1.5, step.z, 0.12],
-        [wall.x + 0.6, step.z + 2.0, 0.12],
-        [wall.x + 0.6, under, 0.2],
-        [lip.x + 0.8, lip.z - 3.5, 0.3],
-        [lip.x + 2.6, lip.z, 0.4],
-        [lip.y - 8.0, lip.z, 0.62],
-        [lip.y - 3.0, lip.z - 0.8, 0.85],
-        [lip.y - 0.4, lip.z - 5.0, 1.0],
-        [lip.y - 0.9, under + 7.0, 1.0],
-        [lip.y - 3.2, under + 1.2, 0.95],
-        [lip.y - 8.0, under + 1.4, 0.7],
-        [wall.y + 5.0, under + 1.0, 0.4],
-        [wall.y + 0.4, under - 4.0, 0.25],
-        [wall.y - 1.4, under * 0.55, 0.18],
-        [wall.y - 0.8, under * 0.2, 0.12],
-        [wall.y + 0.8, 1.2, 0.08],
-        [wall.y + 2.4, -1.0, 0.05],
-    ];
-    // Each stretch is cut into pieces a few meters long, so that ribs and light have something to hold on to.
-    let mut fine = vec![Vec3::from(outline[0])];
-    for pair in outline.windows(2) {
-        let (from, to) = (Vec3::from(pair[0]), Vec3::from(pair[1]));
-        let count = ((from.xy().distance(to.xy()) / 5.0).ceil() as usize).max(1);
-        fine.extend((1..=count).map(|i| from.lerp(to, i as f32 / count as f32)));
-    }
-    let rows = fine.len();
-    let sways: Vec<Sway> = (0..3).map(|_| Sway::new(&mut dice)).collect();
-    let steps = (long / 3.5).round() as usize;
-    let mut points = Vec::with_capacity((steps + 1) * rows);
-    for step_along in 0..=steps {
-        let z = (step_along as f32 / steps as f32 - 0.5) * long;
-        let (slow, quick) = (sways[0].at(z * 0.09), sways[1].at(step_along as f32 * 0.9));
-        for at in &fine {
-            let level = (at.y - lip.z).abs() < 0.01 || (at.y - step.z).abs() < 0.01;
-            let front = at.x > wall.y && at.y > under - 1.0;
+    let (Some((first, _)), Some((last, _))) = (stretches.first(), stretches.last()) else { return Sheet::empty() };
+    let (from, to) = (first.x, last.y);
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let parts_at = |z: f32| {
+        let mut parts = stretches[0].1;
+        for (reach, next) in &stretches[1..] {
+            let t = ((z - reach.x) / (2.0 * JOINT) + 0.5).clamp(0.0, 1.0);
+            parts = parts.mix(next, ease(t));
+        }
+        parts
+    };
+    let sways: Vec<Sway> = (0..5).map(|_| Sway::new(&mut dice)).collect();
+    let steps = ((to - from) / 2.4).round() as usize;
+    let mut points = Vec::with_capacity((steps + 1) * ROWS);
+    let mut colors = Vec::with_capacity(points.capacity());
+    for step in 0..=steps {
+        let share = step as f32 / steps as f32;
+        let z = from + (to - from) * share;
+        let parts = parts_at(z);
+        let Parts { terraces, wall, lip, nose } = parts;
+        // Its ends run out into the ice.
+        let sinks = ease((share.min(1.0 - share) * (to - from) / 6.0).min(1.0));
+        let (slow, quick, wide) = (sways[0].at(z * 0.09), sways[1].at(step as f32 * 0.7), sways[2].at(z * 0.21));
+        for at in smooth(&parts.outline(), ROWS) {
             let mut place = at.xy();
+            // Tops are level, because a mech stands on them.
+            let level = [terraces[0].y, terraces[1].y, lip.z].iter().any(|top| (at.y - top).abs() < 0.3);
             if !level {
-                // Ribs, and the slow bend of water.
-                let inward = if at.x > (wall.x + wall.y) / 2.0 { -1.0 } else { 1.0 };
-                place.x += inward * (0.9 + 0.6 * slow + 0.45 * quick).clamp(0.0, 2.0);
+                // Ribs, and the slow bend of water. No two heights bend alike.
+                let bend = sways[3].at(z * 0.06 + at.y * 0.05);
+                place.x += if at.x > (wall.x + wall.y) / 2.0 {
+                    -(0.8 + 0.6 * slow + 0.4 * quick + 0.6 * bend).clamp(0.0, 2.0)
+                } else {
+                    1.1 * bend + 0.8 * sways[4].at(z * 0.17 + at.y * 0.11) + 0.3 * quick
+                };
             }
-            if front && at.y < under + 3.0 {
+            let hangs = at.x > wall.y + 1.0 && at.y < nose.y + 3.0 && at.y > wall.z * 0.6;
+            if hangs {
                 place.y -= (quick * at.z * 3.4).clamp(0.0, DEEP);
             }
             // Spray froze along the crest, too thin to stand on.
-            let crest = 1.0 - ((at.x - (lip.y - 3.0)) / 4.5).abs();
-            if crest > 0.0 && at.y > lip.z - 1.0 {
-                place.y += crest * (1.2 + 2.2 * quick.max(0.0) + 1.8 * sways[2].at(z * 0.31)).clamp(0.0, SPRAY);
+            let crest = 1.0 - ((at.x - (lip.x - 1.5)) / 4.0).abs();
+            if crest > 0.0 && at.y > lip.z - 3.0 {
+                place.y += crest * (0.6 + 1.8 * quick.max(0.0) + 1.4 * wide).clamp(0.0, SPRAY);
             }
-            // The ends are broken off unevenly.
-            let edge =
-                if step_along == 0 || step_along == steps { DEEP * sways[2].at(at.y * 0.2 + at.x * 0.13).abs() } else { 0.0 };
-            points.push(place.extend(z - z.signum() * edge));
+            place.y = -1.5 + (place.y + 1.5) * sinks;
+            let hollow = if at.x > wall.y - 4.0 && at.y < lip.y { ((lip.y - at.y) / lip.y).clamp(0.0, 1.0) } else { 1.0 };
+            let sheltered = ((lip.x - wall.y) / 10.0).clamp(0.0, 1.0);
+            let bright = 0.45 + 0.55 * hollow.max(((at.x - wall.y) / (nose.x - wall.y).max(1.0)).clamp(0.0, 1.0) * 0.8);
+            colors.push([1.0 + (bright - 1.0) * sheltered, at.z]);
+            points.push(place.extend(z));
         }
     }
-    let ends = [points[..rows].to_vec(), points[points.len() - rows..].to_vec()];
-    let shade = |p: Vec3, _: usize| {
-        let sheltered = if p.x > wall.x + 4.0 && p.y < under + 1.6 { ((under - p.y) / under).clamp(0.0, 1.0) } else { 1.0 };
-        0.45 + 0.55 * sheltered.max(((p.x - wall.y) / (lip.y - wall.y)).clamp(0.0, 1.0) * 0.8)
-    };
-    let mut sheet = Sheet::new(points, |row| fine[row].z, shade, rows);
-    sheet.close(&ends[0], Vec3::NEG_Z);
-    sheet.close(&ends[1], Vec3::Z);
+    let mut sheet = Sheet::new(points, |_| 0.0, |_, _| 1.0, ROWS);
+    for (color, [bright, thin]) in sheet.colors.iter_mut().zip(colors) {
+        *color = [bright, thin.clamp(0.0, 1.0), 0.0, 1.0];
+    }
     sheet.mesh()
 }
 
@@ -317,51 +345,82 @@ mod tests {
         mesh.attribute(what).and_then(|a| a.as_float3()).unwrap().iter().map(|p| Vec3::from(*p)).collect()
     }
 
-    const PARTS: Parts = Parts {
-        step: Vec3::new(-30.0, -10.0, 20.0),
-        wall: Vec3::new(-10.0, 10.0, 36.0),
-        lip: Vec3::new(-10.0, 28.0, 56.0),
-        under: 36.0,
-    };
+    /// Where a stretch begins and ends, its blocks on the ground, and those that hang over.
+    type Stretch = (Vec2, Vec<[Vec2; 2]>, Vec<[Vec2; 2]>);
+
+    /// One arm of a wave and its middle, as mech-sim/src/places/frozen_sea.rs has them.
+    fn blocks() -> [Stretch; 5] {
+        let blocks = |all: &[[f32; 4]]| -> Vec<[Vec2; 2]> {
+            all.iter().map(|[back, front, low, high]| [Vec2::new(*back, *low), Vec2::new(*front, *high)]).collect()
+        };
+        let stretch =
+            |from: f32, to: f32, ground: &[[f32; 4]], hung: &[[f32; 4]]| (Vec2::new(from, to), blocks(ground), blocks(hung));
+        [
+            stretch(-75.0, -62.0, &[[-20.0, 0.0, 0.0, 9.0]], &[]),
+            stretch(-62.0, -49.0, &[[-27.0, -10.0, 0.0, 9.0], [-10.0, 4.0, 0.0, 21.0]], &[]),
+            stretch(-49.0, -36.0, &[[-36.0, -23.0, 0.0, 8.0], [-23.0, -10.0, 0.0, 20.0], [-10.0, 7.0, 0.0, 35.0]], &[]),
+            stretch(
+                -36.0,
+                -21.0,
+                &[[-40.0, -25.0, 0.0, 10.0], [-25.0, -10.0, 0.0, 24.0], [-10.0, 9.0, 0.0, 33.0]],
+                &[[-10.0, 17.0, 33.0, 47.0]],
+            ),
+            stretch(
+                -21.0,
+                64.0,
+                &[[-42.0, -26.0, 0.0, 12.0], [-26.0, -10.0, 0.0, 28.0], [-10.0, 10.0, 0.0, 38.0]],
+                &[[-10.0, 20.0, 38.0, 56.0], [20.0, 28.0, 34.0, 50.0]],
+            ),
+        ]
+    }
+
+    fn sample(seed: u32) -> Mesh {
+        wave(&blocks().map(|(reach, ground, hung)| (reach, Parts::new(&ground, &hung).unwrap())), seed)
+    }
 
     /// A mech must land on the top it sees and stop at the wall it sees.
     #[test]
     fn a_wave_fills_its_blocks_and_hardly_stands_out_of_them() {
-        let boxes = [(PARTS.step, 0.0), (PARTS.wall, 0.0), (PARTS.lip, PARTS.under)];
+        let boxes: Vec<[Vec3; 2]> = blocks()
+            .into_iter()
+            .flat_map(|(reach, ground, hung)| {
+                ground
+                    .into_iter()
+                    .chain(hung)
+                    .map(move |[low, high]| [low.extend(reach.x), high.extend(reach.y)])
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         for seed in 0..5 {
-            let mesh = wave(&PARTS, 110.0, seed);
-            for p in read(&mesh, Mesh::ATTRIBUTE_POSITION) {
-                let outside =
-                    boxes.map(|(part, low)| {
-                        p.xy().distance(p.xy().clamp(
-                            Vec2::new(part.x, low),
-                            Vec2::new(part.y, part.z + if p.x > part.y - 8.0 { SPRAY } else { 0.0 }),
-                        ))
-                    });
-                let off = outside.into_iter().fold(f32::INFINITY, f32::min);
-                assert!(off <= DEEP && p.z.abs() <= 55.0, "{p} stands {off} m out of its blocks");
+            let points = read(&sample(seed), Mesh::ATTRIBUTE_POSITION);
+            // Its foot runs out ankle deep, and what lies below the ice touches nobody. The middle ends here only for this.
+            for p in points.iter().filter(|p| p.y >= 1.0 && p.z < 54.0) {
+                let near = |[low, high]: &[Vec3; 2]| p.distance(p.clamp(*low, *high));
+                let off = boxes.iter().map(near).fold(f32::INFINITY, f32::min);
+                assert!(off <= DEEP + 1.2, "{p} stands {off} m out of its blocks");
+            }
+            // And over the middle of every top there is ice at its height.
+            for [low, high] in &boxes {
+                let middle = (low + high) / 2.0;
+                let covered =
+                    boxes.iter().any(|[a, b]| a.y >= high.y - 0.1 && a.x <= middle.x && b.x >= middle.x && b.y > high.y);
+                let near = |p: &&Vec3| (p.x - middle.x).abs() < 4.0 && (p.z - middle.z).abs() < 2.0;
+                let off = points.iter().filter(near).map(|p| (p.y - high.y).abs()).fold(f32::INFINITY, f32::min);
+                assert!(covered || off < 1.5, "{off} m of nothing on the top at {middle}");
             }
         }
     }
 
     #[test]
     fn faces_look_outward() {
-        let wave = wave(&PARTS, 110.0, 3);
+        let wave = sample(3);
         let up = |mesh: &Mesh, high: f32| {
             let (points, normals) = (read(mesh, Mesh::ATTRIBUTE_POSITION), read(mesh, Mesh::ATTRIBUTE_NORMAL));
             let top =
                 points.iter().zip(normals).filter(|(p, n)| p.y > high && n.z.abs() < 0.9).map(|(_, n)| n.y).collect::<Vec<_>>();
             top.iter().sum::<f32>() / top.len() as f32
         };
-        assert!(up(&wave, 55.9) > 0.6);
+        assert!(up(&wave, 55.5) > 0.6);
         assert!(up(&great_wave(900.0, 120.0, 1), 100.0) > 0.3);
-    }
-
-    #[test]
-    fn ears_cover_a_hollow_shape() {
-        let shape =
-            [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [3.0, 4.0], [3.0, 1.0], [1.0, 1.0], [1.0, 4.0], [0.0, 4.0]].map(Vec2::from);
-        let area: f32 = ears(&shape).iter().map(|[a, b, c]| (shape[*b] - shape[*a]).perp_dot(shape[*c] - shape[*a]) / 2.0).sum();
-        assert!((area - 10.0).abs() < 1e-4, "{area}");
     }
 }

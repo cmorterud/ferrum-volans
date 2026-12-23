@@ -8,6 +8,7 @@ use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::lanes::Ride;
+use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
@@ -187,6 +188,8 @@ pub struct World {
     pub tuning: Tuning,
     pub arena: Arc<Arena>,
     pub mechs: Vec<Mech>,
+    /// How well each of them is played, by [`World::level`]. Empty if nobody was given a level.
+    pub(crate) levels: Vec<Level>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -225,6 +228,7 @@ impl World {
             tuning,
             arena: Arc::new(arena),
             mechs,
+            levels: Vec::new(),
             battle: None,
             mission: None,
             props,
@@ -323,7 +327,9 @@ impl World {
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
+        let eased = self.levels.iter().any(|level| *level != Level::default());
         let counts = |group: &str| match group {
+            "levels" => eased,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
@@ -345,6 +351,9 @@ impl World {
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
             sum.fp(param.get(&self.tuning));
+        }
+        if eased {
+            self.levels.iter().for_each(|level| sum.add(*level as i64));
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {

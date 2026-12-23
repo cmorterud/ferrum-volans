@@ -42,6 +42,7 @@ mod record;
 mod resolution;
 mod roam;
 mod scene;
+mod screen;
 mod sim;
 mod sound;
 mod strikes;
@@ -77,6 +78,9 @@ pub struct Options {
     pub hangar: bool,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
+    /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
+    /// compare, and a player has what was picked last.
+    pub level: Option<mech_sim::Level>,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
@@ -96,9 +100,10 @@ pub const NAME: &str = "ferrum volans";
 /// scripts/gpu_profile.sh reads the arenas from it.
 fn usage() -> String {
     let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
+    let levels = mech_sim::Level::ALL.map(mech_sim::Level::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
-        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}] [--level {levels}]
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
@@ -129,6 +134,10 @@ impl Options {
                 "--mech" | "--rival" => {
                     let name = args.next().ok_or_else(|| format!("{arg} needs the name of a design, or a file"))?;
                     options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
+                }
+                "--level" => {
+                    let level = args.next().and_then(|name| mech_sim::Level::named(&name));
+                    options.level = Some(level.ok_or("--level needs one of: easy, normal, hard")?);
                 }
                 "--plain" => options.plain = true,
                 "--roam" => options.fight = sim::Fight::Roam,
@@ -262,7 +271,7 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, light::plugin, art::plugin),
-            (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin),
+            (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin, screen::plugin),
             effects::plugin,
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin, descent::plugin),
             (props::plugin, props_art::plugin),
@@ -292,6 +301,8 @@ mod tests {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
+        assert_eq!((read("--level easy").unwrap().level, read("").unwrap().level), (Some(mech_sim::Level::Easy), None));
+        assert!(read("--level").is_err() && read("--level impossible").is_err());
         let mission = read("--mission landfall").unwrap();
         assert_eq!((mission.fight.name(), mission.arena, mission.straight()), ("landfall", mech_sim::Place::Cape, true));
         for (line, straight) in [("", false), ("--plain --no-vsync", false), ("--arena colony", true), ("--roam", true)] {

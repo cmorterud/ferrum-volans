@@ -13,7 +13,8 @@
 # GPU_PROFILE_ARENAS="drum tether" times only those arenas next to the first.
 #
 # Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments. It does so in its
-# first arena and in the two others with the slowest frames, because all of them would take the better part of an hour.
+# first arena, in the two others with the slowest frames, and in a battle, because all of them would take the better
+# part of an hour.
 # GPU_PROFILE_IN="drum forge" picks others. Its tables go under the comparison.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
@@ -117,7 +118,7 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
     awk -F, -v arena="$arena" '$3 == "run" { p99 = $8 } END { if (p99) print p99, arena }' \
       "$out/arena-$arena-1/logs/frame-times.csv" 2> /dev/null || true
   done | sort -rn | head -2 | cut -d' ' -f2)
-  for what in "" ${GPU_PROFILE_IN:-$slowest}; do
+  for what in "" ${GPU_PROFILE_IN:-$slowest ${battle:+battle}}; do
     echo "Profile ${what:+of $what}"
     folder="$out/profile${what:+-$what}"
     how=(${what:+--arena "$what"})

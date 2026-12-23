@@ -23,10 +23,10 @@ const PACE: f32 = 15.0;
 
 /// A piece of a light mech, and which of them it belongs to.
 #[derive(Component)]
-struct Piece(usize, Part);
+pub struct Piece(usize, Part);
 
 #[derive(Clone, Copy, PartialEq)]
-enum Part {
+pub enum Part {
     Hull,
     /// What glows on the hull.
     Lamps,

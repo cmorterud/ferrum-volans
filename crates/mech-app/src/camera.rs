@@ -120,6 +120,7 @@ fn follow(
             EventKind::QuickBoost { .. } => chase.trauma += 0.35,
             EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
+            EventKind::WellTimed => chase.trauma += 0.4,
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
             EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,

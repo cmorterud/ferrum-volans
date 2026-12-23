@@ -433,6 +433,7 @@ fn rumble(
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
             EventKind::Reversed { .. } => (0.7, 0.7, 0.2),
             EventKind::Afterburner { .. } => (1.0, 1.0, 0.6),
+            EventKind::WellTimed => (1.0, 1.0, 0.9),
             EventKind::HitWall { .. } => (1.0, 0.6, 0.35),
             EventKind::Landed { speed } => ((speed.to_num::<f32>() / 95.0).min(1.0), 0.1, 0.18),
             EventKind::Launched { weapon: Weapon::Cannon, .. } => (0.7, 0.5, 0.12),

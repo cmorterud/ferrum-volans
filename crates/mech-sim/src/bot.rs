@@ -3,6 +3,7 @@
 
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
+use crate::duelist::Duelist;
 use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
@@ -44,11 +45,14 @@ pub struct Bot {
     patience: [u16; MOUNTS],
     /// The same for the guns in its torso.
     gates_wait: u16,
+    /// How readily it draws its blade, from 0 for never to 100.
+    pub(crate) blade: u8,
+    pub(crate) duelist: Duelist,
     /// Ticks until it opens fire with another weapon, until it stops attacking, and until it goes on. Only on the
     /// lower levels: see [`crate::Level`].
     gap: u16,
     attack: u16,
-    lull: u16,
+    pub(crate) lull: u16,
     /// What only an ace has on their mind.
     pub(crate) mind: Mind,
 }
@@ -74,6 +78,8 @@ impl Bot {
             target_ticks: 0,
             patience: [40, 90, 60],
             gates_wait: 60,
+            blade: 0,
+            duelist: Duelist::default(),
             gap: 0,
             attack: 0,
             lull: 0,
@@ -98,6 +104,11 @@ impl Bot {
     /// It stands where it wants to be, and nothing is in its way.
     pub(crate) fn settle(&mut self) {
         (self.stuck_ticks, self.climb_ticks) = (0, 0);
+    }
+
+    /// One that draws its blade this readily, from 0 for never to 100 for whenever it could.
+    pub fn with_blade(self, eager: u8) -> Self {
+        Self { blade: eager, ..self }
     }
 
     /// 0 to `most` - 1.
@@ -158,6 +169,9 @@ impl Bot {
                 self.open_gates(world, me, far, manner, &mut input);
             }
             Self::spend_core(world, me, far, &mut input);
+        }
+        if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
+            self.duel(world, me, foe, sight, habits, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
             return space::pilot(world, me, target, sight, input);
@@ -536,6 +550,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.about_to_fall_on(me)
         || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
+        || world.about_to_be_cut(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

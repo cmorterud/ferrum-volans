@@ -31,8 +31,10 @@ E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
                        dash or pull back to break off
 X / L3                 boost on and off
+Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
+                       left click lunges, right click sweeps
 R restart   N next arena   Esc menu
-H / D-pad down         hide everything but the picture
+H                      hide everything but the picture
 P / D-pad up           free camera, in free roam
 F11 full screen   V vsync
 M sound on and off   - and = volume

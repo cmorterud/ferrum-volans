@@ -26,6 +26,8 @@ pub struct Loading {
     /// The looks that have been waited for.
     prepared: [bool; 2],
     since: f32,
+    /// When the look that is wanted was put together.
+    built: Option<f32>,
     /// The time that counts since then, and since the number of things to prepare last changed.
     counted: f32,
     stuck: f32,
@@ -80,7 +82,7 @@ fn judge(mut loading: ResMut<Loading>, time: Res<Time<Real>>, look: Res<Look>) {
     }
     if loading.ready {
         // Another look for the first time.
-        (loading.ready, loading.quiet, loading.since) = (false, 0, time.elapsed_secs());
+        (loading.ready, loading.quiet, loading.since, loading.built) = (false, 0, time.elapsed_secs(), None);
         (loading.counted, loading.stuck) = (0.0, 0.0);
     }
     let frame = time.delta_secs().min(COUNTED);
@@ -90,12 +92,16 @@ fn judge(mut loading: ResMut<Loading>, time: Res<Time<Real>>, look: Res<Look>) {
     let settled = loading.waiting == 0 && look.shown == look.wanted;
     loading.quiet = if settled { loading.quiet + 1 } else { 0 };
     let took = time.elapsed_secs() - loading.since;
+    if look.shown == look.wanted && loading.built.is_none() {
+        loading.built = Some(took);
+    }
     let late = loading.counted > LONGEST || loading.stuck > STUCK;
     if late {
         warn!("the graphics card still has {} things to prepare after {took:.1} s, starting anyway", loading.waiting);
     }
     if late || loading.quiet > QUIET {
-        info!("ready to draw after {took:.1} s");
+        let built = loading.built.unwrap_or(took);
+        info!("ready to draw after {took:.1} s, {built:.1} of them for models and pictures");
         (loading.ready, loading.played) = (true, true);
         loading.prepared[look.shown as usize] = true;
     }

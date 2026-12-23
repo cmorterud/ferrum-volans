@@ -4,6 +4,7 @@ use crate::bank::{Bank, Manner, Sound};
 use crate::dsp::{Noise, Soft, fade, share};
 use crate::engine::{Engine, EngineLevel};
 use crate::ray::{Ray, RayLevel};
+use crate::ship::{Ship, ShipLevel};
 use crate::{BANK_RATE, dsp::Cut};
 use std::f32::consts::FRAC_PI_4;
 use std::sync::Arc;
@@ -66,6 +67,8 @@ pub struct Levels {
     pub engines: [(EngineLevel, Option<Offset>); MOST_ENGINES],
     /// Missiles rushing past, 0 to 1, and from where.
     pub swarm: (f32, Offset),
+    /// The ship underfoot, if there is one.
+    pub ship: ShipLevel,
     /// Beam cannons: the player's, and the nearest of the others, and where that one is.
     pub rays: [RayLevel; 2],
     pub ray_at: Offset,
@@ -82,6 +85,7 @@ impl Default for Levels {
             running: true,
             engines: Default::default(),
             swarm: (0.0, [0.0; 3]),
+            ship: ShipLevel::default(),
             rays: Default::default(),
             ray_at: [0.0; 3],
             roar: (0.0, [0.0; 3]),
@@ -202,6 +206,7 @@ pub struct Mixer {
     since: [[(f32, f32); Sound::ALL.len()]; 2],
     engines: Vec<(Engine, Place, f32)>,
     engine_dull: [Soft; MOST_ENGINES],
+    ship: Ship,
     swarm: Rush,
     roar: Rush,
     rays: [(Ray, Place, Soft); 2],
@@ -264,6 +269,7 @@ impl Mixer {
             since: [[(f32::INFINITY, 0.0); Sound::ALL.len()]; 2],
             engines: (0..MOST_ENGINES).map(|index| (Engine::new(index as u32 + 1), Place::new(None), 0.0)).collect(),
             engine_dull: [Soft::default(); MOST_ENGINES],
+            ship: Ship::new(41),
             swarm: Rush::new(77),
             roar: Rush::new(78),
             rays: [101, 102].map(|seed| (Ray::new(seed), Place::new(None), Soft::default())),
@@ -403,6 +409,9 @@ impl Mixer {
         self.rays(&mut out, &mut send, hush);
         self.roar(&mut out, &mut send, under);
         self.clips(&mut out, &mut send, under, false);
+        let ship = self.ship.next(&self.levels.ship, rate);
+        out[0] += ship[0] * under;
+        out[1] += ship[1] * under;
         let back = self.echo.run(send);
         out[0] += back[0] * 0.7;
         out[1] += back[1] * 0.7;

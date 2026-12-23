@@ -1,6 +1,8 @@
 //! Every place has to be fair, free of traps, and somewhere the bots can fight.
 
-use mech_sim::{Arena, Blow, Bot, Buttons, EventKind, Fp, Input, Place, Pour, Tuning, Vec2Fp, Vec3Fp, World, fp_int};
+use mech_sim::{
+    Arena, Blow, Bot, Buttons, EventKind, Fp, Input, LANE_REACH, Lane, Place, Pour, Tuning, Vec2Fp, Vec3Fp, World, fp_int,
+};
 
 fn world(place: Place) -> World {
     World::new(place.arena(), Tuning::default(), 2)
@@ -208,6 +210,11 @@ fn a_fight_in_the_wreck_reaches_the_known_checksum() {
 }
 
 #[test]
+fn a_fight_on_the_starship_reaches_the_known_checksum() {
+    assert_eq!(after_two_minutes(Place::Headlong), "7a38b88b56fc38e5");
+}
+
+#[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
     assert_eq!(after_two_minutes(Place::Forge), "5682cca105b32798");
 }
@@ -240,6 +247,90 @@ fn the_colony_has_no_vents_and_no_ice() {
     assert!(arena.breach.is_none());
     assert!(arena.vents.is_empty() && arena.melts.is_empty());
     assert!((0..arena.solids.len()).all(|solid| arena.stuff(solid) == mech_sim::Stuff::Metal));
+}
+
+/// Whoever rides a lane at speed must not meet anything on it or just past its ends.
+#[test]
+fn nothing_stands_on_a_lane() {
+    for place in Place::ALL {
+        let arena = place.arena();
+        for lane in &arena.lanes {
+            let twin = |other: &&Lane| other.min == -lane.max && other.max == -lane.min && other.flow == -lane.flow;
+            assert!(arena.lanes.iter().any(|other| twin(&other)), "{lane:?} has no twin");
+            // A mech's half width beside it, and a second's coasting past the end.
+            let (beside, past) = (fp_int(5), fp_int(60));
+            let blocks = arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid));
+            for solid in blocks.filter(|solid| solid.min.y < LANE_REACH + fp_int(5)) {
+                let clear = solid.min.x >= lane.max.x + beside
+                    || solid.max.x <= lane.min.x - beside
+                    || solid.min.z >= lane.max.z + past
+                    || solid.max.z <= lane.min.z - past;
+                assert!(clear, "{solid:?} is in the way of {lane:?} in the {}", place.name());
+            }
+        }
+    }
+}
+
+/// A mech that only stands there is carried along, keeps the speed as it leaves, and then slows down.
+#[test]
+fn a_lane_carries_a_mech_to_its_end() {
+    let mut world = world(Place::Headlong);
+    let lane = world.arena.lanes[0];
+    let start = Vec3Fp::ints(170, 0, 500);
+    world.mechs[0].position = start;
+    for _ in 0..300 {
+        world.step(&[Input::default(); 2]);
+    }
+    let mech = &world.mechs[0];
+    assert_eq!(mech.velocity.flat(), lane.flow, "it stands still on the lane");
+    let went = start.z - mech.position.z;
+    // It slides for the first second.
+    assert!(went > 460 && went < 500, "it went {went} m in 5 seconds");
+    assert_eq!(mech.energy, world.tuning.energy_max);
+    while lane.carries(world.mechs[0].position) {
+        world.step(&[Input::default(); 2]);
+    }
+    let left_at = world.mechs[0].position.z;
+    assert!(world.mechs[0].velocity.flat().length() > 90, "it has to keep its speed");
+    for _ in 0..120 {
+        world.step(&[Input::default(); 2]);
+    }
+    let coasted = left_at - world.mechs[0].position.z;
+    assert!(coasted > 25 && coasted < 60, "it coasted {coasted} m");
+    assert_eq!(world.mechs[0].velocity, Vec3Fp::ZERO);
+}
+
+/// Boosting with a lane adds up, against it goes nowhere, and a climb gets out of it.
+#[test]
+fn a_mech_moves_on_a_lane_as_it_does_on_the_ground() {
+    let speed = |forward: i8, buttons: Buttons| {
+        let mut world = world(Place::Headlong);
+        world.mechs[0].position = Vec3Fp::ints(170, 0, 400);
+        for _ in 0..150 {
+            world.step(&[Input { move_forward: forward, buttons, ..Input::default() }, Input::default()]);
+        }
+        (-world.mechs[0].velocity.z, world.mechs[0].position.y)
+    };
+    let tuning = Tuning::default();
+    let near = |speed: Fp, to: Fp| (speed - to).abs() < 1;
+    assert!(near(speed(127, Buttons::default()).0, tuning.boost_speed + fp_int(100)));
+    assert!(near(speed(-127, Buttons::default()).0, fp_int(100) - tuning.boost_speed));
+    let (up, height) = speed(0, Buttons::JUMP);
+    assert!(height > 40 && up < 60, "{up} m/s at {height} m");
+}
+
+/// Down the avenue and through the hangar on the afterburner.
+#[test]
+fn an_afterburner_goes_through_the_hangar() {
+    let mut world = world(Place::Headlong);
+    world.mechs[0].position = Vec3Fp::ints(-300, 0, 400);
+    world.mechs[1].position = Vec3Fp::ints(900, 0, -900);
+    for tick in 0..200 {
+        let buttons = if tick < 60 { Buttons::AFTERBURNER } else { Buttons::default() };
+        world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+        assert!(!world.events.iter().any(|event| matches!(event.kind, EventKind::HitWall { .. })));
+    }
+    assert!(world.mechs[0].position.z < 0, "it only got to {}", world.mechs[0].position.z);
 }
 
 /// Off the edge of a deck with nothing pressed: the storm takes a tenth, and throws the mech back up
@@ -306,13 +397,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    let mut world = world(Place::Refinery);
-    let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
-    for _ in 0..7_200 {
-        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
-        world.step(&inputs);
-    }
-    assert_eq!(format!("{:016x}", world.checksum()), "e4cb31577902f7e2");
+    assert_eq!(after_two_minutes(Place::Refinery), "e4cb31577902f7e2");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.

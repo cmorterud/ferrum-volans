@@ -194,6 +194,20 @@ fn steam_lifts_a_light_mech() {
 }
 
 #[test]
+fn a_track_carries_a_light_mech_and_lets_it_go() {
+    let mut world = World::for_battle(Place::Headlong.arena(), Tuning::default(), [&[], &[]], 1);
+    world.tuning.troop_speed = Fp::ZERO;
+    let lane = world.arena.lanes[0];
+    let start = Vec3Fp::ints(170, 0, 500);
+    troop(&mut world, 0).position = start;
+    (0..300).for_each(|_| world.step(&[]));
+    assert!(start.z - troops(&world)[0].position.z > 400);
+    (0..600).for_each(|_| world.step(&[]));
+    let left = &troops(&world)[0];
+    assert!(!lane.carries(left.position) && left.velocity == Vec3Fp::ZERO, "{:?}", left.position);
+}
+
+#[test]
 fn the_hole_in_the_drum_pulls_a_light_mech_along() {
     let mut world = World::for_battle(Place::Drum.arena(), Tuning::default(), [&[], &[]], 1);
     let breach = world.arena.breach.unwrap();

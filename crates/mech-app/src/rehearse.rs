@@ -16,7 +16,8 @@ use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
-    self, black_hole, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether,
+    self, black_hole, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, reentry, refinery,
+    tether,
 };
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
@@ -48,6 +49,8 @@ pub fn plugin(app: &mut App) {
                 all::<gravamen::PlasmaMaterial>,
                 all::<candlemas::BlazeMaterial>,
                 all::<fireball::FireballMaterial>,
+                all::<reentry::ScorchMaterial>,
+                all::<reentry::WakeMaterial>,
             ),
             readouts,
         )
@@ -80,10 +83,6 @@ fn all<M: Material>(
     things: Query<Drawn<M>, Without<Rehearsal>>,
     mut known: Local<(Option<Entity>, HashSet<Known<M>>)>,
 ) {
-    let skip = std::env::var("FV_SKIP").unwrap_or_default();
-    if skip.split(',').any(|name| !name.is_empty() && std::any::type_name::<M>().contains(name)) {
-        return;
-    }
     if known.0 != Some(root.0) {
         *known = (Some(root.0), HashSet::default());
     }

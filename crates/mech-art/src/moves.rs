@@ -479,7 +479,9 @@ impl Spray {
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
         let (p, c) = (m.drive.thrust, m.drive.charge);
         for (at, way, bore) in m.exhausts() {
-            fx.flame(at, way, bore, p.min(1.5), m.drive.white, self.now, self.burns);
+            // Astern they burn with flames of their own, places/reentry.rs, and this is only what shows at their mouths.
+            let share = 1.0 - 0.65 * m.drive.astern;
+            fx.flame(at, way, bore, p.min(1.5) * share, m.drive.white, self.now, self.burns);
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
                 fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, self.burns.light(Vec3::new(2.4, 3.6, 7.0)) * c);

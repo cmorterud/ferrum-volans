@@ -223,8 +223,6 @@ pub struct PipelineCache {
     device: RenderDevice,
     pipelines: Vec<CachedPipeline>,
     waiting_pipelines: HashSet<CachedPipelineId>,
-    /// Ferrum volans: how many more may be handed out in this frame.
-    left_this_frame: usize,
     new_pipelines: Mutex<Vec<CachedPipeline>>,
     global_shader_defs: Vec<ShaderDefVal>,
     /// If `true`, disables asynchronous pipeline compilation.
@@ -281,7 +279,6 @@ impl PipelineCache {
             layout_cache: default(),
             bindgroup_layout_cache: default(),
             waiting_pipelines: default(),
-            left_this_frame: 0,
             new_pipelines: default(),
             pipelines: default(),
             global_shader_defs,
@@ -879,15 +876,8 @@ impl PipelineCache {
             }
         }
 
-        static CAP: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
-            std::env::var("FV_CAP").ok().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX)
-        });
-        self.left_this_frame = *CAP;
         for id in waiting_pipelines {
             self.process_pipeline(&mut pipelines[id], id);
-        }
-        if *CAP - self.left_this_frame > 0 {
-            bevy_log::info!("RELEASED {}", *CAP - self.left_this_frame);
         }
 
         self.pipelines = pipelines;
@@ -909,11 +899,8 @@ impl PipelineCache {
                 };
             }
 
-            CachedPipelineState::Creating(_) if self.left_this_frame == 0 => (),
-
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
-                    self.left_this_frame -= 1;
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;
                 }

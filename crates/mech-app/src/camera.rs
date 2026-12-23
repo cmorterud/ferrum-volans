@@ -16,6 +16,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
+use mech_art::places::gravamen::Descent;
 use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
@@ -110,6 +111,7 @@ fn follow(
     controls: Res<Controls>,
     sim: Res<Sim>,
     all_shown: Res<Shown>,
+    descent: Res<Descent>,
     mut happened: MessageReader<Happened>,
     mut chase: ResMut<Chase>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
@@ -158,6 +160,7 @@ fn follow(
             EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::WellTimed => chase.trauma += 0.4,
+            EventKind::BurnsAstern => chase.trauma += 0.8,
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Engulfed => chase.trauma += 1.0,
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
@@ -211,6 +214,9 @@ fn follow(
         chase.trauma = chase.trauma.max(if shot.burning > 0 { 0.55 } else { 0.4 * full * full });
     }
 
+    // Engines at full power right in front of it, and air that is as hard as a road at this speed.
+    chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
+
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
     // same at any frame rate and doesn't quiver when frames vary.
     let moved = shown.position - chase.last;
@@ -232,7 +238,8 @@ fn follow(
     let speed = shown.velocity.length();
     let (boost, burn) = (tuning.boost_speed.to_num::<f32>(), tuning.burn_speed.to_num::<f32>());
     let charge = if mech.charging { mech.charge.to_num::<f32>() } else { 0.0 };
-    let beyond = ((speed - boost) / (burn - boost).max(1.0)).clamp(0.0, 1.0);
+    let astern = sim.world.burns_astern(PLAYER).to_num::<f32>();
+    let beyond = ((speed - boost) / (burn - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
     let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge;
     if chase.fov == 0.0 {
         chase.fov = wide;

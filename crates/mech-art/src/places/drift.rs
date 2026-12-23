@@ -38,11 +38,11 @@ pub fn sun() -> Vec3 {
 /// Toward the middle of the planet. Nearly straight down, so that everybody knows which way that is, and
 /// its edge stands highest ahead of the first side's start.
 fn planet() -> Vec3 {
-    Vec3::new(0.1, -1.0, -0.3).normalize()
+    Vec3::new(0.06, -1.0, -0.13).normalize()
 }
 
-/// The sine of half its width: it is 128 degrees across.
-const PLANET: f32 = 0.9;
+/// The sine of half its width: it is 142 degrees across.
+const PLANET: f32 = 0.945;
 
 /// Matches `Orbit` in drift.wesl.
 #[derive(ShaderType, Debug, Clone, Default)]
@@ -254,9 +254,9 @@ fn beyond(yard: &mut Yard, high: f32) {
     ] {
         yard.put(name, Transform::from_translation(middle + off).with_rotation(way), Shade::None, Vec3::ZERO);
     }
-    // The harbour's ring, 3 km across, off to the right of the first start and to the left of the other.
-    let ring = Transform::from_translation(level + Vec3::new(3_700.0, 350.0, -500.0))
-        .with_rotation(turned(68.0, 24.0, 14.0))
+    // The harbour's ring, 3 km across, across the other end: each side has a giant ahead of it.
+    let ring = Transform::from_translation(level + Vec3::new(900.0, 650.0, 3_700.0))
+        .with_rotation(turned(-6.0, 24.0, 14.0))
         .with_scale(Vec3::splat(3.0));
     yard.put("wheel", ring, Shade::None, Vec3::ZERO);
 
@@ -277,8 +277,9 @@ fn beyond(yard: &mut Yard, high: f32) {
         let (bearing, far) = (dice.unit() * TAU, 1_800.0 + dice.unit().powf(1.3) * 3_600.0);
         let rise = dice.spread(0.42) - 0.08;
         let at = level + Vec3::new(bearing.sin(), rise, bearing.cos()) * far;
-        // Not across the flagship, which is best seen whole.
-        if (at.xz() - middle.xz()).length() < 2_100.0 && at.y > level.y - 100.0 {
+        // Not across the two giants, which are best seen whole.
+        let hides = |giant: Vec3| (at.xz() - giant.xz()).length() < 2_100.0;
+        if (hides(middle) || hides(ring.translation)) && at.y > level.y - 100.0 {
             continue;
         }
         let stand =

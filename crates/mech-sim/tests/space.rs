@@ -127,7 +127,7 @@ fn flares_hang_there_too() {
 fn a_heavy_mech_takes_longer_to_stop() {
     let stop = |weight: Fp| {
         let mut tuning = Tuning::default();
-        tuning.space_brake = tuning.space_brake / weight;
+        tuning.space_brake /= weight;
         let mut world = World::new(Place::Drift.arena(), tuning, 1);
         world.mechs[0].position = Vec3Fp::ints(-240, 520, 200);
         world.mechs[0].velocity = Vec3Fp::ints(0, 0, -60);

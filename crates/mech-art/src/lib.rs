@@ -83,8 +83,8 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::forge::StarMaterial>::default(),
             MaterialPlugin::<places::forge::HeatMaterial>::default(),
             MaterialPlugin::<places::tether::TetherMaterial>::default(),
-            MaterialPlugin::<places::drift::OrbitMaterial>::default(),
         ))
+        .add_plugins(MaterialPlugin::<places::drift::OrbitMaterial>::default())
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

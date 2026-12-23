@@ -76,11 +76,13 @@ fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
+        mech_sim::Place::Headlong => Place::Headlong,
         mech_sim::Place::Drum => Place::Drum,
         mech_sim::Place::Refinery => Place::Refinery,
         mech_sim::Place::Glacier => Place::Glacier,
         mech_sim::Place::Forge => Place::Forge,
         mech_sim::Place::Tether => Place::Tether,
+        mech_sim::Place::FrozenSea => Place::FrozenSea,
     }
 }
 
@@ -162,11 +164,15 @@ fn build(
         radius: vent.radius.to_num(),
         height: vent.height.to_num(),
     });
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let lanes =
+        arena.lanes.iter().map(|lane| places::Lane { min: flat(lane.min), max: flat(lane.max), flow: lane.flow.z.to_num() });
     let breach = arena.breach.map(|breach| places::Breach { at: on_ground(breach.at), radius: breach.radius.to_num() });
     let arena = places::Arena {
         half: arena.half.to_num(),
         blocks: blocks(arena),
         vents: vents.collect(),
+        lanes: lanes.collect(),
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
         melts: melts(arena),
@@ -775,6 +781,11 @@ mod tests {
         for block in blocks(&mech_sim::Place::Shipfall.arena()).iter().filter(|block| !block.ice) {
             let name = places::shipfall::part_name(block.size());
             assert!(shipfall.contains(&format!("\"{name}\"")), "art/blender/shipfall.py has to make {name}");
+        }
+        let headlong = names("headlong.glb");
+        for block in blocks(&mech_sim::Place::Headlong.arena()) {
+            let name = places::headlong::part_name(block.size());
+            assert!(headlong.contains(&format!("\"{name}\"")), "art/blender/headlong.py has to make {name}");
         }
         for block in blocks(&mech_sim::Place::Drum.arena()) {
             let name = places::drum::building_name(block.size());

@@ -76,7 +76,14 @@ pub enum Sound {
     Ray,
     Sear,
     Vent,
+    /// Something vast going by, loudest [`PASSING`] seconds in.
+    Passing,
+    /// A salvo of flares shot out one pair after another, and burning.
+    Flares,
 }
+
+/// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
+pub const PASSING: f32 = 1.4;
 
 /// How one kind of sound behaves in the mix.
 pub(crate) struct Manner {
@@ -160,6 +167,8 @@ impl Sound {
         Self::Ray,
         Self::Sear,
         Self::Vent,
+        Self::Passing,
+        Self::Flares,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -186,6 +195,7 @@ impl Sound {
             Self::Ray => great(1.35, 2, (0.4, 0.6)),
             Self::Sear => manner(0.5, 0.07, 5, 1.2),
             Self::Vent => manner(0.4, 0.2, 2, 1.0),
+            Self::Flares => manner(0.8, 0.2, 3, 2.4),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -200,6 +210,8 @@ impl Sound {
             Self::IceCrack => manner(0.6, 0.05, 4, 1.6),
             Self::IceBreak => manner(0.95, 0.09, 3, 2.2),
             Self::PowerUp => manner(0.5, 0.2, 2, 2.0),
+            // Under the fight, never over it.
+            Self::Passing => manner(0.4, 1.0, 1, 0.6),
             Self::Gather => manner(0.8, 1.0, 1, 5.0),
             Self::Discharge => great(1.2, 1, (0.5, 0.8)),
             Self::Shock => manner(0.9, 0.08, 3, 3.0),
@@ -260,6 +272,7 @@ impl Sound {
             Self::Ray => 3.0,
             Self::Sear => 0.6,
             Self::Vent => 2.2,
+            Self::Flares => 3.2,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -272,6 +285,7 @@ impl Sound {
             Self::Snap => 1.1,
             Self::Rubble => 1.6,
             Self::PowerUp => 1.4,
+            Self::Passing => 4.0,
             Self::Gather => 3.4,
             Self::Discharge => 3.2,
             Self::Shock => 1.0,
@@ -441,6 +455,20 @@ impl Sound {
                 sheet.crackle(1.2, 240.0, 0.2);
                 sheet.drive(1.7);
             }
+            Self::Flares => {
+                for pair in 0..6 {
+                    let after = pair as f32 * 0.07;
+                    let mut shot = Sheet::new(self.seconds() - after, self as u32 * 7 + pair);
+                    shot.crack(0.9, 0.005);
+                    shot.drop(1.0, (210.0 + 14.0 * pair as f32, 70.0, 0.04), (0.002, 0.09));
+                    shot.rush(0.8, (7_500.0, 900.0, 0.16), (0.004, 0.17));
+                    sheet.lay(&shot, after, 0.8);
+                }
+                // Magnesium hissing away behind you.
+                sheet.rush(0.42, (6_200.0, 2_600.0, 1.8), (0.25, 1.1));
+                sheet.crackle(0.45, 90.0, 1.5);
+                sheet.drive(1.4);
+            }
             Self::Vent => {
                 // Steam under pressure, and the housing ticking as it cools.
                 sheet.crack(0.5, 0.004);
@@ -552,6 +580,21 @@ impl Sound {
                 sheet.tone(0.8, |age| slide(age, 38.0, 110.0, 0.4), (0.3, 0.6), 0.8);
                 sheet.rise(0.5, (120.0, 1_100.0, 0.5), (0.4, 0.4));
                 sheet.drop(0.7, (80.0, 45.0, 0.1), (0.01, 0.2));
+            }
+            Self::Passing => {
+                // It swells as it comes, goes over with a thud, and draws its roar away with it.
+                let swell = |age: f32| (age / PASSING).min(1.0).powi(2) + 0.2 * (age / 0.05).min(1.0);
+                let mut soft = Soft::default();
+                sheet.layer(|age, noise| {
+                    let cutoff = 160.0 + 900.0 * swell(age);
+                    let gone = if age > PASSING { (-(age - PASSING) / 0.5).exp() } else { 1.0 };
+                    2.0 * swell(age) * gone * soft.run(noise.next(), share(cutoff, RATE))
+                });
+                let mut over = Sheet::new(2.6, 1_300);
+                over.drop(1.2, (74.0, 30.0, 0.3), (0.05, 0.5));
+                over.rush(1.1, (700.0, 120.0, 0.6), (0.04, 0.6));
+                sheet.lay(&over, 1.36, 0.8);
+                sheet.drive(1.5);
             }
             Self::Gather => {
                 // Three seconds of current looking for a way down: it climbs, and buzzes harder as it does.

@@ -1,11 +1,12 @@
 //! `--no-window WIDTHxHEIGHT`: draws to an image, for machines with a graphics card and no screen.
 
 use crate::Options;
-use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin};
+use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolThreadAssignmentPolicy};
 use bevy::prelude::*;
 use bevy::render::render_resource::{PollType, TextureFormat};
 use bevy::render::renderer::RenderDevice;
 use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::tasks::available_parallelism;
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use std::sync::Arc;
@@ -32,12 +33,29 @@ impl Waited {
 
 /// Bevy's usual plugins, with a window or without one.
 pub fn engine(options: &Options, window: Window) -> PluginGroupBuilder {
+    let plugins = DefaultPlugins.set(TaskPoolPlugin { task_pool_options: threads(available_parallelism()) });
     if options.no_window.is_none() {
-        return DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() });
+        return plugins.set(WindowPlugin { primary_window: Some(window), ..default() });
     }
     // winit stops the program where there is no screen, so a plain loop turns the frames instead.
     let none = WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() };
-    DefaultPlugins.set(none).disable::<WinitPlugin>().add(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+    plugins.set(none).disable::<WinitPlugin>().add(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+}
+
+/// Bevy keeps three quarters of the processor free for the frames being drawn while it loads. There is nothing
+/// to play until that is done, so here loading may use all of it. In a fight these threads sleep.
+fn threads(cores: usize) -> TaskPoolOptions {
+    let all = |usual: TaskPoolThreadAssignmentPolicy| TaskPoolThreadAssignmentPolicy {
+        min_threads: cores,
+        max_threads: cores,
+        ..usual
+    };
+    let usual = TaskPoolOptions::default();
+    // As many as Bevy would leave for the frames themselves.
+    let quarter = (cores as f32 * 0.25).round().clamp(1.0, 4.0) as usize;
+    let frames = cores.saturating_sub(2 * quarter).max(1);
+    let compute = TaskPoolThreadAssignmentPolicy { min_threads: frames, max_threads: frames, ..usual.compute };
+    TaskPoolOptions { io: all(usual.io), async_compute: all(usual.async_compute), compute, ..usual }
 }
 
 pub fn plugin(app: &mut App) {

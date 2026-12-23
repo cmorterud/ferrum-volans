@@ -123,7 +123,10 @@ impl Solid {
             };
             more.push((*attribute, column));
         }
-        let index = mesh.try_indices().ok()?.iter().map(|corner| corner as u32).collect();
+        let index = match mesh.try_indices_option().ok()? {
+            Some(index) => index.iter().map(|corner| corner as u32).collect(),
+            None => (0..at.len() as u32).collect(),
+        };
         (!at.is_empty()).then_some(Self { at, more, index })
     }
 
@@ -144,14 +147,6 @@ impl Solid {
 
     pub fn is_empty(&self) -> bool {
         self.index.is_empty()
-    }
-
-    pub fn triangles(&self) -> usize {
-        self.index.len() / 3
-    }
-
-    pub fn corners(&self) -> &[Vec3] {
-        &self.at
     }
 
     fn like(&self) -> Self {
@@ -411,6 +406,11 @@ fn turned(mut solid: Solid) -> Solid {
     solid
 }
 
+/// How many triangles a mesh has, or 0 if it can't be read any more.
+pub(crate) fn triangles(mesh: &Mesh) -> usize {
+    mesh.try_indices_option().map_or(0, |index| index.map_or(mesh.count_vertices(), Indices::len) / 3)
+}
+
 /// The box round what a mesh draws.
 pub(crate) fn ends(mesh: &Mesh) -> Option<(Vec3, Vec3)> {
     let solid = Solid::of(mesh)?;
@@ -601,6 +601,16 @@ mod tests {
             let cap = std::f32::consts::PI * (2.0 - deep).powi(2) * (4.0 + deep) / 3.0;
             assert!((parts[1] - cap).abs() < 0.35, "{} and not {cap}", parts[1]);
         }
+    }
+
+    #[test]
+    fn a_model_without_a_list_of_corners_is_cut_like_any_other() {
+        let mut block = Mesh::from(Cuboid::from_length(2.0));
+        block.duplicate_vertices();
+        let [outer, inner] = halve(&[(&block, true)], &Plane::new(Vec3::Y * 0.5, Vec3::Y)).unwrap();
+        assert_eq!((outer.bounds.0.y, inner.bounds.1.y), (0.5, 0.5));
+        let out_of_reach = Plane::new(Vec3::Y * 3.0, Vec3::Y);
+        assert!(halve(&[(&block, true)], &out_of_reach).is_none());
     }
 
     #[test]

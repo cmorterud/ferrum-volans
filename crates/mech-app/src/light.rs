@@ -364,7 +364,8 @@ impl Plates {
             (*color * (0.55 + 0.45 * up)).extend(1.0)
         });
         let colors: Vec<Vec4> = shaded.collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        // Kept for whoever cuts one in two (sever.rs).
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)

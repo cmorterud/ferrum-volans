@@ -366,6 +366,7 @@ mod tests {
         }
         assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
+        assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
         for wrong in [

@@ -327,6 +327,12 @@ impl Severing {
     }
 }
 
+/// Tells how long something took, for the log and for nothing else.
+#[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "nothing in the simulation depends on it")]
+fn stopwatch() -> std::time::Instant {
+    std::time::Instant::now()
+}
+
 /// Everything that a task needs of one piece.
 struct Copied {
     meshes: Vec<(Mesh, bool)>,
@@ -335,7 +341,7 @@ struct Copied {
 
 impl Copied {
     fn cut(self) -> Option<Done> {
-        let from = std::time::Instant::now();
+        let from = stopwatch();
         let models: Vec<_> = self.meshes.iter().map(|(mesh, solid)| (mesh, *solid)).collect();
         let halves = slice::halve(&models, &self.plane)?;
         let shadows = halves.each_ref().map(|half| {
@@ -350,7 +356,7 @@ impl Copied {
 pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all: Query<(Entity, &mut Severing, &ChildOf)>) {
     let (now, seconds) = (time.elapsed_secs(), time.delta_secs());
     for (owner, mut severing, parent) in &mut all {
-        let from = std::time::Instant::now();
+        let from = stopwatch();
         let severing = &mut *severing;
         severing.age += seconds;
         let drift = severing.velocity * seconds;
@@ -377,7 +383,7 @@ pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all:
                     let meshes = piece.drawn.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), drawn.solid));
                     let meshes: Vec<_> =
                         meshes.map(|(mesh, solid)| (mesh.unwrap_or_else(|| Mesh::from(Triangle3d::default())), solid)).collect();
-                    let triangles: usize = meshes.iter().filter_map(|(mesh, _)| mesh.indices()).map(|all| all.len() / 3).sum();
+                    let triangles: usize = meshes.iter().map(|(mesh, _)| slice::triangles(mesh)).sum();
                     copied += triangles;
                     severing.took.triangles += triangles;
                     severing.took.pieces += 1;
@@ -821,7 +827,7 @@ pub fn blast(
     let now = time.elapsed_secs();
     for (entity, mut work) in &mut working {
         let Some(done) = block_on(poll_once(&mut work.task)) else { continue };
-        let from = std::time::Instant::now();
+        let from = stopwatch();
         commands.entity(entity).despawn();
         let Ok((owner, mut breakable)) = struck.get_mut(work.owner) else { continue };
         breakable.busy = false;
@@ -863,7 +869,7 @@ pub fn blast(
         let of = breakable.drawn.clone();
         let copied: Vec<_> = of.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), drawn.solid)).collect();
         let task = AsyncComputeTaskPool::get().spawn(async move {
-            let from = std::time::Instant::now();
+            let from = stopwatch();
             let lump: Vec<Plane> = lump.iter().map(|side| side.within(&place)).collect();
             let copied: Vec<_> = copied.into_iter().map(|(mesh, solid)| mesh.map(|mesh| (mesh, solid))).collect::<Option<_>>()?;
             let models: Vec<_> = copied.iter().map(|(mesh, solid): &(Mesh, bool)| (mesh, *solid)).collect();

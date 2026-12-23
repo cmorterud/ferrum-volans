@@ -147,7 +147,7 @@ pub fn run(
     }
     // Thirty pictures a second.
     let apart = if job.name.contains("few") { 16 } else { 2 };
-    let every = (t / STEP).round() as u32 % apart == 0;
+    let every = ((t / STEP).round() as u32).is_multiple_of(apart);
     let take = film.warm > 8 && every && t < ends;
     shows.is_active = take || film.warm < 8;
     if take {

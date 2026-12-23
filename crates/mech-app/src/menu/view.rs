@@ -126,8 +126,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Candlemas => Showing {
             name: "The Candlemas",
             about: "The halls of a great ship, on fire from the stern to the bow.",
-            from: Vec3::new(66.0, 34.0, 846.0),
-            to: Vec3::new(-30.0, 62.0, 560.0),
+            from: Vec3::new(54.0, 30.0, -448.0),
+            to: Vec3::new(-14.0, 74.0, -840.0),
             picture: include_bytes!("../../assets/places/candlemas.jpg"),
             card: include_bytes!("../../assets/places/candlemas-card.jpg"),
         },

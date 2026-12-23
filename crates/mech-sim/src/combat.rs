@@ -1064,7 +1064,8 @@ impl World {
     /// Burns a mech from below. Nobody gets the credit.
     pub(crate) fn scorch(&mut self, victim: usize, damage: Fp) {
         for leg in [Part::LeftLeg, Part::RightLeg] {
-            self.mechs[victim].part_damage[leg as usize] += damage / 2;
+            let burnt = &mut self.mechs[victim].part_damage[leg as usize];
+            *burnt = burnt.saturating_add(damage / 2);
         }
         self.hurt(victim, victim, damage, Fp::ZERO, Vec2Fp::ZERO);
     }

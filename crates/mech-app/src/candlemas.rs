@@ -4,6 +4,7 @@
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
+use crate::editor::Editor;
 use crate::look::{Look, Style};
 use crate::menu;
 use crate::scene::Sky;
@@ -121,6 +122,7 @@ fn tell(
     fixed: Res<Time<Fixed>>,
     mut collapse: ResMut<Collapse>,
     mut burning: ResMut<Burning>,
+    (menu, editor): (Res<menu::Menu>, Res<Editor>),
 ) {
     let world = &sim.world;
     if world.arena.place != mech_sim::Place::Candlemas {
@@ -128,10 +130,12 @@ fn tell(
     }
     let (tick, part) = (world.tick, fixed.overstep_fraction());
     let collapse = &mut *collapse;
-    let Some(blaze) = world.blaze() else {
-        // Nobody fights here: it is only looked at.
+    let staged = menu::on_stage(menu, editor);
+    let Some(blaze) = world.blaze().filter(|_| !staged) else {
+        // Nobody fights here: it is only looked at, from within the last hall.
         let holds = |prop: &mech_sim::Prop| Some(Transform::from_translation(foot(prop)));
-        *burning = Burning { gone: [0.55, 0.4, 0.3, 0.3], ring: 900.0, smoke: 0.3, front: 830.0, wall: 0.7, ..default() };
+        *burning =
+            Burning { gone: [0.75; 4], front: 830.0, wall: 0.7, ring: 170.0, closes: 0.6, glare: 0.3, smoke: 0.35, ..default() };
         burning.loose = loose(world).map(|(index, prop)| if girder(index) { hung(prop, UP) } else { holds(prop) }).collect();
         return;
     };

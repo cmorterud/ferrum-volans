@@ -101,6 +101,8 @@ grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
   for size in 1920x1080 3024x1890; do
     for arena in "" $arenas; do
+      # The 3D picture is no larger there, so once is enough for the others.
+      if [[ -n "$arena" && "$size" != 1920x1080 ]]; then continue; fi
       echo "Profile at $size ${arena:+in $arena}"
       folder="$out/profile-$size${arena:+-$arena}"
       mkdir -p "$folder/pictures"

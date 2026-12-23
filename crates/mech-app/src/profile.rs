@@ -9,6 +9,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::{Batch, Combat};
 use crate::frame_stats::Summary;
 use crate::offscreen::{Offscreen, Waited};
+use crate::one_pass::OnePass;
 use crate::resolution::{Backdrop, Resolution};
 use crate::sim::{Happened, PLAYER, Shown, Sim};
 use crate::{Options, loading::Loading};
@@ -74,6 +75,7 @@ enum Cut {
     Smoothing,
     LessSmoothing,
     DepthFirst,
+    TwoPasses,
     Bloom,
     Shots,
     Flames,
@@ -93,7 +95,7 @@ enum Cut {
     Everything,
 }
 
-const CUTS: [(Cut, &str); 25] = [
+const CUTS: [(Cut, &str); 26] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -101,6 +103,7 @@ const CUTS: [(Cut, &str); 25] = [
     (Cut::Smoothing, "no edge smoothing (MSAA)"),
     (Cut::LessSmoothing, "half the edge smoothing"),
     (Cut::DepthFirst, "depth drawn first, or not if it is"),
+    (Cut::TwoPasses, "solid and see-through drawn apart"),
     (Cut::Bloom, "no bloom"),
     (Cut::Shots, "no shots, smoke, explosions"),
     (Cut::Flames, "no engine flames, dust, fire"),
@@ -416,6 +419,10 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         Cut::DepthFirst => {
             let first = camera(world).is_some_and(|camera| world.get::<DepthPrepass>(camera).is_some());
             if first { take::<DepthPrepass>(world, undo) } else { swap(world, DepthPrepass, undo) }
+        }
+        Cut::TwoPasses => {
+            world.insert_resource(OnePass(false));
+            undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),

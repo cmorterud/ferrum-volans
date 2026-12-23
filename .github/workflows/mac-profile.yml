@@ -16,9 +16,10 @@ on:
 permissions:
   contents: read
 
+# The one that runs is let finish: what it built makes the next quick. Only the newest waits.
 concurrency:
   group: mac-profile-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   profile:

@@ -23,6 +23,7 @@ mod loading;
 mod look;
 mod menu;
 mod offscreen;
+mod one_pass;
 mod panel;
 mod profile;
 mod props;
@@ -202,7 +203,7 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, art::plugin),
-            (camera::plugin, resolution::plugin, roam::plugin),
+            (camera::plugin, resolution::plugin, one_pass::plugin, roam::plugin),
             effects::plugin,
             (combat::plugin, strikes::plugin),
             (props::plugin, props_art::plugin),

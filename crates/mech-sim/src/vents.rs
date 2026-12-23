@@ -4,12 +4,7 @@
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, wide_mul};
 use crate::world::World;
 
-/// Ticks from one eruption of a vent to its next.
-const EVERY: u32 = 780;
-/// For this many ticks before, it rumbles and leaks. Long enough to get onto it or off it.
-const WARNING: u32 = 100;
-/// And for this many it blows.
-const LASTS: u32 = 270;
+const BEAT: Beat = Beat { every: 780, warning: 100, lasts: 270 };
 /// How fast the steam carries a mech up at the ground. It gets weaker with height.
 const LIFT: Fp = fp_int(120);
 /// How hard it pushes: enough to win against gravity and a landing mech's fall.
@@ -25,7 +20,31 @@ pub struct Vent {
     pub first: u32,
 }
 
-/// What a vent is doing, and how far through that it is, from 0 to 1.
+/// The beat that something keeps going off on, in ticks.
+pub(crate) struct Beat {
+    /// From one eruption to the next.
+    pub every: u32,
+    /// How long it rumbles and leaks before: enough to get onto it or off it.
+    pub warning: u32,
+    /// How long it blows.
+    pub lasts: u32,
+}
+
+impl Beat {
+    /// What something is doing whose first eruption is at `first`.
+    pub fn at(&self, tick: u32, first: u32) -> Blow {
+        // Counted from the start of the rumbling, which is never before the game starts.
+        let Some(since) = (tick + self.warning).checked_sub(first) else { return Blow::Quiet };
+        let part = |now: u32, all: u32| Fp::from_num(now) / all as i32;
+        match since % self.every {
+            now if now < self.warning => Blow::Rumbles(part(now, self.warning)),
+            now if now < self.warning + self.lasts => Blow::Erupts(part(now - self.warning, self.lasts)),
+            _ => Blow::Quiet,
+        }
+    }
+}
+
+/// What a vent or a breach is doing, and how far through that it is, from 0 to 1.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Blow {
     Quiet,
@@ -35,14 +54,7 @@ pub enum Blow {
 
 impl Vent {
     pub fn blow(&self, tick: u32) -> Blow {
-        // Counted from the start of the rumbling, which is never before the game starts.
-        let Some(since) = (tick + WARNING).checked_sub(self.first) else { return Blow::Quiet };
-        let part = |now: u32, all: u32| Fp::from_num(now) / all as i32;
-        match since % EVERY {
-            now if now < WARNING => Blow::Rumbles(part(now, WARNING)),
-            now if now < WARNING + LASTS => Blow::Erupts(part(now - WARNING, LASTS)),
-            _ => Blow::Quiet,
-        }
+        BEAT.at(tick, self.first)
     }
 
     fn erupts(&self, tick: u32) -> bool {
@@ -102,10 +114,10 @@ mod tests {
     #[test]
     fn it_warns_before_it_blows_and_then_rests() {
         assert_eq!(VENT.blow(0), Blow::Quiet);
-        assert_eq!(VENT.blow(300 - WARNING), Blow::Rumbles(Fp::ZERO));
+        assert_eq!(VENT.blow(300 - BEAT.warning), Blow::Rumbles(Fp::ZERO));
         assert_eq!(VENT.blow(300), Blow::Erupts(Fp::ZERO));
-        assert_eq!(VENT.blow(300 + LASTS), Blow::Quiet);
-        assert_eq!(VENT.blow(300 + EVERY), Blow::Erupts(Fp::ZERO));
+        assert_eq!(VENT.blow(300 + BEAT.lasts), Blow::Quiet);
+        assert_eq!(VENT.blow(300 + BEAT.every), Blow::Erupts(Fp::ZERO));
     }
 
     #[test]

@@ -118,6 +118,11 @@ impl SkyImages {
         self.stars.clone()
     }
 
+    /// Earth by day, unrolled.
+    pub fn globe(&self) -> Handle<Image> {
+        self.day.clone()
+    }
+
     pub(crate) fn load(assets: &AssetServer) -> Self {
         let load = |name: &str| assets.load(format!("{}/textures/{name}", crate::ROOT));
         Self {

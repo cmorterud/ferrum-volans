@@ -1,7 +1,7 @@
 //! Mechs made of other parts: that they work, differ as they should, and fight each other fairly.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::loadout::{By, Misfit};
+use mech_sim::loadout::{By, Fits, Misfit};
 use mech_sim::parts::ITEMS;
 use mech_sim::{
     Arena, Bot, Buttons, EventKind, Fp, Input, Item, Loadout, Mech, Slot, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
@@ -18,7 +18,9 @@ fn made_of(items: &[(Slot, &str)]) -> Loadout {
 /// One of each other item on an otherwise default mech.
 fn each_change() -> impl Iterator<Item = (&'static Item, Loadout)> {
     Slot::ALL.into_iter().flat_map(|slot| {
-        slot.choices().map(move |item| (item, made_of(&[(slot, item.id)]))).filter(|(_, made)| *made != Loadout::default())
+        // What takes both hands is the same from either.
+        let items = slot.choices().filter(move |item| slot != Slot::LeftHand || item.fits != Fits::BothHands);
+        items.map(move |item| (item, made_of(&[(slot, item.id)]))).filter(|(_, made)| *made != Loadout::default())
     })
 }
 
@@ -80,21 +82,23 @@ fn every_item_is_sound() {
     ids.dedup();
     assert_eq!(ids.len(), ITEMS.len(), "two items share an id");
     for item in ITEMS {
-        assert!(item.weight > 0 && !item.name.is_empty() && !item.about.is_empty(), "{}", item.id);
+        assert!((item.weight > 0 || item.id == "empty") && !item.name.is_empty() && !item.about.is_empty(), "{}", item.id);
         assert!(Slot::ALL.iter().any(|slot| slot.choices().any(|choice| choice.id == item.id)), "{} fits nowhere", item.id);
         for change in item.changes {
             let (name, group) = (change.param.name, change.param.group);
             assert_ne!(group, "bot", "{}: how a bot plays is not a part of a mech", item.id);
             // A weapon only changes itself, or the other hand would get it too.
-            if let Some(weapon) = item.fires {
-                let its = match weapon {
+            if item.fires.is_some() {
+                let its = |weapon| match weapon {
                     Weapon::Cannon => "cannon_",
                     Weapon::Missile => "missile_",
                     Weapon::Plasma => "plasma_",
                     Weapon::Rotary => "rotary_",
                     Weapon::Shell => "shell_",
+                    Weapon::Beam => "beam_",
                 };
-                assert!(name.starts_with(its), "{} changes {name}", item.id);
+                let fires = item.fires.into_iter().chain(item.also_fires);
+                assert!(fires.into_iter().any(|weapon| name.starts_with(its(weapon))), "{} changes {name}", item.id);
             }
             // Out of range it would be cut off, and do less than it says.
             let default = change.param.get(&Tuning::default());

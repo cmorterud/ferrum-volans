@@ -1,11 +1,16 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod black_hole;
 pub mod drum;
 pub mod forge;
+pub mod frozen_sea;
+pub mod gates;
 pub mod glacier;
+pub mod headlong;
 pub mod refinery;
 pub mod shipfall;
+mod swell;
 pub mod tether;
 
 use crate::colony;
@@ -30,6 +35,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// The back of a starship at full speed.
+    Headlong,
     /// A city inside a turning colony, with a hole torn in the hull under it.
     Drum,
     /// A refinery on stilts over the storms of a giant planet.
@@ -40,6 +47,8 @@ pub enum Place {
     Forge,
     /// A flooded plain at sunset, round the foot of a cable to orbit.
     Tether,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
@@ -48,11 +57,13 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Headlong => (Some("headlong.glb"), &[]),
             Self::Drum => (Some("drum.glb"), &drum::PICTURES),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
             Self::Forge => (Some("forge.glb"), &forge::PICTURES),
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
+            Self::FrozenSea => (None, frozen_sea::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -65,11 +76,13 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Headlong => headlong::sun(),
             Self::Drum => drum::sun(),
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
             Self::Tether => tether::sun(),
+            Self::FrozenSea => frozen_sea::sun(),
         }
     }
 }
@@ -83,7 +96,7 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
     } else if textures.has(&forge::PICTURES) {
         forge::paint(name, textures)
     } else {
-        None
+        headlong::paint(name, textures)
     }
 }
 
@@ -105,6 +118,7 @@ pub struct Arena {
     pub half: f32,
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
+    pub lanes: Vec<Lane>,
     pub breach: Option<Breach>,
     /// How high the storm clouds reach, where there are any instead of a ground.
     pub storm: Option<f32>,
@@ -138,6 +152,14 @@ pub struct Vent {
     pub at: Vec3,
     pub radius: f32,
     pub height: f32,
+}
+
+/// A strip of deck that carries a mech along: two of its corners, and how fast it goes to +z.
+#[derive(Clone, Copy, Debug)]
+pub struct Lane {
+    pub min: Vec2,
+    pub max: Vec2,
+    pub flow: f32,
 }
 
 /// A hole in the ground that pulls in the air, and what is in it.
@@ -219,6 +241,9 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    rush: ResMut<'w, Assets<headlong::RushMaterial>>,
+    streaks: ResMut<'w, Assets<headlong::StreakMaterial>>,
+    tracks: ResMut<'w, Assets<headlong::TrackMaterial>>,
     drums: ResMut<'w, Assets<drum::DrumMaterial>>,
     gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
@@ -226,13 +251,15 @@ pub struct Scenery<'w> {
     star: ResMut<'w, Assets<forge::StarMaterial>>,
     heat: ResMut<'w, Assets<forge::HeatMaterial>>,
     tether: ResMut<'w, Assets<tether::TetherMaterial>>,
+    hole: ResMut<'w, Assets<black_hole::HoleMaterial>>,
+    sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, breach, storm, melts } = arena;
+        let Arena { half, blocks, vents, lanes, storm, breach, melts } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -243,11 +270,13 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Headlong => headlong::raise(self, commands, parent, half, blocks, lanes),
             Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
+            Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

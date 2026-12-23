@@ -29,6 +29,7 @@ mod menu;
 mod offscreen;
 mod one_pass;
 mod panel;
+mod plain_sky;
 mod profile;
 mod props;
 mod props_art;
@@ -99,6 +100,11 @@ impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
         self.arena_named || self.fight != sim::Fight::default() || self.designs.iter().any(Option::is_some)
+    }
+
+    /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
+    pub fn as_new(&self) -> bool {
+        self.scripted() || self.tour.is_some()
     }
 
     /// Whether it plays by itself.
@@ -237,7 +243,7 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, light::plugin, art::plugin),
-            (camera::plugin, resolution::plugin, one_pass::plugin, roam::plugin),
+            (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin),
             effects::plugin,
             (combat::plugin, strikes::plugin),
             (props::plugin, props_art::plugin),

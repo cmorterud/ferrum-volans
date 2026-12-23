@@ -232,8 +232,7 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
-    let scripted = options.scripted();
-    let designs = if scripted { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
+    let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()))
         .insert_resource(designs)
         .init_resource::<Shown>()
@@ -328,6 +327,8 @@ mod tests {
     #[test]
     fn a_fight_is_kept_under_a_name_that_finds_it_again() {
         assert!(Fight::ALL.into_iter().all(|fight| Fight::named(fight.name()) == Some(fight)));
+        let on_the_sea: Vec<_> = Fight::ALL.into_iter().filter(|fight| fight.fits(Place::FrozenSea)).collect();
+        assert_eq!(on_the_sea, [Fight::Duel, Fight::Roam], "it is for duels");
     }
 
     #[test]

@@ -373,13 +373,11 @@ impl Site<'_, '_, '_, '_> {
     /// A piece of the works, or one of the colony's black from smoke, and whether there is one.
     fn piece(&mut self, name: &str, stand: Transform, far: bool) -> bool {
         let own = self.scenery.workshop.pieces(name);
-        let smoky = own.is_none();
-        let Some(pieces) = own.or_else(|| self.scenery.workshop.colony_pieces(name)) else { return false };
+        let Some(pieces) = own.or_else(|| self.scenery.workshop.repainted(name, smoked)) else { return false };
         for (mesh, slot) in pieces {
-            let slot = if smoky { smoked(&slot) } else { &slot };
-            let paint = self.paint(slot);
+            let paint = self.paint(&slot);
             let mut piece = self.commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), stand, ChildOf(self.parent)));
-            if far || matches!(slot, "decal" | "lamp" | "heat" | "molten" | "ember") || name.starts_with("deck") {
+            if far || matches!(slot.as_str(), "decal" | "lamp" | "heat" | "molten" | "ember") || name.starts_with("deck") {
                 piece.insert(NotShadowCaster);
             }
             if far {

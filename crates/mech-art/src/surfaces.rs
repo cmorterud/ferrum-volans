@@ -10,6 +10,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
+use crate::joined;
 use crate::scars::Scars;
 
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
@@ -42,7 +43,15 @@ pub struct BattleSettings {
     pub wear: f32,
     pub glow: f32,
     pub pad: f32,
+    /// For joined pieces, two for each name in [`MECH_PAINTS`]: its color and how rough it is, and
+    /// then its metal, kind and glow.
+    pub paints: [Vec4; MECH_PAINTS.len() * 2],
 }
+
+/// The materials of a mech that differ only in paint. Pieces made of them are joined.
+pub(crate) const MECH_PAINTS: [&str; 9] = ["armor", "accent", "bone", "dark", "hazard", "frame", "steel", "chrome", "burnt"];
+/// The name of the material that joined pieces of a mech are made of.
+pub(crate) const MECH_PAINTED: &str = "painted";
 
 impl MaterialExtension for Battle {
     fn vertex_shader() -> ShaderRef {
@@ -316,8 +325,27 @@ fn marking(t: &Textures) -> StandardMaterial {
 
 /// A mech's material for one of the names in the model.
 pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMaterial {
+    let mut settings = BattleSettings { wear: l.wear, ..default() };
+    let mut base = if name == MECH_PAINTED {
+        for (name, two) in MECH_PAINTS.iter().zip(settings.paints.as_chunks_mut::<2>().0) {
+            let (paint, kind, glow) = mech_paint(name, l, t);
+            let color = paint.base_color.to_linear().to_vec3();
+            *two = [color.extend(paint.perceptual_roughness), Vec4::new(paint.metallic, kind as f32, glow, 0.0)];
+        }
+        joined::unpainted(mech_paint(MECH_PAINTS[0], l, t).0)
+    } else {
+        let (base, kind, glow) = mech_paint(name, l, t);
+        (settings.kind, settings.glow) = (kind, glow);
+        base
+    };
+    base.emissive_exposure_weight = 0.0;
+    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
+}
+
+/// What a material is made of, its kind as battle.wesl has it, and how much it glows with heat.
+fn mech_paint(name: &str, l: &Livery, t: &Textures) -> (StandardMaterial, u32, f32) {
     let grey = |g: f32| Vec3::splat(g);
-    let (base, kind, glow) = match name {
+    match name {
         "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
         "accent" => (surface(&t.armor, l.accent, 0.58, 0.2), 0, 0.0),
         "bone" => (surface(&t.armor, l.bone, 0.6, 0.1), 0, 0.0),
@@ -332,11 +360,7 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
         "decal" => (marking(t), 4, 0.0),
         "sensor" => (lit(l.sensor), 5, 0.0),
         _ => (surface(&t.armor, grey(0.3), 0.6, 0.5), 0, 0.0),
-    };
-    let mut base = base;
-    base.emissive_exposure_weight = 0.0;
-    let settings = BattleSettings { kind, wear: l.wear, glow, pad: 0.0 };
-    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
+    }
 }
 
 /// Bare ice, for the ground and for blocks of it.
@@ -380,6 +404,18 @@ pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
 }
 
+/// What a mech of long ago is made of now, for one of the names in its model, deep in frost. Seen from far away.
+pub fn long_dead(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
+    let color = match name {
+        "armor" | "bone" => Vec3::new(0.3, 0.36, 0.43),
+        "accent" | "hazard" => Vec3::new(0.2, 0.1, 0.095),
+        _ => Vec3::new(0.08, 0.095, 0.12),
+    };
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.0), ..default() };
+    let base = StandardMaterial { reflectance: 0.35, ..surface(&t.armor, color, 0.8, 0.3) };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+}
+
 /// A colony material for one of the names in the model.
 pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     // As colony.wesl has it.
@@ -392,7 +428,14 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     ExtendedMaterial { base: plain_colony(name, t), extension }
 }
 
-fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+/// The start of the names of materials that take their paint from the corners of a joined mesh. After it
+/// comes the name of one of those that were joined.
+pub(crate) const PAINTED: &str = "painted ";
+
+pub(crate) fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
+    if let Some(name) = name.strip_prefix(PAINTED) {
+        return joined::unpainted(plain_colony(name, t));
+    }
     if let Some(own) = crate::places::paint(name, t) {
         return own;
     }

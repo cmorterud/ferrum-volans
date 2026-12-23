@@ -34,11 +34,11 @@ def average(numbers):
 
 def arenas(folder, branch):
     """The branch's other arenas next to its first one."""
-    names = sorted({path.name.split("-")[1] for path in folder.glob("arena-*-[0-9]")})
+    names = sorted({path.name.removeprefix("arena-")[:-2] for path in folder.glob("arena-*-[0-9]")})
     others = {name: runs for name in names if (runs := rounds(folder, f"arena-{name}"))}
     if not others:
         return []
-    lines = ["", "The same run in the branch's other arenas, and a battle:", ""]
+    lines = ["", "The same run in the branch's other arenas, a battle, and a duel with two beam cannons:", ""]
     lines += [f"| | first arena | {' | '.join(others)} |", "|---|---:|" + "---:|" * len(others)]
     for label, column in ROWS:
         cells = [f"{average(values(runs, column)):.2f}" for runs in [branch, *others.values()]]

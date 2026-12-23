@@ -29,7 +29,7 @@ It can also draw without a window, which works on a machine with no graphics car
 scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that one.
 `ice` and `ice-wall` are only drawn by name, because they are in another place.
 
-Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the city in the drum: drum, drum-street, drum-hole, drum-below. Of the glacier: glacier-start, glacier-edge, glacier-below, glacier-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
+Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the city in the drum: drum, drum-street, drum-hole, drum-below. Of the glacier: glacier-start, glacier-edge, glacier-below, glacier-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, great, great-left, great-above, great-behind, great-carried, launch1, launch2, launch3, land.
 Shots of places that are only ideas so far: tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
 
     python export.py ../viewer/assets ideas
@@ -39,16 +39,17 @@ Shots of places that are only ideas so far: tether, forge, cloud. Their shapes a
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py` and `blender/tether.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py` and `blender/headlong.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall drum refinery forge tether
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great shipfall drum refinery forge tether headlong
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
     python drum_textures.py ../../crates/mech-art/assets/textures
     python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
     python dusk.py ../../crates/mech-art/assets/textures
+    python frozen_sea.py ../../crates/mech-art/assets/textures
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the

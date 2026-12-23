@@ -9,9 +9,12 @@ use crate::loadout::{By, Change, Fits, Item, SLOTS};
 use crate::math::Fp;
 use crate::tuning::param;
 
+/// What is in a place for a fitting when nothing is.
+pub const EMPTY: &str = "empty";
+
 /// What the default mech is made of, by [`crate::Slot`].
 pub(crate) const DEFAULT: [&str; SLOTS] =
-    ["watchman", "cuirass", "journeyman", "strider", "tradewind", "sunspear", "hailstorm", "breakwater"];
+    ["watchman", "cuirass", "journeyman", "strider", "tradewind", "sunspear", "hailstorm", "breakwater", EMPTY, EMPTY];
 
 /// `boost_speed * "1.1"` is a tenth more, and `missile_count + "8"` is eight more.
 macro_rules! changes {
@@ -29,7 +32,7 @@ const fn part(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits, fires: None, weight, changes }
+    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes }
 }
 
 const fn weapon(
@@ -40,7 +43,18 @@ const fn weapon(
     changes: &'static [Change],
 ) -> Item {
     let fits = if matches!(fires, Weapon::Missile) { Fits::Shoulders } else { Fits::Hand };
-    Item { id, name, about, fits, fires: Some(fires), weight, changes }
+    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes }
+}
+
+/// One weapon in both hands: `fires` on the right hand's trigger, and `also_fires` on the left's.
+const fn great_weapon(
+    (fires, also_fires): (Weapon, Weapon),
+    (id, name): (&'static str, &'static str),
+    weight: i32,
+    about: &'static str,
+    changes: &'static [Change],
+) -> Item {
+    Item { id, name, about, fits: Fits::BothHands, fires: Some(fires), also_fires: Some(also_fires), weight, changes }
 }
 
 pub static ITEMS: &[Item] = &[
@@ -80,10 +94,12 @@ pub static ITEMS: &[Item] = &[
             cannon_recoil * "0.5",
             rotary_recoil * "0.5",
             shell_recoil * "0.5",
+            beam_recoil * "0.5",
             cannon_reload * "0.88",
             plasma_reload * "0.88",
             rotary_reload * "0.88",
-            shell_reload * "0.88"
+            shell_reload * "0.88",
+            beam_vent * "0.88"
         ],
     ),
     //
@@ -174,6 +190,13 @@ pub static ITEMS: &[Item] = &[
         "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
         &[],
     ),
+    great_weapon(
+        (Weapon::Beam, Weapon::Cannon),
+        ("solstice", "Solstice"),
+        18,
+        "Beam cannon for both hands: hold it to charge, then sweep a great beam. The left trigger fires a quick bolt",
+        changes![cannon_damage * "1.2", cannon_reload * "1.2", cannon_impact * "1.2"],
+    ),
     //
     weapon(Weapon::Missile, ("hailstorm", "Hailstorm"), 4, "Sixteen missiles that arrive together", &[]),
     weapon(
@@ -203,5 +226,36 @@ pub static ITEMS: &[Item] = &[
             missile_blast * "2",
             missile_speed * "0.9",
         ],
+    ),
+    //
+    part(Fits::Fitting, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),
+    part(
+        Fits::Fitting,
+        (crate::flares::FLARES, "Flares"),
+        3,
+        "Fire themselves out of the back when missiles are fired at you, and draw most of them off",
+        &[],
+    ),
+    part(
+        Fits::Fitting,
+        ("gyros", "Gyros"),
+        3,
+        "Half the recoil, and back on its feet sooner after a hard landing",
+        changes![
+            cannon_recoil * "0.5",
+            rotary_recoil * "0.5",
+            shell_recoil * "0.5",
+            beam_recoil * "0.5",
+            landing_time * "0.5",
+            heavy_landing * "1.2",
+        ],
+    ),
+    part(Fits::Fitting, ("spare_tank", "Spare tank"), 5, "A fifth more energy", changes![energy_max * "1.2"]),
+    part(
+        Fits::Fitting,
+        (crate::combat::RANGE_FINDER, "Range finder"),
+        2,
+        "Marks the place where your shots will meet the target, and locks in a wider cone",
+        changes![lock_cone * "1.4"],
     ),
 ];

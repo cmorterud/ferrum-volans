@@ -5,6 +5,7 @@ pub mod black_hole;
 pub mod cape;
 pub mod drift;
 pub mod drum;
+pub mod fireball;
 pub mod forge;
 pub mod frozen_sea;
 pub mod gates;
@@ -286,6 +287,7 @@ pub struct Scenery<'w> {
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
+    fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 

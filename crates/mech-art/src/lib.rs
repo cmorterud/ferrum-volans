@@ -73,7 +73,7 @@ impl Plugin for ArtPlugin {
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
-            "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "textures/descent.jpg"
+            "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "shaders/fireball.wesl" "textures/descent.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);

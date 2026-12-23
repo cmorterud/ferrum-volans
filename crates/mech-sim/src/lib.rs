@@ -71,7 +71,7 @@ pub use drones::Drone;
 pub use fall::{Chunk, Fall};
 pub use fixtures::{Fixture, FixtureKind, Ray};
 pub use flares::Flare;
-pub use great_shot::GreatShot;
+pub use great_shot::{GreatShot, NEAR_ENOUGH};
 pub use harpoon::Line;
 pub use hulks::Hulk;
 pub use lanes::{Lane, REACH as LANE_REACH};

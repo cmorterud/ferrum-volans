@@ -446,7 +446,7 @@ pub struct FxMaterial {
 
 /// One tile of cloud, with how it slopes across and down, and a softer one for bending the first.
 /// Working clouds out for every dot on the screen is what made big explosions slow.
-fn clouds() -> Image {
+pub(crate) fn clouds() -> Image {
     const SIZE: usize = 512;
     let lattice = |x: usize, y: usize, seed: u32| {
         let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);

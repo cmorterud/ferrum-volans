@@ -107,8 +107,14 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
             EventKind::Launched { weapon: Weapon::Missile, .. } => chase.trauma += 0.05,
             EventKind::Launched { weapon: Weapon::Rotary, .. } => chase.trauma += 0.08,
+            // Of each of its slugs.
+            EventKind::Launched { weapon: Weapon::Scatter, .. } => chase.trauma += 0.05,
+            EventKind::Launched { weapon: Weapon::Rocket, .. } => chase.trauma += 0.06,
+            EventKind::Launched { weapon: Weapon::Cluster, .. } => chase.trauma += 0.4,
+            EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::Gates { open } => chase.trauma += if open { 0.3 } else { 0.2 },
             EventKind::Flares => chase.trauma += 0.22,
             // Twelve a second.
             EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,

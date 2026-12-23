@@ -1,0 +1,18 @@
+# It never needs to see you: great shells from above, and fire that rains behind cover.
+name = "Bellwether"
+
+[parts]
+head = "lookout"
+torso = "rampart"
+right_hand = "chandelier"
+shoulders = "carillon"
+left_hand = "bellringer"
+fitting_1 = "range_finder"
+fitting_2 = "spare_tank"
+
+[paint]
+armor = "#5a6274"
+accent = "#e0b04c"
+bone = "#d6d2c6"
+sensor = "#ff7a3a"
+wear = 0.4

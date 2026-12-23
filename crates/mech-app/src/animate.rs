@@ -420,6 +420,11 @@ fn hold(
             EventKind::Launched { weapon: Weapon::Cannon, .. } => pose.lean_forward.speed -= 3.2 * view.lean,
             EventKind::Launched { weapon: Weapon::Rotary, .. } => pose.lean_forward.speed -= 0.4 * view.lean,
             EventKind::Launched { weapon: Weapon::Shell, .. } => pose.lean_forward.speed -= 5.5 * view.lean,
+            // Of each of its slugs.
+            EventKind::Launched { weapon: Weapon::Scatter, .. } => pose.lean_forward.speed -= 0.45 * view.lean,
+            EventKind::Launched { weapon: Weapon::Cluster, .. } => pose.lean_forward.speed -= 4.2 * view.lean,
+            EventKind::Launched { weapon: Weapon::Rocket, .. } => pose.lean_forward.speed -= 0.35 * view.lean,
+            EventKind::Lobbed { .. } => pose.squat.speed += 5.0 * view.squat,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
             EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::Hit { weapon: Weapon::Beam, .. } => pose.lean_forward.speed -= 0.3 * view.lean,

@@ -195,3 +195,22 @@ fn a_launch_straight_from_the_start_crosses_the_harbour() {
         assert!(fastest > 200, "it got to the middle at {fastest} m/s");
     }
 }
+
+#[test]
+fn what_falls_elsewhere_still_finds_a_mech_that_floats() {
+    for (slot, id) in [(Slot::Shoulders, "carillon"), (Slot::RightHand, "chandelier")] {
+        let mut shooter = Loadout::default();
+        shooter.set(slot, id).unwrap();
+        let mut world = World::with_loadouts(Place::Drift.arena(), Tuning::default(), &[shooter, Loadout::default()]);
+        world.mechs[0].position = Vec3Fp::ints(-240, 520, 200);
+        world.mechs[1].position = Vec3Fp::ints(-240, 520, 0);
+        let button = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA][slot.mount()];
+        for tick in 0..400 {
+            let buttons = if tick == 60 { button } else { Buttons::default() };
+            world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
+        }
+        let lost = world.tuning.armor_max - world.mechs[1].armor;
+        println!("{id}: {lost}");
+        assert!(lost > 400, "{id} only took {lost}");
+    }
+}

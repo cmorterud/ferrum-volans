@@ -183,7 +183,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   move if movement, the weapons or the bot do.
 - An arena is a list of blocks, props and vents. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
-  `Place::ALL`, and the tests then make bots fight in it.
+  `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models
+  and pictures that only it needs, which are loaded when a fight goes there, and `paint` there has its materials.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.

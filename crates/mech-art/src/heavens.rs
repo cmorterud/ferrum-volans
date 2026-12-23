@@ -59,7 +59,7 @@ impl Material for HeavensMaterial {
 }
 
 /// Puts the sky round the camera, further off than anything else.
-pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, material: Handle<HeavensMaterial>) {
+pub fn spawn<M: Material>(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, material: Handle<M>) {
     /// Within the camera's reach, and past the last of the scenery.
     const FAR: f32 = 60_000.0;
     // Seen from inside.

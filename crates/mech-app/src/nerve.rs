@@ -233,6 +233,8 @@ fn show(
                     Piece::NerveName if mech.striking() => String::new(),
                     Piece::NerveName => "NERVE".into(),
                     // In fives, so that it can be read and isn't laid out again each frame.
+                    // The blade has a bonus of its own.
+                    _ if mech.blade.open() => "SPEED".into(),
                     _ => {
                         let more = (momentum * tuning.momentum_most.to_num::<f32>() / 5.0).round() * 5.0;
                         if more < 5.0 { "SPEED".into() } else { format!("+{more:.0}% DAMAGE") }

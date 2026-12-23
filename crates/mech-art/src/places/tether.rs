@@ -4,13 +4,7 @@
 //! in the arena as plain boxes, so it needs no second picture of the scene.
 
 use super::{Backdrop, Block, Scenery};
-use crate::{
-    fx::Dice,
-    heavens,
-    models::block_name,
-    shadows,
-    surfaces::ColonyMaterial,
-};
+use crate::{fx::Dice, heavens, models::block_name, shadows, surfaces::ColonyMaterial};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -173,7 +167,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     commands.init_resource::<Surging>();
     let textures = &scenery.workshop.models.textures;
     let (dusk, waves) = (textures.own("dusk.jpg"), textures.own("waves.png"));
-    let mut material = |part, settings| scenery.tether.add(TetherMaterial { settings, dusk: dusk.clone(), waves: waves.clone(), part });
+    let mut material =
+        |part, settings| scenery.tether.add(TetherMaterial { settings, dusk: dusk.clone(), waves: waves.clone(), part });
     let plain = Settings {
         sun: sun().extend(0.0),
         light: light().extend(0.0),
@@ -200,9 +195,13 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let round = scenery.workshop.meshes.add(curtain(16));
     commands.spawn((Tide::Leap, Mesh3d(round), MeshMaterial3d(leap), hidden, still.clone()));
     // Where the model of the cable ends, its four strands go on, and a mast between them.
-    for (x, z, wide, from) in
-        [(14.5, 14.5, 5.2, 500.0), (-14.5, 14.5, 5.2, 500.0), (14.5, -14.5, 5.2, 500.0), (-14.5, -14.5, 5.2, 500.0), (0.0, 0.0, 9.0, 505.0)]
-    {
+    for (x, z, wide, from) in [
+        (14.5, 14.5, 5.2, 500.0),
+        (-14.5, 14.5, 5.2, 500.0),
+        (14.5, -14.5, 5.2, 500.0),
+        (-14.5, -14.5, 5.2, 500.0),
+        (0.0, 0.0, 9.0, 505.0),
+    ] {
         let high = 26_000.0;
         let pole = Cylinder::new(wide, high).mesh().resolution(12).segments(24).without_caps().build();
         let pole = scenery.workshop.meshes.add(pole.translated_by(Vec3::Y * high / 2.0));
@@ -318,7 +317,8 @@ fn climbers(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
         // Two sides are for going up, and two for coming down.
         let speed = if index % 2 == 0 { 58.0 } else { -44.0 };
         let from = (index as f32 + dice.unit() * 0.6) / 10.0 * (CLIMB[1] - CLIMB[0]);
-        let car = commands.spawn((Climber { side, from, speed }, Transform::default(), Visibility::default(), ChildOf(parent))).id();
+        let car =
+            commands.spawn((Climber { side, from, speed }, Transform::default(), Visibility::default(), ChildOf(parent))).id();
         for (mesh, slot) in &pieces {
             let paint = scenery.workshop.paint(slot);
             commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), NotShadowCaster, NotShadowReceiver, ChildOf(car)));
@@ -336,7 +336,8 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
         let turn = quarter(side as f32);
         for step in -6..=6 {
             let along = step as f32 * 150.0;
-            let at = |along: f32, y: f32, out: f32| Transform::from_translation(turn * Vec3::new(along, y, out)).with_rotation(turn);
+            let at =
+                |along: f32, y: f32, out: f32| Transform::from_translation(turn * Vec3::new(along, y, out)).with_rotation(turn);
             // The railway goes through.
             if along.abs() > 40.0 || side % 2 == 0 {
                 stand(scenery, commands, parent, "tether_90x12x14", at(along, -2.0, half + 10.0), Far::Yes);
@@ -356,7 +357,9 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
         }
     }
     // Cranes stand together, over quays.
-    for (x, z, turns, count) in [(-700.0, -1_650.0, 0.0, 4), (1_450.0, -1_250.0, 1.0, 5), (-1_700.0, 700.0, 1.0, 4), (500.0, 1_750.0, 0.0, 5)] {
+    for (x, z, turns, count) in
+        [(-700.0, -1_650.0, 0.0, 4), (1_450.0, -1_250.0, 1.0, 5), (-1_700.0, 700.0, 1.0, 4), (500.0, 1_750.0, 0.0, 5)]
+    {
         for index in 0..count {
             let turn = quarter(turns);
             let scale = 1.5;
@@ -367,7 +370,8 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
                 ("tether_14x40x80", Vec3::new(62.0, 0.0, 0.0)),
                 ("tether_150x20x18", Vec3::new(0.0, 80.0, 0.0)),
             ] {
-                let place = Transform::from_translation(at + turn * off * scale).with_rotation(turn).with_scale(Vec3::splat(scale));
+                let place =
+                    Transform::from_translation(at + turn * off * scale).with_rotation(turn).with_scale(Vec3::splat(scale));
                 stand(scenery, commands, parent, name, place, Far::Yes);
             }
         }
@@ -396,7 +400,10 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
             continue;
         }
         let stretch = Vec3::new(scale, scale * dice.range(0.8, 1.7), scale);
-        town.push((block_name(size), Transform::from_translation(at).with_rotation(quarter((dice.unit() * 4.0).floor())).with_scale(stretch)));
+        town.push((
+            block_name(size),
+            Transform::from_translation(at).with_rotation(quarter((dice.unit() * 4.0).floor())).with_scale(stretch),
+        ));
     }
     scenery.workshop.skyline(commands, parent, town);
 }

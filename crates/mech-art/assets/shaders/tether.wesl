@@ -215,11 +215,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // The current in the water: threads of it that gather under the cable, then the ring that runs out.
     let gather = tether.surge.z;
-    let calling = gather * smoothstep(240.0 * gather + 20.0, 30.0, middle);
+    let calling = gather * smoothstep(260.0 * gather + 20.0, 30.0, middle) * 1.8;
     let charge = max(calling * (0.55 + 0.45 * sin(middle * 0.12 + t * 14.0)), trail);
     if charge + front > 0.004 {
         let veins = threads(q / 260.0, 0.035, 3.0) + 0.8 * threads(q / 90.0, 0.04, 2.5) * exp(-far / 500.0);
-        color += SPARK * charge * (veins * 2.6 + 0.16);
+        color += SPARK * charge * (veins * 2.6 + 0.16 + 0.5 * gather);
         color += (SPARK * 3.2 + vec3(1.2, 1.3, 1.0) * veins) * front;
     }
     return vec4(color, 1.0);

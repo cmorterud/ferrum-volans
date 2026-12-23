@@ -13,8 +13,6 @@ const WARNING: u32 = 180;
 const STRIDE: i32 = 5;
 /// For this many ticks it runs, which takes it past the corners of the arena.
 const LASTS: u32 = 290;
-/// Feet this high over the water are clear of it.
-const CLEAR: Fp = fp_int(5);
 /// What it does to armor.
 const DAMAGE: Fp = fp_int(240);
 
@@ -38,6 +36,8 @@ pub enum Current {
 impl Surge {
     /// How far the ring runs in a tick, in metres.
     pub const PACE: i32 = STRIDE;
+    /// Feet this high over the water are clear of it.
+    pub const CLEAR: Fp = fp_int(5);
 
     pub fn current(&self, tick: u32) -> Current {
         // Counted from when it begins to gather, which is never before the game starts.
@@ -51,7 +51,7 @@ impl Surge {
 
     /// Ticks until the ring reaches somebody at `at` who goes on as they are going. Nothing if it is not
     /// on its way there.
-    pub(crate) fn arrives(&self, tick: u32, at: Vec3Fp, velocity: Vec3Fp) -> Option<i32> {
+    pub fn arrives(&self, tick: u32, at: Vec3Fp, velocity: Vec3Fp) -> Option<i32> {
         let front = match self.current(tick) {
             Current::Quiet => return None,
             Current::Gathers(_) => fp_int(-(((WARNING - (tick + WARNING - self.first) % EVERY) as i32) * STRIDE)),
@@ -76,9 +76,9 @@ impl World {
         let Some(surge) = self.arena.surge else { return };
         let Current::Runs(front) = surge.current(self.tick) else { return };
         let limit = self.tuning.stagger_limit;
-        for (victim, before) in before.iter().enumerate() {
+        for (victim, before) in before.iter().enumerate().take(self.mechs.len()) {
             let mech = &self.mechs[victim];
-            if !mech.alive() || mech.position.y >= CLEAR {
+            if !mech.alive() || mech.position.y >= Surge::CLEAR {
                 continue;
             }
             // Either can have passed the other: an afterburner is faster than the ring.

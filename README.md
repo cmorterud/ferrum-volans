@@ -85,6 +85,11 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **tether**: a flooded plain at sunset, round the foot of a cable to orbit. Launch between its legs, or stand on its
+  deck. The harbour round it has barges, cranes and a railway on stilts. Every 26 seconds a **surge** comes down
+  the cable. The water under the foot lights up for three seconds, and then a ring of current runs out over the whole
+  plain. It hurts and staggers whoever touches the water as it goes by. Jump over it, or stand on something. A
+  mech that boosts over the water throws up spray, which gives it away.
 
 ## Build a mech
 

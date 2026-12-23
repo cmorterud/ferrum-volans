@@ -70,13 +70,16 @@ impl Spray {
             if self.dice.unit() < pull * 0.9 && self.near_floor(m, 12.0) {
                 let out = self.round(0.06);
                 let life = self.dice.range(0.8, 1.6);
-                fx.puff(loosened(self.wet, Puff {
-                    velocity: out * self.dice.range(18.0, 40.0) * pull,
-                    drag: 2.2,
-                    hide: 0.34 * pull,
-                    seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
-                }));
+                fx.puff(loosened(
+                    self.wet,
+                    Puff {
+                        velocity: out * self.dice.range(18.0, 40.0) * pull,
+                        drag: 2.2,
+                        hide: 0.34 * pull,
+                        seed: self.dice.unit(),
+                        ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
+                    },
+                ));
             }
         }
     }
@@ -147,13 +150,16 @@ impl Spray {
             let at = c + out * self.dice.range(1.0, 6.0) + Vec3::Y * self.dice.range(0.0, 2.0);
             let (life, grey) = (self.dice.range(1.6, 4.2), self.dice.range(0.75, 1.0));
             let size = Vec2::new(2.0, self.dice.range(5.0, 10.0));
-            fx.puff(loosened(self.wet, Puff {
-                velocity: out * self.dice.range(14.0, 80.0) * power + Vec3::Y * self.dice.range(0.0, 9.0),
-                drag: 2.3,
-                hide: 0.62,
-                seed: self.dice.unit(),
-                ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
-            }));
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * self.dice.range(14.0, 80.0) * power + Vec3::Y * self.dice.range(0.0, 9.0),
+                    drag: 2.3,
+                    hide: 0.62,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
+                },
+            ));
         }
     }
 
@@ -199,13 +205,16 @@ impl Spray {
             let a = i as f32 * 2.399;
             let out = Vec3::new(a.cos(), 0.05, a.sin());
             let (life, size) = (self.dice.range(1.2, 2.8), Vec2::new(1.6, self.dice.range(4.0, 8.0)));
-            fx.puff(loosened(self.wet, Puff {
-                velocity: out * self.dice.range(0.25, 1.0) * speed + self.velocity * Vec3::new(0.5, 0.0, 0.5),
-                drag: 2.4,
-                hide,
-                seed: self.dice.unit(),
-                ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
-            }));
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * self.dice.range(0.25, 1.0) * speed + self.velocity * Vec3::new(0.5, 0.0, 0.5),
+                    drag: 2.4,
+                    hide,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
+                },
+            ));
         }
     }
 
@@ -291,13 +300,16 @@ impl Spray {
                 // Close to the deck, the jet splashes.
                 let hit = at + way * (height / -way.y);
                 let out = self.round(0.08);
-                fx.puff(loosened(self.wet, Puff {
-                    velocity: out * self.dice.range(20.0, 50.0),
-                    drag: 2.4,
-                    hide: 0.4 * p.min(1.0),
-                    seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
-                }));
+                fx.puff(loosened(
+                    self.wet,
+                    Puff {
+                        velocity: out * self.dice.range(20.0, 50.0),
+                        drag: 2.4,
+                        hide: 0.4 * p.min(1.0),
+                        seed: self.dice.unit(),
+                        ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
+                    },
+                ));
             }
             if p > 1.0 {
                 let behind = at + way * 9.0 + self.dice.ball();

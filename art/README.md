@@ -38,13 +38,15 @@ Shots of places that are only ideas so far: drum, tether, forge, cloud. Their sh
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py` and `blender/shipfall.py`. Blender itself comes as a Python package
-(Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/shipfall.py` and
+`blender/tether.py`. Blender itself comes as a Python package (Python 3.13, `pip install bpy numpy pillow`), so nothing else
+has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall tether
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
+    python dusk.py ../../crates/mech-art/assets/textures
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the

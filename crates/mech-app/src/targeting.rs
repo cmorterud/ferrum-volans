@@ -7,7 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Threat};
+use mech_sim::{EventKind, Surge, Threat};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -146,7 +146,8 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     for Happened(event) in happened.read() {
         match event.kind {
             EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } | EventKind::Shocked { damage }
-                if event.mech == PLAYER => {
+                if event.mech == PLAYER =>
+            {
                 feedback.hurt = (feedback.hurt + 0.2 + damage.to_num::<f32>() / full * 5.0).min(1.0);
             }
             EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,
@@ -268,6 +269,10 @@ fn place_warnings(
     mut words: Query<(&Mark, &mut Text, &mut TextColor)>,
 ) {
     let coming = sim.world.threats(PLAYER);
+    // Only for somebody whom it would strike as they stand.
+    let me = sim.player();
+    let low = me.alive() && me.position.y < Surge::CLEAR;
+    let surge = sim.world.arena.surge.filter(|_| low).and_then(|surge| surge.arrives(sim.world.tick, me.position, me.velocity));
     for (mark, mut transform, mut color, mut visibility) in &mut marks {
         let Mark::Missile(index) = mark else { continue };
         let Some(threat) = coming.get(*index) else {
@@ -286,9 +291,15 @@ fn place_warnings(
             continue;
         }
         let first = coming.first();
-        let now = first.is_some_and(Threat::dodge_now);
-        let said = if now {
+        let dodge = first.is_some_and(Threat::dodge_now);
+        let jump = surge.is_some_and(|ticks| ticks < 40);
+        let now = dodge || jump;
+        let said = if dodge {
             "DODGE"
+        } else if jump {
+            "JUMP"
+        } else if surge.is_some() {
+            "SURGE: GET OFF THE WATER"
         } else if first.is_some() {
             "MISSILES"
         } else {

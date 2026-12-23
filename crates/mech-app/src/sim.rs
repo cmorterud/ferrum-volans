@@ -103,9 +103,7 @@ impl Sim {
         match surge.current(self.world.tick) {
             Current::Quiet => Surging::default(),
             Current::Gathers(share) => Surging { gathers: share.to_num(), runs: None },
-            Current::Runs(radius) => {
-                Surging { gathers: 0.0, runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32) }
-            }
+            Current::Runs(radius) => Surging { gathers: 0.0, runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32) },
         }
     }
 

@@ -72,6 +72,9 @@ pub struct Options {
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
     pub no_window: Option<UVec2>,
+    /// With `autotest`, lets the picture shrink while frames run late, as in play. Otherwise it stays
+    /// as it is, so that times compare.
+    pub keep_up: bool,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
 }
@@ -79,11 +82,17 @@ pub struct Options {
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
 pub const NAME: &str = "ferrum volans";
 
-const USAGE: &str = "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena colony|shipfall]
+/// scripts/gpu_profile.sh reads the arenas from it.
+fn usage() -> String {
+    let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
+    format!(
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
     [--roam | --battle | --battle-of FULLxLIGHT] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT]]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]";
+       mech-app --tour FOLDER [--film] [--no-window WIDTHxHEIGHT]"
+    )
+}
 
 impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
@@ -138,6 +147,7 @@ impl Options {
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
+                "--keep-up" => options.keep_up = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -149,7 +159,7 @@ impl Options {
             return Err(format!("there is no room for a battle in the {}", options.arena.name()));
         }
         if options.profile {
-            if options.autotest.is_some() || options.only_shots || options.plain {
+            if options.autotest.is_some() || options.only_shots || options.plain || options.keep_up {
                 return Err("--profile goes with --no-window and --shots only".into());
             }
             return Ok(options);
@@ -175,6 +185,9 @@ impl Options {
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
         }
+        if options.keep_up && options.autotest.is_none() {
+            return Err("--keep-up only works with --autotest: play always does".into());
+        }
         Ok(options)
     }
 }
@@ -193,7 +206,7 @@ fn main() {
     let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
-            eprintln!("{why}\n{USAGE}");
+            eprintln!("{why}\n{}", usage());
             std::process::exit(2);
         }
     };
@@ -267,6 +280,7 @@ mod tests {
             "--arena moon",
             "--autotest",
             "--autotest x",
+            "--keep-up",
             "--shots out",
             "--autotest 1 --only-shots",
             "--autotest 1 --every 5",

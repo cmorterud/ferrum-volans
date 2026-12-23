@@ -3,6 +3,7 @@
 use crate::ROOT;
 use crate::kit::{Kit, Wanted};
 use crate::mech::{Mech, Piece};
+use crate::places::Own;
 use crate::scars::Scars;
 use crate::shape::Shape;
 use crate::sky::{self, SkyImages};
@@ -53,19 +54,20 @@ impl Models {
         self.ready
     }
 
-    /// Goes to another place: lets go of the last one's own models and loads `own`.
-    pub fn go_to(&mut self, own: Option<Handle<Gltf>>) {
+    /// Goes to another place: lets go of what only the last one needed.
+    pub fn go_to(&mut self, own: Own) {
         if let Some(last) = &self.place {
             self.prepared.retain(|file| *file != last.id());
         }
         // Work that has begun goes on, because most of it is on what every place needs.
-        (self.place, self.ready) = (own, false);
+        self.textures.owned = own.pictures.into_iter().collect();
+        (self.place, self.pictures, self.ready) = (own.models, false, false);
     }
 }
 
 /// Starts loading. [`Models::is_ready`] says when mechs and the place can be made.
-/// `own` is the file of models that only the place being fought in needs, from [`Place::models`].
-pub fn load(commands: &mut Commands, assets: &AssetServer, own: Option<Handle<Gltf>>) {
+/// `own` is what only the place being fought in needs, from [`Place::own`](crate::places::Place::own).
+pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
     commands.insert_resource(SkyImages::load(assets));
     commands.insert_resource(Models {
         mech: assets.load(format!("{ROOT}/models/mech.glb")),
@@ -73,8 +75,8 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Option<Handle<Gl
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
-        place: own,
-        textures: Textures::new(assets),
+        place: own.models,
+        textures: Textures::new(assets, own.pictures),
         work: None,
         paints: HashMap::default(),
         prepared: Vec::new(),
@@ -104,10 +106,7 @@ pub fn prepare(
         let ids: Vec<_> =
             files.into_iter().chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
-        if files.iter().any(Option::is_none)
-            || textures.iter().any(|h| images.get(h).is_none())
-            || !(models.pictures || sky.finish(&mut images))
-        {
+        if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
             return;
         }
         let pool = AsyncComputeTaskPool::get();
@@ -142,7 +141,7 @@ pub fn prepare(
     if work.meshes.is_empty() && work.images.is_empty() {
         models.work = None;
         // The fight may have gone to another place meanwhile, whose own models are then next.
-        models.ready = models.place.as_ref().is_none_or(|own| models.prepared.contains(&own.id()));
+        models.ready = models.pictures && models.place.as_ref().is_none_or(|own| models.prepared.contains(&own.id()));
     }
 }
 

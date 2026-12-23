@@ -8,11 +8,12 @@
 # take turns, twice each, so that a machine that slows down or speeds up as it warms does so for
 # both, and the table can say how much one build differs from itself.
 #
-# The branch's other arenas are timed after that, twice each, to compare with its first one. Then come a battle, for a
+# The branch's other arenas are timed after that, once each, to compare with its first one. Then come a battle, for a
 # minute, because it takes that long to get going, and a duel with two beam cannons.
 #
-# Then the branch profiles itself in each arena (`--profile`): what a frame's time goes on in a few heavy moments,
-# at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
+# Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments. It does so in its
+# first arena and in the two others with the slowest frames, because all of them would take the better part of an hour.
+# GPU_PROFILE_IN="drum forge" picks others. Its tables go under the comparison.
 #
 # It needs a build that can draw with no window (`--no-window <width>x<height>`), and reads the
 # "run" line that `--autotest` adds to logs/frame-times.csv.
@@ -88,46 +89,42 @@ done
 # Every arena after the first, which is the one timed above.
 arenas=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--arena [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' | tail -n +2 || true)
 for arena in $arenas; do
-  for round in 1 2; do
-    echo "Round $round: branch, $arena"
-    folder="$out/arena-$arena-$round"
-    if ! play branch "$folder" --no-vsync --autotest "$seconds" --arena "$arena"; then
-      echo "::warning::The run in $arena ended with a failure; see $(basename "$folder")/log.txt."
-    fi
-  done
+  echo "Branch, $arena"
+  folder="$out/arena-$arena-1"
+  if ! play branch "$folder" --no-vsync --autotest "$seconds" --arena "$arena"; then
+    echo "::warning::The run in $arena ended with a failure; see $(basename "$folder")/log.txt."
+  fi
 done
 battle=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -m1 -- '--battle\b' | head -1 || true)
 if [ -n "$battle" ]; then
-  for round in 1 2; do
-    echo "Round $round: branch, a battle"
-    play branch "$out/arena-battle-$round" --no-vsync --autotest 60 --battle || echo "::warning::The battle ended with a failure; see arena-battle-$round/log.txt."
-  done
+  echo "Branch, a battle"
+  play branch "$out/arena-battle-1" --no-vsync --autotest 60 --battle || echo "::warning::The battle ended with a failure; see arena-battle-1/log.txt."
 fi
 # Two beam cannons, because no other weapon covers as much of the picture.
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
-  for round in 1 2; do
-    echo "Round $round: branch, two beam cannons"
-    play branch "$out/arena-beams-$round" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
-      || echo "::warning::The duel with beams ended with a failure; see arena-beams-$round/log.txt."
-  done
+  echo "Branch, two beam cannons"
+  play branch "$out/arena-beams-1" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
+    || echo "::warning::The duel with beams ended with a failure; see arena-beams-1/log.txt."
 fi
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--profile* ]]; then
-  for size in 1920x1080 3024x1890; do
-    for arena in "" $arenas; do
-      # The 3D picture is no larger there, so once is enough for the others.
-      if [[ -n "$arena" && "$size" != 1920x1080 ]]; then continue; fi
-      echo "Profile at $size ${arena:+in $arena}"
-      folder="$out/profile-$size${arena:+-$arena}"
-      mkdir -p "$folder/pictures"
-      play branch "$folder" --profile --shots pictures ${arena:+--arena "$arena"} || true
-      if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile in $folder is not complete."; tail -20 "$folder/log.txt"; fi
-      { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
-    done
+  # By the time that one frame in a hundred is over, as the run's own line has it.
+  slowest=$(for arena in $arenas; do
+    awk -F, -v arena="$arena" '$3 == "run" { p99 = $8 } END { if (p99) print p99, arena }' \
+      "$out/arena-$arena-1/logs/frame-times.csv" 2> /dev/null || true
+  done | sort -rn | head -2 | cut -d' ' -f2)
+  for what in "" ${GPU_PROFILE_IN:-$slowest}; do
+    echo "Profile ${what:+of $what}"
+    folder="$out/profile${what:+-$what}"
+    how=(${what:+--arena "$what"})
+    if [[ "$what" == battle ]]; then how=(--battle); fi
+    mkdir -p "$folder/pictures"
+    play branch "$folder" --profile --shots pictures "${how[@]}" || true
+    if ! grep -q '^==== end' "$folder/log.txt"; then echo "::warning::The profile in $folder is not complete."; tail -20 "$folder/log.txt"; fi
+    { echo; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
   done
-  size="${GPU_PROFILE_SIZE:-1920x1080}"
 fi
 
 # Pictures last and apart: taking one holds up the frame it is of. They step one tick a frame, so

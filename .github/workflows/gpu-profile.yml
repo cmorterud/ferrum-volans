@@ -169,7 +169,7 @@ jobs:
     needs: launch
     if: ${{ needs.launch.outputs.ready == 'true' }}
     runs-on: ${{ needs.launch.outputs.name }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     # No secrets, no sign-in to Azure, and a token that can only read this public repository.
     permissions:
       contents: read
@@ -194,6 +194,7 @@ jobs:
           SECONDS_TO_TIME: ${{ inputs.seconds || '30' }}
         run: scripts/gpu_profile.sh builds/gpu-main/mech-app builds/gpu-branch/mech-app gpu-profile "$SECONDS_TO_TIME"
       - name: Show the table
+        if: always()
         run: |
           cat gpu-profile/summary.md
           cat gpu-profile/summary.md >> "$GITHUB_STEP_SUMMARY"

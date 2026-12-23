@@ -9,6 +9,7 @@ shoulders = "hailstorm"
 left_hand = "plumbline"
 fitting_1 = "gyros"
 fitting_2 = "range_finder"
+core = "floodtide"
 
 [paint]
 armor = "#5d6b6e"

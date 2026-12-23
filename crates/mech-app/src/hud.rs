@@ -7,7 +7,7 @@ use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
-use mech_sim::{CHEST, Loadout, Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{CHEST, CoreKind, Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
 const HELP: &str = "\
@@ -18,7 +18,7 @@ Right click / X        {}
 Q / Y                  {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
-{gates}
+{gates}{core}
 Space / LB or A        jump, hold to climb
 Shift / LT             quick boost
 E / RB (hold)          charge the afterburner, let go to launch
@@ -47,6 +47,8 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Cluster | Weapon::Bomblet => ("CLUSTER", "cluster shell", Color::srgb(1.0, 0.7, 0.45)),
         Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
         Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
+        Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
+        Weapon::Ward => ("SHIELD", "shield", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
@@ -55,15 +57,17 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
 /// What a mech may have on top of its three weapons. Each has a bar like theirs.
 #[derive(Clone, Copy, PartialEq)]
 enum Extra {
+    Core,
     Chest,
     Flares,
 }
 
 impl Extra {
-    const ALL: [Self; 2] = [Self::Chest, Self::Flares];
+    const ALL: [Self; 3] = [Self::Core, Self::Chest, Self::Flares];
 
     fn label(self) -> (&'static str, Color) {
         match self {
+            Self::Core => ("CORE", Color::srgb(0.75, 0.7, 1.0)),
             Self::Chest => ("CHEST", Color::srgb(1.0, 0.6, 0.3)),
             Self::Flares => ("FLARES", Color::srgb(1.0, 0.85, 0.55)),
         }
@@ -71,6 +75,7 @@ impl Extra {
 
     fn is_on(self, loadout: &Loadout) -> bool {
         match self {
+            Self::Core => loadout.core().is_some(),
             Self::Chest => loadout.has_chest_guns(),
             Self::Flares => loadout.has_flares(),
         }
@@ -213,7 +218,8 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
 
 fn help(loadout: &Loadout) -> String {
     let gates = if loadout.has_chest_guns() { "G / D-pad left         open the chest guns, or close them\n" } else { "" };
-    let text = HELP.replace("{gates}", gates);
+    let core = if loadout.core().is_some() { "Z / D-pad up           spend the core, once it is full\n" } else { "" };
+    let text = HELP.replace("{gates}", gates).replace("{core}", core);
     Slot::MOUNTS.iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
 }
 
@@ -260,6 +266,21 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     Extra::Chest if mech.gates_open() => {
                         (percent(f32::from(mech.chest.left) / guns.rotary_rounds.to_num::<f32>() * 100.0), bright)
                     }
+                    // It pulses for as long as it waits to be spent.
+                    Extra::Core if mech.core_ready() => {
+                        let pulse = 0.5 + 0.5 * (sim.world.tick as f32 * 0.16).sin();
+                        (percent(100), bright.mix(&Color::WHITE, pulse))
+                    }
+                    Extra::Core if mech.core.left > 0 => {
+                        let whole = match mech.loadout.core() {
+                            Some(CoreKind::Floodtide) => tuning.flood_time,
+                            Some(CoreKind::Broadside) => tuning.broadside_time,
+                            _ => tuning.molt_time,
+                        };
+                        let whole = whole.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent(f32::from(mech.core.left) / whole.max(1.0) * 100.0), Color::WHITE)
+                    }
+                    Extra::Core => (percent(mech.core.charge.to_num::<f32>() * 100.0), bright.with_alpha(0.55)),
                     Extra::Chest => load(mech.chest.wait, guns.rotary_reload, bright),
                     Extra::Flares => load(mech.flares.wait, tuning.flare_reload, bright),
                 };
@@ -299,6 +320,18 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                         (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)
                     }
                     Weapon::Fan => load(state.wait, own.fan_reload, bright),
+                    // How many of them are still up.
+                    Weapon::Drone if sim.world.drones.iter().any(|drone| usize::from(drone.owner) == PLAYER) => {
+                        let up = sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
+                        (percent(up as f32 / own.drone_count.to_num::<f32>().max(1.0) * 100.0), bright)
+                    }
+                    Weapon::Drone => load(state.wait, own.drone_reload, bright),
+                    // How much it has swallowed.
+                    Weapon::Ward if state.left > 0 => {
+                        let store = mech.wards[usize::from(slot == Slot::LeftHand)].to_num::<f32>();
+                        (percent((store / own.ward_most.to_num::<f32>().max(1.0)).max(0.03) * 100.0), Color::WHITE)
+                    }
+                    Weapon::Ward => load(state.wait, own.ward_reload, bright),
                     Weapon::Beam if mech.beam.is_some() => {
                         let whole = own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32;
                         (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)

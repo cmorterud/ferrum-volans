@@ -8,6 +8,7 @@ shoulders = "stampede"
 left_hand = "loom"
 fitting_1 = "flares"
 fitting_2 = "spare_tank"
+core = "floodtide"
 
 [paint]
 armor = "#e2ddd0"

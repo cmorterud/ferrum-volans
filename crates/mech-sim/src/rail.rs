@@ -79,6 +79,7 @@ impl World {
         for share in walls.chain(ground) {
             self.tell(index, EventKind::Burst { id, weapon: Weapon::Rail, at: from + line.scaled(share) });
         }
+        self.hurt_drones_along(self.side(index), from, line.scaled(end), damage);
         for victim in 0..self.crowd() {
             let unit = self.unit(victim);
             if unit.side == self.side(index) || !unit.alive {

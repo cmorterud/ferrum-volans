@@ -21,7 +21,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{CHEST, EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
+use mech_sim::{CHEST, CoreKind, EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -145,7 +145,8 @@ fn weapon(of: mech_sim::Weapon, team: Team) -> Weapon {
         mech_sim::Weapon::Shell => Weapon::Shell,
         mech_sim::Weapon::Beam | mech_sim::Weapon::Fan => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
-        mech_sim::Weapon::Rail => Weapon::Shell,
+        mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
+        mech_sim::Weapon::Drone => Weapon::Rotary,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
         mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet => Weapon::Missile,
         mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster => Weapon::Shell,
@@ -157,6 +158,7 @@ fn leaves(of: mech_sim::Weapon, team: Team) -> Weapon {
     match of {
         // All its slugs go in one great flash.
         mech_sim::Weapon::Scatter => Weapon::Shell,
+        mech_sim::Weapon::Ward => Weapon::Ray,
         of => weapon(of, team),
     }
 }
@@ -341,6 +343,7 @@ fn strike(
                 let gun = |body: &Body| match hand {
                     Some(hand) => Some(body.gun(hand == Slot::LeftHand)),
                     // One of the two in the chest: the one on this side.
+                    None if fired == mech_sim::Weapon::Drone => None,
                     None if usize::from(mount) == CHEST => Some(body.chest_gun((from - body.at).dot(body.turn * Vec3::X) < 0.0)),
                     None => None,
                 };
@@ -365,6 +368,25 @@ fn strike(
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
                 let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, team));
                 impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint });
+            }
+            EventKind::DroneDown { at } => {
+                let (now, at) = (fx.now, vec3(at));
+                fx.explosion(at, 5.0, dice);
+                for _ in 0..3 {
+                    let away = (dice.ball() + Vec3::Y * 0.3) * dice.range(12.0, 30.0);
+                    loose.throw(Thing::Shard, at + dice.ball(), away, dice.range(0.5, 1.0), true, now);
+                }
+            }
+            EventKind::Core { kind: CoreKind::Molt } => {
+                let (now, shown) = (fx.now, &shown.0[event.mech]);
+                let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
+                for (at, out) in body.plates() {
+                    for _ in 0..3 {
+                        let away = (out + dice.ball() * 0.6 + Vec3::Y * 0.25).normalize_or(Vec3::Y) * dice.range(38.0, 85.0);
+                        let size = dice.range(1.1, 2.4);
+                        loose.throw(Thing::Shard, at + dice.ball(), away + shown.velocity, size, false, now);
+                    }
+                }
             }
             EventKind::Hit { id, weapon: fired, at, by, .. } if !sim.world.is_mech(event.mech) => {
                 // Too plain to keep marks, and it won't be there for long.

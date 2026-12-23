@@ -97,6 +97,20 @@ pub enum Sound {
     Bolt,
     /// A fan of beams, opening and closing.
     Fan,
+    /// A core that is full, and the three of them let go: energy without end, every breech slamming shut at
+    /// once, and armor blown off.
+    CoreReady,
+    Flood,
+    Muster,
+    Molt,
+    /// A drone thrown out of its rack, and the gun of one.
+    Release,
+    Sting,
+    /// A shield going up and humming for as long as it stands, what it sounds like when it swallows a shot, and
+    /// all of it thrown back.
+    Ward,
+    Swallow,
+    Wave,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -195,6 +209,15 @@ impl Sound {
         Self::Crackle,
         Self::Bolt,
         Self::Fan,
+        Self::CoreReady,
+        Self::Flood,
+        Self::Muster,
+        Self::Molt,
+        Self::Release,
+        Self::Sting,
+        Self::Ward,
+        Self::Swallow,
+        Self::Wave,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -231,6 +254,15 @@ impl Sound {
             Self::Crackle => manner(0.55, 0.05, 3, 2.0),
             Self::Bolt => Manner { dips: Some((0.6, 0.2)), ..manner(1.1, 0.05, 3, 3.6) },
             Self::Fan => manner(0.85, 0.05, 3, 3.0),
+            Self::CoreReady => cue(0.4, 0.5),
+            Self::Flood => great(1.1, 2, (0.5, 0.5)),
+            Self::Muster => great(1.0, 2, (0.6, 0.3)),
+            Self::Molt => great(1.3, 2, (0.4, 0.5)),
+            Self::Release => manner(0.5, 0.05, 4, 1.4),
+            Self::Sting => manner(0.42, 0.05, 5, 0.9),
+            Self::Ward => manner(0.7, 0.1, 2, 3.0),
+            Self::Swallow => manner(0.6, 0.05, 5, 1.8),
+            Self::Wave => great(1.3, 2, (0.4, 0.4)),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -317,6 +349,15 @@ impl Sound {
             Self::Crackle => 0.55,
             Self::Bolt => 1.7,
             Self::Fan => 2.4,
+            Self::CoreReady => 0.9,
+            Self::Flood => 2.4,
+            Self::Muster => 1.4,
+            Self::Molt => 2.2,
+            Self::Release => 0.7,
+            Self::Sting => 0.4,
+            Self::Ward => 3.0,
+            Self::Swallow => 0.6,
+            Self::Wave => 2.4,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -592,6 +633,89 @@ impl Sound {
                     1.5 * hiss * if age < 0.35 { 0.1 } else { swell(age) }
                 });
                 sheet.drive(2.2);
+            }
+            Self::CoreReady => {
+                // Three notes that climb.
+                for (after, note) in [(0.0, 523.0), (0.11, 784.0), (0.22, 1_175.0)] {
+                    let mut chime = Sheet::new(0.6, note as u32);
+                    chime.tone(0.6, |_| note, (0.004, 0.16), 0.6);
+                    chime.tone(0.2, |_| note * 2.0, (0.004, 0.08), 0.4);
+                    sheet.lay(&chime, after, 0.8);
+                }
+            }
+            Self::Flood => {
+                sheet.crack(0.9, 0.006);
+                sheet.drop(1.6, (120.0, 34.0, 0.08), (0.003, 0.4));
+                sheet.tone(0.9, |age| 55.0 + 330.0 * (age / 0.7).min(1.0).powf(0.6), (0.2, 0.7), 1.6);
+                sheet.tone(0.5, |age| 82.0 + 497.0 * (age / 0.7).min(1.0).powf(0.6), (0.25, 0.6), 1.2);
+                sheet.rise(1.4, (500.0, 6_500.0, 0.5), (0.25, 0.6));
+                sheet.drive(1.9);
+            }
+            Self::Muster => {
+                // One breech after another, faster than can be counted, and a last heavy one.
+                for (step, after) in [0.0, 0.07, 0.13, 0.18, 0.22, 0.3].into_iter().enumerate() {
+                    let mut breech = Sheet::new(0.7, 5_200 + step as u32);
+                    breech.crack(0.9, 0.004);
+                    breech.drop(0.9, (170.0 - 14.0 * step as f32, 44.0, 0.04), (0.002, 0.12));
+                    breech.ring(0.5, 210.0 - 21.0 * step as f32, 8, 0.2);
+                    sheet.lay(&breech, after, if step == 5 { 1.2 } else { 0.7 });
+                }
+                sheet.rise(0.5, (700.0, 3_800.0, 0.3), (0.2, 0.2));
+                sheet.drive(1.9);
+            }
+            Self::Molt => {
+                sheet.explosion(0.8, tone);
+                sheet.crackle(1.3, 210.0, 0.3);
+                for (after, note) in [(0.03, 128.0), (0.09, 171.0), (0.2, 96.0), (0.42, 143.0), (0.66, 188.0)] {
+                    let mut plate = Sheet::new(1.1, note as u32);
+                    plate.crack(0.6, 0.004);
+                    plate.ring(0.8, note, 10, 0.34);
+                    sheet.lay(&plate, after, 0.7 * (1.0 - after));
+                }
+                sheet.drive(1.8);
+            }
+            Self::Release => {
+                // A latch, and a small engine that screams away.
+                sheet.crack(0.8, 0.003);
+                sheet.drop(0.5, (190.0, 80.0, 0.03), (0.002, 0.06));
+                sheet.tone(0.35, |age| 420.0 + 1_500.0 * (age / 0.5).min(1.0).powf(0.7), (0.03, 0.22), 2.0);
+                sheet.rush(1.1, (2_600.0, 5_200.0, 0.2), (0.02, 0.2));
+                sheet.drive(1.7);
+            }
+            Self::Sting => {
+                sheet.crack(1.0, 0.002);
+                sheet.tone(0.8, |age| slide(age, 1_700.0, 330.0, 0.03), (0.001, 0.05), 2.2);
+                sheet.drop(0.6, (260.0, 110.0, 0.02), (0.001, 0.05));
+                sheet.drive(1.9);
+            }
+            Self::Ward => {
+                // Two leaves part, and then a low chord stands in the air and leans a little higher all the time.
+                sheet.crack(0.7, 0.004);
+                sheet.drop(0.9, (150.0, 48.0, 0.05), (0.002, 0.16));
+                sheet.rise(0.6, (400.0, 3_600.0, 0.3), (0.2, 0.16));
+                let stands = |age: f32| (age / 0.2).min(1.0) * ((2.95 - age) / 0.12).clamp(0.0, 1.0);
+                for (note, loud) in [(73.0, 0.34), (110.0, 0.26), (147.0, 0.2), (221.0, 0.12)] {
+                    let mut phase = Phase::default();
+                    let beat = move |age: f32| 1.0 + 0.25 * (age * note * 0.05 * std::f32::consts::TAU).sin();
+                    sheet.layer(|age, _| loud * stands(age) * beat(age) * phase.sine(note * (1.0 + 0.05 * age), RATE));
+                }
+                sheet.drive(1.9);
+            }
+            Self::Swallow => {
+                // Backwards: it swells and is cut off.
+                sheet.rise(0.9, (700.0, 2_600.0, 0.16), (0.13, 0.03));
+                sheet.tone(0.9, |age| 300.0 - 210.0 * (age / 0.3).min(1.0), (0.05, 0.16), 1.6);
+                sheet.drop(0.8, (120.0, 46.0, 0.06), (0.03, 0.14));
+                sheet.drive(1.8);
+            }
+            Self::Wave => {
+                sheet.crack(1.2, 0.006);
+                sheet.drop(2.2, (150.0, 25.0, 0.09), (0.002, 0.5));
+                sheet.tone(0.8, |age| slide(age, 620.0, 55.0, 0.1), (0.002, 0.3), 2.2);
+                sheet.rush(1.8, (6_000.0, 380.0, 0.22), (0.004, 0.35));
+                sheet.rumble(1.2, 1.0);
+                sheet.drive(2.3);
+                sheet.echo(0.27, 0.28);
             }
             Self::GatesOpen => {
                 // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.

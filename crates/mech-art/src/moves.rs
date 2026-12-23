@@ -371,7 +371,7 @@ impl Spray {
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
         let (p, c) = (m.drive.thrust, m.drive.charge);
         for (at, way, bore) in m.exhausts() {
-            fx.flame(at, way, bore, p.min(1.5), self.now);
+            fx.flame(at, way, bore, p.min(1.5), m.drive.white, self.now);
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
                 fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, Vec3::new(2.4, 3.6, 7.0) * c);
@@ -380,7 +380,7 @@ impl Spray {
         }
         if p > 0.1 {
             for (at, way, bore) in m.jets() {
-                fx.flame(at, way, bore, (p * 0.62).min(0.8), self.now + at.x);
+                fx.flame(at, way, bore, (p * 0.62).min(0.8), m.drive.white, self.now + at.x);
             }
         }
     }

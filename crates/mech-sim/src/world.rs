@@ -2,7 +2,10 @@
 
 use crate::arena::Arena;
 use crate::beam::Beam;
+use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
+use crate::cores::CoreKind;
+use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::lanes::Ride;
 use crate::loadout::{Loadout, Rig, Slot};
@@ -53,6 +56,25 @@ pub enum EventKind {
     BeamCharging,
     /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
     BeamFired,
+    /// One of its drones left the shoulders, and one of them was brought down or is spent.
+    Released {
+        at: Vec3Fp,
+    },
+    DroneDown {
+        at: Vec3Fp,
+    },
+    /// Its shield took a shot. `id` is 0 for what was never in flight.
+    Swallowed {
+        id: u32,
+        at: Vec3Fp,
+    },
+    /// This mech's core is full.
+    CoreReady,
+    /// It spent its core, and what that did for a while is over.
+    Core {
+        kind: CoreKind,
+    },
+    CoreSpent,
     /// This mech's rail gun drove a slug along this line, through everything on it.
     Pierced {
         id: u32,
@@ -159,6 +181,7 @@ pub struct World {
     pub projectiles: Vec<Projectile>,
     /// Every flare that burns, oldest first.
     pub flares: Vec<Flare>,
+    pub drones: Vec<Drone>,
     /// Where shells are about to fall, the soonest first.
     pub marked: Vec<Marked>,
     /// Every beam that burnt in the last step. Worked out anew each time, like `events`.
@@ -190,6 +213,7 @@ impl World {
             props,
             projectiles: Vec::new(),
             flares: Vec::new(),
+            drones: Vec::new(),
             marked: Vec::new(),
             beams: Vec::new(),
             next_id: 0,
@@ -200,7 +224,7 @@ impl World {
 
     /// This mech's own numbers, for its body and for each of its weapons.
     pub fn rig(&self, mech: usize) -> Rig {
-        self.mechs[mech].loadout.rig(&self.tuning)
+        self.mechs[mech].rig(&self.tuning)
     }
 
     /// This mech's own numbers for its body: its full armor, its energy, how fast it goes.
@@ -214,11 +238,12 @@ impl World {
         self.events.clear();
         self.beams.clear();
         self.rigs.clear();
-        self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
+        self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
         let pressed = |button| move |(mech, input): (&Mech, &Input)| input.buttons.has(button) && !mech.held.has(button);
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
         let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
+        let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
@@ -256,7 +281,8 @@ impl World {
         self.burn();
         self.march();
         self.earth(&before);
-        self.fight(inputs, &switches, &gates, &before);
+        let presses = Presses { switches, gates, cores };
+        self.fight(inputs, &presses, &before);
         self.tick += 1;
     }
 
@@ -275,6 +301,7 @@ impl World {
         let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
+        let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let counts = |group: &str| match group {
             "ice" => thin,
             "battle" => self.battle.is_some(),
@@ -282,12 +309,15 @@ impl World {
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
             "fan" => carried(Weapon::Fan),
+            "drone" => carried(Weapon::Drone),
+            "ward" => carried(Weapon::Ward),
             "scatter" => carried(Weapon::Scatter),
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),
             "cluster" => carried(Weapon::Cluster),
             "flares" => flares,
             "gates" => gates,
+            "cores" => cores,
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -295,7 +325,8 @@ impl World {
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse } = projectile;
+            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse, power } =
+                projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
             sum.add(*weapon as i64);
@@ -304,6 +335,9 @@ impl World {
             sum.add(target.map_or(-1, i64::from));
             if let Some(flare) = decoy {
                 sum.add(i64::from(*flare));
+            }
+            if *power > 0 {
+                sum.fp(*power);
             }
             if *fuse > 0 {
                 sum.add(i64::from(*fuse));
@@ -315,6 +349,15 @@ impl World {
         for Marked { owner, mount, at, ticks } in &self.marked {
             sum.add(i64::from(*owner) << 32 | i64::from(*mount) << 16 | i64::from(*ticks));
             sum.vec3(*at);
+        }
+        for Drone { id, owner, seat, target, position, velocity, armor, age } in &self.drones {
+            for value in [i64::from(*id), i64::from(*owner), i64::from(*seat), i64::from(*age)] {
+                sum.add(value);
+            }
+            sum.add(target.map_or(-1, i64::from));
+            sum.vec3(*position);
+            sum.vec3(*velocity);
+            sum.fp(*armor);
         }
         for Flare { id, owner, position, velocity, age } in &self.flares {
             sum.add(i64::from(*id) << 32 | i64::from(*owner) << 16 | i64::from(*age));
@@ -367,6 +410,8 @@ impl World {
                 flares,
                 chest,
                 fans,
+                core,
+                wards,
                 beam,
                 loadout,
                 quick_pressed,
@@ -395,6 +440,12 @@ impl World {
                     sum.add(i64::from(value));
                 }
             }
+            if loadout.core().is_some() {
+                sum.fp(core.charge);
+                sum.add(i64::from(core.left));
+                sum.add(i64::from(core.molted));
+            }
+            wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
             if let Some(way) = beam {
                 sum.vec3(*way);

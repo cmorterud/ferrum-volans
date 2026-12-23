@@ -8,6 +8,7 @@ shoulders = "hammerfall"
 left_hand = "millstone"
 fitting_1 = "range_finder"
 fitting_2 = "gyros"
+core = "molt"
 
 [paint]
 armor = "#3d4a3a"

@@ -55,6 +55,7 @@ const ROWS: &[Row] = &[
     Row::Part(Slot::Shoulders),
     Row::Part(Slot::Fitting1),
     Row::Part(Slot::Fitting2),
+    Row::Part(Slot::Core),
     Row::Paint(Paintable::Armor),
     Row::Paint(Paintable::Accent),
     Row::Paint(Paintable::Bone),

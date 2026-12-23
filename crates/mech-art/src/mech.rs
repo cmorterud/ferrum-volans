@@ -25,6 +25,8 @@ pub struct Drive {
     pub barrels: f32,
     /// 0 to 1, what the main engines put out. Above 1 is the afterburner.
     pub thrust: f32,
+    /// How much hotter than usual the engines burn, 0 to 1.
+    pub white: f32,
     pub heat: f32,
     pub damage: f32,
     /// How far the radiators are open.
@@ -61,6 +63,21 @@ pub struct Drive {
     /// both for the right hand and the left.
     pub rotors: [f32; 2],
     pub fans: [f32; 2],
+    /// How far the leaves of a shield are apart, 0 to 1, for the right hand and the left.
+    pub leaves: [f32; 2],
+    /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
+    pub drones: [Jet; 6],
+}
+
+/// Where a drone is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Jet {
+    #[default]
+    Home,
+    /// In the air: its place, the way it is turned, and its size next to one in the rack.
+    Away(Vec3, Quat, f32),
+    /// Lost, and not yet replaced.
+    Gone,
 }
 
 type Joint = (&'static str, [f32; 3]);
@@ -243,6 +260,8 @@ struct Node {
     out: Option<Vec3>,
     /// How much thicker or thinner the piece alone is.
     bulk: Vec3,
+    /// The same with its armor on.
+    whole: Vec3,
     world: Affine3A,
     entity: Entity,
     shape: Arc<Shape>,
@@ -325,6 +344,12 @@ impl Node {
     fn drawn(&self) -> Affine3A {
         self.world * Affine3A::from_scale(self.bulk)
     }
+
+    /// Which drone this is, if it is one.
+    fn seat(&self) -> Option<usize> {
+        let high: usize = self.base.strip_prefix("drone")?.parse().ok()?;
+        Some(high * 2 + usize::from(self.left)).filter(|seat| *seat < 6)
+    }
 }
 
 impl Mech {
@@ -358,6 +383,7 @@ impl Mech {
                         speed: Vec3::ZERO,
                         out,
                         bulk: p.bulk,
+                        whole: p.bulk,
                         world: Affine3A::IDENTITY,
                         entity: p.entity,
                         shape: p.shape,
@@ -426,7 +452,10 @@ impl Mech {
             return Vec3::X * d.open * if jaw == "0" { 7.5 } else { -7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan"].iter().any(|part| n.base.starts_with(part)) {
+        if ["gate", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone"]
+            .iter()
+            .any(|part| n.base.starts_with(part))
+        {
             return Vec3::ZERO;
         }
         let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
@@ -578,6 +607,17 @@ impl Mech {
                 n.world.translation.y -= (low - self.at.y) * planted;
             }
         }
+        let drones = self.drive.drones;
+        for n in &mut self.nodes {
+            match n.seat().map(|seat| drones[seat]) {
+                Some(Jet::Away(at, turn, size)) => {
+                    n.world = Affine3A::from_scale_rotation_translation(Vec3::splat(size), turn, at);
+                }
+                // Too small to see, but not nothing: it still has to have an inverse.
+                Some(Jet::Gone) => n.world.matrix3 *= 0.001,
+                _ => {}
+            }
+        }
     }
 
     /// Puts a weapon that takes both hands in front of the chest, and both hands on it.
@@ -658,6 +698,8 @@ impl Mech {
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
+            "leaf0" => Vec3::Y * LEAVES * self.drive.leaves[usize::from(n.left)],
+            "leaf1" => Vec3::NEG_Y * LEAVES * self.drive.leaves[usize::from(n.left)],
             _ => Vec3::ZERO,
         }
     }
@@ -733,10 +775,14 @@ impl Mech {
         (self.drive.damage * share).max(self.hurt[place(part)])
     }
 
+    fn is_away(&self, n: &Node) -> bool {
+        n.seat().is_some_and(|seat| self.drive.drones[seat] != Jet::Home)
+    }
+
     /// Where a line first meets the mech as it stands now: which part, and the place in the world.
     pub fn first_touch(&self, from: Vec3, way: Vec3, far: f32) -> Option<(usize, Touch)> {
         let mut best: Option<(usize, Touch)> = None;
-        for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| !n.shape.is_empty()) {
+        for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| !n.shape.is_empty() && !self.is_away(n)) {
             let local = n.drawn().inverse();
             let limit = best.map_or(far, |(_, touch)| touch.far);
             let (from, way) = (local.transform_point3(from), local.transform_vector3(way));
@@ -800,6 +846,34 @@ impl Mech {
         (muzzle.unwrap_or_else(|| self.point("torso", Vec3::new(0.9 * side, 11.6, -3.2))), (port, way))
     }
 
+    /// Throws off its outer armor, or puts it on again. The plates over the hips are gone then, and what is
+    /// left of the shoulders and limbs is the frame inside.
+    pub fn shed(&mut self, off: bool) {
+        for n in &mut self.nodes {
+            let left = match n.base.as_str() {
+                // Not quite nothing, which couldn't be turned round again.
+                base if base.starts_with("skirt") => Vec3::splat(0.004),
+                "shoulder" => Vec3::splat(0.74),
+                "forearm" | "shin" => Vec3::new(0.8, 1.0, 0.8),
+                "upper_arm" | "thigh" => Vec3::new(0.86, 1.0, 0.86),
+                _ => Vec3::ONE,
+            };
+            n.bulk = if off { n.whole * left } else { n.whole };
+        }
+    }
+
+    /// The middles of the plates that it throws off, and the way out from each.
+    pub fn plates(&self) -> Vec<(Vec3, Vec3)> {
+        let worn = ["skirt_front", "skirt_side", "skirt_rear", "shoulder", "forearm", "shin", "thigh"];
+        let middle = self.point("torso", Vec3::new(0.0, 9.0, 0.0));
+        let on = self.nodes.iter().filter(|n| worn.contains(&n.base.as_str()));
+        let place = |n: &Node| {
+            let at = n.drawn().transform_point3(n.shape.middle());
+            (at, (at - middle).normalize_or(Vec3::Y))
+        };
+        on.map(place).collect()
+    }
+
     /// Takes all its scars away.
     pub fn heal(&self, scars: &mut Scars) {
         self.nodes.iter().for_each(|n| scars.heal(n.scars));
@@ -834,6 +908,8 @@ const TUBES_KICK: f32 = 0.8;
 /// How far the bolt of a rail gun slides back, in metres, and how far the arms of a fan open, in radians.
 const BOLT: f32 = 1.2;
 const FAN_ARMS: f32 = 0.489;
+/// How far each leaf of a shield moves, in metres.
+const LEAVES: f32 = 1.45;
 const TUBES: Vec3 = Vec3::new(0.0, 0.899, -0.438);
 
 /// They drop open with some weight, go a little too far and settle.

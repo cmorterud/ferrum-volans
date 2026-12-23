@@ -240,6 +240,43 @@ tuning! {
         cluster_blast = "12", "0" ..= "60" by "1" "m", "CLUSTER SHELL: reach of each blast";
         cluster_recoil = "26", "0" ..= "200" by "2" "m/s", "CLUSTER SHELL: how hard a shot shoves the shooter";
     }
+    drone {
+        drone_count = "6", "1" ..= "24" by "1" "", "DRONES: in a pack";
+        drone_reload = "20", "0.5" ..= "120" by "0.5" "s", "DRONES: from one pack to the next";
+        drone_gap = "0.12", "0" ..= "2" by "0.02" "s", "DRONES: from one leaving the rack to the next";
+        drone_life = "12", "0.5" ..= "120" by "0.5" "s", "DRONES: how long they fly";
+        drone_armor = "80", "1" ..= "2000" by "5" "armor", "DRONES: what one takes before it is destroyed";
+        drone_speed = "105", "10" ..= "500" by "5" "m/s", "DRONES: top speed. A mech that is faster gets away from them";
+        drone_thrust = "150", "5" ..= "1000" by "5" "m/s2", "DRONES: how hard they turn and speed up";
+        drone_circle = "50", "5" ..= "200" by "1" "m", "DRONES: how far from the target they circle";
+        drone_fire = "0.25", "0.02" ..= "5" by "0.01" "s", "DRONES: from one shot of the pack to the next. They take turns";
+        drone_bolt = "420", "20" ..= "3000" by "20" "m/s", "DRONES: speed of a shot";
+        drone_spread = "2", "0" ..= "20" by "0.25" "deg", "DRONES: how far a shot strays";
+        drone_damage = "26", "0" ..= "1000" by "1" "armor", "DRONES: damage of a shot";
+        drone_impact = "3", "0" ..= "500" by "1" "impact", "DRONES: how far that goes toward a stagger";
+    }
+    ward {
+        ward_time = "3", "0.1" ..= "20" by "0.1" "s", "SHIELD: how long it stays up";
+        ward_reload = "9", "0.1" ..= "60" by "0.1" "s", "SHIELD: from putting it up to when it can go up again";
+        ward_most = "900", "0" ..= "10000" by "50" "armor", "SHIELD: the most damage it throws back. It swallows more than that";
+        ward_least = "120", "0" ..= "5000" by "10" "armor", "SHIELD: damage of the wave if nothing was swallowed";
+        ward_impact = "25", "0" ..= "500" by "1" "impact", "SHIELD: how far the wave goes toward a stagger, and a tenth of what it swallowed";
+        ward_push = "70", "0" ..= "200" by "2" "m/s", "SHIELD: how hard the wave shoves the target";
+        ward_speed = "330", "20" ..= "3000" by "10" "m/s", "SHIELD: speed of the wave";
+        ward_recoil = "30", "0" ..= "200" by "2" "m/s", "SHIELD: how hard the wave shoves the shooter";
+    }
+    cores {
+        core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
+        flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry";
+        broadside_time = "1.35", "0.1" ..= "10" by "0.05" "s", "BROADSIDE: how long it holds every trigger down";
+        molt_time = "0.4", "0.05" ..= "5" by "0.05" "s", "MOLT: how long the plates fly";
+        molt_reach = "70", "5" ..= "500" by "5" "m", "MOLT: how far they fly. Shots they meet go off";
+        molt_damage = "260", "0" ..= "5000" by "10" "armor", "MOLT: damage to enemies they meet";
+        molt_impact = "70", "0" ..= "500" by "2" "impact", "MOLT: how far that goes toward a stagger";
+        molt_push = "70", "0" ..= "200" by "2" "m/s", "MOLT: how hard it shoves them";
+        molt_weight = "26", "0" ..= "80" by "1" "t", "MOLT: how much lighter it is afterwards";
+        molt_weak = "130", "100" ..= "500" by "5" "% of the damage", "MOLT: what a hit does to it from then on";
+    }
     rail {
         rail_charge = "1.2", "0" ..= "5" by "0.05" "s", "RAIL GUN: held this long, it fires. The line shows for as long, which is the warning";
         rail_reload = "4.5", "0.1" ..= "30" by "0.1" "s", "RAIL GUN: from one shot to when it can charge again";

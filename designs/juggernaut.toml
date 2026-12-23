@@ -11,6 +11,7 @@ shoulders = "monsoon"
 left_hand = "landslide"
 fitting_1 = "flares"
 fitting_2 = "gyros"
+core = "broadside"
 
 [paint]
 armor = "#6b6a4e"

@@ -232,6 +232,29 @@ impl Volley {
                 let (damage, impact) = (own.fan_damage * bites, own.fan_impact * bites);
                 (whole(own.fan_beams), damage, impact, own.fan_reload, Fp::ZERO, own.fan_windup, Fp::ZERO)
             }
+            // What one drone does if it lives as long as it can and never misses.
+            Weapon::Drone => {
+                let damage = own.drone_life / own.drone_fire / own.drone_count.max(Fp::ONE);
+                (
+                    whole(own.drone_count),
+                    own.drone_damage * damage,
+                    own.drone_impact * damage,
+                    own.drone_reload,
+                    own.drone_bolt,
+                    Fp::ZERO,
+                    Fp::ZERO,
+                )
+            }
+            // The most it can throw back.
+            Weapon::Ward => (
+                1.0,
+                own.ward_least + own.ward_most,
+                own.ward_impact + own.ward_most / 10,
+                own.ward_reload,
+                own.ward_speed,
+                own.ward_time,
+                own.ward_recoil,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -376,8 +399,10 @@ mod tests {
                 for _ in 0..ticks {
                     world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
-                    let shell = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar, .. });
-                    // What was thrown up comes down later, and a shell is counted by what is in it.
+                    let shell = |kind| {
+                        matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
+                    };
+                    // What was thrown up comes down later, a shell is counted by what is in it, and a pack by its drones.
                     let counts = |kind| {
                         !shell(kind)
                             && matches!(
@@ -387,6 +412,7 @@ mod tests {
                                     | EventKind::Hit { weapon: Weapon::Beam, .. }
                                     | EventKind::Pierced { .. }
                                     | EventKind::Arced { .. }
+                                    | EventKind::Released { .. }
                             )
                     };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();

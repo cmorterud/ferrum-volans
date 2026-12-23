@@ -41,6 +41,7 @@ place picked last, are kept in `garage/settings.toml`.
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G | D-pad left |
+| Spend the core, once it is full | Z | D-pad up |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -141,7 +142,7 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
 
 ## Build a mech
 
-A mech is a part or weapon in each of eight slots, and room for two small fittings. Heavier ones speed up, turn and stop slower, and hits shove them less.
+A mech is a part or weapon in each of eight slots, and room for two small fittings and a core. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
 Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
 left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
@@ -156,7 +157,7 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `gatekeeper`, `avalanche` and `bellwether`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer` and `undertow`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
 | Slot | Choices, the default first |
@@ -166,14 +167,30 @@ the path of your file instead of a name.
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a fifth more energy; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
+| `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
 `solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
 braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
 masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
 hand's trigger fires single heavy bolts from the same gun.
+
+`plumbline` takes both hands too. Hold the trigger for 1.2 seconds, while a thin line shows where it points, and one slug goes
+through everything on that line: walls, and everybody behind them. The line follows the aim slowly and stands still at the end,
+which is the moment to get off it. The left hand's trigger is a small rotary cannon beside the barrel.
+
+`stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
+boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close
+again. They lie flat and are slow to follow upward, so the way out is up.
+
+`floodgate` holds up a shield for three seconds that swallows all fire from the front, beams and blasts too, and then throws it
+back as one great wave: up to 900 damage more than the 120 it has by itself. Whoever sees it go up should hold their fire, or get
+behind it. A stagger lets all of it go for nothing.
+
+`wolfpack` sends up six small jets that circle whoever you lock for twelve seconds and fire in turn. Anything that hits one brings
+it down, and an afterburner leaves them behind. With nothing locked they stay around you.
 
 `portcullis` is a torso that opens. Press G, or left on the D-pad, and the doors swing apart, two rotary cannons come out
 and spin up, and three quarters of a second later they empty 60 rounds in two seconds at whatever you lock. Then the doors
@@ -186,6 +203,11 @@ at arm's length and does next to nothing past a hundred metres.
 
 `flares` need no button. When a mech fires missiles at you, twelve white-hot flares shoot out of your back, and about 65 in 100 of
 the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.
+
+A core is one great thing that a mech can do once or twice in a fight. All damage it deals or takes fills it, and Z, or up on the
+D-pad, spends it. `floodtide` keeps the energy full for eight seconds, and the engines burn white. `broadside` loads every
+weapon at once and fires them all together. `molt` throws off the outer armor in all directions, which sets off missiles and
+strikes whoever is near. From then on the mech is lighter, faster and easier to destroy, until it is.
 
 `[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
 

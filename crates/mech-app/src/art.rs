@@ -25,14 +25,14 @@ use mech_art::{
     impacts,
     kit::Kit,
     loose::{self, Loose},
-    mech::{Drive, Mech as Body, PLACES},
+    mech::{Drive, Jet, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
     places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Blow, CoreKind, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -510,6 +510,7 @@ impl Act {
         let shoulders = Slot::Shoulders;
         let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
         toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
+        toward(&mut d.white, if mech.runs(CoreKind::Floodtide) { 1.0 } else { 0.0 }, 12.0, 2.0, seconds);
         // The bolt is thrown back by the shot, waits there, and rams the next slug home.
         d.bolt = (d.bolt - seconds * if d.bolt > 0.85 { 0.35 } else { 3.2 }).max(0.0);
         for (hand, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
@@ -523,6 +524,11 @@ impl Act {
             let open = if fans && winds { 0.12 } else { (burnt * std::f32::consts::PI).sin().max(0.12) };
             toward(&mut d.fans[hand], if fans { open } else { 0.0 }, 14.0, 5.0, seconds);
             if fans {
+                self.aiming = self.aiming.max(0.4);
+            }
+            let ward = mech.ward() == Some(slot);
+            toward(&mut d.leaves[hand], if ward { 1.0 } else { 0.0 }, 16.0, 7.0, seconds);
+            if ward {
                 self.aiming = self.aiming.max(0.4);
             }
         }
@@ -562,9 +568,46 @@ pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
     under.map(|(_, max)| max.y).fold(sim.world.arena.floor.to_num(), f32::max)
 }
 
+/// Where each of a mech's drones is drawn: in its rack, or out on its own.
+fn fly(drones: &mut [Jet; 6], sim: &Sim, index: usize, near: Vec3, behind: f32, seconds: f32) {
+    /// They are small for this fight, so those in the air are drawn a bit larger than those in the rack.
+    const SIZE: f32 = 1.6;
+    let mech = &sim.world.mechs[index];
+    if mech.loadout.weapon(Slot::Shoulders) != Weapon::Drone {
+        return;
+    }
+    let mount = mech.weapons[Slot::Shoulders.mount()];
+    for (seat, jet) in drones.iter_mut().enumerate() {
+        let Some(drone) =
+            sim.world.drones.iter().find(|drone| usize::from(drone.owner) == index && usize::from(drone.seat) == seat)
+        else {
+            let waits = mount.wait == 0 || usize::from(mount.left) > seat;
+            *jet = if waits { Jet::Home } else { Jet::Gone };
+            continue;
+        };
+        let velocity = vec3(drone.velocity);
+        let at = vec3(drone.position) - velocity * behind / TICKS_PER_SECOND as f32;
+        // It looks at whoever it circles, and banks the way it slides.
+        let target = drone.target.filter(|_| drone.age > 30).map(|target| vec3(sim.world.unit(target.into()).middle()));
+        let ahead = target.map_or(velocity, |target| target - at).normalize_or(Vec3::NEG_Z);
+        let side = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = Vec3::Y + side * (velocity.dot(side) * 0.009).clamp(-0.9, 0.9);
+        let want = Transform::default().looking_to(ahead, up).rotation;
+        let turn = match *jet {
+            Jet::Away(_, turn, _) => turn.slerp(want, 1.0 - (-9.0 * seconds).exp()),
+            _ => want,
+        };
+        let grown = (f32::from(drone.age) / 25.0).min(1.0);
+        // It starts out where the simulation has its mech, which is a little ahead of where that is drawn.
+        let late = (near - vec3(mech.position)) * (1.0 - grown);
+        *jet = Jet::Away(at + late, turn, 1.0 + (SIZE - 1.0) * grown);
+    }
+}
+
 /// Moves every body on to this frame, and lets loose whatever it throws off.
 fn pose(
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
     sim: Res<Sim>,
     shown: Res<Shown>,
     engines: Res<Engines>,
@@ -603,7 +646,7 @@ fn pose(
                 }
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
                 // What falls or rains was fired long ago.
-                EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => {}
+                EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Drone, .. } => {}
                 EventKind::Pierced { .. } => (act.aiming, act.drive.kick, act.drive.bolt) = (1.4, 2.4, 1.0),
                 EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging | EventKind::Primed { .. } => {
                     act.aiming = 1.2;
@@ -648,6 +691,7 @@ fn pose(
             // A quarter of all it can take, in one place, wrecks that place.
             *hurt = (taken.to_num::<f32>() / armor * 4.0).min(1.0);
         }
+        fly(&mut act.drive.drones, &sim, *index, shown.position, 1.0 - fixed.overstep_fraction(), seconds);
         body.drive = act.drive;
         body.grounded = mech.grounded;
         body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
@@ -659,6 +703,7 @@ fn pose(
         for _ in 0..parts as u32 {
             body.step(seconds / parts);
         }
+        body.shed(mech.core.molted);
         if !*posed {
             *posed = true;
             for _ in 0..180 {
@@ -735,6 +780,7 @@ fn stand(
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
         let (gates, chest) = (d.gates, d.chest);
         let great = Some(stage.turn * Vec3::NEG_Z);
+        body.shed(false);
         body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, gates, chest, ..default() };
         *d = body.drive;
         (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);

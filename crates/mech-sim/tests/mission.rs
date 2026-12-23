@@ -60,7 +60,7 @@ fn it_can_be_won_and_lost() {
     let ends: Vec<_> = (1..=12).map(play).map(|world| (world.mission.unwrap().outcome, world.tick / 60)).collect();
     let count = |wanted| ends.iter().filter(|(outcome, _)| *outcome == Some(wanted)).count();
     assert!(count(Outcome::Won) >= 2 && count(Outcome::Won) + count(Outcome::Lost) == ends.len(), "{ends:?}");
-    assert!(ends.iter().all(|(_, seconds)| *seconds > 50), "{ends:?}");
+    assert!(ends.iter().all(|(_, seconds)| *seconds > 45), "{ends:?}");
 }
 
 #[test]

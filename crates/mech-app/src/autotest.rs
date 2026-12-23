@@ -31,26 +31,36 @@ pub fn script(at: u32) -> Input {
         510..640 => (0, 127, Buttons::default()),
         640..665 => (-127, 0, Buttons::QUICK_BOOST),
         665..701 => (-127, 0, Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER)),
-        701..790 => (0, 0, Buttons::default()),
+        701..740 => (0, 0, Buttons::default()),
+        // Cut the engines, glide on and turn round, and dash off with all of that speed.
+        740..742 => (0, 0, Buttons::AFTERBURNER),
+        742..800 => (0, 0, Buttons::default()),
+        800..830 => (127, 0, Buttons::QUICK_BOOST),
         // And one launched into the air.
-        790..850 => (0, 0, Buttons::AFTERBURNER),
+        830..886 => (0, 0, Buttons::AFTERBURNER),
         _ => (0, 0, Buttons::default()),
     };
     // Turning back down the arena at the end keeps it off the far wall.
-    let turned = (at.saturating_sub(650) * 600).min(0x8000);
+    let back = at.saturating_sub(745) * 1_000;
+    let turned = (at.saturating_sub(650) * 600).min(0x8000).saturating_sub(back);
     let fire = match at {
         60..63 | 345..348 => Buttons::MISSILES,
-        90..130 | 380..440 => Buttons::CANNON,
+        90..130 | 380..440 | 782..790 => Buttons::CANNON,
         300..303 | 460..463 => Buttons::PLASMA,
         _ => Buttons::default(),
     };
-    let pitch = if at > 800 { ((at - 800) * 120).min(0x1400) as i16 } else { -0x0200 };
+    let pitch = match at {
+        // Over what stands on the ground.
+        695..745 => 0x0700,
+        841.. => ((at - 840) * 120).min(0x1400) as i16,
+        _ => -0x0200,
+    };
     Input { move_right: right, move_forward: forward, yaw: turned as u16, pitch, buttons: buttons.with(fire) }
 }
 
 /// The ticks worth a picture.
 const SHOTS: &[u32] = &[
-    30, 75, 125, 139, 178, 192, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 690, 712, 800, 860, //
+    30, 75, 125, 139, 178, 192, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 690, 712, 750, 775, 808, 880, //
     960, 1010, 1060, 1110, 1160, 1210, 1260, 1310, 1360, 1410, 1460, 1510, 1560, 1610, 1660, 1710, 1760,
 ];
 

@@ -37,6 +37,9 @@ pub struct Bot {
     dash_left: u16,
     /// Ticks that it holds a full charge for before it lets go.
     launch_late: u16,
+    /// Whether it means to end its launch in a glide, and ticks left of the one it is in.
+    goes_past: bool,
+    glides: u16,
     dash_way: (i8, i8),
     /// Whom it is after in a battle, and ticks until it looks for somebody else.
     target: Option<u8>,
@@ -75,6 +78,8 @@ impl Bot {
             dodge_rest: 0,
             dash_left: 0,
             launch_late: 0,
+            goes_past: false,
+            glides: 0,
             dash_way: (0, 0),
             target: None,
             target_ticks: 0,
@@ -304,10 +309,19 @@ impl Bot {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
             }
         }
-        // Close enough: break out of it to one side.
-        if mech.burn_ticks > 0 {
+        // Close enough: break out of it to one side, or fly on past and turn round to shoot.
+        self.glides = self.glides.saturating_sub(1);
+        if mech.gliding && (self.glides == 0 || !sight) {
+            // It takes its speed along.
+            self.dash((self.strafe * 127, 60), 30);
+        } else if mech.burn_ticks > 0 {
             input.move_right = 0;
-            if far < range && manner.breaks_off {
+            let passes = far < range + range / 2 && mech.velocity.length() > tuning.glide_from + fp_int(40);
+            if self.goes_past && passes && !mech.fed() {
+                self.goes_past = false;
+                self.glides = 50 + self.roll(60);
+                input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+            } else if far < range && manner.breaks_off {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
                 input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
             }
@@ -339,6 +353,7 @@ impl Bot {
     fn come_in(&mut self, tuning: &Tuning) {
         let in_time = fp_int(i32::from(self.roll(100))) < tuning.burst_bot;
         self.launch_late = if in_time { 0 } else { ticks(tuning.burst_window) + 2 + self.roll(10) };
+        self.goes_past = fp_int(i32::from(self.roll(100))) < tuning.glide_bot;
         if self.roll(100) < 60 {
             // Longer than it takes to charge: the launch ends it.
             self.dash((self.strafe * 60, 127), 90);

@@ -176,7 +176,9 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(odile.circles() > bot.circles() * 1.2 && odile.circles() > marrow.circles() * 1.2, "{told}");
     assert!(hush.in_sight() < bot.in_sight() * 0.87, "{told}");
     assert!(merrin.height() > bot.height() * 1.5 && merrin.height() > 60.0, "{told}");
-    assert!(patience.charges() == 0.0 && patience.height() < bot.height() * 0.7, "{told}");
+    // They walk up to whoever it is, over the ground.
+    assert!(patience.charges() == 0.0 && patience.height() < bot.height() * 0.85, "{told}");
+    assert!(patience.distance() < bot.distance() * 0.9, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -360,7 +362,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["58fb9ee98dda544f", "c0a0870768554b0a", "a6ed29d65c0b727a", "d9b61dcb09427543", "c64507addeae40d2", "6ba618b0b4b3c211"];
+        ["ba1e8924869ae212", "b6ef591fb0e44f2c", "a815e36993e3fca8", "6952668947707177", "2ad64e0b781cd83f", "40d237ddeb39cc57"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 

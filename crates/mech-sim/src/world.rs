@@ -38,6 +38,10 @@ pub enum EventKind {
     QuickBoost {
         direction: Vec2Fp,
     },
+    /// A held dash threw itself round to go the other way.
+    Reversed {
+        direction: Vec3Fp,
+    },
     /// A launch, with how full the charge was.
     Afterburner {
         charge: Fp,

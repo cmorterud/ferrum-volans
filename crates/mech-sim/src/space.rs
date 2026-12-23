@@ -15,7 +15,7 @@ use crate::mech::{self, Buttons, Input, Mech, look, stick_direction};
 use crate::props::PropState;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
-use crate::world::World;
+use crate::world::{EventKind, World};
 
 /// Where play ends, and how that is felt.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -215,7 +215,7 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
 
 impl Mech {
     /// Moves a mech that flies in open space: thrust in any direction, and nothing that pulls it down.
-    pub(crate) fn drift(&mut self, push: Vec3Fp, tuning: &Tuning) {
+    pub(crate) fn drift(&mut self, push: Vec3Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
         let going = self.velocity;
         if self.quick_ticks > 0 {
@@ -223,7 +223,7 @@ impl Mech {
             return;
         }
         if self.dash_ticks > 0 {
-            self.velocity = self.dash(going, push, tuning);
+            self.velocity = self.dash(going, push, tuning, event);
             return;
         }
         let top = if self.charging {

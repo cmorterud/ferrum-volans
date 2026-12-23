@@ -28,6 +28,11 @@ const SHAKE: f32 = 0.045;
 const SIDEWAYS: f32 = 0.6;
 /// How fast it notices that the mech keeps its speed, per second.
 const NOTICES: f32 = 1.1;
+/// The push to one side, in m/s2, that tips the view all the way.
+const TIPS: f32 = 900.0;
+/// How fast that swings, in radians a second, and how much of each swing the next one keeps back.
+const SWING: f32 = 7.0;
+const SETTLES: f32 = 0.5;
 /// How far to the right it goes while a beam burns, which is the side the gun is on.
 const ASIDE: f32 = 6.5;
 
@@ -45,6 +50,11 @@ struct Chase {
     share: f32,
     fov: f32,
     roll: f32,
+    /// How far a dash has tipped it, from -1 to 1 and a little past that, and how fast that changes.
+    swing: f32,
+    swing_speed: f32,
+    /// The mech's velocity in the frame before.
+    going: Vec3,
     /// 0 to 1. The shake is its square, so small knocks barely show.
     trauma: f32,
     /// A dip on landing, and its speed.
@@ -108,6 +118,7 @@ fn follow(
                 chase.dip_speed -= hard * 32.0;
             }
             EventKind::QuickBoost { .. } => chase.trauma += 0.35,
+            EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Launched { weapon: Weapon::Cannon, .. } => chase.trauma += 0.4,
@@ -183,8 +194,23 @@ fn follow(
     let sideways = (shown.velocity.dot(look * Vec3::X) / boost.max(1.0)).clamp(-1.5, 1.5);
     chase.roll += (-sideways * view.camera_roll.to_radians() - chase.roll) * ease(5.0);
 
-    // A burn and a full charge rumble for as long as they last.
-    let rumble = if mech.burn_ticks > 0 { 0.36 } else { charge * charge * 0.42 };
+    // A dash that throws the mech about tips the view over into the push, and it swings back level.
+    // What the middle of the view is on stays there.
+    let pushed = (shown.velocity - chase.going) / seconds.max(0.001);
+    chase.going = shown.velocity;
+    let push = if mech.dash_ticks > 0 { (pushed.dot(look * Vec3::X) / TIPS).clamp(-1.0, 1.0) } else { 0.0 };
+    let step = seconds.min(0.03);
+    chase.swing_speed += ((push - chase.swing) * SWING * SWING - chase.swing_speed * 2.0 * SETTLES * SWING) * step;
+    chase.swing += chase.swing_speed * step;
+
+    // A burn, a held dash and a full charge rumble for as long as they last.
+    let rumble = if mech.burn_ticks > 0 {
+        0.36
+    } else if mech.dash_ticks > 0 {
+        0.24
+    } else {
+        charge * charge * 0.42
+    };
     // So does a vent close by, and first it warns.
     let vents = sim.world.arena.vents.iter().enumerate().map(|(index, vent)| {
         let away = Vec2::new(vent.at.x.to_num(), vent.at.z.to_num()).distance(shown.position.xz());
@@ -247,7 +273,7 @@ fn follow(
 
     let (mut transform, mut projection) = camera.into_inner();
     transform.translation = at;
-    transform.rotation = look * Quat::from_rotation_z(chase.roll) * shake;
+    transform.rotation = look * Quat::from_rotation_z(chase.roll - chase.swing * view.dash_swing.to_radians()) * shake;
     if let Projection::Perspective(perspective) = &mut *projection {
         perspective.fov = chase.fov.to_radians();
     }

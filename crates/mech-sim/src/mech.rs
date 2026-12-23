@@ -328,7 +328,7 @@ impl Mech {
         if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
-            self.drift(push, tuning);
+            self.drift(push, tuning, &mut event);
             if push != Vec3Fp::ZERO && self.boosting {
                 self.spend(per_tick(tuning.space_drain), tuning, &mut event);
             }
@@ -422,10 +422,13 @@ impl Mech {
     /// The velocity a held dash makes of `going`. `push` is the way it is told to go, and none keeps to its way.
     /// It curves without losing speed. Pushed back against its way it doesn't go round: it brakes and is off
     /// the other way.
-    pub(crate) fn dash(&mut self, going: Vec3Fp, push: Vec3Fp, tuning: &Tuning) -> Vec3Fp {
+    pub(crate) fn dash(&mut self, going: Vec3Fp, push: Vec3Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Vec3Fp {
         /// The cosine of the sharpest change that is still a curve: about 107 degrees.
         const SHARP: Fp = Fp::lit("-0.3");
         let push = if push == Vec3Fp::ZERO { self.dash_way() } else { push.normalized() };
+        if self.dash_way().dot(push) < SHARP {
+            event(EventKind::Reversed { direction: push });
+        }
         let (speed, ahead) = (going.length(), going.normalized());
         let (way, next) = if speed < tuning.dash_speed / 2 || ahead.dot(push) < SHARP {
             (push, space::toward(going, push.scaled(tuning.dash_speed), per_tick(tuning.dash_reverse)))
@@ -625,7 +628,7 @@ impl Mech {
         }
         if self.dash_ticks > 0 {
             let push = Vec3Fp::ZERO.with_flat(stick);
-            let next = self.dash(Vec3Fp::ZERO.with_flat(heading), push, tuning);
+            let next = self.dash(Vec3Fp::ZERO.with_flat(heading), push, tuning, event);
             self.velocity = self.velocity.with_flat(next.flat());
             return;
         }

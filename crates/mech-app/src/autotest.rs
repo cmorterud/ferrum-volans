@@ -12,13 +12,15 @@ pub const SCRIPT: u32 = 900;
 
 pub fn script(at: u32) -> Input {
     let (right, forward, buttons) = match at {
-        // Stand, boost off, dodge both ways.
+        // Stand, boost off, dodge to one side, then hold a dash to the other, round a curve and back again.
         0..45 => (0, 0, Buttons::default()),
         45..130 => (0, 127, Buttons::default()),
         130..134 => (127, 0, Buttons::QUICK_BOOST),
-        134..170 => (127, 0, Buttons::default()),
-        170..174 => (-127, 0, Buttons::QUICK_BOOST),
-        174..210 => (-127, 0, Buttons::default()),
+        134..150 => (127, 0, Buttons::default()),
+        150..172 => (-127, 0, Buttons::QUICK_BOOST),
+        172..186 => (-90, 90, Buttons::QUICK_BOOST),
+        186..206 => (127, 0, Buttons::QUICK_BOOST),
+        206..210 => (127, 0, Buttons::default()),
         // Jump, climb, hover.
         210..290 => (0, 60, Buttons::JUMP),
         290..292 => (0, 0, Buttons::HOVER),
@@ -48,7 +50,7 @@ pub fn script(at: u32) -> Input {
 
 /// The ticks worth a picture.
 const SHOTS: &[u32] = &[
-    30, 75, 125, 139, 178, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 800, 830, //
+    30, 75, 125, 139, 178, 192, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 800, 830, //
     960, 1010, 1060, 1110, 1160, 1210, 1260, 1310, 1360, 1410, 1460, 1510, 1560, 1610, 1660, 1710, 1760,
 ];
 

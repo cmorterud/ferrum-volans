@@ -238,5 +238,5 @@ fn a_fight_over_the_storm_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "");
+    assert_eq!(format!("{:016x}", world.checksum()), "e4cb31577902f7e2");
 }

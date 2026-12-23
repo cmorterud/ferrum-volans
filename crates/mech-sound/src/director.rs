@@ -126,6 +126,10 @@ impl Director {
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
+            // A clap of thunder, right on top of it.
+            EventKind::Struck { .. } => {
+                vec![place(Sound::BigBlast).level(1.3).pitch(0.7), place(Sound::Stagger), place(Sound::Destroyed).level(0.5).pitch(0.6)]
+            }
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],

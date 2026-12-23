@@ -147,15 +147,15 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith` and `lamplighter`, in `designs/`. Copy one, change it, and give
-the path of your file instead of a name.
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter` and `dray`, in `designs/`. Copy one, change it,
+and give the path of your file instead of a name.
 
 | Slot | Choices, the default first |
 | --- | --- |
 | `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
 | `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |

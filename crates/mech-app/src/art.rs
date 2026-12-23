@@ -21,6 +21,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
+    four::Ground,
     fx::{self, Fx, FxMaterial},
     impacts,
     kit::Kit,
@@ -478,6 +479,8 @@ impl Act {
         } else {
             (d.great, d.open, d.kick) = (None, 0.0, 0.0);
         }
+        toward(&mut d.stagger, if mech.stagger_ticks > 0 && on_deck { 1.0 } else { 0.0 }, 24.0, 4.5, seconds);
+
         self.aiming -= seconds;
         toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
 
@@ -518,6 +521,15 @@ pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
     });
     under.map(|(_, max)| max.y).fold(sim.world.arena.floor.to_num(), f32::max)
+}
+
+/// What there is to put a foot on round a mech.
+fn ground_near(sim: &Sim, at: Vec3) -> Ground {
+    /// As far as the feet of the widest mech go, and a step.
+    const REACH: f32 = 14.0;
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let near = boxes.filter(|(min, max)| (at.xz() - at.xz().clamp(min.xz(), max.xz())).length_squared() < REACH * REACH);
+    Ground { floor: Some(sim.world.arena.floor.to_num()), blocks: near.collect(), belts: Vec::new() }
 }
 
 /// Moves every body on to this frame, and lets loose whatever it throws off.
@@ -602,6 +614,10 @@ fn pose(
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
         body.at = shown.position + middle - body.turn * middle;
+        if body.on_four() {
+            body.going = shown.velocity;
+            body.ground = ground_near(&sim, shown.position);
+        }
         // Joints are springs, and long steps would make them swing too far.
         let parts = (seconds / STEP).ceil().max(1.0);
         for _ in 0..parts as u32 {
@@ -632,6 +648,10 @@ fn pose(
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
                 _ => {}
             }
+        }
+        // The one that all four come down in is dressed by the landing itself.
+        for (at, hard) in body.footfalls().into_iter().filter(|_| *posed) {
+            spray.tread(fx, at, hard);
         }
         for _ in 0..steps {
             if mech.charging {

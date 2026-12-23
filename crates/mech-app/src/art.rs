@@ -14,6 +14,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::props_art;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::wrecks;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
@@ -29,7 +30,7 @@ use mech_art::{
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
-    places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
+    places::{self, Backdrop, Block, Column, Place, Scenery, drift, drum::Hole, forge},
     sky,
     surfaces::Livery,
 };
@@ -83,6 +84,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Forge => Place::Forge,
         mech_sim::Place::Tether => Place::Tether,
         mech_sim::Place::FrozenSea => Place::FrozenSea,
+        mech_sim::Place::Drift => Place::Drift,
     }
 }
 
@@ -176,6 +178,8 @@ fn build(
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
         melts: melts(arena),
+        high: arena.ceiling.to_num(),
+        hulks: hulks(arena),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -189,6 +193,14 @@ fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
         Block { min: vec3(solid.min), max: vec3(solid.max), ice }
     };
     solids.map(block).collect()
+}
+
+fn hulks(arena: &mech_sim::Arena) -> Vec<drift::Hulk> {
+    let hulk = |hulk: &mech_sim::Hulk| {
+        let at = Transform::from_translation(vec3(hulk.middle)).with_rotation(wrecks::turn(hulk));
+        drift::Hulk { name: hulk.name, at }
+    };
+    arena.hulks.iter().map(hulk).collect()
 }
 
 fn melts(arena: &mech_sim::Arena) -> Vec<forge::Melt> {
@@ -435,6 +447,7 @@ impl Act {
         &mut self,
         mech: &mech_sim::Mech,
         rig: &Rig,
+        in_space: bool,
         pace: Pace,
         (shown, over): (&ShownMech, Vec3),
         engines: &MechEngines,
@@ -542,7 +555,9 @@ impl Act {
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
         d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
         let rise = shown.velocity.y.atan2(speed.max(1.0));
-        toward(&mut self.climb, if burning { rise } else { 0.0 }, 9.0, 5.0, seconds);
+        // In space it turns its nose some of the way to where it flies, too.
+        let nose = if in_space && !mech.grounded { rise * flying * 0.55 } else { 0.0 };
+        toward(&mut self.climb, if burning { rise } else { nose }, 9.0, 5.0, seconds);
     }
 }
 
@@ -650,7 +665,7 @@ fn pose(
         // Standing on a cargo track, it goes nowhere as far as its legs can tell.
         let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
         let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
-        act.read(mech, &rig, pace, (shown, over), engines, seconds);
+        act.read(mech, &rig, sim.in_space(), pace, (shown, over), engines, seconds);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -690,7 +705,7 @@ fn pose(
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
                 EventKind::QuickBoost { direction } => {
-                    let way = Vec3::new(direction.x.to_num(), 0.0, direction.z.to_num());
+                    let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
                     spray.dodge(&body, fx, way);
                 }
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
@@ -835,6 +850,10 @@ mod tests {
         for block in blocks(&mech_sim::Place::Headlong.arena()) {
             let name = places::headlong::part_name(block.size());
             assert!(headlong.contains(&format!("\"{name}\"")), "art/blender/headlong.py has to make {name}");
+        }
+        let drift = names("drift.glb");
+        for hulk in &mech_sim::Place::Drift.arena().hulks {
+            assert!(drift.contains(&format!("\"{}\"", hulk.name)), "art/blender/drift.py has to make {}", hulk.name);
         }
         for block in blocks(&mech_sim::Place::Drum.arena()) {
             let name = places::drum::building_name(block.size());

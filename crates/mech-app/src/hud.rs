@@ -321,6 +321,8 @@ fn words(
     for (piece, mut text) in &mut texts {
         let words = match piece {
             Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
+            // Off the ground there is nothing to be high over.
+            Piece::Height if sim.in_space() => String::new(),
             // Down is only ever in a crevasse.
             Piece::Height if shown.player().position.y < -0.5 => format!("{:.0} m down", -shown.player().position.y),
             Piece::Height => format!("{:.0} m up", shown.player().position.y.max(0.0)),
@@ -332,6 +334,8 @@ fn words(
                     "DESTROYED"
                 } else if mech.stagger_ticks > 0 {
                     "STAGGERED: QUICK BOOST OUT"
+                } else if sim.at_the_edge() > 0.4 {
+                    "EDGE OF THE FIELD: TURN BACK"
                 } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
                     "THIN ICE: KEEP MOVING"
                 } else if mech.gates_open() {

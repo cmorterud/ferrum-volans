@@ -39,15 +39,16 @@ Shots of places that are only ideas so far: tether, forge, cloud. Their shapes a
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/trestle.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py` and `blender/headlong.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/trestle.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py` and `blender/drift.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great trestle shipfall drum refinery forge tether headlong
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great trestle shipfall drum refinery forge tether headlong drift
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
     python drum_textures.py ../../crates/mech-art/assets/textures
     python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
+    python drift_textures.py ../../crates/mech-art/assets/textures   # and so does this
     python dusk.py ../../crates/mech-art/assets/textures
     python frozen_sea.py ../../crates/mech-art/assets/textures
 

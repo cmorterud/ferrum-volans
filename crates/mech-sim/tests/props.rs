@@ -116,6 +116,7 @@ fn missile(position: Vec3Fp, velocity: Vec3Fp) -> mech_sim::Projectile {
         owner: 1,
         target: None,
         decoy: None,
+        fuse: 0,
         committed: false,
         position,
         velocity,

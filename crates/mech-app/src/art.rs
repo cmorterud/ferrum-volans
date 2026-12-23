@@ -33,7 +33,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND};
+use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -388,6 +388,10 @@ fn dress_camera(
     }
 }
 
+/// Seconds that the gates in a torso take.
+const GATES_OPEN: f32 = 0.42;
+const GATES_CLOSE: f32 = 0.55;
+
 /// How strongly each stance shows, carried from frame to frame so that one runs into the next.
 #[derive(Default)]
 struct Act {
@@ -506,6 +510,20 @@ impl Act {
         });
         toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
 
+        // The gates are heavy, and swing at one pace. The guns behind them spin up as they come out.
+        let chest = mech.chest;
+        let way = if mech.gates_open() { seconds / GATES_OPEN } else { -seconds / GATES_CLOSE };
+        d.gates = (d.gates + way).clamp(0.0, 1.0);
+        toward(&mut d.chest, if mech.gates_open() { 1.0 } else { 0.0 }, 6.0, 2.2, seconds);
+        let firing = chest.left > 0 && chest.windup == 0;
+        d.chest_kick = if firing { f32::from(chest.left % 4) / 3.0 } else { 0.0 };
+
+        // Barrels are thrown back at once and creep home.
+        d.recoil.iter_mut().chain([&mut d.tubes]).for_each(|kick| toward(kick, 0.0, 6.5, 6.5, seconds));
+        let shoulders = Slot::Shoulders;
+        let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
+        toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
+
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
@@ -513,6 +531,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.charging { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
+        if firing {
+            d.shake += 0.3;
+        }
         if mech.beam.is_some() {
             d.shake += 0.45 * d.open;
         }
@@ -582,10 +603,19 @@ fn pose(
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
+                EventKind::Launched { weapon: Weapon::Scatter | Weapon::Cluster | Weapon::Shell, mount, .. } => {
+                    act.aiming = 1.2;
+                    if let Some(kick) = act.drive.recoil.get_mut(usize::from(mount) / 2) {
+                        *kick = 1.0;
+                    }
+                }
+                EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
+                // What falls or rains was fired long ago.
+                EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => {}
                 EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
-                        && let EventKind::Launched { weapon: mech_sim::Weapon::Cannon, .. } = event.kind
+                        && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind
                     {
                         act.drive.kick = 1.1;
                     }
@@ -716,9 +746,14 @@ fn stand(
         toward(&mut d.vanes, running, 3.0, 2.0, seconds);
         toward(&mut d.heat, 0.6 * running, 2.0, 1.0, seconds);
         toward(&mut d.open, 0.7 * show(armed), 3.0, 2.0, seconds);
+        // Whatever is behind the plates of a torso is worth a look, too.
+        let bared = show(slot == Some(Slot::Torso));
+        d.gates = (d.gates + (bared * 2.0 - 1.0) * seconds / (GATES_OPEN * 2.0)).clamp(0.0, 1.0);
+        toward(&mut d.chest, 0.35 * bared, 2.0, 2.0, seconds);
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
+        let (gates, chest) = (d.gates, d.chest);
         let great = Some(stage.turn * Vec3::NEG_Z);
-        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, ..default() };
+        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, gates, chest, ..default() };
         *d = body.drive;
         (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);
         let parts = (seconds / STEP).ceil().max(1.0);

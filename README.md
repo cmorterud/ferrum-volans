@@ -40,6 +40,7 @@ place picked last, are kept in `garage/settings.toml`.
 | Plasma volley | Q | Y |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
+| Open or close the chest, with a `portcullis` torso | G | D-pad left |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -155,24 +156,33 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter` and `dray`, in `designs/`. Copy one, change it,
-and give the path of your file instead of a name.
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche` and `bellwether`, in `designs/`. Copy one, change it, and give
+the path of your file instead of a name.
 
 | Slot | Choices, the default first |
 | --- | --- |
 | `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round; `portcullis` has a pair of rotary cannons behind doors in its chest |
 | `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster |
 | `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly |
 | `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for quick boosts |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets. By default `sunspear` and `breakwater`. The beam cannon `solstice` takes both hands |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a fifth more energy; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 
 `solstice` takes the place of both hand weapons. Hold the right hand's trigger and it charges for a second, while the mech
 braces and slows down, and then burns everything along a line for two. It is slow to follow the aim, cuts through containers,
 masts and low walls, and cools for as long as it has burnt. Letting go, a stagger or the afterburner ends it early. The left
 hand's trigger fires single heavy bolts from the same gun.
+
+`portcullis` is a torso that opens. Press G, or left on the D-pad, and the doors swing apart, two rotary cannons come out
+and spin up, and three quarters of a second later they empty 60 rounds in two seconds at whatever you lock. Then the doors
+close by themselves, and the drums take 16 seconds to change. While they are open every hit does half as much damage again,
+so press once more to close them early. A stagger slams them shut. What was left in the drums is lost either way.
+
+The shells of `carillon` and the bomblets of `chandelier` come from above, so a wall is no help against them. A
+ring on the ground marks where each one lands, and closes until it does. `thresher` is the strongest thing there is
+at arm's length and does next to nothing past a hundred metres.
 
 `flares` need no button. When a mech fires missiles at you, twelve white-hot flares shoot out of your back, and about 65 in 100 of
 the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.

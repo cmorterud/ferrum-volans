@@ -37,6 +37,8 @@ impl Buttons {
     pub const PLASMA: Self = Self(1 << 7);
     /// Press to go on to the next target.
     pub const SWITCH: Self = Self(1 << 8);
+    /// Press to open the gates of a torso with guns in it, and again to close them.
+    pub const GATES: Self = Self(1 << 9);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -154,6 +156,8 @@ pub struct Mech {
     pub weapons: [Mount; MOUNTS],
     /// Its flares, if it carries any: `wait` is until the next salvo.
     pub flares: Mount,
+    /// The guns in its torso, if it has any. The gates are open while something is in `windup` or `left`.
+    pub chest: Mount,
     /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
     pub beam: Option<Vec3Fp>,
     /// What it is made of. It stays the same for a whole game.
@@ -210,6 +214,7 @@ impl Mech {
             locked: false,
             weapons: Default::default(),
             flares: Mount::default(),
+            chest: Mount::default(),
             beam: None,
             loadout,
             quick_pressed: 0,
@@ -245,6 +250,17 @@ impl Mech {
         }
         let right = if hand == Slot::LeftHand { Fp::lit("-3.7") } else { Fp::lit("3.7") };
         self.place(right, Fp::lit("9"), fp_int(-6))
+    }
+
+    /// Where the shots of one of the two guns in its torso leave it.
+    pub fn chest_muzzle(&self, left: bool) -> Vec3Fp {
+        let right = if left { Fp::lit("-1.1") } else { Fp::lit("1.1") };
+        self.place(right, Fp::lit("11.6"), fp_int(-5))
+    }
+
+    /// Whether the gates in front of the guns in its torso are open, or on their way there.
+    pub fn gates_open(&self) -> bool {
+        self.chest.windup > 0 || self.chest.left > 0
     }
 
     /// Knocks it out of whatever it was doing.

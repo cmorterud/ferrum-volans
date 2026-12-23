@@ -31,7 +31,7 @@ const EDGE: f32 = 46.0;
 
 /// The one parent of all of this.
 #[derive(Component)]
-struct Readouts;
+pub struct Readouts;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {

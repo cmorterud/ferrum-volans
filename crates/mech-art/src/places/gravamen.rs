@@ -8,6 +8,7 @@ use super::{
     Backdrop, Picture, Scenery,
     fireball::{self, Blast, SWALLOWED},
     headlong::{Ribbons, StreakMaterial},
+    reentry::{self, ScorchMaterial, WakeMaterial},
 };
 use crate::{
     fx::Dice,
@@ -73,12 +74,17 @@ pub struct Descent {
     pub chunks: Vec<(Vec3, f32, Option<Vec3>)>,
     /// The end of the ship's head.
     pub blast: Option<Blast>,
+    /// The middle of the player's mech, and which way the air streams past it.
+    pub flyer: Option<(Vec3, Vec3)>,
 }
 
 impl Descent {
-    /// How much of the air round the ship burns, from 0 to 1.
+    /// How much of the air round the ship burns, from 0 to 1. None anywhere that no ship falls.
     pub fn burn(&self) -> f32 {
-        smooth((190.0 - self.height) / 150.0) * (1.0 - smooth(self.saved))
+        if self.gone.is_empty() {
+            return 0.0;
+        }
+        smooth((350.0 - self.height) / 270.0) * (1.0 - smooth(self.saved))
     }
 
     /// Nothing of the ship's head is left to see.
@@ -219,6 +225,12 @@ pub(crate) enum Fire {
         section: usize,
         share: f32,
     },
+    /// The hull of a section itself, that glows from the air. `front` is where the wind meets it.
+    Hull {
+        section: usize,
+        share: f32,
+        front: f32,
+    },
     /// A drive's plume.
     Drive {
         drive: usize,
@@ -254,7 +266,7 @@ const FACE: f32 = -3_800.0;
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
         .init_resource::<Descent>()
-        .add_plugins(fireball::materials)
+        .add_plugins((fireball::materials, reentry::materials))
         .add_systems(Update, (fall, drift, burn, tumble).run_if(resource_exists::<Falling>));
 }
 
@@ -290,10 +302,22 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         let plasma = [hot.extend(0.0), thin.extend(near), Vec4::from(grain)];
         scenery.plasma.add(PlasmaMaterial { plasma, threads: clouds.clone() })
     };
-    let air = plasma(Vec3::new(3.6, 1.7, 0.75), Vec3::new(1.5, 0.3, 0.05), 420.0, [3.0, 0.5, 1.5, 1.4]);
     let wide = plasma(Vec3::new(1.7, 1.25, 1.7), Vec3::new(0.35, 0.3, 1.1), 90.0, [2.0, 0.6, 2.2, 1.5]);
     let core = plasma(Vec3::new(7.0, 6.2, 6.0), Vec3::new(1.6, 1.3, 2.6), 90.0, [1.0, 0.4, 3.1, 1.2]);
     let trail = plasma(Vec3::new(6.0, 3.0, 1.2), Vec3::new(2.0, 0.42, 0.07), 120.0, [2.0, 0.5, 1.8, 1.3]);
+
+    let air = scenery.wakes.add(WakeMaterial {
+        wake: [
+            Vec4::new(2.7, 1.05, 0.3, 0.9),
+            Vec4::new(1.0, 0.13, 0.03, 420.0),
+            Vec4::new(3.0, 0.5, 0.9, 0.62),
+            Vec4::new(0.4, 0.0, 0.0, 0.0),
+        ],
+        threads: clouds.clone(),
+    });
+    let mut scorch =
+        |middle: Vec2, half: Vec2, reach: f32| scenery.scorches.add(ScorchMaterial::new(middle, half, reach, clouds.clone()));
+    let ship = scorch(Vec2::new(0.0, LEVEL), Vec2::new(760.0, 620.0), 900.0);
 
     let mut hoses: HashMap<(&'static str, bool), Vec<Handle<Mesh>>> = HashMap::default();
     for (index, section) in arena.sections.iter().enumerate() {
@@ -308,9 +332,28 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             head: in_the_head(section.name),
             whole: false,
         };
-        put(scenery, commands, parent, section.name, section.at, |piece| {
+        let hull = put(scenery, commands, parent, section.name, section.at, |piece| {
             piece.insert(home);
         });
+        let share = in_the_wind(section.name);
+        if share > 0.0 {
+            let corners = section.blocks.iter().flat_map(|&(min, max)| [min, max]);
+            let front = corners.map(|corner| section.at.transform_point(corner).z).fold(f32::MAX, f32::min);
+            for mesh in hull {
+                commands.spawn((
+                    home,
+                    Fire::Hull { section: index, share, front },
+                    Mesh3d(mesh),
+                    MeshMaterial3d(ship.clone()),
+                    MeshTag::new(0),
+                    section.at,
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                    ChildOf(parent),
+                ));
+            }
+        }
         // The air always streams the same way, whichever way round the section stands.
         let turned = section.at.rotation.angle_between(Quat::IDENTITY) > 1.0;
         let made = hoses.entry((section.name, turned)).or_insert_with(|| {
@@ -323,7 +366,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         for mesh in made.iter() {
             commands.spawn((
                 Piece { whole: matches!(section.name, "brow" | "shank"), ..home },
-                Fire::Air { section: index, share: in_the_wind(section.name) },
+                Fire::Air { section: index, share },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(air.clone()),
                 MeshTag::new(0),
@@ -374,6 +417,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         });
     }
     fireball::raise(scenery, commands, parent, sun());
+    reentry::raise(scenery, commands, parent, &clouds);
     put(scenery, commands, parent, "great_cannon", Transform::default(), |piece| {
         piece.insert((GreatCannon, Visibility::Hidden));
     });
@@ -428,7 +472,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
     ));
 }
 
-/// Puts up one of the models. `with` adds to each of its pieces.
+/// Puts up one of the models. `with` adds to each of its pieces. Gives the meshes of its hull.
 pub(super) fn put(
     scenery: &mut Scenery,
     commands: &mut Commands,
@@ -436,12 +480,13 @@ pub(super) fn put(
     name: &str,
     at: Transform,
     with: impl Fn(&mut EntityCommands),
-) {
+) -> Vec<Handle<Mesh>> {
+    let mut hull = Vec::new();
     // What is the same in a mirror is only in the file once.
     let mirrored = name.strip_suffix("_left");
     let Some(pieces) = scenery.workshop.pieces(mirrored.unwrap_or(name)) else {
         warn!("there is no model of {name}. The place's script in art/blender makes them.");
-        return;
+        return hull;
     };
     for (mesh, slot) in pieces {
         let mesh = match mirrored {
@@ -452,15 +497,18 @@ pub(super) fn put(
             None => mesh,
         };
         let paint = scenery.workshop.paint(&slot);
-        let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        let mut piece = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), at, ChildOf(parent)));
         if matches!(
             slot.as_str(),
             "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit"
         ) {
             piece.insert(NotShadowCaster);
+        } else {
+            hull.push(mesh);
         }
         with(&mut piece);
     }
+    hull
 }
 
 // Fire -------------------------------------------------------------------------------------------
@@ -500,8 +548,8 @@ fn burning(name: &str, turned: bool, blocks: &[(Vec3, Vec3)]) -> Vec<(Vec3, Vec3
     match name {
         // One fire goes round both halves of the head.
         "brow" | "shank" | "hilt" if turned => Vec::new(),
-        "brow" => whole(620.0, 510.0, 800.0),
-        "shank" => whole(760.0, 620.0, 800.0),
+        "brow" => whole(630.0, 520.0, 800.0),
+        "shank" => whole(800.0, 660.0, 800.0),
         "hilt" => Vec::new(),
         "tusk" => blocks[..1].iter().map(|&(min, max)| (min, max, false)).collect(),
         "picket" | "neck" | "lock_a" | "lock_b" | "lock_c" => Vec::new(),
@@ -518,7 +566,8 @@ fn in_the_wind(name: &str) -> f32 {
     match name {
         "brow" | "tusk" => 1.0,
         "wing_in" | "wing_out" | "arch" => 0.85,
-        "engine" | "shank" => 0.6,
+        "shank" | "hilt" => 0.8,
+        "engine" => 0.6,
         "prow" | "prow_left" => 0.4,
         _ => 0.0,
     }
@@ -550,20 +599,21 @@ pub(super) fn tube(rings: &[(f32, f32)], around: usize, at: impl Fn(f32, f32) ->
 /// The air round a block, which meets its front and streams along it and past its end. `open` is for a front with
 /// something in its middle that has to be seen.
 fn hose(half: Vec3, open: bool) -> Mesh {
-    let long = half.z * 2.0 + if open { 700.0 } else { 260.0 };
-    let (first, stands_off) = if open { (0.8, 70.0) } else { (0.35, 26.0) };
-    let rings: Vec<(f32, f32)> = (0..=9)
+    let long = half.z * 2.0 + if open { 2_300.0 } else { 520.0 };
+    let (first, stands_off, flares) = if open { (0.86, 90.0, 0.95) } else { (0.3, 40.0, 0.45) };
+    let rings: Vec<(f32, f32)> = (0..=14)
         .map(|ring| {
-            let share = ring as f32 / 9.0;
-            // Round at its front, and a little wider all the way to its end.
-            let wide = if ring == 0 { first } else { 1.0 + 0.22 * share };
+            let share = ring as f32 / 14.0;
+            // Round at its front, and wider all the way to its end.
+            let wide = if ring == 0 { first } else { 1.0 + flares * share * share };
             (share * share * long - half.z - if ring == 0 { stands_off } else { stands_off * 0.55 }, wide)
         })
         .collect();
     tube(&rings, 28, |turn, along| {
         let (sin, cos) = turn.sin_cos();
-        // Between an oval and the block's own corners.
-        let corner = (cos.abs().powi(6) + sin.abs().powi(6)).powf(-1.0 / 6.0);
+        // Between an oval and the block's own corners. What pierces the air has none.
+        let sharp = if open { 6.0 } else { 3.0 };
+        let corner = (cos.abs().powf(sharp) + sin.abs().powf(sharp)).powf(-1.0 / sharp);
         Vec3::new(cos * corner * (half.x + 9.0), sin * corner * (half.y + 9.0), along)
     })
 }
@@ -698,7 +748,21 @@ fn burn(
 ) {
     let burn = descent.burn();
     for (fire, piece, mut place, mut tag, mut visibility) in &mut fires {
+        if let Fire::Hull { section, share, front } = *fire {
+            let piece = piece.expect("it is one of a section");
+            let gone = descent.gone.get(section).copied().flatten();
+            let strong = match gone {
+                _ if piece.head && descent.swallowed() => 0.0,
+                Some(seconds) if seconds > LOST => 0.0,
+                _ => share * burn,
+            };
+            *place = gone.map_or(piece.home, |seconds| adrift(piece, seconds));
+            tag.set_if_neq(reentry::scorched(strong, front + place.translation.z - piece.home.translation.z));
+            visibility.set_if_neq(if strong > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
+            continue;
+        }
         let strong = match *fire {
+            Fire::Hull { .. } => 0.0,
             Fire::Air { section, share } => {
                 let gone = descent.gone.get(section).copied().flatten();
                 if let Some(piece) = piece {
@@ -752,6 +816,13 @@ fn tumble(time: Res<Time>, descent: Res<Descent>, mut chunks: Query<(&Chunk, &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_air_only_burns_round_a_ship_that_falls() {
+        assert_eq!(Descent::default().burn(), 0.0, "the view would shake in every other place");
+        let falls = |height| Descent { height, gone: vec![None], ..default() }.burn();
+        assert_eq!((falls(400.0), falls(60.0)), (0.0, 1.0));
+    }
 
     #[test]
     fn earth_only_ever_grows() {

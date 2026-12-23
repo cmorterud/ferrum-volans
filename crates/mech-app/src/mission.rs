@@ -325,14 +325,13 @@ fn tell(
                 let ready = shot.charge >= 1 && shot.sure > 0 && shot.burning == 0;
                 color.set_if_neq(TextColor(if ready { Color::WHITE } else { GOLD }));
                 let key = |act: Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
-                let (fire, dash) = (key(Act::RightHand, "RT"), key(Act::Dash, "B"));
-                let back = key(Act::Back, "stick back");
+                let (fire, burn) = (key(Act::RightHand, "RT"), key(Act::Afterburner, "right bumper"));
                 if shot.burning > 0 {
                     if shot.hits { String::new() } else { format!("MISSED   hold {fire} again") }
                 } else if !sim.world.stays_ahead() {
-                    format!("hold {dash} + {back} to stay ahead of it")
+                    format!("hold {burn} to burn astern and stay ahead of it")
                 } else if !sim.world.lined_up() {
-                    "get straight in front of its shaft".into()
+                    "steer straight in front of its shaft".into()
                 } else if shot.charge < 1 {
                     format!("hold {fire}, and hold the sight on its heart")
                 } else if shot.sure > 0 {

@@ -345,6 +345,12 @@ fn only_a_dash_astern_stays_ahead_of_it() {
     let astern = goes(ASTERN, 60 * 8);
     assert!(astern.lead() > start && astern.lead() < 2_600 && astern.lined_up(), "{}", astern.lead());
     assert_eq!(shot(&astern).charge, 1);
+    // The afterburner's button does the same, whether or not the stick is pulled back with it.
+    for move_forward in [0, -127] {
+        let buttons = Buttons::RIGHT_HAND.with(Buttons::AFTERBURNER);
+        let other = goes(Input { move_forward, buttons, ..ASTERN }, 60 * 8);
+        assert_eq!((other.lead(), shot(&other).charge), (astern.lead(), Fp::ONE));
+    }
     // Without the dash it comes nearer, and nothing gathers.
     let back = goes(Input { buttons: Buttons::RIGHT_HAND, ..ASTERN }, 60 * 8);
     assert!(back.lead() < start - 200 && shot(&back).charge == 0, "{}", back.lead());
@@ -416,4 +422,28 @@ fn a_blade_makes_way_for_the_great_shot() {
     assert!(!world.mechs[0].blade.open());
     wait(&mut world, 60, draws, |_| {});
     assert!(!world.mechs[0].blade.open(), "and can't be drawn");
+}
+
+/// Lining up is the pilot's work, but nothing that is lost by it, and what is let go of drifts back.
+#[test]
+fn burning_astern_it_is_steered_to_all_sides_and_loses_nothing() {
+    let mut world = armed(Loadout::default());
+    let heart = world.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart).unwrap().muzzle();
+    world.mechs[0].position = Vec3Fp { y: heart.y, ..IN_FRONT };
+    let off = |world: &World| world.mechs[0].middle() - heart;
+    let mut lit = 0;
+    let mut straight = world.clone();
+    wait(&mut straight, 180, ASTERN, |world| {
+        lit += world.events.iter().filter(|event| matches!(event.kind, EventKind::BurnsAstern)).count();
+    });
+    assert!(lit == 1 && shot(&straight).astern == 1, "lit {lit} times");
+    // It looks astern, so its right is toward -x.
+    let steer = Input { move_right: 127, buttons: ASTERN.buttons.with(Buttons::JUMP), ..ASTERN };
+    wait(&mut world, 180, steer, |_| {});
+    let there = off(&world);
+    assert!(there.x < -150 && there.y > 150, "{there:?}");
+    assert!((world.lead() - straight.lead()).abs() < 12, "{} and {}", world.lead(), straight.lead());
+    wait(&mut world, 60 * 15, ASTERN, |_| {});
+    let back = off(&world);
+    assert!(back.x.abs() < 40 && back.y.abs() < 40, "{back:?}");
 }

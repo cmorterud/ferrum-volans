@@ -28,6 +28,10 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mac-profile')
           && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [loose-late, plain]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -49,10 +53,10 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo build --locked --release -p mech-app
       - name: Profile
-        run: scripts/mac_profile.sh target/release/mech-app mac-profile
+        run: scripts/mac_profile.sh target/release/mech-app mac-profile ${{ matrix.shard }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mac-profile
+          name: mac-profile-${{ matrix.shard }}
           path: mac-profile
           retention-days: 14

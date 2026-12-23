@@ -203,11 +203,19 @@ impl BindGroupLayoutCache {
     }
 }
 
-/// Ferrum volans: how many new pipelines one frame may bring in at most to draw with. The first time that one is used
-/// takes the graphics chip of a Mac a good while: with 27 at once, as they come when they are prepared side by side,
-/// GitHub's M1 took 3.8 seconds over a single pass. macOS stops work that takes too long, and after a few times it
-/// ignores whatever else the program wants to draw. Elsewhere there is no such limit.
+/// Ferrum volans: how many new pipelines one frame may bring in at most. The first time that one is drawn with takes the
+/// graphics chip of a Mac a good while: with 27 at once, as they come when they are prepared side by side, GitHub's M1
+/// took 3.8 seconds over a single pass. macOS stops work that takes that long, and after a few times it ignores
+/// whatever else the program wants to draw. Elsewhere there is no such limit.
 const NEW_IN_A_FRAME: usize = if cfg!(target_os = "macos") { 2 } else { usize::MAX };
+
+fn late(d: &PipelineDescriptor) -> bool {
+    static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let PipelineDescriptor::ComputePipelineDescriptor(d) = d else { return false };
+    std::env::var("FV_LATE").is_ok()
+        && d.label.as_deref() == Some("uniform allocation, global scan")
+        && FIRST.get_or_init(std::time::Instant::now).elapsed().as_secs() < 25
+}
 
 /// Cache for render and compute pipelines.
 ///
@@ -896,9 +904,11 @@ impl PipelineCache {
             self.process_pipeline(&mut pipelines[id], id);
         }
 
-        let compute =
-            |id: &CachedPipelineId| matches!(pipelines[*id].descriptor, PipelineDescriptor::ComputePipelineDescriptor(_));
+        let compute = |id: &CachedPipelineId| {
+            matches!(pipelines[*id].descriptor, PipelineDescriptor::ComputePipelineDescriptor(_))
+        };
         if !self.held.is_empty() && !self.waiting_pipelines.iter().any(compute) {
+            bevy_log::info!("NEW all {} compute", self.held.len());
             for (id, pipeline) in self.held.drain() {
                 pipelines[id].state = CachedPipelineState::Ok(pipeline);
             }
@@ -908,7 +918,6 @@ impl PipelineCache {
     }
 
     fn process_pipeline(&mut self, cached_pipeline: &mut CachedPipeline, id: usize) {
-        let compute = matches!(cached_pipeline.descriptor, PipelineDescriptor::ComputePipelineDescriptor(_));
         match &mut cached_pipeline.state {
             CachedPipelineState::Queued => {
                 self.held.remove(&id);
@@ -926,15 +935,22 @@ impl PipelineCache {
             }
 
             // It stays among those that are waited for.
-            CachedPipelineState::Creating(_) if !compute && self.left_this_frame == 0 => (),
+            CachedPipelineState::Creating(_) if self.left_this_frame == 0 && !matches!(cached_pipeline.descriptor, PipelineDescriptor::ComputePipelineDescriptor(_)) => (),
+
+            CachedPipelineState::Creating(_) if late(&cached_pipeline.descriptor) => (),
 
             CachedPipelineState::Creating(task) => match bevy_tasks::futures::check_ready(task) {
                 Some(Ok(pipeline)) => {
-                    if compute {
-                        self.held.insert(id, pipeline);
-                        return;
+                    if let PipelineDescriptor::ComputePipelineDescriptor(d) = &cached_pipeline.descriptor {
+                        bevy_log::info!("NEW {id} compute {:?} {:?}", d.label, d.entry_point);
+                        if std::env::var("FV_LOOSE").is_err() {
+                            self.held.insert(id, pipeline);
+                            return;
+                        }
+                    } else {
+                        bevy_log::info!("NEW {id}");
+                        self.left_this_frame -= 1;
                     }
-                    self.left_this_frame -= 1;
                     cached_pipeline.state = CachedPipelineState::Ok(pipeline);
                     return;
                 }

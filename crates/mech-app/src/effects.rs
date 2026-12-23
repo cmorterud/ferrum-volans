@@ -376,7 +376,8 @@ fn light_and_marker(
     for (EngineLight(mech), mut light, mut at) in &mut lights {
         let engines = &engines.0[*mech];
         at.translation = (engines.nozzles[0] + engines.nozzles[1]) / 2.0 + engines.exhaust * 5.0;
-        light.intensity = 2.5e7 * engines.level * engines.level + 7.0e7 * engines.burn;
+        // Astern it lights what is ahead of it, and would only blind.
+        light.intensity = (1.0 - 0.7 * engines.astern) * (2.5e7 * engines.level * engines.level + 7.0e7 * engines.burn);
         let warm = Vec3::new(1.0, 0.55, 0.25);
         let color = Vec3::new(0.45, 0.7, 1.0).lerp(warm, engines.burn);
         light.color = Color::linear_rgb(color.x, color.y, color.z);

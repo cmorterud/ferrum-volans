@@ -76,7 +76,7 @@ impl Plugin for ArtPlugin {
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
             "models/bulkhead.glb" "shaders/gust.wesl"
-            "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "shaders/fireball.wesl" "textures/descent.jpg"
+            "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl" "textures/descent.jpg"
             "models/candlemas.glb" "shaders/blaze.wesl" "textures/blaze.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {

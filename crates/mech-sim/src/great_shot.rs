@@ -3,8 +3,9 @@
 //! fire held it gathers all it has for one beam, and let go once it is full it fires.
 //!
 //! What it is for lies at the bottom of a shaft, so it only gathers straight in front of that. And what falls
-//! is faster than a mech is: only a dash astern stays ahead of it, and only then does the cannon gather. The
-//! cannon feeds the engines, so that dash costs nothing and lasts as long as it is held.
+//! is faster than a mech is: only burning astern stays ahead of it, and only then does the cannon gather. The
+//! cannon feeds the engines, so that costs nothing and lasts as long as the dash or the afterburner is held.
+//! Meanwhile the mech is steered to all sides, and with nothing held it drifts in front of the shaft by itself.
 //!
 //! The cannon is heavy. It follows the eyes of its pilot late, and the more it holds the more it pulls to all
 //! sides. It has to be on the heart when it is let go. From close enough it finds the rest of the way itself, and
@@ -33,6 +34,10 @@ pub struct GreatShot {
     pub sure: u8,
     /// Its beam was let go on the heart, and stays there.
     pub hits: bool,
+    /// How far the engines are up that burn astern, 0 to 1.
+    pub astern: Fp,
+    /// How fast the pilot steers to the side and up meanwhile, in metres a second. Never along the way it falls.
+    pub steers: Vec3Fp,
     /// Where its beam went in the last step, from and to, and whether the heart was in it. Worked out anew
     /// each time.
     pub line: Option<(Vec3Fp, Vec3Fp, bool)>,
@@ -68,11 +73,16 @@ impl GreatShot {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { charge, burning, way, sure, hits, line: _ } = self;
+        let Self { charge, burning, way, sure, hits, astern, steers, line: _ } = self;
         sum.fp(*charge);
         sum.add(i64::from(*burning));
         sum.vec3(*way);
         sum.add(i64::from(*sure) << 1 | i64::from(*hits));
+        // Nobody else ever has any.
+        if *astern > 0 || *steers != Vec3Fp::ZERO {
+            sum.fp(*astern);
+            sum.vec3(*steers);
+        }
     }
 }
 
@@ -98,6 +108,58 @@ pub(crate) fn feed(mech: &mut Mech, input: Input, tuning: &Tuning) {
     if input.buttons.has(Buttons::QUICK_BOOST) && mech.dash_ticks == 0 && mech.quick_ticks == 0 && mech.quick_windup == 0 {
         mech.quick_pressed = mech.quick_pressed.max(2);
     }
+}
+
+/// The mech burns astern for as long as the dash or the afterburner is held and it is told to go back, or nowhere.
+/// What the pilot steers beside that takes nothing off its speed. Says what is left of the orders for its legs and
+/// engines, and whether they were lit just now.
+/// `heart` is where the shaft ends.
+pub(crate) fn burn_astern(shot: &mut GreatShot, mech: &mut Mech, heart: Vec3Fp, input: Input) -> (Input, bool) {
+    /// Seconds until they burn with all they have, and until they are out again.
+    const LIT_IN: Fp = Fp::lit("0.5");
+    const OUT_IN: Fp = Fp::lit("0.35");
+    /// How fast the pilot can steer, how soon it does, and how fast the mech drifts back in front of the shaft.
+    const STEERS: Fp = fp_int(74);
+    const SOON: Fp = Fp::lit("0.09");
+    const DRIFTS: Fp = fp_int(26);
+    /// Further than this from the shaft's own line there is nothing to steer to.
+    const ASIDE: Fp = fp_int(620);
+    let asks = input.buttons.has(Buttons::QUICK_BOOST) || input.buttons.has(Buttons::AFTERBURNER) && input.move_forward <= 0;
+    let eyes = look(input.yaw, 0);
+    let burns = asks && eyes.z > Fp::lit("0.5") && (input.move_forward < 0 || input.buttons.has(Buttons::AFTERBURNER));
+    let lit = burns && shot.astern == 0;
+    let mut wanted = Vec3Fp::ZERO;
+    if burns {
+        shot.astern = (shot.astern + per_tick(Fp::ONE / LIT_IN)).min(Fp::ONE);
+        let share = |stick: i8| Fp::from_num(stick) / 127;
+        let up = i8::from(input.buttons.has(Buttons::JUMP)) - i8::from(input.buttons.has(Buttons::HOVER));
+        // It looks astern, so its right is toward -x.
+        let steered = (-mul(share(input.move_right), eyes.z), Fp::from_num(up));
+        let off = mech.middle() - heart;
+        let axis = |steered: Fp, off: Fp| {
+            if steered == 0 {
+                (-off / 4).clamp(-DRIFTS, DRIFTS)
+            } else if off.abs() > ASIDE && off.signum() == steered.signum() {
+                Fp::ZERO
+            } else {
+                mul(steered, STEERS)
+            }
+        };
+        wanted = Vec3Fp { x: axis(steered.0, off.x), y: axis(steered.1, off.y), ..wanted };
+    } else {
+        shot.astern = (shot.astern - per_tick(Fp::ONE / OUT_IN)).max(Fp::ZERO);
+    }
+    shot.steers = shot.steers + (wanted - shot.steers).scaled(SOON);
+    if !burns && shot.steers.length() < Fp::lit("0.5") {
+        shot.steers = Vec3Fp::ZERO;
+    }
+    mech.position = mech.position + shot.steers.per_tick();
+    if !burns {
+        return (input, false);
+    }
+    let buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::JUMP).without(Buttons::HOVER);
+    let input = Input { move_forward: -127, move_right: 0, buttons: buttons.with(Buttons::QUICK_BOOST), ..input };
+    (input, lit)
 }
 
 /// Where the cannon pulls to while its pilot looks one way: slowly from side to side and up and down, and further
@@ -182,6 +244,11 @@ impl World {
         Input { buttons: input.buttons.without(Slot::RightHand.button()), ..input }
     }
 
+    /// How far a mech's engines are up to burn astern, 0 to 1. Only whoever has the great cannon does that.
+    pub fn burns_astern(&self, mech: usize) -> Fp {
+        self.mission.as_ref().filter(|_| mech == 0 && self.has_great_shot()).map_or(Fp::ZERO, |mission| mission.shot.astern)
+    }
+
     /// Whether the player dashes away from what falls, which is all that is fast enough to stay ahead of it.
     pub fn stays_ahead(&self) -> bool {
         let mech = &self.mechs[0];
@@ -226,10 +293,15 @@ impl World {
         self.scorch(0, damage);
     }
 
+    /// Where the heart is, at the end of the shaft.
+    pub(crate) fn heart(&self) -> Option<Vec3Fp> {
+        self.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart).map(|heart| heart.muzzle())
+    }
+
     /// Whether the player is straight in front of the shaft, where the heart can be seen.
     pub fn lined_up(&self) -> bool {
-        let Some(heart) = self.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart) else { return false };
-        let off = self.mechs[0].middle() - heart.muzzle();
+        let Some(heart) = self.heart() else { return false };
+        let off = self.mechs[0].middle() - heart;
         // The shaft opens toward -z.
         off.normalized().dot(Vec3Fp::ints(0, 0, -1)) > DOWN_THE_SHAFT
     }

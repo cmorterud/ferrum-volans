@@ -18,7 +18,7 @@ const LEDGE_GRACE: u16 = 7;
 
 /// The buttons held during a tick. The simulation works out presses from the tick before.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Buttons(pub u8);
+pub struct Buttons(pub u16);
 
 impl Buttons {
     /// Press to jump, hold to climb.
@@ -35,6 +35,8 @@ impl Buttons {
     pub const CANNON: Self = Self(1 << 5);
     pub const MISSILES: Self = Self(1 << 6);
     pub const PLASMA: Self = Self(1 << 7);
+    /// Press to go on to the next target.
+    pub const SWITCH: Self = Self(1 << 8);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0

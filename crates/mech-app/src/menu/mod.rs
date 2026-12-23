@@ -260,6 +260,9 @@ impl Menu {
     fn pick_place(&mut self, place: Place) {
         if self.place != place {
             (self.place, self.picked, self.there) = (place, 0.0, 0);
+            if !self.fight.fits(place) {
+                self.fight = Fight::default();
+            }
             self.cues.push(Sound::Nudge);
         }
     }
@@ -295,8 +298,9 @@ impl Menu {
             }
             // These stand side by side, so a step to the side goes on to the next of them.
             Some(Row::Enemy) => {
-                let at = Fight::ALL.iter().position(|fight| *fight == self.fight).unwrap_or(0) as i32 + steps;
-                match usize::try_from(at).ok().map(|at| Fight::ALL.get(at)) {
+                let fights: Vec<Fight> = Fight::ALL.into_iter().filter(|fight| fight.fits(self.place)).collect();
+                let at = fights.iter().position(|fight| *fight == self.fight).unwrap_or(0) as i32 + steps;
+                match usize::try_from(at).ok().map(|at| fights.get(at)) {
                     Some(Some(fight)) => self.pick_fight(*fight),
                     Some(None) => self.go_to(row + 1),
                     None => {}
@@ -391,7 +395,10 @@ fn watch(
             menu.cues.push(Sound::Back);
         }
         None if hands.tapped(&[KeyCode::KeyN], &[]) => {
-            (menu.place, menu.fight) = (Place::ALL[(sim.place() as usize + 1) % Place::ALL.len()], sim.fight());
+            // On to the next that the same fight fits.
+            let mut places = Place::ALL.into_iter().cycle().skip(sim.place() as usize + 1).take(Place::ALL.len());
+            let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
+            (menu.place, menu.fight) = (next, sim.fight());
             menu.darken(Then::Launch);
         }
         Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
@@ -652,8 +659,10 @@ mod tests {
         play.taps([South, DPadRight]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Deploy), Place::Shipfall));
         assert_eq!(play.sim().place(), Place::Shipfall, "it is there to look at");
-        // Down to the enemy, over to none, on to the mech and to the start.
+        // Down to the enemy, past the battle to none, on to the mech and to the start.
         play.taps([DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
+        play.tap(DPadRight);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Roam));
         play.tap(DPadRight);
         assert_eq!(play.row(), Row::Hangar);
@@ -690,6 +699,18 @@ mod tests {
         play.tap(South);
         assert_eq!(play.menu().page, Some(Page::Title));
         assert!(play.sim().alone() && play.controls().idle);
+    }
+
+    #[test]
+    fn a_battle_is_picked_and_started_and_left_for_free_roam() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown, DPadRight, Start]);
+        assert!(play.is_on() && play.sim().fight() == Fight::BATTLE);
+        assert_eq!((play.sim().world.mechs.len(), play.sim().light().len()), (6, 30));
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South]);
+        assert!(play.sim().alone() && play.sim().light().is_empty());
     }
 
     #[test]

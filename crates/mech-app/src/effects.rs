@@ -184,9 +184,17 @@ fn build(
 }
 
 /// The one-off blasts.
-fn react(mut happened: MessageReader<Happened>, mut pools: ResMut<Pools>, shown: Res<Shown>, engines: Res<Engines>) {
+fn react(
+    mut happened: MessageReader<Happened>,
+    mut pools: ResMut<Pools>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    engines: Res<Engines>,
+) {
     for Happened(event) in happened.read() {
-        let (feet, engines) = (shown.0[event.mech].position, &engines.0[event.mech]);
+        // Light mechs have no engines to speak of.
+        let Some(engines) = engines.0.get(event.mech).filter(|_| sim.world.is_mech(event.mech)) else { continue };
+        let feet = shown.0[event.mech].position;
         let middle = feet + Vec3::Y * 10.0;
         match event.kind {
             EventKind::QuickBoost { direction } => {

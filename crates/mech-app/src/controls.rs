@@ -6,7 +6,7 @@ use crate::sim::{PLAYER, Sim, vec3};
 use crate::{Options, autotest, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
-use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
 use mech_sim::{Bot, Buttons, Input, World};
@@ -28,6 +28,7 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyC, Buttons::HOVER),
     (KeyCode::KeyX, Buttons::BOOST),
     (KeyCode::KeyQ, Buttons::PLASMA),
+    (KeyCode::KeyT, Buttons::SWITCH),
 ];
 
 const MOUSE: &[(MouseButton, Buttons)] = &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES)];
@@ -42,6 +43,7 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::RightTrigger2, Buttons::CANNON),
     (GamepadButton::West, Buttons::MISSILES),
     (GamepadButton::North, Buttons::PLASMA),
+    (GamepadButton::DPadRight, Buttons::SWITCH),
 ];
 
 #[derive(Resource, Default)]
@@ -77,7 +79,7 @@ impl Controls {
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
-            let input = if world.tick < autotest::SCRIPT {
+            let input = if world.tick < autotest::SCRIPT && world.battle.is_none() {
                 autotest::script(world.tick)
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;
@@ -183,6 +185,7 @@ fn read(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
+    wheel: Res<AccumulatedMouseScroll>,
     pads: Query<&Gamepad>,
 ) {
     if controls.scripted {
@@ -215,6 +218,9 @@ fn read(
         if mouse.just_pressed(key) {
             tapped = tapped.with(button);
         }
+    }
+    if wheel.delta.y != 0.0 {
+        tapped = tapped.with(Buttons::SWITCH);
     }
     let pad_tapped = |button| pads.iter().any(|pad| pad.just_pressed(button));
     if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || pad_tapped(GamepadButton::RightThumb) {
@@ -258,7 +264,7 @@ fn track(mut controls: ResMut<Controls>, view: Res<ViewTuning>, sim: Res<Sim>, t
         return;
     };
     let eye = vec3(mech.position) + Vec3::Y * view.camera_up;
-    let way = vec3(sim.world.mechs[usize::from(target)].middle()) - eye;
+    let way = vec3(sim.world.unit(usize::from(target)).middle()) - eye;
     let (yaw, pitch) = ((-way.x).atan2(-way.z), way.y.atan2(way.xz().length()));
     let share = 1.0 - (-view.track_rate * time.delta_secs()).exp();
     // The short way round.

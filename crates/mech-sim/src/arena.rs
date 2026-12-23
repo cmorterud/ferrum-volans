@@ -137,6 +137,15 @@ impl Place {
         Self::ALL.into_iter().find(|place| place.name() == name)
     }
 
+    /// Whether it has room for a battle. One that hasn't is for duels.
+    pub fn holds_battles(self) -> bool {
+        match self {
+            Self::Colony | Self::Shipfall => true,
+            // Light mechs don't mind edges yet.
+            Self::Refinery => false,
+        }
+    }
+
     pub fn arena(self) -> Arena {
         match self {
             Self::Colony => Arena::colony(),

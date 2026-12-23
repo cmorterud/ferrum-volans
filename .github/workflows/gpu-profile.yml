@@ -21,6 +21,9 @@ on:
       seconds:
         description: Seconds of the scripted run to time, for each build, twice (15 to 120; 15 is one pass of the script)
         default: "30"
+      arenas:
+        description: Arenas to time next to the colony, with a space between (none is every one)
+        default: ""
   schedule:
     - cron: "7 * * * *"
 
@@ -192,6 +195,7 @@ jobs:
       - name: Time the scripted run
         env:
           SECONDS_TO_TIME: ${{ inputs.seconds || '30' }}
+          GPU_PROFILE_ARENAS: ${{ inputs.arenas }}
         run: scripts/gpu_profile.sh builds/gpu-main/mech-app builds/gpu-branch/mech-app gpu-profile "$SECONDS_TO_TIME"
       - name: Show the table
         run: |

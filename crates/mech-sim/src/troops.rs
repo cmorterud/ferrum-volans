@@ -303,6 +303,9 @@ impl World {
             let troop = &mut battle.troops[index];
             let (at, velocity, grounded) = (troop.position, &mut troop.velocity, &mut troop.grounded);
             self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, at, velocity, grounded));
+            if let Some(surge) = self.arena.surge {
+                surge.hop(self.tick, at, velocity, grounded);
+            }
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
             if let Some(breach) = &self.arena.breach {
                 let (at, velocity) = (&mut troop.position, &mut troop.velocity);
@@ -533,6 +536,12 @@ impl Battle {
         /// This near its post it is there.
         const THERE: Fp = fp_int(7);
         let troop = &mut self.troops[index];
+        // Out of a channel first, if the forge's wave is on its way.
+        if world.wave_comes(troop.position) {
+            let out = world.arena.melts.iter().find_map(|melt| melt.way_out(troop.position.flat()));
+            troop.heading = out.unwrap_or_default();
+            return;
+        }
         // Without a line to its target it has to come closer, whatever its post is.
         let middle = troop.unit().middle();
         let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
@@ -549,7 +558,8 @@ impl Battle {
         let from = troop.position + Vec3Fp::up(fp_int(4));
         let ways = TRIES.map(|off| turned(way, degrees(fp_int(off * hand)) as u16));
         let clear = |way: &Vec2Fp| {
-            world.arena.first_touch_nearby(&world.props, from, Vec3Fp::ZERO.with_flat(way.scaled(FEELER))).is_none()
+            let step = Vec3Fp::ZERO.with_flat(way.scaled(FEELER));
+            world.arena.first_touch_nearby(&world.props, from, step).is_none() && !world.wave_comes(troop.position + step)
         };
         troop.heading = ways.into_iter().find(clear).unwrap_or(-way);
     }

@@ -250,7 +250,8 @@ impl Workshop<'_> {
     pub fn colony(&mut self, commands: &mut Commands, parent: Entity, places: Vec<(&'static str, Transform)>) {
         let file = self.models.colony.clone();
         for (name, place) in places {
-            self.building(commands, parent, &file, name, place);
+            let far = name.starts_with("ring") || name == "hub" || (name == "spoke" && place.translation.y > 700.0);
+            self.building(commands, parent, &file, name, place, far);
         }
     }
 
@@ -263,7 +264,7 @@ impl Workshop<'_> {
             // The far half of the arena is the near half turned half way round.
             let turn = Quat::from_rotation_y(if foot.z < 0.0 { std::f32::consts::PI } else { 0.0 });
             let place = Transform::from_translation(foot).with_rotation(turn);
-            if !self.building(commands, parent, &file, &block_name(size), place) {
+            if !self.building(commands, parent, &file, &block_name(size), place, false) {
                 warn!("no model for a block {size} in size, so it is drawn plain. art/blender/arena.py makes them.");
                 let paint = self.paint("hull");
                 let cube = self.meshes.add(Cuboid::from_size(size));
@@ -273,11 +274,28 @@ impl Workshop<'_> {
         }
     }
 
+    /// The arena's buildings and colony pieces again, far off, where no shadow would be seen.
+    pub fn skyline(&mut self, commands: &mut Commands, parent: Entity, places: Vec<(String, Transform)>) {
+        let file = self.models.arena.clone();
+        for (name, place) in places {
+            self.building(commands, parent, &file, &name, place, true);
+        }
+    }
+
     /// The meshes of one of the place's own models, each with the name of its material.
     pub fn pieces(&self, name: &str) -> Option<Vec<(Handle<Mesh>, String)>> {
         let file = self.gltfs.get(self.models.place.as_ref()?).expect("loaded");
         let mesh = file.named_meshes.get(name).and_then(|m| self.gmeshes.get(m))?;
         let known = names(file);
+        Some(mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect())
+    }
+
+    /// The same for a piece of the colony or one of its blocks.
+    pub fn colony_pieces(&self, name: &str) -> Option<Vec<(Handle<Mesh>, String)>> {
+        let files = [&self.models.colony, &self.models.arena].map(|file| self.gltfs.get(file).expect("loaded"));
+        let (file, mesh) = files.into_iter().find_map(|file| Some((file, file.named_meshes.get(name)?)))?;
+        let known = names(file);
+        let mesh = self.gmeshes.get(mesh)?;
         Some(mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect())
     }
 
@@ -320,12 +338,20 @@ impl Workshop<'_> {
         slots.into_iter().map(|(mesh, slot)| (mesh, self.paint(&slot))).collect()
     }
 
-    fn building(&mut self, commands: &mut Commands, parent: Entity, file: &Handle<Gltf>, name: &str, place: Transform) -> bool {
+    /// `far` ones neither cast shadows nor have any fall on them.
+    fn building(
+        &mut self,
+        commands: &mut Commands,
+        parent: Entity,
+        file: &Handle<Gltf>,
+        name: &str,
+        place: Transform,
+        far: bool,
+    ) -> bool {
         let file = self.gltfs.get(file).expect("loaded");
         let Some(mesh) = file.named_meshes.get(name).and_then(|m| self.gmeshes.get(m)) else { return false };
         let known = names(file);
         let slots: Vec<_> = mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect();
-        let far = name.starts_with("ring") || name == "hub" || (name == "spoke" && place.translation.y > 700.0);
         for (mesh, slot) in slots {
             let paint = self.paint(&slot);
             let mut e = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(parent)));

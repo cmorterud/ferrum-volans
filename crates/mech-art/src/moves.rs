@@ -10,6 +10,8 @@ use std::f32::consts::TAU;
 pub const STEP: f32 = 1.0 / 60.0;
 
 const DUST: Vec3 = Vec3::new(0.64, 0.62, 0.6);
+/// Water that was thrown up.
+pub(crate) const FOAM: Vec3 = Vec3::new(1.3, 1.02, 1.05);
 
 /// One mech's effects, with where and when it is.
 pub struct Spray {
@@ -18,12 +20,23 @@ pub struct Spray {
     pub velocity: Vec3,
     /// The height of whatever is under its feet.
     pub floor: f32,
+    /// Whether that is water. It flies up as spray, and falls back.
+    pub wet: bool,
     owed: f32,
+}
+
+/// What lies on the ground, let loose: dust, or spray that goes up and comes down again.
+fn loosened(wet: bool, puff: Puff) -> Puff {
+    if !wet {
+        return puff;
+    }
+    let up = 0.32 * puff.velocity.length() + 4.0;
+    Puff { velocity: puff.velocity + Vec3::Y * up, weight: 26.0, life: puff.life * 0.6, color: FOAM, ..puff }
 }
 
 impl Spray {
     pub fn new(seed: u32) -> Self {
-        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, owed: 0.0 }
+        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, wet: false, owed: 0.0 }
     }
 
     fn puff(&self, kind: Kind, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
@@ -57,13 +70,16 @@ impl Spray {
             if self.dice.unit() < pull * 0.9 && self.near_floor(m, 12.0) {
                 let out = self.round(0.06);
                 let life = self.dice.range(0.8, 1.6);
-                fx.puff(Puff {
-                    velocity: out * self.dice.range(18.0, 40.0) * pull,
-                    drag: 2.2,
-                    hide: 0.34 * pull,
-                    seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
-                });
+                fx.puff(loosened(
+                    self.wet,
+                    Puff {
+                        velocity: out * self.dice.range(18.0, 40.0) * pull,
+                        drag: 2.2,
+                        hide: 0.34 * pull,
+                        seed: self.dice.unit(),
+                        ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
+                    },
+                ));
             }
         }
     }
@@ -134,13 +150,16 @@ impl Spray {
             let at = c + out * self.dice.range(1.0, 6.0) + Vec3::Y * self.dice.range(0.0, 2.0);
             let (life, grey) = (self.dice.range(1.6, 4.2), self.dice.range(0.75, 1.0));
             let size = Vec2::new(2.0, self.dice.range(5.0, 10.0));
-            fx.puff(Puff {
-                velocity: out * self.dice.range(14.0, 80.0) * power + Vec3::Y * self.dice.range(0.0, 9.0),
-                drag: 2.3,
-                hide: 0.62,
-                seed: self.dice.unit(),
-                ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
-            });
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * self.dice.range(14.0, 80.0) * power + Vec3::Y * self.dice.range(0.0, 9.0),
+                    drag: 2.3,
+                    hide: 0.62,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
+                },
+            ));
         }
     }
 
@@ -186,13 +205,16 @@ impl Spray {
             let a = i as f32 * 2.399;
             let out = Vec3::new(a.cos(), 0.05, a.sin());
             let (life, size) = (self.dice.range(1.2, 2.8), Vec2::new(1.6, self.dice.range(4.0, 8.0)));
-            fx.puff(Puff {
-                velocity: out * self.dice.range(0.25, 1.0) * speed + self.velocity * Vec3::new(0.5, 0.0, 0.5),
-                drag: 2.4,
-                hide,
-                seed: self.dice.unit(),
-                ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
-            });
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * self.dice.range(0.25, 1.0) * speed + self.velocity * Vec3::new(0.5, 0.0, 0.5),
+                    drag: 2.4,
+                    hide,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
+                },
+            ));
         }
     }
 
@@ -214,6 +236,10 @@ impl Spray {
     pub fn skid(&mut self, m: &Mech, fx: &mut Fx, k: f32) {
         for (part, s) in [("foot_R", 1.0), ("foot_L", -1.0)] {
             let p = m.point(part, Vec3::new(1.98 * s, 0.1, 0.0));
+            if self.wet {
+                self.plough(fx, p, s, k);
+                continue;
+            }
             for _ in 0..(9.0 * k) as usize {
                 let v = Vec3::new(self.dice.spread(16.0), self.dice.range(2.0, 17.0), self.dice.spread(10.0));
                 let life = self.dice.range(0.2, 0.7);
@@ -234,6 +260,34 @@ impl Spray {
         }
     }
 
+    /// One step of a foot going through water: a sheet of it to the side, and a tail that stands up behind.
+    fn plough(&mut self, fx: &mut Fx, p: Vec3, side: f32, k: f32) {
+        let speed = self.velocity.xz().length();
+        let ahead = self.velocity.with_y(0.0).normalize_or_zero();
+        let out = Vec3::new(-ahead.z, 0.0, ahead.x) * side;
+        let p = p.with_y(self.floor + 0.3);
+        let strong = (speed / 130.0).min(1.5) * (0.75 + 0.5 * k);
+        for (way, up) in [(out * 0.9 - ahead * 0.1, 0.55), (ahead * -0.25 + out * 0.15, 1.0)] {
+            let up = up * strong * self.dice.range(14.0, 27.0);
+            let size = Vec2::new(1.0, self.dice.range(2.6, 4.6) * (0.6 + 0.5 * strong));
+            fx.puff(Puff {
+                velocity: self.velocity * 0.3 + way * strong * self.dice.range(10.0, 26.0) + Vec3::Y * up,
+                drag: 0.5,
+                weight: 30.0,
+                hide: 0.5,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Smoke, p - ahead * 2.0, (up / 30.0 * 2.0).max(0.3), size, FOAM)
+            });
+        }
+        let drop = out * self.dice.range(2.0, 24.0) * strong + Vec3::Y * self.dice.range(6.0, 30.0) * strong;
+        fx.puff(Puff {
+            velocity: self.velocity * 0.5 + drop,
+            weight: 30.0,
+            hide: 0.3,
+            ..self.puff(Kind::Streak, p, 0.8, Vec2::new(0.13, 0.07), Vec3::new(1.3, 0.9, 0.75))
+        });
+    }
+
     /// One step of what the engines leave hanging behind a moving mech.
     pub fn wake(&mut self, m: &Mech, fx: &mut Fx) {
         let p = m.drive.thrust;
@@ -246,13 +300,16 @@ impl Spray {
                 // Close to the deck, the jet splashes.
                 let hit = at + way * (height / -way.y);
                 let out = self.round(0.08);
-                fx.puff(Puff {
-                    velocity: out * self.dice.range(20.0, 50.0),
-                    drag: 2.4,
-                    hide: 0.4 * p.min(1.0),
-                    seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
-                });
+                fx.puff(loosened(
+                    self.wet,
+                    Puff {
+                        velocity: out * self.dice.range(20.0, 50.0),
+                        drag: 2.4,
+                        hide: 0.4 * p.min(1.0),
+                        seed: self.dice.unit(),
+                        ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
+                    },
+                ));
             }
             if p > 1.0 {
                 let behind = at + way * 9.0 + self.dice.ball();

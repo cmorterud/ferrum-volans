@@ -19,7 +19,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight { color: Color::srgb(0.6, 0.72, 1.0), brightness: 420.0, ..default() })
         .add_systems(Startup, build_sky)
         .add_systems(PreUpdate, build_arena)
-        .add_systems(Update, blow.in_set(Draw::Mech));
+        .add_systems(Update, (blow, pour, earth).in_set(Draw::Mech));
 }
 
 /// Flat rectangles gathered into one mesh, so that thousands of lines cost one draw.
@@ -56,6 +56,13 @@ impl Quads {
 #[derive(Component)]
 struct Steam(usize);
 
+/// The wave of fire in one of the simulation's channels, or what falls into the middle.
+#[derive(Component)]
+struct Wave(Option<usize>);
+/// The surge's ring.
+#[derive(Component)]
+struct Ring;
+
 /// Builds the arena when the game starts, and again when the fight goes to another place.
 fn build_arena(
     mut commands: Commands,
@@ -82,7 +89,11 @@ fn build_arena(
     // The deck runs on well past the edge of play. Over a storm it is the top of the clouds.
     let level = Transform::from_xyz(0.0, arena.storm.map_or(0.0, |storm| storm.top.to_num()), 0.0);
     let deck = meshes.add(Plane3d::default().mesh().size(half * 8.0, half * 8.0));
-    let ground = if arena.ground == Stuff::Ice { Color::srgb(0.27, 0.32, 0.38) } else { Color::srgb(0.19, 0.2, 0.22) };
+    let ground = match arena.ground {
+        Stuff::Ice => Color::srgb(0.27, 0.32, 0.38),
+        Stuff::Water => Color::srgb(0.1, 0.17, 0.24),
+        _ => Color::srgb(0.19, 0.2, 0.22),
+    };
     commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), level, NotShadowCaster, ChildOf(root)));
 
     // One unit cube for every block, so that they draw together.
@@ -162,6 +173,67 @@ fn build_arena(
             meshes.add(Cylinder::new(radius, height).mesh().without_caps().build().translated_by(Vec3::Y * height / 2.0));
         let gone = Transform::from_translation(at).with_scale(Vec3::ZERO);
         commands.spawn((Steam(index), Mesh3d(column), MeshMaterial3d(steam.clone()), gone, NotShadowCaster, ChildOf(root)));
+    }
+
+    // Molten metal: a dull glow, and over it the wave, which is as high as it burns.
+    let metal = materials.add(glow(LinearRgba::rgb(0.9, 0.2, 0.02)));
+    let fire = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.55, 0.12, 0.45),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    for (index, melt) in arena.melts.iter().enumerate() {
+        let (min, max): ([f32; 2], [f32; 2]) =
+            ([melt.min.x.to_num(), melt.min.z.to_num()], [melt.max.x.to_num(), melt.max.z.to_num()]);
+        let at = Vec3::new((min[0] + max[0]) / 2.0, melt.level.to_num::<f32>() + 0.14, (min[1] + max[1]) / 2.0);
+        let sheet = meshes.add(Plane3d::default().mesh().size(max[0] - min[0], max[1] - min[1]));
+        let flat = Transform::from_translation(at);
+        commands.spawn((Mesh3d(sheet), MeshMaterial3d(metal.clone()), flat, NotShadowCaster, ChildOf(root)));
+        let gone = Transform::from_scale(Vec3::ZERO);
+        let wave = (Wave(Some(index)), Mesh3d(cube.clone()), MeshMaterial3d(fire.clone()));
+        commands.spawn((wave, gone, NotShadowCaster, ChildOf(root)));
+    }
+    if !arena.melts.is_empty() {
+        let falls = (Wave(None), Mesh3d(cube.clone()), MeshMaterial3d(fire.clone()));
+        commands.spawn((falls, Transform::from_scale(Vec3::ZERO), NotShadowCaster, ChildOf(root)));
+    }
+    if arena.surge.is_some() {
+        let ring = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(96).without_caps().build().translated_by(Vec3::Y / 2.0));
+        let paint = materials.add(StandardMaterial {
+            base_color: Color::LinearRgba(LinearRgba::new(0.5, 0.9, 3.0, 0.6)),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        });
+        let gone = Transform::from_scale(Vec3::ZERO);
+        commands.spawn((Ring, Mesh3d(ring), MeshMaterial3d(paint), gone, NoFrustumCulling, NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// Moves the plain look's fire along the channels, and lets the metal fall.
+fn pour(sim: Res<Sim>, mut waves: Query<(&Wave, &mut Transform)>) {
+    let (world, half) = (&sim.world, Vec3::splat(0.5));
+    for (Wave(melt), mut place) in &mut waves {
+        let fire = match melt {
+            Some(index) => world.arena.melts.get(*index).and_then(|melt| melt.fire(world.tick)),
+            None => world.arena.stream(world.tick),
+        };
+        let fire = fire.map(|(min, max)| (vec3(min), vec3(max)));
+        let now = fire.map_or(Transform::from_scale(Vec3::ZERO), |(min, max)| {
+            Transform::from_translation((min + max) * half).with_scale(max - min)
+        });
+        place.set_if_neq(now);
+    }
+}
+
+/// Runs the plain ring of the surge out, and grows it in the middle while it gathers.
+fn earth(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut rings: Query<&mut Transform, With<Ring>>) {
+    let surge = sim.surge(fixed.overstep_fraction());
+    let radius = surge.runs.unwrap_or(surge.gathers * 90.0);
+    for mut place in &mut rings {
+        place.set_if_neq(place.with_scale(if radius > 0.0 { Vec3::new(radius, 5.0, radius) } else { Vec3::ZERO }));
     }
 }
 

@@ -44,10 +44,11 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "models/shipfall.glb" "models/drum.glb" "models/refinery.glb"
+            "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
-            "shaders/clouds.wesl" "shaders/dusk.wesl"
+            "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
+            "models/tether.glb" "shaders/tether.wesl"
             "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
@@ -60,6 +61,8 @@ impl Plugin for ArtPlugin {
             "textures/glass_color.png" "textures/glass_normal.png" "textures/glass_orm.png" "textures/glass_glow.png"
             "textures/facade_color.png" "textures/facade_orm.png" "textures/road_color.png" "textures/lawn_color.png"
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
+            "textures/fire.png"
+            "textures/dusk.jpg" "textures/waves.png"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -75,6 +78,12 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::drum::GaleMaterial>::default(),
             MaterialPlugin::<places::refinery::CloudMaterial>::default(),
             MaterialPlugin::<places::glacier::DuskMaterial>::default(),
+            MaterialPlugin::<places::forge::StarMaterial>::default(),
+            MaterialPlugin::<places::forge::HeatMaterial>::default(),
+            MaterialPlugin::<places::tether::TetherMaterial>::default(),
+        ))
+        // Bevy takes no more than 15 at a time.
+        .add_plugins((
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
         ))
@@ -83,9 +92,20 @@ impl Plugin for ArtPlugin {
         .init_resource::<scars::Scars>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
-        .add_systems(Update, (models::prepare, shadows::take_over, places::blow, places::drum::pull, places::refinery::burn))
+        .add_systems(
+            Update,
+            (
+                models::prepare,
+                shadows::take_over,
+                places::blow,
+                places::tether::climb,
+                places::drum::pull,
+                places::refinery::burn,
+                places::forge::burn,
+            ),
+        )
         .add_systems(PostUpdate, places::refinery::close_in)
-        .add_systems(PostUpdate, scars::upload);
+        .add_systems(PostUpdate, (scars::upload, places::tether::flow));
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
         app.insert_resource(Shared(shared));

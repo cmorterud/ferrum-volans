@@ -109,12 +109,13 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
   play branch "$out/arena-beams-1" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
     || echo "::warning::The duel with beams ended with a failure; see arena-beams-1/log.txt."
 fi
-# A mission is long enough for the way in and a good part of what comes after.
+# A mission is long enough for the way in and a good part of what comes after, and the falling ship for all of it:
+# its last blast is the largest there is.
 missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' || true)
 for mission in $missions; do
   for round in 1 2; do
     echo "Round $round: branch, the mission $mission"
-    play branch "$out/arena-$mission-$round" --no-vsync --autotest 90 --mission "$mission" \
+    play branch "$out/arena-$mission-$round" --no-vsync --autotest 97 --mission "$mission" \
       || echo "::warning::The mission ended with a failure; see arena-$mission-$round/log.txt."
   done
 done

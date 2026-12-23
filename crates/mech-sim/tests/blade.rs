@@ -312,6 +312,32 @@ fn an_endless_blade_only_heats_up_from_what_it_catches() {
 }
 
 #[test]
+fn a_sweep_steps_in_toward_an_enemy_just_out_of_reach() {
+    // How far the first mech has come when its sweep is over, how near it got, and whether it cut the other one.
+    let sweep = |apart: i32, yaw: u16, step: Fp| {
+        let mut world = duel(apart);
+        draw(&mut world);
+        world.tuning.sweep_step = step;
+        let start = world.mechs[0].position;
+        let events = run(&mut world, 24, |tick| {
+            let buttons = if tick < 2 { Buttons::SHOULDERS } else { Buttons::default() };
+            [Input { yaw, ..hold(buttons) }, other(0, Buttons::default())]
+        });
+        let gap = (world.mechs[0].position - world.mechs[1].position).length();
+        ((world.mechs[0].position - start).length().to_num::<f64>(), gap.to_num::<f64>(), !cuts(&events).is_empty())
+    };
+    let (step, never) = (Tuning::default().sweep_step, Fp::ZERO);
+    let (come, gap, cut) = sweep(40, 0, step);
+    assert!(cut && (12.0..30.0).contains(&come) && gap > 12.0, "came {come} m, up to {gap} m from it, cut: {cut}");
+    assert!(!sweep(40, 0, never).2, "it takes the step to reach that far");
+    // It isn't a second lunge, and with nobody in front it stays where it is.
+    for (apart, yaw) in [(60, 0), (40, 0x8000)] {
+        let (come, _, cut) = sweep(apart, yaw, step);
+        assert!(!cut && come < 1.0, "came {come} m toward one {apart} m off, cut: {cut}");
+    }
+}
+
+#[test]
 fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
     let left = |weapon: Weapon| {
         let mut world = duel(600);
@@ -375,7 +401,7 @@ fn two_blades_in_a_duel_come_to_an_end() {
         world.tuning = Tuning { blade_endless: Fp::ONE, ..tuning() };
         let mut bots = [0, 1].map(|index| Bot::new(seed * 2 + index as u32 + 1, world.mechs[index].aim_yaw).with_blade(100));
         let mut all = Vec::new();
-        for tick in 0..60 * 180 {
+        for tick in 0..60 * 480 {
             let inputs = [0, 1].map(|index| bots[index].think(&world, index));
             world.step(&inputs);
             all.extend(world.events.iter().copied());
@@ -387,15 +413,18 @@ fn two_blades_in_a_duel_come_to_an_end() {
     };
     let mut times: Vec<u32> = Vec::new();
     let (mut blocked, mut broken, mut clashes, mut landed) = (0, 0, 0, 0);
-    for seed in 0..12 {
+    let mut held_out = 0;
+    for seed in 0..40 {
         let (end, all) = ends(seed);
-        times.push(end.map_or(180, |tick| tick / 60));
+        held_out += usize::from(end.is_none());
+        times.push(end.map_or(480, |tick| tick / 60));
         (blocked, broken, landed) = (blocked + blocks(&all), broken + breaks(&all), landed + cuts(&all).len());
         clashes += all.iter().filter(|event| matches!(event.kind, EventKind::Clash { .. })).count();
     }
     times.sort();
     println!("{times:?} s, {blocked} blocks, {broken} broken guards, {clashes} clashes, {landed} strikes that landed");
-    assert!(times[0] >= 3 && times[6] < 90 && times[11] < 180 && blocked > landed / 2 && broken > 0 && clashes > 0);
+    assert_eq!(held_out, 0, "fights without an end");
+    assert!(times[0] >= 3 && times[20] < 90 && times[35] < 180 && blocked > landed / 2 && broken > 0 && clashes > 0);
 }
 
 #[test]

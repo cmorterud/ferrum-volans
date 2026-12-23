@@ -30,7 +30,7 @@ use mech_art::places::Column;
 use mech_art::scars::Scars;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -40,9 +40,12 @@ pub const SIZE: UVec2 = UVec2::new(3024, 1890);
 const END: u32 = 1_800;
 /// Frames drawn after a change before any is timed. What the card says of its steps comes late.
 const SETTLE: u32 = 7;
-/// How long each held picture is timed for, and the fewest frames of it.
-const HELD: Duration = Duration::from_millis(450);
-const FEWEST: usize = 12;
+/// How often it goes through all it leaves out. A machine that is slow for a second is slow for one
+/// round of a few rows then, and not for all there is of one row.
+const ROUNDS: u32 = 3;
+/// How long each held picture is timed for in a round, and the fewest frames of it.
+const HELD: Duration = Duration::from_millis(160);
+const FEWEST: usize = 14;
 
 /// Something set off for the profile alone, near the camera, where it costs the most.
 #[derive(Clone, Copy, PartialEq)]
@@ -93,9 +96,21 @@ enum Cut {
     QuarterPixels,
     FewPixels,
     Everything,
+    /// All but a hundredth of the pixels, and one thing more.
+    Few(Part),
 }
 
-const CUTS: [(Cut, &str); 26] = [
+/// What takes work before there is a pixel of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Shadows,
+    Buildings,
+    Mechs,
+    Effects,
+    All,
+}
+
+const CUTS: [(Cut, &str); 31] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -121,6 +136,11 @@ const CUTS: [(Cut, &str); 26] = [
     (Cut::QuarterPixels, "a quarter of the pixels"),
     // What is left is hardly pixels any more: triangles, shadows and the processor's work.
     (Cut::FewPixels, "a hundredth of the pixels"),
+    (Cut::Few(Part::Shadows), "  and no shadows"),
+    (Cut::Few(Part::Buildings), "  and no buildings, deck, props"),
+    (Cut::Few(Part::Mechs), "  and no mechs"),
+    (Cut::Few(Part::Effects), "  and no effects"),
+    (Cut::Few(Part::All), "  and nothing but the sky"),
     (Cut::Everything, "nothing but the sky"),
     // How far this is from the first row is how much the rest can be trusted.
     (Cut::Nothing, "as it is, again"),
@@ -130,10 +150,11 @@ type Undo = Box<dyn FnOnce(&mut World) + Send + Sync>;
 /// Milliseconds for each step the graphics card took.
 type Steps = BTreeMap<String, f64>;
 
-/// One held picture's times.
+/// One held picture's times, of all rounds, and what each step added up to in how many frames.
+#[derive(Default)]
 struct Held {
-    summary: Summary,
-    steps: Steps,
+    times: Vec<Duration>,
+    steps: BTreeMap<String, (f64, u32)>,
 }
 
 #[derive(Default)]
@@ -152,14 +173,16 @@ struct Profile {
     stage: Stage,
     scene: usize,
     cut: usize,
+    round: u32,
     staged: bool,
     undo: Vec<Undo>,
     last: Option<Instant>,
     /// How long the game's own part of the last frame took.
     own: Duration,
     times: Vec<Duration>,
-    steps: BTreeMap<String, (f64, u32)>,
     held: Vec<Vec<Held>>,
+    /// What there is to draw in each scene.
+    counts: Vec<String>,
     /// Each frame of the run between the held moments.
     run: Vec<(u32, Duration, Steps)>,
 }
@@ -237,7 +260,8 @@ impl Profile {
                 }
                 if tick >= *at {
                     play(world, false);
-                    self.held.push(Vec::new());
+                    self.held.push(CUTS.iter().map(|_| Held::default()).collect());
+                    self.counts.push(count(world));
                     self.picture(world, SCENES[self.scene].0);
                     self.stage = Stage::Settling(0);
                 }
@@ -249,7 +273,7 @@ impl Profile {
             Stage::Timing => {
                 self.times.push(took);
                 for (step, took) in steps_now(world, own) {
-                    let sum = self.steps.entry(step).or_default();
+                    let sum = self.held[self.scene][self.cut].steps.entry(step).or_default();
                     *sum = (sum.0 + took, sum.1 + 1);
                 }
                 if self.times.len() < FEWEST || self.times.iter().sum::<Duration>() < HELD {
@@ -263,13 +287,14 @@ impl Profile {
 
     /// Notes down one held picture, puts back what it left out, and leaves out the next thing.
     fn next_cut(&mut self, world: &mut World) {
-        let steps = std::mem::take(&mut self.steps).into_iter().map(|(step, (sum, frames))| (step, sum / f64::from(frames)));
-        let held = Held { summary: Summary::of(&std::mem::take(&mut self.times)), steps: steps.collect() };
-        self.held[self.scene].push(held);
+        self.held[self.scene][self.cut].times.append(&mut self.times);
         for undo in self.undo.drain(..).rev() {
             undo(world);
         }
         self.cut += 1;
+        if self.cut == CUTS.len() && self.round + 1 < ROUNDS {
+            (self.cut, self.round) = (0, self.round + 1);
+        }
         if let Some((cut, _)) = CUTS.get(self.cut) {
             println!("profile: {}", CUTS[self.cut].1);
             leave_out(world, *cut, &mut self.undo);
@@ -277,7 +302,7 @@ impl Profile {
             return;
         }
         println!("profile: timed \"{}\"", SCENES[self.scene].0);
-        (self.cut, self.staged) = (0, false);
+        (self.cut, self.round, self.staged) = (0, 0, false);
         self.scene += 1;
         play(world, true);
         self.stage = Stage::Playing;
@@ -329,14 +354,14 @@ impl Profile {
         let names: String = SCENES.iter().map(|scene| format!("{:>11}", scene.0)).collect();
         let _ = writeln!(out, "\n{:<32}{names}", "ms a frame");
         for (row, (_, name)) in CUTS.iter().enumerate() {
-            let cells = self.held.iter().map(|scene| scene.get(row).map_or(f64::NAN, |held| held.summary.p50));
+            let cells = self.held.iter().map(|scene| Summary::of(&scene[row].times).p50);
             let _ = writeln!(out, "{name:<32}{}", cells.map(|ms| format!("{ms:>11.2}")).collect::<String>());
         }
         // Each step of each scene as it is, the dearest first.
         let mut steps: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
         for (index, scene) in self.held.iter().enumerate() {
-            for (step, took) in scene.first().into_iter().flat_map(|held| &held.steps) {
-                steps.entry(step).or_insert_with(|| vec![0.0; self.held.len()])[index] = *took;
+            for (step, (sum, frames)) in &scene[0].steps {
+                steps.entry(step).or_insert_with(|| vec![0.0; self.held.len()])[index] = sum / f64::from(*frames);
             }
         }
         let mut steps: Vec<_> = steps.into_iter().filter(|(_, took)| took.iter().any(|ms| *ms >= 0.02)).collect();
@@ -344,6 +369,10 @@ impl Profile {
         let _ = writeln!(out, "\n{:<32}{names}", "steps of a frame as it is, ms");
         for (step, took) in steps {
             let _ = writeln!(out, "{step:<32}{}", took.iter().map(|ms| format!("{ms:>11.2}")).collect::<String>());
+        }
+        let _ = writeln!(out, "\nwhat there is to draw, in sight of the camera or the sun:");
+        for (scene, count) in SCENES.iter().zip(&self.counts) {
+            let _ = writeln!(out, "  {}: {count}", scene.0);
         }
         out.push_str("==== end ====\n");
         out
@@ -366,6 +395,28 @@ impl Profile {
         out.push('\n');
         out
     }
+}
+
+/// How many things are in sight, of how many shapes, and their triangles.
+fn count(world: &mut World) -> String {
+    let mut all = world.query::<(&Mesh3d, &ViewVisibility, Has<MeshMaterial3d<BattleMaterial>>)>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let [mut mechs, mut rest] = [(0, 0); 2];
+    let mut shapes = HashSet::new();
+    for (mesh, _, mech) in all.iter(world).filter(|(_, seen, _)| seen.get()) {
+        let sum = if mech { &mut mechs } else { &mut rest };
+        sum.0 += 1;
+        sum.1 += meshes.get(mesh).and_then(Mesh::indices).map_or(0, |indices| indices.len() / 3);
+        shapes.insert(mesh.id());
+    }
+    format!(
+        "{} pieces of mechs with {} thousand triangles, {} other things with {} thousand, {} shapes",
+        mechs.0,
+        mechs.1 / 1000,
+        rest.0,
+        rest.1 / 1000,
+        shapes.len()
+    )
 }
 
 /// Goes through the game's own effects, so that what is timed is what a player would see.
@@ -475,6 +526,19 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),
         Cut::FewPixels => shrink(world, 0.1, undo),
+        Cut::Few(part) => {
+            leave_out(world, Cut::FewPixels, undo);
+            let cuts: &[Cut] = match part {
+                Part::Shadows => &[Cut::Shadows],
+                Part::Buildings => &[Cut::Buildings],
+                Part::Mechs => &[Cut::Mechs],
+                Part::Effects => &[Cut::Shots, Cut::Flames],
+                Part::All => &[Cut::Everything],
+            };
+            for cut in cuts {
+                leave_out(world, *cut, undo);
+            }
+        }
         Cut::Everything => {
             for cut in [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::Words, Cut::Shadows, Cut::Lamps] {
                 leave_out(world, cut, undo);

@@ -186,9 +186,13 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
     }
     // So is a dodge that goes up or down as well as aside.
     if input.buttons.has(Buttons::QUICK_BOOST) {
-        let which = [Buttons::JUMP, Buttons::HOVER, Buttons::default()][(world.tick % 3) as usize];
+        // One that is held keeps to its way for a while.
+        let turn = if tuning.dash_holds > 0 { world.tick / 45 + me as u32 } else { world.tick };
+        let which = [Buttons::JUMP, Buttons::HOVER, Buttons::default()][(turn % 3) as usize];
         input.buttons = input.buttons.without(Buttons::JUMP).without(Buttons::HOVER).with(which);
-        return input;
+        if mech.dash_ticks == 0 {
+            return input;
+        }
     }
     let from = mech.middle();
     if !sees {

@@ -2,7 +2,7 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Mech, Mount, Projectile, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Mech, Mount, Place, Projectile, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 /// Two mechs facing each other over open ground, `apart` metres.
@@ -420,6 +420,62 @@ fn dodge_table() {
     }
 }
 
+/// Bots against bots with the old dash and the new: `SET=dash_sway=50` tries other numbers.
+#[test]
+#[ignore = "prints how the dash changes a fight, to tune by"]
+fn dash_table() {
+    println!("place  dash  a minute each: damage, kills, staggers, dashes; share of time dashing, burnt out, locked");
+    let set = std::env::var("SET").unwrap_or_default();
+    for place in [Place::Colony, Place::Drift] {
+        for holds in [0, 1] {
+            let fight = |seed: u32| {
+                let mut world = World::new(place.arena(), Tuning::default(), 2);
+                world.tuning.dash_holds = fp_int(holds);
+                for (name, value) in set.split(',').filter_map(|pair| pair.split_once('=')) {
+                    Tuning::param(name).unwrap().set(&mut world.tuning, value.parse().unwrap());
+                }
+                let mut bots = [Bot::new(seed, 0), Bot::new(seed + 77, 0x8000)];
+                let mut sums = [0.0_f64; 7];
+                for _ in 0..180 * 60 {
+                    step_bots(&mut world, &mut bots);
+                    for event in &world.events {
+                        match event.kind {
+                            EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } => {
+                                sums[0] += damage.to_num::<f64>()
+                            }
+                            EventKind::Destroyed { .. } => sums[1] += 1.0,
+                            EventKind::Staggered => sums[2] += 1.0,
+                            EventKind::QuickBoost { .. } => sums[3] += 1.0,
+                            _ => {}
+                        }
+                    }
+                    for mech in &world.mechs {
+                        for (sum, on) in sums[4..].iter_mut().zip([mech.dashing(), mech.burnout, mech.locked]) {
+                            *sum += f64::from(u8::from(on)) / 60.0;
+                        }
+                    }
+                }
+                sums
+            };
+            let count = 24;
+            let sums = std::thread::scope(|scope| {
+                let all: Vec<_> = (0..count).map(|seed| scope.spawn(move || fight(seed * 7 + 1))).collect();
+                let all = all.into_iter().map(|one| one.join().unwrap());
+                all.fold([0.0; 7], |sums, one| std::array::from_fn(|index| sums[index] + one[index]))
+            });
+            let minutes = f64::from(count) * 3.0 * 2.0;
+            let [damage, kills, staggers, dashes, dashing, burnt, locked] = sums.map(|sum| sum / minutes);
+            println!(
+                "{:7} {holds}  {damage:5.0} {kills:5.2} {staggers:5.2} {dashes:5.1}  {:.2} {:.2} {:.2}",
+                place.name(),
+                dashing / 60.0,
+                burnt / 60.0,
+                locked / 60.0
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "prints what a held dash gets away from, to tune by"]
 fn held_dash_table() {
@@ -442,7 +498,9 @@ fn held_dash_table() {
             let straight = volley(apart, weapon, always((127, 0), 60));
             let weaving = volley(apart, weapon, always((0, 127), 40));
             let back = volley(apart, weapon, always((-127, 0), 60));
-            println!("{name} from {apart} m at one that dashes all along: straight {straight:.2}, weaving {weaving:.2}, back and forth {back:.2}");
+            println!(
+                "{name} from {apart} m at one that dashes all along: straight {straight:.2}, weaving {weaving:.2}, back and forth {back:.2}"
+            );
         }
     }
 }

@@ -81,13 +81,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "0449608f7f91fd9d");
+    assert_eq!(format!("{:016x}", world.checksum()), "18ad3ee6c8e8beb3");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "2a1004856f4be4fa");
+    assert_eq!(fight(colony()), "ad41bd6786a7e442");
 }
 
 #[test]
@@ -117,8 +117,10 @@ fn a_different_input_gives_a_different_checksum() {
 #[test]
 fn the_checksum_sees_every_mechs_state_and_the_tuning() {
     let world = colony();
-    let changes: [fn(&mut Mech); 29] = [
+    let changes: [fn(&mut Mech); 31] = [
         |mech| mech.gliding = true,
+        |mech| mech.heat += mech_sim::Fp::DELTA,
+        |mech| mech.overheated = true,
         |mech| mech.carried += mech_sim::Fp::DELTA,
         |mech| mech.dash_ticks = 1,
         |mech| mech.full_ticks = 1,

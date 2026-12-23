@@ -8,7 +8,7 @@ use bevy::time::TimeUpdateStrategy;
 use mech_sim::{Buttons, Input};
 
 /// The script's length in ticks.
-pub const SCRIPT: u32 = 900;
+pub const SCRIPT: u32 = 1_200;
 
 pub fn script(at: u32) -> Input {
     let (right, forward, buttons) = match at {
@@ -38,6 +38,9 @@ pub fn script(at: u32) -> Input {
         800..830 => (127, 0, Buttons::QUICK_BOOST),
         // And one launched into the air.
         830..886 => (0, 0, Buttons::AFTERBURNER),
+        // Hot by now, one more dash and launch, until the engines go out.
+        960..985 => (127, 0, Buttons::QUICK_BOOST),
+        985..1021 => (127, 0, Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER)),
         _ => (0, 0, Buttons::default()),
     };
     // Turning back down the arena at the end keeps it off the far wall.
@@ -52,6 +55,7 @@ pub fn script(at: u32) -> Input {
     let pitch = match at {
         // Over what stands on the ground.
         695..745 => 0x0700,
+        1_000.. => 0,
         841.. => ((at - 840) * 120).min(0x1400) as i16,
         _ => -0x0200,
     };

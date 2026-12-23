@@ -19,6 +19,7 @@ mod cores;
 mod crust;
 mod drones;
 mod duelist;
+mod exhaust;
 mod fall;
 mod fan;
 mod fixtures;

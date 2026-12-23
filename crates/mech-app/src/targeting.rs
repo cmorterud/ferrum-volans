@@ -173,8 +173,10 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
             {
                 feedback.hurt = (feedback.hurt + 0.2 + damage.to_num::<f32>() / full * 5.0).min(1.0);
             }
-            EventKind::Burned { .. } if event.mech == PLAYER => feedback.hurt = feedback.hurt.max(0.7),
-            EventKind::Hit { by: PLAYER, .. } => feedback.hit = 0.16,
+            EventKind::Burned { .. } | EventKind::Singed { .. } if event.mech == PLAYER => feedback.hurt = feedback.hurt.max(0.7),
+            EventKind::Hit { by: PLAYER, .. } | EventKind::Singed { by: PLAYER, .. } | EventKind::Blasted { by: PLAYER, .. } => {
+                feedback.hit = 0.16
+            }
             EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER } => feedback.killed = 0.9,
             _ => {}
         }

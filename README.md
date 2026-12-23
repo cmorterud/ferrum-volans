@@ -90,6 +90,15 @@ and shoot behind you. The engines rest and the energy comes back. A dash out of 
 where you push, and holding the afterburner's button winds up the next launch in the glide. A jump lights the engines again.
 The line you glide along is easy to lead a shot on.
 
+**Heat** builds up in the engines with every dash and launch, and goes while they rest: slowly in a cruise, fast in a glide.
+From 60 % on they **run hot**. The flame turns pale, and dashes and launches are 15 % faster. At 100 % they **overheat** and go
+out for about two and a half seconds: no dash, no launch, no boost, and steam that everybody sees. One dash into a launch makes
+them hot, and a second without a rest is too much. The thin bar under the energy shows it.
+
+**Mind your exhaust**, and everybody else's. A launch throws back whoever of the other side is up to 55 m behind it and hurts about
+as much as a bolt from the laser cannon. The start of a dash shoves whoever is within half of that, and the flames after them burn.
+Hot engines blow 40 % harder. So launch with your back to somebody who has come too close, and don't chase right behind one.
+
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
 it takes time to charge and hardly turns.
 
@@ -425,7 +434,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst and no glide. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.

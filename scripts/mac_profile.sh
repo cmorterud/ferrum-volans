@@ -1,40 +1,27 @@
 #!/usr/bin/env bash
-# Profiles a build on this Mac's graphics with no window, in a duel and in a battle, and prints the tables:
-#
-#     scripts/mac_profile.sh <program> <out dir>
-#
-# The profile's screen is a MacBook's in size, because what goes over all of it costs time there. The fight
-# itself is drawn no larger than 1920x1200 on any screen.
-#
-# The Mac profile workflow runs it on GitHub's Mac. It works on any other just as well.
-set -euo pipefail
+# TEMPORARY: starts the game many times, to find what made one start take two minutes.
+set -uo pipefail
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2/pictures" "$2/pictures--battle"
+mkdir -p "$2"
 cd "$2"
-
-for fight in "" --battle; do
-  log="profile$fight.txt"
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --profile --no-window 3200x1800 --shots "pictures$fight" $fight > "$log" 2>&1 || true
-  grep -m1 -o 'AdapterInfo.*' "$log" || true
-  if ! grep -q '^==== end' "$log"; then
-    grep -v 'un-applied commands' "$log" | tail -40
-    echo "::error::The profile is not complete."
-    exit 1
-  fi
-  sed -n '/^==== profile/,/^==== end/p' "$log"
-done
-
-# The same fight with the picture always whole, and shrinking while frames run late as it does in play.
-# The mission goes through the fortress's gate, behind which much shows up for the first time.
-for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
-  log="fight${way// /}.txt"
-  seconds=30
-  [[ "$way" == *mission* ]] && seconds=60
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
-  echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
-  grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
-  # A Mac stops the game for each thing that is only prepared then.
-  grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
+start() { # <name> <option>...
+  local log="$1.txt"
+  shift
+  RUST_LOG=info,bevy_shader=debug "$program" --no-window 1920x1200 --no-vsync --autotest 1 "$@" > "$log" 2>&1 &
+  local pid=$! waited=0
+  while kill -0 $pid 2> /dev/null; do
+    sleep 1
+    waited=$((waited + 1))
+    if [ $waited = 45 ] || [ $waited = 80 ]; then
+      sample $pid 2 -file "stuck-$log-$waited" > /dev/null 2>&1
+      echo "STUCK after $waited s"; vm_stat | head -12; ps aux | sort -rnk 3 | head -8 | cut -c1-150
+      sed -n '1,400p' "stuck-$log-$waited" | cut -c1-190
+    fi
+  done
+  echo "$log: $(grep -o 'ready to draw after.*' "$log")"
+}
+for round in $(seq 1 14); do
+  start "side-by-side-$round"
+  ONE_BY_ONE=1 start "one-by-one-$round"
+  start "battle-$round" --battle
 done

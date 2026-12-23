@@ -117,6 +117,11 @@ impl Designs {
         self.chosen.each_ref().map(|design| design.loadout)
     }
 
+    /// The same as if no ace were there.
+    pub fn without_guest(&self) -> Self {
+        Self { chosen: self.chosen.clone(), tried: self.tried.clone(), guest: None, wins: self.wins, folder: None }
+    }
+
     /// Those named to the program, or else those of the last fight, or else the default.
     pub fn at_start(named: &[Option<Design>; 2]) -> Self {
         Self::kept_in(GARAGE.into(), named)

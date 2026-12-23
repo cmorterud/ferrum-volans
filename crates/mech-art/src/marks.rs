@@ -14,6 +14,8 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use std::convert::Infallible;
+use std::sync::Arc;
 
 kinds! {
     /// The pictures a mech can wear, in the order of marks.py. All of them were drawn for this game.
@@ -124,11 +126,15 @@ const STAR: u32 = 10;
 const FULL: u32 = 100;
 
 /// The two pictures, as dots.
-pub(crate) struct Stencils {
+struct Sheets {
     plain: Vec<u8>,
     /// How the first one is read.
     sampler: ImageSampler,
     sheet: Vec<u8>,
+}
+
+pub(crate) struct Stencils {
+    sheets: Arc<Sheets>,
     /// Pictures that were put together, so that a mech built again and again while somebody looks for a color
     /// doesn't make a new one each time.
     made: Vec<(Marks, Handle<Image>)>,
@@ -138,11 +144,25 @@ impl Stencils {
     /// From decals.png and marks.png.
     pub fn new(plain: &Image, sheet: &Image) -> Option<Self> {
         let dots = |image: &Image, side: usize| image.data.as_ref()?.get(..side * side * 4).map(<[u8]>::to_vec);
-        Some(Self { plain: dots(plain, SIDE)?, sheet: dots(sheet, SHEET)?, sampler: plain.sampler.clone(), made: Vec::new() })
+        let sheets = Sheets { plain: dots(plain, SIDE)?, sheet: dots(sheet, SHEET)?, sampler: plain.sampler.clone() };
+        Some(Self { sheets: Arc::new(sheets), made: Vec::new() })
     }
 
     /// The picture for these, or none if they are the ones every mech comes with.
     pub fn picture(&mut self, marks: &Marks, assets: &AssetServer) -> Option<Handle<Image>> {
+        self.picture_by(marks, |sheets| assets.add(sheets.image(marks)))
+    }
+
+    /// The same, but painted beside the game, which takes a few frames.
+    pub fn picture_later(&mut self, marks: &Marks, assets: &AssetServer) -> Option<Handle<Image>> {
+        let wanted = marks.clone();
+        self.picture_by(marks, |sheets| {
+            let sheets = sheets.clone();
+            assets.add_async(async move { Ok::<_, Infallible>(sheets.image(&wanted)) })
+        })
+    }
+
+    fn picture_by(&mut self, marks: &Marks, make: impl FnOnce(&Arc<Sheets>) -> Handle<Image>) -> Option<Handle<Image>> {
         const KEPT: usize = 8;
         if *marks == Marks::default() {
             return None;
@@ -153,6 +173,22 @@ impl Stencils {
             self.made.push(known);
             return self.made.last().map(|(_, made)| made.clone());
         }
+        let made = make(&self.sheets);
+        if self.made.len() >= KEPT {
+            self.made.remove(0);
+        }
+        self.made.push((marks.clone(), made.clone()));
+        Some(made)
+    }
+
+    /// All the emblems, small, five in a row, with an empty row for no emblem.
+    pub fn icons(&self) -> Image {
+        self.sheets.icons()
+    }
+}
+
+impl Sheets {
+    fn image(&self, marks: &Marks) -> Image {
         let size = Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: 1 };
         let mut image = Image::new(
             size,
@@ -163,16 +199,10 @@ impl Stencils {
         );
         image.sampler = self.sampler.clone();
         add_mips(&mut image);
-        let made = assets.add(image);
-        if self.made.len() >= KEPT {
-            self.made.remove(0);
-        }
-        self.made.push((marks.clone(), made.clone()));
-        Some(made)
+        image
     }
 
-    /// All the emblems, small, five in a row, with an empty row for no emblem.
-    pub fn icons(&self) -> Image {
+    fn icons(&self) -> Image {
         const SMALLER: usize = EMBLEM / ICON;
         let (w, h) = (5 * ICON, 5 * ICON);
         let mut dots = Vec::with_capacity(w * h * 4);
@@ -624,11 +654,11 @@ mod tests {
         let stencils = stencils();
         for emblem in Emblem::ALL {
             let marks = Marks { emblem: Some(*emblem), ..default() };
-            let share = painted(&stencils.paint(&marks), BADGE);
+            let share = painted(&stencils.sheets.paint(&marks), BADGE);
             assert_eq!(share > 0.12, *emblem != Emblem::Blank, "{emblem:?} covers {share}");
         }
         for letter in LETTERS.chars() {
-            let page = stencils.paint(&Marks { name: Some(letter.into()), ..default() });
+            let page = stencils.sheets.paint(&Marks { name: Some(letter.into()), ..default() });
             assert!(painted(&page, NAME) > 0.002, "{letter}");
         }
     }
@@ -636,9 +666,9 @@ mod tests {
     #[test]
     fn only_what_was_picked_changes() {
         let stencils = stencils();
-        let plain = &stencils.plain;
-        assert_eq!(stencils.paint(&Marks::default()), *plain);
-        let page = stencils.paint(&Marks { number: Some(42), wins: 23, ..default() });
+        let plain = &stencils.sheets.plain;
+        assert_eq!(stencils.sheets.paint(&Marks::default()), *plain);
+        let page = stencils.sheets.paint(&Marks { number: Some(42), wins: 23, ..default() });
         let differs = |[left, top, w, h]: Cell| {
             (top..top + h).any(|y| {
                 let row = (y * SIDE + left) * 4..(y * SIDE + left + w) * 4;
@@ -647,7 +677,7 @@ mod tests {
         };
         assert_eq!([NUMBER, CODE, TALLY, NAME, BADGE, CHEST].map(differs), [true, true, true, false, false, false]);
         // On the chest only, the shoulders are left bare.
-        let page = stencils.paint(&Marks { spot: Spot::Chest, ..default() });
+        let page = stencils.sheets.paint(&Marks { spot: Spot::Chest, ..default() });
         assert_eq!(painted(&page, BADGE), 0.0);
         assert!(painted(&page, CHEST) > 0.1);
     }
@@ -655,7 +685,7 @@ mod tests {
     #[test]
     fn a_long_name_fits() {
         let stencils = stencils();
-        let page = stencils.paint(&Marks { name: Some("W".repeat(LONGEST)), ..default() });
+        let page = stencils.sheets.paint(&Marks { name: Some("W".repeat(LONGEST)), ..default() });
         let (left, right) = ([NAME[0], NAME[1], 4, NAME[3]], [NAME[0] + NAME[2] - 4, NAME[1], 4, NAME[3]]);
         assert_eq!((painted(&page, left), painted(&page, right)), (0.0, 0.0));
         assert_eq!(Marks::stenciled(" héron é 7, the_last of them all"), "HRON  7 THELAST ");
@@ -680,7 +710,7 @@ mod tests {
     #[test]
     fn a_patch_is_dark_with_the_emblem_on_it() {
         let stencils = stencils();
-        let page = stencils.paint(&Marks { emblem: Some(Emblem::Owl), spot: Spot::Chest, ..default() });
+        let page = stencils.sheets.paint(&Marks { emblem: Some(Emblem::Owl), spot: Spot::Chest, ..default() });
         let dot = |x: usize, y: usize| &page[((CHEST[1] + y) * SIDE + CHEST[0] + x) * 4..][..4];
         assert_eq!((dot(4, 4)[3], dot(256, 24)), (0, &[DARK[0], DARK[1], DARK[2], 255][..]));
         assert!(painted(&page, CHEST) > 0.5);

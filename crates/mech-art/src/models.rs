@@ -10,6 +10,7 @@ use crate::marks::{self, Marks, Stencils};
 use crate::mech::{Drive, Mech, Piece};
 use crate::places::Own;
 use crate::scars::Scars;
+use crate::shadows::Shapes;
 use crate::shape::Shape;
 use crate::sky::{self, SkyImages};
 use crate::surfaces::{self, BattleMaterial, ColonyMaterial, Livery, Textures};
@@ -71,12 +72,18 @@ pub struct Models {
     prepared: Vec<AssetId<Gltf>>,
     pictures: bool,
     ready: bool,
-    /// Mechs that were worked out before anybody needs them, the newest last.
+    /// The mechs of this fight, worked out before they are needed.
     foreseen: Vec<(Worn, Arc<Plan>)>,
 }
 
 /// All that a mech is made of and wears.
-type Worn = (Kit, [Livery; ZONES], Marks, Extras);
+pub type Worn = (Kit, [Livery; ZONES], Marks, Extras);
+
+/// Whether the only difference is how many wins are painted on. From the first one on that is only another picture.
+fn only_won_more(one: &Worn, other: &Worn) -> bool {
+    let bare = |marks: &Marks| Marks { wins: marks.wins.min(1), ..marks.clone() };
+    (&one.0, &one.1, &one.3, bare(&one.2)) == (&other.0, &other.1, &other.3, bare(&other.2))
+}
 
 /// A mech that only has to be put up: everything that takes long about it is done, and its meshes and paints are on
 /// their way to the graphics card.
@@ -368,6 +375,7 @@ pub struct Workshop<'w> {
     cloth: ResMut<'w, Assets<ClothMaterial>>,
     battle: ResMut<'w, Assets<BattleMaterial>>,
     pub scars: ResMut<'w, Scars>,
+    shadows: ResMut<'w, Shapes>,
 }
 
 /// A piece of a mech, and about what color it is from afar.
@@ -495,20 +503,50 @@ impl Workshop<'_> {
         owner
     }
 
-    /// Works out a mech that is needed in the middle of a fight, so that [`Workshop::mech`] only has to put it up then.
-    /// [`Workshop::fetch`] has to say yes first.
-    pub fn foresee(&mut self, liveries: &[Livery; ZONES], kit: &Kit, marks: &Marks, extras: &Extras) {
-        /// An ace has as many.
-        const KEPT: usize = 3;
-        let worn = (*kit, *liveries, marks.clone(), *extras);
-        let known = self.models.foreseen.iter().position(|(known, _)| *known == worn);
-        let plan = match known {
-            Some(at) => self.models.foreseen.remove(at).1,
-            None => Arc::new(self.plan(&worn)),
-        };
-        self.models.foreseen.push((worn, plan));
-        let old = self.models.foreseen.len().saturating_sub(KEPT);
-        self.models.foreseen.drain(..old);
+    /// Works out all mechs that a fight may need, so that [`Workshop::mech`] only has to put them up then. That is most
+    /// of the work, too much for the middle of a fight. Forgets all others. Says no as long as the models of some are
+    /// still being loaded, and then wants to be asked again.
+    pub fn foresee(&mut self, wanted: &[Worn]) -> bool {
+        // Counted, so that all of them are asked for and load at once.
+        let late = wanted.iter().filter(|(kit, ..)| !self.fetch(kit)).count();
+        let mut before = std::mem::take(&mut self.models.foreseen);
+        let mut foreseen: Vec<(Worn, Arc<Plan>)> = Vec::with_capacity(wanted.len());
+        for worn in wanted {
+            if foreseen.iter().any(|(known, _)| known == worn) || !self.fetch(&worn.0) {
+                continue;
+            }
+            let known = before.iter().position(|(known, _)| known == worn);
+            let known = known.or_else(|| before.iter().position(|(known, _)| only_won_more(known, worn)));
+            let plan = match known.map(|at| before.swap_remove(at)) {
+                Some((known, plan)) => {
+                    if known != *worn {
+                        self.repaint(&plan, &worn.2);
+                    }
+                    plan
+                }
+                None => Arc::new(self.plan(worn)),
+            };
+            for part in &plan.parts {
+                let casts = part.drawn.iter().filter(|(_, _, is_marking)| !is_marking);
+                let mut casts: Vec<_> = casts.map(|(mesh, ..)| mesh.id()).collect();
+                casts.sort_unstable();
+                self.shadows.of(&casts, &mut self.meshes);
+            }
+            foreseen.push((worn.clone(), plan));
+        }
+        self.models.foreseen = foreseen;
+        late == 0
+    }
+
+    /// Puts other markings on a mech that has the same ones otherwise. Whoever wears it shows them a few frames later.
+    fn repaint(&mut self, plan: &Plan, marks: &Marks) {
+        let picture = self.models.stencils.as_mut().and_then(|stencils| stencils.picture_later(marks, &self.assets));
+        let markings = plan.parts.iter().flat_map(|part| &part.drawn).filter(|(_, _, is_marking)| *is_marking);
+        for paint in markings.map(|(_, paint, _)| paint).collect::<HashSet<_>>() {
+            if let Some(mut paint) = self.battle.get_mut(paint) {
+                paint.base.base_color_texture.clone_from(&picture);
+            }
+        }
     }
 
     fn plan(&mut self, (kit, liveries, marks, extras): &Worn) -> Plan {

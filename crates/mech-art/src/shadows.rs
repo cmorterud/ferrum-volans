@@ -38,6 +38,28 @@ pub(crate) struct Shapes {
     made: HashMap<Vec<AssetId<Mesh>>, Option<Handle<Mesh>>>,
 }
 
+impl Shapes {
+    /// The shape for a thing of these meshes, sorted, which is worked out once. Do that early for what first shows in
+    /// the middle of a fight: all those of a mech together take most of a frame.
+    pub(crate) fn of(&mut self, parts: &[AssetId<Mesh>], meshes: &mut Assets<Mesh>) -> Option<Handle<Mesh>> {
+        if let Some(known) = self.made.get(parts) {
+            return known.clone();
+        }
+        let shape = simple(parts.iter().filter_map(|mesh| meshes.get(*mesh))).map(|simple| {
+            let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |all| all.len() / 3);
+            let before: usize = parts.iter().filter_map(|mesh| meshes.get(*mesh)).map(triangles).sum();
+            debug!("a shadow of {} triangles for a model of {before}", triangles(&simple));
+            meshes.add(simple)
+        });
+        self.made.insert(parts.to_vec(), shape.clone());
+        shape
+    }
+}
+
+/// What gives new things their shapes. Before it has, they still cast shadows of their own.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TakeOver;
+
 /// Something newly drawn that would cast its own shadow.
 type New = (
     Added<Mesh3d>,
@@ -85,18 +107,11 @@ pub(crate) fn take_over(
     for ((parent, _), (place, mut parts)) in things {
         parts.sort_unstable_by_key(|(_, mesh)| *mesh);
         let of: Vec<_> = parts.iter().map(|(_, mesh)| *mesh).collect();
-        let shape = shapes.made.entry(of.clone()).or_insert_with(|| {
-            let simple = simple(of.iter().filter_map(|mesh| meshes.get(*mesh)))?;
-            let triangles = |mesh: &Mesh| mesh.indices().map_or(0, |all| all.len() / 3);
-            let before: usize = of.iter().filter_map(|mesh| meshes.get(*mesh)).map(triangles).sum();
-            debug!("a shadow of {} triangles for a model of {before}", triangles(&simple));
-            Some(meshes.add(simple))
-        });
-        let Some(shape) = shape else { continue };
+        let Some(shape) = shapes.of(&of, &mut meshes) else { continue };
         for (part, _) in parts {
             commands.entity(part).insert(NotShadowCaster);
         }
-        let shape = (Caster, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), RenderLayers::layer(LAYER));
+        let shape = (Caster, Mesh3d(shape), MeshMaterial3d(paint.clone()), RenderLayers::layer(LAYER));
         commands.spawn((shape, place, ChildOf(parent)));
     }
 }

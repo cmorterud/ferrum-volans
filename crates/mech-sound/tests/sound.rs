@@ -43,7 +43,7 @@ fn with_engine(engine: EngineLevel) -> Levels {
 
 #[test]
 fn every_sound_is_heard_and_ends_in_silence() {
-    for (index, sound) in Sound::ALL.into_iter().enumerate() {
+    for (index, sound) in Sound::ALL.iter().copied().enumerate() {
         assert_eq!(sound as usize, index, "the list is in order");
         for clip in BANK.versions(sound) {
             let peak = clip.iter().fold(0.0_f32, |most, sample| most.max(sample.abs()));
@@ -96,7 +96,7 @@ fn a_storm_of_sounds_stays_within_limits() {
     mixer.set(with_engine(EngineLevel { idle: 1.0, burn: 1.0, lift: 1.0, charge: 1.0, after: 1.0, air: 1.0 }));
     let mut samples = Vec::new();
     for turn in 0..60 {
-        for sound in Sound::ALL {
+        for &sound in Sound::ALL {
             mixer.play(Play::here(sound));
             mixer.play(Play::at(sound, [turn as f32 * 7.0 - 200.0, 10.0, -90.0]));
         }
@@ -113,7 +113,7 @@ fn a_storm_of_sounds_stays_within_limits() {
 fn the_players_own_sounds_are_never_lost_in_a_crowd() {
     let mut mixer = ready();
     for turn in 0..200 {
-        for sound in Sound::ALL {
+        for &sound in Sound::ALL {
             mixer.play(Play::at(sound, [30.0, 0.0, -(turn as f32)]));
         }
         run(&mut mixer, 0.01);

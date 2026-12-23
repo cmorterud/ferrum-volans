@@ -69,6 +69,9 @@ pub enum Sound {
     Gather,
     Discharge,
     Shock,
+    /// Thin ice: a crack that runs away through it, and a plate of it giving way.
+    IceCrack,
+    IceBreak,
 }
 
 /// How one kind of sound behaves in the mix.
@@ -105,7 +108,8 @@ const fn menu(level: f32) -> Manner {
 }
 
 impl Sound {
-    pub const ALL: [Self; 41] = [
+    /// A slice, so that nobody has to count: two sounds added side by side don't conflict over a number.
+    pub const ALL: &'static [Self] = &[
         Self::Step,
         Self::Jump,
         Self::Landing,
@@ -147,6 +151,8 @@ impl Sound {
         Self::Gather,
         Self::Discharge,
         Self::Shock,
+        Self::IceCrack,
+        Self::IceBreak,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -181,6 +187,8 @@ impl Sound {
             Self::Crumple => manner(0.6, 0.04, 6, 1.2),
             Self::Snap => manner(0.5, 0.05, 3, 1.0),
             Self::Rubble => manner(0.75, 0.06, 3, 1.4),
+            Self::IceCrack => manner(0.6, 0.05, 4, 1.6),
+            Self::IceBreak => manner(0.95, 0.09, 3, 2.2),
             Self::PowerUp => manner(0.5, 0.2, 2, 2.0),
             Self::Gather => manner(0.8, 1.0, 1, 5.0),
             Self::Discharge => great(1.2, 1, (0.5, 0.8)),
@@ -196,8 +204,16 @@ impl Sound {
     /// How many versions of it there are.
     fn versions(self) -> u32 {
         match self {
-            Self::Missile | Self::Gun | Self::Round | Self::Armor | Self::Blast | Self::Crumple | Self::Step => 5,
-            Self::Cannon | Self::Shell | Self::QuickBoost | Self::PlasmaBlast | Self::BigBlast | Self::FuelTank => 3,
+            Self::Missile | Self::Gun | Self::Round | Self::Armor | Self::Blast | Self::Crumple | Self::Step | Self::IceCrack => {
+                5
+            }
+            Self::Cannon
+            | Self::Shell
+            | Self::QuickBoost
+            | Self::PlasmaBlast
+            | Self::BigBlast
+            | Self::FuelTank
+            | Self::IceBreak => 3,
             Self::Landing | Self::Thunder | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
         }
@@ -245,6 +261,8 @@ impl Sound {
             Self::Go => 1.3,
             Self::Bell => 3.4,
             Self::Pour => 6.5,
+            Self::IceCrack => 1.3,
+            Self::IceBreak => 2.6,
         }
     }
 
@@ -544,6 +562,28 @@ impl Sound {
                 sheet.rise(0.6, (140.0, 1_500.0, 0.35), (0.25, 0.4));
                 sheet.drive(1.4);
             }
+            // A sheet of ice carries high notes faster than low ones, so a crack far along it is heard as a chirp
+            // that falls.
+            Self::IceCrack => {
+                sheet.crack(0.9, 0.003);
+                sheet.tone(0.75, |age| slide(age, 2_900.0 * tone, 150.0, 0.035), (0.001, 0.2), 0.5);
+                sheet.ring(0.3, 1_150.0 * tone, 7, 0.06);
+                sheet.drop(0.6, (130.0, 52.0, 0.03), (0.002, 0.1));
+                sheet.crackle(0.45, 70.0, 0.25);
+                sheet.drive(1.3);
+                sheet.echo(0.15, 0.42);
+            }
+            Self::IceBreak => {
+                sheet.crack(1.0, 0.007);
+                sheet.tone(0.6, |age| slide(age, 1_900.0 * tone, 62.0, 0.06), (0.001, 0.4), 0.8);
+                sheet.drop(1.4, (105.0 * tone, 29.0, 0.07), (0.002, 0.32));
+                sheet.rush(1.4, (4_200.0, 300.0, 0.22), (0.003, 0.3));
+                sheet.ring(0.35, 860.0 * tone, 11, 0.14);
+                sheet.crackle(1.3, 210.0, 0.7);
+                sheet.rumble(0.9, 0.7);
+                sheet.drive(2.0);
+                sheet.echo(0.19, 0.38);
+            }
         }
         if !self.manner().cue {
             sheet.open_up();
@@ -742,7 +782,7 @@ impl Bank {
     /// Takes a moment: do it on a thread of its own.
     pub fn new() -> Self {
         let make = |sound: Sound| (0..sound.versions()).map(|version| sound.make(version)).collect();
-        Self { clips: Sound::ALL.into_iter().map(make).collect() }
+        Self { clips: Sound::ALL.iter().copied().map(make).collect() }
     }
 
     /// The versions of one sound.

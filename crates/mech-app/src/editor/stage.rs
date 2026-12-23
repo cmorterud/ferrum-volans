@@ -4,9 +4,10 @@ use super::photo::Photo;
 use super::{Editor, Mark, Worn, open};
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::design::Designs;
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::Slot;
+use mech_sim::{Slot, Weapon};
 
 /// Up and down no further than this, in radians.
 const STEEPEST: f32 = 1.2;
@@ -61,6 +62,15 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
     }
 }
 
+/// The same for a mech with a coil over its shoulder, which stands higher than any other.
+fn taller(slot: Option<Slot>) -> [f32; 4] {
+    match slot {
+        Some(Slot::RightHand | Slot::LeftHand) => [64.0, 9.0, 40.0, 14.0],
+        None => [36.0, 5.0, 44.0, 11.8],
+        slot => best(slot),
+    }
+}
+
 /// The same for a mark.
 fn close(mark: Mark) -> [f32; 4] {
     match mark {
@@ -87,6 +97,7 @@ fn beside(worn: Worn) -> [f32; 4] {
 fn orbit(
     time: Res<Time<Real>>,
     editor: Res<Editor>,
+    designs: Res<Designs>,
     stage: Res<Stage>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut view: Local<View>,
@@ -94,6 +105,7 @@ fn orbit(
     let [yaw, pitch, distance, height] = match (editor.mark(), editor.worn()) {
         (Some(mark), _) => close(mark),
         (_, Some(worn)) => beside(worn),
+        _ if designs.shown(editor.who).loadout.weapon(Slot::RightHand) == Weapon::Coil => taller(editor.slot()),
         _ => best(editor.slot()),
     };
     let goal = View {

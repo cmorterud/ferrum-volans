@@ -185,6 +185,10 @@ impl World {
                 let rig = &self.rigs[index];
                 let braced = mech.beam.map(|_| rig.braced());
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
+                if let Some(breach) = &self.arena.breach {
+                    let (at, velocity) = (&mut mech.position, &mut mech.velocity);
+                    breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
+                }
                 mech.step(input, tuning, &mut ground, |kind| {
                     if let EventKind::Landed { speed } = kind {
                         landed.push((index, speed));

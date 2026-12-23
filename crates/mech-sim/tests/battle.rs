@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World,
-    fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon,
+    World, fp_int,
 };
 
 fn battle(full: usize, light: usize) -> World {
@@ -154,6 +154,25 @@ fn steam_lifts_a_light_mech() {
         troops(&world)[0].position.y
     });
     assert!(highest.max().unwrap() > 40);
+}
+
+#[test]
+fn the_hole_in_the_drum_pulls_a_light_mech_along() {
+    let mut world = World::for_battle(Place::Drum.arena(), Tuning::default(), [&[], &[]], 1);
+    let breach = world.arena.breach.unwrap();
+    world.tuning.troop_speed = Fp::ZERO;
+    let away = |world: &World| (troops(world)[0].position.flat() - breach.at).length();
+    let start = Vec2Fp::new(breach.at.x, breach.at.z + fp_int(130));
+    let troop = troop(&mut world, 0);
+    troop.position = Vec3Fp::ZERO.with_flat(start);
+    for _ in 0..600 {
+        world.step(&[]);
+    }
+    assert!((away(&world) - fp_int(130)).abs() < 1, "nothing pulls before it opens");
+    for _ in 0..420 {
+        world.step(&[]);
+    }
+    assert!(away(&world) < 90, "{}", away(&world));
 }
 
 #[test]

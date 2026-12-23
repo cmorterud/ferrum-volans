@@ -6,13 +6,15 @@ use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::props::{Ground, PropState};
+use crate::troops::Battle;
 use crate::tuning::Tuning;
+use crate::units::Size;
 use std::sync::Arc;
 
 /// Something that happened during a step, for effects and sound. Never read by the simulation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Event {
-    /// Which mech, by its place in [`World::mechs`].
+    /// Which mech, by its place in [`World::mechs`], or in a battle a light one, by [`World::unit`].
     pub mech: usize,
     pub kind: EventKind,
 }
@@ -72,6 +74,10 @@ pub enum EventKind {
         damage: Fp,
         by: usize,
     },
+    /// Lightning struck this mech, which had sunk into a storm, and threw it back up.
+    Struck {
+        damage: Fp,
+    },
     Staggered,
     Destroyed {
         by: usize,
@@ -100,6 +106,8 @@ pub struct World {
     pub tuning: Tuning,
     pub arena: Arc<Arena>,
     pub mechs: Vec<Mech>,
+    /// The light mechs and how it stands, if this is a battle and not a duel.
+    pub battle: Option<Battle>,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
@@ -127,6 +135,7 @@ impl World {
             tuning,
             arena: Arc::new(arena),
             mechs,
+            battle: None,
             props,
             projectiles: Vec::new(),
             next_id: 0,
@@ -151,13 +160,18 @@ impl World {
         self.events.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
-        let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
+        let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
+        let pressed = |(mech, input): (&Mech, &Input)| input.buttons.has(Buttons::SWITCH) && !mech.held.has(Buttons::SWITCH);
+        let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed).collect();
         let mut smashed = Vec::new();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
-                self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, mech));
+                self.arena
+                    .vents
+                    .iter()
+                    .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
-                let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
+                let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let tuning = &self.rigs[index].body;
                 mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
@@ -167,7 +181,9 @@ impl World {
             self.break_prop(prop, way, by);
         }
         self.burn_fuses();
-        self.fight(inputs, &before);
+        self.strike_the_fallen();
+        self.march();
+        self.fight(inputs, &switches, &before);
         self.tick += 1;
     }
 
@@ -180,7 +196,8 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        for param in Tuning::PARAMS {
+        // The numbers of battles mean nothing in a duel.
+        for param in Tuning::PARAMS.iter().filter(|param| param.group != "battle" || self.battle.is_some()) {
             sum.fp(param.get(&self.tuning));
         }
         sum.add(i64::from(self.next_id));
@@ -199,6 +216,9 @@ impl World {
         for PropState { damage, broken, fuse, lit_by } in &self.props {
             sum.fp(*damage);
             sum.add(i64::from(*broken) << 32 | i64::from(*fuse) << 8 | i64::from(*lit_by));
+        }
+        if let Some(battle) = &self.battle {
+            battle.add_to(&mut sum);
         }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.
@@ -304,20 +324,20 @@ fn staggered(input: Input) -> Input {
 }
 
 /// FNV-1a, a byte at a time. Small, and pinned here so that no library update can change it.
-struct Checksum(u64);
+pub(crate) struct Checksum(u64);
 
 impl Checksum {
     fn new() -> Self {
         Self(0xCBF2_9CE4_8422_2325)
     }
 
-    fn add(&mut self, value: i64) {
+    pub fn add(&mut self, value: i64) {
         for byte in value.to_le_bytes() {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
         }
     }
 
-    fn fp(&mut self, value: Fp) {
+    pub fn fp(&mut self, value: Fp) {
         self.add(i64::from(value.to_bits()));
     }
 
@@ -326,7 +346,7 @@ impl Checksum {
         value.bytes().for_each(|byte| self.add(i64::from(byte)));
     }
 
-    fn vec3(&mut self, value: Vec3Fp) {
+    pub fn vec3(&mut self, value: Vec3Fp) {
         self.fp(value.x);
         self.fp(value.y);
         self.fp(value.z);

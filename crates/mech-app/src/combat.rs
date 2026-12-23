@@ -7,7 +7,7 @@ use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::effects::soft_spot;
 use crate::look::{self, Style};
-use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
+use crate::sim::{Happened, Shown, Sim, Team, step, vec3};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
@@ -31,18 +31,21 @@ fn trail_life(weapon: Weapon) -> f32 {
     }
 }
 
-/// The colours of each side: what is yours is blue, and what is coming for you is red.
+/// The colours of each side: what is yours is blue, what your friends fire is a paler teal, and what is
+/// coming for you is red.
 pub struct Side {
     pub hot: Vec3,
     pub plasma: Vec3,
     smoke: Vec3,
 }
 
-pub fn side(owner: usize) -> Side {
-    if owner == PLAYER {
-        Side { hot: Vec3::new(0.5, 1.7, 4.6), plasma: Vec3::new(0.25, 3.0, 2.2), smoke: Vec3::new(0.62, 0.7, 0.82) }
-    } else {
-        Side { hot: Vec3::new(5.0, 0.75, 0.3), plasma: Vec3::new(4.2, 0.4, 2.4), smoke: Vec3::new(0.8, 0.66, 0.6) }
+pub fn side(team: Team) -> Side {
+    match team {
+        Team::Own => Side { hot: Vec3::new(0.5, 1.7, 4.6), plasma: Vec3::new(0.25, 3.0, 2.2), smoke: Vec3::new(0.62, 0.7, 0.82) },
+        Team::Friend => {
+            Side { hot: Vec3::new(0.3, 1.5, 1.9), plasma: Vec3::new(0.2, 1.8, 1.0), smoke: Vec3::new(0.6, 0.7, 0.74) }
+        }
+        Team::Foe => Side { hot: Vec3::new(5.0, 0.75, 0.3), plasma: Vec3::new(4.2, 0.4, 2.4), smoke: Vec3::new(0.8, 0.66, 0.6) },
     }
 }
 
@@ -50,7 +53,7 @@ pub fn side(owner: usize) -> Side {
 struct Trail {
     id: u32,
     weapon: Weapon,
-    owner: usize,
+    team: Team,
     points: VecDeque<(Vec3, f32)>,
 }
 
@@ -329,7 +332,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     for event in &world.events {
         if let EventKind::Launched { id, weapon, at, .. } = event.kind {
             let points = VecDeque::from([(vec3(at), now - 1.0 / TICKS_PER_SECOND as f32)]);
-            combat.trails.push(Trail { id, weapon, owner: event.mech, points });
+            combat.trails.push(Trail { id, weapon, team: sim.team(event.mech), points });
         }
         // Up to where it ended, which is never where a tick left it.
         if let EventKind::Hit { id, at, .. } | EventKind::Burst { id, at, .. } = event.kind
@@ -370,7 +373,13 @@ fn glowing(mech: &Mech, shown: Vec3) -> impl Iterator<Item = (Slot, Vec3)> {
 /// Burning powder, whoever fires it.
 const POWDER: Vec3 = Vec3::new(3.2, 1.9, 0.7);
 
-fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, shown: Res<Shown>, look: Res<look::Look>) {
+fn react(
+    mut happened: MessageReader<Happened>,
+    mut combat: ResMut<Combat>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    look: Res<look::Look>,
+) {
     // The detailed look has its own for each weapon and surface, in strikes.rs.
     let detailed = look.shown == Style::Art;
     for Happened(event) in happened.read() {
@@ -378,7 +387,7 @@ fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, show
             EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } if detailed => {}
             EventKind::Launched { weapon, at, direction, .. } => {
                 let (at, way) = (vec3(at), vec3(direction));
-                let colors = side(event.mech);
+                let colors = side(sim.team(event.mech));
                 match weapon {
                     Weapon::Cannon => combat.muzzle(at, way, 2.2, colors.hot),
                     Weapon::Missile => combat.muzzle(at, -way, 0.45, Vec3::new(3.0, 1.4, 0.5)),
@@ -387,11 +396,18 @@ fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, show
                     Weapon::Shell => combat.muzzle(at, way, 2.6, POWDER),
                 }
             }
-            EventKind::Hit { weapon, at, by, .. } => blast(&mut combat, weapon, vec3(at), by, 1.0),
-            EventKind::Burst { weapon, at, .. } => blast(&mut combat, weapon, vec3(at), event.mech, 0.75),
+            EventKind::Hit { weapon, at, by, .. } => blast(&mut combat, weapon, vec3(at), sim.team(by), 1.0),
+            EventKind::Burst { weapon, at, .. } => blast(&mut combat, weapon, vec3(at), sim.team(event.mech), 0.75),
             EventKind::Staggered => {
                 let at = shown.0[event.mech].position + Vec3::Y * 10.0;
                 combat.explode(at, 1.5, Vec3::new(3.0, 2.6, 1.6));
+            }
+            // A light mech goes up in one blast. The detailed look has its own.
+            EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
+                if !detailed {
+                    let at = shown.0[event.mech].position + Vec3::Y * 6.0;
+                    combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
+                }
             }
             EventKind::Destroyed { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 9.0;
@@ -408,8 +424,8 @@ fn react(mut happened: MessageReader<Happened>, mut combat: ResMut<Combat>, show
     }
 }
 
-fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, owner: usize, size: f32) {
-    let colors = side(owner);
+fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, team: Team, size: f32) {
+    let colors = side(team);
     match weapon {
         Weapon::Cannon => combat.explode(at, 1.7 * size, colors.hot),
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
@@ -513,7 +529,7 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
                         life: 0.14,
                         from: 0.3,
                         to: 0.12,
-                        color: side(index).hot,
+                        color: side(sim.team(index)).hot,
                         solid: 1.0,
                         kind: Look::Spark,
                     });
@@ -647,7 +663,7 @@ fn draw(
         // Not from before it left the barrel.
         let at = vec3(shot.position) - velocity * behind.min((f32::from(shot.age)) / TICKS_PER_SECOND as f32);
         let way = velocity.normalize_or(Vec3::Z);
-        let colors = side(usize::from(shot.owner));
+        let colors = side(sim.team(usize::from(shot.owner)));
         match shot.weapon {
             Weapon::Cannon => {
                 let long = (velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32).min(46.0);
@@ -696,9 +712,26 @@ fn draw(
             let windup = f32::from(mech.weapons[slot.mount()].windup);
             let whole = sim.world.rig(index).weapons[slot.mount()].cannon_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (windup / whole.max(1.0)).min(1.0);
-            let hot = side(index).hot;
+            let hot = side(sim.team(index)).hot;
             glow.spot(at, 2.0 + 7.0 * full, view, hot.extend(1.0) * (0.4 + 0.9 * full));
             glow.spot(at, 1.0 + 2.6 * full, view, Vec4::splat(4.0));
+        }
+    }
+    for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
+        let unit = sim.world.mechs.len() + index;
+        let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));
+        if troop.gun.windup > 0 {
+            // Its lance fills for as long as there is to get out of the way.
+            let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
+            let end = vec3(troop.muzzle()) - vec3(troop.position) + at;
+            glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
+            glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
+        }
+        if !troop.grounded {
+            // It comes down on its thrusters.
+            let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+            glow.stripe(at - Vec3::Y * 9.0 * flicker, at + Vec3::Y * 3.0, (0.4, 2.4), (0.1, 0.8), view, (hot * 0.1, hot));
         }
     }
     for particle in &combat.particles {
@@ -716,7 +749,7 @@ fn draw(
 
 fn draw_trail(trail: &Trail, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
     let life = trail_life(trail.weapon);
-    let colors = side(trail.owner);
+    let colors = side(trail.team);
     // How old each end of a piece is, 0 new to 1 gone. Points from the tick still being drawn
     // toward are in the future, and wait.
     let age = |when: f32| ((now - when) / life).clamp(0.0, 1.0);

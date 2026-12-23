@@ -1,7 +1,7 @@
 //! Decides what is heard: turns what happens in the simulation into sounds and engine levels.
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, Sound};
-use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{Event, EventKind, Fp, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World};
 
 /// Metres walked from one footfall to the next.
 const PACE: f32 = 6.5;
@@ -49,8 +49,9 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
     }
 }
 
-/// How much heavier than usual this mech's weapon is: 1 for a plain one of its kind.
-fn heaviness(world: &World, mech: usize, mount: usize, weapon: Weapon) -> f32 {
+/// How much heavier than usual a weapon is that does this much damage: 1 for a plain one of its kind. A
+/// light mech's is weighed the same way.
+fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
     let damage = |tuning: &Tuning| {
         float(match weapon {
             Weapon::Cannon => tuning.cannon_damage,
@@ -60,7 +61,13 @@ fn heaviness(world: &World, mech: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Shell => tuning.shell_damage,
         })
     };
-    let ratio = damage(&world.rig(mech).weapons[mount]) / damage(&world.tuning).max(1.0);
+    let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
+    {
+        Some(Troop { kind: TroopKind::Lancer, .. }) => float(world.tuning.lance_damage),
+        Some(Troop { kind: TroopKind::Rocketeer, .. }) => float(world.tuning.rocket_damage),
+        None => damage(&world.rig(unit).weapons[mount]),
+    };
+    let ratio = own / damage(&world.tuning).max(1.0);
     ratio.clamp(0.4, 3.0).sqrt()
 }
 
@@ -84,10 +91,10 @@ impl Director {
 
     /// What one event sounds like, from here.
     pub fn hear(&self, world: &World, event: &Event, ears: &Ears) -> Vec<Play> {
-        let mech = &world.mechs[event.mech];
+        let unit = world.unit(event.mech);
         let mine = event.mech == self.me;
         // The player's own mech is always right here, wherever the camera has fallen back to.
-        let place = |sound: Sound| if mine { Play::here(sound) } else { Play::at(sound, ears.offset(mech.middle())) };
+        let place = |sound: Sound| if mine { Play::here(sound) } else { Play::at(sound, ears.offset(unit.middle())) };
         let there = |sound: Sound, at: Vec3Fp| Play::at(sound, ears.offset(at));
         let only_mine = |sound: Sound| if mine { vec![Play::here(sound)] } else { Vec::new() };
         match event.kind {
@@ -107,6 +114,10 @@ impl Director {
             EventKind::LockedOn { .. } => only_mine(Sound::LockedOn),
             EventKind::CannonWindup => {
                 // Drawn out to end as the shot leaves, however long this one takes.
+                let Some(mech) = world.mechs.get(event.mech) else {
+                    let lance = float(world.tuning.lance_windup).max(0.05);
+                    return vec![place(Sound::CannonCharge).pitch((0.27 / lance).clamp(0.3, 2.0)).level(0.6)];
+                };
                 let cannon = (mech.weapons.iter().enumerate())
                     .filter(|(mount, _)| mech.loadout.weapon(Slot::MOUNTS[*mount]) == Weapon::Cannon)
                     .map(|(_, mount)| f32::from(mount.windup) / TICKS_PER_SECOND as f32)
@@ -126,6 +137,16 @@ impl Director {
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
+            // A clap of thunder, right on top of it.
+            EventKind::Struck { .. } => {
+                vec![
+                    place(Sound::BigBlast).level(1.3).pitch(0.7),
+                    place(Sound::Stagger),
+                    place(Sound::Destroyed).level(0.5).pitch(0.6),
+                ]
+            }
+            // A light mech goes up in one blast, not in a row of them.
+            EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
@@ -199,13 +220,13 @@ impl Director {
         // The player's first, and then the nearest.
         let mut others: Vec<_> = (world.mechs.iter().enumerate())
             .filter(|(index, _)| *index != self.me)
-            .map(|(index, mech)| (engine(world, index), ears.offset(mech.middle())))
+            .map(|(index, mech)| (index, ears.offset(mech.middle())))
             .collect();
         let far = |offset: &Offset| dot(*offset, *offset);
         others.sort_by(|a, b| far(&a.1).total_cmp(&far(&b.1)));
         levels.engines[0] = (engine(world, self.me), None);
-        for (slot, (level, offset)) in levels.engines[1..MOST_ENGINES].iter_mut().zip(others) {
-            *slot = (level, Some(offset));
+        for (slot, (index, offset)) in levels.engines[1..MOST_ENGINES].iter_mut().zip(others) {
+            *slot = (engine(world, index), Some(offset));
         }
 
         let me = floats(world.mechs[self.me].middle());

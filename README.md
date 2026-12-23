@@ -4,6 +4,7 @@ A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, or in the wreck
 of a warship on an ice moon. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
 
@@ -18,7 +19,7 @@ The first build takes several minutes, because it builds the engine too.
 
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
-- **Deploy** picks the place, and whether an enemy is there. Without one it is **free roam**: your mech has the
+- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture.
@@ -36,6 +37,7 @@ place picked last, are kept in `garage/settings.toml`.
 | Missile barrage | Right click | X |
 | Plasma volley | Q | Y |
 | View follows the target, on and off | F or middle click | R3 |
+| Next target, from left to right | T or the wheel | D-pad right |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -75,6 +77,23 @@ What is coloured breaks, and stays broken until a restart:
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
 
+## Battles
+
+`cargo run --release -- --battle` skips the menu and starts one. There are three full mechs and fifteen light ones on
+each side, and bots drive all but yours. Blue marks are friends and red ones enemies, the large ones full mechs. Your own shots
+are bright blue, your friends' a paler teal, and the enemy's red.
+
+- Each side has a **strength** of 200, in the bars at the top. A light mech lost costs 1 and a full one 4. The side that
+  gets to 0 loses. Until then whoever is destroyed comes back, the light ones from above, in waves.
+- **Light mechs** walk, never dash, and have one weapon and thin armor. Most have a lance: it glows for a good half
+  second, and then fires a bolt that hurts. Every third squad has a rack of four rockets instead. They come on in squads of five,
+  spread out in an arc, and take turns to fire, so a crowd of them is a rhythm to dodge and not a wall.
+- A laser bolt goes on through the light mechs it destroys, a missile barrage shares itself out over a crowd, and an
+  afterburner launch goes straight through them.
+- Shots pass through friends, and blasts spare them.
+
+`--battle-of 4x30` sets how many full and how many light mechs each side has.
+
 ## Where you fight
 
 The menu has a picture of each, and N goes on to the next in the middle of a game. `cargo run --release -- --arena shipfall`
@@ -85,6 +104,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **refinery**: decks on stilts over the storms of a giant planet, held up in part by gasbags. There is no ground.
+  Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
+  so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy
+  and throws you back up over the edge.
 
 ## Build a mech
 
@@ -140,7 +163,10 @@ cargo run --release -- --autotest 30 --no-vsync
 
 `--shots FOLDER` saves pictures along the way, stepping one tick a frame so that they repeat.
 `--only-shots` with it draws nothing but those pictures, which is far quicker without a graphics card.
+`--every 2` with it saves one at every second tick, which makes a film of 30 frames a second, and
+`--from 3000` leaves out what comes before that tick.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
+With `--battle` a bot drives your mech from the first moment.
 
 To see what a frame's time goes on:
 
@@ -191,6 +217,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat.
+- A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
+  `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
+  number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
+  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
@@ -207,6 +237,7 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
+cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 

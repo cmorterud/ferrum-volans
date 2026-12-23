@@ -2,8 +2,8 @@
 
 use crate::arena::{Arena, Solid};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, per_tick};
-use crate::mech;
 use crate::props::Ground;
+use crate::units::Size;
 
 /// The furthest one check moves the body. Less than its radius, so it can't skip past a wall.
 const LONGEST_MOVE: Fp = Fp::lit("2");
@@ -35,6 +35,7 @@ pub fn advance(
     }
 
     // Then up or down.
+    let size = ground.size;
     let start = position.y;
     let at = position.flat();
     let mut next = start + per_tick(velocity.y);
@@ -46,8 +47,8 @@ pub fn advance(
     let support = below.0;
     if velocity.y > 0 {
         for (solid, _) in ground.arena.standing(ground.props) {
-            if solid.min.y >= start + mech::HEIGHT && next + mech::HEIGHT > solid.min.y && solid.under(at, mech::RADIUS) {
-                next = solid.min.y - mech::HEIGHT;
+            if solid.min.y >= start + size.height && next + size.height > solid.min.y && solid.under(at, size.radius) {
+                next = solid.min.y - size.height;
                 velocity.y = Fp::ZERO;
             }
         }
@@ -85,44 +86,46 @@ fn slow_down(ground: &Ground, velocity: &mut Vec3Fp) {
 pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp, step_height: Fp) {
     let mut at = position.flat();
     let mut heading = velocity.flat();
+    let size = ground.size;
     // Twice, so that being pushed off one wall into another in a corner settles.
     for _ in 0..2 {
         for solid in &ground.arena.solids {
-            push_out(solid, position.y, step_height, &mut at, &mut heading);
+            push_out(solid, size, position.y, step_height, &mut at, &mut heading);
         }
         for (index, prop) in ground.arena.props().iter().enumerate() {
-            if ground.props[index].broken || !in_the_way(&prop.solid, position.y, step_height, at) {
+            if ground.props[index].broken || !in_the_way(&prop.solid, size, position.y, step_height, at) {
                 continue;
             }
             // The speed straight into it is what counts, so that a mech can slide along a stack.
             let into = heading.dot((prop.solid.nearest(at) - at).normalized());
             if !ground.smash(Some(index), into, velocity.with_flat(heading)) {
-                push_out(&prop.solid, position.y, step_height, &mut at, &mut heading);
+                push_out(&prop.solid, size, position.y, step_height, &mut at, &mut heading);
             }
         }
     }
-    keep_inside(ground.arena, &mut at, &mut heading);
+    keep_inside(ground.arena, size.radius, &mut at, &mut heading);
     *position = position.with_flat(at);
     *velocity = velocity.with_flat(heading);
 }
 
-/// The highest top no higher than `reach` under a mech standing at `at`, and which prop that is
+/// The highest top no higher than `reach` under a body standing at `at`, and which prop that is
 /// if it is one. Of several as high, one that doesn't break.
 fn support(ground: &Ground, at: Vec2Fp, reach: Fp) -> (Fp, Option<usize>) {
-    let tops = ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, mech::RADIUS));
+    let tops =
+        ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
     let floor = (Fp::ZERO, None);
     tops.map(|(solid, prop)| (solid.max.y, prop)).chain([floor]).max_by_key(|(top, prop)| (*top, prop.is_none())).unwrap_or(floor)
 }
 
-/// Whether a mech standing at `at` is in this block, and can't step over or pass under it.
-fn in_the_way(solid: &Solid, feet: Fp, step_height: Fp, at: Vec2Fp) -> bool {
+/// Whether a body of this size standing at `at` is in this block, and can't step over or pass under it.
+fn in_the_way(solid: &Solid, size: Size, feet: Fp, step_height: Fp, at: Vec2Fp) -> bool {
     let passes_over = solid.max.y <= feet + step_height;
-    let passes_under = solid.min.y >= feet + mech::HEIGHT;
-    !passes_over && !passes_under && solid.under(at, mech::RADIUS)
+    let passes_under = solid.min.y >= feet + size.height;
+    !passes_over && !passes_under && solid.under(at, size.radius)
 }
 
-fn push_out(solid: &Solid, feet: Fp, step_height: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) {
-    if !in_the_way(solid, feet, step_height, *at) {
+fn push_out(solid: &Solid, size: Size, feet: Fp, step_height: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) {
+    if !in_the_way(solid, size, feet, step_height, *at) {
         return;
     }
     let nearest = solid.nearest(*at);
@@ -136,18 +139,18 @@ fn push_out(solid: &Solid, feet: Fp, step_height: Fp, at: &mut Vec2Fp, heading: 
             (solid.max.z - at.z, Vec2Fp::new(Fp::ZERO, Fp::ONE)),
         ];
         let (depth, normal) = faces.into_iter().min_by_key(|(depth, _)| *depth).expect("four faces");
-        *at = *at + normal.scaled(depth + mech::RADIUS);
+        *at = *at + normal.scaled(depth + size.radius);
         normal
     } else {
         let normal = gap.normalized();
-        *at = nearest + normal.scaled(mech::RADIUS);
+        *at = nearest + normal.scaled(size.radius);
         normal
     };
     stop_into(normal, heading);
 }
 
-fn keep_inside(arena: &Arena, at: &mut Vec2Fp, heading: &mut Vec2Fp) {
-    let limit = arena.half - mech::RADIUS;
+fn keep_inside(arena: &Arena, radius: Fp, at: &mut Vec2Fp, heading: &mut Vec2Fp) {
+    let limit = arena.half - radius;
     if at.x.abs() > limit {
         at.x = at.x.clamp(-limit, limit);
         heading.x = Fp::ZERO;

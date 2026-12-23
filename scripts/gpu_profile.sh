@@ -8,7 +8,8 @@
 # take turns, twice each, so that a machine that slows down or speeds up as it warms does so for
 # both, and the table can say how much one build differs from itself.
 #
-# The branch's other arenas are timed after that, twice each, to compare with its first one.
+# The branch's other arenas are timed after that, twice each, to compare with its first one, and then a battle, for
+# a minute: it takes that long to get going.
 #
 # Then the branch profiles itself in each arena (`--profile`): what a frame's time goes on in a few heavy moments,
 # at 1920x1080 and at a MacBook's screen size. Its tables go under the comparison.
@@ -95,6 +96,13 @@ for arena in $arenas; do
     fi
   done
 done
+battle=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -m1 -- '--battle\b' | head -1 || true)
+if [ -n "$battle" ]; then
+  for round in 1 2; do
+    echo "Round $round: branch, a battle"
+    play branch "$out/arena-battle-$round" --no-vsync --autotest 60 --battle || echo "::warning::The battle ended with a failure; see arena-battle-$round/log.txt."
+  done
+fi
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
 grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
 
@@ -126,6 +134,10 @@ for arena in $arenas; do
   mkdir -p "$out/pictures/$arena"
   play branch "$out/$arena-pictures" --autotest 15 --shots "$out/pictures/$arena" --arena "$arena" || true
 done
+if [ -n "$battle" ]; then
+  mkdir -p "$out/pictures/battle"
+  play branch "$out/battle-pictures" --autotest 45 --shots "$out/pictures/battle" --battle || true
+fi
 if command -v ffmpeg > /dev/null; then
   for picture in "$out"/pictures/*/*.png; do
     [ -f "$picture" ] || continue

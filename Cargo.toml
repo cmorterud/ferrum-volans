@@ -3,6 +3,7 @@ resolver = "3"
 members = ["crates/mech-sim", "crates/mech-sound", "crates/mech-art", "crates/mech-app", "art/viewer"]
 # A plain `cargo run` plays the game.
 default-members = ["crates/mech-sim", "crates/mech-sound", "crates/mech-art", "crates/mech-app"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -38,3 +39,7 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# See vendor/README.md.
+[patch.crates-io]
+bevy_render = { path = "vendor/bevy_render" }

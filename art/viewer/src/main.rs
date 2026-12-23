@@ -230,6 +230,7 @@ fn stand(place: Place) -> Arena {
         Place::Drum => mech_sim::Place::Drum.arena(),
         Place::Refinery => mech_sim::Place::Refinery.arena(),
         Place::Glacier => mech_sim::Place::Glacier.arena(),
+        Place::Headlong => mech_sim::Place::Headlong.arena(),
         Place::Forge => mech_sim::Place::Forge.arena(),
         Place::Tether => mech_sim::Place::Tether.arena(),
     };

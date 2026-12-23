@@ -4,6 +4,7 @@ use crate::arena::Arena;
 use crate::beam::Beam;
 use crate::combat::{Projectile, Weapon};
 use crate::flares::Flare;
+use crate::lanes::Ride;
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
@@ -204,12 +205,15 @@ impl World {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
                     breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
                 }
+                let ride = Ride::begin(&self.arena.lanes, mech.position, &mut mech.velocity);
                 mech.step(input, tuning, &mut ground, |kind| {
                     if let EventKind::Landed { speed } = kind {
                         landed.push((index, speed));
                     }
                     self.events.push(Event { mech: index, kind });
                 });
+                // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
+                mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }

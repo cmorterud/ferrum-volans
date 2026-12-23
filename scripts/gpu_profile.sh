@@ -18,6 +18,9 @@
 # would take the better part of an hour.
 # GPU_PROFILE_IN="drum landfall" picks others. Its tables go under the comparison.
 #
+# GPU_PROFILE_WHAT=mechs times mechs instead of arenas: a duel of each signature mech with itself, each ace in the last of
+# their three mechs, battles that an ace turns up in, and the missions. Then it profiles the two slowest of the duels.
+#
 # With every arena that comes to about 50 minutes, and the workflow gives up after 60: whoever adds a run here has to
 # look at both.
 #
@@ -80,6 +83,14 @@ play() { # <build> <folder> <option>...
   return "$status"
 }
 
+shrink_pictures() {
+  if ! command -v ffmpeg > /dev/null; then return; fi
+  for picture in "$out"/pictures/*/*.png; do
+    [ -f "$picture" ] || continue
+    ffmpeg -loglevel error -y -i "$picture" -q:v 3 "${picture%.png}.jpg" < /dev/null && rm "$picture"
+  done
+}
+
 for round in 1 2; do
   for build in "${builds[@]}"; do
     echo "Round $round: $build"
@@ -92,6 +103,54 @@ for round in 1 2; do
     fi
   done
 done
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
+  usage=$("$(realpath "$branch")" --help 2>&1 || true)
+  aces=$(grep -oE -- '--ace [a-z|]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
+  missions=$(grep -oE -- '--mission [a-z|]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
+  # What comes after "arena-" in the name of a run's folder, and the options it is played with.
+  declare -A how=([nerve]="--nerve" [battle]="--nerve --battle")
+  duels=()
+  for mech in ammonite hermit thumbsplitter man_o_war fiddler wrecklight; do
+    how[$mech]="--nerve --mech $mech --rival $mech"
+    duels+=("$mech")
+  done
+  for ace in $aces; do
+    how[$ace]="--nerve --ace $ace --beaten 2"
+    duels+=("$ace")
+  done
+  # An ace turns up half a minute into a battle.
+  for ace in hush patience; do how[battle-$ace]="--nerve --battle --ace $ace --beaten 2"; done
+  for mission in $missions; do how[$mission]="--nerve --mission $mission"; done
+  for name in nerve "${duels[@]}" battle battle-hush battle-patience $missions; do
+    length="$seconds"
+    [[ "$name" == battle* ]] && length=75
+    [[ " ${missions//$'\n'/ } " == *" $name "* ]] && length=97
+    echo "Branch, $name: ${how[$name]}"
+    # shellcheck disable=SC2086 # These are several options.
+    play branch "$out/arena-$name-1" --no-vsync --autotest "$length" ${how[$name]} \
+      || echo "::warning::The run ended with a failure; see arena-$name-1/log.txt."
+  done
+  python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
+  slowest=$(for name in "${duels[@]}"; do
+    awk -F, -v name="$name" '$3 == "run" { p99 = $8 } END { if (p99) print p99, name }' \
+      "$out/arena-$name-1/logs/frame-times.csv" 2> /dev/null || true
+  done | sort -rn | head -2 | cut -d' ' -f2)
+  for name in $slowest; do
+    echo "Profile of $name"
+    mkdir -p "$out/profile-$name/pictures"
+    # shellcheck disable=SC2086
+    play branch "$out/profile-$name" --profile --shots pictures ${how[$name]} || true
+    { echo; echo "$name"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$out/profile-$name/log.txt"; echo '```'; } >> "$out/summary.md"
+  done
+  for name in "${duels[@]}"; do
+    mkdir -p "$out/pictures/$name"
+    # shellcheck disable=SC2086
+    play branch "$out/$name-pictures" --autotest 12 --every 90 --shots "$out/pictures/$name" ${how[$name]} || true
+  done
+  shrink_pictures
+  exit
+fi
 # Every arena after the first, which is the one timed above, or only those asked for.
 arenas=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--arena [a-z|-]+' | cut -d' ' -f2 | tr '|' '\n' | tail -n +2 || true)
 arenas="${GPU_PROFILE_ARENAS:-$arenas}"
@@ -189,9 +248,4 @@ for mission in $missions; do
   mkdir -p "$out/pictures/$mission"
   play branch "$out/$mission-pictures" --autotest 60 --shots "$out/pictures/$mission" --mission "$mission" || true
 done
-if command -v ffmpeg > /dev/null; then
-  for picture in "$out"/pictures/*/*.png; do
-    [ -f "$picture" ] || continue
-    ffmpeg -loglevel error -y -i "$picture" -q:v 3 "${picture%.png}.jpg" < /dev/null && rm "$picture"
-  done
-fi
+shrink_pictures

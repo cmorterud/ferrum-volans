@@ -62,18 +62,26 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
     }
 }
 
-/// The same for a mech that is larger than others: with a coil over its shoulder, or with a mast or long legs.
+/// The same for a mech that is larger than others: with a coil over its shoulder, or with a mast, a dome
+/// or long legs, or hanging in the air.
 fn fitting(slot: Option<Slot>, loadout: &Loadout) -> [f32; 4] {
     let coil = loadout.weapon(Slot::RightHand) == Weapon::Coil;
     let (mast, long) = (loadout.get(Slot::Head).id == "masthead", loadout.get(Slot::Legs).id == "outrigger");
-    match slot {
+    let (dome, storm) = (loadout.get(Slot::Torso).id == "canopy", loadout.weapon(Slot::RightHand) == Weapon::Sting);
+    // As high as it hangs over the ground.
+    let up = if loadout.floats() { 2.7 } else { 0.0 };
+    let [yaw, pitch, distance, height] = match slot {
+        Some(Slot::Torso) if dome => [28.0, 4.0, 46.0, 14.0],
+        Some(Slot::RightHand | Slot::LeftHand) if storm => [34.0, 5.0, 46.0, 9.6],
+        None if dome => [32.0, 4.0, 56.0, 10.4],
         Some(Slot::RightHand | Slot::LeftHand) if coil => [64.0, 9.0, 40.0, 14.0],
         None if coil => [36.0, 5.0, 44.0, 11.8],
         Some(Slot::Head) if mast => [24.0, 4.0, 22.0, 16.8],
         Some(Slot::Legs) if long => [38.0, 7.0, 36.0, 6.0],
         None if mast || long => [36.0, 7.0, 45.0, 9.8],
         slot => best(slot),
-    }
+    };
+    [yaw, pitch, distance, height + up]
 }
 
 /// The same for a mark.

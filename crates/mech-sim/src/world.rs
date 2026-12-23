@@ -144,6 +144,21 @@ pub enum EventKind {
         at: Vec3Fp,
         direction: Vec3Fp,
     },
+    /// This mech let go of the springs of its hammers, and leaps.
+    Leapt {
+        direction: Vec3Fp,
+    },
+    /// One of its cables struck a foe there, or a shot in the air.
+    Stung {
+        to: Vec3Fp,
+        foe: bool,
+    },
+    /// Its hammers went off, and the air burst this far in front of them.
+    Hammered {
+        at: Vec3Fp,
+        direction: Vec3Fp,
+        reach: Fp,
+    },
     /// This mech was struck by a projectile, which is gone, or burnt by a beam.
     Hit {
         id: u32,
@@ -403,6 +418,8 @@ impl World {
             "mission" => self.mission.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
+            "hammer" => carried(Weapon::Hammer),
+            "sting" => carried(Weapon::Sting),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),

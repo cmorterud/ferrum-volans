@@ -304,21 +304,21 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite` and `hermit`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter` and `man_o_war`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
-`ammonite` and `hermit` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
+`ammonite`, `hermit`, `thumbsplitter` and `man_o_war` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
 and their pieces go on any other mech too.
 
 | Slot | Choices, the default first |
 | --- | --- |
-| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster |
-| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship |
-| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, and `epitaph`, three great guns |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones |
+| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin |
+| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner |
+| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing |
+| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, and `medusa`, a storm on cables |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
@@ -339,6 +339,19 @@ seconds, and nothing calls it back. The afterburner or a stagger costs you all t
 `epitaph` is three guns of a battleship, fixed to the chest, and takes both hands. One pull of the trigger fires them one after
 another, a quarter of a second apart, and each is aimed anew. Then all three are loaded, which takes a while. The left hand's
 trigger empties grapeshot from the middle one.
+
+`haymaker` is a hammer on a spring over each fist. Hold the trigger to draw the springs, which takes less than a second, and
+they stay drawn for as long as you hold on. Let go, and the mech leaps at its locked target from up to 170 m, bending after it a
+little, and strikes as soon as it is near enough, or at the end of the leap. Close by nothing hits harder, and the air in front of
+the hammers bursts for another 40 m: whoever stands in it is thrown back, and missiles and shells are swept out of it. Then
+the springs need two seconds. The left hand's trigger fires the stub guns over the knuckles. Without a
+lock it leaps where you look, which also gets you out of trouble.
+
+`medusa` is a hoop with ten cables that hang down all round. Hold the trigger, and after half a second lightning strikes from
+them five times a second for almost three seconds, at everybody within 85 m and on every side. Nobody has to aim it. It drains
+their tanks and draws them in, and it hurts more from high above, where all of it goes to ground through them. The cables that
+have nobody to strike go for missiles, shells and plasma on their way to you. What you didn't use you don't have to gather
+again. The left hand's trigger throws a single bolt of lightning a long way.
 
 `stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
 boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close

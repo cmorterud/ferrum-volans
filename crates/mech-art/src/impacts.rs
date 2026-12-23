@@ -584,6 +584,117 @@ impl Impacts {
         self.flash(now, at + Vec3::Y * 9.0, Vec3::new(0.45, 0.65, 1.0), 2.0e8, 0.5);
     }
 
+    /// Two hammers go off at `at`, and the air before them bursts as far as `reach`: rings that race away down a
+    /// cone, fire at the fists, and whatever lies about thrown along with it. `floor` is what is under it.
+    pub fn clap(&mut self, fx: &mut Fx, at: Vec3, way: Vec3, reach: f32, floor: f32, surface: Surface) {
+        let (now, power) = (fx.now, reach / 42.0);
+        for (piece, (from, wide, far, bright)) in
+            [(1.5, 13.0, 0.25, 4.0), (4.0, 20.0, 0.55, 2.2), (6.0, 28.0, 0.85, 1.2), (8.0, 34.0, 1.05, 0.7)]
+                .into_iter()
+                .enumerate()
+        {
+            let life = 0.2 + 0.09 * piece as f32;
+            fx.puff(Puff {
+                velocity: way * reach * far * 3.2 / life.max(0.1) * 0.4,
+                drag: 2.2,
+                hide: 0.16,
+                seed: self.dice.unit(),
+                ..puff(
+                    Kind::Ring,
+                    now,
+                    at + way * from,
+                    life,
+                    Vec2::new(3.0 + 2.0 * piece as f32, wide * power),
+                    Vec3::new(1.5, 1.25, 1.0) * bright,
+                )
+            });
+        }
+        fx.puff(puff(Kind::Star, now, at + way * 2.0, 0.12, Vec2::new(20.0, 30.0) * power, Vec3::new(11.0, 8.0, 4.5)));
+        fx.puff(puff(Kind::Glow, now, at + way * 3.0, 0.22, Vec2::new(44.0, 16.0) * power, Vec3::new(5.0, 3.1, 1.5)));
+        // Fire rolls away from the fists, along with it.
+        for _ in 0..self.count(6.0, at) {
+            let to = self.cone(way, 0.42);
+            fx.puff(Puff {
+                velocity: to * self.dice.range(50.0, 135.0) * power,
+                drag: 3.4,
+                hide: 0.9,
+                seed: self.dice.unit(),
+                ..puff(
+                    Kind::Fire,
+                    now,
+                    at + to * 6.0,
+                    self.dice.range(0.2, 0.36),
+                    Vec2::new(2.2, self.dice.range(4.0, 7.5) * power),
+                    Vec3::splat(1.1),
+                )
+            });
+        }
+        for _ in 0..self.count(54.0, at) {
+            let to = self.cone(way, 0.55);
+            fx.puff(Puff {
+                velocity: to * self.dice.range(90.0, 260.0) * power,
+                drag: 1.8,
+                weight: 22.0,
+                ..puff(
+                    Kind::Streak,
+                    now,
+                    at + to,
+                    self.dice.range(0.25, 0.7),
+                    Vec2::new(0.34, 0.1),
+                    SPARK * self.dice.range(0.6, 1.3),
+                )
+            });
+        }
+        let color = match surface {
+            Surface::Ice => SNOW,
+            Surface::Water => FOAM,
+            _ => DUST,
+        };
+        for _ in 0..self.count(14.0, at) {
+            let to = self.cone(way, 0.5);
+            fx.puff(Puff {
+                velocity: to * self.dice.range(60.0, 150.0) * power,
+                drag: 2.6,
+                hide: 0.3,
+                seed: self.dice.unit(),
+                ..puff(
+                    Kind::Smoke,
+                    now,
+                    at + to * 4.0,
+                    self.dice.range(0.7, 1.5),
+                    Vec2::new(2.0, self.dice.range(6.0, 11.0)),
+                    color,
+                )
+            });
+        }
+        // Near the ground it sweeps that clean, in a fan.
+        if at.y - floor < 26.0 && surface != Surface::Air {
+            let flat = way.with_y(0.0).normalize_or(Vec3::NEG_Z);
+            let aside = flat.cross(Vec3::Y);
+            let foot = Vec3::new(at.x, floor + 0.6, at.z);
+            self.ring(fx, foot + flat * reach * 0.3, Vec3::Y, Vec2::new(5.0, reach * 0.8), 0.6, Vec3::splat(0.8), 0.4);
+            for piece in 0..self.count(34.0, at) {
+                let (sin, cos) = (self.dice.spread(0.85) + (piece % 3) as f32 * 0.05).sin_cos();
+                let to = flat * cos + aside * sin;
+                fx.puff(Puff {
+                    velocity: to * self.dice.range(40.0, 150.0) * power + Vec3::Y * self.dice.range(1.0, 9.0),
+                    drag: 2.5,
+                    hide: 0.42,
+                    seed: self.dice.unit(),
+                    ..puff(
+                        Kind::Smoke,
+                        now,
+                        foot + to * 5.0,
+                        self.dice.range(1.1, 2.6),
+                        Vec2::new(1.8, self.dice.range(5.0, 10.0)),
+                        color,
+                    )
+                });
+            }
+        }
+        self.flash(now, at + way * 4.0, Vec3::new(1.0, 0.72, 0.42), 4.5e8 * power, 0.25);
+    }
+
     /// Fire and light where a shot leaves the gun, and the casing it leaves behind.
     pub fn fire(&mut self, fx: &mut Fx, loose: &mut Loose, s: &Shot) {
         let now = fx.now;

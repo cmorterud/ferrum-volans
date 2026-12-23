@@ -3,7 +3,7 @@
 use crate::blade::{self, Held};
 use crate::cloak::{Around, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
-use crate::kit::GREAT;
+use crate::kit::{GREAT, HOOP};
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use crate::swing::{Moves, Swing};
@@ -75,6 +75,13 @@ pub struct Drive {
     pub fans: [f32; 2],
     /// How far the leaves of a shield are apart, 0 to 1, for the right hand and the left.
     pub leaves: [f32; 2],
+    /// How far the hammers on the arms are drawn back, how much it is on its way at somebody with them, and how
+    /// far they are thrown out, all 0 to 1.
+    pub drawn: f32,
+    pub leap: f32,
+    pub struck: f32,
+    /// How much of a storm there is in the cables, 0 to 1.
+    pub storm: f32,
     /// How far the armor is open and the guns are away, 0 to 1, what the arm with the blade does, and how fast
     /// the mech goes with it, 0 to 1.
     pub bare: f32,
@@ -253,6 +260,68 @@ const LAND: &[Joint] = &[
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
 
+/// Of a mech with a hammer on each arm, on its feet: crouched, the fists up and the tail out behind it.
+const CROUCH: &[Joint] = &[
+    ("pelvis", [-14.0, 0.0, 0.0]),
+    ("torso", [-16.0, 0.0, 0.0]),
+    ("head", [30.0, 0.0, 0.0]),
+    ("thigh_R", [50.0, -14.0, 11.0]),
+    ("shin_R", [-62.0, 0.0, 0.0]),
+    ("foot_R", [26.0, 0.0, -11.0]),
+    ("thigh_L", [26.0, 14.0, -12.0]),
+    ("shin_L", [-50.0, 0.0, 0.0]),
+    ("foot_L", [38.0, 0.0, 12.0]),
+    ("skirt_front", [30.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 16.0]),
+    ("skirt_rear", [-6.0, 0.0, 0.0]),
+    ("engine", [-10.0, 0.0, 9.0]),
+];
+/// Its fists, whatever the rest of it does, then while the hammers are drawn, and as they strike.
+const GUARD: &[Joint] = &[("upper_arm", [14.0, 0.0, 13.0]), ("forearm", [88.0, 6.0, 0.0]), ("hand", [-40.0, 0.0, -10.0])];
+const COCKED: &[Joint] = &[("upper_arm", [-42.0, 0.0, 24.0]), ("forearm", [150.0, 8.0, 0.0]), ("hand", [-20.0, 0.0, 0.0])];
+const STRUCK: &[Joint] = &[("upper_arm", [100.0, 0.0, 4.0]), ("forearm", [42.0, 4.0, 0.0]), ("hand", [-6.0, 0.0, 0.0])];
+/// On its way there: laid out flat behind them.
+const LEAP: &[Joint] = &[
+    ("pelvis", [-44.0, 0.0, 0.0]),
+    ("torso", [-8.0, 0.0, 0.0]),
+    ("head", [44.0, 0.0, 0.0]),
+    ("thigh_R", [22.0, 0.0, 6.0]),
+    ("shin_R", [-52.0, 0.0, 0.0]),
+    ("foot_R", [-34.0, 0.0, 0.0]),
+    ("thigh_L", [-14.0, 0.0, -7.0]),
+    ("shin_L", [-22.0, 0.0, 0.0]),
+    ("foot_L", [-40.0, 0.0, 0.0]),
+    ("skirt_front", [14.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 8.0]),
+    ("engine", [-34.0, 0.0, 7.0]),
+];
+/// The head of such a hammer. It slides along the arm: this far back as it is drawn, and this far out, in metres.
+const MAUL: &str = "maul";
+const DRAWN: f32 = 1.15;
+const THROWN: f32 = 2.7;
+/// Where the stub gun over the fist ends, from the elbow. As in art/blender/thumbsplitter.py.
+const STUB: Vec3 = Vec3::new(0.05, -4.55, -2.25);
+
+/// Of a mech that never comes down on its feet: they hang under it. Its arms are held out from under the dome.
+const HANG: &[Joint] = &[
+    ("pelvis", [5.0, 0.0, 0.0]),
+    ("torso", [-4.0, 0.0, 0.0]),
+    ("head", [-3.0, 0.0, 0.0]),
+    ("upper_arm", [12.0, 0.0, 26.0]),
+    ("forearm", [30.0, 0.0, -14.0]),
+    ("hand", [-14.0, 0.0, 6.0]),
+    ("engine", [0.0, 0.0, 5.0]),
+];
+/// Its arms with a storm in the cables, and the one that throws a bolt.
+const STORM: &[Joint] = &[("upper_arm", [26.0, 0.0, 66.0]), ("forearm", [34.0, 0.0, 10.0]), ("hand", [10.0, 0.0, 0.0])];
+const THROW: &[Joint] = &[("upper_arm_L", [74.0, 0.0, -14.0]), ("forearm_L", [16.0, 0.0, 0.0]), ("hand_L", [4.0, 0.0, 0.0])];
+/// The piece that only legs like that have, and how high they hang over the ground and in the air, in metres.
+const KEEL: &str = "keel";
+const HUNG: (f32, f32) = (2.7, 0.9);
+/// The dome, and how much narrower it is when it has closed.
+const BELL: &str = "bell";
+const CLOSES: f32 = 0.11;
+
 /// Added to whatever else it is doing while the armor is open: everything stands off from the frame, and the
 /// left arm makes up for the right one.
 const BARED: &[Joint] = &[
@@ -363,7 +432,21 @@ pub struct Mech {
     coiled: bool,
     /// Its great weapon is fixed to the chest.
     chested: bool,
+    /// It has a hammer on each arm.
+    hammers: bool,
+    /// It hangs in the air and never stands, and how much it does so because there is ground right under it, 0 to 1.
+    /// Its weapon is a storm in the cables round it.
+    cabled: bool,
+    floats: bool,
+    low: f32,
+    /// How often its dome has closed and opened.
+    pulse: f32,
     four: Option<(Four, [[usize; 3]; 4])>,
+}
+
+/// The lower end of something that hangs down this far.
+fn end_of(n: &Node, low: f32) -> Vec3 {
+    n.world.transform_point3(Vec3::Y * low)
 }
 
 /// The parts of a model: name, parent, place relative to the parent, and entity.
@@ -411,7 +494,21 @@ fn quat(a: Vec3) -> Quat {
     Quat::from_euler(EulerRot::YXZ, a.y.to_radians(), a.x.to_radians(), a.z.to_radians())
 }
 
+/// How a piece of this name moves by itself, if it does. `rest` is where it hangs from what it hangs from.
+fn hangs(name: &str, rest: Vec3, above: Vec3) -> Option<Swing> {
+    match name {
+        KEEL => Some(Swing::keel()),
+        _ if name.starts_with("cable") || name.starts_with("whip") => Some(Swing::cable(rest, false)),
+        _ if name.starts_with("sting") => Some(Swing::cable(above, true)),
+        _ => None,
+    }
+}
+
 impl Node {
+    fn ends_a_cable(&self) -> bool {
+        self.base.starts_with("sting") || self.base.starts_with("whip")
+    }
+
     /// From the space its model was made in to the world, as it is drawn.
     fn drawn(&self) -> Affine3A {
         self.world * Affine3A::from_scale(self.bulk)
@@ -451,6 +548,7 @@ impl Mech {
                         let axis = axes[usize::from(left)];
                         ((p.rest - axis) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero()
                     });
+                    let above = parent.map_or(Vec3::ZERO, |above| nodes[above].rest);
                     nodes.push(Node {
                         base,
                         left,
@@ -465,7 +563,7 @@ impl Mech {
                         entity: p.entity,
                         shape: p.shape,
                         scars: p.scars,
-                        swing: p.swing,
+                        swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
                         name: p.name,
                     });
                 } else {
@@ -481,6 +579,11 @@ impl Mech {
         let mut m = Self {
             coiled,
             chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
+            hammers: nodes.iter().any(|n| n.base == MAUL),
+            cabled: nodes.iter().any(|n| n.base == HOOP),
+            floats: nodes.iter().any(|n| n.base == KEEL),
+            low: 1.0,
+            pulse: 0.0,
             four: four_legs(&nodes),
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
@@ -528,7 +631,7 @@ impl Mech {
         }
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
-        self.points = other.points;
+        (self.points, self.low, self.pulse) = (other.points, other.low, other.pulse);
         (self.weightless, self.went, self.cloak_went) = (other.weightless, other.went, other.cloak_went);
         if let (Some(cloak), Some(same)) = (&mut self.cloak, &other.cloak) {
             cloak.take_over(same);
@@ -560,30 +663,58 @@ impl Mech {
             return Vec3::X * d.open * if self.coiled { 11.0 } else { 7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill"]
+        if ["gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill", MAUL]
             .iter()
             .any(|part| n.base.starts_with(part))
         {
             return Vec3::ZERO;
         }
-        let mut a = look_up(STAND, &n.name, &n.base, n.left).unwrap_or_default();
+        if n.base.starts_with("tail") || n.base == "fluke" {
+            return self.trails(n);
+        }
+        if self.floats && ["thigh", "shin", "foot", "toe", "skirt_front", "skirt_side"].contains(&n.base.as_str()) {
+            return self.dangles(n);
+        }
+        let own = [(self.hammers, CROUCH), (self.floats, HANG)].into_iter().find(|(is, _)| *is);
+        let stands = own.and_then(|(_, pose)| look_up(pose, &n.name, &n.base, n.left));
+        let mut a = stands.or_else(|| look_up(STAND, &n.name, &n.base, n.left)).unwrap_or_default();
+        // Hanging there is all it does when others stand, skate and land.
+        let feet = if self.floats { 0.0 } else { 1.0 };
         for (pose, w) in [
-            (HOVER, d.hover),
-            (SKATE, d.skate),
+            (HOVER, d.hover * feet),
+            (SKATE, d.skate * feet),
             (BOOST, d.boost),
             (LAUNCH, d.launch),
             (BRAKE, d.brake),
             (CHARGE, d.charge),
-            (LAND, d.land),
+            (LAND, d.land * feet),
         ] {
             if w > 0.0 {
                 a = a.lerp(look_up(pose, &n.name, &n.base, n.left).unwrap_or_default(), w.min(1.0));
             }
         }
         if d.walk > 0.0
+            && !self.floats
             && let Some(b) = walking(&n.base, n.left, self.four.as_ref().map_or(d.stride, |(four, _)| four.round * TAU))
         {
-            a = a.lerp(b, d.walk.min(1.0));
+            // It walks as it stands.
+            let bent = match n.base.as_str() {
+                _ if !self.hammers => 0.0,
+                "pelvis" | "torso" => -10.0,
+                "thigh" => 20.0,
+                "shin" => -34.0,
+                "foot" => 24.0,
+                _ => 0.0,
+            };
+            a = a.lerp(b + Vec3::X * bent, d.walk.min(1.0));
+        }
+        if self.hammers {
+            a = self.behind_its_fists(n, a);
+        }
+        if self.cabled {
+            let pose = |pose: &[Joint]| look_up(pose, &n.name, &n.base, n.left);
+            a = pose(STORM).map_or(a, |storm| a.lerp(storm, d.storm));
+            a = pose(THROW).map_or(a, |throw| a.lerp(throw, d.aim));
         }
         if self.four.is_some() {
             a = self.on_four_legs(n, a);
@@ -599,6 +730,8 @@ impl Mech {
         }
         // Empty hands have nothing to aim.
         if d.aim > 0.0
+            && !self.hammers
+            && !self.cabled
             && !(self.chested && n.base != "torso")
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
@@ -638,6 +771,144 @@ impl Mech {
         };
         a + idle * (1.0 - d.boost)
             + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// The arms of a mech with hammers on them are never at its sides, and it goes at things with all of its body.
+    fn behind_its_fists(&self, n: &Node, a: Vec3) -> Vec3 {
+        let d = &self.drive;
+        let pose = |pose: &[Joint]| look_up(pose, &n.name, &n.base, n.left);
+        if let (Some(guard), Some(cocked), Some(struck)) = (pose(GUARD), pose(COCKED), pose(STRUCK)) {
+            // Flat out, they get a little of what the stance wants.
+            let held = guard.lerp(a, 0.25 * d.launch.max(d.boost));
+            return held.lerp(cocked, d.drawn).lerp(struck, d.struck);
+        }
+        let a = pose(LEAP).map_or(a, |leap| a.lerp(leap, d.leap));
+        // It winds itself up from the ground, and throws all of its back after them.
+        match n.base.as_str() {
+            "torso" => a - Vec3::X * (10.0 * d.drawn * (1.0 - d.leap) + 14.0 * d.struck),
+            "head" => a + Vec3::X * (14.0 * d.drawn * (1.0 - d.leap) + 14.0 * d.struck),
+            // Down on its haunches, as far as it stands on them.
+            "thigh" => a + Vec3::X * 20.0 * d.drawn * self.planted * (1.0 - d.leap),
+            "shin" => a - Vec3::X * 38.0 * d.drawn * self.planted * (1.0 - d.leap),
+            "foot" => a + Vec3::X * 18.0 * d.drawn * self.planted * (1.0 - d.leap),
+            _ => a,
+        }
+    }
+
+    /// Legs that never carry anything: they trail behind it, swim a little, and hang straight down as it goes up.
+    fn dangles(&self, n: &Node) -> Vec3 {
+        let going = self.turn.inverse() * self.going;
+        let ahead = (-going.z / 95.0).clamp(-0.8, 1.5);
+        let aside = (going.x / 95.0).clamp(-1.2, 1.2);
+        let rise = (going.y / 60.0).clamp(-1.0, 1.0);
+        let out = if n.left { -1.0 } else { 1.0 };
+        // They kick as the dome closes, one a little after the other.
+        let kick = self.closed(if n.left { 0.16 } else { 0.06 });
+        let sway = (self.time * 0.8 + out * 0.7).sin();
+        let bend = (1.0 - rise.max(0.0)) * (1.0 - 0.45 * ahead.clamp(0.0, 1.0));
+        match n.base.as_str() {
+            "thigh" => {
+                let first = if n.left { 9.0 } else { 24.0 };
+                Vec3::new(first * bend - 40.0 * ahead - 9.0 * kick + 3.0 * sway, 0.0, 6.0 * out - 16.0 * aside)
+            }
+            "shin" => Vec3::new((if n.left { -24.0 } else { -40.0 }) * bend + 14.0 * kick - 9.0 * ahead, 0.0, -7.0 * aside),
+            "foot" => Vec3::new(-20.0 * bend - 10.0 + 12.0 * kick, 0.0, 0.0),
+            "toe" => Vec3::X * (8.0 - 14.0 * kick),
+            "skirt_front" => Vec3::new(14.0 - 26.0 * ahead + 5.0 * kick, 0.0, 5.0 * out),
+            _ => Vec3::new(-20.0 * ahead, 0.0, (9.0 + 5.0 * kick) * out - 10.0 * aside),
+        }
+    }
+
+    /// How far the dome is closed, from 0 to 1, or was this much of a beat ago: in quickly, and slowly out again.
+    fn closed(&self, ago: f32) -> f32 {
+        let beat = (self.pulse - ago).rem_euclid(1.0);
+        let part = if beat < 0.28 { beat / 0.28 } else { (1.0 - beat) / 0.72 };
+        part * part * (3.0 - 2.0 * part)
+    }
+
+    /// Where its root is: over the ground, if it doesn't stand on it.
+    fn root(&self) -> Vec3 {
+        if !self.floats {
+            return self.at;
+        }
+        let bob = 0.3 * (self.time * 0.9).sin() + 0.45 * self.closed(0.2);
+        self.at + Vec3::Y * (HUNG.1 + (HUNG.0 - HUNG.1) * self.low + bob)
+    }
+
+    /// The cables are flung out as they strike, and never twice the same way.
+    fn fling(&mut self) {
+        let (storm, time) = (self.drive.storm, self.time);
+        for i in 0..self.nodes.len() {
+            let lower = self.nodes[i].base.starts_with("sting");
+            if !lower && !["cable", "whip"].iter().any(|upper| self.nodes[i].base.starts_with(upper)) {
+                continue;
+            }
+            let hangs = if lower { self.nodes[i].parent.unwrap_or(i) } else { i };
+            let out = self.nodes[hangs].rest.with_y(0.0).normalize_or_zero();
+            let (phase, along) = (i as f32 * 2.4, out.cross(Vec3::Y));
+            let whip = along * 0.55 * (time * 6.1 + phase).sin() + Vec3::Y * 0.35 * (time * 7.7 + phase * 1.7).sin();
+            let far = if lower { 0.5 + 0.7 * (time * 5.3 + phase).sin() } else { 0.85 };
+            if let Some(swing) = &mut self.nodes[i].swing {
+                swing.flung = (out * far + whip) * storm;
+            }
+        }
+    }
+
+    /// Where the cables end.
+    pub fn stings(&self) -> impl Iterator<Item = Vec3> {
+        self.nodes.iter().filter(|n| n.ends_a_cable()).filter_map(|n| Some(end_of(n, n.shape.bounds()?.0.y)))
+    }
+
+    /// Where the cables are held, bend and end.
+    pub fn cables(&self) -> impl Iterator<Item = [Vec3; 3]> {
+        let ends = self.nodes.iter().filter(|n| n.ends_a_cable());
+        ends.filter_map(|n| {
+            let (bend, end) = (Vec3::from(n.world.translation), end_of(n, n.shape.bounds()?.0.y));
+            // A short one is a single piece.
+            let short = n.base.starts_with("whip");
+            Some(if short {
+                [bend, bend.midpoint(end), end]
+            } else {
+                [self.nodes[n.parent?].world.translation.into(), bend, end]
+            })
+        })
+    }
+
+    /// One of the cables strikes at a place. Which one is as good as chance, among those on that side. Says where it ends.
+    pub fn lash(&mut self, to: Vec3, chance: f32) -> Option<Vec3> {
+        let toward = |n: &Node| {
+            let end = Vec3::from(n.world.translation);
+            let way = (to - self.at).with_y(0.0).normalize_or_zero();
+            let own = (end - self.at).with_y(0.0).normalize_or_zero();
+            own.dot(way) + 0.7 * (chance * 91.0 + n.rest.x * 13.0 + n.rest.y * 7.0).sin()
+        };
+        let stings = self.nodes.iter().enumerate().filter(|(_, n)| n.ends_a_cable());
+        let (one, _) = stings.map(|(i, n)| (i, toward(n))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let end = end_of(&self.nodes[one], self.nodes[one].shape.bounds()?.0.y);
+        let way = (to - end).normalize_or(Vec3::NEG_Y);
+        for i in [Some(one), self.nodes[one].parent].into_iter().flatten() {
+            // What a short one hangs from doesn't swing.
+            if let Some(swing) = &mut self.nodes[i].swing {
+                swing.lash(way);
+            }
+        }
+        Some(end)
+    }
+
+    /// Each piece of a tail stays behind as the one ahead of it turns, and more so toward the end.
+    fn trails(&self, n: &Node) -> Vec3 {
+        let step = n.base.strip_prefix("tail").and_then(|at| at.parse().ok()).unwrap_or(4.0_f32);
+        let going = self.turn.inverse() * self.going;
+        let fast = (going.length() / 90.0).min(1.0);
+        // Standing it hangs in a curve and sways. At speed it streams out straight.
+        let curl =
+            [8.0, 0.0, 8.0, 0.0, 10.0][step as usize % 5] * (1.0 - fast) + self.drive.boost * 6.0 + self.drive.launch * 10.0;
+        let sway = (self.time * 0.9 - step * 0.8).sin() * (3.0 + 3.0 * fast) + (self.time * 5.3 - step).sin() * 2.0 * fast;
+        let aside = (going.x * 0.12).clamp(-13.0, 13.0);
+        let rise = (going.y * 0.12).clamp(-11.0, 11.0);
+        // Up like a scorpion's before it strikes, and down hard as it does.
+        let raised = 9.0 * self.drive.drawn * (1.0 - self.drive.leap) - 12.0 * self.drive.struck;
+        Vec3::new(curl - rise - raised, sway + aside, 0.0)
     }
 
     /// The stances were made for two legs. On four the hips stay closer to level and face ahead, and the
@@ -680,7 +951,10 @@ impl Mech {
                 "foot" | "toe" => (170.0, 0.8),
                 "engine" => (150.0, 0.6),
                 "skirt_front" | "skirt_side" | "skirt_rear" => (60.0, 0.34),
+                // A hammer goes off all at once.
+                "upper_arm" | "forearm" if self.drive.struck > 0.3 => (620.0, 0.8),
                 "shoulder" | "upper_arm" => (70.0, 0.6),
+                "tail0" | "tail1" | "tail2" | "tail3" | "fluke" => (46.0, 0.42),
                 "head" => (110.0, 0.75),
                 _ if n.out.is_some() => (210.0, 0.5),
                 _ => (95.0, 0.62),
@@ -689,7 +963,11 @@ impl Mech {
             n.speed += a * dt;
             n.angle += n.speed * dt;
         }
-        let change = if self.grounded { dt / 0.07 } else { -dt / 0.3 };
+        self.low = (self.low + if self.grounded { dt / 0.35 } else { -dt / 0.5 }).clamp(0.0, 1.0);
+        self.pulse += dt * (0.3 + 0.8 * self.drive.thrust.max(self.drive.storm).min(1.3));
+        self.fling();
+        let stands = self.grounded && !self.floats;
+        let change = if stands { dt / 0.07 } else { -dt / 0.3 };
         self.planted = (self.planted + change).clamp(0.0, 1.0);
         let change = (self.going - self.went) / dt.max(1e-4);
         let fall = if self.weightless { 0.0 } else { FALLS };
@@ -775,7 +1053,10 @@ impl Mech {
     }
 
     fn settle(&mut self, dt: f32, moves: &Moves) {
-        let root = Affine3A::from_rotation_translation(self.turn, self.at);
+        let root = Affine3A::from_rotation_translation(self.turn, self.root());
+        // It draws up as it closes.
+        let closed = CLOSES * self.closed(0.0);
+        let bell = Vec3::new(1.03 - closed, 0.97 + closed, 1.03 - closed);
         let hips = self.four.as_mut().map(|(four, _)| {
             let (at, turn, going, grounded) = (self.at, self.turn, self.going, self.grounded);
             let now = Moment { at, turn, going, grounded, drive: &self.drive, ground: &self.ground, dt: dt.max(1e-4) };
@@ -789,6 +1070,7 @@ impl Mech {
             let r = swung.unwrap_or_else(|| self.local(n));
             self.nodes[i].world = match hips {
                 Some(hips) if n.parent.is_none() => hips * Affine3A::from_quat(r),
+                _ if n.base == BELL => up * Affine3A::from_scale_rotation_translation(bell, r, n.rest),
                 _ if n.tucked() => up * Affine3A::from_scale_rotation_translation(Vec3::splat(TUCKED), r, n.rest),
                 _ => up * Affine3A::from_rotation_translation(r, n.rest + self.slid(n)),
             };
@@ -880,6 +1162,15 @@ impl Mech {
             let places = self.arm([upper, fore, hand], wrist, fist, 1.0, self.turn);
             for (part, place) in [upper, fore, hand].into_iter().zip(places) {
                 self.nodes[part].world = mix(self.nodes[part].world, place, share);
+            }
+            // What is strapped to the forearm goes with it.
+            let mut strapped = vec![fore];
+            for i in 0..self.nodes.len() {
+                let n = &self.nodes[i];
+                let Some(up) = n.parent.filter(|up| i != hand && !n.tucked() && strapped.contains(up)) else { continue };
+                let place = self.nodes[up].world * Affine3A::from_rotation_translation(self.local(n), n.rest + self.slid(n));
+                self.nodes[i].world = place;
+                strapped.push(i);
             }
         }
         for i in 0..self.nodes.len() {
@@ -1026,6 +1317,10 @@ impl Mech {
             "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
+            MAUL => {
+                let d = &self.drive;
+                Vec3::Y * (DRAWN * d.drawn * (1.0 - d.struck) - THROWN * d.struck)
+            }
             "leaf0" => Vec3::Y * LEAVES * self.drive.leaves[usize::from(n.left)],
             "leaf1" => Vec3::NEG_Y * LEAVES * self.drive.leaves[usize::from(n.left)],
             _ => Vec3::ZERO,
@@ -1215,8 +1510,13 @@ impl Mech {
         let bores = self.nodes.iter().filter(|n| self.chested && n.base.starts_with(BORE));
         let bore =
             bores.max_by(|a, b| (kicks(a), a.name == "bore1").partial_cmp(&(kicks(b), b.name == "bore1")).expect("no NaN"));
+        // The stub guns kick with the arm.
+        if let Some(frame) = find(&["frame"]).filter(|_| self.hammers) {
+            let out = Vec3::new(STUB.x * side, STUB.y, STUB.z);
+            return (frame.drawn().transform_point3(out), (place(Some(frame), &|shape| shape.port(side)), way_out(self, side)));
+        }
         let muzzle = place(bore.or_else(|| find(&["barrels", "barrel"])).or(body), &Shape::front);
-        let way = (Vec3::Y * 0.8 + self.direction("torso", Vec3::X * side)).normalize();
+        let way = way_out(self, side);
         (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
 
@@ -1310,6 +1610,11 @@ fn four_legs(nodes: &[Node]) -> Option<(Four, [[usize; 3]; 4])> {
     }
     let hips = nodes[find("pelvis".into())?].rest;
     Some((Four::new(hips, legs.map(|leg| leg.map(|part| nodes[part].rest))), legs))
+}
+
+/// Which way an empty casing leaves a gun on that side.
+fn way_out(mech: &Mech, side: f32) -> Vec3 {
+    (Vec3::Y * 0.8 + mech.direction("torso", Vec3::X * side)).normalize()
 }
 
 /// How far the gates swing, in radians, and how far the guns behind them come out, in metres.

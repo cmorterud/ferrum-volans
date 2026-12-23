@@ -250,6 +250,11 @@ impl Bot {
         // A scatter cannon is no use from further off.
         let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
         let range = if close { manner.range.min(fp_int(75)) } else { manner.range };
+        // And hammers are none at all.
+        let range = if mech.loadout.weapon(Slot::RightHand) == Weapon::Hammer { fp_int(45) } else { range };
+        // A storm has to be right among them.
+        let storm = mech.loadout.weapon(Slot::RightHand) == Weapon::Sting;
+        let range = if storm { fp_int(38) } else { range };
         if self.strafe_ticks == 0 {
             self.strafe = if self.roll(100) < manner.turns { -self.strafe } else { self.strafe };
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
@@ -297,6 +302,13 @@ impl Bot {
         // A jump takes a new press, and climbing takes a held one.
         if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+
+        // With a storm to spend it dashes in, a little to one side.
+        let gathered = storm && mech.weapons[Slot::RightHand.mount()].wait == 0;
+        let idle = self.dash_left == 0 && self.dodge_rest == 0 && !mech.charging && mech.burn_ticks == 0;
+        if gathered && sight && idle && far > range * 2 && mech.energy > mul(tuning.energy_max, Fp::lit("0.5")) {
+            self.dash((self.strafe * 45, 127), 36);
         }
 
         // A long way off, it comes in on the afterburner.
@@ -520,6 +532,27 @@ impl Bot {
                 let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);
                 if !(mech.locked && !shut && (mech.is_wound_up() || caught)) {
                     input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
+            if weapon == Weapon::Hammer && mech.weapons[index].windup > 0 {
+                // It waits until the leap gets there, and comes nearer meanwhile.
+                let ready = mech.drawn(&world.rig(me)) == Some(Fp::ONE);
+                if !(ready && mech.locked && !shut && far < 115) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
+            if weapon == Weapon::Sting {
+                // Nothing to aim, and so no lock to wait for: it begins on the way in, and goes on until its target is gone.
+                let state = mech.weapons[index];
+                let reach = world.rig(me).weapons[index].sting_reach;
+                let going = state.windup > 0 || state.left > 0 && far < reach + reach / 4;
+                if self.patience[index] > 0 && !going {
+                    self.patience[index] -= 1;
+                } else if going || state.wait == 0 && far < reach + reach / 4 {
+                    input.buttons = input.buttons.with(slot.button());
+                    self.patience[index] = self.roll(habits.wait.saturating_add(1));
                 }
                 continue;
             }

@@ -148,5 +148,5 @@ pub fn line_up<'a>(name: &str, mechs: impl Iterator<Item = Mut<'a, Mech>>) {
 /// Where such a picture is taken from, what it looks at, and how wide.
 pub fn view(count: usize) -> (Vec3, Vec3, f32) {
     let far = (count as f32 * APART * 0.5 + 3.0).max(16.0);
-    (Vec3::new(-3.0, 9.0, far * 2.15), Vec3::new(0.0, 8.6, 0.0), 27.0)
+    (Vec3::new(-3.0, 9.0, far * 2.5), Vec3::new(0.0, 8.6, 0.0), 27.0)
 }

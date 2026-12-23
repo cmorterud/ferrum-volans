@@ -535,6 +535,7 @@ impl Added {
         let added = |cell, middle: [f32; 3], out, up, wide| Some(Self { cell, middle: middle.into(), out, up, wide });
         match model {
             "stonemason/forearm_R" if marks.wins > 0 => added(TALLY, [0.0, -2.1, -0.05], side, Vec3::Y, 1.5),
+            "pugilist/forearm_R" if marks.wins > 0 => added(TALLY, [0.0, -1.5, 0.0], side, Vec3::NEG_Z, 1.7),
             // From the elbow to the hand, so that it is upright when the arm is raised.
             _ if model.ends_with("forearm_R") && marks.wins > 0 => added(TALLY, [0.0, -1.32, 0.0], side, Vec3::NEG_Z, 2.3),
             "stonemason/shoulder_R" | "stonemason/shoulder_L" if on_shoulders => {

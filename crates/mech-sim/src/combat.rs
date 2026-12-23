@@ -55,6 +55,10 @@ pub enum Weapon {
     Blade,
     /// Wound up for as long as it is held, and then a beam as wide as a mech until all of that has burnt.
     Coil,
+    /// Two hammers on springs that a mech leaps at somebody with.
+    Hammer,
+    /// Lightning from cables, at everybody near and all round: see [`World::sting`].
+    Sting,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,10 +100,11 @@ impl Weapon {
             | Self::Rocket
             | Self::Bomblet
             | Self::Fan
-            | Self::Drone => Fp::ONE,
+            | Self::Drone
+            | Self::Sting => Fp::ONE,
             Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
-            Self::Cluster | Self::Rail | Self::Arc | Self::Spear => fp_int(2),
+            Self::Cluster | Self::Rail | Self::Arc | Self::Hammer | Self::Spear => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
     }
@@ -108,6 +113,8 @@ impl Weapon {
     pub(crate) fn range(self) -> Fp {
         match self {
             Self::Scatter => fp_int(120),
+            Self::Hammer => fp_int(160),
+            Self::Sting => fp_int(130),
             Self::Arc => fp_int(260),
             Self::Fan => fp_int(300),
             Self::Plasma | Self::Rocket | Self::Spear => fp_int(420),
@@ -129,13 +136,18 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
-            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan | Self::Blade => 0,
+            Self::Beam | Self::Coil | Self::Rail | Self::Arc | Self::Fan | Self::Hammer | Self::Blade | Self::Sting => 0,
             Self::Drone => 60,
             Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
             Self::Rocket => 150,
             Self::Mortar | Self::Cluster | Self::Bomblet => 240,
         }
+    }
+
+    /// Whether its shots are lumps of metal, which can be knocked out of the air. Light and plasma go on through.
+    pub(crate) fn is_metal(self) -> bool {
+        matches!(self, Self::Missile | Self::Rocket | Self::Shell | Self::Cluster | Self::Bomblet | Self::Mortar)
     }
 
     pub(crate) fn blow(self, tuning: &Tuning) -> Blow {
@@ -147,6 +159,8 @@ impl Weapon {
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
             Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
+            Self::Sting => (tuning.sting_damage, tuning.sting_impact, Fp::ZERO, Fp::ZERO),
+            Self::Hammer => (tuning.hammer_damage, tuning.hammer_impact, tuning.hammer_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
             Self::Mortar => (tuning.mortar_damage, tuning.mortar_impact, tuning.mortar_push, tuning.mortar_blast),
@@ -423,6 +437,8 @@ impl World {
                 Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Beam => self.fire_beam(index, slot, pulled),
                 Weapon::Coil => self.fire_coil(index, slot, pulled),
+                Weapon::Hammer => self.swing_hammers(index, slot, pulled),
+                Weapon::Sting => self.sting(index, slot, pulled),
                 Weapon::Rail => self.fire_rail(index, slot, pulled),
                 Weapon::Arc => self.fire_arc(index, slot, pulled),
                 Weapon::Fan => self.fire_fan(index, slot, pulled),
@@ -720,6 +736,8 @@ impl World {
                 Weapon::Missile
                 | Weapon::Beam
                 | Weapon::Coil
+                | Weapon::Hammer
+                | Weapon::Sting
                 | Weapon::Rocket
                 | Weapon::Mortar
                 | Weapon::Bomblet

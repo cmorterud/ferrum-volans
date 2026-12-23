@@ -24,7 +24,7 @@ const BEHIND: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Spot {
     Arm(Slot),
-    /// Every mech has one. While it burns, two of the places before it are the ways to strike with it.
+    /// Every mech has one. While it burns, the two hands before it are the ways to strike with it.
     Blade,
     Core,
     Chest,
@@ -33,8 +33,8 @@ enum Spot {
 
 const SPOTS: [Spot; 7] = [
     Spot::Arm(Slot::RightHand),
-    Spot::Arm(Slot::Shoulders),
     Spot::Arm(Slot::LeftHand),
+    Spot::Arm(Slot::Shoulders),
     Spot::Blade,
     Spot::Core,
     Spot::Chest,
@@ -85,12 +85,13 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
-/// The key for a place in the row, on what was touched last.
-fn key(spot: Spot, on_pad: bool) -> Option<&'static str> {
+/// The key for a place in the row, on what was touched last. `blade` says whether the guns are put away for it.
+fn key(spot: Spot, on_pad: bool, blade: bool) -> Option<&'static str> {
     let [keys, pad] = match spot {
         Spot::Arm(Slot::RightHand) => ["L-CLICK", "RT"],
-        Spot::Arm(Slot::Shoulders) => ["R-CLICK", "X"],
-        Spot::Arm(_) => ["Q", "Y"],
+        Spot::Arm(Slot::LeftHand) if blade => ["R-CLICK", "X"],
+        Spot::Arm(Slot::LeftHand) => ["R-CLICK", "Y"],
+        Spot::Arm(_) => ["Q", "X"],
         Spot::Blade => ["TAB", "DOWN"],
         Spot::Core => ["Z", "UP"],
         Spot::Chest => ["G", "LEFT"],
@@ -112,7 +113,7 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
             let near = |reach: mech_sim::Fp| sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= reach);
             let (name, wait, tells) = match slot {
                 Slot::RightHand => ("LUNGE", own.lunge_wait, near(own.lunge_reach)),
-                Slot::Shoulders => ("SWEEP", own.sweep_wait, near(own.sweep_reach)),
+                Slot::LeftHand => ("SWEEP", own.sweep_wait, near(own.sweep_reach)),
                 _ => return None,
             };
             let ready = mech.blade.lit() && mech.blade.strike.is_none() && mech.blade.wait == 0;
@@ -245,7 +246,14 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
         }
     };
     let able = mech.alive() && mech.stagger_ticks == 0;
-    Some(Entry { name, key: key(spot, on_pad), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
+    Some(Entry {
+        name,
+        key: key(spot, on_pad, mech.blade.open()),
+        color,
+        full: full.clamp(0.0, 1.0),
+        ready,
+        tells: tells && able,
+    })
 }
 
 /// How long each weapon has been of use and not used, in seconds, and what is being said about it.
@@ -486,7 +494,7 @@ mod tests {
         assert!(left(&sim).ready && !left(&sim).tells, "nothing is locked yet");
         hold(&mut sim, Buttons::default(), 60);
         assert!(sim.player().locked && left(&sim).ready && left(&sim).tells);
-        assert_eq!((left(&sim).name, left(&sim).key), ("PLASMA", Some("Q")));
+        assert_eq!((left(&sim).name, left(&sim).key), ("PLASMA", Some("R-CLICK")));
         hold(&mut sim, Buttons::PLASMA, 1);
         assert!(!left(&sim).ready && left(&sim).full < 0.1);
         hold(&mut sim, Buttons::default(), 90);
@@ -509,20 +517,21 @@ mod tests {
     fn the_blade_takes_the_place_of_the_guns() {
         let mut sim = facing("standard");
         let names = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, false).map_or("", |entry| entry.name));
-        assert_eq!(names(&sim)[..4], ["CANNON", "MISSILES", "PLASMA", "FIREBRAND"]);
+        assert_eq!(names(&sim)[..4], ["CANNON", "PLASMA", "MISSILES", "FIREBRAND"]);
         hold(&mut sim, Buttons::BLADE, 1);
         hold(&mut sim, Buttons::default(), 60);
         assert_eq!(names(&sim)[..4], ["LUNGE", "SWEEP", "", "FIREBRAND"]);
         assert!(entry(&sim, Spot::Arm(Slot::RightHand), false).unwrap().ready);
+        assert_eq!([false, true].map(|on_pad| entry(&sim, SPOTS[1], on_pad).unwrap().key), [Some("R-CLICK"), Some("X")]);
         assert!(entry(&sim, Spot::Blade, false).unwrap().full < 1.0, "it heats up");
     }
 
     #[test]
     fn a_word_comes_for_what_is_of_use_and_unused_and_goes_once_it_is_used() {
-        let entry = |ready, tells| Some(Entry { name: "PLASMA", key: Some("Q"), color: Color::WHITE, full: 1.0, ready, tells });
-        let row = |plasma: Option<Entry>| [entry(false, true), entry(false, true), plasma, None, None, None, None];
-        let run = |forgotten: &mut Forgotten, plasma, seconds: u32, patience: f32| {
-            (0..seconds * 10).for_each(|_| forgotten.pass(&row(plasma), 0.1, patience));
+        let entry = |ready, tells| Some(Entry { name: "MISSILES", key: Some("Q"), color: Color::WHITE, full: 1.0, ready, tells });
+        let row = |missiles: Option<Entry>| [entry(false, true), entry(false, true), missiles, None, None, None, None];
+        let run = |forgotten: &mut Forgotten, missiles, seconds: u32, patience: f32| {
+            (0..seconds * 10).for_each(|_| forgotten.pass(&row(missiles), 0.1, patience));
             forgotten.word.map(|(which, _)| which)
         };
         let mut forgotten = Forgotten::default();

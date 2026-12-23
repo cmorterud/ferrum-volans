@@ -37,9 +37,9 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Look and aim | Mouse | Right stick |
 | Jump, hold to climb | Space | LB or A |
 | Dash, hold to keep burning | Shift | LT |
-| Laser cannon | Left click | RT |
-| Missile barrage | Right click | X |
-| Plasma volley | Q, or the near button on the side of the mouse | Y |
+| Right hand's weapon: laser cannon | Left click | RT |
+| Left hand's weapon: plasma volley | Right click | Y |
+| Shoulder weapon: missile barrage | Q, or the near button on the side of the mouse | X |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
@@ -370,13 +370,13 @@ again. The left hand's trigger throws a single bolt of lightning a long way.
 
 `estoc` is a sword as long as its mech, and its cuts fly on. Hold the trigger and it makes three, each an edge of light thirty-four
 metres wide that fades after 260: the first lies flat, the second stands upright, and the last is both at once. Over the flat one,
-round the upright one. They cut missiles, shells and plasma out of the air. Whoever lets go early is ready again sooner. The left trigger
-spits plasma from the other sleeve.
+round the upright one. They cut missiles, shells and plasma out of the air. Whoever lets go early is ready again sooner. The left hand's
+trigger spits plasma from the other sleeve.
 
 `gaffer` is a harpoon on a line. Hold the trigger once it has struck, and the reel hauls whoever is on the hook in to you for a second,
 off their feet and out of their cover, and then the spear tears out again and hurts a second time. Let go and it tears out early. A dash
 snaps the line, but not in the first third of a second, and so does a wall that comes between you. Stuck in a wall or the ground, it
-pulls you there instead. The left trigger is a boat gun for whoever arrives.
+pulls you there instead. The left hand's trigger is a boat gun for whoever arrives.
 
 `falselight` is a lamp that leaves its boom and hangs in the air to one side of you for four and a half seconds. Whoever has you locked
 aims at the lamp instead, and the missiles on their way to you turn to it. Then it bursts, and their lock is gone. They can shoot it

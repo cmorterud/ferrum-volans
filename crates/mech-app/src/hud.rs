@@ -12,13 +12,13 @@ use crate::sim::{PLAYER, Shown, Sim};
 use bevy::prelude::*;
 use mech_sim::{Loadout, Slot};
 
-/// `{}` stands for what is in the right hand, on the shoulders and in the left hand.
+/// `{}` stands for what is in the right hand, in the left hand and on the shoulders.
 const HELP: &str = "\
 WASD / left stick      {move}
 Mouse / right stick    look and aim
 Left click / RT        {}
-Right click / X        {}
-Q / side button / Y    {}
+Right click / Y        {}
+Q / side button / X    {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
 {gates}{core}V / L3 and R3 at once   reprisal, once near misses fill NERVE
@@ -33,7 +33,7 @@ E / RB (hold)          charge the afterburner, let go to launch
                        dash or pull back to break off
 X / L3                 boost on and off
 Tab / D-pad down       firebrand: far faster and easier to hurt, no guns
-                       left click lunges, right click sweeps
+                       left click / RT lunges, right click / X sweeps
 R restart   N next arena   Esc menu
 H                      hide everything but the picture
 P / D-pad up           free camera, in free roam
@@ -144,7 +144,8 @@ fn help(loadout: &Loadout, in_space: bool) -> String {
     let core = if loadout.core().is_some() { "Z / D-pad up           spend the core, once it is full\n" } else { "" };
     let text = HELP.replace("{gates}", gates).replace("{core}", core);
     let text = text.replace("{move}", ahead).replace("{up}", up).replace("{down}", down);
-    Slot::MOUNTS.iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(*slot)).1, 1))
+    let arms = [Slot::RightHand, Slot::LeftHand, Slot::Shoulders];
+    arms.into_iter().fold(text, |text, slot| text.replacen("{}", label(loadout.weapon(slot)).1, 1))
 }
 
 fn above_middle() -> Node {

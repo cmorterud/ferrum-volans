@@ -15,13 +15,14 @@ use crate::scars::Scars;
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
 pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
 
-// Both kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
+// The kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
 // draws everything made of them in one go. That works on a Mac only with textures, not with buffers,
-// which is why the scars come as a picture. scars.wesl has the other end of it.
+// which is why the scars come as a picture. scars.wesl has the other end of it. It reads one kind of
+// row, so all of them have places 50 to 54, though only ice uses the last three.
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 #[data(50, BattleSettings, binding_array(101))]
-#[bindless(index_table(range(50..52), binding(100)))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Battle {
     pub settings: BattleSettings,
     #[texture(51, visibility(fragment))]
@@ -59,14 +60,29 @@ impl MaterialExtension for Battle {
 pub type FrostMaterial = ExtendedMaterial<StandardMaterial, Frost>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, FrostSettings, binding_array(101))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Frost {
-    #[uniform(100)]
     pub settings: FrostSettings,
-    #[texture(101)]
-    #[sampler(102)]
-    pub maps: Handle<Image>,
-    #[texture(103)]
-    pub bumps: Handle<Image>,
+    #[texture(51, visibility(fragment))]
+    scars: Handle<Image>,
+    #[texture(52)]
+    #[sampler(53)]
+    maps: Handle<Image>,
+    #[texture(54)]
+    bumps: Handle<Image>,
+}
+
+impl Frost {
+    fn new(settings: FrostSettings, t: &Textures, scars: &Scars) -> Self {
+        Self { settings, scars: scars.colony.clone(), maps: t.ice[0].clone(), bumps: t.ice[1].clone() }
+    }
+}
+
+impl From<&Frost> for FrostSettings {
+    fn from(frost: &Frost) -> Self {
+        frost.settings.clone()
+    }
 }
 
 /// Matches `Frost` in frost.wesl.
@@ -87,7 +103,7 @@ impl MaterialExtension for Frost {
 /// Shows the scars of the fight on the colony.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 #[data(50, Surface, binding_array(101))]
-#[bindless(index_table(range(50..52), binding(100)))]
+#[bindless(index_table(range(50..55), binding(100)))]
 pub struct Scarred {
     kind: u32,
     #[texture(51, visibility(fragment))]
@@ -311,19 +327,16 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
 }
 
 /// Bare ice, for the ground and for blocks of it.
-pub fn ice(t: &Textures) -> FrostMaterial {
+pub fn ice(t: &Textures, scars: &Scars) -> FrostMaterial {
     let base = StandardMaterial { emissive_exposure_weight: 0.0, reflectance: 0.42, ..default() };
     let settings = FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34) };
-    ExtendedMaterial { base, extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() } }
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 
 /// A material of the wreck for one of the names in its model, with frost settled on it.
-pub fn frosted(name: &str, t: &Textures) -> FrostMaterial {
+pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62) };
-    ExtendedMaterial {
-        base: plain_colony(name, t),
-        extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() },
-    }
+    ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
 }
 
 /// A colony material for one of the names in the model.

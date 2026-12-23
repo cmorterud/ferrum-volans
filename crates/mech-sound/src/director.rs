@@ -149,13 +149,21 @@ impl Director {
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
+            // Louder and lower the nearer it is to giving way.
+            EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
+                let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
+                vec![there(Sound::Snap, at).level(0.7 + 0.9 * worn).pitch(1.7 - 0.8 * worn)]
+            }
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
             EventKind::PropBroken { prop, at, .. } => {
+                if world.arena.props()[prop].kind == PropKind::Crust {
+                    return vec![there(Sound::Snap, at).level(1.5).pitch(0.62), there(Sound::Rubble, at).level(1.2).pitch(0.8)];
+                }
                 let breaks = match world.arena.props()[prop].kind {
                     PropKind::Cargo => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
-                    PropKind::Barrier => Sound::Rubble,
+                    PropKind::Barrier | PropKind::Crust => Sound::Rubble,
                 };
                 vec![there(breaks, at)]
             }

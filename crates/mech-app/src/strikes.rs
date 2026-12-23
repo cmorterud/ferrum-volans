@@ -112,10 +112,11 @@ fn surface_at(
     at: Vec3,
     way: Vec3,
     solids: &[(Vec3, Vec3)],
+    floor: f32,
     stuff: impl Fn(Option<&(Vec3, Vec3)>) -> Stuff,
 ) -> Option<(Surface, Vec3)> {
     let made = |of, metal| if stuff(of) == Stuff::Ice { Surface::Ice } else { metal };
-    if at.y < NEAR {
+    if at.y.abs() < NEAR || at.y < floor + NEAR {
         return Some((made(None, Surface::Deck), Vec3::Y));
     }
     let solid = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
@@ -173,6 +174,7 @@ fn strike(
     impacts.eye = camera.translation;
     let again = std::mem::take(&mut flights.restarted);
     if again || loose.solids().is_empty() {
+        (loose.floor, fx.floor) = (sim.world.arena.floor.to_num(), sim.world.arena.floor.to_num());
         loose.set_solids(sim.world.solids().map(corners));
     }
     if again {
@@ -265,7 +267,7 @@ fn strike(
                 let team = sim.team(event.mech);
                 let (weapon, mut at, way) = (weapon(fired, team), vec3(at), way_of(id));
                 let made = |block: Option<&(Vec3, Vec3)>| stuff(&sim, block);
-                let (surface, mut out) = surface_at(at, way, loose.solids(), made).unwrap_or((Surface::Air, -way));
+                let (surface, mut out) = surface_at(at, way, loose.solids(), loose.floor, made).unwrap_or((Surface::Air, -way));
                 // A block of ice is broken, and lies up to a few meters inside its box.
                 let mut there = true;
                 if surface == Surface::Ice && at.y >= NEAR {
@@ -314,7 +316,7 @@ mod tests {
     #[test]
     fn a_shot_marks_the_side_it_struck() {
         let solids = [(Vec3::new(-10.0, 0.0, -10.0), Vec3::new(10.0, 30.0, 10.0))];
-        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids, |_| Stuff::Metal);
+        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids, 0.0, |_| Stuff::Metal);
         assert_eq!(at(10.02, 12.0, 3.0, Vec3::NEG_X), Some((Surface::Plating, Vec3::X)));
         assert_eq!(at(2.0, 12.0, -10.0, Vec3::Z), Some((Surface::Plating, Vec3::NEG_Z)));
         assert_eq!(at(2.0, 30.05, 1.0, Vec3::NEG_Y), Some((Surface::Plating, Vec3::Y)));
@@ -329,7 +331,7 @@ mod tests {
     fn ice_answers_as_ice() {
         let solids = [(Vec3::splat(-10.0), Vec3::splat(10.0)), (Vec3::new(20.0, 0.0, 0.0), Vec3::new(40.0, 9.0, 9.0))];
         let made = |block: Option<&(Vec3, Vec3)>| if block == Some(&solids[1]) { Stuff::Metal } else { Stuff::Ice };
-        let at = |x, y| surface_at(Vec3::new(x, y, 5.0), Vec3::NEG_Y, &solids, made).map(|(surface, _)| surface);
+        let at = |x, y| surface_at(Vec3::new(x, y, 5.0), Vec3::NEG_Y, &solids, 0.0, made).map(|(surface, _)| surface);
         assert_eq!([at(0.0, 10.0), at(30.0, 9.0), at(60.0, 0.0)], [Surface::Ice, Surface::Plating, Surface::Ice].map(Some));
     }
 

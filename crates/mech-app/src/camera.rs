@@ -155,12 +155,13 @@ fn follow(
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
+    let floor = sim.world.arena.floor.to_num::<f32>();
     let place = |share: f32| {
         let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
         let mut at = shown.position - chase.lag
             + Vec3::Y * (up + chase.dip)
             + look * Vec3::new(view.camera_side, 0.0, view.camera_back) * share;
-        at.y = at.y.max(CLEAR);
+        at.y = at.y.max(floor + CLEAR);
         at
     };
     // The furthest back that still sees the mech. It moves there quickly but not in one frame,

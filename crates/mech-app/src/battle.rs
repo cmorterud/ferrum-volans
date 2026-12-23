@@ -91,7 +91,7 @@ fn tell(
     mut bars: Query<(&Piece, &mut Node)>,
     mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
 ) {
-    let battle = sim.world.battle.as_ref();
+    let battle = sim.world.battle.as_ref().filter(|_| sim.world.mission.is_none());
     all.set_if_neq(if battle.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some(battle) = battle else { return };
     for (piece, mut node) in &mut bars {
@@ -126,7 +126,7 @@ fn place_marks(
     readouts: Single<Entity, With<Readouts>>,
     mut marks: Query<(&Mark, &mut Node, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
 ) {
-    let count = if sim.world.battle.is_some() { sim.world.crowd() } else { 0 };
+    let count = if sim.world.battle.is_some() { sim.world.first_fixture() } else { 0 };
     // As many as were ever needed, so that going from match to match makes no more of them.
     for index in marks.iter().len()..count {
         let node = Node { position_type: PositionType::Absolute, left: px(0), top: px(0), ..default() };

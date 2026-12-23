@@ -64,6 +64,13 @@ SLOTS = [
     "fleet_trim", # its painted bands
     "husk",       # the armor of those that they fought
     "husk_trim",  # and its bands
+    "keep",       # the fortress on the cape: weathered plates
+    "keep_dark",  # the same in the shade
+    "keep_pale",  # its large faces
+    "keep_trim",  # its one painted band
+    "keep_lit",   # its windows
+    "beacon",     # the lens of its lamp
+    "beacon_hot", # where its guns and generators glow
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

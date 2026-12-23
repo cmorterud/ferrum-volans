@@ -48,7 +48,7 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
         Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
-        Weapon::Ward => ("SHIELD", "shield", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
@@ -411,6 +411,8 @@ fn words(
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
             Piece::Score if sim.alone() => "free roam".to_string(),
+            // It has readouts of its own (mission.rs).
+            Piece::Score if sim.world.mission.is_some() => String::new(),
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();

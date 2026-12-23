@@ -87,7 +87,7 @@ impl Weapon {
             | Self::Bomblet
             | Self::Fan
             | Self::Drone => Fp::ONE,
-            Self::Ward => fp_int(8),
+            Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc => fp_int(2),
             Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
         }
@@ -890,6 +890,10 @@ impl World {
     }
 
     pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
+        if victim >= self.first_fixture() {
+            self.hurt_fixture(victim, by, damage);
+            return;
+        }
         if !self.is_mech(victim) {
             self.hurt_troop(victim, by, damage, push);
             self.feed_core(by, damage);

@@ -68,8 +68,6 @@ impl Bot {
 
     /// What it does this tick with the mech at `me`.
     pub fn think(&mut self, world: &World, me: usize) -> Input {
-        // Its own mech's numbers, and the game's for how it plays.
-        let tuning = &world.tuning_of(me);
         let mech = &world.mechs[me];
         for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
             *timer = timer.saturating_sub(1);
@@ -78,6 +76,14 @@ impl Bot {
         let Some(target) = self.pick(world, me).filter(|_| mech.alive()) else {
             return idle;
         };
+        self.fight(world, me, target)
+    }
+
+    /// The same, against this unit and no other.
+    pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
+        // Its own mech's numbers, and the game's for how it plays.
+        let tuning = &world.tuning_of(me);
+        let mech = &world.mechs[me];
         let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
         let far = gap.length();
@@ -113,7 +119,7 @@ impl Bot {
         const STAYS: u16 = 240;
         let mech = &world.mechs[me];
         let side = world.side(me);
-        let foes = world.units().filter(|(_, other)| other.alive && other.side != side);
+        let foes = world.units().take(world.first_fixture()).filter(|(_, other)| other.alive && other.side != side);
         if world.battle.is_none() {
             return foes.min_by_key(|(_, other)| (other.position - mech.position).length_squared()).map(|(index, _)| index);
         }
@@ -221,6 +227,9 @@ impl Bot {
         }
         // One decision for everything that arrives together.
         self.dodge_rest = 40 + self.roll(25);
+        if world.mechs[me].runs(CoreKind::Floodtide) {
+            self.dodge_rest /= 3;
+        }
         if fp_int(i32::from(self.roll(100))) < world.tuning.bot_dodge {
             self.dodge_in = 1 + self.roll(7);
             // The way it is already going is quicker to follow, so sometimes it goes the other.
@@ -253,7 +262,8 @@ impl Bot {
         }
         let body = world.tuning_of(me);
         let now = match mech.loadout.core() {
-            Some(CoreKind::Floodtide) => mech.energy < body.energy_max / 3,
+            // To get out of the way of what a fight has become, or to stay in it.
+            Some(CoreKind::Floodtide) => mech.energy < body.energy_max / 3 || (mech.locked && far < 400 && threatened(world, me)),
             Some(CoreKind::Broadside) => mech.locked && far < 350 && mech.weapons.iter().all(|mount| mount.windup == 0),
             // Its armor is worth least when there is little of it.
             Some(CoreKind::Molt) => (mech.armor < body.armor_max / 3 && far < 60) || mech.armor < body.armor_max / 5,
@@ -302,6 +312,12 @@ impl Bot {
             let busy = match mech.loadout.weapon(slot) {
                 Weapon::Rotary => state.left > 0,
                 Weapon::Beam | Weapon::Rail => mech.beam.is_some(),
+                // Let go once there is something to throw back, and nothing more is coming.
+                Weapon::Ward if state.left > 0 => {
+                    let hand = usize::from(slot == Slot::LeftHand);
+                    let full = mech.wards[hand] > if far < 150 { 200 } else { 450 };
+                    !(full && mech.locked && !threatened(world, me))
+                }
                 _ => false,
             };
             if busy {
@@ -311,7 +327,8 @@ impl Bot {
             if mech.weapons[index].wait > 0 || !mech.locked || !reaches || shut {
                 continue;
             }
-            if self.patience[index] > 0 {
+            // A shield goes up when something comes, or not at all.
+            if self.patience[index] > 0 && mech.loadout.weapon(slot) != Weapon::Ward {
                 self.patience[index] -= 1;
                 continue;
             }
@@ -365,6 +382,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
         || world.about_to_fall_on(me)
+        || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.

@@ -1,4 +1,5 @@
-//! A shield that swallows whatever strikes it from the front, and then throws all of it back as one wave.
+//! A shield that swallows whatever strikes it from the front for as long as its trigger is held, and throws all
+//! of it back as one wave when that is let go, or when its time is up.
 //! Whoever holds their fire gets nothing back, and it is open behind.
 
 use crate::combat::Weapon;
@@ -9,6 +10,8 @@ use crate::world::{EventKind, World};
 
 /// The cosine of how far round to each side it reaches.
 const REACHES: Fp = Fp::lit("0.1");
+/// Ticks it stays up at least.
+const LEAST: u16 = 15;
 
 impl Mech {
     /// The hand that holds up a shield, if one does.
@@ -25,7 +28,7 @@ impl Mech {
 }
 
 impl World {
-    /// Up at a press, and for as long as it lasts.
+    /// Up for as long as the trigger is held, and no longer than it lasts.
     pub(crate) fn hold_ward(&mut self, index: usize, slot: Slot, pulled: bool) {
         let tuning = self.rigs[index].weapons[slot.mount()];
         let hand = usize::from(slot == Slot::LeftHand);
@@ -44,9 +47,11 @@ impl World {
             return;
         }
         mount.left -= 1;
-        if mount.left > 0 {
+        let up = ticks(tuning.ward_time).max(1).saturating_sub(mount.left);
+        if mount.left > 0 && (pulled || up < LEAST) {
             return;
         }
+        mount.left = 0;
         let power = std::mem::take(&mut mech.wards[hand]);
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.aim(index, from, tuning.ward_speed);

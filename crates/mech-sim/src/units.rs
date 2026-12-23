@@ -1,5 +1,5 @@
-//! Whatever can be shot at. Full mechs and light ones are numbered together, the full ones first, so that a
-//! lock, a missile and an event can name either. In a duel there are only full ones, and a unit's
+//! Whatever can be shot at. Full mechs, light ones and what stands fixed in a mission are numbered together
+//! in that order, so that a lock, a missile and an event can name either. In a duel there are only full ones, and a unit's
 //! number is its place in [`World::mechs`].
 
 use crate::math::{Fp, Vec3Fp, fp_int};
@@ -42,12 +42,17 @@ impl Unit {
 impl World {
     /// How many units there are, destroyed ones included.
     pub fn crowd(&self) -> usize {
-        self.mechs.len() + self.battle.as_ref().map_or(0, |battle| battle.troops.len())
+        self.first_fixture() + self.fixtures().len()
     }
 
     /// Whether this unit is a full mech.
     pub fn is_mech(&self, unit: usize) -> bool {
         unit < self.mechs.len()
+    }
+
+    /// Whether this unit is a light mech.
+    pub fn is_troop(&self, unit: usize) -> bool {
+        !self.is_mech(unit) && unit < self.first_fixture()
     }
 
     /// # Panics
@@ -57,6 +62,9 @@ impl World {
             let (position, velocity) = (mech.position, mech.velocity);
             return Unit { position, velocity, side: self.side(unit), size: Size::MECH, alive: mech.alive() };
         }
+        if let Some(fixture) = unit.checked_sub(self.first_fixture()).and_then(|index| self.fixtures().get(index)) {
+            return fixture.unit();
+        }
         let battle = self.battle.as_ref().expect("a duel has only full mechs");
         battle.troops[unit - self.mechs.len()].unit()
     }
@@ -65,7 +73,7 @@ impl World {
     pub(crate) fn grounded(&self, unit: usize) -> bool {
         match (self.mechs.get(unit), &self.battle) {
             (Some(mech), _) => mech.grounded,
-            (None, Some(battle)) => battle.troops[unit - self.mechs.len()].grounded,
+            (None, Some(battle)) => battle.troops.get(unit - self.mechs.len()).is_some_and(|troop| troop.grounded),
             (None, None) => false,
         }
     }
@@ -80,7 +88,7 @@ impl World {
         match (&self.battle, unit.checked_sub(self.mechs.len())) {
             (None, _) => unit as u8,
             (Some(battle), None) => u8::from(unit >= battle.first_side),
-            (Some(battle), Some(troop)) => battle.troops[troop].side,
+            (Some(battle), Some(troop)) => battle.troops.get(troop).map_or(1, |troop| troop.side),
         }
     }
 }

@@ -1,8 +1,9 @@
 //! The places to fight in besides the colony, each in a file of its own.
 //!
-//! A place lists its near side only. Everything has a twin turned half way round the middle, so
+//! A place for duels lists its near side only. Everything has a twin turned half way round the middle, so
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
+pub(crate) mod cape;
 mod drift;
 mod drum;
 mod forge;
@@ -13,6 +14,7 @@ mod refinery;
 mod shipfall;
 mod tether;
 
+pub(crate) use cape::cape;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;
 pub(crate) use forge::forge;

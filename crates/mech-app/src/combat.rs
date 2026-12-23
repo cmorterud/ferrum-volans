@@ -5,6 +5,7 @@
 
 use crate::Draw;
 use crate::art::Drawn;
+use crate::barrage::Barrage;
 use crate::camera::ChaseCamera;
 use crate::design::Designs;
 use crate::effects::soft_spot;
@@ -292,7 +293,7 @@ impl Combat {
     }
 
     /// A flash, a fireball, sparks, and smoke that hangs about.
-    fn explode(&mut self, at: Vec3, power: f32, tint: Vec3) {
+    pub fn explode(&mut self, at: Vec3, power: f32, tint: Vec3) {
         let still = |at, life, from, to, color, kind| Particle {
             at,
             velocity: Vec3::ZERO,
@@ -475,7 +476,7 @@ impl Combat {
         self.flash(at, color / 5.0, 4.0e8, 0.35);
     }
 
-    fn flash(&mut self, at: Vec3, color: Vec3, strength: f32, life: f32) {
+    pub fn flash(&mut self, at: Vec3, color: Vec3, strength: f32, life: f32) {
         self.flashes.insert(0, Flash { at, color, strength, age: 0.0, life });
         self.flashes.truncate(LIGHTS);
     }
@@ -666,7 +667,7 @@ fn react(
                 let colors = sides.of(event.mech, combat.mount_of(id));
                 blast(&mut combat, weapon, vec3(at), &colors, 0.75);
             }
-            EventKind::BeamFired if !detailed => {
+            EventKind::BeamFired if !detailed && sim.world.is_mech(event.mech) => {
                 let mech = &sim.world.mechs[event.mech];
                 let way = mech.beam.map_or(Vec3::NEG_Z, vec3);
                 combat.muzzle(vec3(mech.muzzle(Slot::RightHand)), way, 4.0, sides.right_hand(event.mech).hot);
@@ -714,6 +715,8 @@ fn react(
                 combat.explode(at, 1.5, Vec3::new(3.0, 2.6, 1.6));
             }
             // A light mech goes up in one blast. The detailed look has its own.
+            // What a base is defended by has its own as well (fortress.rs).
+            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
                 if !detailed {
                     let at = shown.0[event.mech].position + Vec3::Y * 6.0;
@@ -1011,7 +1014,7 @@ fn clear_of(view: &Transform, at: Vec3, half: f32) -> f32 {
 
 /// Soft-edged rectangles, each corner with a colour of its own.
 #[derive(Default)]
-struct Quads {
+pub struct Quads {
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
@@ -1027,7 +1030,7 @@ impl Quads {
     }
 
     /// A round spot facing the camera.
-    fn spot(&mut self, at: Vec3, half: f32, view: &Transform, color: Paint) {
+    pub fn spot(&mut self, at: Vec3, half: f32, view: &Transform, color: Paint) {
         let color = color * clear_of(view, at, half);
         if color.w <= 0.004 {
             return;
@@ -1070,7 +1073,7 @@ impl Quads {
     }
 
     /// The same, but at least this strong right in front of the camera.
-    fn band(&mut self, line: &[(Vec3, f32, Paint)], least: f32, view: &Transform) {
+    pub fn band(&mut self, line: &[(Vec3, f32, Paint)], least: f32, view: &Transform) {
         let edge = |index: usize| {
             let (at, half, color) = line[index];
             let along = line[(index + 1).min(line.len() - 1)].0 - line[index.saturating_sub(1)].0;
@@ -1112,6 +1115,7 @@ fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
+    barrage: Res<Barrage>,
     look: Res<look::Look>,
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1221,7 +1225,7 @@ fn draw(
         let shield = Shield {
             middle: shown.position + Vec3::Y * 9.0,
             ahead: vec3(mech_sim::mech::look(mech.aim_yaw, 0)),
-            // It springs open, and is drawn in before the wave.
+            // It springs open, and is drawn in when its time is up.
             open: (up / 0.16).clamp(0.0, 1.0).min((left / 0.12).clamp(0.0, 1.0)),
             store: store.to_num(),
         };
@@ -1290,6 +1294,7 @@ fn draw(
         let hot = sides.of(ray.owner, ray.slot.mount()).hot;
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
     }
+    barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
     for (index, troop) in sim.light().iter().enumerate().filter(|(_, troop)| troop.alive()) {
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));

@@ -42,7 +42,18 @@ use Step::{Card, Free, Hold, Page, Press, Ready, Rest, Shot};
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
-    steps.extend([Press(ArrowDown), Rest(0.5), Press(ArrowDown), Rest(0.6), Press(Enter), Rest(1.0), Shot("settings")]);
+    steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission"), Press(Escape)]);
+    steps.extend([
+        Rest(0.6),
+        Ready,
+        Press(ArrowDown),
+        Rest(0.5),
+        Press(ArrowDown),
+        Rest(0.6),
+        Press(Enter),
+        Rest(1.0),
+        Shot("settings"),
+    ]);
     steps.extend([Press(Escape), Rest(0.8), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(0.3), Press(Enter)]);
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.

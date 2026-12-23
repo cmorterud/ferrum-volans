@@ -139,9 +139,12 @@ pub enum Place {
     FrozenSea,
     /// What is left of a fleet and its harbour, in orbit. There is no ground, and everybody flies.
     Drift,
+    /// A fortress by the sea, and the sea. Only a mission goes there.
+    Cape,
 }
 
 impl Place {
+    /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
         Self::Colony,
         Self::Shipfall,
@@ -173,6 +176,7 @@ impl Place {
             Self::Tether => "tether",
             Self::FrozenSea => "frozen-sea",
             Self::Drift => "drift",
+            Self::Cape => "cape",
         }
     }
 
@@ -186,6 +190,7 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
+            Self::Cape => false,
         }
     }
 
@@ -201,6 +206,7 @@ impl Place {
             Self::Tether => crate::places::tether(),
             Self::FrozenSea => crate::places::frozen_sea(),
             Self::Drift => crate::places::drift(),
+            Self::Cape => crate::places::cape(),
         }
     }
 }

@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, space, bot or battle.
+    /// What it belongs to: movement, weapons, props, ice, space, bot, battle or mission.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -256,18 +256,21 @@ tuning! {
         drone_impact = "3", "0" ..= "500" by "1" "impact", "DRONES: how far that goes toward a stagger";
     }
     ward {
-        ward_time = "3", "0.1" ..= "20" by "0.1" "s", "SHIELD: how long it stays up";
-        ward_reload = "9", "0.1" ..= "60" by "0.1" "s", "SHIELD: from putting it up to when it can go up again";
+        ward_time = "3", "0.1" ..= "20" by "0.1" "s", "SHIELD: the longest it stays up";
+        ward_reload = "7", "0.1" ..= "60" by "0.1" "s", "SHIELD: from putting it up to when it can go up again";
         ward_most = "900", "0" ..= "10000" by "50" "armor", "SHIELD: the most damage it throws back. It swallows more than that";
-        ward_least = "120", "0" ..= "5000" by "10" "armor", "SHIELD: damage of the wave if nothing was swallowed";
+        ward_least = "150", "0" ..= "5000" by "10" "armor", "SHIELD: damage of the wave if nothing was swallowed";
         ward_impact = "25", "0" ..= "500" by "1" "impact", "SHIELD: how far the wave goes toward a stagger, and a tenth of what it swallowed";
         ward_push = "70", "0" ..= "200" by "2" "m/s", "SHIELD: how hard the wave shoves the target";
-        ward_speed = "330", "20" ..= "3000" by "10" "m/s", "SHIELD: speed of the wave";
+        ward_speed = "430", "20" ..= "3000" by "10" "m/s", "SHIELD: speed of the wave";
         ward_recoil = "30", "0" ..= "200" by "2" "m/s", "SHIELD: how hard the wave shoves the shooter";
     }
     cores {
         core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
-        flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry";
+        flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry, and the engines give more than they should";
+        flood_speed = "130", "100" ..= "300" by "5" "% of the usual", "FLOODTIDE: how fast it boosts, climbs and quick boosts then";
+        flood_load = "50", "0" ..= "100" by "5" "% more", "FLOODTIDE: how much sooner every weapon has loaded";
+        flood_quick = "50", "10" ..= "100" by "5" "% of the usual", "FLOODTIDE: time from one quick boost to the next";
         broadside_time = "1.35", "0.1" ..= "10" by "0.05" "s", "BROADSIDE: how long it holds every trigger down";
         molt_time = "0.4", "0.05" ..= "5" by "0.05" "s", "MOLT: how long the plates fly";
         molt_reach = "70", "5" ..= "500" by "5" "m", "MOLT: how far they fly. Shots they meet go off";
@@ -296,7 +299,7 @@ tuning! {
         arc_keeps = "85", "0" ..= "100" by "5" "% of the last", "LIGHTNING: what is left of it after each leap";
         arc_damage = "250", "0" ..= "2000" by "10" "armor", "LIGHTNING: damage to the first";
         arc_impact = "30", "0" ..= "500" by "1" "impact", "LIGHTNING: how far that goes toward a stagger";
-        arc_drain = "14", "0" ..= "100" by "1" "energy", "LIGHTNING: what it takes out of the target's tank";
+        arc_drain = "28", "0" ..= "100" by "1" "energy", "LIGHTNING: what it takes out of the target's tank";
     }
     fan {
         fan_windup = "0.35", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns";
@@ -370,6 +373,23 @@ tuning! {
         rocket_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
         rocket_speed = "190", "20" ..= "1000" by "10" "m/s", "ROCKETS: top speed";
         rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
+    }
+    mission {
+        tank_burn = "42", "0" ..= "300" by "2" "s", "How long the tanks for the way in feed the afterburner. From the next restart";
+        goal_repair = "900", "0" ..= "20000" by "50" "armor", "What the player gets back for each goal reached";
+        target_repair = "600", "0" ..= "20000" by "50" "armor", "And for each thing destroyed that had to be";
+        gun_pace = "100", "10" ..= "500" by "10" "% of normal", "GUNS: how fast they take turns";
+        gun_warning = "0.8", "0.1" ..= "5" by "0.05" "s", "GUNS: how long a line follows its target before it stands still";
+        gun_holds = "0.45", "0.05" ..= "3" by "0.05" "s", "GUNS: how long it stands still before it burns. That is the time to get off it";
+        gun_impact = "12", "0" ..= "500" by "2" "impact", "GUNS: how far one hit goes toward a stagger";
+        gun_armor = "240", "10" ..= "20000" by "10" "armor", "GUNS: what one takes before it is destroyed";
+        needle_damage = "170", "0" ..= "5000" by "10" "armor", "NEEDLE: damage of its one beam";
+        scythe_damage = "210", "0" ..= "5000" by "10" "armor", "SCYTHE: damage of its sweeping beam";
+        rake_damage = "140", "0" ..= "5000" by "10" "armor", "RAKE: damage of each of its beams";
+        lamp_damage = "500", "0" ..= "5000" by "10" "armor", "THE LAMP: damage";
+        lamp_armor = "2600", "10" ..= "20000" by "100" "armor", "THE LAMP: what it takes";
+        generator_armor = "1500", "10" ..= "20000" by "50" "armor", "GENERATORS: what one takes";
+        gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
 }
 

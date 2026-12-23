@@ -93,8 +93,17 @@ pub static ITEMS: &[Item] = &[
         Fits::Torso,
         ("crucible", "Crucible"),
         20,
-        "A bigger reactor behind thinner plates",
-        changes![energy_max * "1.25", regen_ground * "1.2", regen_boost * "1.3", regen_air * "1.5", armor_max * "0.85"],
+        "A bigger reactor that drives the engines harder, behind thinner plates",
+        changes![
+            energy_max * "1.25",
+            regen_ground * "1.2",
+            regen_boost * "1.3",
+            regen_air * "1.5",
+            boost_speed * "1.06",
+            boost_accel * "1.15",
+            quick_cooldown * "0.85",
+            armor_max * "0.88"
+        ],
     ),
     Item {
         chest: Some(changes![
@@ -274,7 +283,7 @@ pub static ITEMS: &[Item] = &[
         Weapon::Ward,
         ("floodgate", "Floodgate"),
         9,
-        "A shield that swallows all fire from the front for three seconds, and throws it back as one wave",
+        "Hold it for a shield that swallows all fire from the front for up to three seconds, let go and it throws that back as one wave",
         &[],
     ),
     great_weapon(
@@ -375,7 +384,13 @@ pub static ITEMS: &[Item] = &[
             heavy_landing * "1.2",
         ],
     ),
-    part(Fits::Fitting, ("spare_tank", "Spare tank"), 5, "A fifth more energy", changes![energy_max * "1.2"]),
+    part(
+        Fits::Fitting,
+        ("spare_tank", "Spare tank"),
+        5,
+        "A third more energy, and it comes back sooner in the air",
+        changes![energy_max * "1.35", regen_air * "1.5"],
+    ),
     part(
         Fits::Fitting,
         (crate::combat::RANGE_FINDER, "Range finder"),
@@ -388,7 +403,7 @@ pub static ITEMS: &[Item] = &[
         Fits::Core,
         ("floodtide", "Floodtide"),
         4,
-        "For eight seconds its energy doesn't run dry, and its engines burn white",
+        "For eight seconds its energy doesn't run dry, its engines burn white and push it a third faster, and its weapons load sooner",
         &[],
     ),
     part(Fits::Core, ("broadside", "Broadside"), 4, "Loads every weapon at once and fires all of them together", &[]),

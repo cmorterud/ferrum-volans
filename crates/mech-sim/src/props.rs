@@ -19,6 +19,8 @@ pub enum PropKind {
     /// A plate of thin ice over a crevasse, level with the ground. What stands on it wears it out.
     /// How is in `crust.rs`.
     Crust,
+    /// One leaf of a great gate. An afterburner goes through it.
+    Gate,
 }
 
 /// Something that breaks, as it stands when a game starts.
@@ -50,6 +52,7 @@ impl PropKind {
             Self::Mast => tuning.mast_armor,
             Self::Barrier => tuning.barrier_armor,
             Self::Crust => tuning.crust_armor,
+            Self::Gate => tuning.gate_armor,
         }
     }
 
@@ -57,7 +60,7 @@ impl PropKind {
     pub fn smash_speed(self, tuning: &Tuning) -> Fp {
         match self {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
-            Self::Barrier => tuning.smash_wall_speed,
+            Self::Barrier | Self::Gate => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
         }
     }
@@ -307,6 +310,14 @@ pub(crate) fn colony() -> Vec<Prop> {
 
 /// The near side's props, and their twins on the far side.
 pub(crate) fn both_sides(stacks: &[Stack], loose: &[Prop]) -> Vec<Prop> {
+    let mut near = one_side(stacks, loose);
+    let far: Vec<Prop> = near.iter().map(|prop| Prop { solid: prop.solid.across_the_middle(), ..*prop }).collect();
+    near.extend(far);
+    near
+}
+
+/// The same without twins.
+pub(crate) fn one_side(stacks: &[Stack], loose: &[Prop]) -> Vec<Prop> {
     /// A container's width and height, and its length.
     const SIDE: i32 = 8;
     const LONG: i32 = 16;
@@ -327,8 +338,6 @@ pub(crate) fn both_sides(stacks: &[Stack], loose: &[Prop]) -> Vec<Prop> {
         }
     }
     near.extend(loose);
-    let far: Vec<Prop> = near.iter().map(|prop| Prop { solid: prop.solid.across_the_middle(), ..*prop }).collect();
-    near.extend(far);
     near
 }
 
@@ -340,7 +349,7 @@ mod tests {
 
     #[test]
     fn every_prop_stands_on_something_and_in_nothing() {
-        for place in Place::ALL {
+        for place in Place::ALL.into_iter().chain([Place::Cape]) {
             check(&place.arena());
         }
     }

@@ -197,7 +197,9 @@ fn place_lock(
 ) {
     let (camera, view) = camera.into_inner();
     let mech = sim.player();
-    let target = enemy(&sim).filter(|_| mech.alive());
+    // Once a mission is over its words stand where these would be.
+    let fights = mech.alive() && sim.world.mission.as_ref().is_none_or(|mission| mission.outcome.is_none());
+    let target = enemy(&sim).filter(|_| fights);
     let spot = target.and_then(|target| {
         let middle: f32 = sim.world.unit(target).size.middle.to_num();
         on_screen(camera, view, shown.0[target].position + Vec3::Y * (middle - 1.0))
@@ -250,7 +252,7 @@ fn place_lock(
                 }
             }
             Mark::Meeting => {
-                let place = sim.world.meeting_point(PLAYER).filter(|_| mech.alive());
+                let place = sim.world.meeting_point(PLAYER).filter(|_| fights);
                 if let Some(at) = place.and_then(|place| on_screen(camera, view, vec3(place))) {
                     show = true;
                     (node.left, node.top) = (px(at.x - MEETING / 2.0), px(at.y - MEETING / 2.0));
@@ -271,6 +273,9 @@ fn place_lock(
 
 /// How much of its armor a unit has left, from 0 to 1.
 fn left_of(sim: &Sim, unit: usize) -> f32 {
+    if let Some(fixture) = unit.checked_sub(sim.world.first_fixture()).map(|index| &sim.world.fixtures()[index]) {
+        return fixture.armor.to_num::<f32>() / fixture.kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
+    }
     let (left, full) = match unit.checked_sub(sim.world.mechs.len()) {
         Some(light) => (sim.light()[light].armor, sim.world.tuning.troop_armor),
         None => (sim.world.mechs[unit].armor, sim.world.tuning_of(unit).armor_max),

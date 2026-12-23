@@ -41,7 +41,8 @@ A build with no `--no-window` in its usage text is not timed. If that is the bra
 5. **teardown** (GitHub's, always): deletes the machine, its network card, its address, and the
    runner.
 6. **sweep** (hourly): deletes any machine over 90 minutes old and anything else left behind. The
-   other two repositories' sweeps cover the same machines.
+   other two repositories' sweeps cover the same machines. GitHub skips many of the hourly runs, so
+   launch does the same sweep before it starts a machine.
 
 All three repositories use Azure's resource group `rg-gpu-ci`, for its disk image and its network.
 Their sweeps delete any machine there over 90 minutes old, so a job here must stay well under that:

@@ -80,6 +80,13 @@ impl Guest {
     }
 }
 
+/// Who may come into the middle of this fight, in each of the mechs they may still have.
+pub fn to_come(sim: &Sim) -> impl Iterator<Item = Guest> {
+    let coming = sim.to_come().into_iter().flat_map(|(ace, forms)| forms.into_iter().map(move |form| (ace, form)));
+    // They are always on the other side, and that is all that their role says about how they look.
+    coming.map(|(ace, form)| Guest::new(ace, form, Role { side: 1, place: 0 }, loadouts(ace, sim.player().loadout)[form]))
+}
+
 pub fn plugin(app: &mut App) {
     app.add_systems(PostUpdate, dress);
 }

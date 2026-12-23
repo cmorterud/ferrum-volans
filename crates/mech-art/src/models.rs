@@ -1,7 +1,7 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
-use crate::cloak::{self, ClothMaterial, Cut, Drape};
+use crate::cloak::{self, ClothMaterial, Cut};
 use crate::coats::Pattern;
 use crate::extras::{self, Extras, Fixed};
 use crate::joined::{self, Paint, Pictures};
@@ -71,6 +71,30 @@ pub struct Models {
     prepared: Vec<AssetId<Gltf>>,
     pictures: bool,
     ready: bool,
+    /// Mechs that were worked out before anybody needs them, the newest last.
+    foreseen: Vec<(Worn, Arc<Plan>)>,
+}
+
+/// All that a mech is made of and wears.
+type Worn = (Kit, [Livery; ZONES], Marks, Extras);
+
+/// A mech that only has to be put up: everything that takes long about it is done, and its meshes and paints are on
+/// their way to the graphics card.
+struct Plan {
+    /// In its stance and with its cloak hanging, but made of nothing yet.
+    mech: Mech,
+    parts: Vec<Planned>,
+}
+
+/// What one part of it is made of.
+struct Planned {
+    name: String,
+    /// Whether it gets a list of scars.
+    scarred: bool,
+    /// Its color from afar, unless it hangs from another part.
+    far: Option<Vec3>,
+    /// What is drawn of it, and whether that is only painted on.
+    drawn: Vec<(Handle<Mesh>, Handle<BattleMaterial>, bool)>,
 }
 
 /// Slow preparation, done beside the game rather than in the middle of a frame.
@@ -153,6 +177,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         pictures: false,
         shapes: HashMap::default(),
         ready: false,
+        foreseen: Vec::new(),
     });
 }
 
@@ -440,6 +465,53 @@ impl Workshop<'_> {
         marks: &Marks,
         extras: &Extras,
     ) -> Entity {
+        let worn = (*kit, *liveries, marks.clone(), *extras);
+        let known = self.models.foreseen.iter().find(|(known, _)| *known == worn).map(|(_, plan)| plan.clone());
+        let plan = known.unwrap_or_else(|| Arc::new(self.plan(&worn)));
+        let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
+        let mut mech = plan.mech.clone();
+        for part in &plan.parts {
+            let entity = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+            if let Some(far) = part.far {
+                commands.entity(entity).insert(MechPart(far));
+            }
+            for (mesh, paint, is_marking) in &part.drawn {
+                let mesh = (Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(0), ChildOf(entity));
+                let mut drawn = commands.spawn(mesh);
+                if *is_marking {
+                    drawn.insert(NotShadowCaster);
+                }
+            }
+            mech.make_of(&part.name, entity, if part.scarred { self.scars.new_part() } else { 0 });
+        }
+        if let Some(cloak) = &mut mech.cloak {
+            let livery = &liveries[Zone::Torso as usize];
+            let mesh = self.meshes.add(cloak.empty());
+            let paint = self.cloth.add(cloak::material(extras.cloth_color(livery.accent), livery.bone * 0.8));
+            let drawn = (Mesh3d(mesh.clone()), MeshMaterial3d(paint), cloak::bounds(), ChildOf(owner));
+            cloak.make_of(commands.spawn(drawn).id(), mesh);
+        }
+        commands.entity(owner).insert(mech);
+        owner
+    }
+
+    /// Works out a mech that is needed in the middle of a fight, so that [`Workshop::mech`] only has to put it up then.
+    /// [`Workshop::fetch`] has to say yes first.
+    pub fn foresee(&mut self, liveries: &[Livery; ZONES], kit: &Kit, marks: &Marks, extras: &Extras) {
+        /// An ace has as many.
+        const KEPT: usize = 3;
+        let worn = (*kit, *liveries, marks.clone(), *extras);
+        let known = self.models.foreseen.iter().position(|(known, _)| *known == worn);
+        let plan = match known {
+            Some(at) => self.models.foreseen.remove(at).1,
+            None => Arc::new(self.plan(&worn)),
+        };
+        self.models.foreseen.push((worn, plan));
+        let old = self.models.foreseen.len().saturating_sub(KEPT);
+        self.models.foreseen.drain(..old);
+    }
+
+    fn plan(&mut self, (kit, liveries, marks, extras): &Worn) -> Plan {
         let markings = self.models.stencils.as_mut().and_then(|stencils| stencils.picture(marks, &self.assets));
         let models = &self.models;
         // What has been asked for and isn't there yet is for another mech.
@@ -455,8 +527,7 @@ impl Workshop<'_> {
                 }
             }
         }
-        let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
-        let mut pieces = Vec::new();
+        let (mut pieces, mut planned) = (Vec::new(), Vec::new());
         let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
         let wanted = kit.pieces(things(files[0]), files[1..].iter().flat_map(|file| things(file)));
         let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
@@ -468,8 +539,6 @@ impl Workshop<'_> {
             let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let livery = &liveries[zone as usize];
-            let far = MechPart(livery.armor.lerp(livery.accent, 0.3));
-            let part = commands.spawn((Transform::default(), Visibility::default(), far, ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
             let mut shape = shape(&mut self.models.shapes, &self.meshes, (own, model.clone()), &name, &made);
@@ -534,8 +603,8 @@ impl Workshop<'_> {
                     (on, at, next) = (own, Vec3::ZERO, hangs.next.copied());
                 }
             }
-            let mut dress = |commands: &mut Commands, part: Entity, made: Vec<(Handle<Mesh>, String)>| {
-                for (mesh, slot) in made {
+            let mut painted = |made: Vec<(Handle<Mesh>, String)>| -> Vec<_> {
+                let paint = |(mesh, slot): (Handle<Mesh>, String)| {
                     let is_marking = slot == "decal";
                     let paint = paints.entry((slot, alike)).or_insert_with_key(|(slot, _)| {
                         let mut paint = surfaces::mech(slot, livery, &self.models.textures, &self.scars);
@@ -544,79 +613,50 @@ impl Workshop<'_> {
                         }
                         self.battle.add(paint)
                     });
-                    let paint = MeshMaterial3d(paint.clone());
-                    let mut e = commands.spawn((Mesh3d(mesh), paint, MeshTag::new(0), ChildOf(part)));
-                    if is_marking {
-                        e.insert(NotShadowCaster);
-                    }
-                }
+                    (mesh, paint.clone(), is_marking)
+                };
+                made.into_iter().map(paint).collect()
             };
-            dress(commands, part, made);
+            let drawn = painted(made);
             for (name, parent, rest, swing, made) in hung {
-                let entity = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
-                dress(commands, entity, made);
                 // Too thin to be worth scars of its own.
-                let (shape, scars) = (Arc::default(), 0);
+                planned.push(Planned { name: name.clone(), scarred: false, far: None, drawn: painted(made) });
                 pieces.push(Piece {
                     name,
                     parent: Some(parent),
                     rest,
                     bulk: Vec3::ONE,
-                    entity,
-                    shape,
-                    scars,
+                    entity: Entity::PLACEHOLDER,
+                    shape: Arc::default(),
+                    scars: 0,
                     swing: Some(swing),
                 });
             }
-            pieces.push(Piece {
+            planned.push(Planned {
+                name: name.clone(),
                 // There is only room for so many lists, and nobody sees a scar on what is hardly ever out, or as thin as
                 // a cable.
-                scars: if shape.is_empty()
-                    || from == BLADE
-                    || ["cable", "sting", "whip"].iter().any(|thin| name.starts_with(thin))
-                {
-                    0
-                } else {
-                    self.scars.new_part()
-                },
+                scarred: !shape.is_empty()
+                    && from != BLADE
+                    && !["cable", "sting", "whip"].iter().any(|thin| name.starts_with(thin)),
+                far: Some(livery.armor.lerp(livery.accent, 0.3)),
+                drawn,
+            });
+            pieces.push(Piece {
                 shape,
                 // A model made for one hand hangs from the other when it is held there.
                 parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),
                 name,
                 rest: node.transform.translation,
                 bulk: build.bulk,
-                entity: part,
+                entity: Entity::PLACEHOLDER,
+                scars: 0,
                 swing: None,
             });
         }
         let mut mech = Mech::new(pieces);
-        if !cuts.is_empty() {
-            let livery = &liveries[Zone::Torso as usize];
-            let mesh = self.meshes.add(cloak::mesh(cuts.len()));
-            let paint = self.cloth.add(cloak::material(extras.cloth_color(livery.accent), livery.bone * 0.8));
-            let drawn = (Mesh3d(mesh.clone()), MeshMaterial3d(paint), cloak::bounds(), ChildOf(owner));
-            mech.cloak = Some(Drape::new(commands.spawn(drawn).id(), mesh, &cuts));
-        }
-        commands.entity(owner).insert(mech);
-        owner
-    }
-
-    /// Gets everything ready that takes long about putting this mech together, for one that is needed in the middle
-    /// of a fight. [`Workshop::fetch`] has to say yes first.
-    pub fn foresee(&mut self, kit: &Kit, marks: &Marks) {
-        if let Some(stencils) = self.models.stencils.as_mut() {
-            stencils.picture(marks, &self.assets);
-        }
-        let models = &mut *self.models;
-        let files: Vec<_> = models.of_mechs().filter_map(|file| self.gltfs.get(file)).collect();
-        for Wanted { own, model, name, .. } in kit.pieces(things(files[0]), files[1..].iter().flat_map(|file| things(file))) {
-            let from = if own { &files[1..] } else { &files[..1] };
-            let node = from.iter().find_map(|file| file.named_nodes.get(model.as_str())).and_then(|h| self.nodes.get(h));
-            let made = node.and_then(|node| node.mesh.as_ref()).and_then(|mesh| models.built.get(&mesh.id()));
-            if let Some((_, made)) = made {
-                shape(&mut models.shapes, &self.meshes, (own, model), &name, made);
-            }
-        }
+        mech.cloak = (!cuts.is_empty()).then(|| mech.hang_cloak(&cuts));
+        Plan { mech, parts: planned }
     }
 
     /// Something too small to see in the paint that has a shader of its own. Drawn while the game loads, it has that

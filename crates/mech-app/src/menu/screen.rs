@@ -1,0 +1,713 @@
+//! What the menu shows on top of the picture. A page is put together anew whenever something on it
+//! changes. What lights up, fades in or slides is moved along in every frame.
+
+use super::view::{self, Pictures, SHAPE};
+use super::{Menu, Page, Press, Row, settings};
+use crate::Draw;
+use crate::NAME;
+use crate::design::Designs;
+use crate::interface::Cover;
+use crate::sim::{Fight, Sim};
+use bevy::prelude::*;
+use bevy::text::{LetterSpacing, LineHeight};
+use bevy::ui::UiTransform;
+use mech_sim::Place;
+use settings::{Knobs, Reading};
+
+/// Paint on a hull: bone white, and the orange of the markings on the deck.
+const BONE: Color = Color::srgb(0.94, 0.915, 0.86);
+const FAINT: Color = Color::srgba(0.94, 0.915, 0.86, 0.74);
+const ORANGE: Color = Color::srgb(0.96, 0.41, 0.1);
+const DARK: Color = Color::srgb(0.012, 0.014, 0.02);
+const PLATE: Color = Color::srgba(0.03, 0.036, 0.048, 0.88);
+const PLATE_LIT: Color = Color::srgba(0.1, 0.11, 0.13, 0.94);
+const NOTHING: Color = Color::srgba(0.0, 0.0, 0.0, 0.0);
+
+/// From the edge of the screen to what is on it.
+const MARGIN: f32 = 84.0;
+/// How far a row moves aside when it lights up, and a page comes in from.
+const ASIDE: f32 = 22.0;
+const FROM: f32 = 30.0;
+/// Seconds a part of a page takes to come in, and from one part to the next.
+const COMES_IN: f32 = 0.38;
+const NEXT: f32 = 0.035;
+/// How quickly something lights up and goes out, per second.
+const LIGHTS: f32 = 16.0;
+/// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
+const COVERS: f32 = 0.22;
+const GIVES_WAY: f32 = 0.7;
+
+/// The letters: a stencil for names, and two weights of a narrow face for the rest.
+#[derive(Resource)]
+struct Letters {
+    stencil: Handle<Font>,
+    strong: Handle<Font>,
+    plain: Handle<Font>,
+}
+
+impl Letters {
+    fn of(&self, font: &Handle<Font>, size: f32) -> impl Bundle {
+        (TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() }, LineHeight::RelativeToFont(1.15))
+    }
+
+    fn name(&self, size: f32) -> impl Bundle {
+        let font = TextFont { font: self.stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
+        (font, LineHeight::RelativeToFont(0.92))
+    }
+
+    fn strong(&self, size: f32) -> impl Bundle {
+        self.of(&self.strong, size)
+    }
+
+    fn plain(&self, size: f32) -> impl Bundle {
+        self.of(&self.plain, size)
+    }
+}
+
+/// The page that is shown.
+#[derive(Component)]
+pub(super) struct Shown;
+
+/// The picture of a place, over the whole screen.
+#[derive(Component)]
+pub(super) struct Still(Place);
+
+#[derive(Component)]
+pub(super) struct Veil;
+
+/// What makes a part of a page light up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum On {
+    Never,
+    /// The row is the one in use.
+    Row(usize),
+    /// The row's choice is the chosen one, whichever row is in use.
+    Choice(usize, usize),
+}
+
+/// A part of a page, with its colors at rest and lit.
+#[derive(Component, Clone, Copy)]
+struct Part {
+    on: On,
+    /// Seconds after the page, or the place, came up.
+    after: f32,
+    /// It comes in anew with every place that is picked.
+    of_place: bool,
+    /// Of its letters or its picture, of what is behind them, and of its edge.
+    ink: Option<[Color; 2]>,
+    fill: Option<[Color; 2]>,
+    edge: Option<[Color; 2]>,
+}
+
+impl Part {
+    const fn new(on: On, after: f32) -> Self {
+        Self { on, after, of_place: false, ink: None, fill: None, edge: None }
+    }
+
+    const fn ink(self, rest: Color, lit: Color) -> Self {
+        Self { ink: Some([rest, lit]), ..self }
+    }
+
+    const fn fill(self, rest: Color, lit: Color) -> Self {
+        Self { fill: Some([rest, lit]), ..self }
+    }
+
+    const fn edge(self, rest: Color, lit: Color) -> Self {
+        Self { edge: Some([rest, lit]), ..self }
+    }
+
+    const fn of_place(self) -> Self {
+        Self { of_place: true, ..self }
+    }
+}
+
+/// Moves to the right by this much when it is lit, and comes in from the left.
+#[derive(Component)]
+struct Slides(f32);
+
+/// The mark next to the row in use, which grows from nothing.
+#[derive(Component)]
+struct Marker;
+
+/// A light that runs along while something is being got ready.
+#[derive(Component)]
+struct Runner;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, (draw, light, cover).chain().in_set(Draw::Hud));
+}
+
+pub fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, pictures: Res<Pictures>) {
+    let mut font = |bytes: &[u8]| fonts.add(Font::from_bytes(bytes.to_vec()));
+    commands.insert_resource(Letters {
+        stencil: font(include_bytes!("../../assets/fonts/SairaStencilOne-Regular.ttf")),
+        strong: font(include_bytes!("../../assets/fonts/SairaCondensed-SemiBold.ttf")),
+        plain: font(include_bytes!("../../assets/fonts/SairaCondensed-Medium.ttf")),
+    });
+    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    commands.spawn((Cover, GlobalZIndex(1), Node { overflow: Overflow::clip(), ..whole.clone() })).with_children(|stills| {
+        for (place, [picture, _]) in Place::ALL.into_iter().zip(&pictures.places) {
+            let image = ImageNode {
+                image: picture.clone(),
+                image_mode: NodeImageMode::Stretch,
+                color: Color::WHITE.with_alpha(0.0),
+                ..default()
+            };
+            stills.spawn((Still(place), image, whole.clone(), Visibility::Hidden));
+        }
+    });
+    commands.spawn((Cover, Veil, GlobalZIndex(100), whole, BackgroundColor(Color::BLACK), Visibility::Hidden));
+}
+
+/// All that a page depends on.
+#[derive(Clone, PartialEq)]
+struct Shows {
+    page: Page,
+    home: Page,
+    row: usize,
+    place: Place,
+    fight: Fight,
+    /// What is being fought, under a pause.
+    now: Fight,
+    designs: [String; 2],
+    settings: Vec<Reading>,
+}
+
+fn draw(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    editor: Res<crate::editor::Editor>,
+    designs: Res<Designs>,
+    sim: Res<Sim>,
+    knobs: Knobs,
+    letters: Res<Letters>,
+    pictures: Res<Pictures>,
+    old: Query<Entity, With<Shown>>,
+    mut before: Local<Option<Shows>>,
+) {
+    let now = menu.page.filter(|_| !editor.is_open()).map(|page| Shows {
+        page,
+        home: menu.home,
+        row: menu.row,
+        place: menu.place,
+        fight: menu.fight,
+        now: sim.fight(),
+        designs: designs.chosen.each_ref().map(|design| design.name.clone()),
+        settings: match page {
+            Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),
+            _ => Vec::new(),
+        },
+    });
+    if *before == now {
+        return;
+    }
+    before.clone_from(&now);
+    for old in &old {
+        commands.entity(old).despawn();
+    }
+    let Some(shows) = now else { return };
+    let whole = Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::SpaceBetween,
+        padding: UiRect::axes(px(MARGIN), px(58)),
+        ..default()
+    };
+    commands.spawn((Shown, Cover, GlobalZIndex(3), whole, shade(shows.page))).with_children(|page| {
+        let letters = &*letters;
+        match shows.page {
+            Page::Title => title(page, letters, &shows),
+            Page::Deploy => deploy(page, letters, &shows, &pictures),
+            Page::Settings => settings_page(page, letters, &shows),
+            Page::Pause => pause(page, letters, &shows),
+            Page::Starting => starting(page, letters, &shows),
+        }
+    });
+}
+
+/// Darkens the picture where the words are, and leaves the rest of it alone.
+fn shade(page: Page) -> BackgroundGradient {
+    let dark = |alpha: f32| DARK.with_alpha(alpha);
+    let left = |most: f32, until: f32| {
+        let stops = vec![
+            ColorStop::percent(dark(most), 0.0),
+            ColorStop::percent(dark(most * 0.72), until * 0.5),
+            ColorStop::percent(dark(0.0), until),
+        ];
+        Gradient::from(LinearGradient::to_right(stops))
+    };
+    let up = |most: f32, until: f32| {
+        let stops = vec![
+            ColorStop::percent(dark(most), 0.0),
+            ColorStop::percent(dark(most * 0.6), until * 0.5),
+            ColorStop::percent(dark(0.0), until),
+        ];
+        Gradient::from(LinearGradient::to_top(stops))
+    };
+    BackgroundGradient(match page {
+        Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
+        Page::Settings => vec![left(0.95, 90.0)],
+        Page::Pause => vec![left(0.94, 72.0)],
+        Page::Deploy | Page::Starting => vec![left(0.72, 60.0), up(0.92, 62.0)],
+    })
+}
+
+fn column(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, row_gap: px(gap), ..default() }
+}
+
+/// Words that only come in.
+fn words(text: impl Into<String>, color: Color, after: f32) -> impl Bundle {
+    (Text::new(text), TextColor(NOTHING), Part::new(On::Never, after).ink(color, color), Slides(0.0), UiTransform::default())
+}
+
+fn title(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    page.spawn(column(0.0)).with_children(|name| {
+        for (line, word) in NAME.split_whitespace().enumerate() {
+            name.spawn((words(word.to_uppercase(), BONE, line as f32 * 0.07), letters.name(118.0)));
+        }
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        rows(low, letters, shows, 0.16);
+        foot(low, letters, shows);
+    });
+}
+
+fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let against = match shows.now {
+        Fight::Duel => format!("Against the {}", shows.designs[1]),
+        Fight::Roam => "Free roam".into(),
+    };
+    page.spawn(column(10.0)).with_children(|top| {
+        top.spawn((words(view::showing(shows.place).name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
+        top.spawn((words(format!("{against}. Everything stands still."), FAINT, 0.05), letters.plain(24.0)));
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        rows(low, letters, shows, 0.08);
+        foot(low, letters, shows);
+    });
+}
+
+/// What a row is called on the pages that are plain lists, and what it is for.
+fn called(row: Row, shows: &Shows) -> (&'static str, String) {
+    let [own, rival] = &shows.designs;
+    match row {
+        Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
+        Row::Hangar => ("Hangar", format!("Build the mechs: yours is the {own}, the bot's is the {rival}")),
+        Row::Settings => ("Settings", "Sound, controls and picture".into()),
+        Row::Quit => ("Quit", "Back to the desktop".into()),
+        Row::Resume => ("Resume", "Go on where you stopped".into()),
+        Row::Restart => ("Restart", "From the beginning, in the same place".into()),
+        Row::Leave => ("Main menu", "Leave this place".into()),
+        Row::Back => ("Back", "Your settings are kept".into()),
+        Row::Place | Row::Enemy | Row::Go | Row::Setting(_) => ("", String::new()),
+    }
+}
+
+/// A plain list of large words.
+fn rows(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, after: f32) {
+    under.spawn(column(2.0)).with_children(|list| {
+        for (index, row) in shows.page.rows().iter().enumerate() {
+            row_of_words(list, letters, index, called(*row, shows).0, after + index as f32 * NEXT);
+        }
+    });
+}
+
+fn row_of_words(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, after: f32) {
+    let line = Node { width: px(430), height: px(58), align_items: AlignItems::Center, ..default() };
+    list.spawn((Press::Row(index), line)).with_children(|line| {
+        let mark =
+            Node { position_type: PositionType::Absolute, left: px(0), top: px(8), bottom: px(8), width: px(7), ..default() };
+        line.spawn((
+            Marker,
+            mark,
+            UiTransform::default(),
+            Part::new(On::Row(index), after).fill(NOTHING, ORANGE),
+            BackgroundColor(NOTHING),
+        ));
+        line.spawn((
+            Text::new(name.to_uppercase()),
+            letters.strong(46.0),
+            LetterSpacing::Px(1.0),
+            TextColor(NOTHING),
+            Part::new(On::Row(index), after).ink(FAINT, BONE),
+            Slides(ASIDE),
+            UiTransform::default(),
+        ));
+    });
+}
+
+/// What the row in use is for, and which keys there are.
+fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let row = shows.page.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
+    let keys = match shows.page {
+        Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
+        Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
+        Page::Deploy => "Enter or A  pick        Start  launch at once        Esc or B  back",
+        _ => "Left and right  change        Esc or B  back",
+    };
+    under.spawn(column(6.0)).with_children(|foot| {
+        if !row.is_empty() {
+            foot.spawn((words(row, BONE, 0.2), letters.plain(21.0)));
+        }
+        foot.spawn((words(keys, FAINT, 0.24), letters.plain(17.0)));
+    });
+}
+
+fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pictures: &Pictures) {
+    let shown = view::showing(shows.place);
+    page.spawn(column(12.0)).with_children(|top| {
+        name_of_place(top, letters, &shown);
+    });
+    let line = || Node { column_gap: px(16), align_items: AlignItems::Stretch, ..default() };
+    let index = |row: Row| shows.page.rows().iter().position(|other| *other == row).expect("on this page");
+    page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(line()).with_children(|cards| {
+            let row = index(Row::Place);
+            for (choice, place) in Place::ALL.into_iter().enumerate() {
+                let card = &pictures.places[choice][1];
+                card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
+            }
+        });
+        low.spawn(line()).with_children(|plates| {
+            let row = index(Row::Enemy);
+            for (choice, fight) in Fight::ALL.into_iter().enumerate() {
+                let (name, about) = match fight {
+                    Fight::Duel => ("One enemy", format!("A bot in the {}", shows.designs[1])),
+                    Fight::Roam => ("No enemy", "Free roam: look around".into()),
+                };
+                let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
+                let part = Part::new(on, 0.16 + choice as f32 * NEXT);
+                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 252.0);
+            }
+            let row = index(Row::Hangar);
+            let part = Part::new(On::Row(row), 0.23).fill(PLATE, PLATE_LIT);
+            plates.spawn(Node { width: px(18), ..default() });
+            plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 210.0);
+            let row = index(Row::Go);
+            let part = Part::new(On::Row(row), 0.27).fill(ORANGE.with_alpha(0.62), ORANGE);
+            let where_to = if shows.fight == Fight::Roam { "Look around" } else { "Fight" };
+            plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 210.0);
+        });
+        foot(low, letters, shows);
+    });
+}
+
+fn name_of_place(top: &mut ChildSpawnerCommands, letters: &Letters, shown: &view::Showing) {
+    let part = |after: f32, color: Color| Part::new(On::Never, after).of_place().ink(color, color);
+    let moves = || (Slides(0.0), UiTransform::default(), TextColor(NOTHING));
+    top.spawn((Text::new(shown.name.to_uppercase()), letters.name(118.0), part(0.0, BONE), moves()));
+    let narrow = Node { max_width: px(560), ..default() };
+    top.spawn((Text::new(shown.about), letters.plain(24.0), part(0.06, BONE.with_alpha(0.86)), moves(), narrow));
+}
+
+/// A place to pick, as a small picture with its name.
+fn card_of(
+    cards: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    (row, choice): (usize, usize),
+    picture: &Handle<Image>,
+    name: &str,
+    after: f32,
+) {
+    let part = Part::new(On::Choice(row, choice), after);
+    let frame = Node { width: px(252), flex_direction: FlexDirection::Column, border: UiRect::all(px(3)), ..default() };
+    let edge = part.fill(PLATE, PLATE_LIT).edge(NOTHING, BONE);
+    cards.spawn((Press::Choice(row, choice), frame, edge, BackgroundColor(NOTHING), BorderColor::all(NOTHING))).with_children(
+        |card| {
+            let image = ImageNode { image: picture.clone(), image_mode: NodeImageMode::Stretch, color: NOTHING, ..default() };
+            let grey = Color::srgb(0.42, 0.42, 0.44);
+            card.spawn((image, Node { width: px(246), height: px(138), ..default() }, part.ink(grey, Color::WHITE)));
+            card.spawn((
+                Text::new(name.to_uppercase()),
+                letters.strong(23.0),
+                LetterSpacing::Px(0.6),
+                TextColor(NOTHING),
+                part.ink(FAINT, BONE),
+                Node { margin: UiRect::axes(px(12), px(6)), ..default() },
+            ));
+        },
+    );
+}
+
+/// A plate with a word on it and a smaller line under that.
+fn plate(
+    plates: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    press: Press,
+    part: Part,
+    [name, about]: [&str; 2],
+    [rest, lit]: [Color; 2],
+    width: f32,
+) {
+    let node = Node {
+        width: px(width),
+        height: px(78),
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::Center,
+        padding: UiRect::horizontal(px(16)),
+        border: UiRect::all(px(3)),
+        ..default()
+    };
+    let ink = Part { fill: None, edge: None, ..part }.ink(rest, lit);
+    let part = part.edge(NOTHING, BONE);
+    plates.spawn((press, node, part, BackgroundColor(NOTHING), BorderColor::all(NOTHING))).with_children(|plate| {
+        plate.spawn((Text::new(name.to_uppercase()), letters.strong(26.0), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
+        plate.spawn((Text::new(about), letters.plain(17.0), TextColor(NOTHING), ink));
+    });
+}
+
+fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    page.spawn((words("SETTINGS", BONE, 0.0), letters.name(84.0)));
+    page.spawn(column(22.0)).with_children(|low| {
+        low.spawn(column(3.0)).with_children(|list| {
+            for (index, ((_, name), reading)) in settings::ALL.iter().zip(&shows.settings).enumerate() {
+                setting(list, letters, index, name, reading, 0.05 + index as f32 * 0.02);
+            }
+            list.spawn(Node { height: px(8), ..default() });
+            row_of_words(list, letters, settings::ALL.len(), "Back", 0.3);
+        });
+        foot(low, letters, shows);
+    });
+}
+
+fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, reading: &Reading, after: f32) {
+    let part = Part::new(On::Row(index), after);
+    let line = Node {
+        width: px(640),
+        height: px(42),
+        align_items: AlignItems::Center,
+        padding: UiRect::horizontal(px(16)),
+        ..default()
+    };
+    let ink = || (TextColor(NOTHING), part.ink(FAINT, BONE));
+    list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
+        |line| {
+            line.spawn((Text::new(name), letters.plain(22.0), ink(), Node { width: px(210), ..default() }));
+            let arrow = |line: &mut ChildSpawnerCommands, steps: i32| {
+                let node = Node { width: px(36), justify_content: JustifyContent::Center, ..default() };
+                line.spawn((Press::Turn(index, steps), node)).with_child((
+                    Text::new(if steps > 0 { "\u{203a}" } else { "\u{2039}" }),
+                    letters.strong(30.0),
+                    TextColor(NOTHING),
+                    part.ink(FAINT, ORANGE),
+                ));
+            };
+            arrow(line, -1);
+            match reading.share {
+                Some(share) => {
+                    // Taller than it looks, so that it is easy to hit.
+                    let hit = Node { width: px(220), height: px(26), align_items: AlignItems::Center, ..default() };
+                    line.spawn((Press::Bar(index), hit)).with_children(|bar| {
+                        let track = Node { width: percent(100), height: px(6), ..default() };
+                        let faint = BONE.with_alpha(0.2);
+                        bar.spawn((track, BackgroundColor(NOTHING), part.fill(faint, faint))).with_child((
+                            Node { width: percent(share * 100.0), height: percent(100), ..default() },
+                            BackgroundColor(NOTHING),
+                            part.fill(FAINT, ORANGE),
+                        ));
+                    });
+                    arrow(line, 1);
+                    let right = (TextLayout::justify(Justify::Right), Node { width: px(76), ..default() });
+                    line.spawn((Text::new(&reading.words), letters.plain(22.0), ink(), right));
+                }
+                None => {
+                    let middle = (TextLayout::justify(Justify::Center), Node { width: px(220), ..default() });
+                    line.spawn((Text::new(&reading.words), letters.plain(22.0), ink(), middle));
+                    arrow(line, 1);
+                }
+            }
+        },
+    );
+}
+
+fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let shown = view::showing(shows.place);
+    page.spawn(Node::default());
+    page.spawn(column(12.0)).with_children(|low| {
+        low.spawn((words(shown.name.to_uppercase(), BONE, 0.0), letters.name(118.0)));
+        let narrow = Node { max_width: px(620), ..default() };
+        low.spawn((words(shown.about, BONE.with_alpha(0.86), 0.05), letters.plain(24.0), narrow));
+        let track = Node { width: px(620), height: px(4), margin: UiRect::top(px(16)), overflow: Overflow::clip(), ..default() };
+        let faint = BONE.with_alpha(0.18);
+        low.spawn((track, BackgroundColor(NOTHING), Part::new(On::Never, 0.1).fill(faint, faint))).with_child((
+            Runner,
+            Node { position_type: PositionType::Absolute, width: percent(28), height: percent(100), ..default() },
+            BackgroundColor(ORANGE),
+        ));
+        low.spawn((words("Getting everything ready", FAINT, 0.1), letters.plain(19.0)));
+    });
+}
+
+/// How far something is through coming in, from 0 to 1: quickly at first, and then settling.
+fn come_in(since: f32) -> f32 {
+    let left = 1.0 - (since / COMES_IN).clamp(0.0, 1.0);
+    1.0 - left * left * left
+}
+
+/// Lights up what is in use, fades in what is new, and moves what slides.
+fn light(
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    mut parts: Query<(
+        &Part,
+        Option<&mut TextColor>,
+        Option<&mut ImageNode>,
+        Option<&mut BackgroundColor>,
+        Option<&mut BorderColor>,
+        Option<&mut UiTransform>,
+        Option<&Slides>,
+        Has<Marker>,
+    )>,
+    mut runners: Query<&mut Node, With<Runner>>,
+    mut glows: Local<Vec<(On, f32)>>,
+    mut page: Local<Option<Page>>,
+) {
+    if menu.page.is_none() {
+        *page = None;
+        return;
+    }
+    // The rows of another page have nothing to do with these.
+    if *page != menu.page {
+        *page = menu.page;
+        glows.clear();
+    }
+    let ease = 1.0 - (-LIGHTS * time.delta_secs()).exp();
+    let lit = |on: On| match on {
+        On::Never => false,
+        On::Row(row) => menu.row == row,
+        On::Choice(row, choice) => match menu.rows().get(row) {
+            Some(Row::Place) => menu.place as usize == choice,
+            _ => menu.fight == Fight::ALL[choice],
+        },
+    };
+    for (on, glow) in &mut *glows {
+        *glow += (f32::from(u8::from(lit(*on))) - *glow) * ease;
+    }
+    let mut glow_of = |on: On| match glows.iter().find(|(known, _)| *known == on) {
+        Some((_, glow)) => *glow,
+        None => {
+            let glow = f32::from(u8::from(lit(on)));
+            glows.push((on, glow));
+            glow
+        }
+    };
+    for (part, ink, image, fill, edge, moves, slides, marker) in &mut parts {
+        let glow = glow_of(part.on);
+        // The edge of what is chosen turns orange in the row that is in use.
+        let used = if let On::Choice(row, _) = part.on { glow_of(On::Row(row)) } else { glow };
+        let since = if part.of_place { menu.picked.min(menu.opened) } else { menu.opened };
+        let here = come_in(since - part.after);
+        let shown = |[rest, bright]: [Color; 2]| {
+            let color = rest.mix(&bright, glow);
+            color.with_alpha(color.alpha() * here)
+        };
+        if let Some(colors) = part.ink {
+            if let Some(mut ink) = ink {
+                ink.set_if_neq(TextColor(shown(colors)));
+            }
+            if let Some(mut image) = image {
+                image.color = shown(colors);
+            }
+        }
+        if let (Some(colors), Some(mut fill)) = (part.fill, fill) {
+            fill.set_if_neq(BackgroundColor(shown(colors)));
+        }
+        if let (Some([rest, bright]), Some(mut edge)) = (part.edge, edge) {
+            edge.set_if_neq(BorderColor::all(shown([rest, bright.mix(&ORANGE, used)])));
+        }
+        if let Some(mut moves) = moves {
+            let aside = slides.map_or(0.0, |slides| slides.0 * glow - FROM * (1.0 - here));
+            let now = UiTransform {
+                translation: Val2::px(aside, 0.0),
+                scale: Vec2::new(1.0, if marker { glow } else { 1.0 }),
+                ..default()
+            };
+            moves.set_if_neq(now);
+        }
+    }
+    for mut runner in &mut runners {
+        runner.left = percent((menu.opened * 0.75).fract() * 128.0 - 28.0);
+    }
+}
+
+/// Lays the picture of a place over everything while the place itself isn't there, and darkens the
+/// screen between one thing and the next.
+fn cover(
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    editor: Res<crate::editor::Editor>,
+    mut stills: Query<(&Still, &mut ImageNode, &mut Node, &mut ZIndex, &mut Visibility), Without<Veil>>,
+    veil: Single<(&mut BackgroundColor, &mut Visibility, &ComputedNode), With<Veil>>,
+) {
+    let seconds = time.delta_secs().min(0.1);
+    let (mut dark, mut veiled, node) = veil.into_inner();
+    dark.0 = Color::BLACK.with_alpha(menu.veil.clamp(0.0, 1.0));
+    veiled.set_if_neq(if menu.veil > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+
+    // A fight that stands still is what there is to see behind its own menu.
+    let wanted = !editor.is_open() && menu.is_waiting();
+    let covered = stills.iter().any(|(still, image, ..)| still.0 == menu.place && image.color.alpha() >= 1.0);
+    let screen = node.size().max(Vec2::ONE);
+    let wider = SHAPE * screen.y / screen.x;
+    for (still, mut image, mut node, mut order, mut visibility) in &mut stills {
+        order.set_if_neq(ZIndex(i32::from(still.0 == menu.place)));
+        let alpha = image.color.alpha();
+        let to = if still.0 == menu.place && wanted {
+            alpha + seconds / COVERS
+        } else if wanted && !covered {
+            // It stays until the new one covers it, or what is behind them would flash through.
+            alpha
+        } else if wanted || menu.page.is_none() {
+            0.0
+        } else {
+            alpha - seconds / GIVES_WAY
+        };
+        let to = to.clamp(0.0, 1.0);
+        // At the very start there is nothing else to see.
+        let to = if !menu.seen && still.0 == menu.place && wanted { 1.0 } else { to };
+        if to != alpha {
+            image.color = Color::WHITE.with_alpha(to);
+        }
+        visibility.set_if_neq(if to > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        // As high as the screen, and as wide as it has to be for that. On a very wide screen the other way round.
+        let (width, height) = (wider.max(1.0) * 100.0, wider.recip().max(1.0) * 100.0);
+        let (left, top) = (percent((100.0 - width) / 2.0), percent((100.0 - height) / 2.0));
+        if node.left != left || node.top != top || node.width != percent(width) {
+            (node.width, node.height, node.left, node.top) = (percent(width), percent(height), left, top);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_comes_in_starts_from_nothing_and_ends_whole() {
+        assert_eq!((come_in(-1.0), come_in(0.0), come_in(COMES_IN), come_in(9.0)), (0.0, 0.0, 1.0, 1.0));
+        assert!(come_in(COMES_IN / 2.0) > 0.8);
+    }
+
+    #[test]
+    fn every_row_of_a_plain_list_has_a_name() {
+        let shows = |page| Shows {
+            page,
+            home: Page::Title,
+            row: 0,
+            place: Place::Colony,
+            fight: Fight::Duel,
+            now: Fight::Duel,
+            designs: ["Kestrel".into(), "Juggernaut".into()],
+            settings: Vec::new(),
+        };
+        for page in [Page::Title, Page::Pause] {
+            for row in page.rows() {
+                let (name, about) = called(*row, &shows(page));
+                assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
+            }
+        }
+    }
+}

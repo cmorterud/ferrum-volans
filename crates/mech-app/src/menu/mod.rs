@@ -1,0 +1,704 @@
+//! The menu: what the game opens with, and what a pause shows. It picks the place and whether an
+//! enemy is there, leads to the mech editor and the settings, and is the only thing that starts and
+//! ends play. A scripted run never sees it.
+//!
+//! Every page is one list of rows, worked the same way with the mouse, the keys or a gamepad. What
+//! is on the screen is in `screen`, what is behind it in `view`.
+
+mod screen;
+pub mod settings;
+pub mod view;
+
+use crate::Options;
+use crate::controls::Controls;
+use crate::design::{Designs, GARAGE};
+use crate::editor::{self, Editor};
+use crate::hands::{Hands, Held};
+use crate::loading::Loading;
+use crate::look::Look;
+use crate::sim::{Fight, Sim};
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
+use bevy::input::InputSystems;
+use bevy::prelude::*;
+use mech_sim::Place;
+use mech_sound::Sound;
+use settings::{Kept, Knobs};
+
+/// Seconds the screen takes to go dark before something else is shown, and to come back.
+const DARKEN: f32 = 0.16;
+const LIGHTEN: f32 = 0.4;
+/// A place is only put up once it has been the chosen one for this long, so that going through all of them is quick.
+const SETTLE: f32 = 0.45;
+/// Frames in a row that a new place has to be ready before it is shown.
+const SURE: u32 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// What the game opens with.
+    Title,
+    /// Picks the place and whether an enemy is there.
+    Deploy,
+    Settings,
+    /// Over a fight that stands still.
+    Pause,
+    /// The place is being put up.
+    Starting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Deploy,
+    Hangar,
+    Settings,
+    Quit,
+    Place,
+    Enemy,
+    Go,
+    Resume,
+    Restart,
+    Leave,
+    /// One of [`settings::ALL`].
+    Setting(usize),
+    Back,
+}
+
+const SETTINGS: [Row; settings::ALL.len() + 1] = {
+    let mut rows = [Row::Back; settings::ALL.len() + 1];
+    let mut at = 0;
+    while at < settings::ALL.len() {
+        rows[at] = Row::Setting(at);
+        at += 1;
+    }
+    rows
+};
+
+impl Page {
+    pub fn rows(self) -> &'static [Row] {
+        match self {
+            Self::Title => &[Row::Deploy, Row::Hangar, Row::Settings, Row::Quit],
+            Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
+            Self::Settings => &SETTINGS,
+            Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
+            Self::Starting => &[],
+        }
+    }
+}
+
+/// What happens once the screen is dark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    /// Goes to the chosen place, with or without an enemy.
+    Launch,
+    /// Lets the player at it.
+    Play,
+    Restart,
+    Hangar,
+    /// Out of the fight and back to the title.
+    Title,
+    Quit,
+}
+
+#[derive(Resource)]
+pub struct Menu {
+    /// None while somebody plays.
+    page: Option<Page>,
+    /// The page that Back ends at: the title, or the pause of a fight.
+    home: Page,
+    row: usize,
+    /// The row that each of the two home pages was left at.
+    left_at: usize,
+    pub place: Place,
+    pub fight: Fight,
+    /// Seconds since the page was opened, and since the place was picked.
+    opened: f32,
+    picked: f32,
+    /// How dark the screen is, from 0 to 1, and what waits for it to be dark.
+    veil: f32,
+    then: Option<Then>,
+    /// How many frames in a row the chosen place has been there to look at, and whether any has been yet.
+    there: u32,
+    seen: bool,
+    editing: bool,
+    held: [Held; 2],
+    cursor: Option<Vec2>,
+    /// The mouse moved or clicked while what it could be on had no place yet.
+    owed: Pointing,
+    /// What is to be heard of all this.
+    pub cues: Vec<Sound>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Pointing {
+    moved: bool,
+    clicked: bool,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Self {
+            page: None,
+            home: Page::Pause,
+            row: 0,
+            left_at: 0,
+            place: Place::default(),
+            fight: Fight::default(),
+            opened: 0.0,
+            picked: 0.0,
+            veil: 0.0,
+            then: None,
+            there: 0,
+            seen: false,
+            editing: false,
+            held: default(),
+            cursor: None,
+            owed: default(),
+            cues: Vec::new(),
+        }
+    }
+}
+
+/// Something that can be clicked.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Row(usize),
+    /// One of a row's choices.
+    Choice(usize, usize),
+    /// The arrows next to a setting.
+    Turn(usize, i32),
+    /// The bar of an amount.
+    Bar(usize),
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Menu>();
+    let options = app.world().resource::<Options>();
+    if options.scripted() {
+        app.init_resource::<Kept>();
+        return;
+    }
+    let (place, fight, straight) = (options.arena, options.fight, options.straight());
+    let mut menu = app.world_mut().resource_mut::<Menu>();
+    (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
+    if straight {
+        menu.open(Page::Starting);
+    } else {
+        menu.open(Page::Title);
+        menu.home = Page::Title;
+    }
+    app.insert_resource(Kept::in_folder(GARAGE.as_ref()))
+        .add_systems(PostStartup, (settings::load, first_place).chain())
+        .add_systems(PreUpdate, systems().in_set(Working).after(InputSystems).before(editor::Working))
+        .add_systems(Update, settings::keep)
+        .add_systems(Startup, (view::develop, screen::build).chain())
+        .add_plugins((view::plugin, screen::plugin));
+}
+
+/// Everything that the hands do in the menu.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Working;
+
+fn systems() -> ScheduleConfigs<ScheduleSystem> {
+    let free = |menu: Res<Menu>, editor: Res<Editor>| menu.then.is_none() && !editor.is_open();
+    (watch, (point, steer).chain().run_if(free), pass).chain()
+}
+
+/// Whether the player's mech is on show behind the menu or the editor, rather than in a fight.
+pub fn on_stage(menu: Res<Menu>, editor: Res<Editor>) -> bool {
+    editor.is_open() || (menu.home == Page::Title && menu.page.is_some())
+}
+
+/// Behind the title there is only the player's mech, and what was picked the last time.
+fn first_place(menu: Res<Menu>, designs: Res<Designs>, mut sim: ResMut<Sim>) {
+    let fight = if menu.home == Page::Title { Fight::Roam } else { menu.fight };
+    *sim = Sim::new(menu.place, fight, sim.world.tuning, &designs.loadouts());
+}
+
+impl Menu {
+    pub fn is_open(&self) -> bool {
+        self.page.is_some()
+    }
+
+    pub fn page(&self) -> Option<Page> {
+        self.page
+    }
+
+    /// Whether the chosen place is there to look at.
+    pub fn is_live(&self) -> bool {
+        self.there >= SURE
+    }
+
+    /// Whether a picture stands in for what isn't there yet.
+    pub fn is_waiting(&self) -> bool {
+        self.is_open() && !self.is_live() && (self.home == Page::Title || self.page == Some(Page::Starting))
+    }
+
+    pub fn in_settings(&self) -> bool {
+        self.page == Some(Page::Settings)
+    }
+
+    fn rows(&self) -> &'static [Row] {
+        self.page.map_or(&[], Page::rows)
+    }
+
+    fn open(&mut self, page: Page) {
+        if self.page == Some(self.home) {
+            self.left_at = self.row;
+        }
+        self.row = if page == self.home { self.left_at } else { 0 };
+        (self.page, self.opened) = (Some(page), 0.0);
+    }
+
+    fn go_to(&mut self, row: usize) {
+        if self.row != row {
+            self.row = row;
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
+    fn pick_place(&mut self, place: Place) {
+        if self.place != place {
+            (self.place, self.picked, self.there) = (place, 0.0, 0);
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
+    fn pick_fight(&mut self, fight: Fight) {
+        if self.fight != fight {
+            self.fight = fight;
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
+    fn darken(&mut self, then: Then) {
+        self.then = Some(then);
+        self.cues.push(if matches!(then, Then::Launch | Then::Play | Then::Restart) { Sound::Go } else { Sound::Pick });
+    }
+
+    /// A step down the page, or up.
+    fn step(&mut self, down: i32) {
+        let rows = self.rows();
+        self.go_to(match self.page {
+            // The places are above everything else, which stands side by side.
+            Some(Page::Deploy) => usize::from(rows[self.row] == Row::Place),
+            _ => (self.row as i32 + down).rem_euclid(rows.len() as i32) as usize,
+        });
+    }
+
+    /// A step to the side in the row that is in use.
+    fn turn(&mut self, row: usize, steps: i32, knobs: &mut Knobs) {
+        match self.rows().get(row) {
+            Some(Row::Place) => {
+                let next = (self.place as i32 + steps).rem_euclid(Place::ALL.len() as i32);
+                self.pick_place(Place::ALL[next as usize]);
+            }
+            // These stand side by side, so a step to the side goes on to the next of them.
+            Some(Row::Enemy) => {
+                let at = Fight::ALL.iter().position(|fight| *fight == self.fight).unwrap_or(0) as i32 + steps;
+                match usize::try_from(at).ok().map(|at| Fight::ALL.get(at)) {
+                    Some(Some(fight)) => self.pick_fight(*fight),
+                    Some(None) => self.go_to(row + 1),
+                    None => {}
+                }
+            }
+            Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
+            Some(Row::Go) if steps < 0 => self.go_to(row - 1),
+            Some(Row::Setting(which)) => {
+                knobs.turn(settings::ALL[*which].0, steps);
+                self.cues.push(Sound::Nudge);
+            }
+            _ => {}
+        }
+    }
+
+    fn pick(&mut self, row: usize, knobs: &mut Knobs) {
+        let Some(picked) = self.rows().get(row) else { return };
+        match picked {
+            Row::Deploy => self.turn_page(Page::Deploy),
+            Row::Settings => self.turn_page(Page::Settings),
+            Row::Back => self.back(),
+            Row::Hangar => self.darken(Then::Hangar),
+            Row::Quit => self.darken(Then::Quit),
+            // Made up one's mind about it, and on to the next.
+            Row::Place => self.go_to(row + 1),
+            Row::Enemy => self.go_to(row + 2),
+            Row::Go => self.darken(Then::Launch),
+            Row::Resume => self.darken(Then::Play),
+            Row::Restart => self.darken(Then::Restart),
+            Row::Leave => self.darken(Then::Title),
+            Row::Setting(_) => self.turn(row, 1, knobs),
+        }
+    }
+
+    fn turn_page(&mut self, page: Page) {
+        self.open(page);
+        self.cues.push(Sound::Pick);
+    }
+
+    fn back(&mut self) {
+        match self.page {
+            Some(Page::Deploy | Page::Settings) => {
+                self.open(self.home);
+                self.cues.push(Sound::Back);
+            }
+            Some(Page::Pause) => self.darken(Then::Play),
+            _ => {}
+        }
+    }
+}
+
+/// Notices what happens around the menu: a pause, the editor closing, a place being ready.
+fn watch(
+    time: Res<Time<Real>>,
+    hands: Hands,
+    look: Res<Look>,
+    loading: Res<Loading>,
+    designs: Res<Designs>,
+    mut editor: ResMut<Editor>,
+    mut controls: ResMut<Controls>,
+    mut sim: ResMut<Sim>,
+    mut menu: ResMut<Menu>,
+) {
+    let menu = menu.bypass_change_detection();
+    let seconds = time.delta_secs().min(0.1);
+    menu.opened += seconds;
+    menu.picked += seconds;
+    let there = loading.ready && look.shown == look.wanted && sim.place() == menu.place;
+    menu.there = if there { menu.there.saturating_add(1) } else { 0 };
+    menu.seen |= menu.is_live();
+    controls.idle = menu.home == Page::Title && menu.page.is_some_and(|page| page != Page::Starting);
+
+    if editor.is_open() {
+        menu.editing = true;
+        return;
+    }
+    if std::mem::take(&mut menu.editing) {
+        // The view is somewhere else at once.
+        (menu.veil, menu.opened) = (1.0, 0.0);
+        if editor.bypass_change_detection().take_fight() {
+            menu.darken(if menu.home == Page::Title { Then::Launch } else { Then::Play });
+        }
+    }
+    if menu.then.is_some() {
+        return;
+    }
+    match menu.page {
+        None if !controls.playing => {
+            menu.home = Page::Pause;
+            menu.left_at = 0;
+            menu.open(Page::Pause);
+            menu.cues.push(Sound::Back);
+        }
+        None if hands.tapped(&[KeyCode::KeyN], &[]) => {
+            (menu.place, menu.fight) = (Place::ALL[(sim.place() as usize + 1) % Place::ALL.len()], sim.fight());
+            menu.darken(Then::Launch);
+        }
+        Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
+        Some(Page::Title | Page::Deploy | Page::Settings)
+            if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
+        {
+            *sim = Sim::new(menu.place, Fight::Roam, sim.world.tuning, &designs.loadouts());
+        }
+        _ => {}
+    }
+}
+
+/// The screen goes dark, something changes, and it comes back.
+fn pass(
+    time: Res<Time<Real>>,
+    designs: Res<Designs>,
+    mut menu: ResMut<Menu>,
+    mut editor: ResMut<Editor>,
+    mut sim: ResMut<Sim>,
+    mut controls: ResMut<Controls>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let menu = menu.bypass_change_detection();
+    let seconds = time.delta_secs().min(0.1);
+    let Some(then) = menu.then else {
+        menu.veil = (menu.veil - seconds / LIGHTEN).max(0.0);
+        return;
+    };
+    menu.veil += seconds / DARKEN;
+    if menu.veil < 1.0 {
+        return;
+    }
+    (menu.veil, menu.then) = (1.0, None);
+    let play = |menu: &mut Menu, controls: &mut Controls| {
+        (menu.page, menu.home, controls.begin) = (None, Page::Pause, true);
+    };
+    match then {
+        Then::Launch => {
+            let there = menu.is_live();
+            *sim = Sim::new(menu.place, menu.fight, sim.world.tuning, &designs.loadouts());
+            (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
+            if there {
+                play(menu, &mut controls);
+            } else {
+                (menu.page, menu.opened, menu.there) = (Some(Page::Starting), 0.0, 0);
+            }
+        }
+        Then::Play => play(menu, &mut controls),
+        Then::Restart => {
+            sim.restart();
+            (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
+            play(menu, &mut controls);
+        }
+        Then::Hangar => editor.bypass_change_detection().ask(),
+        Then::Title => {
+            *sim = Sim::new(sim.place(), Fight::Roam, sim.world.tuning, &designs.loadouts());
+            (menu.place, controls.away) = (sim.place(), false);
+            (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
+            menu.open(Page::Title);
+        }
+        Then::Quit => {
+            exit.write(AppExit::Success);
+        }
+    }
+}
+
+/// The mouse on the rows.
+fn point(hands: Hands, presses: Query<(&Press, &ComputedNode, &UiGlobalTransform)>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
+    let menu = menu.bypass_change_detection();
+    let at = knobs.cursor();
+    let moved = at != menu.cursor && menu.cursor.is_some();
+    menu.cursor = at;
+    let clicked = hands.mouse.just_pressed(MouseButton::Left);
+    let owed = Pointing { moved: menu.owed.moved || moved, clicked: menu.owed.clicked || clicked };
+    if !(owed.moved || owed.clicked) {
+        return;
+    }
+    // What was just put on the screen only has its place in the next frame.
+    if presses.iter().any(|(_, node, _)| node.is_empty()) {
+        menu.owed = owed;
+        return;
+    }
+    menu.owed = Pointing::default();
+    let Some(at) = at else { return };
+    // An arrow or a bar lies on top of its row.
+    let under = presses.iter().filter(|(_, node, place)| node.contains_point(**place, at));
+    let on = under.max_by_key(|(press, ..)| !matches!(press, Press::Row(_)));
+    let Some((press, node, place)) = on else { return };
+    match *press {
+        Press::Row(row) => {
+            menu.go_to(row);
+            if owed.clicked {
+                menu.pick(row, &mut knobs);
+            }
+        }
+        Press::Choice(row, choice) => {
+            menu.go_to(row);
+            if owed.clicked {
+                match menu.rows()[row] {
+                    Row::Place => menu.pick_place(Place::ALL[choice]),
+                    _ => menu.pick_fight(Fight::ALL[choice]),
+                }
+            }
+        }
+        Press::Turn(row, steps) => {
+            menu.go_to(row);
+            if owed.clicked {
+                menu.turn(row, steps, &mut knobs);
+            }
+        }
+        Press::Bar(row) => {
+            menu.go_to(row);
+            if let (true, Some(Row::Setting(which)), Some(spot)) =
+                (owed.clicked, menu.rows().get(row), node.normalize_point(*place, at))
+            {
+                knobs.set(settings::ALL[*which].0, spot.x + 0.5);
+                menu.cues.push(Sound::Nudge);
+            }
+        }
+    }
+}
+
+/// The keys and the pad.
+fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
+    let menu = menu.bypass_change_detection();
+    if menu.then.is_some() || menu.rows().is_empty() {
+        return;
+    }
+    let seconds = time.delta_secs();
+    let down = hands.down(&mut menu.held[0], seconds);
+    if down != 0 {
+        menu.step(down);
+    }
+    let across = hands.across(&mut menu.held[1], seconds);
+    if across != 0 {
+        menu.turn(menu.row, across, &mut knobs);
+    }
+    if hands.tapped(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space], &[GamepadButton::South]) {
+        menu.pick(menu.row, &mut knobs);
+    } else if hands.tapped(&[KeyCode::Escape, KeyCode::Backspace], &[GamepadButton::East]) {
+        menu.back();
+    } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
+        menu.darken(Then::Hangar);
+    } else if hands.tapped(&[], &[GamepadButton::Start]) {
+        match menu.page {
+            Some(Page::Title) => menu.turn_page(Page::Deploy),
+            Some(Page::Deploy) => menu.darken(Then::Launch),
+            _ if menu.home == Page::Pause => menu.darken(Then::Play),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::Style;
+    use crate::resolution::Resolution;
+    use crate::view_tuning::ViewTuning;
+    use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, North, South, Start};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    /// The menu without a window or anything drawn, played with a pad.
+    struct Play {
+        app: App,
+        pad: Entity,
+    }
+
+    impl Play {
+        fn new() -> Self {
+            let mut app = App::new();
+            app.add_plugins(bevy::time::TimePlugin)
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
+                .insert_resource(Menu { page: Some(Page::Title), home: Page::Title, ..default() })
+                .insert_resource(Designs::named(&[None, None]))
+                .insert_resource(Sim::new(default(), Fight::Roam, default(), &[default()]))
+                .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
+                .init_resource::<Loading>()
+                .init_resource::<Editor>()
+                .init_resource::<Controls>()
+                .init_resource::<ViewTuning>()
+                .init_resource::<Resolution>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .add_systems(Update, (systems(), begin).chain());
+            let pad = app.world_mut().spawn(Gamepad::default()).id();
+            app.world_mut().resource_mut::<Loading>().ready = true;
+            let mut play = Self { app, pad };
+            play.wait(5);
+            play
+        }
+
+        fn wait(&mut self, frames: u32) {
+            (0..frames).for_each(|_| self.app.update());
+        }
+
+        /// Presses a button, lets go of it, and waits for the screen to have been dark and come back.
+        fn tap(&mut self, button: GamepadButton) {
+            for press in [true, false] {
+                let mut pad = self.app.world_mut().get_mut::<Gamepad>(self.pad).unwrap();
+                let buttons = pad.digital_mut();
+                buttons.clear();
+                if press {
+                    buttons.press(button)
+                } else {
+                    buttons.release(button)
+                }
+                self.app.update();
+            }
+            self.app.world_mut().get_mut::<Gamepad>(self.pad).unwrap().digital_mut().clear();
+            self.wait(12);
+        }
+
+        fn taps<const N: usize>(&mut self, buttons: [GamepadButton; N]) {
+            buttons.into_iter().for_each(|button| self.tap(button));
+        }
+
+        fn menu(&self) -> &Menu {
+            self.app.world().resource()
+        }
+
+        fn row(&self) -> Row {
+            self.menu().rows()[self.menu().row]
+        }
+
+        fn sim(&self) -> &Sim {
+            self.app.world().resource()
+        }
+
+        fn controls(&mut self) -> Mut<'_, Controls> {
+            self.app.world_mut().resource_mut()
+        }
+
+        fn is_on(&mut self) -> bool {
+            self.controls().playing && !self.menu().is_open()
+        }
+    }
+
+    /// What `controls` does once the menu has let go.
+    fn begin(mut controls: ResMut<Controls>) {
+        if std::mem::take(&mut controls.begin) {
+            controls.playing = true;
+        }
+    }
+
+    #[test]
+    fn a_place_and_no_enemy_are_picked_and_started() {
+        let mut play = Play::new();
+        assert!(play.controls().idle && play.sim().alone());
+        play.taps([South, DPadRight]);
+        assert_eq!((play.menu().page, play.menu().place), (Some(Page::Deploy), Place::Shipfall));
+        assert_eq!(play.sim().place(), Place::Shipfall, "it is there to look at");
+        // Down to the enemy, over to none, on to the mech and to the start.
+        play.taps([DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Roam));
+        play.tap(DPadRight);
+        assert_eq!(play.row(), Row::Hangar);
+        play.tap(DPadRight);
+        assert_eq!(play.row(), Row::Go);
+        // Nothing starts before there is something to see.
+        play.app.world_mut().resource_mut::<Loading>().ready = false;
+        play.wait(2);
+        play.tap(South);
+        assert_eq!(play.menu().page, Some(Page::Starting));
+        assert!(!play.controls().playing && !play.controls().idle);
+        play.app.world_mut().resource_mut::<Loading>().ready = true;
+        play.wait(12);
+        assert!(play.is_on() && play.sim().alone() && play.sim().place() == Place::Shipfall);
+    }
+
+    #[test]
+    fn a_fight_has_two_mechs_and_a_pause_leads_back_to_it_and_out_of_it() {
+        let mut play = Play::new();
+        play.taps([South, Start]);
+        assert!(play.is_on() && !play.sim().alone());
+
+        play.controls().playing = false;
+        play.wait(1);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Pause), Row::Resume));
+        assert!(!play.controls().idle, "the fight stands still");
+        play.tap(East);
+        assert!(play.is_on());
+
+        play.controls().playing = false;
+        play.wait(1);
+        play.tap(DPadUp);
+        assert_eq!(play.row(), Row::Leave);
+        play.tap(South);
+        assert_eq!(play.menu().page, Some(Page::Title));
+        assert!(play.sim().alone() && play.controls().idle);
+    }
+
+    #[test]
+    fn the_editor_and_the_settings_open_from_the_menu() {
+        let mut play = Play::new();
+        play.tap(North);
+        let editor = |play: &mut Play| play.app.world_mut().resource_mut::<Editor>().bypass_change_detection().was_asked();
+        assert!(editor(&mut play));
+        play.taps([DPadDown, DPadDown]);
+        assert_eq!(play.row(), Row::Settings);
+        play.tap(South);
+        assert!(play.menu().in_settings());
+        let volume = |play: &Play| play.app.world().resource::<ViewTuning>().volume;
+        let before = volume(&play);
+        play.tap(DPadLeft);
+        assert!(volume(&play) < before);
+        play.tap(East);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Title), Row::Settings), "back where it was left");
+    }
+}

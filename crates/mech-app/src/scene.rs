@@ -3,6 +3,7 @@
 use crate::Draw;
 use crate::look::Plain;
 use crate::sim::{Sim, vec3};
+use crate::wrecks;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver};
@@ -94,12 +95,26 @@ fn build_arena(
         Stuff::Water => Color::srgb(0.1, 0.17, 0.24),
         _ => Color::srgb(0.19, 0.2, 0.22),
     };
-    commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), level, NotShadowCaster, ChildOf(root)));
+    let grounded = arena.space.is_none();
+    if grounded {
+        commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), level, NotShadowCaster, ChildOf(root)));
+    }
 
     // One unit cube for every block, so that they draw together.
     let cube = meshes.add(Cuboid::default());
     let greys = [0.36, 0.44, 0.52].map(|grey| materials.add(matte(Color::srgb(grey, grey, grey * 1.04))));
     let ices = [0.42, 0.5, 0.58].map(|grey| materials.add(matte(Color::srgb(grey * 0.8, grey * 0.97, grey * 1.15))));
+    // The wrecks that float at an angle.
+    for hulk in arena.hulks.iter().filter(|hulk| !hulk.level) {
+        let at = Transform::from_translation(vec3(hulk.middle)).with_rotation(wrecks::turn(hulk));
+        let whole = commands.spawn((at, Visibility::default(), ChildOf(root))).id();
+        for (index, block) in hulk.blocks.iter().enumerate() {
+            let (min, max) = (vec3(block.min), vec3(block.max));
+            let place = Transform::from_translation((min + max) / 2.0).with_scale(max - min);
+            let paint = MeshMaterial3d(greys[index % greys.len()].clone());
+            commands.spawn((Mesh3d(cube.clone()), paint, place, ChildOf(whole)));
+        }
+    }
     let mut lines = Quads::default();
     for (index, solid) in arena.solids.iter().enumerate() {
         let (min, max) = (vec3(solid.min), vec3(solid.max));
@@ -114,6 +129,11 @@ fn build_arena(
     }
     let paint = materials.add(matte(Color::srgb(0.1, 0.11, 0.13)));
     commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster, ChildOf(root)));
+
+    if !grounded {
+        // Nothing lies on a ground that isn't there.
+        return;
+    }
 
     // A 40 m grid, with every fifth line heavier: speed and distance read off it.
     let mut grid = Quads::default();

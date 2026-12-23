@@ -1,10 +1,11 @@
 //! The mech's joints: how it stands, and how each part follows with its own weight.
 
+use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::kit::GREAT;
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use bevy::{math::Affine3A, prelude::*};
-use std::sync::Arc;
+use std::{f32::consts::TAU, sync::Arc};
 
 /// How strongly each stance is asked for, and the state of the engines.
 #[derive(Clone, Copy, Default, Debug)]
@@ -46,6 +47,8 @@ pub struct Drive {
     pub open: f32,
     /// How far it has been pushed back, in metres.
     pub kick: f32,
+    /// How far it has lost its footing, 0 to 1. Only four legs show it.
+    pub stagger: f32,
     /// How far the gates in the torso are open, how fast the guns behind them turn, both 0 to 1, and how hard
     /// those kick.
     pub gates: f32,
@@ -244,6 +247,9 @@ const GRIPS: [Vec3; 2] = [Vec3::new(1.55, -0.45, -0.35), Vec3::new(-1.5, -0.35, 
 /// How far the chest turns to bring the left shoulder forward for one, in degrees.
 const TWIST: f32 = -28.0;
 
+/// Where the lift jets under four legs' hips blow, one ahead of the other. As in art/blender/trestle.py.
+const BELLY: Vec3 = Vec3::new(0.0, 6.0, 1.0);
+
 /// How far the petals of the default engine are from its middle.
 const RING: f32 = 1.1;
 
@@ -277,6 +283,9 @@ pub struct Mech {
     pub turn: Quat,
     /// Whether the feet are on the deck, in which case the hips ride at whatever height that takes.
     pub grounded: bool,
+    /// How fast it goes, and what is under it. Only four legs, which are put down one by one, ask.
+    pub going: Vec3,
+    pub ground: Ground,
     pub flash: f32,
     /// Damage on top of the drive's, by the place that was hit.
     pub hurt: [f32; PLACES],
@@ -294,6 +303,8 @@ pub struct Mech {
     great: Option<usize>,
     /// The way that points now.
     points: Quat,
+    /// Four legs, and which parts are the thigh, the shin and the foot of each.
+    four: Option<(Four, [[usize; 3]; 4])>,
 }
 
 /// The parts of a model: name, parent, place relative to the parent, and entity.
@@ -397,6 +408,7 @@ impl Mech {
             assert!(pieces.len() < before, "a part names a parent that is not there");
         }
         let mut m = Self {
+            four: four_legs(&nodes),
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
             nodes,
@@ -404,6 +416,8 @@ impl Mech {
             at: Vec3::ZERO,
             turn: Quat::IDENTITY,
             grounded: true,
+            going: Vec3::ZERO,
+            ground: Ground::default(),
             flash: 0.0,
             hurt: [0.0; PLACES],
             spin: 0.0,
@@ -432,6 +446,12 @@ impl Mech {
         (self.drive, self.at, self.turn, self.grounded) = (other.drive, other.at, other.turn, other.grounded);
         (self.flash, self.hurt, self.spin, self.time) = (other.flash, other.hurt, other.spin, other.time);
         self.points = other.points;
+        (self.going, self.ground) = (other.going, other.ground.clone());
+        match (&mut self.four, &other.four) {
+            (Some((four, _)), Some((same, _))) => *four = same.clone(),
+            (Some((four, _)), None) => four.start_anew(),
+            _ => {}
+        }
         (self.planted, self.swing) = (other.planted, other.swing);
         (self.turned, self.chest_turned, self.drums_turned) = (other.turned, other.chest_turned, other.drums_turned);
         self.rotors_turned = other.rotors_turned;
@@ -473,9 +493,12 @@ impl Mech {
             }
         }
         if d.walk > 0.0
-            && let Some(b) = walking(&n.base, n.left, d.stride)
+            && let Some(b) = walking(&n.base, n.left, self.four.as_ref().map_or(d.stride, |(four, _)| four.round * TAU))
         {
             a = a.lerp(b, d.walk.min(1.0));
+        }
+        if self.four.is_some() {
+            a = self.on_four_legs(n, a);
         }
         // The hips and chest share the lean. Planted legs stay where they are and let the hips move.
         let lean = Vec3::new(-d.lean.x, 0.0, -d.lean.y);
@@ -516,6 +539,21 @@ impl Mech {
         };
         a + idle * (1.0 - d.boost)
             + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// The stances were made for two legs. On four the hips stay closer to level and face ahead, and the
+    /// chest makes up for it, so that head, arms and engines are as they were.
+    fn on_four_legs(&self, n: &Node, a: Vec3) -> Vec3 {
+        /// The share of a stance that the hips take.
+        const SHARE: Vec3 = Vec3::new(0.42, 0.25, 0.5);
+        match n.base.as_str() {
+            "pelvis" => a * SHARE,
+            "torso" => {
+                let hips = self.nodes.iter().find(|n| n.base == "pelvis").map_or(Vec3::ZERO, |n| n.angle);
+                a + hips * (Vec3::ONE / SHARE - Vec3::ONE)
+            }
+            _ => a,
+        }
     }
 
     /// Moves every joint toward where it should be. Heavy parts answer slowly and overshoot a
@@ -572,11 +610,20 @@ impl Mech {
 
     fn settle(&mut self, dt: f32) {
         let root = Affine3A::from_rotation_translation(self.turn, self.at);
+        let hips = self.four.as_mut().map(|(four, _)| {
+            let (at, turn, going, grounded) = (self.at, self.turn, self.going, self.grounded);
+            let now = Moment { at, turn, going, grounded, drive: &self.drive, ground: &self.ground, dt: dt.max(1e-4) };
+            four.step(&now);
+            four.hips_at(&now)
+        });
         for i in 0..self.nodes.len() {
             let n = &self.nodes[i];
             let r = self.local(n);
             let up = n.parent.map_or(root, |p| self.nodes[p].world);
-            self.nodes[i].world = up * Affine3A::from_rotation_translation(r, n.rest + self.slid(n));
+            self.nodes[i].world = match hips {
+                Some(hips) if n.parent.is_none() => hips * Affine3A::from_quat(r),
+                _ => up * Affine3A::from_rotation_translation(r, n.rest + self.slid(n)),
+            };
             if self.nodes[i].base == "engine" {
                 self.aim_engine(i, dt);
             }
@@ -584,7 +631,12 @@ impl Mech {
         if let Some(great) = self.great {
             self.hold(great, dt);
         }
-        if self.planted > 0.0 {
+        if let Some((four, legs)) = &self.four {
+            let hips = self.nodes[self.nodes[legs[0][0]].parent.expect("a leg hangs from the hips")].world;
+            for (parts, places) in legs.iter().zip(four.reach(hips)) {
+                parts.iter().zip(places).for_each(|(part, place)| self.nodes[*part].world = place);
+            }
+        } else if self.planted > 0.0 {
             // The lowest corner of either sole sits on the deck.
             let mut low = f32::MAX;
             for n in &self.nodes {
@@ -706,7 +758,11 @@ impl Mech {
 
     /// A point fixed to a part, in the world, from its place on the unposed model.
     pub fn point(&self, part: &str, model: Vec3) -> Vec3 {
-        let Some(mut i) = self.nodes.iter().position(|n| n.name == part) else { return self.at };
+        let Some(mut i) = self.nodes.iter().position(|n| n.name == part) else {
+            // On four legs, the joint of the one most like it.
+            let like = part.replace("_R", "_front_R").replace("_L", "_rear_L");
+            return self.nodes.iter().find(|n| n.name == like).map_or(self.at, |n| n.world.translation.into());
+        };
         let world = self.nodes[i].world;
         let mut pivot = self.nodes[i].rest;
         while let Some(p) = self.nodes[i].parent {
@@ -735,10 +791,48 @@ impl Mech {
         })
     }
 
+    /// Where feet touch the ground, and 1 for a right one and -1 for a left one.
+    pub fn feet(&self) -> Vec<(Vec3, f32)> {
+        match &self.four {
+            Some((four, _)) => four.soles().into_iter().zip(LEGS).map(|(at, leg)| (at, side_of(leg))).collect(),
+            None => {
+                [("foot_R", 1.0), ("foot_L", -1.0)].map(|(foot, s)| (self.point(foot, Vec3::new(1.98 * s, 0.1, 0.0)), s)).into()
+            }
+        }
+    }
+
+    /// Whether it goes on four legs, and so wants to know what is under it.
+    pub fn on_four(&self) -> bool {
+        self.four.is_some()
+    }
+
+    /// The feet of a four-legged mech that have come down since this was last asked.
+    pub fn footfalls(&mut self) -> Vec<Footfall> {
+        self.four.as_mut().map(|(four, _)| four.footfalls()).unwrap_or_default()
+    }
+
     /// The small thrusters: calves, pack and skirts.
     pub fn jets(&self) -> Vec<(Vec3, Vec3, f32)> {
         let mut out = Vec::new();
+        if let Some((four, legs)) = &self.four {
+            for (leg, at, way) in four.jets() {
+                let shin = self.nodes[legs[leg][1]].world;
+                out.push((shin.transform_point3(at), shin.transform_vector3(way).normalize_or(Vec3::NEG_Y), 0.5));
+            }
+            for z in [-BELLY.z, BELLY.z] {
+                let way = self.direction("pelvis", Vec3::new(0.0, -1.0, 0.12));
+                out.push((self.point("pelvis", BELLY.with_z(z)), way, 0.5));
+            }
+        }
         for (side, s) in [("R", 1.0), ("L", -1.0)] {
+            if self.four.is_some() {
+                out.push((
+                    self.point("torso", Vec3::new(0.5 * s, 10.3, 2.75)),
+                    self.direction("torso", Vec3::new(0.0, -1.0, 0.55)),
+                    0.42,
+                ));
+                continue;
+            }
             let shin = format!("shin_{side}");
             for dx in [-0.48, 0.48] {
                 out.push((
@@ -895,6 +989,23 @@ impl Mech {
         let scars = self.nodes.iter().find(|n| n.name == part).map_or(0, |n| n.scars);
         byte(self.damage(part)) | (byte(heat) << 8) | (byte(self.flash) << 16) | (scars << 24)
     }
+}
+
+fn side_of(part: &str) -> f32 {
+    if part.ends_with("_L") { -1.0 } else { 1.0 }
+}
+
+/// Four legs, if these are the parts of a mech that has them.
+fn four_legs(nodes: &[Node]) -> Option<(Four, [[usize; 3]; 4])> {
+    let find = |name: String| nodes.iter().position(|n| n.name == name);
+    let mut legs = [[0; 3]; 4];
+    for (parts, leg) in legs.iter_mut().zip(LEGS) {
+        for (i, part) in parts.iter_mut().zip(["thigh", "shin", "foot"]) {
+            *i = find(format!("{part}_{leg}"))?;
+        }
+    }
+    let hips = nodes[find("pelvis".into())?].rest;
+    Some((Four::new(hips, legs.map(|leg| leg.map(|part| nodes[part].rest))), legs))
 }
 
 /// How far the gates swing, in radians, and how far the guns behind them come out, in metres.

@@ -1,0 +1,16 @@
+# Four legs under the two guns that kick the hardest. It doesn't dance: it walks up and stands its ground.
+name = "Dray"
+
+[parts]
+torso = "rampart"
+legs = "trestle"
+right_hand = "bellringer"
+shoulders = "hammerfall"
+left_hand = "daybreaker"
+
+[paint]
+armor = "#7f8c86"
+accent = "#b4521f"
+bone = "#d6cdb4"
+sensor = "#ffd27a"
+wear = 0.55

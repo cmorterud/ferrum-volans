@@ -164,6 +164,8 @@ pub struct Fx {
     pub sun: Vec3,
     /// How far down the crevasses go, in a place that has some.
     pub floor: f32,
+    /// In open space nothing falls, whatever it weighs.
+    pub weightless: bool,
 }
 
 impl Fx {
@@ -358,8 +360,9 @@ impl Fx {
                 continue;
             }
             let t = a / p.life;
+            let weight = if self.weightless { 0.0 } else { p.weight };
             let far = if p.drag > 0.01 { (1.0 - (-p.drag * a).exp()) / p.drag } else { a };
-            let at = p.at + p.velocity * far - Vec3::Y * 0.5 * p.weight * a * a;
+            let at = p.at + p.velocity * far - Vec3::Y * 0.5 * weight * a * a;
             let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
             let fade = 1.0 - t;
             // Clouds roll over the ground instead of being cut off by it.
@@ -380,7 +383,7 @@ impl Fx {
                     t,
                 ),
                 Kind::Streak => {
-                    let v = p.velocity * (-p.drag * a).exp() - Vec3::Y * p.weight * a;
+                    let v = p.velocity * (-p.drag * a).exp() - Vec3::Y * weight * a;
                     self.streak(at - v * a.min(0.05), at, grown, p.color * fade);
                 }
                 Kind::Ring => self.push(
@@ -507,9 +510,10 @@ impl Material for FxMaterial {
 #[derive(Component)]
 pub struct FxMesh;
 
-fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
+/// One mesh of these, drawn in this order.
+fn mesh_of(quads: &[([Vec3; 4], Sprite)], order: &[(f32, u32)]) -> Mesh {
     // Never empty, so there is always a mesh to draw.
-    let n = quads.len().max(1);
+    let n = order.len().max(1);
     let (mut p, mut nrm, mut uv, mut uvb, mut col, mut idx) = (
         Vec::with_capacity(n * 4),
         Vec::with_capacity(n * 4),
@@ -518,7 +522,7 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
         Vec::with_capacity(n * 4),
         Vec::with_capacity(n * 6),
     );
-    for (c, s) in quads {
+    for (c, s) in order.iter().map(|(_, index)| &quads[*index as usize]) {
         let b = p.len() as u32;
         for (k, v) in c.iter().enumerate() {
             p.push(v.to_array());
@@ -566,13 +570,21 @@ pub fn spawn(
 ) {
     commands.spawn((
         FxMesh,
-        Mesh3d(meshes.add(mesh_of(&[]))),
+        Mesh3d(meshes.add(mesh_of(&[], &[]))),
         MeshMaterial3d(materials.add(FxMaterial { sun: sun.extend(0.0), clouds: images.add(clouds()) })),
         NoFrustumCulling,
         NotShadowCaster,
         NotShadowReceiver,
         ChildOf(parent),
     ));
+}
+
+/// How far off each is, squared, and which. In a battle there are thousands, too many to move about while they are
+/// sorted and too many to work out anew how far off they are each time two are compared.
+fn farthest_first(quads: &[([Vec3; 4], Sprite)], eye: Vec3) -> Vec<(f32, u32)> {
+    let mut order: Vec<_> = quads.iter().zip(0..).map(|((_, s), index)| (s.at.distance_squared(eye), index)).collect();
+    order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    order
 }
 
 /// Turns this frame's sprites into the mesh, farthest first.
@@ -619,6 +631,30 @@ pub fn draw(
     for ribbon in std::mem::take(&mut fx.ribbons) {
         ribbon.quads(eye, &mut quads);
     }
-    quads.sort_by(|a, b| b.1.at.distance_squared(eye).total_cmp(&a.1.at.distance_squared(eye)));
-    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads));
+    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads, &farthest_first(&quads, eye)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn many() -> Vec<([Vec3; 4], Sprite)> {
+        let mut dice = Dice(5);
+        let mut one = |index: u32| {
+            // Some are exactly as far off as others: those stay in the order they came in.
+            let at = if index.is_multiple_of(7) { Vec3::X * 40.0 } else { dice.ball() * 300.0 };
+            let (shape, color) = (Shape::Billboard(0.0), Vec4::ONE);
+            let sprite = Sprite { kind: Kind::Smoke, at, size: 1.0, shape, color, seed: 0.5, age: 0.0, ends: Vec2::Y };
+            ([at; 4], sprite)
+        };
+        (0..5_000).map(&mut one).collect()
+    }
+
+    #[test]
+    fn what_is_farthest_is_drawn_first() {
+        let (mut quads, eye) = (many(), Vec3::new(3.0, 9.0, -20.0));
+        let order: Vec<Vec3> = farthest_first(&quads, eye).iter().map(|(_, index)| quads[*index as usize].1.at).collect();
+        quads.sort_by(|a, b| b.1.at.distance_squared(eye).total_cmp(&a.1.at.distance_squared(eye)));
+        assert_eq!(order, quads.iter().map(|quad| quad.1.at).collect::<Vec<_>>());
+    }
 }

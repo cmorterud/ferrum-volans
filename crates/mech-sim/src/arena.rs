@@ -2,10 +2,12 @@
 //! mech. The colony is here. Every other place has a file of its own in `places`.
 
 use crate::breach::Breach;
+use crate::hulks::Hulk;
 use crate::lanes::Lane;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::melts::Melt;
 use crate::props::{self, Prop, PropState};
+use crate::space::Space;
 use crate::storm::Storm;
 use crate::surge::Surge;
 use crate::vents::Vent;
@@ -79,7 +81,7 @@ impl Solid {
 struct Grid {
     /// Squares from one side to the other.
     across: i32,
-    /// For each square, what stands on it: the blocks, and then the props as numbers after them.
+    /// For each square, what stands on it: the blocks, then the props as numbers after them, and then the hulks.
     squares: Vec<Vec<u16>>,
 }
 
@@ -135,10 +137,12 @@ pub enum Place {
     Tether,
     /// An open sea that froze in a storm, under a black hole.
     FrozenSea,
+    /// What is left of a fleet and its harbour, in orbit. There is no ground, and everybody flies.
+    Drift,
 }
 
 impl Place {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Colony,
         Self::Shipfall,
         Self::Drum,
@@ -148,7 +152,13 @@ impl Place {
         Self::Tether,
         Self::Headlong,
         Self::FrozenSea,
+        Self::Drift,
     ];
+
+    /// Where it is in [`Place::ALL`], which need not be the order they are written down in above.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|place| *place == self).expect("every place is in ALL")
+    }
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -162,6 +172,7 @@ impl Place {
             Self::Forge => "forge",
             Self::Tether => "tether",
             Self::FrozenSea => "frozen-sea",
+            Self::Drift => "drift",
         }
     }
 
@@ -173,7 +184,7 @@ impl Place {
     pub fn holds_battles(self) -> bool {
         match self {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
-            Self::Forge | Self::Tether | Self::Refinery | Self::Headlong => true,
+            Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
         }
     }
@@ -189,6 +200,7 @@ impl Place {
             Self::Forge => crate::places::forge(),
             Self::Tether => crate::places::tether(),
             Self::FrozenSea => crate::places::frozen_sea(),
+            Self::Drift => crate::places::drift(),
         }
     }
 }
@@ -230,6 +242,10 @@ pub struct Arena {
     pub melts: Vec<Melt>,
     /// The current that runs out over the ground now and then.
     pub surge: Option<Surge>,
+    /// There is no ground, and nothing falls.
+    pub space: Option<Space>,
+    /// Wrecks that float in it, at any angle. The blocks of those that are level are among the solids too.
+    pub hulks: Vec<Hulk>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -315,6 +331,8 @@ impl Arena {
             storm: None,
             melts: Vec::new(),
             surge: None,
+            space: None,
+            hulks: Vec::new(),
             props: Vec::new(),
             spawns,
             grid,
@@ -366,8 +384,24 @@ impl Arena {
 
     /// The same arena with these standing in it.
     pub fn with_props(self, props: Vec<Prop>) -> Self {
-        let everything: Vec<Solid> = self.solids.iter().copied().chain(props.iter().map(|prop| prop.solid)).collect();
+        let everything = self.solids.iter().copied().chain(props.iter().map(|prop| prop.solid));
+        let everything: Vec<Solid> = everything.chain(self.hulks.iter().map(Hulk::bounds)).collect();
         Self { grid: Grid::new(self.half, everything.iter()), props, ..self }
+    }
+
+    /// The same arena in open space with these wrecks in it. Its props come after them.
+    pub(crate) fn in_space(self, place: Place, space: Space, hulks: Vec<Hulk>) -> Self {
+        /// Whatever flies out of play below goes on for a while.
+        const FAR_BELOW: Fp = fp_int(-900);
+        let level = hulks.iter().filter(|hulk| hulk.level).flat_map(Hulk::solids);
+        let solids: Vec<Solid> = self.solids.iter().copied().chain(level).collect();
+        let first_ice = solids.len();
+        Self { place, floor: FAR_BELOW, space: Some(space), hulks, solids, first_ice, ..self }.with_props(Vec::new())
+    }
+
+    /// The wrecks that no block of the arena's own stands for.
+    pub fn tilted(&self) -> impl Iterator<Item = &Hulk> {
+        self.hulks.iter().filter(|hulk| !hulk.level)
     }
 
     pub fn props(&self) -> &[Prop] {
@@ -385,7 +419,8 @@ impl Arena {
     /// of `way`, and which prop that is if it is one. Nothing if the way is clear.
     pub(crate) fn first_touch(&self, states: &[PropState], from: Vec3Fp, way: Vec3Fp) -> Option<Touch> {
         let solids = self.standing(states).filter_map(|(solid, prop)| Some((solid.first_touch(from, way)?, prop)));
-        solids.chain(self.floor_touch(from, way).map(|share| (share, None))).min()
+        let hulks = self.tilted().filter_map(|hulk| Some((hulk.first_touch(from, way)?, None)));
+        solids.chain(hulks).chain(self.floor_touch(from, way).map(|share| (share, None))).min()
     }
 
     /// The same for a line no longer than a square of the grid, and much faster.
@@ -401,6 +436,12 @@ impl Arena {
                 for &index in &self.grid.squares[(z * self.grid.across + x) as usize] {
                     let index = usize::from(index);
                     let prop = index.checked_sub(self.solids.len());
+                    if let Some(hulk) = prop.and_then(|prop| prop.checked_sub(self.props.len())) {
+                        let hulk = Some(&self.hulks[hulk]).filter(|hulk| !hulk.level);
+                        let touch = hulk.and_then(|hulk| hulk.first_touch(from, way)).map(|share| (share, None));
+                        first = first.into_iter().chain(touch).min();
+                        continue;
+                    }
                     let solid = match prop {
                         Some(prop) if states[prop].broken => continue,
                         Some(prop) => &self.props[prop].solid,
@@ -427,6 +468,7 @@ impl Arena {
     pub(crate) fn in_sight(&self, states: &[PropState], from: Vec3Fp, to: Vec3Fp) -> bool {
         let way = to - from;
         !self.standing(states).any(|(solid, _)| solid.first_touch(from, way).is_some())
+            && !self.tilted().any(|hulk| hulk.first_touch(from, way).is_some())
     }
 
     /// The first arena: 2 km across, because an afterburner covers half of that.

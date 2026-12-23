@@ -675,7 +675,7 @@ impl World {
                     return false;
                 }
             }
-            if projectile.weapon == Weapon::Bomblet {
+            if projectile.weapon == Weapon::Bomblet && self.arena.space.is_none() {
                 projectile.velocity.y -= per_tick(BOMBLET_FALL);
             }
             if projectile.fuse > 0 && projectile.age >= projectile.fuse {

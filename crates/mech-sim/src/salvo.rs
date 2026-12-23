@@ -12,7 +12,7 @@ pub struct Marked {
     pub owner: u8,
     /// From which of its weapons, by [`Slot::mount`].
     pub mount: u8,
-    /// On whatever is highest there.
+    /// On whatever is highest there. In space it can be anywhere.
     pub at: Vec3Fp,
     /// Ticks until the shell is there.
     pub ticks: u16,
@@ -83,7 +83,8 @@ impl World {
     }
 
     /// Throws a shell up and out of sight, and marks where it will come down. Every other one is meant for
-    /// where the target is, and the others for where it will be.
+    /// where the target is, and the others for where it will be. Without gravity there is nothing below to
+    /// land on, so a shell comes from above all the same, and goes off at the place itself.
     pub(crate) fn mark_for_a_shell(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];
         let mount = &mut self.mechs[index].weapons[slot.mount()];
@@ -95,21 +96,26 @@ impl World {
             Some(target) => {
                 let target = self.unit(usize::from(target));
                 let ahead = if left.is_multiple_of(2) { tuning.mortar_fall } else { Fp::ZERO };
-                target.position.flat() + target.velocity.flat().scaled(ahead)
+                target.middle() + target.velocity.scaled(ahead)
             }
-            None => self.looked_at(index).flat(),
+            None => self.looked_at(index),
         };
         // The first is dead on. The rest go round it, further and further out.
         let number = tuning.mortar_count.to_num::<i32>() - 1 - i32::from(left);
         let (cos, sin) = cos_sin((number as u32).wrapping_mul(25_031) as u16);
         let out = tuning.mortar_scatter * number.max(0) / (tuning.mortar_count.to_num::<i32>() - 1).max(1);
-        let flat = aim + Vec2Fp::new(cos, sin).scaled(out);
-        // Not into nothing, where there is no ground.
-        let sky = Vec3Fp::up(SKY).with_flat(flat);
-        let Some(at) = self.arena.first_touch(&self.props, sky, Vec3Fp::up(-SKY - fp_int(80))).map(|(share, _)| share) else {
-            return;
+        let at = if self.arena.space.is_some() {
+            // Spread out as the shooter sees it, so that there is no way out of it that is always good.
+            let (right, up) = across((aim - self.mechs[index].middle()).normalized());
+            aim + right.scaled(mul(cos, out)) + up.scaled(mul(sin, out))
+        } else {
+            let sky = Vec3Fp::up(SKY).with_flat(aim.flat() + Vec2Fp::new(cos, sin).scaled(out));
+            // Not into nothing, where there is no ground.
+            let Some((share, _)) = self.arena.first_touch(&self.props, sky, Vec3Fp::up(-SKY - fp_int(80))) else {
+                return;
+            };
+            sky - Vec3Fp::up(mul(SKY + fp_int(80), share))
         };
-        let at = sky - Vec3Fp::up(mul(SKY + fp_int(80), at));
         self.marked.push(Marked { owner: index as u8, mount: slot.mount() as u8, at, ticks: fall });
         self.tell(index, EventKind::Lobbed { mount: slot.mount() as u8, at });
     }
@@ -125,6 +131,9 @@ impl World {
             if mark.ticks == LAST {
                 let above = Vec3Fp::up(per_tick(FALLING) * i32::from(LAST));
                 self.send_off(usize::from(mark.owner), Weapon::Mortar, mark.mount, mark.at + above, Vec3Fp::up(-FALLING));
+                if self.arena.space.is_some() {
+                    self.projectiles.last_mut().expect("just sent off").fuse = LAST;
+                }
             }
         }
         marked.retain(|mark| mark.ticks > 0);
@@ -153,7 +162,9 @@ impl World {
             Some(target) => {
                 let target = self.unit(usize::from(target));
                 // The bomblets take a while to come down, too.
-                lead(from, &target, speed) + Vec3Fp::ZERO.with_flat(target.velocity.flat().scaled(RAINS))
+                let going = target.velocity.scaled(RAINS);
+                let going = if self.arena.space.is_some() { going } else { Vec3Fp::ZERO.with_flat(going.flat()) };
+                lead(from, &target, speed) + going
             }
             None => self.looked_at(index),
         };
@@ -165,17 +176,18 @@ impl World {
         self.kick(index, way, tuning.cluster_recoil);
     }
 
-    /// Opens a shell: its bomblets fly apart in rings and fall.
+    /// Opens a shell: its bomblets fly apart in rings and fall. Without gravity it throws them down.
     pub(crate) fn rain(&mut self, shell: &Projectile, at: Vec3Fp) {
         let tuning = self.rigs[usize::from(shell.owner)].weapons[usize::from(shell.mount)];
         let count = tuning.cluster_count.to_num::<i32>();
+        let thrown = if self.arena.space.is_some() { tuning.cluster_height / RAINS } else { Fp::ZERO };
         for number in 0..count {
             // Each a golden angle on from the last, and further out: an even rain with no gap in it.
             let (cos, sin) = cos_sin((number as u32).wrapping_mul(25_031) as u16);
             let out = mul(tuning.cluster_spread, Fp::from_num(number * 2 + 1) / (count * 2));
             // They keep a little of the way the shell was going.
             let flat = Vec2Fp::new(cos, sin).scaled(out) + shell.velocity.flat().scaled(Fp::lit("0.04"));
-            let velocity = Vec3Fp::up(fp_int(6 - 5 * (number % 4))).with_flat(flat);
+            let velocity = Vec3Fp::up(fp_int(6 - 5 * (number % 4)) - thrown).with_flat(flat);
             self.send_off(usize::from(shell.owner), Weapon::Bomblet, shell.mount, at, velocity);
         }
     }

@@ -198,7 +198,8 @@ fn react(
         let middle = feet + Vec3::Y * 10.0;
         match event.kind {
             EventKind::QuickBoost { direction } => {
-                let away = -Vec3::new(direction.x.to_num(), 0.0, direction.z.to_num());
+                let rise = sim.world.mechs[event.mech].quick_rise.to_num();
+                let away = -Vec3::new(direction.x.to_num(), rise, direction.z.to_num());
                 for nozzle in engines.nozzles {
                     for _ in 0..14 {
                         let spread = pools.scatter() * 16.0;
@@ -374,7 +375,7 @@ fn light_and_marker(
     }
 
     // Straight down onto whatever is there.
-    let (feet, mut under) = (sim.player().position, 0.0_f32);
+    let (feet, mut under) = (sim.player().position, if sim.in_space() { f32::NEG_INFINITY } else { 0.0 });
     for solid in sim.world.solids() {
         if solid.max.y <= feet.y + mech::RADIUS && solid.under(feet.flat(), mech::RADIUS) {
             under = under.max(solid.max.y.to_num());
@@ -383,9 +384,13 @@ fn light_and_marker(
     let (mut transform, mut visibility) = marker.into_inner();
     let at = shown.player().position;
     let height = at.y - under;
-    transform.translation = at.with_y(under + 0.15);
-    transform.scale = Vec3::splat(1.0 + height * 0.012);
-    *visibility = if height > 3.0 { Visibility::Visible } else { Visibility::Hidden };
+    // In open space there may be nothing there.
+    let there = height < 1_000.0;
+    if there {
+        transform.translation = at.with_y(under + 0.15);
+        transform.scale = Vec3::splat(1.0 + height * 0.012);
+    }
+    *visibility = if height > 3.0 && there { Visibility::Visible } else { Visibility::Hidden };
 }
 
 fn rumble(

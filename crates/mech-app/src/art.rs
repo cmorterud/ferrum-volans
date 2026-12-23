@@ -14,6 +14,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::props_art;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::wrecks;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
@@ -21,6 +22,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
+    four::{Belt, Ground},
     fx::{self, Fx, FxMaterial},
     impacts,
     kit::Kit,
@@ -28,7 +30,7 @@ use mech_art::{
     mech::{Drive, Jet, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
-    places::{self, Backdrop, Block, Column, Place, Scenery, drum::Hole, forge},
+    places::{self, Backdrop, Block, Column, Place, Scenery, drift, drum::Hole, forge},
     sky,
     surfaces::Livery,
 };
@@ -82,6 +84,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Forge => Place::Forge,
         mech_sim::Place::Tether => Place::Tether,
         mech_sim::Place::FrozenSea => Place::FrozenSea,
+        mech_sim::Place::Drift => Place::Drift,
     }
 }
 
@@ -175,6 +178,8 @@ fn build(
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
         melts: melts(arena),
+        high: arena.ceiling.to_num(),
+        hulks: hulks(arena),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -188,6 +193,14 @@ fn blocks(arena: &mech_sim::Arena) -> Vec<Block> {
         Block { min: vec3(solid.min), max: vec3(solid.max), ice }
     };
     solids.map(block).collect()
+}
+
+fn hulks(arena: &mech_sim::Arena) -> Vec<drift::Hulk> {
+    let hulk = |hulk: &mech_sim::Hulk| {
+        let at = Transform::from_translation(vec3(hulk.middle)).with_rotation(wrecks::turn(hulk));
+        drift::Hulk { name: hulk.name, at }
+    };
+    arena.hulks.iter().map(hulk).collect()
 }
 
 fn melts(arena: &mech_sim::Arena) -> Vec<forge::Melt> {
@@ -429,12 +442,22 @@ impl Act {
     }
 
     /// Reads one mech's state as a stance and what its engines are doing.
-    fn read(&mut self, mech: &mech_sim::Mech, rig: &Rig, pace: Pace, shown: &ShownMech, engines: &MechEngines, seconds: f32) {
+    /// `over` is how fast it moves over what it stands on.
+    fn read(
+        &mut self,
+        mech: &mech_sim::Mech,
+        rig: &Rig,
+        in_space: bool,
+        pace: Pace,
+        (shown, over): (&ShownMech, Vec3),
+        engines: &MechEngines,
+        seconds: f32,
+    ) {
         let d = &mut self.drive;
         let top = pace.boost;
-        let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity / top;
+        let going = Quat::from_rotation_y(-shown.body_yaw) * over / top;
         let (ahead, back) = ((-going.z).clamp(0.0, 1.0), going.z.clamp(0.0, 1.0));
-        let speed = shown.velocity.xz().length();
+        let speed = over.xz().length();
         let thrust: f32 = mech.thrust.to_num();
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
@@ -487,6 +510,8 @@ impl Act {
         } else {
             (d.great, d.open, d.kick) = (None, 0.0, 0.0);
         }
+        toward(&mut d.stagger, if mech.stagger_ticks > 0 && on_deck { 1.0 } else { 0.0 }, 24.0, 4.5, seconds);
+
         self.aiming -= seconds;
         toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
 
@@ -551,7 +576,9 @@ impl Act {
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
         d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
         let rise = shown.velocity.y.atan2(speed.max(1.0));
-        toward(&mut self.climb, if burning { rise } else { 0.0 }, 9.0, 5.0, seconds);
+        // In space it turns its nose some of the way to where it flies, too.
+        let nose = if in_space && !mech.grounded { rise * flying * 0.55 } else { 0.0 };
+        toward(&mut self.climb, if burning { rise } else { nose }, 9.0, 5.0, seconds);
     }
 }
 
@@ -602,6 +629,17 @@ fn fly(drones: &mut [Jet; 6], sim: &Sim, index: usize, near: Vec3, behind: f32, 
         let late = (near - vec3(mech.position)) * (1.0 - grown);
         *jet = Jet::Away(at + late, turn, 1.0 + (SIZE - 1.0) * grown);
     }
+}
+
+/// What there is to put a foot on round a mech.
+fn ground_near(sim: &Sim, at: Vec3) -> Ground {
+    /// As far as the feet of the widest mech go, and a step.
+    const REACH: f32 = 14.0;
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let near = boxes.filter(|(min, max)| (at.xz() - at.xz().clamp(min.xz(), max.xz())).length_squared() < REACH * REACH);
+    let flat = |at: mech_sim::Vec2Fp| Vec2::new(at.x.to_num(), at.z.to_num());
+    let belts = sim.world.arena.lanes.iter().map(|lane| Belt { min: flat(lane.min), max: flat(lane.max), flow: flat(lane.flow) });
+    Ground { floor: Some(sim.world.arena.floor.to_num()), blocks: near.collect(), belts: belts.collect() }
 }
 
 /// Moves every body on to this frame, and lets loose whatever it throws off.
@@ -683,7 +721,10 @@ fn pose(
         let rig = sim.world.rig(*index);
         let tuning = &rig.body;
         let pace = Pace { walk: tuning.walk_speed.to_num::<f32>().max(1.0), boost: tuning.boost_speed.to_num::<f32>().max(1.0) };
-        act.read(mech, &rig, pace, shown, engines, seconds);
+        // Standing on a cargo track, it goes nowhere as far as its legs can tell.
+        let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
+        let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
+        act.read(mech, &rig, sim.in_space(), pace, (shown, over), engines, seconds);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -698,6 +739,10 @@ fn pose(
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
         body.at = shown.position + middle - body.turn * middle;
+        if body.on_four() {
+            body.going = shown.velocity;
+            body.ground = ground_near(&sim, shown.position);
+        }
         // Joints are springs, and long steps would make them swing too far.
         let parts = (seconds / STEP).ceil().max(1.0);
         for _ in 0..parts as u32 {
@@ -721,7 +766,7 @@ fn pose(
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
                 EventKind::QuickBoost { direction } => {
-                    let way = Vec3::new(direction.x.to_num(), 0.0, direction.z.to_num());
+                    let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
                     spray.dodge(&body, fx, way);
                 }
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
@@ -730,13 +775,17 @@ fn pose(
                 _ => {}
             }
         }
+        // The one that all four come down in is dressed by the landing itself.
+        for (at, hard) in body.footfalls().into_iter().filter(|_| *posed) {
+            spray.tread(fx, at, hard);
+        }
         for _ in 0..steps {
             if mech.charging {
                 spray.charge(&body, fx, mech.charge.to_num());
             }
             spray.wake(&body, fx);
             spray.sparks(&body, fx, body.drive.damage);
-            let speed = shown.velocity.xz().length();
+            let speed = over.xz().length();
             if mech.grounded && speed > 35.0 {
                 // Skating strikes a few sparks. Digging in from speed strikes a lot.
                 spray.skid(&body, fx, if body.drive.brake > 0.3 { smooth(35.0, 140.0, speed) } else { 0.12 });
@@ -863,6 +912,10 @@ mod tests {
         for block in blocks(&mech_sim::Place::Headlong.arena()) {
             let name = places::headlong::part_name(block.size());
             assert!(headlong.contains(&format!("\"{name}\"")), "art/blender/headlong.py has to make {name}");
+        }
+        let drift = names("drift.glb");
+        for hulk in &mech_sim::Place::Drift.arena().hulks {
+            assert!(drift.contains(&format!("\"{}\"", hulk.name)), "art/blender/drift.py has to make {}", hulk.name);
         }
         for block in blocks(&mech_sim::Place::Drum.arena()) {
             let name = places::drum::building_name(block.size());

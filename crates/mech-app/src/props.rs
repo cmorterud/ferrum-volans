@@ -23,8 +23,10 @@ pub struct Standing(pub usize);
 /// One piece of something broken.
 #[derive(Component, Default)]
 pub struct Piece {
-    /// What it broke off, by its place in the simulation's list.
+    /// What it broke off, by its place in the simulation's list, and what that was. The list is another one once
+    /// the fight has gone to another place, so the kind can't be looked up there.
     pub of: usize,
+    pub kind: Option<PropKind>,
     /// Goes up each time this one is used again.
     pub uses: u32,
     velocity: Vec3,
@@ -203,7 +205,7 @@ fn react(
             let Ok((mut piece, mut transform, mut visibility, mut material)) = pieces.get_mut(entity) else {
                 continue;
             };
-            *piece = Piece { of: prop, uses: piece.uses + 1, velocity, spin, half, moving: true };
+            *piece = Piece { of: prop, kind: Some(kind), uses: piece.uses + 1, velocity, spin, half, moving: true };
             *transform = Transform::from_translation(middle + share * size).with_scale(half * 2.0);
             *visibility = Visibility::Inherited;
             material.0 = if spot % 3 == 0 {

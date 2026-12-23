@@ -1,7 +1,9 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
+use crate::cloak::{self, ClothMaterial, Cut, Drape};
 use crate::coats::Pattern;
+use crate::extras::{self, Extras, Fixed};
 use crate::joined::{self, Paint, Pictures};
 use crate::kit::{Kit, Wanted, ZONES, Zone};
 use crate::marks::{self, Marks, Stencils};
@@ -18,7 +20,7 @@ use bevy::{
     gltf::{Gltf, GltfMesh, GltfNode},
     light::{NotShadowCaster, NotShadowReceiver},
     mesh::MeshTag,
-    platform::collections::HashMap,
+    platform::collections::{HashMap, HashSet},
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
@@ -33,6 +35,8 @@ pub struct Models {
     great: Handle<Gltf>,
     /// Four legs.
     trestle: Handle<Gltf>,
+    /// What can be fixed to any of these for its looks.
+    bolt_ons: Handle<Gltf>,
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
@@ -100,6 +104,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         parts: assets.load(format!("{ROOT}/models/parts.glb")),
         great: assets.load(format!("{ROOT}/models/great.glb")),
         trestle: assets.load(format!("{ROOT}/models/trestle.glb")),
+        bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
@@ -138,9 +143,9 @@ pub fn prepare(
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let files = [&models.mech, &models.parts, &models.great, &models.trestle, &models.colony, &models.arena, &models.props];
-        let ids: Vec<_> =
-            files.into_iter().chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
+        let mechs = [&models.mech, &models.parts, &models.great, &models.trestle, &models.bolt_ons];
+        let files = mechs.into_iter().chain([&models.colony, &models.arena, &models.props]);
+        let ids: Vec<_> = files.chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
             return;
@@ -165,7 +170,7 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let mech = [&models.mech, &models.parts, &models.great, &models.trestle].iter().any(|mech| mech.id() == *id);
+            let mech = mechs.iter().any(|mech| mech.id() == *id);
             let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
@@ -304,6 +309,7 @@ pub struct Workshop<'w> {
     nodes: Res<'w, Assets<GltfNode>>,
     pub meshes: ResMut<'w, Assets<Mesh>>,
     colony: ResMut<'w, Assets<ColonyMaterial>>,
+    cloth: ResMut<'w, Assets<ClothMaterial>>,
     battle: ResMut<'w, Assets<BattleMaterial>>,
     pub scars: ResMut<'w, Scars>,
 }
@@ -332,13 +338,37 @@ fn on_the_side_of(name: &str, parent: &str) -> String {
     }
 }
 
+/// Joins the pieces that were fixed to a part with its own, each to what is made of the same material.
+fn add_to(made: &mut Vec<(Handle<Mesh>, String)>, new: Vec<(Mesh, String)>, meshes: &mut Assets<Mesh>) {
+    let mut whole: Vec<(Mesh, String)> = Vec::new();
+    for (mesh, slot) in new {
+        match whole.iter_mut().find(|(_, its)| *its == slot) {
+            Some((all, _)) => all.merge(&mesh).expect("all pieces that can be fixed to something have the same attributes"),
+            None => whole.push((mesh, slot)),
+        }
+    }
+    for (mesh, slot) in whole {
+        let own = made.iter_mut().find(|(_, its)| *its == slot);
+        let both = own.and_then(|(own, _)| {
+            let mut both = meshes.get(&*own)?.clone();
+            both.merge(&mesh).ok()?;
+            Some((own, both))
+        });
+        match both {
+            // The part's own mesh stays as it is, for other mechs.
+            Some((own, both)) => *own = meshes.add(both),
+            None => made.push((meshes.add(mesh), slot)),
+        }
+    }
+}
+
 /// What [`Workshop::rehearse`] puts up. It can go when the game is ready.
 #[derive(Component)]
 pub struct Rehearsal;
 
 impl Workshop<'_> {
-    /// A mech, under `parent`, made of these parts, each painted in its own way, and with these markings. Its
-    /// [`Mech`] is on the entity that comes back.
+    /// A mech, under `parent`, made of these parts, each painted in its own way, and with these markings and
+    /// whatever else it wears. Its [`Mech`] is on the entity that comes back.
     pub fn mech(
         &mut self,
         commands: &mut Commands,
@@ -346,6 +376,7 @@ impl Workshop<'_> {
         liveries: &[Livery; ZONES],
         kit: &Kit,
         marks: &Marks,
+        extras: &Extras,
     ) -> Entity {
         let markings = self.models.stencils.as_mut().and_then(|stencils| stencils.picture(marks, &self.assets));
         let models = &self.models;
@@ -364,8 +395,14 @@ impl Workshop<'_> {
         }
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
+        let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
         let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        for Wanted { own, model, name, build, zone } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+        let wanted = kit.pieces(default, parts.chain(great).chain(trestle));
+        let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
+        let joints =
+            if *extras == Extras::default() { [const { None }; 4] } else { files.map(|file| Some(pivots(file, &self.nodes))) };
+        let mut cuts = Vec::new();
+        for Wanted { own, model, name, build, zone } in wanted {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
             let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
@@ -378,7 +415,7 @@ impl Workshop<'_> {
                 let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
                 Arc::new(Shape::new(solid.filter(|_| still).filter_map(|(mesh, _)| self.meshes.get(mesh))))
             });
-            let shape = shape.clone();
+            let mut shape = shape.clone();
             let livery = &liveries[zone as usize];
             let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             let larger = |(mesh, slot): (Handle<Mesh>, String)| {
@@ -391,20 +428,89 @@ impl Workshop<'_> {
             let like = self.models.built.values().flat_map(|(_, pieces)| pieces).find(|(_, slot)| slot == "decal");
             let more = more.zip(like).and_then(|(more, (like, _))| more.mesh(&shape, self.meshes.get(like)?));
             made.extend(more.map(|more| (self.meshes.add(more), "decal".into())));
-            for (mesh, slot) in made {
-                let is_marking = slot == "decal";
-                let paint = paints.entry((slot, alike)).or_insert_with_key(|(slot, _)| {
-                    let mut paint = surfaces::mech(slot, livery, &self.models.textures, &self.scars);
-                    if let Some(own) = markings.as_ref().filter(|_| is_marking) {
-                        paint.base.base_color_texture = Some(own.clone());
-                    }
-                    self.battle.add(paint)
-                });
-                let paint = MeshMaterial3d(paint.clone());
-                let mut e = commands.spawn((Mesh3d(mesh), paint, MeshTag::new(0), ChildOf(part)));
-                if is_marking {
-                    e.insert(NotShadowCaster);
+
+            // What is fixed to this part becomes a part of it.
+            let mut fixed = extras.on(&name, &shape, |name| names.contains(name));
+            let joint = joints[from].as_ref().zip(node.mesh.as_ref()).and_then(|(all, mesh)| Some(*all.get(&mesh.id())?));
+            let joint = joint.unwrap_or_default();
+            let bolted = |piece: &Fixed, meshes: &Assets<Mesh>| {
+                let node = self.nodes.get(bolt_ons.named_nodes.get(piece.model)?)?;
+                let (_, pieces) = self.models.built.get(&node.mesh.as_ref()?.id())?;
+                let placed =
+                    |(mesh, slot): &(Handle<Mesh>, String)| Some((extras::placed(meshes.get(mesh)?, piece, joint), slot.clone()));
+                Some(pieces.iter().filter_map(placed).collect::<Vec<_>>())
+            };
+            let mut new: Vec<_> = fixed.iter().filter_map(|piece| bolted(piece, &self.meshes)).flatten().collect();
+            if name.starts_with("shoulder") {
+                // A cloak hangs over whatever else is on the shoulder.
+                let over =
+                    Shape::new(made.iter().filter_map(|(mesh, _)| self.meshes.get(mesh)).chain(new.iter().map(|(mesh, _)| mesh)));
+                if let Some(cut) = Cut::of(extras.cloak, name.ends_with("_L"), &over) {
+                    let clasps: Vec<_> = cut.clasps().collect();
+                    new.extend(clasps.iter().filter_map(|clasp| bolted(clasp, &self.meshes)).flatten());
+                    cuts.push(cut);
                 }
+            }
+            if matches!(extras.plates, extras::Plates::Slabs | extras::Plates::Door) && name.starts_with("shoulder") {
+                // What was painted on the shoulder is painted on the plate that covers it.
+                let over = Shape::new(new.iter().map(|(mesh, _)| mesh));
+                for (mesh, _) in made.iter_mut().filter(|(_, slot)| slot == "decal") {
+                    if let Some(raised) = self.meshes.get(&*mesh).and_then(|mesh| marks::onto(mesh, &over)) {
+                        *mesh = self.meshes.add(raised);
+                    }
+                }
+            }
+            if !new.is_empty() {
+                add_to(&mut made, new, &mut self.meshes);
+                let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
+                shape = Arc::new(Shape::new(solid.filter_map(|(mesh, _)| self.meshes.get(mesh))));
+            }
+            let mut hung = Vec::new();
+            for piece in fixed.drain(..) {
+                let side = if piece.mirrored { "_L" } else { "_R" };
+                let (mut next, mut on, mut at) = (piece.hangs, name.clone(), piece.at);
+                while let Some(hangs) = next {
+                    let own = format!("{}{side}", hangs.name);
+                    let here = Fixed { model: hangs.model, at: Vec3::ZERO, hangs: None, ..piece };
+                    let made: Vec<_> = bolted(&here, &self.meshes).into_iter().flatten().collect();
+                    let made: Vec<_> = made.into_iter().map(|(mesh, slot)| (self.meshes.add(mesh), slot)).collect();
+                    hung.push((own.clone(), on, at + extras::sided(hangs.at, piece.mirrored), (hangs.swing)(), made));
+                    (on, at, next) = (own, Vec3::ZERO, hangs.next.copied());
+                }
+            }
+            let mut dress = |commands: &mut Commands, part: Entity, made: Vec<(Handle<Mesh>, String)>| {
+                for (mesh, slot) in made {
+                    let is_marking = slot == "decal";
+                    let paint = paints.entry((slot, alike)).or_insert_with_key(|(slot, _)| {
+                        let mut paint = surfaces::mech(slot, livery, &self.models.textures, &self.scars);
+                        if let Some(own) = markings.as_ref().filter(|_| is_marking) {
+                            paint.base.base_color_texture = Some(own.clone());
+                        }
+                        self.battle.add(paint)
+                    });
+                    let paint = MeshMaterial3d(paint.clone());
+                    let mut e = commands.spawn((Mesh3d(mesh), paint, MeshTag::new(0), ChildOf(part)));
+                    if is_marking {
+                        e.insert(NotShadowCaster);
+                    }
+                }
+            };
+            dress(commands, part, made);
+            for (name, parent, rest, swing, made) in hung {
+                let entity = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+                dress(commands, entity, made);
+                // Too thin to be worth scars of its own.
+                let (shape, scars) = (Arc::default(), 0);
+                pieces.push(Piece {
+                    name,
+                    parent: Some(parent),
+                    rest,
+                    bulk: Vec3::ONE,
+                    entity,
+                    shape,
+                    scars,
+                    swing: Some(swing),
+                });
             }
             pieces.push(Piece {
                 scars: if shape.is_empty() { 0 } else { self.scars.new_part() },
@@ -415,9 +521,18 @@ impl Workshop<'_> {
                 rest: node.transform.translation,
                 bulk: build.bulk,
                 entity: part,
+                swing: None,
             });
         }
-        commands.entity(owner).insert(Mech::new(pieces));
+        let mut mech = Mech::new(pieces);
+        if !cuts.is_empty() {
+            let livery = &liveries[Zone::Torso as usize];
+            let mesh = self.meshes.add(cloak::mesh(cuts.len()));
+            let paint = self.cloth.add(cloak::material(extras.cloth_color(livery.accent), livery.bone * 0.8));
+            let drawn = (Mesh3d(mesh.clone()), MeshMaterial3d(paint), cloak::bounds(), ChildOf(owner));
+            mech.cloak = Some(Drape::new(commands.spawn(drawn).id(), mesh, &cuts));
+        }
+        commands.entity(owner).insert(mech);
         owner
     }
 
@@ -438,6 +553,8 @@ impl Workshop<'_> {
             tiny,
             ChildOf(parent),
         ));
+        let (mesh, paint) = (self.meshes.add(cloak::mesh(1)), self.cloth.add(cloak::material(Vec3::ONE, Vec3::ONE)));
+        commands.spawn((Rehearsal, Mesh3d(mesh), MeshMaterial3d(paint), NoFrustumCulling, tiny, ChildOf(parent)));
     }
 
     /// A mech that never moves again, for scenery: one mesh for each of its materials, by name. It faces -z.
@@ -459,6 +576,7 @@ impl Workshop<'_> {
             entity: Entity::PLACEHOLDER,
             shape: Arc::default(),
             scars: 0,
+            swing: None,
         });
         let mut mech = Mech::new(pieces.collect());
         mech.drive = drive;

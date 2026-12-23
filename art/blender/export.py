@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -137,7 +137,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "trestle", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift",
+        "tether", "headlong", "drift", "bolt_ons",
     ]
     if "mech" in what:
         import mech
@@ -199,6 +199,11 @@ if __name__ == "__main__":
         import drift
         reset()
         export(drift.build_parts(), out / "drift.glb", 12.0, 12, 0.12, apart=True)
+    if "bolt_ons" in what:
+        import bolt_ons
+        reset()
+        made = bolt_ons.build_parts()
+        export(made, out / "bolt_ons.glb", 1.2, 24, 1.1, groups=[[p] for p in made])
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

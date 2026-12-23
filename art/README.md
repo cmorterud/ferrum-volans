@@ -31,6 +31,7 @@ scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that 
 
 Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the city in the drum: drum, drum-street, drum-hole, drum-below. Of the glacier: glacier-start, glacier-edge, glacier-below, glacier-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, great, great-left, great-above, great-behind, great-carried, launch1, launch2, launch3, land.
 Rows of mechs in different paint or with different marks: patterns, finishes, weathers, parts, marks, wins. The name of a pattern shows only that one, from closer.
+What can be bolted on, and cloaks: extras, extras-1 to extras-4 for one alone, cloaks, burning. On other parts: fit-heads, fit-torsos, fit-arms, fit-legs, fit-engines. With `-back` at the end they are seen from behind. `-cloak`, `-half` and `-tails` behind a shot of the mech hang a cloak on it, such as `boost-cloak`.
 Shots of places that are only ideas so far: tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
 
     python export.py ../viewer/assets ideas
@@ -40,11 +41,11 @@ Shots of places that are only ideas so far: tether, forge, cloud. Their shapes a
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/trestle.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py` and `blender/drift.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/trestle.py`, `blender/bolt_ons.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py` and `blender/drift.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great trestle shipfall drum refinery forge tether headlong drift
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great trestle shipfall drum refinery forge tether headlong drift bolt_ons
     python textures.py ../../crates/mech-art/assets/textures
     python marks.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
@@ -69,6 +70,10 @@ The model files are large, so commit them only when a shape has really changed.
   that a plate can take before it breaks off; 1 means never.
 - The mech is 60 rigid parts. Poses are in `crates/mech-art/src/mech.rs`; every joint is a spring, and the heavy
   parts have slower ones, which is what makes it look heavy.
+- What is bolted on is fixed to whatever it touches first (`extras.rs`), so it needs no changes for new parts, but look at
+  it on them. Pieces that don't swing are merged into the part that they sit on and cost no draw of their own.
+- A cloak (`cloak.rs`) is a net of points with a pull between neighbors, moved in the same even steps as the joints, and drawn as one mesh.
+  What burnt away is left out by its shader, `cloth.wesl`.
 - Every flame, missile trail, spark and puff of smoke is drawn in one go from one list (`fx.rs`).
 
 ## Pictures of Earth

@@ -57,10 +57,25 @@ enum Row {
     Spot,
     Ink,
     Victories,
+    /// What is bolted onto it.
+    Worn(Worn),
+    Cloth,
     Pose,
     Picture,
     Keep,
     Fight,
+}
+
+/// The things that a mech can wear, each in a place of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Worn {
+    Crest,
+    Antennas,
+    Plates,
+    Cables,
+    Fins,
+    Skirts,
+    Cloak,
 }
 
 /// The rows on the left, a page of them at a time.
@@ -104,6 +119,21 @@ const PAGES: &[(&str, &[Row])] = &[
         ],
     ),
     ("Marks", &[Row::Tens, Row::Ones, Row::Name, Row::Emblem, Row::Spot, Row::Ink, Row::Victories, Row::Keep, Row::Fight]),
+    (
+        "Extras",
+        &[
+            Row::Worn(Worn::Crest),
+            Row::Worn(Worn::Antennas),
+            Row::Worn(Worn::Plates),
+            Row::Worn(Worn::Cables),
+            Row::Worn(Worn::Fins),
+            Row::Worn(Worn::Skirts),
+            Row::Worn(Worn::Cloak),
+            Row::Cloth,
+            Row::Keep,
+            Row::Fight,
+        ],
+    ),
     ("Show", &[Row::Pose, Row::Picture, Row::Keep, Row::Fight]),
 ];
 
@@ -297,7 +327,7 @@ impl Editor {
             Row::Design | Row::Keep | Row::Fight | Row::Pose | Row::Picture => None,
             Row::Paint(Paintable::Flame) => Some(Slot::Engines),
             Row::Paint(Paintable::Shots) => self.part.or(Some(Slot::RightHand)),
-            _ if self.mark().is_some() => None,
+            _ if self.mark().is_some() || self.worn().is_some() => None,
             _ => self.part,
         }
     }
@@ -309,6 +339,15 @@ impl Editor {
             Row::Name | Row::Ink => Some(Mark::Name),
             Row::Emblem | Row::Spot => Some(Mark::Emblem),
             Row::Victories => Some(Mark::Victories),
+            _ => None,
+        }
+    }
+
+    /// The same for what it wears.
+    pub fn worn(&self) -> Option<Worn> {
+        match self.row() {
+            Row::Worn(worn) => Some(worn),
+            Row::Cloth => Some(Worn::Cloak),
             _ => None,
         }
     }
@@ -517,14 +556,16 @@ impl Editor {
                     (name, about, Box::new(move |design: &mut Design| design.marks.spot = spot) as Changed)
                 }),
             ),
-            Row::Ink => {
-                let own =
-                    now.marks.ink.filter(|own| palette::inks().all(|(_, ink)| ink != *own)).map(|own| ("Its own", Some(own)));
+            Row::Ink | Row::Cloth => {
+                let cloth = self.row() == Row::Cloth;
+                let own = if cloth { now.extras.cloth } else { now.marks.ink };
+                let own = own.filter(|own| palette::inks().all(|(_, ink)| ink != *own)).map(|own| ("Its own", Some(own)));
                 let all = [("As it comes", None)].into_iter().chain(palette::inks().map(|(name, ink)| (name, Some(ink))));
                 own.into_iter()
                     .chain(all)
                     .map(|(name, ink)| {
-                        let (chosen, gives) = but(&|design| design.marks.ink = ink);
+                        let (chosen, gives) =
+                            but(&|design| *(if cloth { &mut design.extras.cloth } else { &mut design.marks.ink }) = ink);
                         let color = ink.map(|[r, g, b]| Color::srgb_u8(r, g, b));
                         Choice { name: name.into(), about: String::new(), color, emblem: None, gives, chosen }
                     })
@@ -536,6 +577,27 @@ impl Editor {
                     |(name, about, on)| (name, about, Box::new(move |design: &mut Design| design.victories = on) as Changed),
                 ),
             ),
+            Row::Worn(worn) => {
+                macro_rules! all {
+                    ($kinds:ident, $place:ident) => {
+                        kinds(
+                            None,
+                            &mut palette::$kinds.iter().map(|&(name, about, kind)| {
+                                (name, about, Box::new(move |design: &mut Design| design.extras.$place = kind) as Changed)
+                            }),
+                        )
+                    };
+                }
+                match worn {
+                    Worn::Crest => all!(CRESTS, crest),
+                    Worn::Antennas => all!(ANTENNAS, antennas),
+                    Worn::Plates => all!(PLATES, plates),
+                    Worn::Cables => all!(CABLES, cables),
+                    Worn::Fins => all!(FINS, fins),
+                    Worn::Skirts => all!(SKIRTS, skirts),
+                    Worn::Cloak => all!(CLOAKS, cloak),
+                }
+            }
             Row::Pose => {
                 let choice = |pose: &Pose| Choice {
                     name: pose.name().into(),

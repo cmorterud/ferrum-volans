@@ -308,6 +308,10 @@ pub struct Workshop<'w> {
     pub scars: ResMut<'w, Scars>,
 }
 
+/// A piece of a mech, and about what color it is from afar.
+#[derive(Component)]
+pub struct MechPart(pub Vec3);
+
 /// The names of a file's materials, which is all it says about them.
 fn names(file: &Gltf) -> HashMap<AssetId<bevy::gltf::GltfMaterial>, String> {
     file.named_materials.iter().map(|(name, h)| (h.id(), name.to_string())).collect()
@@ -369,7 +373,9 @@ impl Workshop<'_> {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
             let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
-            let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+            let livery = &liveries[zone as usize];
+            let far = MechPart(livery.armor.lerp(livery.accent, 0.3));
+            let part = commands.spawn((Transform::default(), Visibility::default(), far, ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
             let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
@@ -379,7 +385,6 @@ impl Workshop<'_> {
                 Arc::new(Shape::new(solid.filter(|_| still).filter_map(|(mesh, _)| self.meshes.get(mesh))))
             });
             let shape = shape.clone();
-            let livery = &liveries[zone as usize];
             let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             let larger = |(mesh, slot): (Handle<Mesh>, String)| {
                 let chest = (zone == Zone::Torso && slot == "decal").then(|| self.meshes.get(&mesh)).flatten();

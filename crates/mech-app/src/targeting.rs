@@ -17,6 +17,9 @@ const RING: f32 = 150.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
 
+/// The side of the square that marks where shots meet it.
+const MEETING: f32 = 17.0;
+
 const AMBER: Color = Color::srgb(1.0, 0.72, 0.25);
 const RED: Color = Color::srgb(1.0, 0.16, 0.08);
 const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
@@ -28,6 +31,8 @@ enum Mark {
     /// Under it: how far off, and how much armor it has left.
     Range,
     TargetArmor,
+    /// Where the player's shots would meet it, with a range finder.
+    Meeting,
     /// Where the enemy is when it is out of view.
     Bearing,
     /// One missile on its way, by the direction it comes from. Up is ahead.
@@ -109,6 +114,14 @@ fn build(mut commands: Commands) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
         Visibility::Hidden,
         children![(Node { width: percent(100), height: percent(100), ..default() }, BackgroundColor(AMBER))],
+    ));
+    let diamond = Node { position_type: PositionType::Absolute, width: px(MEETING), height: px(MEETING), ..default() };
+    commands.spawn((
+        Mark::Meeting,
+        Node { border: UiRect::all(px(2.5)), ..diamond },
+        BorderColor::all(Color::srgb(0.6, 1.0, 0.85)),
+        UiTransform::from_rotation(Rot2::radians(FRAC_PI_4)),
+        Visibility::Hidden,
     ));
     commands.spawn((Mark::Bearing, centred(26.0, 9.0), BackgroundColor(PALE), UiTransform::IDENTITY, Visibility::Hidden));
     for index in 0..WARNINGS {
@@ -234,6 +247,13 @@ fn place_lock(
                             fill.width = percent(left * 100.0);
                         }
                     }
+                }
+            }
+            Mark::Meeting => {
+                let place = sim.world.meeting_point(PLAYER).filter(|_| mech.alive());
+                if let Some(at) = place.and_then(|place| on_screen(camera, view, vec3(place))) {
+                    show = true;
+                    (node.left, node.top) = (px(at.x - MEETING / 2.0), px(at.y - MEETING / 2.0));
                 }
             }
             Mark::Bearing => {

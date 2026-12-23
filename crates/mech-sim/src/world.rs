@@ -3,9 +3,11 @@
 use crate::arena::Arena;
 use crate::beam::Beam;
 use crate::combat::{Projectile, Weapon};
+use crate::flares::Flare;
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
+use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
 use crate::troops::Battle;
 use crate::tuning::Tuning;
@@ -49,6 +51,8 @@ pub enum EventKind {
     BeamCharging,
     /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
     BeamFired,
+    /// This mech began to throw its flares.
+    Flares,
     /// This mech fired. The projectile is in [`World::projectiles`] under this id from now until
     /// a `Hit` or `Burst` names it.
     Launched {
@@ -126,6 +130,8 @@ pub struct World {
     pub props: Vec<PropState>,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
+    /// Every flare that burns, oldest first.
+    pub flares: Vec<Flare>,
     /// Every beam that burnt in the last step. Worked out anew each time, like `events`.
     pub beams: Vec<Beam>,
     pub(crate) next_id: u32,
@@ -154,6 +160,7 @@ impl World {
             battle: None,
             props,
             projectiles: Vec::new(),
+            flares: Vec::new(),
             beams: Vec::new(),
             next_id: 0,
             rigs: Vec::new(),
@@ -232,10 +239,12 @@ impl World {
         // those of a weapon nothing if nobody carries it.
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
         let beams = self.mechs.iter().any(|mech| mech.loadout.weapon(Slot::RightHand) == Weapon::Beam);
+        let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let counts = |group: &str| match group {
             "ice" => thin,
             "battle" => self.battle.is_some(),
             "beam" => beams,
+            "flares" => flares,
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -243,16 +252,24 @@ impl World {
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, committed, position, velocity, age } = projectile;
+            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age } = projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
             sum.add(*weapon as i64);
             sum.add(i64::from(*mount));
             sum.add(i64::from(*owner));
             sum.add(target.map_or(-1, i64::from));
+            if let Some(flare) = decoy {
+                sum.add(i64::from(*flare));
+            }
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.add(i64::from(*age));
+        }
+        for Flare { id, owner, position, velocity, age } in &self.flares {
+            sum.add(i64::from(*id) << 32 | i64::from(*owner) << 16 | i64::from(*age));
+            sum.vec3(*position);
+            sum.vec3(*velocity);
         }
         for PropState { damage, broken, fuse, lit_by } in &self.props {
             sum.fp(*damage);
@@ -297,6 +314,7 @@ impl World {
                 lock,
                 locked,
                 weapons,
+                flares,
                 beam,
                 loadout,
                 quick_pressed,
@@ -312,8 +330,13 @@ impl World {
                 }
             }
             // By name, so that a new item doesn't change the sum of a mech that hasn't got it.
-            for slot in Slot::ALL {
-                sum.name(loadout.get(slot).id);
+            for item in Slot::ALL.map(|slot| loadout.get(slot).id).into_iter().filter(|id| *id != EMPTY) {
+                sum.name(item);
+            }
+            if loadout.has_flares() {
+                for value in [flares.wait, flares.left, flares.next] {
+                    sum.add(i64::from(value));
+                }
             }
             if let Some(way) = beam {
                 sum.vec3(*way);

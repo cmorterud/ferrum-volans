@@ -76,6 +76,8 @@ pub enum Sound {
     Ray,
     Sear,
     Vent,
+    /// A salvo of flares shot out one pair after another, and burning.
+    Flares,
 }
 
 /// How one kind of sound behaves in the mix.
@@ -160,6 +162,7 @@ impl Sound {
         Self::Ray,
         Self::Sear,
         Self::Vent,
+        Self::Flares,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -186,6 +189,7 @@ impl Sound {
             Self::Ray => great(1.35, 2, (0.4, 0.6)),
             Self::Sear => manner(0.5, 0.07, 5, 1.2),
             Self::Vent => manner(0.4, 0.2, 2, 1.0),
+            Self::Flares => manner(0.8, 0.2, 3, 2.4),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -260,6 +264,7 @@ impl Sound {
             Self::Ray => 3.0,
             Self::Sear => 0.6,
             Self::Vent => 2.2,
+            Self::Flares => 3.2,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -440,6 +445,20 @@ impl Sound {
                 sheet.drop(0.8, (120.0 * tone, 52.0, 0.05), (0.003, 0.1));
                 sheet.crackle(1.2, 240.0, 0.2);
                 sheet.drive(1.7);
+            }
+            Self::Flares => {
+                for pair in 0..6 {
+                    let after = pair as f32 * 0.07;
+                    let mut shot = Sheet::new(self.seconds() - after, self as u32 * 7 + pair);
+                    shot.crack(0.9, 0.005);
+                    shot.drop(1.0, (210.0 + 14.0 * pair as f32, 70.0, 0.04), (0.002, 0.09));
+                    shot.rush(0.8, (7_500.0, 900.0, 0.16), (0.004, 0.17));
+                    sheet.lay(&shot, after, 0.8);
+                }
+                // Magnesium hissing away behind you.
+                sheet.rush(0.42, (6_200.0, 2_600.0, 1.8), (0.25, 1.1));
+                sheet.crackle(0.45, 90.0, 1.5);
+                sheet.drive(1.4);
             }
             Self::Vent => {
                 // Steam under pressure, and the housing ticking as it cools.

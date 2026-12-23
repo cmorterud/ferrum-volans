@@ -6,6 +6,8 @@ arms = "stonemason"
 right_hand = "bellringer"
 shoulders = "hammerfall"
 left_hand = "millstone"
+fitting_1 = "range_finder"
+fitting_2 = "gyros"
 
 [paint]
 armor = "#3d4a3a"

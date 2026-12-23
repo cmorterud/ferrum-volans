@@ -1,7 +1,7 @@
 //! What a choice in the editor changes, in numbers a player can use: each one for the mech as it
 //! is and as it would be, and which way is better.
 
-use mech_sim::{CHEST, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
+use mech_sim::{CHEST, CoreKind, Fp, Loadout, Rig, Slot, TICKS_PER_SECOND, Tuning, Weapon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Better {
@@ -95,7 +95,18 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
             if loadout.has_flares() { rig.body.flare_fools.to_num() } else { 0.0 }
         },
     ),
+    (("Core: full energy for", "s", 1, Better::More), |rig, loadout| core(loadout, CoreKind::Floodtide, rig.body.flood_time)),
+    (("Core: every weapon at once for", "s", 2, Better::More), |rig, loadout| {
+        core(loadout, CoreKind::Broadside, rig.body.broadside_time)
+    }),
+    (("Core: blast of armor", "AP", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_damage)),
+    (("Core: weight thrown off", "t", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_weight)),
 ];
+
+/// A number that only means something with one of the cores.
+fn core(loadout: &Loadout, kind: CoreKind, value: Fp) -> f32 {
+    if loadout.core() == Some(kind) { value.to_num() } else { 0.0 }
+}
 
 const WEAPON: &[(Kind, fn(&Volley) -> f32)] = &[
     (("Damage, all hits", "AP", 0, Better::More), |volley| volley.shots * volley.damage),
@@ -303,7 +314,9 @@ pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) ->
         let top = others.iter().map(read).fold(read(&now), f32::max);
         let figure = Figure { name, unit, digits, better, now: read(&now), then: read(&then), top };
         let moves = |here: &Vec<_>| here.iter().map(read).any(|then| Figure { then, ..figure }.change().is_some());
-        here.as_ref().is_none_or(moves).then_some(figure)
+        // Of a whole mech, nothing about what it doesn't have.
+        let has = figure.now != 0.0 || figure.then != 0.0;
+        here.as_ref().map_or(has, moves).then_some(figure)
     };
     BODY.iter().filter_map(figure).collect()
 }

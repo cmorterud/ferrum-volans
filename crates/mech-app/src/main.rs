@@ -35,6 +35,7 @@ mod loading;
 mod look;
 mod menu;
 mod mission;
+mod nerve;
 mod offscreen;
 mod one_pass;
 mod panel;
@@ -92,6 +93,8 @@ pub struct Options {
     pub ace: Option<mech_sim::Ace>,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
+    /// Rewards near misses and speed in a scripted run too. Whoever plays has a setting for it.
+    pub nerve: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -114,7 +117,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces}] [--arena {arenas}] [--level {levels}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
@@ -155,6 +158,7 @@ impl Options {
                     options.level = Some(level.ok_or("--level needs one of: easy, normal, hard")?);
                 }
                 "--plain" => options.plain = true,
+                "--nerve" => options.nerve = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
@@ -286,9 +290,7 @@ fn main() {
         .add_plugins((
             offscreen::plugin,
             (loading::plugin, look::plugin),
-            sim::plugin,
-            controls::plugin,
-            scene::plugin,
+            (sim::plugin, controls::plugin, scene::plugin),
             (animate::plugin, light::plugin, art::plugin),
             (
                 camera::plugin,
@@ -308,7 +310,7 @@ fn main() {
                 (fortress::plugin, mission::plugin, descent::plugin),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,

@@ -119,6 +119,13 @@ pub enum Sound {
     Rend,
     Clash,
     Gutter,
+    /// A shot going by so near that it is felt.
+    Whip,
+    /// Enough of those: a heartbeat and a note that climbs. And what is let go for them.
+    Nerve,
+    Reprisal,
+    /// One mech running down another.
+    Ram,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -232,6 +239,10 @@ impl Sound {
         Self::Rend,
         Self::Clash,
         Self::Gutter,
+        Self::Whip,
+        Self::Nerve,
+        Self::Reprisal,
+        Self::Ram,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -283,6 +294,10 @@ impl Sound {
             Self::Rend => great(1.4, 2, (0.3, 0.45)),
             Self::Clash => great(1.4, 2, (0.3, 0.6)),
             Self::Gutter => manner(0.7, 0.2, 2, 2.2),
+            Self::Whip => manner(0.62, 0.05, 3, 3.0),
+            Self::Nerve => cue(0.5, 0.5),
+            Self::Reprisal => great(1.35, 2, (0.35, 0.6)),
+            Self::Ram => great(1.35, 2, (0.4, 0.4)),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -321,7 +336,8 @@ impl Sound {
             | Self::Crumple
             | Self::Step
             | Self::IceCrack
-            | Self::Sear => 5,
+            | Self::Sear
+            | Self::Whip => 5,
             Self::Cannon
             | Self::Shell
             | Self::QuickBoost
@@ -379,6 +395,10 @@ impl Sound {
             Self::Sting => 0.4,
             Self::Ward => 1.5,
             Self::Swallow => 0.6,
+            Self::Whip => 0.4,
+            Self::Nerve => 1.0,
+            Self::Reprisal => 2.2,
+            Self::Ram => 1.8,
             Self::Wave => 2.4,
             Self::Bared => 1.2,
             Self::Ignite => 2.0,
@@ -806,6 +826,55 @@ impl Sound {
                 sheet.rumble(1.2, 1.0);
                 sheet.drive(2.3);
                 sheet.echo(0.27, 0.28);
+            }
+            Self::Whip => {
+                // It is past before it is heard: a snap, and air that closes behind it, lower and lower.
+                sheet.crack(0.5, 0.002);
+                sheet.rush(1.5, (7_500.0 * tone, 900.0, 0.09), (0.012, 0.09));
+                sheet.tone(0.5, |age| slide(age, 1_250.0 * tone, 290.0, 0.06), (0.008, 0.08), 0.9);
+                sheet.drive(1.5);
+            }
+            Self::Nerve => {
+                // Two beats of a heart, and over them a fifth that opens to an octave.
+                for (after, loud) in [(0.0, 1.0), (0.17, 0.8)] {
+                    let mut beat = Sheet::new(0.4, 6_100 + (after * 100.0) as u32);
+                    beat.drop(1.4, (130.0, 52.0, 0.04), (0.003, 0.1));
+                    sheet.lay(&beat, after, loud);
+                }
+                for (after, pitch) in [(0.05, 392.0), (0.13, 587.0), (0.22, 784.0)] {
+                    sheet.note(0.4, after, pitch, 0.3);
+                }
+            }
+            Self::Reprisal => {
+                // Everything is drawn in for as long as the spears take to come, and then they tear loose in one run.
+                sheet.tone(0.7, |age| 70.0 + 620.0 * (age / 0.3).min(1.0).powi(2), (0.24, 0.12), 2.0);
+                sheet.rise(1.0, (600.0, 7_000.0, 0.16), (0.26, 0.08));
+                let mut burst = Sheet::new(1.8, 6_200);
+                burst.crack(1.2, 0.006);
+                burst.drop(2.0, (140.0, 27.0, 0.08), (0.002, 0.45));
+                burst.rush(1.6, (6_500.0, 420.0, 0.2), (0.003, 0.3));
+                burst.rumble(0.9, 0.8);
+                sheet.lay(&burst, 0.3, 1.3);
+                for step in 0..12_u8 {
+                    let mut spear = Sheet::new(0.4, 6_210 + u32::from(step));
+                    let high = 900.0 + 90.0 * f32::from(step);
+                    spear.crack(0.6, 0.002);
+                    spear.tone(0.6, |age| slide(age, high * 2.0, high * 0.3, 0.05), (0.001, 0.07), 1.8);
+                    sheet.lay(&spear, 0.3 + 0.0333 * f32::from(step), 0.55);
+                }
+                sheet.drive(2.1);
+                sheet.echo(0.23, 0.25);
+            }
+            Self::Ram => {
+                // Two of them, seventeen metres tall each, and neither gives way.
+                sheet.crack(1.3, 0.008);
+                sheet.drop(2.4, (95.0, 24.0, 0.07), (0.002, 0.4));
+                sheet.ring(1.1, 58.0, 12, 0.5);
+                sheet.ring(0.6, 143.0, 9, 0.25);
+                sheet.rush(1.1, (3_200.0, 300.0, 0.1), (0.002, 0.2));
+                sheet.crackle(1.1, 170.0, 0.35);
+                sheet.drive(2.4);
+                sheet.echo(0.19, 0.25);
             }
             Self::GatesOpen => {
                 // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.

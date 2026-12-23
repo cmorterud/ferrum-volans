@@ -312,11 +312,11 @@ mod tests {
             app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
             app.update();
             let tuning = app.world().resource::<Sim>().world.tuning;
-            (app.world().resource::<Panel>().row, tuning.walk_accel)
+            (app.world().resource::<Panel>().row, tuning.dash_speed)
         };
-        let before = Tuning::default().walk_accel;
+        let before = Tuning::default().dash_speed;
         assert_eq!(tap(KeyCode::ArrowDown), (1, before));
-        assert_eq!(tap(KeyCode::ArrowRight), (1, before + Fp::from_num(10)));
+        assert_eq!(tap(KeyCode::ArrowRight), (1, before + Fp::from_num(5)));
         assert_eq!(tap(KeyCode::ArrowLeft), (1, before));
         assert_eq!(tap(KeyCode::ArrowUp), (0, before));
     }

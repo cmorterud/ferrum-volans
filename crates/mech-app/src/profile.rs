@@ -288,7 +288,9 @@ impl Profile {
                 if tick >= *at {
                     play(world, false);
                     self.held.push(CUTS.iter().map(|_| Held::default()).collect());
-                    self.counts.push(count(world));
+                    let count = count(world);
+                    println!("profile: {}, {count}", SCENES[self.scene].0);
+                    self.counts.push(count);
                     self.picture(world, SCENES[self.scene].0);
                     self.stage = Stage::Settling(0);
                 }

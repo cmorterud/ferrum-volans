@@ -3,6 +3,7 @@
 
 pub mod gates;
 pub mod headlong;
+pub mod refinery;
 pub mod shipfall;
 
 use crate::colony;
@@ -29,6 +30,8 @@ pub enum Place {
     Shipfall,
     /// The back of a starship at full speed.
     Headlong,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
 }
 
 impl Place {
@@ -38,6 +41,7 @@ impl Place {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Headlong => (Some("headlong.glb"), &[]),
+            Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -51,6 +55,7 @@ impl Place {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
             Self::Headlong => headlong::sun(),
+            Self::Refinery => refinery::sun(),
         }
     }
 }
@@ -80,6 +85,8 @@ pub struct Arena {
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
     pub lanes: Vec<Lane>,
+    /// How high the storm clouds reach, where there are any instead of a ground.
+    pub storm: Option<f32>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -194,13 +201,14 @@ pub struct Scenery<'w> {
     rush: ResMut<'w, Assets<headlong::RushMaterial>>,
     streaks: ResMut<'w, Assets<headlong::StreakMaterial>>,
     tracks: ResMut<'w, Assets<headlong::TrackMaterial>>,
+    clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, lanes } = arena;
+        let Arena { half, blocks, vents, lanes, storm } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -212,6 +220,7 @@ impl Scenery<'_> {
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Headlong => headlong::raise(self, commands, parent, half, blocks, lanes),
+            Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
         };
         commands.insert_resource(backdrop);
     }

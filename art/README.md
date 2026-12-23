@@ -27,6 +27,7 @@ It can also draw without a window, which works on a machine with no graphics car
 
 `range` fires every weapon at a mech, a wall and the deck and saves pictures of the hits and of the
 scars they leave. Add a scene's name, such as `deck` or `rotary`, for only that one.
+`ice` and `ice-wall` are only drawn by name, because they are in another place.
 
 Shots of the wrecked ship: shipfall, shipfall-start, shipfall-through, shipfall-over. Shots of the mech: hero, back, boost, charge, barrage, vista, wear, duel, launch1, launch2, launch3, land.
 Shots of places that are only ideas so far: drum, tether, forge, cloud. Their shapes aren't kept here, so build them first, in `blender`:
@@ -38,13 +39,14 @@ Shots of places that are only ideas so far: drum, tether, forge, cloud. Their sh
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/shipfall.py` and `blender/headlong.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/shipfall.py`, `blender/refinery.py` and `blender/headlong.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall headlong
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts shipfall refinery headlong
     python textures.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures
+    python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the

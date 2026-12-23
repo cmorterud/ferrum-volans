@@ -4,6 +4,7 @@
 use crate::lanes::Lane;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropState};
+use crate::storm::Storm;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -119,10 +120,12 @@ pub enum Place {
     Shipfall,
     /// The back of a starship at full speed.
     Headlong,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
 }
 
 impl Place {
-    pub const ALL: [Self; 3] = [Self::Colony, Self::Shipfall, Self::Headlong];
+    pub const ALL: [Self; 4] = [Self::Colony, Self::Shipfall, Self::Refinery, Self::Headlong];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -130,6 +133,7 @@ impl Place {
             Self::Colony => "colony",
             Self::Shipfall => "shipfall",
             Self::Headlong => "headlong",
+            Self::Refinery => "refinery",
         }
     }
 
@@ -137,11 +141,21 @@ impl Place {
         Self::ALL.into_iter().find(|place| place.name() == name)
     }
 
+    /// Whether it has room for a battle. One that hasn't is for duels.
+    pub fn holds_battles(self) -> bool {
+        match self {
+            Self::Colony | Self::Shipfall | Self::Headlong => true,
+            // Light mechs don't mind edges yet.
+            Self::Refinery => false,
+        }
+    }
+
     pub fn arena(self) -> Arena {
         match self {
             Self::Colony => Arena::colony(),
             Self::Shipfall => crate::places::shipfall(),
             Self::Headlong => crate::places::headlong(),
+            Self::Refinery => crate::places::refinery(),
         }
     }
 }
@@ -171,6 +185,8 @@ pub struct Arena {
     pub vents: Vec<Vent>,
     /// Strips of deck that carry a mech along.
     pub lanes: Vec<Lane>,
+    /// Clouds in place of ground. The floor is still there, under them, but no mech gets that far.
+    pub storm: Option<Storm>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -251,6 +267,7 @@ impl Arena {
             ground: Stuff::Metal,
             vents: Vec::new(),
             lanes: Vec::new(),
+            storm: None,
             props: Vec::new(),
             spawns,
             grid,
@@ -272,6 +289,11 @@ impl Arena {
         let first_ice = self.solids.len();
         let solids: Vec<Solid> = self.solids.into_iter().chain(ice).collect();
         Self { grid: Grid::new(self.half, solids.iter()), solids, first_ice, ground: Stuff::Ice, vents, ..self }.in_place(place)
+    }
+
+    /// The same arena with a storm under it.
+    pub(crate) fn over_a_storm(self, place: Place, storm: Storm) -> Self {
+        Self { place, storm: Some(storm), ..self }
     }
 
     /// What one of the solid blocks is made of.

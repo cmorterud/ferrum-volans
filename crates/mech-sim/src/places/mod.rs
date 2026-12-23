@@ -4,7 +4,9 @@
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
 mod headlong;
+mod refinery;
 mod shipfall;
 
 pub(crate) use headlong::headlong;
+pub(crate) use refinery::refinery;
 pub(crate) use shipfall::shipfall;

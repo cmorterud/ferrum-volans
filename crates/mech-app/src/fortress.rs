@@ -6,6 +6,7 @@ use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::look::{Look, Plain, Style};
+use crate::outrush;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -13,6 +14,7 @@ use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
     models::Workshop,
+    places::bulkhead::Outrush,
     places::spaceport::Ascent,
 };
 use mech_sim::{EventKind, Fixture, FixtureKind, Place};
@@ -75,6 +77,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Lamp => (34.0, 60.0),
         FixtureKind::Drive => (100.0, 290.0),
         FixtureKind::Heart => (110.0, 220.0),
+        FixtureKind::Anchor => (16.0, 34.0),
+        FixtureKind::Ram => (20.0, 44.0),
         FixtureKind::Breaker => (32.0, 52.0),
         FixtureKind::Gunship => (32.0, 34.0),
         FixtureKind::Rocket => (0.1, 0.1),
@@ -133,6 +137,8 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Heart => &[("heart", Along, false)],
             FixtureKind::Breaker => &[("breaker", Round, false), ("breaker_gun", Points, false)],
             FixtureKind::Gunship => &[("gunship", Round, false), ("gunship_gun", Points, false)],
+            FixtureKind::Anchor => &[("anchor", Along, false)],
+            FixtureKind::Ram => &[("ram", Along, false)],
             // It is a part of what the place is made of.
             FixtureKind::Rocket => &[],
         };
@@ -163,7 +169,7 @@ fn is_on_the_ship(sim: &Sim, fixture: &Fixture) -> bool {
 /// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
 fn point(
     time: Res<Time>,
-    (sim, all_shown, ascent): (Res<Sim>, Res<Shown>, Res<Ascent>),
+    (sim, all_shown, ascent, air): (Res<Sim>, Res<Shown>, Res<Ascent>, Res<Outrush>),
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
     mut fell: Local<Vec<Option<f32>>>,
 ) {
@@ -190,7 +196,7 @@ fn point(
                     ascent.engines > 0.0 && !on_the_ground && !fixture.shut && falls.is_none_or(|since| since < FALLS)
                 }
                 FixtureKind::Breaker => fixture.standing() && on_the_ground,
-                _ => fixture.standing() || piece.stays,
+                _ => (fixture.standing() || piece.stays) && outrush::has_come(&air),
             }
         };
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
@@ -234,6 +240,8 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
+            FixtureKind::Anchor => (2.4, 8, 8.0),
+            FixtureKind::Ram => (3.0, 12, 8.0),
             FixtureKind::Breaker => (3.4, 12, BURNS),
             FixtureKind::Gunship => (2.4, 7, 1.6),
             // It has an end of its own, in liftoff.rs.
@@ -243,6 +251,7 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
         let up = match fixture.kind {
             FixtureKind::Drive => 168.0,
             FixtureKind::Heart => 110.0,
+            FixtureKind::Ram => 22.0,
             _ => 5.0 * size,
         };
         fires.all.push(Fire {

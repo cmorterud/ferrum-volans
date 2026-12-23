@@ -30,6 +30,10 @@ pub enum FixtureKind {
     Drive,
     /// What a ship's power comes from. Only the great shot gets through its shell.
     Heart,
+    /// It holds one end of a cable. It shoots at nobody.
+    Anchor,
+    /// It keeps two great doors apart, and shoots at nobody either.
+    Ram,
     /// A siege gun on crawlers, whose beam goes through a rocket's hull. It takes its time over it.
     Breaker,
     /// A flying battery that sweeps its beam across a deck.
@@ -122,6 +126,8 @@ impl FixtureKind {
             Self::Lamp => (34, 60, 30),
             Self::Drive => (100, 290, 168),
             Self::Heart => (110, 220, 110),
+            Self::Anchor => (16, 34, 16),
+            Self::Ram => (20, 44, 22),
             Self::Breaker => (32, 52, 40),
             Self::Gunship => (32, 34, 9),
             Self::Rocket => (20, 40, 0),
@@ -139,6 +145,8 @@ impl FixtureKind {
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
             Self::Gunship => tuning.gunship_armor,
+            Self::Anchor => tuning.anchor_armor,
+            Self::Ram => tuning.ram_armor,
         }
     }
 
@@ -165,12 +173,12 @@ impl FixtureKind {
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
             Self::Breaker => Some(shot(700, Self::BREAKER_BURNS, 420, 9, tuning.breaker_damage, 3_200)),
             Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
-            Self::Generator | Self::Drive | Self::Heart | Self::Rocket => None,
+            Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
-        !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Rocket)
+        !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -194,7 +202,7 @@ impl Fixture {
             velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: matches!(kind, FixtureKind::Lamp | FixtureKind::Drive | FixtureKind::Heart),
+            shut: !kind.is_gun() && kind != FixtureKind::Generator || kind == FixtureKind::Lamp,
             wait: 0,
             warning: 0,
             burning: 0,
@@ -304,7 +312,7 @@ impl Fixture {
             }
             // It has only ever one target, which goes nowhere.
             FixtureKind::Breaker => {}
-            FixtureKind::Needle | FixtureKind::Generator | FixtureKind::Drive | FixtureKind::Heart | FixtureKind::Rocket => {
+            _ => {
                 self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
             }
         }

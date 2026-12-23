@@ -75,6 +75,7 @@ impl Plugin for ArtPlugin {
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
+            "models/bulkhead.glb" "shaders/gust.wesl"
             "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl" "textures/descent.jpg"
             "models/candlemas.glb" "shaders/blaze.wesl" "textures/blaze.jpg"
             "models/spaceport.glb" "shaders/ascent.wesl"
@@ -104,6 +105,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::MirrorMaterial>::default(),
+            MaterialPlugin::<places::bulkhead::GustMaterial>::default(),
         ))
         .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
@@ -124,6 +126,7 @@ impl Plugin for ArtPlugin {
                 places::drum::pull,
                 places::refinery::burn,
                 places::forge::burn,
+                places::bulkhead::follow,
             ),
         )
         // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in

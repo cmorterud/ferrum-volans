@@ -15,6 +15,7 @@
 use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::combat::{Weapon, degrees, lead};
+use crate::lanes::Ride;
 use crate::loadout::Loadout;
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of,
@@ -342,6 +343,7 @@ impl World {
             if let Some(surge) = self.arena.surge {
                 surge.hop(self.tick, at, velocity, grounded);
             }
+            let ride = Ride::begin(&self.arena.lanes, troop.position, &mut troop.velocity);
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
             if let Some(breach) = &self.arena.breach {
                 let (at, velocity) = (&mut troop.position, &mut troop.velocity);
@@ -358,6 +360,7 @@ impl World {
             if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows, floor) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });
             }
+            ride.end(&mut troop.position, &mut troop.velocity);
             smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, me)));
             battle.shoot(index, self, &units);
         }

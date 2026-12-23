@@ -9,7 +9,9 @@ use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
-use mech_sound::{Bank, Director, Ears, Levels, Play};
+use mech_art::places::gates;
+use mech_sim::Place;
+use mech_sound::{Bank, Director, Ears, Levels, PASSING, Play};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -114,6 +116,11 @@ fn play(
     }
     cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
     director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
+    // A gate is heard before it goes over.
+    let until = gates::until_next(time.elapsed_secs_wrapped());
+    if sim.place() == Place::Headlong && until <= PASSING && until + time.delta_secs() > PASSING {
+        speakers.play(Play::here(mech_sound::Sound::Passing));
+    }
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),
         engine_volume: view.engine_volume,

@@ -41,8 +41,11 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
         Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
         Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
+        Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
+
+const FLARES: Color = Color::srgb(1.0, 0.85, 0.55);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -51,6 +54,9 @@ enum Piece {
     /// How near a weapon is to ready.
     Loaded(Slot),
     WeaponName(Slot),
+    /// The same for the flares, and the whole of that, which is only there if the mech carries any.
+    Flares,
+    FlaresColumn,
     Score,
     Energy,
     Charge,
@@ -107,19 +113,24 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         ..default()
     };
     // How near each weapon is to ready, over the bars.
+    let column = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() };
+    let load = |piece: Piece, color: Color| {
+        let frame = Node { width: px(114), height: px(6), ..default() };
+        let fill = Node { width: percent(100), height: percent(100), ..default() };
+        (frame, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![(piece, fill, BackgroundColor(color))])
+    };
     let weapon = |slot: Slot| {
         let (name, _, color) = label(loadout.weapon(slot));
         let name = (Piece::WeaponName(slot), Text::new(name), small(13.0), grey);
-        let column = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() };
-        let frame = Node { width: px(114), height: px(6), ..default() };
-        let fill = Node { width: percent(100), height: percent(100), ..default() };
-        let bar = (
-            frame,
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
-            children![(Piece::Loaded(slot), fill, BackgroundColor(color))],
-        );
-        (column, children![name, bar])
+        (column.clone(), children![name, load(Piece::Loaded(slot), color)])
     };
+    let flares = (
+        Piece::FlaresColumn,
+        Node { display: Display::None, ..column.clone() },
+        // `bars` colors what has a background.
+        BackgroundColor(Color::NONE),
+        children![(Text::new("FLARES"), small(13.0), grey), load(Piece::Flares, FLARES)],
+    );
     let weapons = Node {
         position_type: PositionType::Absolute,
         bottom: px(84),
@@ -128,7 +139,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         column_gap: px(9),
         ..default()
     };
-    commands.spawn((weapons, children![weapon(Slot::RightHand), weapon(Slot::Shoulders), weapon(Slot::LeftHand),]));
+    commands.spawn((weapons, children![weapon(Slot::RightHand), weapon(Slot::Shoulders), weapon(Slot::LeftHand), flares]));
     let top = Node {
         position_type: PositionType::Absolute,
         top: px(34),
@@ -201,6 +212,13 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                 node.width = percent(left * 100.0);
                 color.0 = if left < 0.3 { Color::srgb(1.0, 0.25, 0.15) } else { Color::srgb(0.85, 0.9, 0.8) };
             }
+            Piece::Flares => (node.width, color.0) = load(mech.flares.wait, tuning.flare_reload, FLARES),
+            Piece::FlaresColumn => {
+                let display = if mech.loadout.has_flares() { Display::Flex } else { Display::None };
+                if node.display != display {
+                    node.display = display;
+                }
+            }
             Piece::Loaded(slot) => {
                 let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
                 let (own, (_, _, bright)) = (&rig.weapons[slot.mount()], label(weapon));
@@ -214,6 +232,16 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                         (percent(f32::from(state.left) / own.rotary_rounds.to_num::<f32>() * 100.0), bright)
                     }
                     Weapon::Rotary => load(state.wait, own.rotary_reload, bright),
+                    // It fills with white light, and then runs out as it burns.
+                    Weapon::Beam if mech.beam.is_some() && state.windup > 0 => {
+                        let whole = own.beam_charge.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent((1.0 - f32::from(state.windup) / whole.max(1.0)) * 100.0), Color::WHITE)
+                    }
+                    Weapon::Beam if mech.beam.is_some() => {
+                        let whole = own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32;
+                        (percent(f32::from(state.left) / whole.max(1.0) * 100.0), bright)
+                    }
+                    Weapon::Beam => load(state.wait, own.beam_vent, bright),
                 };
             }
             _ => {}

@@ -1,6 +1,6 @@
 //! Flying in open space: as good as free, slow to stop, and with an end to it.
 
-use mech_sim::{Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Tuning, Vec3Fp, World, fp_int};
 
 /// A mech on its own, high up in the middle of the field with nothing near it on the way to -z or up.
 fn world() -> World {
@@ -102,6 +102,27 @@ fn the_edge_stops_everything_and_lets_it_back_in() {
 }
 
 /// How long a mech of some weight takes to stop.
+#[test]
+fn flares_hang_there_too() {
+    let mut carrier = Loadout::default();
+    carrier.set(Slot::FITTINGS[0], "flares").unwrap();
+    let mut world = World::with_loadouts(Place::Drift.arena(), Tuning::default(), &[Loadout::default(), carrier]);
+    world.mechs[0].position = Vec3Fp::ints(-240, 520, 200);
+    world.mechs[1].position = Vec3Fp::ints(-240, 520, 0);
+    let mut lowest = Fp::ZERO;
+    let mut burnt = 0;
+    for tick in 0..420 {
+        let buttons = if tick >= 60 { Buttons::MISSILES } else { Buttons::default() };
+        world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
+        for flare in &world.flares {
+            burnt += 1;
+            lowest = lowest.min(flare.position.y - world.mechs[1].position.y);
+        }
+    }
+    assert!(burnt > 0, "nobody fired at it");
+    assert!(lowest > -20, "a flare fell to {lowest} m below the mech");
+}
+
 #[test]
 fn a_heavy_mech_takes_longer_to_stop() {
     let stop = |weight: Fp| {

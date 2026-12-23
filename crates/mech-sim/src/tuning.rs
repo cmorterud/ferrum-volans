@@ -176,6 +176,26 @@ tuning! {
         stagger_time = "1.1", "0" ..= "5" by "0.05" "s", "How long a stagger lasts. A quick boost still works";
         respawn_time = "3.5", "0.5" ..= "30" by "0.5" "s", "From being destroyed to starting again";
     }
+    beam {
+        beam_charge = "1.1", "0" ..= "5" by "0.05" "s", "BEAM CANNON: held this long, it fires. This is the warning";
+        beam_burn = "2", "0.1" ..= "10" by "0.1" "s", "BEAM CANNON: how long it burns if it is held";
+        beam_vent = "6", "0.1" ..= "30" by "0.1" "s", "BEAM CANNON: how long it cools after a whole burn, and less after a shorter one";
+        beam_damage = "40", "0" ..= "1000" by "2" "armor", "BEAM CANNON: damage, 12 times a second";
+        beam_impact = "7", "0" ..= "500" by "1" "impact", "BEAM CANNON: how far each of those goes toward a stagger";
+        beam_push = "3", "0" ..= "200" by "1" "m/s", "BEAM CANNON: how hard each of those shoves the target";
+        beam_turn = "16", "0" ..= "720" by "1" "deg/s", "BEAM CANNON: how fast it swings to the aim. Lower is easier to dodge";
+        beam_reach = "1400", "50" ..= "2000" by "50" "m", "BEAM CANNON: how far it reaches";
+        beam_brace = "55", "5" ..= "100" by "5" "% of normal", "BEAM CANNON: how fast the shooter still moves";
+        beam_recoil = "50", "0" ..= "500" by "5" "m/s2", "BEAM CANNON: how hard it pushes the shooter back";
+    }
+    flares {
+        flare_count = "12", "2" ..= "60" by "2" "", "FLARES: how many in a salvo";
+        flare_gap = "0.07", "0" ..= "1" by "0.01" "s", "FLARES: from one pair to the next";
+        flare_reload = "14", "1" ..= "60" by "1" "s", "FLARES: from one salvo to the next";
+        flare_speed = "230", "10" ..= "600" by "10" "m/s", "FLARES: how fast they leave the back";
+        flare_burn = "3.2", "0.5" ..= "15" by "0.1" "s", "FLARES: how long each burns";
+        flare_fools = "65", "0" ..= "100" by "5" "% of missiles", "FLARES: how many missiles go after them. The rest must be dodged";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";

@@ -232,9 +232,16 @@ impl Bot {
                 Weapon::Plasma => (far < 420, 2),
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
+                Weapon::Beam => (far < 800, 1),
             };
             // It keeps the trigger down on what has to be held.
-            if mech.loadout.weapon(slot) == Weapon::Rotary && mech.weapons[index].left > 0 {
+            let state = mech.weapons[index];
+            let busy = match mech.loadout.weapon(slot) {
+                Weapon::Rotary => state.left > 0,
+                Weapon::Beam => mech.beam.is_some(),
+                _ => false,
+            };
+            if busy {
                 input.buttons = input.buttons.with(slot.button());
                 continue;
             }
@@ -293,21 +300,22 @@ fn threatened(world: &World, me: usize) -> bool {
     const SOON: FpWide = FpWide::lit("0.33");
     let mech = &world.mechs[me];
     let side = world.side(me);
-    world.projectiles.iter().any(|projectile| {
-        // Nobody reacts to a shot the moment it leaves the barrel.
-        if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {
-            return false;
-        }
-        let from = projectile.position - mech.middle();
-        let going = projectile.velocity - mech.velocity;
-        let speed = going.length_squared();
-        if speed < FpWide::ONE {
-            return false;
-        }
-        let when = -from.wide_dot(going) / speed;
-        when > FpWide::ZERO && when < SOON && {
-            let miss = from + going.scaled(Fp::from_num(when));
-            miss.length_squared() < wide_mul(fp_int(11), fp_int(11))
-        }
-    })
+    crate::beam::nearly_on(world, me)
+        || world.projectiles.iter().any(|projectile| {
+            // Nobody reacts to a shot the moment it leaves the barrel.
+            if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {
+                return false;
+            }
+            let from = projectile.position - mech.middle();
+            let going = projectile.velocity - mech.velocity;
+            let speed = going.length_squared();
+            if speed < FpWide::ONE {
+                return false;
+            }
+            let when = -from.wide_dot(going) / speed;
+            when > FpWide::ZERO && when < SOON && {
+                let miss = from + going.scaled(Fp::from_num(when));
+                miss.length_squared() < wide_mul(fp_int(11), fp_int(11))
+            }
+        })
 }

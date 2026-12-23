@@ -23,6 +23,9 @@ pub enum Weapon {
     Rotary,
     /// One great shell, which bursts. It leaves a casing.
     Shell,
+    /// Charges, and then burns everything along a line for as long as it is held. Nothing of it is
+    /// ever in flight: see [`crate::Beam`].
+    Beam,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +39,8 @@ pub struct Projectile {
     pub owner: u8,
     /// What it still homes on.
     pub target: Option<u8>,
+    /// The flare it goes after instead.
+    pub decoy: Option<u32>,
     /// A missile on its last stretch, which can hardly turn any more. This is the time to dodge.
     pub committed: bool,
     pub position: Vec3Fp,
@@ -49,7 +54,7 @@ impl Weapon {
     pub fn radius(self) -> Fp {
         match self {
             Self::Cannon | Self::Missile | Self::Rotary | Self::Shell => Fp::ONE,
-            Self::Plasma => fp_int(3),
+            Self::Plasma | Self::Beam => fp_int(3),
         }
     }
 
@@ -60,29 +65,34 @@ impl Weapon {
             Self::Plasma => 300,
             Self::Rotary => 120,
             Self::Shell => 180,
+            Self::Beam => 0,
         }
     }
 
-    fn blow(self, tuning: &Tuning) -> Blow {
+    pub(crate) fn blow(self, tuning: &Tuning) -> Blow {
         let (damage, impact, push, blast) = match self {
             Self::Cannon => (tuning.cannon_damage, tuning.cannon_impact, tuning.cannon_push, Fp::ZERO),
             Self::Missile => (tuning.missile_damage, tuning.missile_impact, tuning.missile_push, tuning.missile_blast),
             Self::Plasma => (tuning.plasma_damage, tuning.plasma_impact, tuning.plasma_push, tuning.plasma_blast),
             Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
+            Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
         };
         Blow { damage, impact, push, blast }
     }
 }
 
 /// What a projectile does to what it strikes.
-struct Blow {
-    damage: Fp,
-    impact: Fp,
-    push: Fp,
+pub(crate) struct Blow {
+    pub damage: Fp,
+    pub impact: Fp,
+    pub push: Fp,
     /// How far a burst reaches.
     blast: Fp,
 }
+
+/// The fitting that shows [`World::meeting_point`].
+pub(crate) const RANGE_FINDER: &str = "range_finder";
 
 /// How far ahead a shot with no lock looks for something to converge on.
 const SIGHT: Fp = fp_int(900);
@@ -108,6 +118,7 @@ impl World {
                 self.shoot(index, *input);
             }
         }
+        self.flare_up();
         self.fly(before);
     }
 
@@ -267,7 +278,9 @@ impl World {
         for slot in Slot::MOUNTS {
             let pulled = input.buttons.has(slot.button());
             match self.mechs[index].loadout.weapon(slot) {
-                Weapon::Cannon => self.fire_cannon(index, slot, pulled),
+                // The two ways one weapon fires share its barrel.
+                Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
+                Weapon::Beam => self.fire_beam(index, slot, pulled),
                 Weapon::Missile => {
                     let count = self.rigs[index].weapons[slot.mount()].missile_count;
                     let reload = self.rigs[index].weapons[slot.mount()].missile_reload;
@@ -440,14 +453,14 @@ impl World {
     }
 
     /// Where a shot leaves the body: `at`, or held back to the middle if that is inside a wall.
-    fn clear_of_walls(&self, index: usize, at: Vec3Fp) -> Vec3Fp {
+    pub(crate) fn clear_of_walls(&self, index: usize, at: Vec3Fp) -> Vec3Fp {
         let middle = self.mechs[index].middle();
         if self.arena.first_touch_nearby(&self.props, middle, at - middle).is_some() { middle } else { at }
     }
 
     /// The way to shoot from `from`: ahead of a locked target by as far as it will move, or else
     /// at whatever the middle of the view is on.
-    fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
+    pub(crate) fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
         let mech = &self.mechs[index];
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
             return (lead(from, &self.unit(usize::from(target)), speed) - from).normalized();
@@ -462,6 +475,28 @@ impl World {
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
         let point = eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)));
         (point - from).normalized()
+    }
+
+    /// Where the shots of this mech's slowest hand weapon would meet what it is locking, if it carries a range
+    /// finder and has something that takes time to get there.
+    pub fn meeting_point(&self, index: usize) -> Option<Vec3Fp> {
+        let mech = &self.mechs[index];
+        if !Slot::FITTINGS.iter().any(|slot| mech.loadout.get(*slot).id == RANGE_FINDER) {
+            return None;
+        }
+        let target = self.unit(usize::from(mech.lock_target?));
+        let rig = self.rig(index);
+        let speeds = [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(|slot| {
+            let own = &rig.weapons[slot.mount()];
+            match mech.loadout.weapon(slot) {
+                Weapon::Cannon => Some(own.cannon_speed),
+                Weapon::Plasma => Some(own.plasma_speed),
+                Weapon::Rotary => Some(own.rotary_speed),
+                Weapon::Shell => Some(own.shell_speed),
+                Weapon::Missile | Weapon::Beam => None,
+            }
+        });
+        Some(lead(mech.middle(), &target, speeds.min()?))
     }
 
     fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
@@ -479,6 +514,7 @@ impl World {
             mount,
             owner: owner as u8,
             target: None,
+            decoy: None,
             committed: false,
             position,
             velocity,
@@ -498,6 +534,10 @@ impl World {
                     projectile.velocity = projectile.velocity + breach.bend(self.tick, projectile.position);
                 }
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
+                if self.caught(projectile) {
+                    self.burst(projectile, projectile.position, None);
+                    return false;
+                }
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
             let mut struck = self.struck(projectile, way, before);
@@ -599,6 +639,11 @@ impl World {
                 way = way.turned_toward(want, radians_per_tick(turn));
             }
         }
+        if missile.age > ticks(tuning.missile_fan)
+            && let Some(at) = self.decoy(missile)
+        {
+            way = way.turned_toward((at - missile.position).normalized(), radians_per_tick(tuning.missile_turn));
+        }
         missile.velocity = way.scaled(speed);
     }
 
@@ -698,6 +743,7 @@ impl World {
             mech.down_ticks = ticks(tuning.respawn_time).max(1);
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
+            mech.beam = None;
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.count_kill(victim, by);
             self.tell(victim, EventKind::Destroyed { by });
@@ -737,7 +783,7 @@ pub(crate) fn lead(from: Vec3Fp, target: &Unit, speed: Fp) -> Vec3Fp {
 
 /// When something `radius` across its half, starting at `from` and moving by `way`, first touches
 /// a body of this size standing at the origin. A share of `way`, and 0 if they already touch.
-fn touch(from: Vec3Fp, way: Vec3Fp, size: Size, radius: Fp) -> Option<Fp> {
+pub(crate) fn touch(from: Vec3Fp, way: Vec3Fp, size: Size, radius: Fp) -> Option<Fp> {
     let reach = size.radius + radius;
     // Most are nowhere near.
     let near = |from: Fp, way: Fp| from.min(from + way) <= reach && from.max(from + way) >= -reach;
@@ -782,7 +828,7 @@ fn touch(from: Vec3Fp, way: Vec3Fp, size: Size, radius: Fp) -> Option<Fp> {
 }
 
 /// Which part of the body a place on its outside belongs to.
-fn part_at(mech: &Mech, at: Vec3Fp) -> Part {
+pub(crate) fn part_at(mech: &Mech, at: Vec3Fp) -> Part {
     let from = at - mech.position;
     let ahead = mech::forward(mech.body_yaw);
     let right = from.flat().dot(Vec2Fp::new(-ahead.z, ahead.x));

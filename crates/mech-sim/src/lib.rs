@@ -6,12 +6,15 @@
 //! what rollback needs if online play ever comes.
 
 pub mod arena;
+mod beam;
 mod body;
 mod bot;
 mod breach;
 mod combat;
 mod crust;
+mod flares;
 mod hulks;
+mod lanes;
 pub mod loadout;
 pub mod math;
 pub mod mech;
@@ -30,10 +33,13 @@ mod vents;
 mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
+pub use beam::{BITE, Beam};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use combat::{Projectile, Weapon};
+pub use flares::Flare;
 pub use hulks::Hulk;
+pub use lanes::{Lane, REACH as LANE_REACH};
 pub use loadout::{Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Mount, Part};

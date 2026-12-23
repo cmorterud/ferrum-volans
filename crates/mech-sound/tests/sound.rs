@@ -374,3 +374,18 @@ fn a_battle_is_heard_from_light_mechs_too_and_has_the_nearest_engines() {
         assert!(from_light[sound as usize] > 0, "{sound:?}");
     }
 }
+
+/// The bell comes well before the metal does, and both only once for each pour.
+#[test]
+fn the_forge_rings_a_bell_before_it_pours() {
+    let mut world = World::new(mech_sim::Place::Forge.arena(), Tuning::default(), 1);
+    let mut director = Director::new(0);
+    let mut heard = Vec::new();
+    for tick in 0..1_600 {
+        world.step(&[Input::default()]);
+        let plays = director.pass(&world, &EARS, 1.0 / TICKS_PER_SECOND as f32);
+        heard.extend(plays.iter().filter(|play| matches!(play.sound, Sound::Bell | Sound::Pour)).map(|play| (play.sound, tick)));
+    }
+    let [(Sound::Bell, bell), (Sound::Pour, pour)] = heard[..] else { panic!("{heard:?}") };
+    assert!(pour - bell >= 2 * TICKS_PER_SECOND, "{bell} {pour}");
+}

@@ -407,6 +407,7 @@ fn rumble(
             EventKind::Launched { weapon: Weapon::Rotary, .. } => (0.3, 0.6, 0.06),
             EventKind::Launched { weapon: Weapon::Shell, .. } => (1.0, 0.7, 0.2),
             EventKind::BeamFired => (1.0, 1.0, 0.45),
+            EventKind::Burned { .. } => (0.3, 0.4, 0.12),
             EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),
             EventKind::PropBroken { at, .. } if vec3(at).distance(feet) < 24.0 => (0.8, 0.7, 0.16),
             EventKind::Staggered => (1.0, 1.0, 0.5),

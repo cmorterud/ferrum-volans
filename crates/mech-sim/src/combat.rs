@@ -677,6 +677,14 @@ impl World {
         }
     }
 
+    /// Burns a mech from below. Nobody gets the credit.
+    pub(crate) fn scorch(&mut self, victim: usize, damage: Fp) {
+        for leg in [Part::LeftLeg, Part::RightLeg] {
+            self.mechs[victim].part_damage[leg as usize] += damage / 2;
+        }
+        self.hurt(victim, victim, damage, Fp::ZERO, Vec2Fp::ZERO);
+    }
+
     pub(crate) fn hurt(&mut self, victim: usize, by: usize, damage: Fp, impact: Fp, push: Vec2Fp) {
         if !self.is_mech(victim) {
             self.hurt_troop(victim, by, damage, push);

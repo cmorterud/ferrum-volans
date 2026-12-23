@@ -4,13 +4,37 @@
 //! up to three metres, and its top is level with the box's top. What stands out of the box is
 //! splinters: thin, close to it, and no higher than a mech's knee or hip.
 
-use crate::fx::Dice;
+use crate::{
+    fx::Dice,
+    shape::{Shape, Touch},
+};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 /// The most a face is set back.
 const DEEP: f32 = 3.0;
+
+/// The surface of a block as it is drawn. The box that things collide with stands out from it.
+#[derive(Component)]
+pub struct Face(Shape);
+
+impl Face {
+    pub fn new(mesh: &Mesh) -> Self {
+        Self(Shape::new(std::iter::once(mesh)))
+    }
+
+    /// Where a line in the world from `from` along `way` first meets it, no further than `far`.
+    pub fn first_touch(&self, stand: &GlobalTransform, from: Vec3, way: Vec3, far: f32) -> Option<Touch> {
+        let back = stand.affine().inverse();
+        let (start, end) = (back.transform_point3(from), back.transform_point3(from + way * far));
+        let touch = self.0.first_touch(start, (end - start).try_normalize()?, start.distance(end), 0.0)?;
+        let at = stand.transform_point(touch.at);
+        // A stretched thing's directions out of it stretch the other way.
+        let out = back.matrix3.transpose().mul_vec3(touch.out).normalize_or(-way);
+        Some(Touch { far: from.distance(at), at, out })
+    }
+}
 
 /// Triangles with one normal each: ice breaks flat.
 #[derive(Default)]
@@ -349,6 +373,21 @@ mod tests {
     }
 
     /// A mech must land on the roof it sees and stop at the wall it sees.
+    #[test]
+    fn a_shot_at_a_turned_and_stretched_block_lands_on_what_is_drawn() {
+        let size = Vec3::new(30.0, 40.0, 20.0);
+        let face = Face::new(&block(size, 5, 5.0));
+        let turned = Transform::from_xyz(100.0, 0.0, -50.0).with_rotation(Quat::from_rotation_y(1.2));
+        let stand = GlobalTransform::from(turned.with_scale(Vec3::new(1.0, 1.5, 2.0)));
+        let side = turned.rotation * Vec3::Z;
+        let middle = Vec3::new(100.0, 30.0, -50.0);
+        let touch = face.first_touch(&stand, middle + side * 40.0, -side, 40.0).unwrap();
+        let far = (touch.at - middle).dot(side);
+        assert!((20.0 - DEEP * 2.0 - 0.01..=26.0).contains(&far), "{far}");
+        assert!((touch.far - (40.0 - far)).abs() < 0.01 && touch.out.dot(side) > 0.6, "{touch:?}");
+        assert!(face.first_touch(&stand, middle + side * 40.0, side, 40.0).is_none());
+    }
+
     #[test]
     fn a_block_fills_its_box_and_hardly_stands_out_of_it() {
         for (seed, size) in

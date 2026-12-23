@@ -54,7 +54,7 @@ pub(super) fn raise(
     heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
     lights(commands, parent);
 
-    let ice = scenery.frost.add(surfaces::ice(&scenery.workshop.models.textures));
+    let ice = scenery.frost.add(surfaces::ice(&scenery.workshop.models.textures, &scenery.workshop.scars));
     let mut ship: HashMap<String, Handle<FrostMaterial>> = HashMap::default();
     for (index, block) in blocks.iter().enumerate() {
         let stand = block.stand();
@@ -62,8 +62,10 @@ pub(super) fn raise(
         if block.ice {
             // Twins are the same block, turned.
             let seed = (size.x * 7.0 + size.z * 131.0 + size.y * 1_709.0) as u32;
-            let mesh = scenery.workshop.meshes.add(ice::block(size, seed, 5.0));
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), stand, ChildOf(parent)));
+            let mesh = ice::block(size, seed, 5.0);
+            let face = ice::Face::new(&mesh);
+            let mesh = scenery.workshop.meshes.add(mesh);
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, stand, ChildOf(parent)));
             if block.min.y == 0.0 {
                 let mesh = scenery.workshop.meshes.add(ice::drift(size, seed));
                 commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), stand, NotShadowCaster, ChildOf(parent)));
@@ -155,8 +157,8 @@ fn wreck(
         if matches!(slot.as_str(), "decal" | "lamp" | "heat") {
             piece.insert((MeshMaterial3d(scenery.workshop.paint(&slot)), NotShadowCaster));
         } else {
-            let textures = &scenery.workshop.models.textures;
-            let paint = paints.entry(slot).or_insert_with_key(|slot| scenery.frost.add(surfaces::frosted(slot, textures)));
+            let (textures, scars) = (&scenery.workshop.models.textures, &scenery.workshop.scars);
+            let paint = paints.entry(slot).or_insert_with_key(|slot| scenery.frost.add(surfaces::frosted(slot, textures, scars)));
             piece.insert(MeshMaterial3d(paint.clone()));
         }
         if far {

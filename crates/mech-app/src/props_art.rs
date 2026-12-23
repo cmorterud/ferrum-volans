@@ -42,7 +42,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// On a moon of ice, needles and sheets of it stand where the colony has masts and low walls.
-fn is_ice(sim: &Sim, kind: PropKind) -> bool {
+pub fn is_ice(sim: &Sim, kind: PropKind) -> bool {
     sim.world.arena.ground == Stuff::Ice && matches!(kind, PropKind::Mast | PropKind::Barrier)
 }
 
@@ -68,7 +68,7 @@ pub fn dress(
 ) {
     // The pieces stay when the fight goes to another place, and are covered anew there.
     old.iter().for_each(|cover| commands.entity(cover).despawn());
-    let ice = frost.add(surfaces::ice(&workshop.models.textures));
+    let ice = frost.add(surfaces::ice(&workshop.models.textures, &workshop.scars));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
@@ -83,8 +83,9 @@ pub fn dress(
         let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
         if is_ice(&sim, prop.kind) {
             let flat = if prop.kind == PropKind::Mast { 0.0 } else { 0.9 };
-            let mesh = workshop.meshes.add(ice::berg(shrink.recip(), 300 + index as u32, flat));
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), ChildOf(cover)));
+            let mesh = ice::berg(shrink.recip(), 300 + index as u32, flat);
+            let face = ice::Face::new(&mesh);
+            commands.spawn((Mesh3d(workshop.meshes.add(mesh)), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
             continue;
         }
         for (mesh, material) in workshop.prop(model(prop.kind, index)) {

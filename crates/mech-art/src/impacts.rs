@@ -35,6 +35,8 @@ pub enum Surface {
     Deck,
     /// The ground where it is flooded. It splashes, and keeps no scars.
     Water,
+    /// Ice, whether it stands or is the ground.
+    Ice,
     /// Nothing. It went off in flight.
     Air,
 }
@@ -65,14 +67,17 @@ pub struct Shot {
     pub carried: Vec3,
     /// Where the empty casing comes out, and which way.
     pub breech: Option<(Vec3, Vec3)>,
-    /// The height of the ground under it.
+    /// The height of the ground under it, and whether that is ice.
     pub floor: f32,
+    pub icy: bool,
     pub tint: Vec3,
 }
 
 /// A place that goes on burning after a hit.
 struct Ember {
     weapon: Weapon,
+    /// It steams instead.
+    ice: bool,
     at: Vec3,
     /// With one, `at` is in that part's space.
     part: Option<(Entity, usize)>,
@@ -121,6 +126,7 @@ const SPARK: Vec3 = Vec3::new(10.0, 5.4, 1.9);
 const MOLTEN: Vec3 = Vec3::new(9.0, 3.0, 0.5);
 const DUST: Vec3 = Vec3::new(0.64, 0.61, 0.57);
 const FOAM: Vec3 = crate::moves::FOAM;
+const SNOW: Vec3 = Vec3::new(0.78, 0.87, 0.96);
 
 fn puff(kind: Kind, born: f32, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
     Puff { kind, born, life, at, velocity: Vec3::ZERO, drag: 0.0, size, color, hide: 0.0, seed: 0.0, weight: 0.0 }
@@ -188,11 +194,15 @@ impl Impacts {
     /// Pieces of whatever was struck.
     fn debris(&mut self, fx: &Fx, loose: &mut Loose, i: &Impact, count: usize, speed: Vec2, size: Vec2, burning: bool) {
         for _ in 0..count {
-            let thing = if i.surface == Surface::Deck { Thing::Chunk } else { Thing::Shard };
+            let thing = match i.surface {
+                Surface::Deck => Thing::Chunk,
+                Surface::Ice => Thing::Splinter,
+                _ => Thing::Shard,
+            };
             let way = self.cone(i.out, 0.85);
             let velocity = way * self.dice.range(speed.x, speed.y) + i.carried * 0.7;
             let size = self.dice.range(size.x, size.y);
-            loose.throw(thing, i.at + i.out * (0.3 + size), velocity, size, burning, fx.now);
+            loose.throw(thing, i.at + i.out * (0.3 + size), velocity, size, burning && i.surface != Surface::Ice, fx.now);
         }
     }
 
@@ -218,7 +228,8 @@ impl Impacts {
             self.embers.remove(0);
         }
         let (weapon, part, out, tint) = (i.weapon, i.part, i.out, i.tint);
-        self.embers.push(Ember { weapon, at, part, out, born: now, life, tint, owed: 0.0 });
+        let ice = i.surface == Surface::Ice;
+        self.embers.push(Ember { weapon, ice, at, part, out, born: now, life, tint, owed: 0.0 });
     }
 
     /// Everything that flies when a shot strikes.
@@ -227,15 +238,34 @@ impl Impacts {
         let near = |most: f32| self.count(most, i.at);
         let bounce = (i.way - i.out * 2.0 * i.way.dot(i.out).min(0.0)).normalize_or(i.out);
         let on_mech = i.surface == Surface::Armor;
-        let deck = i.surface == Surface::Deck;
         if i.surface == Surface::Water {
             self.splash(fx, i);
             return;
         }
+        let ice = i.surface == Surface::Ice;
+        // What crumbles instead of tearing.
+        let deck = ice || i.surface == Surface::Deck;
+        let dust_color = if ice { SNOW } else { DUST };
         match i.weapon {
             Weapon::Rotary => {
-                let (sparks, slow, dust, bits) =
-                    (near(if deck { 7.0 } else { 17.0 }), near(5.0), near(if deck { 6.0 } else { 2.0 }), near(3.0));
+                let (sparks, slow, dust, bits) = (
+                    near(if ice {
+                        3.0
+                    } else if deck {
+                        7.0
+                    } else {
+                        17.0
+                    }),
+                    near(if ice { 2.0 } else { 5.0 }),
+                    near(if ice {
+                        8.0
+                    } else if deck {
+                        6.0
+                    } else {
+                        2.0
+                    }),
+                    near(if ice { 5.0 } else { 3.0 }),
+                );
                 fx.puff(Puff {
                     velocity: i.carried,
                     ..puff(Kind::Glow, now, i.at + i.out * 0.4, 0.09, Vec2::new(5.5, 2.0), Vec3::new(8.0, 5.0, 2.4))
@@ -248,7 +278,7 @@ impl Impacts {
                 self.sparks(fx, i, bounce, 0.55, sparks, Vec2::new(35.0, 130.0), 0.1, SPARK);
                 self.sparks(fx, i, i.out, 1.0, slow, Vec2::new(8.0, 30.0), 0.12, SPARK * 0.8);
                 if deck {
-                    self.smoke(fx, i, dust, Vec2::new(8.0, 42.0), Vec2::new(0.9, 4.8), 1.3, DUST, 0.55);
+                    self.smoke(fx, i, dust, Vec2::new(8.0, 42.0), Vec2::new(0.9, 4.8), 1.3, dust_color, 0.55);
                 } else {
                     self.smoke(fx, i, dust, Vec2::new(4.0, 14.0), Vec2::new(0.6, 2.8), 0.8, Vec3::splat(0.32), 0.4);
                 }
@@ -265,7 +295,12 @@ impl Impacts {
             }
             Weapon::Shell => {
                 let size = if on_mech { 9.0 } else { 12.0 };
-                let (fire, sparks, dust, bits) = (near(12.0), near(34.0), near(if on_mech { 6.0 } else { 18.0 }), near(16.0));
+                let (fire, sparks, dust, bits) = (
+                    near(12.0),
+                    near(if ice { 14.0 } else { 34.0 }),
+                    near(if on_mech { 6.0 } else { 18.0 }),
+                    near(if ice { 24.0 } else { 16.0 }),
+                );
                 fx.explosion(i.at + i.out * size * 0.2, size, &mut self.dice);
                 fx.puff(puff(
                     Kind::Star,
@@ -295,7 +330,7 @@ impl Impacts {
                     Vec2::new(10.0, 70.0),
                     Vec2::new(2.6, 11.0),
                     3.0,
-                    if deck { DUST } else { Vec3::splat(0.28) },
+                    if deck { dust_color } else { Vec3::splat(0.28) },
                     0.6,
                 );
                 self.debris(fx, loose, i, bits, Vec2::new(22.0, 85.0), Vec2::new(0.35, 1.3), true);
@@ -305,12 +340,19 @@ impl Impacts {
                 self.keep_burning(now, i, mechs, 5.0);
             }
             Weapon::Beam => {
-                let (drops, sparks, steam) = (near(26.0), near(26.0), near(5.0));
+                let (drops, sparks, steam) = (near(26.0), near(if ice { 8.0 } else { 26.0 }), near(if ice { 20.0 } else { 5.0 }));
                 let white = Vec3::splat(2.6) + i.tint * 1.3;
                 fx.puff(Puff { velocity: i.carried, ..puff(Kind::Glow, now, i.at + i.out, 0.18, Vec2::new(12.5, 6.0), white) });
                 fx.puff(Puff {
                     velocity: i.carried,
-                    ..puff(Kind::Glow, now, i.at + i.out * 0.6, 0.9, Vec2::new(5.0, 2.0), Vec3::new(5.0, 2.4, 0.9))
+                    ..puff(
+                        Kind::Glow,
+                        now,
+                        i.at + i.out * 0.6,
+                        0.9,
+                        Vec2::new(5.0, 2.0),
+                        if ice { i.tint } else { Vec3::new(5.0, 2.4, 0.9) },
+                    )
                 });
                 fx.puff(Puff {
                     velocity: i.carried,
@@ -318,7 +360,7 @@ impl Impacts {
                     ..puff(Kind::Star, now, i.at + i.out, 0.16, Vec2::new(12.0, 19.0), Vec3::splat(4.0) + i.tint * 1.4)
                 });
                 self.ring(fx, i.at, i.out, Vec2::new(1.5, 14.0), 0.26, i.tint * 0.6 + 0.2, 0.0);
-                // Metal that was solid a moment ago. It is heavy and falls in arcs.
+                // Metal or ice that was solid a moment ago. It is heavy and falls in arcs.
                 for _ in 0..drops {
                     let way = self.cone(i.out * 0.8 + bounce * 0.5 + Vec3::Y * 0.3, 0.8);
                     let (life, size) = (self.dice.range(0.7, 1.9), self.dice.range(0.16, 0.36));
@@ -332,12 +374,19 @@ impl Impacts {
                             i.at + i.out * 0.3,
                             life,
                             Vec2::new(size, size * 0.35),
-                            MOLTEN * self.dice.range(0.8, 1.5),
+                            if ice { SNOW } else { MOLTEN } * self.dice.range(0.8, 1.5),
                         )
                     });
                 }
                 self.sparks(fx, i, bounce, 0.7, sparks, Vec2::new(60.0, 210.0), 0.13, SPARK + i.tint);
-                self.smoke(fx, i, steam, Vec2::new(14.0, 40.0), Vec2::new(1.2, 6.0), 1.4, Vec3::splat(0.6), 0.4);
+                if ice {
+                    // The ice is steam before it can run.
+                    self.smoke(fx, i, steam, Vec2::new(18.0, 75.0), Vec2::new(1.8, 11.0), 2.4, SNOW, 0.5);
+                    let bits = self.count(9.0, i.at);
+                    self.debris(fx, loose, i, bits, Vec2::new(14.0, 48.0), Vec2::new(0.2, 0.7), false);
+                } else {
+                    self.smoke(fx, i, steam, Vec2::new(14.0, 40.0), Vec2::new(1.2, 6.0), 1.4, Vec3::splat(0.6), 0.4);
+                }
                 self.flash(now, i.at + i.out * 4.0, (i.tint * 0.2 + 0.6).normalize_or_zero(), 1.6e8, 0.3);
                 self.keep_burning(now, i, mechs, 4.6);
             }
@@ -353,7 +402,7 @@ impl Impacts {
                     Vec2::new(8.0, 34.0),
                     Vec2::new(2.0, 7.5),
                     2.2,
-                    if deck { DUST * 0.75 } else { Vec3::splat(0.14) },
+                    if deck { dust_color * 0.75 } else { Vec3::splat(0.14) },
                     0.6,
                 );
                 if i.surface != Surface::Air {
@@ -401,6 +450,10 @@ impl Impacts {
                 self.sparks(fx, i, i.out, 0.9, sparks, Vec2::new(20.0, 80.0), 0.1, i.tint * 2.0 + 1.0);
                 self.ring(fx, i.at, i.out, Vec2::new(2.0, 11.0), 0.28, i.tint * 0.55, 0.0);
                 self.flash(now, i.at + i.out * 3.0, i.tint.normalize_or_zero(), 7.0e7, 0.4);
+                if ice {
+                    let steam = self.count(8.0, i.at);
+                    self.smoke(fx, i, steam, Vec2::new(8.0, 30.0), Vec2::new(1.4, 6.5), 1.8, SNOW, 0.42);
+                }
                 if i.surface != Surface::Air {
                     self.keep_burning(now, i, mechs, 2.8);
                 }
@@ -584,7 +637,14 @@ impl Impacts {
                             drag: 2.4,
                             hide: 0.4,
                             seed: self.dice.unit(),
-                            ..puff(Kind::Smoke, now, c + out * 4.0, self.dice.range(1.0, 2.2), Vec2::new(2.0, 7.0), DUST)
+                            ..puff(
+                                Kind::Smoke,
+                                now,
+                                c + out * 4.0,
+                                self.dice.range(1.0, 2.2),
+                                Vec2::new(2.0, 7.0),
+                                if s.icy { SNOW } else { DUST },
+                            )
                         });
                     }
                 }
@@ -693,6 +753,15 @@ impl Impacts {
                         Vec3::splat(0.13),
                     )
                 };
+                if ember.ice {
+                    // Water boils off for as long as it is warm. Plasma still shows its color through that.
+                    fx.puff(Puff { color: SNOW, hide: smoke.hide * 0.8, size: smoke.size * 1.4, ..smoke });
+                    if matches!(ember.weapon, Weapon::Plasma { .. }) {
+                        let glow = puff(Kind::Glow, now, at, 0.5, Vec2::new(1.5, 0.5) * big, ember.tint * left * 0.8);
+                        fx.puff(Puff { velocity: rise * 0.8, drag: 0.6, ..glow });
+                    }
+                    continue;
+                }
                 match ember.weapon {
                     Weapon::Beam => {
                         fx.puff(Puff { color: Vec3::splat(0.3), hide: smoke.hide * 0.7, ..smoke });

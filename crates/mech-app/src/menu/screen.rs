@@ -290,6 +290,7 @@ fn title(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let against = match shows.now {
         Fight::Duel => format!("Against the {}", shows.designs[1]),
+        Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
         Fight::Roam => "Free roam".into(),
     };
     page.spawn(column(10.0)).with_children(|top| {
@@ -388,9 +389,10 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
         });
         low.spawn(line()).with_children(|plates| {
             let row = index(Row::Enemy);
-            for (choice, fight) in Fight::ALL.into_iter().enumerate() {
+            for (choice, fight) in Fight::ALL.into_iter().enumerate().filter(|(_, fight)| fight.fits(shows.place)) {
                 let (name, about) = match fight {
                     Fight::Duel => ("One enemy", format!("A bot in the {}", shows.designs[1])),
+                    Fight::Battle { full, light } => ("Battle", format!("{full} mechs and {light} light ones a side")),
                     Fight::Roam => ("No enemy", "Free roam: look around".into()),
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));

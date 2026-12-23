@@ -17,7 +17,9 @@ mod places;
 mod props;
 mod surge;
 mod threat;
+mod troops;
 pub mod tuning;
+mod units;
 mod vents;
 mod world;
 
@@ -30,7 +32,9 @@ pub use mech::{Buttons, Input, Mech, Mount, Part};
 pub use props::{Prop, PropKind, PropState};
 pub use surge::{Current, Surge};
 pub use threat::Threat;
+pub use troops::{Battle, Troop, TroopKind};
 pub use tuning::{Param, Tuning};
+pub use units::{Size, Unit};
 pub use vents::{Blow, Vent};
 pub use world::{Event, EventKind, World};
 

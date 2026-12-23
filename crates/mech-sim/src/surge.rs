@@ -64,6 +64,16 @@ impl Surge {
         (far >= front && closing > 1).then(|| ((far - front) / closing).to_num())
     }
 
+    /// Light mechs jump over it, every time: one surge would end most of them, and nobody earned that.
+    pub(crate) fn hop(&self, tick: u32, at: Vec3Fp, velocity: &mut Vec3Fp, grounded: &mut bool) {
+        /// Metres a second.
+        const HOP: Fp = fp_int(32);
+        let near = |ticks| (0..12).contains(&ticks);
+        if *grounded && at.y < Self::CLEAR && self.arrives(tick, at, *velocity).is_some_and(near) {
+            (velocity.y, *grounded) = (HOP, false);
+        }
+    }
+
     /// Which one this is, counted from the start.
     pub(crate) fn number(&self, tick: u32) -> u32 {
         (tick + WARNING).saturating_sub(self.first) / EVERY
@@ -71,7 +81,8 @@ impl Surge {
 }
 
 impl World {
-    /// Strikes whoever touches the water where the ring went by in this step. `before` is where they were.
+    /// Strikes every full mech that touches the water where the ring went by in this step. Light ones hop over it.
+    /// `before` is where they were.
     pub(crate) fn earth(&mut self, before: &[Vec3Fp]) {
         let Some(surge) = self.arena.surge else { return };
         let Current::Runs(front) = surge.current(self.tick) else { return };

@@ -143,7 +143,7 @@ const PLATE: f32 = 0.62;
 
 pub struct Textures {
     armor: [Handle<Image>; 3],
-    hull: [Handle<Image>; 3],
+    pub(crate) hull: [Handle<Image>; 3],
     inner: [Handle<Image>; 3],
     windows: Handle<Image>,
     decals: Handle<Image>,
@@ -235,7 +235,7 @@ impl Textures {
     }
 }
 
-fn paint(c: Vec3) -> Color {
+pub(crate) fn paint(c: Vec3) -> Color {
     let c = c / PLATE;
     Color::linear_rgb(c.x, c.y, c.z)
 }
@@ -254,7 +254,6 @@ pub(crate) fn surface(maps: &[Handle<Image>; 3], color: Vec3, rough: f32, metal:
 }
 
 /// Something with a picture on it and no bumps.
-#[expect(dead_code, reason = "for places that are on their way")]
 pub(crate) fn flat(map: &Handle<Image>, color: Vec3, rough: f32) -> StandardMaterial {
     StandardMaterial {
         base_color: paint(color),
@@ -331,7 +330,7 @@ pub fn frosted(name: &str, t: &Textures) -> FrostMaterial {
 pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     // As colony.wesl has it.
     let kind = match name {
-        "lit" | "lamp" | "sensor" => 1,
+        "lit" | "lamp" | "sensor" | "glass" | "warning" => 1,
         "decal" => 2,
         _ => 0,
     };

@@ -159,6 +159,9 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
                 let tuning = &self.rigs[index].body;
+                if let Some(breach) = &self.arena.breach {
+                    breach.drag(self.tick, mech, &mut ground, tuning.step_height);
+                }
                 mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }

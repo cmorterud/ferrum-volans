@@ -1,7 +1,6 @@
 //! Places to fight in that are only ideas so far, put together for a picture each. None of this is
 //! in the game, and nothing in it is made to be fast.
 //!
-//!     drum     inside a colony shaped like a drum, over a city, with a hole torn in the far side
 //!     tether   a flooded plain at sunset, round the foot of a cable that goes up to orbit
 //!     forge    a foundry that hangs so near a star that it needs no other fire
 //!     cloud    a refinery on stilts over the storms of a giant planet, with nothing below
@@ -22,7 +21,7 @@ use mech_art::{
 use std::f32::consts::PI;
 
 pub fn known(name: &str) -> bool {
-    ["drum", "tether", "forge", "cloud"].contains(&name)
+    ["tether", "forge", "cloud"].contains(&name)
 }
 
 /// Matches `Idea` in ideas.wesl.
@@ -51,7 +50,9 @@ impl Material for IdeaMaterial {
 /// What the mech does there, where it does it, and where the other one is.
 pub fn act(name: &str) -> (Scene, Vec3, Vec3) {
     match name {
-        "drum" => (Scene::Barrage, Vec3::new(0.0, 262.0, 40.0), Vec3::new(40.0, 290.0, -330.0)),
+        "drum" => (Scene::Boost, Vec3::new(-30.0, 236.0, 330.0), Vec3::new(30.0, 236.0, 120.0)),
+        "drum-street" => (Scene::Boost, Vec3::new(-150.0, -6.0, 250.0), Vec3::new(-128.0, 12.0, 90.0)),
+        "drum-hole" => (Scene::Boost, Vec3::new(40.0, 50.0, 150.0), Vec3::new(-12.0, 26.0, 20.0)),
         "tether" => (Scene::Boost, Vec3::new(0.0, -20.0, 60.0), Vec3::new(46.0, 14.0, -120.0)),
         "forge" => (Scene::Barrage, Vec3::new(0.0, -10.0, 60.0), Vec3::new(-30.0, 40.0, -260.0)),
         "cloud" => (Scene::Boost, Vec3::new(0.0, 16.0, 40.0), Vec3::new(70.0, 66.0, -190.0)),
@@ -65,7 +66,10 @@ pub fn act(name: &str) -> (Scene, Vec3, Vec3) {
 /// From behind the mech, as in the game: where the camera is, what it looks at, and its lens.
 pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
     match name {
-        "drum" => (at + Vec3::new(13.0, 13.0, 37.0), at + Vec3::new(9.0, 27.0, -60.0), 72.0),
+        "drum" => (at + Vec3::new(13.0, 13.0, 37.0), at + Vec3::new(6.0, 13.0, -60.0), 72.0),
+        "drum-street" => (at + Vec3::new(-13.0, 6.0, 37.0), at + Vec3::new(8.0, 28.0, -60.0), 66.0),
+        "drum-below" => (Vec3::new(0.0, 90.0, 60.0), Vec3::new(0.0, 0.0, 0.0), 60.0),
+        "drum-hole" => (at + Vec3::new(14.0, 22.0, 40.0), at + Vec3::new(-20.0, -14.0, -60.0), 70.0),
         "tether" => (at + Vec3::new(-15.0, 9.0, 36.0), at + Vec3::new(8.0, 20.0, -60.0), 62.0),
         "forge" => (at + Vec3::new(14.0, 9.0, 36.0), at + Vec3::new(0.0, 20.0, -60.0), 64.0),
         "cloud" => (at + Vec3::new(-14.0, 14.0, 36.0), at + Vec3::new(9.0, 8.0, -60.0), 66.0),
@@ -80,7 +84,6 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
 pub fn raise(name: &str, scenery: &mut Scenery, skies: &mut Assets<IdeaMaterial>, commands: &mut Commands, root: Entity) -> Vec3 {
     let mut set = Set { scenery, commands, root, dice: Dice(9) };
     match name {
-        "drum" => set.drum(skies),
         "tether" => set.tether(skies),
         "forge" => set.forge(skies),
         _ => set.cloud(skies),
@@ -159,72 +162,6 @@ impl Set<'_, '_, '_, '_> {
         let half = Vec3::new(size[0] / 2.0, 0.0, size[1] / 2.0);
         let ends = (at - half, at + half + Vec3::Y * size[2]);
         self.scenery.workshop.arena(self.commands, self.root, [ends].into_iter());
-    }
-
-    fn drum(&mut self, skies: &mut Assets<IdeaMaterial>) -> Vec3 {
-        // The lamp is overhead, a little ahead.
-        let sun = Vec3::new(-0.42, 0.62, -0.5).normalize();
-        self.sky(skies, sun, 1.0);
-        for i in -8..=8 {
-            for j in -17..=3 {
-                let kind = if i % 3 == 0 { "deck_b" } else { "deck_a" };
-                let x = i as f32 * 120.0;
-                // The ground curves up on both sides.
-                let turn = x / 3200.0;
-                let at = Vec3::new(turn.sin() * 3200.0, 3200.0 * (1.0 - turn.cos()), j as f32 * 120.0);
-                self.colony(kind, Transform::from_translation(at).with_rotation(Quat::from_rotation_z(turn)));
-            }
-        }
-        // Avenues: the taller the further from the one you are in.
-        let sizes = [
-            [56.0, 56.0, 150.0],
-            [56.0, 56.0, 112.0],
-            [80.0, 80.0, 240.0],
-            [56.0, 56.0, 95.0],
-            [90.0, 90.0, 170.0],
-            [90.0, 90.0, 128.0],
-            [120.0, 120.0, 210.0],
-            [70.0, 70.0, 120.0],
-            [60.0, 60.0, 82.0],
-            [140.0, 100.0, 150.0],
-        ];
-        for i in -7..=7_i32 {
-            for j in -15..=1_i32 {
-                if i == 0 || (i.abs() == 5) || self.dice.unit() < 0.1 {
-                    continue;
-                }
-                let size = sizes[(self.dice.unit() * 9.99) as usize];
-                let x = i as f32 * 128.0 + i.signum() as f32 * -14.0;
-                let turn: f32 = x / 3200.0;
-                let at = Vec3::new(turn.sin() * 3200.0, 3200.0 * (1.0 - turn.cos()), j as f32 * 132.0 - 40.0);
-                self.block(size, at);
-                if size[2] > 160.0 && self.dice.unit() < 0.7 {
-                    self.block([56.0, 56.0, 95.0], at + Vec3::Y * size[2]);
-                    self.block([24.0, 24.0, 130.0], at + Vec3::Y * (size[2] + 95.0));
-                }
-            }
-        }
-        for (x, z, y) in [(0.0, -330.0, 64.0), (0.0, -900.0, 120.0), (0.0, -1500.0, 96.0)] {
-            self.block([240.0, 36.0, 10.0], Vec3::new(x, y, z));
-        }
-        for z in [-2300.0, -1650.0] {
-            self.colony(
-                "spoke",
-                Transform::from_xyz(if z < -2000.0 { 900.0 } else { -1080.0 }, 130.0, z).with_scale(Vec3::new(1.0, 1.4, 1.0)),
-            );
-        }
-        let light = Light {
-            sun,
-            color: Color::srgb(1.0, 0.76, 0.52),
-            lux: 7_500.0,
-            fill: (Vec3::new(0.7, 0.4, 0.6).normalize(), Color::srgb(0.6, 0.72, 1.0), 1_700.0),
-            haze: Some(DistanceFog {
-                color: Color::linear_rgb(0.5, 0.29, 0.17),
-                falloff: FogFalloff::Exponential { density: 0.00012 },
-                ..default()
-            }),
-        };
-        self.light(light, |way| Vec3::new(0.36, 0.25, 0.17) * (0.5 + 0.5 * way.y) + Vec3::new(0.14, 0.12, 0.11), 2600.0)
     }
 
     fn tether(&mut self, skies: &mut Assets<IdeaMaterial>) -> Vec3 {

@@ -85,6 +85,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **drum**: a city inside a turning colony. The land closes 6 km overhead, with a lamp down the middle of it.
+  Fight in the streets, on the roofs, or over them. A **hole in the hull** in the square opens every 22 seconds. Lamps
+  flash round it for a moment first, and then the air rushes out: it drags in whatever flies, and bends missiles off
+  their way. Walking mechs are only pulled along a little, so land, or put a building in between.
 
 ## Build a mech
 

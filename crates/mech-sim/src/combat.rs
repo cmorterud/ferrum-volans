@@ -431,6 +431,9 @@ impl World {
         flying.retain_mut(|projectile| {
             projectile.age += 1;
             if projectile.weapon == Weapon::Missile {
+                if let Some(breach) = &self.arena.breach {
+                    projectile.velocity = projectile.velocity + breach.bend(self.tick, projectile.position);
+                }
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());

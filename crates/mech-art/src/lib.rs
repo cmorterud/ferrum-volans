@@ -43,9 +43,9 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "models/shipfall.glb"
+            "models/shipfall.glb" "models/drum.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
-            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl"
+            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -53,6 +53,10 @@ impl Plugin for ArtPlugin {
             "textures/earth_day.jpg" "textures/earth_clouds.jpg"
             "textures/ice_maps.png" "textures/ice_normal.png" "textures/giant.jpg" "textures/rings.png"
             "textures/steam.png" "textures/vent.png" "textures/vent_glow.png"
+            "textures/stone_color.png" "textures/stone_normal.png" "textures/stone_orm.png"
+            "textures/glass_color.png" "textures/glass_normal.png" "textures/glass_orm.png" "textures/glass_glow.png"
+            "textures/facade_color.png" "textures/facade_orm.png" "textures/road_color.png" "textures/lawn_color.png"
+            "textures/land.jpg" "textures/clouds.png"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -64,13 +68,15 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::FrostMaterial>::default(),
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
+            MaterialPlugin::<places::drum::DrumMaterial>::default(),
+            MaterialPlugin::<places::drum::GaleMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
-        .add_systems(Update, (models::prepare, shadows::take_over, places::blow))
+        .add_systems(Update, (models::prepare, shadows::take_over, places::blow, places::drum::pull))
         .add_systems(PostUpdate, scars::upload);
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));

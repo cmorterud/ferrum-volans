@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod drum;
 pub mod shipfall;
 
 use crate::colony;
@@ -25,6 +26,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A city inside a turning colony, with a hole torn in the hull under it.
+    Drum,
 }
 
 impl Place {
@@ -33,6 +36,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Drum => (Some("drum.glb"), &drum::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -45,14 +49,15 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Drum => drum::sun(),
         }
     }
 }
 
 /// A place's own material for one of the names in its models, if it has one. The colony's paints
 /// are there as well, and are in `surfaces.rs`.
-pub(crate) fn paint(_name: &str, _textures: &Textures) -> Option<StandardMaterial> {
-    None
+pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
+    drum::paint(name, textures)
 }
 
 /// The name of a picture in `assets/textures`, and what is in it.
@@ -73,6 +78,7 @@ pub struct Arena {
     pub half: f32,
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
+    pub breach: Option<Breach>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -102,6 +108,13 @@ pub struct Vent {
     pub at: Vec3,
     pub radius: f32,
     pub height: f32,
+}
+
+/// A hole in the ground that pulls in the air, and what is in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Breach {
+    pub at: Vec3,
+    pub radius: f32,
 }
 
 /// A vent's column of steam. The game says how hard it blows.
@@ -176,13 +189,15 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    drums: ResMut<'w, Assets<drum::DrumMaterial>>,
+    gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents } = arena;
+        let Arena { half, blocks, vents, breach } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -193,6 +208,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
         };
         commands.insert_resource(backdrop);
     }

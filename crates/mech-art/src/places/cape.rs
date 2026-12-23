@@ -272,7 +272,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
 }
 
 /// Puts up one of the place's own models, and says whether there is one by that name.
-fn stand(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &str, at: Transform) -> bool {
+pub(super) fn stand(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &str, at: Transform) -> bool {
     let Some(pieces) = scenery.workshop.pieces(name) else { return false };
     for (mesh, slot) in pieces {
         let paint = scenery.workshop.paint(&slot);

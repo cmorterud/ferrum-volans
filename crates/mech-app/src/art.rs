@@ -111,6 +111,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Gravamen => Place::Gravamen,
         mech_sim::Place::Candlemas => Place::Candlemas,
         mech_sim::Place::Bulkhead => Place::Bulkhead,
+        mech_sim::Place::Spaceport => Place::Spaceport,
     }
 }
 
@@ -1448,6 +1449,18 @@ mod tests {
         for name in ["hall_boats", "hall_engines", "hall_well", "hall_window", "bulkhead", "leaf", "girder", "plate_a", "plate_b"]
         {
             assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
+        }
+        let site = names("spaceport.glb");
+        let launch = mech_sim::World::for_mission(mech_sim::MissionKind::Liftoff, default(), default(), default());
+        for name in descent::sections(&launch).iter().map(|section| section.name).chain(["clamps", "crane"]) {
+            assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
+        }
+        for name in blocks(&launch.arena)
+            .iter()
+            .filter(|block| !places::spaceport::is_rock(block))
+            .map(|block| places::spaceport::part_name(block.size()))
+        {
+            assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

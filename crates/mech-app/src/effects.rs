@@ -6,8 +6,8 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
-use crate::candlemas;
 use crate::look::{Plain, plain_shows};
+use crate::mission;
 use crate::outrush;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
@@ -349,7 +349,7 @@ fn specks(
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
     // The camera out there doesn't fly along with anybody.
-    let velocity = if candlemas::is_outside(&sim) || outrush::is_closing(&sim) { Vec3::ZERO } else { shown.player().velocity };
+    let velocity = if mission::is_outside(&sim) || outrush::is_closing(&sim) { Vec3::ZERO } else { shown.player().velocity };
     let speed = velocity.length();
     let along = velocity.normalize_or(Vec3::Z);
     let turn = Quat::from_rotation_arc(Vec3::Z, along);
@@ -474,7 +474,7 @@ fn rumble(
             EventKind::Reprisal => (1.0, 1.0, 0.6),
             EventKind::Rammed { .. } | EventKind::Slammed { .. } => (1.0, 1.0, 0.45),
             EventKind::Staggered => (1.0, 1.0, 0.5),
-            EventKind::Struck { .. } => (1.0, 1.0, 0.7),
+            EventKind::Struck { .. } | EventKind::Backwash { .. } => (1.0, 1.0, 0.7),
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),
             _ => continue,
         };

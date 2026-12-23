@@ -160,7 +160,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else {
         let lies = near.r * 0.5 + far.r * 0.62 + 0.18 * near.b - 0.92 + up * frost.shallow.w;
         let snow = smoothstep(0.0, 0.62, lies);
-        let color = mix(pbr.material.base_color.rgb, vec3(0.62, 0.68, 0.75), snow * 0.85);
+        // In a desert it is sand that settles.
+        let settled = select(vec3(0.62, 0.68, 0.75), frost.shallow.rgb, frost.shallow.r > 0.0);
+        let color = mix(pbr.material.base_color.rgb, settled, snow * 0.85);
         pbr.material.base_color = vec4(color, 1.0);
         pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, 0.85, snow);
         pbr.material.metallic *= 1.0 - snow;

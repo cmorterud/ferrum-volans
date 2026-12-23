@@ -41,7 +41,7 @@ pub struct Fixture {
     pub kind: FixtureKind,
     /// The middle of its foot.
     pub position: Vec3Fp,
-    /// Only what falls away with its ship moves.
+    /// None of them moves so far.
     pub velocity: Vec3Fp,
     /// Which way is ahead of it. It shoots at nothing behind.
     pub yaw: u16,
@@ -109,8 +109,8 @@ impl FixtureKind {
             Self::Needle | Self::Scythe | Self::Rake => (9, 18, 10),
             Self::Generator => (20, 36, 18),
             Self::Lamp => (34, 60, 30),
-            Self::Drive => (50, 144, 72),
-            Self::Heart => (70, 150, 75),
+            Self::Drive => (100, 290, 168),
+            Self::Heart => (110, 220, 110),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }

@@ -100,7 +100,10 @@ fn the_ship_can_be_flown_through_and_dodging_is_worth_it() {
         dodging += armor;
         straight += fly_through(seed, true).1;
     }
-    assert!(dodging > straight + fp_int(3_000), "{dodging} and {straight}");
+    // Whoever doesn't dodge takes at least a quarter more on the way.
+    let whole = perigee().mechs[0].armor * 8;
+    let lost = |left: Fp| (whole - left).to_num::<i64>();
+    assert!(lost(straight) * 4 > lost(dodging) * 5, "{dodging} and {straight} left of {whole}");
 }
 
 #[test]
@@ -147,7 +150,7 @@ fn it_only_ever_falls_and_in_the_end_it_strikes() {
 /// The player past the first goals, with these drives gone already.
 fn after(drives: &[usize]) -> World {
     let mut world = perigee();
-    world.mechs[0].position = Vec3Fp::ints(0, 420, -1_250);
+    world.mechs[0].position = Vec3Fp::ints(0, 1_120, -1_200);
     wait(&mut world, 2, Input::default(), |_| {});
     let first = drive(&world, 0);
     for index in drives {
@@ -168,20 +171,21 @@ fn whole(world: &World, name: &str) -> usize {
 #[test]
 fn it_breaks_up_piece_by_piece() {
     let count = |world: &World| {
-        ["stern", "rampart", "gallery", "prow", "engine", "wing_in", "wing_out", "arch"].map(|name| whole(world, name))
+        ["stern", "rampart", "gallery", "prow", "engine", "wing_in", "wing_out", "arch", "brow", "tusk"]
+            .map(|name| whole(world, name))
     };
-    assert_eq!(count(&perigee()), [1, 4, 2, 1, 4, 2, 2, 1]);
+    assert_eq!(count(&perigee()), [1, 4, 2, 1, 4, 2, 2, 1, 2, 4]);
     // Two outer ones, or both of one side. Either way the stern and what was in front of it are gone too.
-    assert_eq!(count(&after(&[0, 3])), [0, 2, 2, 1, 2, 2, 0, 1]);
-    assert_eq!(count(&after(&[0, 1])), [0, 2, 2, 1, 2, 1, 1, 1]);
+    assert_eq!(count(&after(&[0, 3])), [0, 2, 2, 1, 2, 2, 0, 1, 2, 4]);
+    assert_eq!(count(&after(&[0, 1])), [0, 2, 2, 1, 2, 1, 1, 1, 2, 4]);
     let world = after(&[0, 1, 2, 3]);
-    assert_eq!(count(&world), [0; 8]);
+    assert_eq!(count(&world), [0, 0, 0, 0, 0, 0, 0, 0, 2, 4], "its head falls on");
     assert!(world.chunks().count() > 20 && world.plumes().count() == 0);
-    // Nothing stands on what is not there any more, but on the heart.
+    // Nothing stands on what is not there any more, but on the head.
     let guns = world.fixtures().iter().filter(|fixture| fixture.standing() && fixture.kind.is_gun());
     assert!(guns.clone().count() > 5);
     for gun in guns {
-        assert!(gun.position.z < -900 || gun.position.z > 2_400, "{:?} at {:?}", gun.kind, gun.position);
+        assert!(gun.position.z < -1_400 || gun.position.z > 5_100, "{:?} at {:?}", gun.kind, gun.position);
     }
 }
 
@@ -189,7 +193,7 @@ fn it_breaks_up_piece_by_piece() {
 fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     let mut world = perigee();
     let shoots = Input { buttons: Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA), ..Input::default() };
-    world.mechs[0].position = Vec3Fp::ints(220, 400, 2_600);
+    world.mechs[0].position = Vec3Fp::ints(380, 1_100, 5_200);
     let walls = |world: &World| {
         let props = world.arena.props().iter().zip(&world.props);
         props.filter(|(prop, state)| prop.kind == PropKind::Section && !state.broken).count()
@@ -210,44 +214,78 @@ fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     assert!(world.mechs[0].armor < armor);
 }
 
+/// The player in front of the falling head, with the great cannon. It hangs where it is put.
+fn armed(mech: Loadout) -> World {
+    let mut world = after(&[0, 1, 2, 3]);
+    world.mechs[0].loadout = mech;
+    world.mission.as_mut().unwrap().fall.as_mut().unwrap().left = 60 * 90;
+    let cannon = world.great_cannon().expect("it waits for somebody");
+    assert!(!world.has_great_shot());
+    hang(&mut world, cannon, 1, Input::default());
+    assert!(world.has_great_shot() && world.great_cannon().is_none());
+    world
+}
+
+/// Steps with the player held in one place, so that only where that is counts.
+fn hang(world: &mut World, at: Vec3Fp, ticks: u32, input: Input) {
+    for _ in 0..ticks {
+        world.mechs[0].position = at;
+        world.mechs[0].velocity = Vec3Fp::ZERO;
+        wait(world, 1, input, |_| {});
+    }
+}
+
+/// Straight in front of the shaft, and looking down it.
+const IN_FRONT: Vec3Fp = Vec3Fp::ints(0, 1_090, -5_300);
+const ASTERN: Input = Input { move_forward: 0, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::CANNON };
+
 #[test]
 fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {
     for (name, mech) in mechs() {
-        let mut world = after(&[0, 1, 2, 3]);
-        world.mechs[0].loadout = mech;
-        world.mission.as_mut().unwrap().fall.as_mut().unwrap().left = 60 * 90;
-        // Behind the heart, looking at it.
-        let near = |world: &mut World| {
-            world.mechs[0].position = Vec3Fp::ints(0, 450, -4_800);
-            world.mechs[0].velocity = Vec3Fp::ZERO;
-        };
-        while !world.has_great_shot() {
-            near(&mut world);
-            wait(&mut world, 1, Input::default(), |_| {});
-        }
-        let heart = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Heart).unwrap();
-        let looks = Input::default();
-        let pulls = Input { buttons: Buttons::CANNON, ..looks };
+        let mut world = armed(mech);
+        let looks = Input { buttons: Buttons::default(), ..ASTERN };
         // Let go too early nothing comes of it.
-        for (input, ticks) in [(pulls, 120), (looks, 200)] {
-            for _ in 0..ticks {
-                near(&mut world);
-                wait(&mut world, 1, input, |_| {});
-            }
-        }
+        hang(&mut world, IN_FRONT, 120, ASTERN);
+        assert!(world.mission.as_ref().unwrap().shot.charge > 0, "{name}");
+        hang(&mut world, IN_FRONT, 200, looks);
         let shot = world.mission.as_ref().unwrap().shot;
         assert!(shot.charge == 0 && shot.burning == 0, "{name}: {shot:?}");
-        assert_eq!(world.fixtures()[heart].armor, 1_000, "{name}");
         let mut ticks = 0;
         while world.mission.as_ref().unwrap().outcome.is_none() {
-            near(&mut world);
             let full = world.mission.as_ref().unwrap().shot.charge == 1;
-            wait(&mut world, 1, if full { looks } else { pulls }, |_| {});
+            hang(&mut world, IN_FRONT, 1, if full { looks } else { ASTERN });
             ticks += 1;
             assert!(ticks < 60 * 40, "{name}: {:?}", world.mission.as_ref().unwrap().shot);
         }
         assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Won), "{name}");
+        // And then all of the head goes.
+        hang(&mut world, IN_FRONT, 60 * 4, looks);
+        assert_eq!(["hilt", "shank", "brow", "tusk"].map(|name| whole(&world, name)), [0; 4]);
     }
+}
+
+#[test]
+fn the_great_shot_is_only_good_from_straight_in_front() {
+    let gathered = |at: Vec3Fp| {
+        let mut world = armed(Loadout::default());
+        hang(&mut world, at, 200, ASTERN);
+        (world.lined_up(), world.mission.unwrap().shot.charge)
+    };
+    let (sees, full) = gathered(IN_FRONT);
+    // How much there is after 200 ticks depends on how often the guns hit meanwhile.
+    assert!(sees && full > fp_int(1) / 4, "{full}");
+    // To the side, over it, and beside the head itself.
+    for off in [Vec3Fp::ints(700, 0, 0), Vec3Fp::ints(0, 600, 0), Vec3Fp::ints(1_200, 0, 2_600)] {
+        assert_eq!(gathered(IN_FRONT + off), (false, Fp::ZERO), "{off:?}");
+    }
+    // Whoever slips to the side with a full charge burns the armor and not the heart.
+    let mut world = armed(Loadout::default());
+    while world.mission.as_ref().unwrap().shot.charge < 1 {
+        hang(&mut world, IN_FRONT, 1, ASTERN);
+    }
+    let aside = IN_FRONT + Vec3Fp::ints(700, 0, 0);
+    hang(&mut world, aside, 60 * 4, Input { buttons: Buttons::default(), ..ASTERN });
+    assert_eq!(world.mission.as_ref().unwrap().outcome, None);
 }
 
 #[test]
@@ -280,9 +318,10 @@ fn how_it_goes() {
         let lost_at: Vec<_> = (0..5).map(|goal| runs.iter().filter(|(goals, _)| goals.len() == goal).count()).collect();
         let times: Vec<_> = (0..5).map(|goal| (mean(&|(goals, _)| goals[goal] as f32 / 60.0) * 10.0).round() / 10.0).collect();
         println!(
-            "{name}: won {} of {}, lost at each goal {lost_at:?}. When won: goals at {times:?} s, armor left {:.0}, height left {:.0} km",
+            "{name}: won {} of {}, lost at each goal {lost_at:?} ({} of them by its fall). When won: goals at {times:?} s, armor left {:.0}, height left {:.0} km",
             won.len(),
             runs.len(),
+            runs.iter().filter(|(_, world)| mission(world).fall.unwrap().left == 0).count(),
             mean(&|(_, world)| world.mechs[0].armor.to_num()),
             mean(&|(_, world)| mission(world).fall.unwrap().height().to_num()),
         );
@@ -296,7 +335,8 @@ fn a_blade_makes_way_for_the_great_shot() {
     wait(&mut world, 1, draws, |_| {});
     let mut lit = false;
     while !world.has_great_shot() {
-        world.mechs[0].position = Vec3Fp::ints(0, 450, -4_800);
+        // On the way to the cannon, and then there.
+        world.mechs[0].position = if lit { IN_FRONT } else { Vec3Fp::ints(1_400, 1_090, -4_800) };
         world.mechs[0].blade.heat = Fp::ZERO;
         wait(&mut world, 1, Input::default(), |_| {});
         lit |= world.mechs[0].blade.lit();

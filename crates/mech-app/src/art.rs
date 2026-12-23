@@ -15,6 +15,7 @@ use crate::design::{Design, Designs, Paint, SIDES};
 use crate::editor::{Editor, Pose, Stage};
 use crate::firebrand::swing_of;
 use crate::fortress;
+use crate::great_cannon;
 use crate::light;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
@@ -1013,6 +1014,13 @@ fn pose(
         }
         fly(&mut act.drive.drones, &sim, *index, shown.position, 1.0 - fixed.overstep_fraction(), seconds);
         send(&mut act.drive, &sim, everybody, *index, 1.0 - fixed.overstep_fraction(), seconds);
+        if *index == PLAYER
+            && let Some((way, kick)) = great_cannon::held(&sim, fixed.overstep_fraction())
+        {
+            (act.drive.finisher, act.drive.kick) = (Some(way), kick);
+        } else {
+            act.drive.finisher = None;
+        }
         body.drive = act.drive;
         body.grounded = mech.grounded;
         body.turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
@@ -1344,7 +1352,11 @@ mod tests {
         }
         let gravamen = names("gravamen.glb");
         let sections = descent::sections(&descent::mission());
-        for name in sections.iter().map(|section| section.name).chain(["drive", "heart", "chunk_a", "chunk_b"]) {
+        for name in
+            sections.iter().map(|section| section.name).chain(["drive", "heart", "chunk_a", "chunk_b", "great_cannon", "sled"])
+        {
+            // The left one of a pair is the right one in a mirror.
+            let name = name.trim_end_matches("_left");
             assert!(gravamen.contains(&format!("\"{name}\"")), "art/blender/gravamen.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.

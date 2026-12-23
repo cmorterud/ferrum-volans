@@ -117,7 +117,7 @@ pub fn showing(place: Place) -> Showing {
         },
         Place::Gravamen => Showing {
             name: "The Gravamen",
-            about: "A fortress ship three kilometres long, on its way down to Earth.",
+            about: "A fortress ship nine kilometres long, on its way down to Earth.",
             from: Vec3::new(-1_250.0, 1_010.0, 3_300.0),
             to: Vec3::new(-60.0, 330.0, 600.0),
             picture: include_bytes!("../../assets/places/gravamen.jpg"),
@@ -151,7 +151,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Perigee => Briefing {
             name: "Perigee",
-            about: "A fortress three kilometres long is falling to Earth. Fly in through its stern and out at its bow, break the four drives that push it down, and shoot what is left of it apart before it lands.",
+            about: "A fortress nine kilometres long is falling to Earth. Fly in through its stern and out at its bow, and break the four drives that push it down. Then get ahead of what is left, take the great cannon that waits there, and shoot it down from straight in front.",
         },
     }
 }

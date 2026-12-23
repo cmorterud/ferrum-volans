@@ -7,8 +7,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Blow, Bot, Current, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge,
-    TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
+    Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
+    Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -430,9 +430,8 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let light = sim.light_before.iter().zip(sim.light());
     let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
     let fixed = sim.world.fixtures().iter().map(|fixture| {
-        // Those on the heart of a falling ship fall with it.
-        let was = fixture.position - fixture.velocity.scaled(Fp::ONE / TICKS_PER_SECOND);
-        [was, fixture.position].map(|at| (at, fixture.velocity, fixture.yaw))
+        // None of them moves.
+        [(fixture.position, fixture.velocity, fixture.yaw); 2]
     });
     shown.0.extend(full.chain(light).chain(fixed).map(|[from, to]| {
         // The short way round.

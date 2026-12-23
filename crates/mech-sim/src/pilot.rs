@@ -53,8 +53,7 @@ impl Pilot {
         match mission.kind.goals()[mission.goal].objective {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
-            // Over it, so that it can be seen.
-            Objective::Catch(_) => self.burn_to(world, mission.heart + Vec3Fp::up(fp_int(330)), true),
+            Objective::Take(_) => self.overtake(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
@@ -110,11 +109,31 @@ impl Pilot {
         self.burn_to(world, next.unwrap_or(gravamen::WAY[5]), at.z > gravamen::WAY[0].z + fp_int(500))
     }
 
+    /// Past the falling head on the side it is on, and then to what waits in front of it.
+    fn overtake(&mut self, world: &World) -> Input {
+        let at = world.mechs[0].position;
+        let (wide, ahead) = gravamen::HEAD;
+        let wide = fp_int(wide + 330);
+        let past = at.z < fp_int(ahead + 500);
+        let side = if at.x < 0 { -wide } else { wide };
+        let goal = if past {
+            gravamen::CANNON
+        } else if at.x.abs() < wide - fp_int(120) && at.z > -1_500 {
+            // Out to the side first.
+            Vec3Fp { x: side, z: at.z - fp_int(500), ..gravamen::CANNON }
+        } else {
+            Vec3Fp { x: side, z: fp_int(ahead), ..gravamen::CANNON }
+        };
+        self.burn_to(world, goal, true)
+    }
+
     /// Gathers for the great shot with its eyes on the heart, steps out of the way of what is about to burn, and
     /// lets go when it is full.
     fn end_it(&mut self, world: &World) -> Input {
         let (mech, mission) = (&world.mechs[0], world.mission.as_ref().expect("it has the shot"));
-        let way = mission.heart + Vec3Fp::up(fp_int(75)) - (mech.position + Vec3Fp::up(fp_int(20)));
+        let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart).expect("it has one").muzzle();
+        let off = mech.position - heart;
+        let way = -(off + Vec3Fp::up(fp_int(20)));
         let most = turn_per_tick(fp_int(150));
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);
         let pitch = i32::from(angle_of(way.flat().length(), way.y) as i16);
@@ -123,7 +142,16 @@ impl Pilot {
         if mission.shot.charge < Fp::ONE {
             input.buttons = input.buttons.with(Slot::RightHand.button());
         }
-        input.move_right = if (world.tick / 100).is_multiple_of(2) { 127 } else { -127 };
+        // From side to side, but always in front of it. It looks astern, so its right is toward -x.
+        input.move_right = match off.x {
+            x if x > 90 => 127,
+            x if x < -90 => -127,
+            _ if (world.tick / 100).is_multiple_of(2) => 127,
+            _ => -127,
+        };
+        if off.y.abs() > 140 {
+            input.buttons = input.buttons.with(if off.y < 0 { Buttons::JUMP } else { Buttons::HOVER });
+        }
         self.looks_in = self.looks_in.saturating_sub(1);
         if !self.stubborn && self.looks_in == 0 && mech.quick_cooldown == 0 && nearly_on(world, 0) {
             self.looks_in = 50;
@@ -187,7 +215,7 @@ impl Pilot {
             cost += fp_int(300) - share * 100;
         }
         let high = mech.position.y + line.y;
-        if if world.arena.space.is_some() { !(fp_int(120)..fp_int(800)).contains(&high) } else { high > 260 } {
+        if if world.arena.space.is_some() { !(fp_int(420)..fp_int(1_800)).contains(&high) } else { high > 260 } {
             cost += fp_int(30);
         }
         if crate::fall::in_the_way(world, mech.middle(), line, fp_int(9)) {

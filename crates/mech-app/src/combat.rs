@@ -11,6 +11,7 @@ use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
 use crate::firebrand::{self, Edges};
+use crate::great_cannon;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
@@ -664,6 +665,9 @@ type Guns<'w, 's> = Query<'w, 's, (&'static Drawn, &'static Body)>;
 fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Look, guns: &Guns) -> Vec3 {
     let drawn = guns.iter().find(|(drawn, _)| drawn.mech == index && look.shown == Style::Art && slot.other_hand().is_some());
     let mech = &world.mechs[index];
+    if index == PLAYER && slot == Slot::RightHand && world.holds_great_cannon() {
+        return drawn.map_or_else(|| shown + Vec3::Y * 9.0, |(_, body)| great_cannon::muzzle(body));
+    }
     drawn.map_or_else(|| vec3(mech.muzzle(slot)) - vec3(mech.position) + shown, |(_, body)| body.gun(slot == Slot::LeftHand).0)
 }
 
@@ -1518,6 +1522,7 @@ pub(crate) fn draw(
     lines::draw(&lines, |unit| sides.right_hand(unit).hot, now, view, &mut glow, &mut smoke);
     tempest::draw(&tempest, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     if sim.world.has_great_shot() {
+        barrage::lane(&sim.world, fixed.overstep_fraction(), view, &mut glow);
         let from = muzzle(&sim.world, PLAYER, Slot::RightHand, shown.player().position, &look, &guns);
         barrage::great_shot(&sim.world, from, fixed.overstep_fraction(), view, &mut glow);
     }

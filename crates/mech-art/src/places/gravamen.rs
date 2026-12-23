@@ -17,7 +17,7 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     platform::collections::HashMap,
     prelude::*,
@@ -66,10 +66,6 @@ pub struct Descent {
     pub gone: Vec<Option<f32>>,
     /// Which of the drives still burn.
     pub burns: Vec<bool>,
-    /// The foot of the heart, and how fast it falls by itself, from 0 to 1.
-    pub heart: Vec3,
-    pub falls: f32,
-    pub heart_stands: bool,
     /// How far the fall has been stopped, from 0 to 1.
     pub saved: f32,
     /// Burning pieces: their middles and half their sizes.
@@ -102,7 +98,7 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
     Some(match name {
         "grave" => works(t, Vec3::new(0.175, 0.19, 0.222), 0.62, 0.45),
         "grave_dark" => works(t, Vec3::new(0.07, 0.077, 0.095), 0.64, 0.5),
-        "grave_pale" => works(t, Vec3::new(0.33, 0.352, 0.395), 0.62, 0.3),
+        "grave_pale" => works(t, Vec3::new(0.25, 0.268, 0.305), 0.6, 0.35),
         "grave_trim" => works(t, Vec3::new(0.56, 0.33, 0.1), 0.6, 0.55),
         "grave_lit" => lit(Vec3::new(2.5, 1.55, 0.68)),
         "grave_hot" => lit(Vec3::new(9.0, 2.5, 0.55)),
@@ -187,11 +183,23 @@ impl Material for PlasmaMaterial {
 }
 
 /// Everything of one section, which moves when that breaks away.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(crate) struct Piece {
     section: usize,
     home: Transform,
+    /// Which side of the ship it is on, -1 or 1, or 0 for what lies across it.
+    side: f32,
+    /// How much further than others it is thrown to that side.
+    wide: f32,
+    /// It is a fire round more than this section.
+    whole: bool,
 }
+
+/// The great cannon that ends the mission, and what brings it. The game says where they are.
+#[derive(Component)]
+pub struct GreatCannon;
+#[derive(Component)]
+pub struct Sled;
 
 /// What a fire goes by.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -205,13 +213,16 @@ pub(crate) enum Fire {
     Drive {
         drive: usize,
     },
-    Heart,
     Chunk(usize),
 }
 
 /// A burning piece of the ship, by its place in the list.
 #[derive(Component)]
 pub(crate) struct Chunk(usize);
+
+/// The sparks right ahead of the ship. Further back they would be inside it.
+#[derive(Component)]
+pub(crate) struct Before;
 
 /// The light that comes from ahead: blue from Earth at first, and at the end from the fire at the bow.
 #[derive(Component)]
@@ -226,6 +237,9 @@ struct Falling {
 
 /// How fast sparks go by, in metres a second.
 const SPEED: f32 = 1_900.0;
+/// How high the ship's axis is, and how far ahead its face, as in crates/mech-sim/src/places/gravamen.rs.
+const LEVEL: f32 = 1_100.0;
+const FACE: f32 = -3_800.0;
 
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
@@ -243,17 +257,22 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     });
     heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky.clone());
     lights(commands, parent);
-    let sparks = scenery.streaks.add(StreakMaterial { rush: Vec4::new(SPEED, 1.0, 0.0, 0.0) });
-    commands.spawn((
-        Mesh3d(scenery.workshop.meshes.add(embers())),
-        MeshMaterial3d(sparks.clone()),
-        // Where they are is up to the shader.
-        NoFrustumCulling,
-        NotShadowCaster,
-        NotShadowReceiver,
-        Transform::default(),
-        ChildOf(parent),
-    ));
+    let sparks = scenery.streaks.add(StreakMaterial { rush: Vec4::new(SPEED, 1.0, 0.0, LEVEL) });
+    for before in [false, true] {
+        let mut some = commands.spawn((
+            Mesh3d(scenery.workshop.meshes.add(embers(before))),
+            MeshMaterial3d(sparks.clone()),
+            // Where they are is up to the shader.
+            NoFrustumCulling,
+            NotShadowCaster,
+            NotShadowReceiver,
+            Transform::default(),
+            ChildOf(parent),
+        ));
+        if before {
+            some.insert((Before, Visibility::Hidden));
+        }
+    }
     commands.insert_resource(Falling { sky, sparks });
 
     let mut plasma = |hot: Vec3, thin: Vec3, near: f32, grain: [f32; 4]| {
@@ -267,22 +286,31 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
     let mut hoses: HashMap<(&'static str, bool), Vec<Handle<Mesh>>> = HashMap::default();
     for (index, section) in arena.sections.iter().enumerate() {
+        let middles = section.blocks.iter().map(|(min, max)| section.at.transform_point((min + max) / 2.0).x);
+        let middle = middles.sum::<f32>() / section.blocks.len().max(1) as f32;
+        let side = if middle.abs() < 60.0 { 0.0 } else { middle.signum() };
+        let home = Piece {
+            section: index,
+            home: section.at,
+            side,
+            wide: if in_the_head(section.name) { 5.0 } else { 1.0 },
+            whole: false,
+        };
         put(scenery, commands, parent, section.name, section.at, |piece| {
-            piece.insert(Piece { section: index, home: section.at });
+            piece.insert(home);
         });
         // The air always streams the same way, whichever way round the section stands.
         let turned = section.at.rotation.angle_between(Quat::IDENTITY) > 1.0;
         let made = hoses.entry((section.name, turned)).or_insert_with(|| {
-            let burning = section.blocks.iter().filter(|(min, max)| burns_round(section.name) && burns(*max - *min));
-            let hoses = burning.map(|&(min, max)| {
+            let hoses = burning(section.name, turned, &section.blocks).into_iter().map(|(min, max, open)| {
                 let middle = section.at.rotation * ((min + max) / 2.0);
-                scenery.workshop.meshes.add(hose((max - min) / 2.0).translated_by(middle))
+                scenery.workshop.meshes.add(hose((max - min) / 2.0, open).translated_by(middle))
             });
             hoses.collect()
         });
         for mesh in made.iter() {
             commands.spawn((
-                Piece { section: index, home: section.at },
+                Piece { whole: matches!(section.name, "brow" | "shank"), ..home },
                 Fire::Air { section: index, share: in_the_wind(section.name) },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(air.clone()),
@@ -304,7 +332,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
                 Mesh3d(mesh),
                 MeshMaterial3d(paint.clone()),
                 MeshTag::new(1023),
-                Transform::from_translation(plume.from - Vec3::Z * 26.0).with_scale(reach * size),
+                Transform::from_translation(plume.from - Vec3::Z * 52.0).with_scale(reach * size),
                 NotShadowCaster,
                 NotShadowReceiver,
                 ChildOf(parent),
@@ -325,7 +353,6 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             ChildOf(parent),
         ));
     };
-    flame(Fire::Heart, Vec3::new(1.0, 1.0, 1.0));
     for index in 0..CHUNKS {
         flame(Fire::Chunk(index), Vec3::ONE);
     }
@@ -334,6 +361,12 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             piece.insert((Chunk(index), Visibility::Hidden));
         });
     }
+    put(scenery, commands, parent, "great_cannon", Transform::default(), |piece| {
+        piece.insert((GreatCannon, Visibility::Hidden));
+    });
+    put(scenery, commands, parent, "sled", Transform::default(), |piece| {
+        piece.insert((Sled, Visibility::Hidden));
+    });
 
     let probe = heavens::probe(|way| {
         let toward = way.dot(earth());
@@ -351,7 +384,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 }
 
 /// As many as there are models for.
-const CHUNKS: usize = 30;
+const CHUNKS: usize = 44;
 
 /// The air, by how much of it burns.
 fn haze(burn: f32) -> DistanceFog {
@@ -361,14 +394,14 @@ fn haze(burn: f32) -> DistanceFog {
         color: Color::linear_rgb(color.x, color.y, color.z),
         directional_light_color: Color::linear_rgb(ahead.x, ahead.y, ahead.z),
         directional_light_exponent: 10.0,
-        falloff: FogFalloff::Exponential { density: 0.000_03 + 0.000_17 * burn * burn },
+        falloff: FogFalloff::Exponential { density: 0.000_02 + 0.000_09 * burn * burn },
     }
 }
 
 fn lights(commands: &mut Commands, parent: Entity) {
     commands.spawn((
         DirectionalLight { color: Color::srgb(1.0, 0.95, 0.88), illuminance: 19_000.0, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1_500.0, ..default() }
+        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 2_400.0, ..default() }
             .build(),
         shadows::layers(),
         Transform::default().looking_to(-sun(), Vec3::Y),
@@ -391,11 +424,20 @@ fn put(
     at: Transform,
     with: impl Fn(&mut EntityCommands),
 ) {
-    let Some(pieces) = scenery.workshop.pieces(name) else {
+    // What is the same in a mirror is only in the file once.
+    let mirrored = name.strip_suffix("_left");
+    let Some(pieces) = scenery.workshop.pieces(mirrored.unwrap_or(name)) else {
         warn!("there is no model of {name}. art/blender/gravamen.py makes them.");
         return;
     };
     for (mesh, slot) in pieces {
+        let mesh = match mirrored {
+            Some(_) => {
+                let other = in_a_mirror(scenery.workshop.meshes.get(&mesh).expect("loaded"));
+                scenery.workshop.meshes.add(other)
+            }
+            None => mesh,
+        };
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
         if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot") {
@@ -407,21 +449,61 @@ fn put(
 
 // Fire -------------------------------------------------------------------------------------------
 
-fn burns_round(name: &str) -> bool {
-    !(name.starts_with("lock") || matches!(name, "picket" | "cradle" | "neck"))
+/// The same mesh, with left and right the other way round.
+fn in_a_mirror(mesh: &Mesh) -> Mesh {
+    let mut mesh = mesh.clone();
+    for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL] {
+        if let Some(VertexAttributeValues::Float32x3(all)) = mesh.attribute_mut(attribute) {
+            all.iter_mut().for_each(|[x, _, _]| *x = -*x);
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x4(all)) = mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT) {
+        all.iter_mut().for_each(|[x, _, _, hand]| (*x, *hand) = (-*x, -*hand));
+    }
+    // Or every triangle would show its back.
+    match mesh.indices_mut() {
+        Some(Indices::U16(all)) => all.as_chunks_mut::<3>().0.iter_mut().for_each(|corners| corners.swap(1, 2)),
+        Some(Indices::U32(all)) => all.as_chunks_mut::<3>().0.iter_mut().for_each(|corners| corners.swap(1, 2)),
+        None => {}
+    }
+    mesh
 }
 
-/// Whether a block is large enough for a fire of its own.
-fn burns(size: Vec3) -> bool {
-    size.x * size.y > 14_000.0
+/// Whether it is part of what falls on when the rest has broken away.
+fn in_the_head(name: &str) -> bool {
+    matches!(name, "hilt" | "shank" | "brow" | "tusk")
+}
+
+/// The boxes of a section that the air burns round, and whether that leaves the middle of their front open.
+/// `turned` is for one that lies the other way.
+fn burning(name: &str, turned: bool, blocks: &[(Vec3, Vec3)]) -> Vec<(Vec3, Vec3, bool)> {
+    let whole = |wide: f32, high: f32, long: f32| {
+        let half = Vec3::new(wide, high, long / 2.0);
+        vec![(-half, half, true)]
+    };
+    match name {
+        // One fire goes round both halves of the head.
+        "brow" | "shank" | "hilt" if turned => Vec::new(),
+        "brow" => whole(620.0, 510.0, 800.0),
+        "shank" => whole(760.0, 620.0, 800.0),
+        "hilt" => Vec::new(),
+        "tusk" => blocks[..1].iter().map(|&(min, max)| (min, max, false)).collect(),
+        "picket" | "neck" | "lock_a" | "lock_b" | "lock_c" => Vec::new(),
+        // Only what is large enough for a fire of its own.
+        _ => {
+            let large = |(min, max): &&(Vec3, Vec3)| (max.x - min.x) * (max.y - min.y) > 90_000.0;
+            blocks.iter().filter(large).map(|&(min, max)| (min, max, false)).collect()
+        }
+    }
 }
 
 /// How much of the air burns round a section that is still in its place: only what meets it first.
 fn in_the_wind(name: &str) -> f32 {
     match name {
+        "brow" | "tusk" => 1.0,
         "wing_in" | "wing_out" | "arch" => 0.85,
-        "engine" => 0.6,
-        "prow" | "prow_left" => 0.5,
+        "engine" | "shank" => 0.6,
+        "prow" | "prow_left" => 0.4,
         _ => 0.0,
     }
 }
@@ -449,15 +531,17 @@ fn tube(rings: &[(f32, f32)], around: usize, at: impl Fn(f32, f32) -> Vec3) -> M
         .with_computed_smooth_normals()
 }
 
-/// The air round a block, which meets its front and streams along it and past its end.
-fn hose(half: Vec3) -> Mesh {
-    let long = half.z * 2.0 + 260.0;
+/// The air round a block, which meets its front and streams along it and past its end. `open` is for a front with
+/// something in its middle that has to be seen.
+fn hose(half: Vec3, open: bool) -> Mesh {
+    let long = half.z * 2.0 + if open { 700.0 } else { 260.0 };
+    let (first, stands_off) = if open { (0.8, 70.0) } else { (0.35, 26.0) };
     let rings: Vec<(f32, f32)> = (0..=9)
         .map(|ring| {
             let share = ring as f32 / 9.0;
             // Round at its front, and a little wider all the way to its end.
-            let wide = if ring == 0 { 0.35 } else { 1.0 + 0.22 * share };
-            (share * share * long - half.z - if ring == 0 { 26.0 } else { 14.0 }, wide)
+            let wide = if ring == 0 { first } else { 1.0 + 0.22 * share };
+            (share * share * long - half.z - if ring == 0 { stands_off } else { stands_off * 0.55 }, wide)
         })
         .collect();
     tube(&rings, 28, |turn, along| {
@@ -493,17 +577,19 @@ fn comet() -> Mesh {
     tube(&rings, 24, |turn, along| Vec3::new(turn.cos(), turn.sin(), along))
 }
 
-/// Sparks that go by, once the air burns. They keep clear of where the ship is.
-fn embers() -> Mesh {
-    const COUNT: usize = 5_000;
+/// Sparks that go by, once the air burns: round where the ship is, or right ahead of it. They are seen from the
+/// ship's axis.
+fn embers(before: bool) -> Mesh {
+    let (count, near, far) = if before { (1_400, 60.0, 1_100.0) } else { (5_000, 480.0, 6_600.0_f32) };
     let mut dice = Dice(83);
     let mut ribbons = Ribbons::default();
     let mut made = 0;
-    while made < COUNT {
-        let off = 330.0 * (dice.unit() * 14.0_f32.ln()).exp();
+    while made < count {
+        let off = near * (dice.unit() * (far / near).ln()).exp();
         let (sin, cos) = (dice.unit() * TAU).sin_cos();
-        let at = Vec3::new(cos * off, 330.0 + sin * off, dice.spread(12.0 * off));
-        if at.x.abs() < 400.0 && (160.0..720.0).contains(&at.y) {
+        let at = Vec3::new(cos * off, sin * off, dice.spread(12.0 * off));
+        let inside = at.x.abs() < 900.0 && (-640.0..840.0).contains(&at.y);
+        if inside != before {
             continue;
         }
         let bright = 0.12 + 0.75 * dice.unit().powi(4);
@@ -525,6 +611,7 @@ fn fall(
     mut streaks: ResMut<Assets<StreakMaterial>>,
     mut ahead: Query<&mut DirectionalLight, With<Ahead>>,
     mut views: Query<(&Transform, &mut DistanceFog), With<Camera3d>>,
+    mut before: Query<&mut Visibility, With<Before>>,
 ) {
     if ahead.is_empty() {
         return;
@@ -545,17 +632,22 @@ fn fall(
             sparks.rush.y = 1.0 - burn;
             sparks.rush.z = view.translation.z;
         }
+        for mut visibility in &mut before {
+            let ahead = burn > 0.01 && view.translation.z < FACE + 200.0;
+            visibility.set_if_neq(if ahead { Visibility::Inherited } else { Visibility::Hidden });
+        }
     }
 }
 
 /// Where a section has got to, so many seconds after it broke away.
-fn adrift(section: usize, home: &Transform, seconds: f32) -> Transform {
-    let mut dice = Dice(section as u32 * 37 + 5);
+fn adrift(piece: &Piece, seconds: f32) -> Transform {
+    let Piece { section, home, side, wide, .. } = piece;
+    let mut dice = Dice(*section as u32 * 37 + 5);
     let t = seconds;
-    let side = if home.translation.x.abs() < 60.0 { dice.spread(0.5) } else { home.translation.x.signum() };
+    let side = if *side == 0.0 { dice.spread(0.5) } else { *side };
     // The air takes hold of it, and what falls on leaves it behind.
     let pull = Vec3::new(side * 2.4, dice.range(1.5, 5.5), dice.range(15.0, 23.0));
-    let push = Vec3::new(side * dice.range(9.0, 17.0), dice.spread(7.0), dice.range(2.0, 9.0));
+    let push = Vec3::new(side * dice.range(13.0, 24.0) * wide, dice.spread(9.0) * wide, dice.range(2.0, 9.0));
     let spin = dice.ball() * 0.055 + Vec3::new(0.03, side * 0.02, side * -0.03);
     let turn = Quat::from_scaled_axis(spin * t * (t / (t + 3.0)));
     Transform { translation: home.translation + push * t + pull * t * t / 2.0, rotation: turn * home.rotation, ..*home }
@@ -575,7 +667,7 @@ fn drift(descent: Res<Descent>, mut pieces: Query<(&Piece, &mut Transform, &mut 
             }
             Some(seconds) => {
                 visibility.set_if_neq(if seconds < LOST { Visibility::Inherited } else { Visibility::Hidden });
-                *place = adrift(piece.section, &piece.home, seconds);
+                *place = adrift(piece, seconds);
             }
         }
     }
@@ -593,10 +685,12 @@ fn burn(
             Fire::Air { section, share } => {
                 let gone = descent.gone.get(section).copied().flatten();
                 if let Some(piece) = piece {
-                    place.translation = adrift(section, &piece.home, gone.unwrap_or_default()).translation;
+                    place.translation = adrift(piece, gone.unwrap_or_default()).translation;
                 }
                 match gone {
                     None => share * burn,
+                    // The one round all of the head goes out as that comes apart.
+                    Some(seconds) if piece.is_some_and(|piece| piece.whole) => share * burn * (1.0 - seconds),
                     Some(seconds) if seconds < LOST => (seconds / 2.5).min(1.0) * (0.3 + 0.4 * burn) * (1.0 - seconds / LOST),
                     _ => 0.0,
                 }
@@ -604,12 +698,6 @@ fn burn(
             Fire::Drive { drive } => {
                 let flicker = 0.93 + 0.07 * (time.elapsed_secs() * 23.0 + drive as f32 * 2.0).sin();
                 if descent.burns.get(drive).copied().unwrap_or(false) { flicker } else { 0.0 }
-            }
-            Fire::Heart => {
-                // It is 76 m from its foot to its middle.
-                place.translation = descent.heart + Vec3::Y * 76.0;
-                place.scale = Vec3::new(92.0, 92.0, 60.0 + 60.0 * descent.falls);
-                if descent.heart_stands { (descent.falls * 1.5).min(1.0) * burn } else { 0.0 }
             }
             Fire::Chunk(index) => match descent.chunks.get(index) {
                 Some(&(at, radius)) => {
@@ -655,11 +743,27 @@ mod tests {
 
     #[test]
     fn what_breaks_away_falls_behind() {
-        for section in 0..41 {
+        for section in 0..60 {
             let home = Transform::from_xyz(220.0, 400.0, 0.0);
-            let late = adrift(section, &home, 10.0);
+            let piece = Piece { section, home, side: 1.0, wide: 1.0, whole: false };
+            let late = adrift(&piece, 10.0);
             assert!(late.translation.z > 700.0 && late.translation.x > home.translation.x);
-            assert_eq!(adrift(section, &home, 0.0).translation, home.translation);
+            assert_eq!(adrift(&piece, 0.0).translation, home.translation);
         }
+    }
+
+    #[test]
+    fn a_mirror_turns_everything_round_but_the_way_it_faces() {
+        let mesh = Cuboid::new(1.0, 2.0, 3.0).mesh().build().translated_by(Vec3::X * 5.0);
+        let corners = |mesh: &Mesh| {
+            let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            let Some(VertexAttributeValues::Float32x3(out)) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL) else { panic!() };
+            let index: Vec<usize> = mesh.indices().unwrap().iter().collect();
+            let at = |corner: usize| Vec3::from(at[index[corner]]);
+            let front = (at(1) - at(0)).cross(at(2) - at(0)).dot(Vec3::from(out[index[0]]));
+            (at(0).x, front)
+        };
+        let (one, other) = (corners(&mesh), corners(&in_a_mirror(&mesh)));
+        assert!(one.0 == -other.0 && one.1 > 0.0 && other.1 > 0.0, "{one:?} {other:?}");
     }
 }

@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 
 // x is how fast the stars go by, toward +z. y is how much dimmer they are than they could be, and z how far
-// along the way what they go by has come.
+// along the way what they go by has come. w is how high the middle of it all is.
 @group(3) @binding(0) var<uniform> rush: vec4<f32>;
 
 struct Ribbon {
@@ -38,6 +38,7 @@ fn vertex(v: Vertex) -> Ribbon {
         glow *= mix(vec3(0.75, 0.95, 1.2), vec3(1.2, 0.85, 0.7), smoothstep(-2.0, 2.0, p.z / off));
         glow *= 1.0 - rush.y;
         p.z += rush.z - long * corner.y;
+        p.y += rush.w;
     } else {
         p.z += long * corner.y;
         wide *= 1.0 + corner.y * 0.6;

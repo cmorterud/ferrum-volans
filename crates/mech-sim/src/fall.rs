@@ -1,13 +1,13 @@
-//! A place that falls: how high it still is, what breaks off it on the way, the fire of the drives that push
-//! it down, and its heart, which falls on by itself in the end.
+//! A place that falls: how high it still is, what breaks off it on the way, and the fire of the drives that push
+//! it down. In the end only its head falls on, with the heart in it.
 //!
 //! The place stands still in the arena and the planet comes nearer, so everything here that moves does so
 //! against the ship.
 
 use crate::fixtures::{Fixture, FixtureKind};
-use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, wide_mul};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, wide_mul};
 use crate::mech;
-use crate::mission::{Mission, MissionKind};
+use crate::mission::{Mission, MissionKind, Outcome};
 use crate::places::gravamen::{self, Breaks, Section};
 use crate::props::PropKind;
 use crate::units::Size;
@@ -49,7 +49,7 @@ impl Fall {
     }
 }
 
-/// A burning piece of the ship that the heart leaves in its wake.
+/// A burning piece of the ship that falls beside its head.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
     pub at: Vec3Fp,
@@ -58,10 +58,7 @@ pub struct Chunk {
 }
 
 /// How many there are.
-const CHUNKS: u32 = 30;
-/// The heart's top speed and how fast it gets there: a little less than an afterburner.
-const HEART_SPEED: Fp = fp_int(322);
-const HEART_PULLS: Fp = fp_int(210);
+const CHUNKS: u32 = 44;
 /// Ticks that the fall takes longer for every drive that goes.
 pub(crate) const SLOWER: u32 = 10 * 60;
 
@@ -106,7 +103,6 @@ impl World {
         }
         if mission.kind == MissionKind::Perigee {
             self.come_apart(&mut mission);
-            self.drop_the_heart(&mut mission);
             self.mission = Some(mission);
             self.burn_in_the_plumes();
             self.meet_the_chunks();
@@ -120,11 +116,13 @@ impl World {
         let drives: Vec<bool> =
             mission.fixtures.iter().filter(|fixture| fixture.kind == FixtureKind::Drive).map(Fixture::standing).collect();
         let (tick, goal, since) = (self.tick, mission.goal, mission.since);
+        let won = (mission.outcome == Some(Outcome::Won)).then(|| tick.saturating_sub(mission.ended));
         let goes = |section: &Section| match section.breaks {
             Breaks::Never => false,
             Breaks::Drive(drive) => !drives[drive],
             Breaks::Drives(one, other) => !drives[one] && !drives[other],
             Breaks::Goal(with, wait) => goal > with || goal == with && tick.saturating_sub(since) >= wait,
+            Breaks::Won(wait) => won.is_some_and(|ago| ago >= wait),
         };
         let mut first = 0;
         for (index, section) in gravamen::SECTIONS.iter().enumerate() {
@@ -149,37 +147,12 @@ impl World {
         }
     }
 
-    /// Moves the heart and the guns on it, once it falls by itself.
-    pub(crate) fn drop_the_heart(&mut self, mission: &mut Mission) {
-        let falls = mission.goal().is_some_and(|goal| goal.breaks_up);
-        let speed = if falls && mission.outcome.is_none() {
-            // It slows down toward where it ends up.
-            let left = (gravamen::HEART_ENDS - mission.heart).length();
-            approach(mission.heart_speed, HEART_SPEED.min(left / 2), per_tick(HEART_PULLS))
-        } else {
-            Fp::ZERO
-        };
-        mission.heart_speed = speed;
-        let way = (gravamen::HEART_ENDS - mission.heart).normalized().scaled(speed);
-        mission.heart = mission.heart + way.per_tick();
-        let heart = mission.heart;
-        let own = mission.fixtures.len() - gravamen::RIDERS.len() - 1;
-        let offsets = [Vec3Fp::ZERO].into_iter().chain(gravamen::RIDERS.map(|(_, off)| off));
-        for (fixture, off) in mission.fixtures[own..].iter_mut().zip(offsets) {
-            (fixture.position, fixture.velocity) = (heart + off, way);
-            // The guns wake up when it falls.
-            if fixture.kind.is_gun() {
-                fixture.shut = !falls;
-            }
-        }
-    }
-
     /// The fire behind a drive: where it begins, and how far it goes toward +z and to every side.
     pub fn plumes(&self) -> impl Iterator<Item = (Vec3Fp, Fp, Fp)> {
         let (off, long, radius) = gravamen::PLUME;
         let drives = self.fixtures().iter().filter(|fixture| fixture.kind == FixtureKind::Drive && fixture.standing());
         drives.map(move |drive| {
-            let from = drive.position + Vec3Fp::up(fp_int(84));
+            let from = drive.muzzle();
             (Vec3Fp { z: from.z + fp_int(off), ..from }, fp_int(long), fp_int(radius))
         })
     }
@@ -207,16 +180,14 @@ impl World {
         }
     }
 
-    /// Whoever flies into a burning piece or into the heart is hurt by it and thrown off.
+    /// Whoever flies into a burning piece is hurt by it and thrown off.
     fn meet_the_chunks(&mut self) {
         /// It is thrown off this fast.
         const THROWN: Fp = fp_int(120);
         let Some(mission) = &self.mission else { return };
-        let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart && fixture.standing());
-        let heart = heart.map(|heart| Chunk { at: heart.unit().middle(), radius: fp_int(86) });
         // On their way out of the ship they do no harm: nobody could see them coming.
         let harmful = self.tick.saturating_sub(mission.since) > 150;
-        let all: Vec<Chunk> = self.chunks().filter(|_| harmful).chain(heart).collect();
+        let all: Vec<Chunk> = self.chunks().filter(|_| harmful).collect();
         let me = &self.mechs[0];
         if !me.alive() {
             return;
@@ -242,19 +213,21 @@ impl World {
     }
 }
 
-/// Where one of the pieces is, so many ticks after the ship broke up. They are thrown ahead of it and spread
-/// out along the way that the heart goes.
+/// Where one of the pieces is, so many ticks after the ship broke up. They are thrown out of the yoke and go
+/// down on both sides of the head, a little ahead of whoever wants to get past it.
 fn chunk(index: u32, ticks: u32) -> Chunk {
     // Somewhere from `least` on, as wide as `room`.
     let spread = |by: u32, room: u32, least: i32| fp_int((index.wrapping_mul(by).wrapping_add(by / 3) % room) as i32 + least);
-    let share = Fp::from_num(ticks) / Fp::from_num(ticks + 70);
-    let from = Vec3Fp::new(spread(211, 350, -175), spread(97, 300, 200), fp_int(-900));
-    let z = fp_int(-1_900 - 108 * index as i32);
-    let to = Vec3Fp::new(spread(277, 620, -310), spread(173, 500, 60), z);
+    let share = Fp::from_num(ticks) / Fp::from_num(ticks + 90);
+    let side = if index.is_multiple_of(2) { Fp::ONE } else { Fp::NEG_ONE };
+    let out = |out: Fp| mul(out, side);
+    let from = Vec3Fp::new(out(spread(211, 900, 300)), spread(97, 500, 900), fp_int(-700));
+    let z = fp_int(-1_500 - 78 * index as i32);
+    let to = Vec3Fp::new(out(spread(277, 620, gravamen::HEAD.0 + 70)), spread(173, 1_100, 560), z);
     // They sway, so that a gap between two of them is not there for ever.
     let (cos, sin) = cos_sin((ticks * 90 + index * 9_000) as u16);
-    let sway = Vec3Fp::new(cos, sin, Fp::ZERO).scaled(mul(share, fp_int(24)));
-    Chunk { at: from + (to - from).scaled(share) + sway, radius: fp_int(14 + (index * 7 % 5) as i32 * 5) }
+    let sway = Vec3Fp::new(cos, sin, Fp::ZERO).scaled(mul(share, fp_int(30)));
+    Chunk { at: from + (to - from).scaled(share) + sway, radius: fp_int(20 + (index * 7 % 6) as i32 * 7) }
 }
 
 /// Whether a piece is in the way of a line, for whoever looks where they go.

@@ -12,7 +12,7 @@ start() { # <name> <option>...
   while kill -0 $pid 2> /dev/null; do
     sleep 1
     waited=$((waited + 1))
-    if [ $waited = 45 ] || [ $waited = 80 ]; then
+    if [ $waited = 60 ] || [ $waited = 90 ]; then
       sample $pid 2 -file "stuck-$log-$waited" > /dev/null 2>&1
       echo "STUCK after $waited s"; vm_stat | head -12; ps aux | sort -rnk 3 | head -8 | cut -c1-150
       sed -n '1,400p' "stuck-$log-$waited" | cut -c1-190
@@ -20,8 +20,15 @@ start() { # <name> <option>...
   done
   echo "$log: $(grep -o 'ready to draw after.*' "$log")"
 }
-for round in $(seq 1 14); do
-  start "side-by-side-$round"
-  ONE_BY_ONE=1 start "one-by-one-$round"
-  start "battle-$round" --battle
+forget() { # What macOS keeps of shaders, as after an update of the game.
+  local kept
+  kept=$(getconf DARWIN_USER_CACHE_DIR)
+  find "$kept" -maxdepth 2 \( -name 'com.apple.metal*' -o -name '*mech-app*' \) -print -exec rm -rf {} + 2> /dev/null | head -5
+}
+for round in $(seq 1 16); do
+  forget
+  start "first-side-by-side-$round"
+  forget
+  ONE_BY_ONE=1 start "first-one-by-one-$round"
+  for again in a b c; do start "side-by-side-$round$again" --battle; done
 done

@@ -382,7 +382,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
                 let part = Part::new(on, 0.16 + choice as f32 * NEXT);
-                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 244.0);
+                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 252.0);
             }
             let row = index(Row::Hangar);
             let part = Part::new(On::Row(row), 0.23).fill(PLATE, PLATE_LIT);

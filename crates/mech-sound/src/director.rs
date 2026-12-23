@@ -160,6 +160,7 @@ impl Director {
             // The hum that goes with it is in `levels`.
             EventKind::BeamCharging => Vec::new(),
             EventKind::BeamFired => vec![place(Sound::Ray)],
+            EventKind::Flares => vec![place(Sound::Flares)],
             // Twelve of these a second. It hisses through armor rather than ringing it.
             EventKind::Hit { weapon: Weapon::Beam, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]

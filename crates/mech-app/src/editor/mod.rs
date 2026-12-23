@@ -62,6 +62,8 @@ const PAGES: &[(&str, &[Row])] = &[
             Row::Part(Slot::RightHand),
             Row::Part(Slot::LeftHand),
             Row::Part(Slot::Shoulders),
+            Row::Part(Slot::Fitting1),
+            Row::Part(Slot::Fitting2),
             Row::Keep,
             Row::Fight,
         ],
@@ -349,7 +351,7 @@ impl Editor {
                     Some(_) if *now.paint.at(slot) != Coat::default() => "has paint of its own".into(),
                     Some(slot) => now.loadout.get(slot).name.into(),
                 };
-                let all = std::iter::once(None).chain(Slot::ALL.map(Some));
+                let all = std::iter::once(None).chain(design::PAINTED.map(|(slot, _)| Some(slot)));
                 let choice = |slot: Option<Slot>| Choice {
                     name: slot.map_or("The whole mech", screen::slot_name).into(),
                     about: about(slot),
@@ -810,12 +812,13 @@ mod tests {
     #[test]
     fn every_row_has_the_choice_the_mech_already_has() {
         let designs = Designs::named(&[None, Some(Design::find("kestrel").unwrap())]);
-        for (page, (_, rows)) in PAGES.iter().enumerate() {
-            for (row, kind) in rows.iter().enumerate().filter(|(_, kind)| !matches!(kind, Row::Keep | Row::Fight)) {
-                for (who, part) in [(0, None), (1, None), (1, Some(Slot::Legs))] {
-                    let choices = Editor { who, page, row, part, ..Editor::new() }.choices(&designs);
-                    assert_eq!(choices.iter().filter(|choice| choice.chosen).count(), 1, "{kind:?} of {part:?} of mech {who}");
-                }
+        for (page, (who, part)) in
+            (0..PAGES.len()).flat_map(|page| [(0, None), (1, None), (1, Some(Slot::Legs))].map(|on| (page, on)))
+        {
+            let at = |row| Editor { who, page, row, part, ..Editor::new() };
+            for (row, kind) in at(0).rows().enumerate().filter(|(_, kind)| !matches!(kind, Row::Keep | Row::Fight)) {
+                let choices = at(row).choices(&designs);
+                assert_eq!(choices.iter().filter(|choice| choice.chosen).count(), 1, "{kind:?} of {part:?} of mech {who}");
             }
         }
     }

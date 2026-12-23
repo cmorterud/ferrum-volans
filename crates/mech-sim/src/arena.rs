@@ -133,11 +133,22 @@ pub enum Place {
     Forge,
     /// A flooded plain round the foot of a cable to orbit.
     Tether,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
-    pub const ALL: [Self; 8] =
-        [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier, Self::Forge, Self::Tether, Self::Headlong];
+    pub const ALL: [Self; 9] = [
+        Self::Colony,
+        Self::Shipfall,
+        Self::Drum,
+        Self::Refinery,
+        Self::Glacier,
+        Self::Forge,
+        Self::Tether,
+        Self::Headlong,
+        Self::FrozenSea,
+    ];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -150,6 +161,7 @@ impl Place {
             Self::Glacier => "glacier",
             Self::Forge => "forge",
             Self::Tether => "tether",
+            Self::FrozenSea => "frozen-sea",
         }
     }
 
@@ -162,6 +174,7 @@ impl Place {
         match self {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong => true,
+            Self::FrozenSea => false,
         }
     }
 
@@ -175,6 +188,7 @@ impl Place {
             Self::Glacier => crate::places::glacier(),
             Self::Forge => crate::places::forge(),
             Self::Tether => crate::places::tether(),
+            Self::FrozenSea => crate::places::frozen_sea(),
         }
     }
 }

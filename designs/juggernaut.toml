@@ -9,6 +9,8 @@ engines = "thunderhead"
 right_hand = "daybreaker"
 shoulders = "monsoon"
 left_hand = "landslide"
+fitting_1 = "flares"
+fitting_2 = "gyros"
 
 [paint]
 armor = "#6b6a4e"

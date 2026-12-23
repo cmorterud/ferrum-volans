@@ -133,6 +133,7 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
         match row {
             Row::Part(Slot::Head) => drop(pane.spawn(heading("PARTS"))),
             Row::Part(Slot::RightHand) => drop(pane.spawn(heading("WEAPONS"))),
+            Row::Part(Slot::Fitting1) => drop(pane.spawn(heading("FITTINGS"))),
             Row::Pattern => drop(pane.spawn(heading("HOW IT IS PUT ON"))),
             Row::Paint(Paintable::Flame) => drop(pane.spawn(heading("WHAT IT BURNS"))),
             Row::Paint(Paintable::Shots) if editor.part.is_some() => drop(pane.spawn(heading("WHAT IT FIRES"))),
@@ -191,6 +192,8 @@ pub(super) fn slot_name(slot: Slot) -> &'static str {
         Slot::RightHand => "Right hand",
         Slot::Shoulders => "Shoulders",
         Slot::LeftHand => "Left hand",
+        Slot::Fitting1 => "Fitting 1",
+        Slot::Fitting2 => "Fitting 2",
     }
 }
 

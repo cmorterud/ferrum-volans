@@ -2,7 +2,7 @@
 //!
 //!     cargo run --release -p art-viewer                          look round it yourself
 //!     cargo run --release -p art-viewer -- shot <name> <file>    draw one still without a window
-//!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
+//!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall, frozen-sea,
 //!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 //!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
@@ -221,6 +221,7 @@ fn furnish(
 /// The place a picture is of.
 fn place_of(name: &str) -> Place {
     match name {
+        _ if name.starts_with("frozen-sea") => Place::FrozenSea,
         _ if name.starts_with("shipfall") || name.starts_with("range ice") => Place::Shipfall,
         _ if name.starts_with("drum") => Place::Drum,
         _ if name.starts_with("refinery") => Place::Refinery,
@@ -240,6 +241,7 @@ fn stand(place: Place) -> Arena {
         Place::Headlong => mech_sim::Place::Headlong.arena(),
         Place::Forge => mech_sim::Place::Forge.arena(),
         Place::Tether => mech_sim::Place::Tether.arena(),
+        Place::FrozenSea => mech_sim::Place::FrozenSea.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;

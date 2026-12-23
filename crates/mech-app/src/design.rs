@@ -163,8 +163,8 @@ impl Default for Design {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
     pub whole: Coat,
-    /// In the order of [`Slot::ALL`].
-    pub parts: [Coat; Slot::ALL.len()],
+    /// In the order of [`PAINTED`].
+    pub parts: [Coat; ZONES],
 }
 
 /// What is left out of a part's stays as the whole mech has it, and what is left out of that as that mech comes.
@@ -188,26 +188,24 @@ pub struct Coat {
     pub shots: Option<LinearRgba>,
 }
 
-/// The part of the drawn mech that is painted with what goes in a slot.
-fn zone(slot: Slot) -> Zone {
-    match slot {
-        Slot::Head => Zone::Head,
-        Slot::Torso => Zone::Torso,
-        Slot::Arms => Zone::Arms,
-        Slot::Legs => Zone::Legs,
-        Slot::Engines => Zone::Engines,
-        Slot::RightHand => Zone::RightHand,
-        Slot::Shoulders => Zone::Shoulders,
-        Slot::LeftHand => Zone::LeftHand,
-    }
-}
+/// What can have paint of its own, by the part of the drawn mech that it goes on.
+pub const PAINTED: [(Slot, Zone); ZONES] = [
+    (Slot::Head, Zone::Head),
+    (Slot::Torso, Zone::Torso),
+    (Slot::Arms, Zone::Arms),
+    (Slot::Legs, Zone::Legs),
+    (Slot::Engines, Zone::Engines),
+    (Slot::RightHand, Zone::RightHand),
+    (Slot::Shoulders, Zone::Shoulders),
+    (Slot::LeftHand, Zone::LeftHand),
+];
 
 impl Paint {
     /// These paints over the ones it would have had, for each [`Zone`].
     pub fn over(&self, base: &Livery) -> [Livery; ZONES] {
         let mut all = [*base; ZONES];
-        for (slot, part) in Slot::ALL.into_iter().zip(&self.parts) {
-            all[zone(slot) as usize] = part.or(&self.whole).over(base);
+        for ((_, zone), part) in PAINTED.into_iter().zip(&self.parts) {
+            all[zone as usize] = part.or(&self.whole).over(base);
         }
         all
     }
@@ -246,15 +244,15 @@ impl Paint {
 
     fn set(&mut self, place: &str, value: &toml::Value) -> Result<(), String> {
         let toml::Value::Table(paints) = value else { return self.whole.set(place, value) };
-        let part = Slot::ALL.iter().position(|slot| slot.id() == place);
-        let slots = || Slot::ALL.map(Slot::id).join(", ");
+        let part = PAINTED.iter().position(|(slot, _)| slot.id() == place);
+        let slots = || PAINTED.map(|(slot, _)| slot.id()).join(", ");
         let part = part.ok_or_else(|| format!("a mech has no {place} to paint. It has: {}", slots()))?;
         paints.iter().try_for_each(|(place, value)| self.parts[part].set(place, value))
     }
 
     fn write(&self) -> toml::Table {
         let mut paint = self.whole.write();
-        for (slot, part) in Slot::ALL.into_iter().zip(&self.parts) {
+        for ((slot, _), part) in PAINTED.into_iter().zip(&self.parts) {
             if *part != Coat::default() {
                 paint.insert(slot.id().into(), part.write().into());
             }
@@ -264,7 +262,7 @@ impl Paint {
 }
 
 fn place_of(slot: Slot) -> Option<usize> {
-    Slot::ALL.iter().position(|other| *other == slot)
+    PAINTED.iter().position(|(other, _)| *other == slot)
 }
 
 impl Coat {

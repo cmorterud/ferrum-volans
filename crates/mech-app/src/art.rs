@@ -88,6 +88,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Glacier => Place::Glacier,
         mech_sim::Place::Forge => Place::Forge,
         mech_sim::Place::Tether => Place::Tether,
+        mech_sim::Place::FrozenSea => Place::FrozenSea,
     }
 }
 

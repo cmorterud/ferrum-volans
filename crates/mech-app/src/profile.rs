@@ -20,7 +20,6 @@ use bevy::image::ImageSampler;
 use bevy::light::{DirectionalLightShadowMap, EnvironmentMapLight, ShadowFilteringMethod};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::camera::TemporalJitter;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
@@ -89,7 +88,6 @@ enum Cut {
     Flames,
     Scars,
     SkyLight,
-    WalkedSky,
     Lamps,
     FillLights,
     Shading,
@@ -116,7 +114,7 @@ enum Part {
     All,
 }
 
-const CUTS: [(Cut, &str); 32] = [
+const CUTS: [(Cut, &str); 31] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -130,7 +128,6 @@ const CUTS: [(Cut, &str); 32] = [
     (Cut::Flames, "no engine flames, dust, fire"),
     (Cut::Scars, "no scars"),
     (Cut::SkyLight, "no light from the sky"),
-    (Cut::WalkedSky, "light from the sky as Bevy has it"),
     (Cut::Lamps, "no lamps and flashes"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
@@ -505,7 +502,6 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
-        Cut::WalkedSky => swap(world, TemporalJitter::default(), undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),
         Cut::Flames => hide::<With<FxMesh>>(world, undo),

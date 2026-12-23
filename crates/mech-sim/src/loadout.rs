@@ -25,9 +25,12 @@ pub enum Slot {
     RightHand,
     Shoulders,
     LeftHand,
+    // Two small things that go anywhere.
+    Fitting1,
+    Fitting2,
 }
 
-pub const SLOTS: usize = 8;
+pub const SLOTS: usize = 10;
 /// How many of the slots hold a weapon.
 pub const MOUNTS: usize = 3;
 
@@ -43,12 +46,24 @@ pub enum Fits {
     Hand,
     BothHands,
     Shoulders,
+    Fitting,
 }
 
 impl Slot {
-    pub const ALL: [Self; SLOTS] =
-        [Self::Head, Self::Torso, Self::Arms, Self::Legs, Self::Engines, Self::RightHand, Self::Shoulders, Self::LeftHand];
+    pub const ALL: [Self; SLOTS] = [
+        Self::Head,
+        Self::Torso,
+        Self::Arms,
+        Self::Legs,
+        Self::Engines,
+        Self::RightHand,
+        Self::Shoulders,
+        Self::LeftHand,
+        Self::Fitting1,
+        Self::Fitting2,
+    ];
     pub const MOUNTS: [Self; MOUNTS] = [Self::RightHand, Self::Shoulders, Self::LeftHand];
+    pub const FITTINGS: [Self; 2] = [Self::Fitting1, Self::Fitting2];
 
     /// Its name in a saved design.
     pub const fn id(self) -> &'static str {
@@ -61,6 +76,8 @@ impl Slot {
             Self::RightHand => "right_hand",
             Self::Shoulders => "shoulders",
             Self::LeftHand => "left_hand",
+            Self::Fitting1 => "fitting_1",
+            Self::Fitting2 => "fitting_2",
         }
     }
 
@@ -73,6 +90,7 @@ impl Slot {
             Self::Engines => matches!(fits, Fits::Engines),
             Self::RightHand | Self::LeftHand => matches!(fits, Fits::Hand | Fits::BothHands),
             Self::Shoulders => matches!(fits, Fits::Shoulders),
+            Self::Fitting1 | Self::Fitting2 => matches!(fits, Fits::Fitting),
         }
     }
 
@@ -180,7 +198,7 @@ impl Loadout {
 
     /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.
     /// A weapon for both hands goes in both, and leaves both: the other hand then gets back what
-    /// the default mech holds there.
+    /// the default mech holds there. A fitting is only there once: it leaves the other place it was in.
     pub fn set(&mut self, slot: Slot, id: &str) -> Result<(), Misfit> {
         let place = ITEMS.iter().position(|item| item.id == id).ok_or(Misfit::NoSuchItem)?;
         if !slot.takes(ITEMS[place].fits) {
@@ -191,6 +209,14 @@ impl Loadout {
                 self.items[other as usize] = place as u8;
             } else if self.two_handed() {
                 self.items[other as usize] = Self::default().items[other as usize];
+            }
+        }
+        if Slot::FITTINGS.contains(&slot) {
+            let empty = Self::default().items[slot as usize];
+            for other in Slot::FITTINGS {
+                if other != slot && self.items[other as usize] == place as u8 {
+                    self.items[other as usize] = empty;
+                }
             }
         }
         self.items[slot as usize] = place as u8;

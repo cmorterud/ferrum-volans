@@ -89,7 +89,10 @@ fn hangar() -> Vec<Step> {
         Shot("hangar-pattern"),
         Press(Enter),
     ]));
-    steps.extend([Rest(0.2)].into_iter().chain(down(7)).chain([Press(ArrowRight), Rest(0.1)]).chain(down(3)));
+    let next = |rows: usize| [Rest(0.2)].into_iter().chain(down(rows)).chain([Press(ArrowRight), Rest(0.1)]);
+    steps.extend(next(5).chain(down(3)).chain([Rest(1.6), Shot("hangar-flames"), Press(Enter)]));
+    steps.extend(next(1).chain(down(10)).chain([Rest(1.4), Shot("hangar-shots"), Press(Enter)]));
+    steps.extend(next(3).chain(down(3)));
     steps.extend([Press(Enter), Rest(0.2)].into_iter().chain(down(1)).chain([Press(ArrowRight), Rest(0.1)]));
     steps.extend(down(4).chain([Rest(1.0), Shot("hangar-part")]));
     steps

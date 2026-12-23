@@ -10,6 +10,7 @@ pub mod settings;
 pub mod view;
 
 use crate::Options;
+use crate::bindings::{Act, Bindings, Key};
 use crate::controls::Controls;
 use crate::design::{Designs, GARAGE};
 use crate::editor::{self, Editor};
@@ -44,6 +45,8 @@ pub enum Page {
     /// What a mission is, and the way into it.
     Mission,
     Settings,
+    /// Which key does what in a fight.
+    Keys,
     /// Over a fight that stands still.
     Pause,
     /// The place is being put up.
@@ -71,18 +74,39 @@ pub enum Row {
     Leave,
     /// One of [`settings::ALL`].
     Setting(usize),
+    /// The way to the keys.
+    Keys,
+    /// What one of [`Act::all`] is done with.
+    Key(usize),
+    /// Every key as it is in a new game.
+    AsNew,
     Back,
 }
 
-const SETTINGS: [Row; settings::ALL.len() + 1] = {
-    let mut rows = [Row::Back; settings::ALL.len() + 1];
+const SETTINGS: [Row; settings::ALL.len() + 2] = {
+    let mut rows = [Row::Back; settings::ALL.len() + 2];
     let mut at = 0;
     while at < settings::ALL.len() {
         rows[at] = Row::Setting(at);
         at += 1;
     }
+    rows[at] = Row::Keys;
     rows
 };
+
+const KEYS: [Row; Act::COUNT + 2] = {
+    let mut rows = [Row::Back; Act::COUNT + 2];
+    let mut at = 0;
+    while at < Act::COUNT {
+        rows[at] = Row::Key(at);
+        at += 1;
+    }
+    rows[at] = Row::AsNew;
+    rows
+};
+
+/// The page with the keys has two columns, and so many of them are in the first.
+const FIRST_COLUMN: usize = Act::COUNT.div_ceil(2);
 
 impl Page {
     /// `fight` is the one that is picked, or being fought.
@@ -93,6 +117,7 @@ impl Page {
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
+            Self::Keys => &KEYS,
             Self::Pause if fight == Fight::Duel => {
                 &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
             }
@@ -143,6 +168,13 @@ pub struct Menu {
     pub rival: Option<Ace>,
     /// What was picked on the other page, while a mission is.
     aside: Option<(Place, Fight)>,
+    /// Whether it is the first or the second key of a row that is in use, on the page with the keys.
+    slot: usize,
+    /// The next key that is pressed goes there, and does nothing else in this frame.
+    asking: bool,
+    busy: bool,
+    /// What came of it.
+    said: String,
     /// Seconds since the page was opened, and since the place was picked.
     opened: f32,
     picked: f32,
@@ -179,6 +211,10 @@ impl Default for Menu {
             level: Level::Normal,
             rival: None,
             aside: None,
+            slot: 0,
+            asking: false,
+            busy: false,
+            said: String::new(),
             opened: 0.0,
             picked: 0.0,
             veil: 0.0,
@@ -240,7 +276,7 @@ pub struct Working;
 
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
     let free = |menu: Res<Menu>, editor: Res<Editor>| menu.then.is_none() && !editor.is_open();
-    (watch, (point, steer).chain().run_if(free), pass).chain()
+    (watch, (ask, point, steer).chain().run_if(free), pass).chain()
 }
 
 /// Whether the player's mech is on show behind the menu or the editor, rather than in a fight.
@@ -290,6 +326,11 @@ impl Menu {
         self.page == Some(Page::Settings)
     }
 
+    /// Whether a key that is pressed now is to be picked, and does nothing else.
+    pub fn is_asking(&self) -> bool {
+        self.asking || self.busy
+    }
+
     fn rows(&self) -> &'static [Row] {
         self.page.map_or(&[], |page| page.rows(self.fight))
     }
@@ -300,11 +341,14 @@ impl Menu {
         }
         self.row = if page == self.home { self.left_at } else { 0 };
         (self.page, self.opened) = (Some(page), 0.0);
+        (self.slot, self.asking) = (0, false);
+        self.said.clear();
     }
 
     fn go_to(&mut self, row: usize) {
         if self.row != row {
             self.row = row;
+            self.said.clear();
             self.cues.push(Sound::Nudge);
         }
     }
@@ -400,6 +444,12 @@ impl Menu {
                 let count = lines.iter().flatten().count() as i32;
                 lines[(line + down).rem_euclid(count) as usize].unwrap_or(0)
             }
+            // From the end of either column to what is under both.
+            Some(Page::Keys) => match self.row as i32 + down {
+                at if down > 0 && at == FIRST_COLUMN as i32 => Act::COUNT,
+                at if down < 0 && at == FIRST_COLUMN as i32 - 1 => Act::COUNT + 1,
+                at => at.rem_euclid(rows.len() as i32) as usize,
+            },
             _ => (self.row as i32 + down).rem_euclid(rows.len() as i32) as usize,
         });
     }
@@ -444,8 +494,40 @@ impl Menu {
                 knobs.turn(settings::ALL[*which].0, steps);
                 self.cues.push(Sound::Nudge);
             }
+            Some(Row::Key(which)) => self.across(*which, steps),
+            Some(Row::AsNew) if steps > 0 => self.go_to(row + 1),
+            Some(Row::Back) if steps < 0 && self.page == Some(Page::Keys) => self.go_to(row - 1),
             _ => {}
         }
+    }
+
+    /// To the side on the page with the keys: from the first key to the second, and on to the other column.
+    fn across(&mut self, which: usize, steps: i32) {
+        let at = i32::from(which >= FIRST_COLUMN) * 2 + self.slot as i32 + steps.signum();
+        if (0..4).contains(&at) {
+            let line = which % FIRST_COLUMN;
+            self.go_to(if at < 2 { line } else { (line + FIRST_COLUMN).min(Act::COUNT - 1) });
+            self.slot = at as usize % 2;
+            self.said.clear();
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
+    /// Gives what is in use this key.
+    fn take_key(&mut self, key: Key, bindings: &mut Bindings) {
+        let Some(Row::Key(which)) = self.rows().get(self.row).copied() else { return };
+        let Some(act) = Act::all().nth(which) else { return };
+        let Some(name) = key.name() else {
+            self.said = "That key can't be used".into();
+            return;
+        };
+        self.said = match bindings.put(act, self.slot, key) {
+            Some(other) if bindings.label(other).is_none() => format!("{} has no key now. It was {name}", other.name()),
+            Some(other) => format!("{name} was {}, which has {} now", other.name(), bindings.labels(other)),
+            None => String::new(),
+        };
+        self.slot = usize::from(bindings.keys(act)[1] == Some(key));
+        self.cues.push(Sound::Pick);
     }
 
     fn pick(&mut self, row: usize, knobs: &mut Knobs) {
@@ -469,6 +551,17 @@ impl Menu {
             Row::Restart => self.darken(Then::Restart),
             Row::Leave => self.darken(Then::Title),
             Row::Setting(_) => self.turn(row, 1, knobs),
+            Row::Keys => self.turn_page(Page::Keys),
+            Row::Key(_) => {
+                self.asking = true;
+                self.said.clear();
+                self.cues.push(Sound::Pick);
+            }
+            Row::AsNew => {
+                *knobs.bindings = Bindings::default();
+                self.said = "Every key is as in a new game".into();
+                self.cues.push(Sound::Pick);
+            }
         }
     }
 
@@ -484,6 +577,11 @@ impl Menu {
                 self.open(self.home);
                 self.cues.push(Sound::Back);
             }
+            Some(Page::Keys) => {
+                self.open(Page::Settings);
+                self.row = settings::ALL.len();
+                self.cues.push(Sound::Back);
+            }
             Some(Page::Pause) => self.darken(Then::Play),
             _ => {}
         }
@@ -494,6 +592,7 @@ impl Menu {
 fn watch(
     time: Res<Time<Real>>,
     hands: Hands,
+    bindings: Res<Bindings>,
     look: Res<Look>,
     loading: Res<Loading>,
     designs: Res<Designs>,
@@ -533,7 +632,7 @@ fn watch(
             menu.open(Page::Pause);
             menu.cues.push(Sound::Back);
         }
-        None if hands.tapped(&[KeyCode::KeyN], &[]) && sim.world.mission.is_none() => {
+        None if hands.does(&bindings, Act::NextPlace) && sim.world.mission.is_none() => {
             // On to the next that the same fight fits.
             let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
@@ -541,7 +640,7 @@ fn watch(
             menu.darken(Then::Launch);
         }
         Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
-        Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings)
+        Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings | Page::Keys)
             if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
         {
             // The guns of a mission are a part of what there is to see.
@@ -613,6 +712,30 @@ fn pass(
     }
 }
 
+/// Waits for the key that is to do something from now on.
+fn ask(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
+    let menu = menu.bypass_change_detection();
+    menu.busy = menu.asking;
+    if !menu.asking {
+        return;
+    }
+    // An arrow that is picked doesn't move on as well while it is still down.
+    let seconds = time.delta_secs();
+    hands.down(&mut menu.held[0], seconds);
+    hands.across(&mut menu.held[1], seconds);
+    if hands.tapped(&[KeyCode::Escape], &[GamepadButton::East, GamepadButton::Start]) {
+        menu.asking = false;
+        menu.cues.push(Sound::Back);
+        return;
+    }
+    let mut pressed =
+        hands.keys.get_just_pressed().map(|key| Key::Board(*key)).chain(hands.mouse.get_just_pressed().map(|on| Key::Mouse(*on)));
+    if let Some(key) = pressed.next() {
+        menu.asking = false;
+        menu.take_key(key, &mut knobs.bindings);
+    }
+}
+
 /// The mouse on the rows.
 fn point(
     hands: Hands,
@@ -624,6 +747,9 @@ fn point(
     let at = knobs.cursor();
     let moved = at != menu.cursor && menu.cursor.is_some();
     menu.cursor = at;
+    if menu.busy {
+        return;
+    }
     let clicked = hands.mouse.just_pressed(MouseButton::Left);
     let owed = Pointing { moved: menu.owed.moved || moved, clicked: menu.owed.clicked || clicked };
     if !(owed.moved || owed.clicked) {
@@ -652,11 +778,16 @@ fn point(
         Press::Choice(row, choice) => {
             menu.go_to(row);
             if owed.clicked {
-                match menu.rows()[row] {
-                    Row::Place => menu.pick_place(Place::ALL[choice]),
-                    Row::Mission => menu.pick_mission(MissionKind::ALL[choice]),
-                    Row::Rival => menu.pick_rival(RIVALS[choice]),
-                    _ => menu.pick_fight(Fight::ALL[choice]),
+                match menu.rows().get(row) {
+                    Some(Row::Key(_)) => {
+                        menu.slot = choice;
+                        menu.pick(row, &mut knobs);
+                    }
+                    Some(Row::Place) => menu.pick_place(Place::ALL[choice]),
+                    Some(Row::Mission) => menu.pick_mission(MissionKind::ALL[choice]),
+                    Some(Row::Rival) => menu.pick_rival(RIVALS[choice]),
+                    Some(Row::Enemy) => menu.pick_fight(Fight::ALL[choice]),
+                    _ => {}
                 }
             }
         }
@@ -681,7 +812,7 @@ fn point(
 /// The keys and the pad.
 fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
     let menu = menu.bypass_change_detection();
-    if menu.then.is_some() || menu.rows().is_empty() {
+    if menu.then.is_some() || menu.rows().is_empty() || menu.is_asking() {
         return;
     }
     let seconds = time.delta_secs();
@@ -697,6 +828,11 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
         menu.pick(menu.row, &mut knobs);
     } else if hands.tapped(&[KeyCode::Escape, KeyCode::Backspace], &[GamepadButton::East]) {
         menu.back();
+    } else if menu.page == Some(Page::Keys) {
+        if let (Some(Row::Key(which)), true) = (menu.rows().get(menu.row), hands.tapped(&[KeyCode::Delete], &[])) {
+            knobs.bindings.clear(Act::all().nth(*which).expect("a row for each"), menu.slot);
+            menu.cues.push(Sound::Nudge);
+        }
     } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
         menu.darken(Then::Hangar);
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
@@ -739,6 +875,7 @@ mod tests {
                 .init_resource::<Editor>()
                 .init_resource::<Controls>()
                 .init_resource::<ViewTuning>()
+                .init_resource::<Bindings>()
                 .init_resource::<Resolution>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<ButtonInput<MouseButton>>()
@@ -994,5 +1131,76 @@ mod tests {
         assert!(volume(&play) < before);
         play.tap(East);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Title), Row::Settings), "back where it was left");
+    }
+
+    #[test]
+    fn a_key_is_picked_for_something_else_and_does_nothing_else_meanwhile() {
+        let mut play = Play::new();
+        play.taps([DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
+        assert_eq!(play.row(), Row::Keys);
+        play.tap(South);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Keys), Row::Key(0)));
+        // Over to the second column and down to the left hand's weapon.
+        play.taps([DPadRight, DPadRight, DPadDown]);
+        assert_eq!((play.row(), play.menu().slot), (Row::Key(Act::LeftHand as usize), 0));
+        let press = |play: &mut Play, key: KeyCode| {
+            play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+            play.wait(1);
+            play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+            play.wait(1);
+            play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
+            play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+            play.wait(1);
+        };
+        let label = |play: &Play, act| play.app.world().resource::<Bindings>().labels(act);
+        // S would go down, and Enter would pick: neither does while a key is asked for.
+        press(&mut play, KeyCode::Enter);
+        assert!(play.menu().is_asking());
+        press(&mut play, KeyCode::KeyS);
+        assert!(!play.menu().is_asking() && play.row() == Row::Key(Act::LeftHand as usize));
+        assert_eq!((label(&play, Act::LeftHand), label(&play, Act::Back)), ("S".into(), "R-CLICK".into()));
+        assert!(play.menu().said.contains("R-CLICK"), "{}", play.menu().said);
+        press(&mut play, KeyCode::Enter);
+        press(&mut play, KeyCode::Enter);
+        assert_eq!(label(&play, Act::LeftHand), "ENTER");
+        // Escape leaves it as it is, and one that always does the same can't be picked.
+        press(&mut play, KeyCode::Enter);
+        press(&mut play, KeyCode::Escape);
+        assert_eq!((label(&play, Act::LeftHand), play.menu().page), ("ENTER".into(), Some(Page::Keys)));
+        press(&mut play, KeyCode::Enter);
+        press(&mut play, KeyCode::F2);
+        assert_eq!((label(&play, Act::LeftHand), play.menu().said.is_empty()), ("ENTER".into(), false));
+        press(&mut play, KeyCode::Delete);
+        assert_eq!(label(&play, Act::LeftHand), "no key");
+        play.app.world_mut().resource_mut::<Menu>().go_to(Act::COUNT);
+        play.tap(South);
+        assert_eq!(*play.app.world().resource::<Bindings>(), Bindings::default());
+        play.tap(East);
+        assert_eq!(play.row(), Row::Keys);
+        play.tap(East);
+        assert_eq!(play.menu().page, Some(Page::Title));
+    }
+
+    #[test]
+    fn the_arrows_reach_every_line_of_the_keys_from_both_columns() {
+        let mut menu = Menu { page: Some(Page::Keys), ..default() };
+        let mut seen = vec![menu.row];
+        for _ in 0..FIRST_COLUMN + 1 {
+            menu.step(1);
+            seen.push(menu.row);
+        }
+        assert_eq!(seen[FIRST_COLUMN..], [Act::COUNT, Act::COUNT + 1]);
+        (menu.row, menu.slot) = (3, 1);
+        menu.across(3, 1);
+        assert_eq!((menu.row, menu.slot), (FIRST_COLUMN + 3, 0));
+        menu.across(FIRST_COLUMN + 3, -1);
+        assert_eq!((menu.row, menu.slot), (3, 1));
+        menu.across(FIRST_COLUMN - 1, 1);
+        assert_eq!(menu.row, Act::COUNT - 1, "the second column is shorter");
+        menu.step(1);
+        assert_eq!(menu.row, Act::COUNT);
+        menu.go_to(FIRST_COLUMN);
+        menu.step(-1);
+        assert_eq!(menu.rows()[menu.row], Row::Back);
     }
 }

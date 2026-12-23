@@ -2,6 +2,7 @@
 
 use crate::Draw;
 use crate::aces::billing;
+use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hands::Hands;
@@ -170,6 +171,8 @@ fn distance(metres: f32) -> String {
 
 fn tell(
     sim: Res<Sim>,
+    controls: Res<Controls>,
+    bindings: Res<Bindings>,
     mut all: Single<&mut Visibility, (With<Readouts>, Without<End>)>,
     mut end: Single<&mut Visibility, With<End>>,
     mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
@@ -232,7 +235,8 @@ fn tell(
                 } else if mission.shot.charge >= 1 {
                     "LET GO TO FIRE".into()
                 } else {
-                    "hold the left mouse button or the right trigger".into()
+                    let key = bindings.label(Act::RightHand).unwrap_or("the right hand's key");
+                    format!("hold {}", if controls.on_pad { "RT" } else { key })
                 }
             }
             Piece::Verdict if over => {
@@ -241,7 +245,8 @@ fn tell(
             }
             Piece::Tally if over => tally(&sim, mission),
             Piece::Next if over && !won && sim.can_go_on() => {
-                "Space / A   go on from the last goal\nR   from the beginning        Esc   menu".into()
+                let restart = bindings.labels(Act::Restart);
+                format!("Space / A   go on from the last goal\n{restart}   from the beginning        Esc   menu")
             }
             Piece::Next if over => "Space / A   again        Esc   menu".into(),
             _ => String::new(),

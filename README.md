@@ -26,7 +26,7 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
 - **Hangar** is where the mechs are [built](#build-a-mech).
-- **Settings** has the volume, the controls and the picture.
+- **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).
 
 Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, the
 place, the rival and the level picked last are kept in `garage/settings.toml`.
@@ -42,7 +42,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Shoulder weapon: missile barrage | Q, or the near button on the side of the mouse | X |
 | View follows the target, on and off | F or middle click | R3 |
 | Next target, from left to right | T or the wheel | D-pad right |
-| Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
+| Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
 | Reprisal, once near misses have filled your nerve | V | L3 and R3 at once |
 | Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
@@ -67,6 +67,17 @@ it, and pulling back brakes hard.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+
+### Your own keys
+
+`Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
+each. Pick one with Enter or a click, and then press what it should be. If that already did something else, the two change places,
+and the line at the bottom says so. Delete takes a key away, and `Reset all` puts them all back. Everything on the screen that names a
+key names yours: the weapons, the reminders, the list at the edge.
+
+`SIDE 1` and `SIDE 2` are the near and the far button on the side of a mouse. Keys have the names that they have on an American keyboard,
+wherever yours has them. Esc, the F keys, - and =, the wheel, the menus and the gamepad always stay as they are. What you changed
+is kept under `[keys]` in `garage/settings.toml`.
 
 ### Dash
 

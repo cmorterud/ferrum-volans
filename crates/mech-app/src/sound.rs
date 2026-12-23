@@ -2,6 +2,7 @@
 
 use crate::Draw;
 use crate::Options;
+use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hud::small;
@@ -68,8 +69,15 @@ fn build(mut commands: Commands) {
     ));
 }
 
-fn keys(keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<ViewTuning>, mut volume: ResMut<Volume>) {
-    if keys.just_pressed(KeyCode::KeyM) {
+fn keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    bindings: Res<Bindings>,
+    menu: Res<Menu>,
+    mut view: ResMut<ViewTuning>,
+    mut volume: ResMut<Volume>,
+) {
+    if !menu.is_asking() && bindings.tapped(Act::Mute, &keys, &mouse) {
         volume.muted = !volume.muted;
         volume.shown = 1.5;
     }
@@ -138,6 +146,7 @@ fn loudness(volume: f32, muted: bool) -> f32 {
 fn readout(
     time: Res<Time<Real>>,
     view: Res<ViewTuning>,
+    bindings: Res<Bindings>,
     sound: NonSend<Sound>,
     mut volume: ResMut<Volume>,
     readout: Single<(&mut Text, &mut Visibility), With<Readout>>,
@@ -150,7 +159,7 @@ fn readout(
         volume.shown -= time.delta_secs();
         let said = match (&sound.speakers, volume.muted) {
             (None, _) => "no sound output found".into(),
-            (_, true) => "sound off (M)".into(),
+            (_, true) => format!("sound off ({})", bindings.labels(Act::Mute)),
             _ => format!("volume {:.0}%", view.volume * 100.0),
         };
         text.set_if_neq(Text(said));
@@ -165,6 +174,9 @@ mod tests {
     fn the_keys_change_the_volume_and_mute() {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Bindings>()
+            .init_resource::<Menu>()
             .init_resource::<ViewTuning>()
             .init_resource::<Volume>()
             .add_systems(Update, keys);

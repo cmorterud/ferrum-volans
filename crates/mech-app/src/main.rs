@@ -13,6 +13,7 @@ mod art;
 mod autotest;
 mod barrage;
 mod battle;
+mod bindings;
 
 mod camera;
 mod candlemas;

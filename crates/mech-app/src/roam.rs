@@ -2,6 +2,7 @@
 //! place, through walls too.
 
 use crate::Draw;
+use crate::bindings::{Act, Bindings, Key};
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hands::Hands;
@@ -15,8 +16,16 @@ use crate::view_tuning::ViewTuning;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
-const HINT: &str = "FREE CAMERA     move: WASD, left stick     up and down: Space and C, triggers     \
-faster: Shift, RB     speed: wheel, D-pad sides     back to the mech: P, D-pad up     hide this: H, D-pad down";
+fn words(bindings: &Bindings) -> String {
+    let name = |act| bindings.label(act).unwrap_or("no key");
+    let [up, down, faster] = [Act::Jump, Act::Hover, Act::Dash].map(name);
+    let [back, hide] = [Act::FreeCamera, Act::Hide].map(name);
+    format!(
+        "FREE CAMERA     move: {}, left stick     up and down: {up} and {down}, triggers     faster: {faster}, RB     \
+         speed: wheel, D-pad sides     back to the mech: {back}, D-pad up     hide this: {hide}, D-pad down",
+        bindings.moves()
+    )
+}
 
 /// Metres per second to begin with, and the least and most the wheel makes of it.
 const SPEED: f32 = 70.0;
@@ -42,6 +51,9 @@ struct Flight {
 #[derive(Component)]
 struct Hint;
 
+#[derive(Component)]
+struct HintText;
+
 pub fn plugin(app: &mut App) {
     app.insert_resource(Flight { at: Vec3::ZERO, velocity: Vec3::ZERO, yaw: 0.0, pitch: 0.0, speed: SPEED })
         .add_systems(Startup, build)
@@ -63,7 +75,7 @@ fn build(mut commands: Commands) {
         justify_content: JustifyContent::Center,
         ..default()
     };
-    let words = (Text::new(HINT), small(13.0), TextColor(Color::srgba(0.9, 0.93, 0.96, 0.95)));
+    let words = (HintText, Text::default(), small(13.0), TextColor(Color::srgba(0.9, 0.93, 0.96, 0.95)));
     let plate =
         (Node { padding: UiRect::axes(px(16), px(7)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.025, 0.035, 0.78)));
     commands.spawn((Hint, Cover, row, Visibility::Hidden, children![(plate, children![words])]));
@@ -72,12 +84,14 @@ fn build(mut commands: Commands) {
 /// Leaves the mech, or goes back to it.
 fn leave(
     hands: Hands,
+    bindings: Res<Bindings>,
     sim: Res<Sim>,
     mut controls: ResMut<Controls>,
     mut flight: ResMut<Flight>,
     camera: Single<&Transform, With<ChaseCamera>>,
 ) {
-    if !controls.playing || !sim.alone() || !hands.tapped(&[KeyCode::KeyP], &[GamepadButton::DPadUp]) {
+    let asked = hands.does(&bindings, Act::FreeCamera) || hands.tapped(&[], &[GamepadButton::DPadUp]);
+    if !controls.playing || !sim.alone() || !asked {
         return;
     }
     controls.away = !controls.away;
@@ -92,6 +106,7 @@ fn fly(
     hands: Hands,
     wheel: Res<AccumulatedMouseScroll>,
     controls: Res<Controls>,
+    bindings: Res<Bindings>,
     view: Res<ViewTuning>,
     sim: Res<Sim>,
     mut flight: ResMut<Flight>,
@@ -107,13 +122,14 @@ fn fly(
 
     let mut wanted = Vec3::ZERO;
     if controls.playing {
-        let key = |keys: [KeyCode; 2]| f32::from(u8::from(hands.keys.any_pressed(keys)));
+        let held = |act| bindings.pressed(act, &hands.keys, &hands.mouse);
+        let ctrl = KeyCode::ControlLeft;
+        let down = held(Act::Hover) || (bindings.act(Key::Board(ctrl)).is_none() && hands.keys.pressed(ctrl));
+        let up = held(Act::Jump) || held(Act::Afterburner);
         let pull = |button| hands.pads.iter().filter_map(|pad| pad.get(button)).fold(0.0, f32::max);
-        let up = key([KeyCode::Space, KeyCode::KeyE]) - key([KeyCode::KeyC, KeyCode::ControlLeft])
-            + pull(GamepadButton::RightTrigger2)
-            - pull(GamepadButton::LeftTrigger2);
-        let hurry =
-            hands.keys.pressed(KeyCode::ShiftLeft) || hands.pads.iter().any(|pad| pad.pressed(GamepadButton::RightTrigger));
+        let up =
+            f32::from(i8::from(up) - i8::from(down)) + pull(GamepadButton::RightTrigger2) - pull(GamepadButton::LeftTrigger2);
+        let hurry = held(Act::Dash) || hands.pads.iter().any(|pad| pad.pressed(GamepadButton::RightTrigger));
         let side = |button| i32::from(hands.tapped(&[], &[button]));
         let faster =
             wheel.delta.y.clamp(-3.0, 3.0) + 2.0 * (side(GamepadButton::DPadRight) - side(GamepadButton::DPadLeft)) as f32;
@@ -134,7 +150,16 @@ fn fly(
     sky.translation = flight.at;
 }
 
-fn hint(controls: Res<Controls>, bare: Res<Bare>, mut hint: Single<&mut Visibility, With<Hint>>) {
+fn hint(
+    controls: Res<Controls>,
+    bare: Res<Bare>,
+    bindings: Res<Bindings>,
+    mut hint: Single<&mut Visibility, With<Hint>>,
+    mut text: Single<&mut Text, With<HintText>>,
+) {
+    if bindings.is_changed() {
+        text.0 = words(&bindings);
+    }
     let show = controls.away && controls.playing && !bare.0;
     hint.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
 }

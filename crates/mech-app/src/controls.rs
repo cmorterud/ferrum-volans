@@ -1,6 +1,7 @@
 //! Keyboard, mouse and gamepad, gathered each frame and handed to the simulation each tick.
 //! The stick handling is adapted from `bellum-magnum` (`src/engine/gamepad.ts`).
 
+use crate::bindings::{Act, Bindings};
 use crate::loading::Loading;
 use crate::sim::{PLAYER, Sim, vec3};
 use crate::{Options, autotest, view_tuning::ViewTuning};
@@ -20,29 +21,6 @@ const MOUSE_TURN: f32 = 0.0022;
 const PAD_TURN: f32 = 3.3;
 /// Looking up and down is slower than looking round.
 const PAD_CLIMB: f32 = 0.7;
-
-const KEYS: &[(KeyCode, Buttons)] = &[
-    (KeyCode::Space, Buttons::JUMP),
-    (KeyCode::ShiftLeft, Buttons::QUICK_BOOST),
-    (KeyCode::KeyE, Buttons::AFTERBURNER),
-    (KeyCode::KeyC, Buttons::HOVER),
-    (KeyCode::KeyX, Buttons::BOOST),
-    (KeyCode::KeyQ, Buttons::MISSILES),
-    (KeyCode::KeyT, Buttons::SWITCH),
-    (KeyCode::KeyG, Buttons::GATES),
-    (KeyCode::KeyZ, Buttons::CORE),
-    (KeyCode::KeyV, Buttons::REPRISAL),
-    (KeyCode::Tab, Buttons::BLADE),
-];
-
-/// Each hand has the button on its side.
-const MOUSE: &[(MouseButton, Buttons)] =
-    &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::PLASMA), (NEAR_SIDE, Buttons::MISSILES)];
-
-/// The thumb's buttons on the side of a mouse that has them. The near one is another trigger for the shoulders, and the
-/// far one for what a mech has on top of its three weapons: its core, or else the guns in its chest.
-const NEAR_SIDE: MouseButton = MouseButton::Back;
-const FAR_SIDE: MouseButton = MouseButton::Forward;
 
 const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::South, Buttons::JUMP),
@@ -146,12 +124,11 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    app.insert_resource(Controls { scripted, blades: options.blades, playing: scripted, ..default() })
-        .add_systems(PreUpdate, set_up_pads)
-        .add_systems(
-            RunFixedMainLoop,
-            (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-        );
+    let controls = Controls { scripted, blades: options.blades, playing: scripted, ..default() };
+    app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
+        RunFixedMainLoop,
+        (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+    );
 }
 
 /// Bevy's own dead zone works on each axis alone, which pulls a stick toward the cross. Ours is
@@ -204,6 +181,8 @@ fn hold(controls: Res<Controls>, loading: Res<Loading>, mut time: ResMut<Time<Vi
 
 fn window_keys(
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    bindings: Res<Bindings>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
@@ -216,7 +195,7 @@ fn window_keys(
         let windowed = window.mode == WindowMode::Windowed;
         window.mode = if windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
-    if keys.just_pressed(KeyCode::KeyR) && controls.playing {
+    if controls.playing && bindings.tapped(Act::Restart, &keys, &mouse) {
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }
@@ -224,6 +203,7 @@ fn window_keys(
 
 fn read(
     mut controls: ResMut<Controls>,
+    bindings: Res<Bindings>,
     view: Res<ViewTuning>,
     time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -248,29 +228,30 @@ fn read(
         controls.fly = default();
         return;
     }
-    let axis = |plus, minus| f32::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)));
-    let mut stick = Vec2::new(axis(KeyCode::KeyD, KeyCode::KeyA), axis(KeyCode::KeyW, KeyCode::KeyS));
+    let axis = |plus, minus| {
+        let [plus, minus] = [plus, minus].map(|act| i8::from(bindings.pressed(act, &keys, &mouse)));
+        f32::from(plus - minus)
+    };
+    let mut stick = Vec2::new(axis(Act::Right, Act::Left), axis(Act::Forward, Act::Back));
     let mut look = -motion.delta * MOUSE_TURN * view.mouse_speed;
     let mut held = Buttons::default();
     let mut tapped = controls.tapped;
-    // The blade is worked with the two buttons of the mouse, too, and it sweeps where a gamepad launches missiles.
+    // The blade strikes with the triggers of both hands, and it sweeps where a gamepad launches missiles.
     let blade = sim.player().blade.open();
-    let meant = |button| if blade && button == Buttons::PLASMA { Buttons::MISSILES } else { button };
-    for &(key, button) in KEYS {
-        if keys.pressed(key) {
+    let coreless = sim.player().loadout.core().is_none();
+    for act in Act::all() {
+        let Some(button) = act.button().map(|button| match act {
+            Act::LeftHand if blade => Buttons::MISSILES,
+            // What a mech has on top of its three weapons: its core, or else the guns in its chest.
+            Act::Core if coreless => Buttons::GATES,
+            _ => button,
+        }) else {
+            continue;
+        };
+        if bindings.pressed(act, &keys, &mouse) {
             held = held.with(button);
         }
-        if keys.just_pressed(key) {
-            tapped = tapped.with(button);
-        }
-    }
-    let extra = if sim.player().loadout.core().is_some() { Buttons::CORE } else { Buttons::GATES };
-    for &(key, button) in MOUSE.iter().chain(&[(FAR_SIDE, extra)]) {
-        let button = meant(button);
-        if mouse.pressed(key) {
-            held = held.with(button);
-        }
-        if mouse.just_pressed(key) {
+        if bindings.tapped(act, &keys, &mouse) {
             tapped = tapped.with(button);
         }
     }
@@ -290,7 +271,7 @@ fn read(
     if clicked(GamepadButton::LeftThumb) {
         tapped = tapped.with(Buttons::BOOST);
     }
-    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || clicked(GamepadButton::RightThumb) {
+    if bindings.tapped(Act::Follow, &keys, &mouse) || clicked(GamepadButton::RightThumb) {
         controls.tracking = !controls.tracking;
     }
     if !pads.iter().any(|pad| pad.any_pressed(sticks)) {
@@ -389,6 +370,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Controls { playing: true, ..default() })
             .insert_resource(Sim::new(default(), default(), crate::nerve::tuning(nerve), &[default(); 2]))
+            .init_resource::<Bindings>()
             .init_resource::<ViewTuning>()
             .init_resource::<Time<Real>>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -417,7 +399,7 @@ mod tests {
             (mouse, keys)
         };
         assert_eq!(hold(MouseButton::Left, KeyCode::KeyQ), (Buttons::CANNON, Buttons::MISSILES));
-        assert_eq!(hold(NEAR_SIDE, KeyCode::KeyC), (Buttons::MISSILES, Buttons::HOVER));
+        assert_eq!(hold(MouseButton::Back, KeyCode::KeyC), (Buttons::MISSILES, Buttons::HOVER));
         assert_eq!(hold(MouseButton::Right, KeyCode::Tab), (Buttons::PLASMA, Buttons::BLADE));
         assert_eq!(hold(MouseButton::Right, KeyCode::KeyC).0, Buttons::MISSILES, "it sweeps");
         assert_eq!(hold(MouseButton::Left, KeyCode::KeyC).0, Buttons::CANNON, "it lunges");

@@ -9,6 +9,7 @@ pub mod arena;
 mod body;
 mod bot;
 mod combat;
+mod crust;
 mod lanes;
 pub mod loadout;
 pub mod math;

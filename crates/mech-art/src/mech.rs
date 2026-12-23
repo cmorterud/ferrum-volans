@@ -44,6 +44,8 @@ pub struct Drive {
     pub look: f32,
     /// The way the main engines should blow, in the world. They swing as far toward it as they can.
     pub exhaust: Option<Vec3>,
+    /// How much of all they have they blow ahead, to fly backward: they swing all the way round for that.
+    pub astern: f32,
     /// The way a weapon in both hands points while it aims, in the world.
     pub great: Option<Vec3>,
     /// How far that weapon's jaws are open and how brightly it glows, 0 to 1.
@@ -1103,11 +1105,15 @@ impl Mech {
     fn aim_engine(&mut self, i: usize, dt: f32) {
         /// It can't swing through the mech's own back.
         const MOST: f32 = 0.75;
+        /// But all the way round beside it.
+        const ROUND: f32 = 2.0;
         let world = self.nodes[i].world;
         let way = world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
         let want = self.drive.exhaust.map_or(Quat::IDENTITY, |to| {
-            let (axis, angle) = Quat::from_rotation_arc(way, to.normalize_or(way)).to_axis_angle();
-            Quat::from_axis_angle(axis, angle.min(MOST))
+            // Past the hips on either side, so that what they blow goes by the mech and not over its sights.
+            let out = self.turn * Vec3::X * (if self.nodes[i].left { -0.6 } else { 0.6 } * self.drive.astern);
+            let (axis, angle) = Quat::from_rotation_arc(way, (to + out).normalize_or(way)).to_axis_angle();
+            Quat::from_axis_angle(axis, angle.min(MOST + (ROUND - MOST) * self.drive.astern))
         });
         let swing = &mut self.swing[usize::from(self.nodes[i].left)];
         *swing = swing.slerp(want, 1.0 - (-14.0 * dt).exp());

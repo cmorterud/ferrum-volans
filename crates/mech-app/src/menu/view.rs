@@ -123,6 +123,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/gravamen.jpg"),
             card: include_bytes!("../../assets/places/gravamen-card.jpg"),
         },
+        Place::Candlemas => Showing {
+            name: "The Candlemas",
+            about: "The halls of a great ship, on fire from the stern to the bow.",
+            from: Vec3::new(66.0, 34.0, 846.0),
+            to: Vec3::new(-30.0, 62.0, 560.0),
+            picture: include_bytes!("../../assets/places/candlemas.jpg"),
+            card: include_bytes!("../../assets/places/candlemas-card.jpg"),
+        },
     }
 }
 
@@ -152,6 +160,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Perigee => Briefing {
             name: "Perigee",
             about: "A fortress three kilometres long is falling to Earth. Fly in through its stern and out at its bow, break the four drives that push it down, and shoot what is left of it apart before it lands.",
+        },
+        MissionKind::Flashover => Briefing {
+            name: "Flashover",
+            about: "Marrow is on a ship that burns from the stern to the bow, and won't leave it without you. Nothing but blades, hall after hall, while the roof comes down. When a hall goes, get out of it before the fire does.",
         },
     }
 }

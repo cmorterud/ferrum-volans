@@ -74,6 +74,7 @@ impl Plugin for ArtPlugin {
             "textures/fire.png"
             "textures/dusk.jpg" "textures/waves.png"
             "models/gravamen.glb" "shaders/descent.wesl" "shaders/plasma.wesl" "textures/descent.jpg"
+            "models/candlemas.glb" "shaders/blaze.wesl" "textures/blaze.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
@@ -104,6 +105,7 @@ impl Plugin for ArtPlugin {
         .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
         .add_plugins(places::gravamen::materials)
+        .add_plugins(places::candlemas::materials)
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

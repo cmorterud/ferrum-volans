@@ -83,10 +83,10 @@ const LEDGE: i32 = 20;
 const DECK: i32 = 6;
 
 /// How many props the gates are, two leaves each. They are the first ones, and then come the girders and the plates.
-pub(crate) const LEAVES: usize = 6;
+pub const LEAVES: usize = 6;
 
 /// How many things come down, girders first.
-pub(crate) const LOOSE: usize = GIRDERS.len() + (PLATES.0 * PLATES.1 * 2) as usize;
+pub const LOOSE: usize = GIRDERS.len() + (PLATES.0 * PLATES.1 * 2) as usize;
 
 /// The arena's prop of one of the things that come down.
 pub fn prop_of(loose: usize) -> usize {

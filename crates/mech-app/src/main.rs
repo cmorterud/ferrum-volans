@@ -15,6 +15,7 @@ mod barrage;
 mod battle;
 
 mod camera;
+mod candlemas;
 mod combat;
 mod controls;
 mod descent;
@@ -319,7 +320,7 @@ fn main() {
                 lines::plugin,
                 strikes::plugin,
                 barrage::plugin,
-                (fortress::plugin, mission::plugin, descent::plugin),
+                (fortress::plugin, mission::plugin, descent::plugin, candlemas::plugin),
             ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),

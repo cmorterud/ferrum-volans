@@ -1,0 +1,621 @@
+//! A ship of great halls that burns from the stern to the bow. The simulation says how far the fire has got, and
+//! everything here follows from that: which halls burn, where the wall of fire is, how thick the smoke hangs, and
+//! where each of the things is that come down.
+//!
+//! The way through it is toward -z. All of its fire is one material and one shader, blaze.wesl.
+
+use super::{Backdrop, Column, Picture, Scenery};
+use crate::{
+    fx::Dice,
+    heavens::{self, Heavens, HeavensMaterial},
+    shadows,
+    surfaces::{Kind, Textures, lit, works},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::NoFrustumCulling,
+    light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    prelude::*,
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    shader::ShaderRef,
+};
+use std::f32::consts::{PI, TAU};
+
+/// What fire and smoke are made of.
+pub(super) const PICTURES: [Picture; 1] = [("blaze.jpg", Kind::Numbers)];
+
+/// High to the left, and a little astern: it comes in through what is missing of the roof.
+pub fn sun() -> Vec3 {
+    Vec3::new(-0.56, 0.74, 0.3).normalize()
+}
+
+/// Toward the planet, which fills the great window.
+fn planet() -> Vec3 {
+    Vec3::new(0.16, 0.1, -1.0).normalize()
+}
+
+/// The ship, as the simulation has it. It is as wide and as high in all of its halls.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ship {
+    /// Where each of its halls begins and ends, along z.
+    pub halls: Vec<(f32, f32)>,
+    /// From the middle to the side walls.
+    pub wall: f32,
+    pub roof: f32,
+    /// The bottom of the well, and half the width of the way over it.
+    pub well: f32,
+    pub spine: f32,
+    /// Where on z the middle of the last hall is, which the fire closes in on.
+    pub middle: f32,
+    /// What comes down in the end, by the names of the models.
+    pub loose: Vec<&'static str>,
+}
+
+/// How the ship burns. The game says so in every frame.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Burning {
+    /// How far gone each of the halls is, from 0 to 1.
+    pub gone: [f32; 4],
+    /// Where the wall of fire is, along z, and how strong it is.
+    pub front: f32,
+    pub wall: f32,
+    /// How wide the ring is that the last hall's fire leaves free, and how strong that is.
+    pub ring: f32,
+    pub closes: f32,
+    /// How near the wall of fire is to whoever watches, from 0 to 1: that much of the light is its light.
+    pub glare: f32,
+    /// How thick the smoke is where the camera is, from 0 to 1.
+    pub smoke: f32,
+    /// Where each of the loose things is now. Nothing is one that is no more.
+    pub loose: Vec<Option<Transform>>,
+}
+
+pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
+    Some(match name {
+        "candle" => works(t, Vec3::new(0.42, 0.385, 0.33), 0.7, 0.2),
+        "candle_dark" => works(t, Vec3::new(0.085, 0.082, 0.086), 0.66, 0.5),
+        "candle_deck" => works(t, Vec3::new(0.135, 0.125, 0.116), 0.52, 0.5),
+        "candle_trim" => works(t, Vec3::new(0.6, 0.35, 0.115), 0.5, 0.85),
+        "candle_lit" => lit(Vec3::new(4.2, 2.9, 1.55)),
+        "candle_hot" => lit(Vec3::new(4.6, 0.72, 0.06)),
+        "warning" => lit(Vec3::new(7.0, 0.7, 0.1)),
+        _ => return None,
+    })
+}
+
+/// Flames, smoke and embers. How strong a mesh of them is comes from its [`MeshTag`], from 0 to 1023, and what they
+/// are from its corners.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct BlazeMaterial {
+    #[uniform(0)]
+    state: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    maps: Handle<Image>,
+}
+
+impl Material for BlazeMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/blaze.wesl".into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/blaze.wesl".into()
+    }
+    /// It gives light, and hides some of what is behind it.
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// What a corner of a mesh of fire belongs to. blaze.wesl has the same numbers.
+#[derive(Clone, Copy)]
+enum What {
+    /// A flame that is lit once its hall is so far gone.
+    Spreads(f32),
+    /// One that burns behind the wall of fire, and one that burns outside the ring.
+    Behind,
+    Outside,
+    Vent,
+    Wall,
+    Sea,
+    Smoke,
+    Ember(f32),
+}
+
+impl What {
+    fn number(self) -> f32 {
+        match self {
+            Self::Spreads(_) => 0.0,
+            Self::Behind => 1.0,
+            Self::Outside => 2.0,
+            Self::Vent => 3.0,
+            Self::Wall => 4.0,
+            Self::Sea => 5.0,
+            Self::Smoke => 6.0,
+            Self::Ember(_) => 7.0,
+        }
+    }
+}
+
+/// Puts a mesh of fire together. All of them have the same kind of corners, and so one pipeline.
+#[derive(Default)]
+struct Flames {
+    points: Vec<Vec3>,
+    /// -1 to 1 across, and 0 to 1 up.
+    corners: Vec<Vec2>,
+    /// How far across and up those go, in metres.
+    sizes: Vec<Vec2>,
+    colors: Vec<Vec4>,
+    index: Vec<u32>,
+}
+
+impl Flames {
+    fn corner(&mut self, at: Vec3, corner: Vec2, size: Vec2, seed: f32, what: What) {
+        let when = if let What::Spreads(when) | What::Ember(when) = what { when } else { 0.0 };
+        self.points.push(at);
+        self.corners.push(corner);
+        self.sizes.push(size);
+        self.colors.push(Vec4::new(seed, when, what.number(), 1.0));
+    }
+
+    /// A card that the shader turns to the camera. `size` is half its width, and its height.
+    fn card(&mut self, foot: Vec3, size: Vec2, seed: f32, what: What) {
+        let first = self.points.len() as u32;
+        for corner in [Vec2::new(-1.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0)] {
+            self.corner(foot, corner, size, seed, what);
+        }
+        self.index.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
+    }
+
+    /// A curtain that hangs over a line of points on the ground.
+    fn curtain(&mut self, line: &[Vec3], high: f32, seed: f32) {
+        let first = self.points.len() as u32;
+        let long: f32 = line.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+        let mut along = 0.0;
+        for (step, at) in line.iter().enumerate() {
+            along += if step > 0 { line[step - 1].distance(*at) } else { 0.0 };
+            for up in [0.0, 1.0] {
+                // What is across comes to `along` in metres.
+                let corner = Vec2::new((along / long).max(1e-4), up);
+                self.corner(*at + Vec3::Y * up * high, corner, Vec2::new(long, high), seed, What::Wall);
+            }
+            if step > 0 {
+                let here = first + step as u32 * 2;
+                self.index.extend([here - 2, here, here + 1, here - 2, here + 1, here - 1]);
+            }
+        }
+    }
+
+    /// Something flat that lies on its back or its face.
+    fn sheet(&mut self, min: Vec2, max: Vec2, y: f32, what: What) {
+        let first = self.points.len() as u32;
+        for (x, z) in [(min.x, min.y), (max.x, min.y), (max.x, max.y), (min.x, max.y)] {
+            self.corner(Vec3::new(x, y, z), Vec2::ZERO, Vec2::ONE, 0.0, what);
+        }
+        self.index.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
+    }
+
+    fn mesh(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![Vec3::Y; self.points.len()])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.corners)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.sizes)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            .with_inserted_indices(Indices::U32(self.index))
+    }
+}
+
+/// What a mesh of fire goes by.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Fire {
+    /// All that burns in a hall, and the smoke under its roof.
+    Hall(usize),
+    Smoke(usize),
+    /// The wall of fire, which moves, and what burns behind it.
+    Front,
+    Behind(usize),
+    /// The ring in the last hall, and what burns outside of it.
+    Ring,
+    Outside,
+    /// What is always there: the bottom of the well, and embers.
+    Sea,
+    Embers,
+}
+
+/// One of the things that come down, by its place in the list.
+#[derive(Component)]
+pub(crate) struct Loose(usize);
+
+/// The light of the fire astern.
+#[derive(Component)]
+pub(crate) struct Glare;
+
+#[derive(Resource)]
+struct Alight(Handle<BlazeMaterial>);
+
+pub(crate) fn materials(app: &mut App) {
+    app.add_plugins(MaterialPlugin::<BlazeMaterial>::default())
+        .init_resource::<Burning>()
+        .add_systems(Update, (burn, come_down, shine).run_if(resource_exists::<Alight>));
+}
+
+pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &super::Arena) -> Backdrop {
+    let sky = scenery.heavens.add(HeavensMaterial {
+        sky: Heavens {
+            // There is no air outside to be lit.
+            sun: sun().extend(2.0),
+            giant: planet().extend(0.56),
+            axis: Vec3::new(0.42, 0.86, 0.2).normalize().extend(0.35),
+        },
+        stars: scenery.sky.stars(),
+        giant: scenery.workshop.models.textures.giant.clone(),
+        rings: scenery.workshop.models.textures.rings.clone(),
+    });
+    heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
+    lights(commands, parent);
+    let Some(ship) = &arena.ship else {
+        warn!("nobody said how large the ship is");
+        return backdrop(scenery);
+    };
+
+    let names = ["hall_boats", "hall_engines", "hall_well", "hall_window"];
+    for (name, (from, to)) in names.into_iter().zip(&ship.halls) {
+        put(scenery, commands, parent, name, Transform::from_xyz(0.0, 0.0, (from + to) / 2.0), |_| ());
+    }
+    for pair in ship.halls.windows(2) {
+        put(scenery, commands, parent, "bulkhead", Transform::from_xyz(0.0, 0.0, (pair[0].1 + pair[1].0) / 2.0), |_| ());
+    }
+    for (index, name) in ship.loose.iter().enumerate() {
+        put(scenery, commands, parent, name, Transform::default(), |piece| {
+            piece.insert((Loose(index), Visibility::Hidden));
+        });
+    }
+    fires(scenery, commands, parent, ship, &arena.vents);
+    backdrop(scenery)
+}
+
+fn backdrop(scenery: &mut Scenery) -> Backdrop {
+    let probe = heavens::probe(|way| {
+        let toward = |to: Vec3, wide: f32| ((way.dot(to.normalize()) - wide) / (1.0 - wide)).clamp(0.0, 1.0);
+        // Fire along the foot of everything and most of it astern, smoke that it lights overhead, and the cold sky
+        // through the holes in the roof.
+        let low = 1.0 - (way.y.abs() * 1.6).min(1.0);
+        let fire = Vec3::new(0.92, 0.3, 0.075) * (0.15 * low + 0.75 * toward(Vec3::new(0.0, 0.1, 1.0), 0.1).powi(2));
+        let deck = Vec3::new(0.12, 0.066, 0.042) * (-way.y).max(0.0);
+        let above = Vec3::new(0.075, 0.088, 0.125) * way.y.max(0.0);
+        let window = Vec3::new(0.3, 0.42, 0.62) * toward(Vec3::new(0.1, 0.25, -1.0), 0.6);
+        let sun = Vec3::new(1.0, 0.92, 0.82) * toward(sun(), 0.9);
+        Vec3::new(0.034, 0.038, 0.05) + fire + deck + above + window + sun
+    });
+    Backdrop {
+        stars: None,
+        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 2_900.0, ..default() },
+        haze: Some(haze(0.4, 0.0)),
+    }
+}
+
+/// The smoke in the air, by how thick it is, and how much of it the wall of fire lights.
+fn haze(smoke: f32, glare: f32) -> DistanceFog {
+    let color = Vec3::new(0.026, 0.0185, 0.0165).lerp(Vec3::new(0.3, 0.085, 0.018), glare * 0.75);
+    DistanceFog {
+        color: Color::linear_rgb(color.x, color.y, color.z),
+        directional_light_color: Color::linear_rgb(0.2, 0.075, 0.022),
+        directional_light_exponent: 9.0,
+        falloff: FogFalloff::Exponential { density: 0.0004 + 0.0021 * smoke },
+    }
+}
+
+fn lights(commands: &mut Commands, parent: Entity) {
+    commands.spawn((
+        DirectionalLight { color: Color::srgb(1.0, 0.93, 0.84), illuminance: 12_500.0, shadow_maps_enabled: true, ..default() },
+        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 900.0, ..default() }
+            .build(),
+        shadows::layers(),
+        Transform::default().looking_to(-sun(), Vec3::Y),
+        ChildOf(parent),
+    ));
+    commands.spawn((
+        Glare,
+        DirectionalLight { color: Color::linear_rgb(1.0, 0.36, 0.09), illuminance: 4_000.0, ..default() },
+        Transform::default().looking_to(Vec3::new(-0.22, 0.12, -1.0), Vec3::Y),
+        ChildOf(parent),
+    ));
+}
+
+/// Puts up one of the models. `with` adds to each of its pieces.
+fn put(
+    scenery: &mut Scenery,
+    commands: &mut Commands,
+    parent: Entity,
+    name: &str,
+    at: Transform,
+    with: impl Fn(&mut EntityCommands),
+) {
+    let Some(pieces) = scenery.workshop.pieces(name) else {
+        warn!("there is no model of {name}. art/blender/candlemas.py makes them.");
+        return;
+    };
+    for (mesh, slot) in pieces {
+        let paint = scenery.workshop.paint(&slot);
+        let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        if matches!(slot.as_str(), "decal" | "recess" | "warning" | "candle_lit" | "candle_hot") {
+            piece.insert(NotShadowCaster);
+        }
+        with(&mut piece);
+    }
+}
+
+// Fire -------------------------------------------------------------------------------------------
+
+fn fires(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ship: &Ship, vents: &[super::Vent]) {
+    let maps = scenery.workshop.models.textures.own("blaze.jpg");
+    let paint = scenery.blaze.add(BlazeMaterial { state: Vec4::new(0.0, 900.0, ship.middle, 1.0), maps });
+    let mut fire = |what: Fire, flames: Flames| {
+        commands.spawn((
+            what,
+            Mesh3d(scenery.workshop.meshes.add(flames.mesh())),
+            MeshMaterial3d(paint.clone()),
+            MeshTag::new(0),
+            // Where they are is up to the shader.
+            NoFrustumCulling,
+            NotShadowCaster,
+            NotShadowReceiver,
+            Transform::default(),
+            Visibility::Hidden,
+            ChildOf(parent),
+        ));
+    };
+    let mut dice = Dice(41);
+    for (hall, &(from, to)) in ship.halls.iter().enumerate() {
+        fire(Fire::Hall(hall), spreading(ship, hall, &mut dice));
+        if hall < 3 {
+            let mut smoke = Flames::default();
+            // Under the lamps' chains, and over whoever flies.
+            smoke.sheet(Vec2::new(-ship.wall, to), Vec2::new(ship.wall, from), ship.roof - 7.0, What::Smoke);
+            fire(Fire::Smoke(hall), smoke);
+            let mut behind = Flames::default();
+            strew(&mut behind, 34, &mut dice, What::Behind, |dice| {
+                let side = ship.wall - 8.0;
+                Vec3::new(dice.spread(side), 0.0, dice.range(to + 4.0, from - 4.0))
+            });
+            fire(Fire::Behind(hall), behind);
+        }
+    }
+    let mut front = Flames::default();
+    // Three curtains, one behind the other, that don't hang straight.
+    for (layer, (back, high)) in [(0.0, 62.0), (15.0, 105.0), (38.0, 150.0)].into_iter().enumerate() {
+        let line: Vec<Vec3> = (0..=30)
+            .map(|step| {
+                let x = (step as f32 / 30.0 * 2.0 - 1.0) * ship.wall;
+                let wave = (x * 0.041 + layer as f32 * 2.1).sin() * 6.0 + (x * 0.017 + layer as f32).sin() * 7.0;
+                Vec3::new(x, 0.0, back + 10.0 + wave)
+            })
+            .collect();
+        front.curtain(&line, high, 0.37 * layer as f32);
+    }
+    fire(Fire::Front, front);
+    let mut ring = Flames::default();
+    for (layer, (out, high)) in [(1.02, 40.0), (1.2, 82.0)].into_iter().enumerate() {
+        // The other way round, or their tongues would go in step.
+        let turn = if layer == 0 { 1.0 } else { -1.0 };
+        let line: Vec<Vec3> = (0..=72)
+            .map(|step| {
+                let angle = step as f32 / 72.0 * TAU * turn;
+                let wave = 1.0 + 0.025 * (angle * 7.0 + layer as f32).sin();
+                Vec3::new(angle.cos(), 0.0, angle.sin()) * 100.0 * out * wave
+            })
+            .collect();
+        ring.curtain(&line, high, 0.29 + 0.41 * layer as f32);
+    }
+    fire(Fire::Ring, ring);
+    let &(from, to) = ship.halls.last().expect("it has halls");
+    let mut outside = Flames::default();
+    strew(&mut outside, 46, &mut dice, What::Outside, |dice| {
+        Vec3::new(dice.spread(ship.wall - 6.0), 0.0, dice.range(to + 6.0, from - 6.0))
+    });
+    fire(Fire::Outside, outside);
+    if let Some(&(from, to)) = ship.halls.get(2) {
+        let mut sea = Flames::default();
+        for side in [-1.0, 1.0] {
+            let (a, b) = (side * ship.spine, side * ship.wall);
+            sea.sheet(Vec2::new(a.min(b), to), Vec2::new(a.max(b), from), ship.well + 1.0, What::Sea);
+        }
+        fire(Fire::Sea, sea);
+    }
+    let mut embers = Flames::default();
+    for _ in 0..700 {
+        let at = Vec3::new(dice.spread(0.5), dice.spread(0.5), dice.spread(0.5));
+        let small = dice.unit().powi(3);
+        embers.card(at, Vec2::new(0.1 + 0.16 * small, 0.7 + 1.5 * small), dice.unit(), What::Ember(dice.unit()));
+    }
+    fire(Fire::Embers, embers);
+    for (index, vent) in vents.iter().enumerate() {
+        let mut blast = Flames::default();
+        blast.card(Vec3::ZERO, Vec2::new(vent.radius * 1.12, vent.height * 1.1), index as f32 * 0.17, What::Vent);
+        commands.spawn((
+            Column { vent: index, force: 0.0 },
+            Mesh3d(scenery.workshop.meshes.add(blast.mesh())),
+            MeshMaterial3d(paint.clone()),
+            MeshTag::new(0),
+            NoFrustumCulling,
+            NotShadowCaster,
+            NotShadowReceiver,
+            Transform::from_translation(vent.at),
+            Visibility::Hidden,
+            ChildOf(parent),
+        ));
+    }
+    commands.insert_resource(Alight(paint));
+}
+
+/// Flames of every size at places that `at` picks.
+fn strew(flames: &mut Flames, count: usize, dice: &mut Dice, what: What, at: impl Fn(&mut Dice) -> Vec3) {
+    for _ in 0..count {
+        let wide = 5.0 + 11.0 * dice.unit().powi(2);
+        let (foot, seed) = (at(dice), dice.unit());
+        flames.card(foot, Vec2::new(wide, wide * dice.range(1.9, 3.1)), seed, what);
+    }
+}
+
+/// What burns in a hall while they fight in it: little at first, and more and more. None of it is where it would
+/// seem to hurt and doesn't, so it keeps to the walls, the tops of things and the roof.
+fn spreading(ship: &Ship, hall: usize, dice: &mut Dice) -> Flames {
+    let (from, to) = ship.halls[hall];
+    let mut flames = Flames::default();
+    // The last one is open at the sides, and its ring does the rest.
+    let count = [34, 38, 34, 18][hall];
+    for index in 0..count {
+        let share = (index as f32 + dice.unit()) / count as f32;
+        // Not in order, or the fire would run along the wall like a fuse.
+        let when = (0.06 + 0.8 * ((index * 7 % count) as f32 / count as f32)) * (0.35 + 0.65 * dice.unit()) - 0.12;
+        let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+        let z = from + (to - from) * share;
+        let wide = dice.range(3.0, 8.5);
+        let foot = if index % 5 == 4 && hall < 3 {
+            // Out of a gallery, or from behind a plate high on the wall.
+            [59.0, 92.0][index % 2]
+        } else if hall == 2 {
+            ship.well
+        } else {
+            0.0
+        };
+        let high = if foot < 0.0 { 75.0 } else { wide * dice.range(2.0, 3.2) };
+        let (x, wide) = (side * (ship.wall - 1.5), if foot < 0.0 { wide * 2.4 } else { wide });
+        flames.card(Vec3::new(x, foot, z), Vec2::new(wide, high), dice.unit(), What::Spreads(when));
+    }
+    if hall < 3 {
+        // Between the arches, where the roof has gone.
+        for _ in 0..12 {
+            let at = Vec3::new(dice.spread(ship.wall - 30.0), ship.roof - 8.0, dice.range(to + 12.0, from - 12.0));
+            let wide = dice.range(9.0, 17.0);
+            flames.card(at, Vec2::new(wide, wide * 1.9), dice.unit(), What::Spreads(dice.range(0.15, 0.9)));
+        }
+    }
+    flames
+}
+
+// As it burns --------------------------------------------------------------------------------------
+
+fn burn(
+    burning: Res<Burning>,
+    alight: Res<Alight>,
+    mut paints: ResMut<Assets<BlazeMaterial>>,
+    mut fires: Query<(&Fire, &mut Transform, &mut MeshTag, &mut Visibility)>,
+) {
+    if let Some(mut paint) = paints.get_mut(&alight.0) {
+        paint.state.x = burning.front;
+        paint.state.y = burning.ring;
+    }
+    for (fire, mut place, mut tag, mut visibility) in &mut fires {
+        let strong = match *fire {
+            Fire::Hall(hall) => burning.gone[hall],
+            Fire::Smoke(hall) => 0.3 + 0.65 * burning.gone[hall],
+            Fire::Front => {
+                place.translation.z = burning.front;
+                burning.wall
+            }
+            Fire::Behind(hall) => burning.wall * f32::from(u8::from(burning.gone[hall] >= 1.0)),
+            Fire::Ring => {
+                let middle = paints.get(&alight.0).map_or(0.0, |paint| paint.state.z);
+                place.translation.z = middle;
+                place.scale = Vec3::new(burning.ring / 100.0, 1.0, burning.ring / 100.0);
+                burning.closes
+            }
+            Fire::Outside => burning.closes,
+            Fire::Sea => 1.0,
+            Fire::Embers => 0.45 + 0.55 * burning.gone.iter().fold(burning.glare, |most, gone| most.max(gone % 1.0)),
+        };
+        tag.set_if_neq(MeshTag::new((strong.clamp(0.0, 1.0) * 1023.0) as u32));
+        visibility.set_if_neq(if strong > 0.004 { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// Moves what comes down.
+fn come_down(burning: Res<Burning>, mut pieces: Query<(&Loose, &mut Transform, &mut Visibility)>) {
+    for (piece, mut place, mut visibility) in &mut pieces {
+        let now = burning.loose.get(piece.0).copied().flatten();
+        visibility.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(now) = now {
+            place.set_if_neq(now);
+        }
+    }
+}
+
+/// The light of the wall of fire, and the smoke.
+fn shine(
+    time: Res<Time>,
+    burning: Res<Burning>,
+    mut glare: Query<&mut DirectionalLight, With<Glare>>,
+    mut views: Query<&mut DistanceFog, With<Camera3d>>,
+) {
+    if glare.is_empty() {
+        return;
+    }
+    let t = time.elapsed_secs();
+    let flicker = 1.0 + 0.09 * (t * 11.0).sin() * (t * 4.3).sin() + 0.05 * (t * 23.0 + 1.0).sin();
+    for mut light in &mut glare {
+        light.illuminance = (1_700.0 + 11_500.0 * burning.glare * burning.glare) * flicker;
+    }
+    for mut fog in &mut views {
+        *fog = haze(burning.smoke, burning.glare);
+    }
+}
+
+/// How a girder hangs before it falls: it lies across the ship or along it.
+pub fn lies(across: bool) -> Quat {
+    Quat::from_rotation_y(if across { 0.0 } else { PI / 2.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ship() -> Ship {
+        let halls = vec![(860.0, 460.0), (440.0, 40.0), (20.0, -380.0), (-400.0, -840.0)];
+        Ship { halls, wall: 180.0, roof: 150.0, well: -60.0, spine: 30.0, middle: -620.0, loose: Vec::new() }
+    }
+
+    #[test]
+    fn what_spreads_keeps_out_of_the_way() {
+        for hall in 0..4 {
+            let flames = spreading(&ship(), hall, &mut Dice(5));
+            assert!(flames.points.iter().all(|at| at.x.abs() > 170.0 || at.y > 120.0), "hall {hall}");
+        }
+    }
+
+    #[test]
+    fn the_shader_has_the_same_numbers() {
+        let shader = include_str!("../../assets/shaders/blaze.wesl");
+        let all = [
+            ("SPREADS", What::Spreads(0.0)),
+            ("BEHIND", What::Behind),
+            ("OUTSIDE", What::Outside),
+            ("VENT", What::Vent),
+            ("WALL", What::Wall),
+            ("SEA", What::Sea),
+            ("SMOKE", What::Smoke),
+            ("EMBER", What::Ember(0.0)),
+        ];
+        for (name, what) in all {
+            assert!(shader.contains(&format!("const {name} = {:.1};", what.number())), "{name}");
+        }
+    }
+}

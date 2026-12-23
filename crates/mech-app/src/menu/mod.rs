@@ -17,7 +17,7 @@ use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::Look;
 use crate::record::Record;
-use crate::sim::{Fight, Sim};
+use crate::sim::{Fight, Sim, rival_of};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
@@ -261,7 +261,8 @@ impl Menu {
             Fight::Duel => self.rival,
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
-            _ => Some(record.next()),
+            Fight::Mission(kind) => rival_of(kind).or_else(|| Some(record.next())),
+            Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
         Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(ace, beaten)

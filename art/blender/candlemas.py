@@ -1,0 +1,690 @@
+"""The Candlemas: a ship of great halls one behind the other, seen from inside while it burns.
+
+The simulation collides with blocks. Its halls, and what hangs in their roofs or lies over the well, are read
+from its source. Every hall is one model with the middle of its deck at the origin, and so are the walls
+between them. The way through the ship is toward +y here, which is -z in the game.
+
+It was built to be looked at: pale plates between dark ribs, brass, and rows of lamps, on a scale that makes a
+mech look like somebody who walks through a church. Plates are missing everywhere, and what is behind them is hot.
+"""
+
+import math
+import re
+from pathlib import Path
+
+from arena import block_box, face_out, out, sign, up
+from kit import Part, V, normal_of
+
+SOURCE = Path(__file__).parents[2] / "crates/mech-sim/src/places/candlemas.rs"
+TEXT = SOURCE.read_text()
+
+
+def number(name):
+    return int(re.search(rf"const {name}: i32 = (-?\d+);", TEXT).group(1))
+
+
+HALLS = [(int(a), int(b)) for a, b in re.findall(r"Hall \{ from: (-?\d+), to: (-?\d+) \}", TEXT)]
+WALL, OUTSIDE, ROOF, WELL = (number(name) for name in ("WALL", "OUTSIDE", "ROOF", "WELL"))
+DOOR, LINTEL, SPINE, LEDGE = (number(name) for name in ("DOOR", "LINTEL", "SPINE", "LEDGE"))
+# How far apart the ribs of the walls and the arches of the roof are.
+PITCH = 40.0
+
+
+# Surfaces ----------------------------------------------------------------------------------------
+# Each covers a stretch of a face that looks toward +y, from x0 to x1 and z0 to z1. `back` is how far behind
+# the face's own plane it lies.
+
+def panels(p, quad, tall, long, paint, h=0.5, gap=0.26, gone=0.0, other=None, odds=0.1):
+    """Rows of plates that are as long as they are because somebody could afford it. `gone` is how many of them
+    have burned through."""
+    rng = p.rng
+    a, b, c, d = quad
+    length, height = (b - a).length, (d - a).length
+    if min(length, height) < 1.0:
+        return
+    n = normal_of(quad)
+    # What shows between them.
+    p.add([v - n * 0.02 for v in quad], [(0, 1, 2, 3)], "recess", solid=False)
+    turn(p, n)
+    at = lambda x, y: a.lerp(b, x).lerp(d.lerp(c, x), y)
+    rows, across = max(1, round(height / tall)), max(1, round(length / long))
+    for row in range(rows):
+        shade = rng.uniform(0.35, 0.65)
+        u = 0
+        while u < across:
+            wide = min(across - u, 2 if rng.random() < 0.2 else 1)
+            q = [at(u / across, row / rows), at((u + wide) / across, row / rows), at((u + wide) / across, (row + 1) / rows), at(u / across, (row + 1) / rows)]
+            u += wide
+            if rng.random() < gone:
+                # What is left of it: a rim that still glows, and the fire behind.
+                deep = n * -0.02
+                p.add([v - deep for v in q], [(0, 1, 2, 3)], "candle_hot" if rng.random() < 0.6 else "recess", solid=False)
+                turn(p, n)
+                m = (q[0] + q[2]) / 2
+                for k in range(4):
+                    e, f = q[k], q[(k + 1) % 4]
+                    s, t = rng.uniform(0.12, 0.42), rng.uniform(0.12, 0.42)
+                    p.plate([e, f, f.lerp(m, s), e.lerp(m, t)], paint, h, 0.05, 0.1, shade, n=n)
+                continue
+            p.plate(q, other if other and rng.random() < odds else paint, h * rng.choice([1, 1, 1.3]), gap, 0.16, shade + rng.uniform(-0.07, 0.07), n=n)
+
+
+def turn(p, n):
+    """Turns the last flat face, added alone, the way it is meant to look."""
+    want = p.xf[-1].to_3x3() @ n
+    if normal_of([p.v[i] for i in p.f[-1]]).dot(want) < 0:
+        p.f[-1] = tuple(reversed(p.f[-1]))
+
+
+def sheet(p, x0, x1, z0, z1, y, paint):
+    p.add(out(x0, x1, z0, z1, y), [(0, 1, 2, 3)], paint, solid=False)
+    face_out(p)
+
+
+def pale(p, x0, x1, z0, z1, back=2.4, gone=0.07):
+    panels(p, out(x0, x1, z0, z1, -back - 0.5), 9.0, 17.0, "candle", gone=gone, other="candle_dark", odds=0.05)
+
+
+def dark(p, x0, x1, z0, z1, back=2.4, gone=0.03):
+    panels(p, out(x0, x1, z0, z1, -back - 0.5), 7.0, 11.0, "candle_dark", gone=gone, other="candle", odds=0.05)
+
+
+def gallery(p, x0, x1, z0, z1, back=9.0):
+    """A walk along the wall with doors and lamps behind it, for people. It tells how large the rest is."""
+    tall = z1 - z0
+    sheet(p, x0, x1, z0, z1, -back, "candle_dark")
+    block_box(p, x0, x1, -back, 0.0, z0 - 1.6, z0, "candle_dark", 0.3)
+    block_box(p, x0, x1, -back, -1.0, z1 - 1.2, z1, "candle_dark", 0.3)
+    for z in (z0 + 1.0, z0 + 2.0):
+        block_box(p, x0, x1, -0.55, -0.3, z - 0.12, z + 0.12, "candle_trim", 0.0)
+    count = max(2, round((x1 - x0) / 7))
+    for i in range(count):
+        x = x0 + (x1 - x0) * (i + 0.5) / count
+        block_box(p, x - 0.15, x + 0.15, -0.6, -0.25, z0, z0 + 2.1, "candle_trim", 0.0)
+        if p.rng.random() < 0.72:
+            sheet(p, x - 1.7, x + 1.7, z0 + 0.6, z0 + min(5.6, tall * 0.6), -back + 0.15, "candle_lit")
+        block_box(p, x - 2.3, x - 1.9, -back, -back + 0.9, z0, z0 + tall * 0.66, "candle", 0.0)
+        block_box(p, x + 1.9, x + 2.3, -back, -back + 0.9, z0, z0 + tall * 0.66, "candle", 0.0)
+
+
+def main(p, a, b, r, paint, n=8):
+    """A plain length of pipe."""
+    p.lathe(a, b, [(0, r), ((V(*b) - V(*a)).length, r)], paint, n)
+
+
+def plant(p, x0, x1, z0, z1, back=6.0, hot=0.2):
+    """Machinery behind the plates, that is meant to be seen: great pipes, drums and valves, and some of it hot."""
+    rng, tall = p.rng, z1 - z0
+    sheet(p, x0, x1, z0, z1, -back, "recess")
+    count = max(2, round(tall / 5.5))
+    for i in range(count):
+        z = z0 + tall * (i + 0.5) / count
+        r = tall / count * rng.uniform(0.28, 0.42)
+        paint = rng.choice(["steel", "candle_dark", "candle_trim", "steel"])
+        main(p, (x0, -back + 2.6, z), (x1, -back + 2.6, z), r, paint)
+        for x in (x0 + 2 + rng.random() * 6, x1 - 2 - rng.random() * 6):
+            main(p, (x - 0.8, -back + 2.6, z), (x + 0.8, -back + 2.6, z), r * 1.35, "candle_dark")
+    if rng.random() < hot * 2:
+        x = rng.uniform(x0 + 6, x1 - 6)
+        block_box(p, x - 4.2, x + 4.2, -back, -1.6, z0 + 1, z1 - 1, "candle_dark", 0.4)
+        for k in range(5):
+            z = z0 + tall * (0.2 + 0.15 * k)
+            block_box(p, x - 3.2, x + 3.2, -1.7, -1.4, z - 0.5, z + 0.5, "candle_hot", 0.0)
+
+
+def slats(p, x0, x1, z0, z1, back=3.0):
+    p.louvre(out(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4, -back), "candle_dark", max(4, min(9, int((z1 - z0) / 2.2))), 2.4, lit=p.rng.random() < 0.3)
+
+
+def rib(p, x, low, high, wide=6.0, deep=9.0):
+    """An upright of the hull: an I of plates with holes in its web, brass at its foot and a lamp in its face."""
+    block_box(p, x - wide * 0.18, x + wide * 0.18, -deep, -0.6, low, high, "candle_dark", 0.2)
+    block_box(p, x - wide / 2, x + wide / 2, -1.3, 0.0, low, high, "candle", 0.35)
+    block_box(p, x - wide / 2 - 0.5, x + wide / 2 + 0.5, -1.6, 0.3, low, low + 5.0, "candle_trim", 0.4)
+    for z in range(int(low) + 24, int(high) - 12, 32):
+        block_box(p, x - 0.45, x + 0.45, -0.2, 0.18, z, z + 15, "candle_lit" if p.rng.random() < 0.7 else "recess", 0.0)
+        block_box(p, x - wide / 2 - 0.35, x + wide / 2 + 0.35, -1.5, 0.22, z - 4.2, z - 2.4, "candle_trim", 0.2)
+
+
+def wall(p, long, levels, low=0.0, high=float(ROOF), ribs=True):
+    """A stretch of wall that looks toward +y with its middle at x = 0: ribs, and between them bays made of `levels`,
+    each how high it is and what is in it."""
+    count = max(1, round(long / PITCH))
+    pitch = long / count
+    total = sum(share for share, _ in levels)
+    for i in range(count):
+        x0, x1 = -long / 2 + pitch * i + 2.6, -long / 2 + pitch * (i + 1) - 2.6
+        z = low
+        for share, kind in levels:
+            top = z + (high - low) * share / total
+            pick = p.rng.choice(kind) if isinstance(kind, (list, tuple)) else kind
+            pick(p, x0, x1, z, top)
+            z = top
+            if z < high - 1:
+                block_box(p, x0, x1, -6.0, -0.9, z - 0.7, z + 0.7, "candle_dark", 0.2)
+    if ribs:
+        for i in range(count + 1):
+            rib(p, max(-long / 2 + 3, min(long / 2 - 3, -long / 2 + pitch * i)), low, high)
+
+
+def facing(p, side, y=0.0):
+    """The side wall on the right for 1 and on the left for -1, as something that looks toward +y."""
+    return p.at((side * WALL, y, 0), rot=(0, 0, 90 * side))
+
+
+# Decks and roofs -----------------------------------------------------------------------------------
+
+def deck(p, x0, x1, y0, y1, tile=(18.0, 25.0), gone=0.012, paint="candle_deck"):
+    """What is walked on. Its plates end at 0."""
+    quad = [V(q.x, q.y, -0.4) for q in up(x0, x1, y0, y1, 0)]
+    panels(p, quad, tile[1], tile[0], paint, h=0.4, gap=0.3, gone=gone, other="candle_dark", odds=0.09)
+
+
+def inlay(p, x0, x1, y0, y1, paint="candle_trim", h=0.06):
+    p.add(up(x0, x1, y0, y1, h), [(0, 1, 2, 3)], paint, solid=False)
+    turn(p, V(0, 0, 1))
+
+
+def guide(p, x, y0, y1, every=16.0, odds=0.8):
+    """A line of lamps along the deck."""
+    inlay(p, x - 1.3, x + 1.3, y0, y1)
+    count = int((y1 - y0) / every)
+    for i in range(count):
+        y = y0 + (y1 - y0) * (i + 0.5) / count
+        if p.rng.random() < odds:
+            block_box(p, x - 0.35, x + 0.35, y - 3.4, y + 3.4, 0.0, 0.16, "candle_lit", 0.0)
+
+
+def arch(p, y, sag=0.0):
+    """One of the arches that carry the roof, with a knee at each wall."""
+    for s in (1, -1):
+        # The knee comes out of the wall over the heads of whoever flies.
+        ring = lambda t: [V(s * (WALL + 2 - 74 * t ** 1.6), y + w, 112 + 40 * t + sag * t - d) for w, d in ((-2.6, 0), (2.6, 0), (2.6, -9 - 6 * t), (-2.6, -9 - 6 * t))]
+        p.loft([ring(k / 6) for k in range(7)], "candle")
+        p.beam((s * WALL, y, 118), (s * (WALL - 74), y, 152), 1.0, 7.0, "candle_trim", 0.2, up=(0, 1, 0))
+    for z, h, paint in ((ROOF + 1.2, 2.4, "candle"), (ROOF + 17, 2.0, "candle_dark")):
+        block_box(p, -WALL, WALL, y - 2.8, y + 2.8, z - h / 2, z + h / 2, paint, 0.35)
+    count = 14
+    for i in range(count):
+        a, b = -WALL + 2 * WALL * i / count, -WALL + 2 * WALL * (i + 1) / count
+        p.beam((a, y, ROOF + (2 if i % 2 else 16)), (b, y, ROOF + (16 if i % 2 else 2)), 1.6, 1.6, "candle_dark", 0.0)
+
+
+def roof(p, y0, y1, whole=0.55):
+    """Arches, stringers from one to the next, and the plates that are still there. The sky shows through the rest."""
+    rng = p.rng
+    count = round((y1 - y0) / PITCH)
+    at = lambda i: min(max(y0 + (y1 - y0) * i / count, y0 + 3), y1 - 3)
+    for i in range(count + 1):
+        arch(p, at(i))
+    lines = [-WALL + 2 * WALL * k / 8 for k in range(9)]
+    for x in lines[1:-1]:
+        block_box(p, x - 1.4, x + 1.4, y0, y1, ROOF + 2.2, ROOF + 7, "candle_dark", 0.3)
+    for i in range(count):
+        a, b = at(i) + 2.8, at(i + 1) - 2.8
+        for x0, x1 in zip(lines, lines[1:]):
+            edge = min(abs(x0), abs(x1)) > 100
+            r = rng.random()
+            if r < whole or edge and r < whole + 0.3:
+                z = ROOF + 7.5
+                panels(p, [V(x0, b, z), V(x1, b, z), V(x1, a, z), V(x0, a, z)], 12.0, 15.0, rng.choice(["candle", "candle", "candle_dark"]), h=0.7, gone=0.14)
+                block_box(p, x0, x1, a, b, z + 0.4, z + 1.0, "candle_dark", 0.0)
+            elif r > 0.86:
+                # One that hangs by an edge.
+                with p.at(((x0 + x1) / 2, a, ROOF + 6), rot=(-rng.uniform(25, 62), rng.uniform(-9, 9), 0)):
+                    block_box(p, -(x1 - x0) / 2 + 2, (x1 - x0) / 2 - 2, 0, (b - a) * 0.8, 0, 0.9, "candle", 0.2)
+                    block_box(p, -(x1 - x0) / 2 + 3, (x1 - x0) / 2 - 5, (b - a) * 0.8, (b - a) * 0.8 + 0.6, 0.1, 0.8, "candle_hot", 0.0)
+
+
+def pendant(p, x, y, low, lit=True, tilt=0.0):
+    """One of the long lamps that hang in the middle of a hall."""
+    with p.at((x, y, ROOF), rot=(tilt, tilt * 0.6, 0)):
+        for s in (1, -1):
+            p.beam((s * 5, 0, 2), (s * 5, 0, low - ROOF + 1), 0.35, 0.35, "candle_dark", 0.0)
+        block_box(p, -9, 9, -1.3, 1.3, low - ROOF, low - ROOF + 1.6, "candle_trim", 0.3)
+        block_box(p, -8.2, 8.2, -0.9, 0.9, low - ROOF - 0.7, low - ROOF, "candle_lit" if lit else "recess", 0.0)
+
+
+def pendants(p, y0, y1, spread=58.0):
+    count = round((y1 - y0) / PITCH)
+    for i in range(count):
+        y = y0 + (y1 - y0) * (i + 0.5) / count
+        for s in (1, -1):
+            r = p.rng.random()
+            if r < 0.8:
+                pendant(p, s * spread, y, 128, r < 0.58, 0.0 if r < 0.62 else p.rng.uniform(-22, 22))
+
+
+def cables(p, y0, y1, count):
+    """What has come loose up there and hangs down."""
+    rng = p.rng
+    for _ in range(count):
+        x, y = rng.uniform(-150, 150), rng.uniform(y0 + 12, y1 - 12)
+        long, off = rng.uniform(16, 32), rng.uniform(-9, 9)
+        p.pipe([(x, y, ROOF + 3), (x + off * 0.3, y + 1, ROOF - long * 0.5), (x + off, y - off * 0.4, ROOF - long)], rng.uniform(0.3, 0.6), "candle_dark", 6, steps=4)
+
+
+# The four halls ------------------------------------------------------------------------------------
+
+def boat(p, x, y, z, side):
+    """A small boat on its cradle, bow toward the middle of the ship's length."""
+    with p.at((x, y, z), scale=(1, side, 1)):
+        ring = lambda yy, w, h, lift: [V(w * a, yy, lift + h * b) for a, b in ((1, 0.45), (0.72, 0.95), (0.25, 1.15), (-0.25, 1.15), (-0.72, 0.95), (-1, 0.45), (-0.6, 0), (0.6, 0))]
+        rings = [ring(-23, 6.5, 9, 3.4), ring(-14, 9.5, 13, 1.6), ring(4, 9.5, 13, 1.4), ring(16, 6.5, 9, 2.2), ring(24, 1.6, 3, 4.2)]
+        p.loft(rings, "candle")
+        block_box(p, -9.8, 9.8, -16, -2, 6.6, 8.0, "candle_trim", 0.3)
+        sheet_at = [V(5.0, 6, 14.6), V(-5.0, 6, 14.6), V(-3.6, 14.5, 11.6), V(3.6, 14.5, 11.6)]
+        p.plate(sheet_at, "recess", 0.7, 0.0, 0.3)
+        for s in (1, -1):
+            p.lathe((s * 3.6, -21, 7.6), (s * 3.6, -27, 7.6), [(0, 1.8, "candle_dark"), (6, 2.7, "candle_trim"), (6, 2.2, "candle_trim"), (2, 1.2, "recess")], "candle_dark", 10)
+            block_box(p, s * 5 - 0.8, s * 5 + 0.8, -12, 8, -0.2, 3, "candle_dark", 0.2)
+
+
+def rack(p, y, side):
+    """Two boats, one over the other. It fills its block: thirty deep, fifty-six long and fifty-eight high."""
+    x = side * (WALL - 15)
+    with p.at((x, y, 0)):
+        for sx in (1, -1):
+            for sy in (1, -1):
+                block_box(p, sx * 13 - 2, sx * 13 + 2, sy * 26 - 2, sy * 26 + 2, 0, 58, "candle_dark", 0.4)
+                block_box(p, sx * 13 - 2.2, sx * 13 + 2.2, sy * 26 - 2.2, sy * 26 + 2.2, 0, 3.5, "candle_trim", 0.3)
+        for z in (0, 28):
+            block_box(p, -15, 15, -28, 28, z, z + 2.6, "candle_dark", 0.4)
+            block_box(p, -side * 15 - 0.2, -side * 15 + 0.2, -22, 22, z + 0.6, z + 1.7, "candle_lit" if p.rng.random() < 0.7 else "candle_trim", 0.0)
+        block_box(p, -15, 15, -28, 28, 54.6, 57.6, "candle", 0.5)
+        panels(p, up(-14, 14, -27, 27, 57.6), 13, 14, "candle_dark", h=0.4)
+        p.beam((-side * 13, -26, 4), (-side * 13, 26, 27), 1.0, 1.0, "candle_dark", 0.0)
+    for z in (2.6, 30.6):
+        if p.rng.random() < 0.8:
+            boat(p, x, y, z, 1)
+
+
+def boats():
+    p = hall("hall_boats")
+    y0, y1 = span(0)
+    deck(p, -WALL, WALL, y0, y1)
+    for s in (1, -1):
+        guide(p, s * 44, y0 + 12, y1 - 6)
+        guide(p, s * 118, y0 + 12, y1 - 24, 24.0, 0.5)
+        with facing(p, s):
+            wall(p, y1 - y0, [(9, dark), (50, [pale, dark]), (9, gallery), (24, [plant, slats, plant]), (9, gallery), (30, pale), (12, dark)])
+    for y in (-90.0, 30.0, 140.0):
+        p.mark((0, y, 40), (0, 0, -1), (0, 1, 0), 60, 60, "arrow")
+    for z in (800, 704, 608, 512):
+        for s in (1, -1):
+            rack(p, -(z - middle(0)), s)
+    # The great doors at the stern, which the fire is behind.
+    with p.at((0, y0, 0)):
+        count = 6
+        for i in range(count):
+            a, b = -WALL + 2 * WALL * i / count, -WALL + 2 * WALL * (i + 1) / count
+            sheet(p, a, b, 0, ROOF, -3.0, "candle_hot")
+            for k in range(4):
+                z = ROOF * k / 4
+                panels(p, out(a + 1.6, b - 1.6, z + 1.6, z + ROOF / 4 - 1.6, -1.6), 18, 28, p.rng.choice(["candle", "candle", "candle_dark"]), h=1.2, gone=0.2)
+            block_box(p, a - 2.2, a + 2.2, -3, 0, 0, ROOF, "candle_dark", 0.5)
+        block_box(p, -WALL, WALL, -3, 0, ROOF - 9, ROOF, "candle_trim", 0.5)
+        for i in range(8):
+            sign(p, -WALL + 45 * (i + 0.5), 9, 34, 8.5, "stripes")
+    roof(p, y0, y1, 0.62)
+    pendants(p, y0, y1)
+    cables(p, y0, y1, 12)
+    return finish(p)
+
+
+def cylinder(p, x, y):
+    """One of the eight that drove the ship. Its block is forty to each side and a hundred and twelve high."""
+    rng = p.rng
+    with p.at((x, y, 0)):
+        block_box(p, -20, 20, -20, 20, 0, 9, "candle_dark", 0.8)
+        block_box(p, -20, 20, -20, 20, 104, 111.6, "candle_dark", 0.8)
+        panels(p, up(-19, 19, -19, 19, 111.6), 12, 12, "candle_dark", h=0.4)
+        core = [(9, 15.5, "candle_dark")]
+        z = 9
+        while z < 100:
+            core += [(z + 1, 17.4, "candle"), (z + 11, 17.4, "candle"), (z + 12, 14.0, "candle_hot"), (z + 14.5, 14.0, "candle_hot"), (z + 15.5, 17.0, "candle_trim"), (z + 18, 17.0, "candle_trim")]
+            z += 19
+        p.lathe((0, 0, 0), (0, 0, 104), [entry for entry in core if entry[0] < 104] + [(104, 15, "candle_dark")], "candle", 24)
+        for sx in (1, -1):
+            for sy in (1, -1):
+                block_box(p, sx * 17 - 3, sx * 17 + 3, sy * 17 - 3, sy * 17 + 3, 9, 104, "candle_dark", 0.7)
+                block_box(p, sx * 17 - 3.2, sx * 17 + 3.2, sy * 17 - 3.2, sy * 17 + 3.2, 9, 14, "candle_trim", 0.4)
+                p.cyl((sx * 9, sy * 9, 111), (sx * 9, sy * 9, ROOF + 4), 3.2, rng.choice(["steel", "candle_trim"]), 12, ch=0)
+                p.cyl((sx * 9, sy * 9, 126), (sx * 9, sy * 9, 131), 4.4, "candle_dark", 12)
+        for turned in (0, 90, 180, 270):
+            with p.at(rot=(0, 0, turned)):
+                for z in (32, 70):
+                    block_box(p, -14, 14, 17.4, 19.6, z, z + 3, "candle_dark", 0.3)
+                    block_box(p, -12, 12, 19.4, 19.9, z + 1.1, z + 1.9, "candle_lit" if rng.random() < 0.6 else "recess", 0.0)
+
+
+def engines():
+    p = hall("hall_engines")
+    y0, y1 = span(1)
+    deck(p, -WALL, WALL, y0, y1, (20.0, 20.0), 0.02)
+    for s in (1, -1):
+        guide(p, s * 48, y0 + 6, y1 - 6)
+        with facing(p, s):
+            wall(p, y1 - y0, [(9, dark), (40, plant), (9, gallery), (28, [plant, slats]), (9, gallery), (26, [pale, plant]), (14, dark)])
+        for z in (380, 290, 190, 100):
+            cylinder(p, s * 108, -(z - middle(1)))
+        # Mains as thick as a mech is tall, high along the wall.
+        for x, z, r in ((s * 150, 128, 9), (s * 131, 136, 6)):
+            p.cyl((x, y0, z), (x, y1, z), r, "candle_trim" if r > 7 else "steel", 16, ch=0)
+            for i in range(10):
+                y = y0 + (y1 - y0) * (i + 0.5) / 10
+                p.cyl((x, y - 1.4, z), (x, y + 1.4, z), r * 1.16, "candle_dark", 16)
+    # The mouths that the fire comes out of.
+    body = TEXT.split("let places = [")[1].split("];")[0]
+    for x, z, _ in re.findall(r"\((-?\d+), (-?\d+), (\d+)\)", body):
+        with p.at((int(x), -(int(z) - middle(1)), 0)):
+            p.lathe((0, 0, -0.4), (0, 0, 1), [(0.0, 19.6, "candle_trim"), (0.75, 19.2, "candle_trim"), (0.75, 16.6, "candle_trim"), (0.55, 16.4, "candle_hot"), (0.55, 0.2, "candle_hot")], "candle_trim", 28)
+            for i in range(9):
+                w = 16.4 * math.sin(math.acos((i - 4) / 4.6))
+                block_box(p, -w, w, (i - 4) * 3.6 - 0.8, (i - 4) * 3.6 + 0.8, 0.0, 0.45, "candle_dark", 0.0)
+    roof(p, y0, y1, 0.5)
+    pendants(p, y0, y1, 40.0)
+    cables(p, y0, y1, 16)
+    return finish(p)
+
+
+def well():
+    p = hall("hall_well")
+    y0, y1 = span(2)
+    # The ledges at both ends and the way down the middle hold.
+    for a, b in ((y0, y0 + LEDGE), (y1 - LEDGE, y1)):
+        deck(p, -WALL, WALL, a, b, (20.0, 20.0), 0.0)
+    deck(p, -SPINE, SPINE, y0 + LEDGE, y1 - LEDGE, (15.0, 20.0), 0.0, "candle")
+    for s in (1, -1):
+        guide(p, s * (SPINE - 4), y0 + 4, y1 - 4, 12.0, 0.9)
+        with facing(p, s):
+            wall(p, y1 - y0, [(26, plant), (30, plant), (9, dark), (40, [pale, dark]), (9, gallery), (30, [plant, slats]), (9, gallery), (36, pale), (14, dark)], float(WELL))
+        # What the loose plates lie on: a sill along the wall and one along the way.
+        for x, side in ((s * SPINE, s), (s * WALL, -s)):
+            block_box(p, min(x, x + side * 3), max(x, x + side * 3), y0 + LEDGE, y1 - LEDGE, -8.6, -6.2, "candle_trim", 0.3)
+        with p.at((s * SPINE, 0, 0), rot=(0, 0, -90 * s)):
+            long = y1 - y0 - 2 * LEDGE
+            for i in range(9):
+                x = -long / 2 + long * (i + 0.5) / 9
+                plant(p, x - long / 18 + 2, x + long / 18 - 2, WELL, -10, 5.0, 0.35)
+                block_box(p, x + long / 18 - 2, x + long / 18 + 2, -5, 0, WELL, -8, "candle_dark", 0.4)
+    block_box(p, -SPINE + 5.2, SPINE - 5.2, y0 + LEDGE, y1 - LEDGE, WELL, -1.0, "recess", 0.0)
+    # And the ends of the well, under the ledges.
+    for y, turned in ((y0 + LEDGE, 0), (y1 - LEDGE, 180)):
+        with p.at((0, y, 0), rot=(0, 0, turned)):
+            for s in (1, -1):
+                with p.at((s * (SPINE + WALL) / 2, 0, 0)):
+                    wall(p, WALL - SPINE, [(24, plant), (24, dark), (12, slats)], float(WELL), 0.0)
+    roof(p, y0, y1, 0.45)
+    pendants(p, y0, y1, 70.0)
+    cables(p, y0, y1, 14)
+    return finish(p)
+
+
+def bow_of(p, rings, h, paint, y=0.0, n=48):
+    """A flat ring that stands upright and looks toward +y: its middle, from its inner to its outer radius."""
+    (x, z), inner, outer = rings
+    p.lathe((x, y - h, z), (x, y, z), [(0, inner), (0, outer), (h, outer), (h, inner)], paint, n, closed=True)
+
+
+def great_window(p, half):
+    """The end of the ship, all of it glass once. It is a wheel in a wall of uprights."""
+    sill, top, center, radius = 12.0, float(ROOF), (0.0, 82.0), 62.0
+    block_box(p, -half, half, -6, 0, 0, sill, "candle_dark", 0.6)
+    block_box(p, -half, half, -4, 0.0, sill - 2.4, sill, "candle_trim", 0.4)
+    block_box(p, -half, half, -6, 0, top - 7, top, "candle", 0.6)
+    bow_of(p, (center, radius - 4, radius), 4.0, "candle")
+    bow_of(p, (center, radius, radius + 1.6), 3.0, "candle_trim")
+    bow_of(p, (center, 24, 26.5), 3.0, "candle_trim")
+    bow_of(p, (center, 8, 11), 3.0, "candle_trim")
+    for i in range(16):
+        a = 2 * math.pi * (i + 0.5) / 16
+        way = V(math.cos(a), 0, math.sin(a))
+        c = V(center[0], -1.6, center[1])
+        p.beam(c + way * 10, c + way * (radius - 3), 1.6 if i % 2 else 2.4, 2.4, "candle" if i % 2 else "candle_dark", 0.2, up=(0, 1, 0))
+        b = 2 * math.pi * i / 16
+        way = V(math.cos(b), 0, math.sin(b))
+        bow_of(p, ((center[0] + way.x * 43, center[1] + way.z * 43), 6.8, 7.9), 2.0, "candle", n=16)
+    # Uprights beside it, joined by pointed arches.
+    x = radius + 6
+    while x < half - 4:
+        for s in (1, -1):
+            block_box(p, s * x - 1.7, s * x + 1.7, -4.5, 0, sill, top - 6, "candle", 0.4)
+            for z in (52, 96):
+                block_box(p, s * x - 9 if s * x > 0 else s * x, s * x if s * x > 0 else s * x + 9, -3.0, -1.6, z - 0.7, z + 0.7, "candle_dark", 0.1)
+            for t in (1, -1):
+                p.beam((s * x, -2, top - 24), (s * x + t * 8.6, -2, top - 8), 1.5, 1.8, "candle_trim", 0.1, up=(0, 1, 0))
+        x += 17.2
+
+
+def bays(p, long):
+    """The side of the last hall: ribs, and nothing but sky between them."""
+    count = round(long / PITCH)
+    pitch = long / count
+    for i in range(count):
+        x0, x1 = -long / 2 + pitch * i + 3, -long / 2 + pitch * (i + 1) - 3
+        m = (x0 + x1) / 2
+        dark(p, x0, x1, 0, 16, 1.4, 0.05)
+        block_box(p, x0, x1, -7, 0, 16, 18.5, "candle_trim", 0.4)
+        block_box(p, x0, x1, -5, 0, ROOF - 10, ROOF, "candle", 0.5)
+        block_box(p, m - 0.9, m + 0.9, -4, -1, 18, ROOF - 34, "candle", 0.3)
+        for s in (1, -1):
+            for a, b in (((m, ROOF - 34), (m + s * pitch * 0.4, ROOF - 9)), ((m + s * pitch * 0.42, ROOF - 46), (m, ROOF - 12))):
+                p.beam((a[0], -2.4, a[1]), (b[0], -2.4, b[1]), 1.5, 2.2, "candle_trim", 0.1, up=(0, 1, 0))
+        for z in (58, 86):
+            block_box(p, x0, x1, -3.4, -1.8, z - 0.6, z + 0.6, "candle_dark", 0.1)
+    for i in range(count + 1):
+        rib(p, max(-long / 2 + 3, min(long / 2 - 3, -long / 2 + pitch * i)), 0.0, float(ROOF), 7.0, 14.0)
+
+
+def column(p, x, y, wide):
+    """What stands in a corner of the last hall, all the way up."""
+    h = wide / 2
+    with p.at((x, y, 0)):
+        block_box(p, -h, h, -h, h, 0, 14, "candle_dark", 1.2)
+        block_box(p, -h + 1, h - 1, -h + 1, h - 1, 14, 18, "candle_trim", 0.8)
+        n = 7
+        for turned in (0, 90, 180, 270):
+            with p.at(rot=(0, 0, turned)):
+                for i in range(n):
+                    a = -h + 3.5 + (wide - 7) * (i + 0.5) / n
+                    p.cyl((a, h - 3.4, 18), (a, h - 3.4, ROOF - 14), 3.1, "candle", 10, ch=0)
+        block_box(p, -h + 3, h - 3, -h + 3, h - 3, 14, ROOF - 10, "candle_dark", 0.4)
+        for z in (52, 96):
+            block_box(p, -h + 0.2, h - 0.2, -h + 0.2, h - 0.2, z, z + 3, "candle_trim", 0.6)
+            block_box(p, -h, h, -h, h, z + 1.0, z + 1.8, "candle_lit", 0.0)
+        block_box(p, -h, h, -h, h, ROOF - 14, ROOF, "candle_dark", 1.2)
+
+
+def broken_ribs(p, y0, y1):
+    """What held the glass over the last hall. It reaches in from both sides, and ends where it burned off."""
+    rng = p.rng
+    count = round((y1 - y0) / PITCH)
+    for i in range(count + 1):
+        y = min(max(y0 + (y1 - y0) * i / count, y0 + 4), y1 - 4)
+        for s in (1, -1):
+            far = rng.uniform(0.35, 0.86) if i % 3 else rng.uniform(0.75, 1.0)
+            path = lambda t: V(s * (WALL - 6 - 165 * t), y, ROOF - 2 + 62 * math.sin(t * math.pi / 2))
+            steps = 7
+            rings = []
+            for k in range(steps + 1):
+                t = far * k / steps
+                w, d = 3.4 - 1.2 * t, 7.5 - 3.5 * t
+                c, ahead = path(t), (path(t + 0.02) - path(t)).normalized()
+                side, over = V(0, 1, 0), ahead.cross(V(0, 1, 0))
+                rings.append([c + side * w + over * d * 0.5, c - side * w + over * d * 0.5, c - side * w - over * d * 0.5, c + side * w - over * d * 0.5])
+            p.loft(rings, "candle")
+            c, ahead = path(far), (path(far + 0.02) - path(far)).normalized()
+            p.beam(c - ahead * 1.5, c + ahead * rng.uniform(2, 5), 4.4, 3.2, "candle_hot", 0.3, up=(0, 1, 0))
+            if i < count and rng.random() < 0.75:
+                t = rng.uniform(0.1, far * 0.7)
+                q = path(t)
+                p.beam(q, (q.x, y + (y1 - y0) / count, q.z), 1.6, 2.2, "candle_dark", 0.2)
+
+
+def window_hall():
+    p = hall("hall_window")
+    y0, y1 = span(3)
+    deck(p, -WALL, WALL, y0, y1, (18.0, 22.0), 0.006, "candle_deck")
+    # Rings of brass in the deck, round where it ends.
+    at = -(-620 - middle(3))
+    for r, w in ((40, 1.6), (84, 3.2), (90, 0.9), (150, 1.6)):
+        p.lathe((0, at, 0), (0, at, 1), [(0.02, r + w), (0.1, r + w * 0.9), (0.1, r - w * 0.9), (0.02, r - w)], "candle_trim", 72)
+        p.f = p.f[:-2]
+        for names in (p.m, p.t, p.hold):
+            del names[-2:]
+    for i in range(16):
+        a = 2 * math.pi * i / 16
+        with p.at((0, at, 0), rot=(0, 0, math.degrees(a))):
+            inlay(p, 42, 80, -0.9, 0.9)
+            if i % 2 == 0:
+                inlay(p, 92, 148, -0.7, 0.7)
+            block_box(p, 86.2, 87.8, -5, 5, 0.0, 0.16, "candle_lit", 0.0)
+    inside = 50
+    for s in (1, -1):
+        with facing(p, s):
+            bays(p, y1 - y0 - 2 * inside)
+        for y in (y0 + inside / 2, y1 - inside / 2):
+            column(p, s * (WALL - inside / 2), y, inside)
+    with p.at((0, y1, 0), rot=(0, 0, 180)):
+        great_window(p, WALL - inside)
+    # The top of the walls, which can be seen from up there.
+    for s in (1, -1):
+        block_box(p, min(s * WALL, s * OUTSIDE), max(s * WALL, s * OUTSIDE), y0, y1, ROOF - 3, ROOF, "candle_dark", 0.6)
+        block_box(p, min(s * WALL, s * OUTSIDE), max(s * WALL, s * OUTSIDE), y0, y1, 0, 14, "candle_dark", 0.6)
+    broken_ribs(p, y0, y1)
+    return finish(p)
+
+
+# What stands between the halls, and what comes down ----------------------------------------------------
+
+def bulkhead():
+    """A wall between two halls with its doorway, the same from both sides. The leaves of its gate are apart."""
+    p = hall("bulkhead")
+    deep = (HALLS[0][1] - HALLS[1][0]) / 2
+    deck(p, -WALL, WALL, -deep, deep, (20.0, 20.0), 0.0, "candle_dark")
+    for turned in (0, 180):
+        with p.at(rot=(0, 0, turned)), p.at((0, deep, 0)):
+            for s in (1, -1):
+                with p.at((s * (WALL + DOOR + 14) / 2, 0, 0)):
+                    wall(p, WALL - DOOR - 14, [(9, dark), (44, [pale, dark]), (9, gallery), (24, [plant, slats]), (9, gallery), (32, pale), (12, dark)])
+                # A pier beside the door, with lamps in it, and one of brass inside that.
+                block_box(p, s * (DOOR + 8.5) - 6, s * (DOOR + 8.5) + 6, -deep, 0.0, 0, ROOF, "candle", 0.9)
+                block_box(p, s * (DOOR + 1.4) - 1.4, s * (DOOR + 1.4) + 1.4, -deep, 0.4, 0, LINTEL + 2.8, "candle_trim", 0.5)
+                block_box(p, s * (DOOR + 8.5) - 0.7, s * (DOOR + 8.5) + 0.7, -0.2, 0.25, 12, 92, "candle_lit", 0.0)
+            block_box(p, -DOOR, DOOR, -deep, 0.4, LINTEL, LINTEL + 2.8, "candle_trim", 0.5)
+            block_box(p, -DOOR - 2, DOOR + 2, -deep, -1.4, LINTEL + 2.8, LINTEL + 10, "candle_dark", 0.4)
+            sign(p, 0, LINTEL + 6.4, 26, 6.0, "stripes")
+            # A wheel of brass over it.
+            block_box(p, -DOOR - 2, DOOR + 2, -deep, -3.4, LINTEL + 10, ROOF, "candle_dark", 0.4)
+            pale(p, -DOOR - 2, DOOR + 2, LINTEL + 10, ROOF, 2.6, 0.04)
+            bow_of(p, ((0, 116), 22, 25), 2.6, "candle_trim")
+            bow_of(p, ((0, 116), 8, 10), 2.6, "candle_trim")
+            for i in range(12):
+                a = 2 * math.pi * i / 12
+                way = V(math.cos(a), 0, math.sin(a))
+                c = V(0, -1.4, 116)
+                p.beam(c + way * 9, c + way * 23, 1.6, 1.8, "candle_trim", 0.1, up=(0, 1, 0))
+            sheet(p, -7, 7, 109, 123, -1.9, "candle_lit")
+    for s in (1, -1):
+        with p.at((s * DOOR, 0, 0), rot=(0, 0, 90 * s)):
+            for z in (14, 34, 54):
+                block_box(p, -deep + 1.5, deep - 1.5, -1, 0.0, z, z + 1.2, "candle_lit", 0.0)
+    return finish(p)
+
+
+def leaf():
+    """The half of a gate that closes against its right edge."""
+    p = small("leaf", 32.0)
+    deep, wide, high = 5.0, DOOR / 2.0, float(LINTEL)
+    block_box(p, -wide, wide, -deep + 1.2, deep - 1.2, 0, high, "candle_dark", 0.6)
+    for turned in (0, 180):
+        with p.at(rot=(0, 0, turned)), p.at((0, deep, 0)):
+            panels(p, out(-wide + 0.6, wide - 0.6, 12, high - 0.6, -1.0), 19, 15, "candle", h=0.8, gone=0.05)
+            sign(p, 0, 6, 40, 10, "stripes")
+            for k in range(3):
+                block_box(p, -wide, wide, -1.4, 0.0, 14 + 19 * k - 1, 14 + 19 * k + 1.4, "candle_trim", 0.3)
+            block_box(p, -1.0, 1.0, -0.4, 0.1, 22, 60, "candle_lit", 0.0)
+    return finish(p)
+
+
+def girder():
+    """What falls out of the roof: sixty-four long, nine to each side, and torn off hot at both ends."""
+    p = small("girder", 24.0)
+    long, half = 64.0, 4.5
+    for sy in (1, -1):
+        for z0, z1 in ((0.0, 2.0), (7.0, 9.0)):
+            block_box(p, -long / 2 + 1.5, long / 2 - 1.5, sy * 3.4 - 1.1, sy * 3.4 + 1.1, z0, z1, "candle", 0.25)
+    count = 9
+    for i in range(count):
+        a, b = -long / 2 + 3 + (long - 6) * i / count, -long / 2 + 3 + (long - 6) * (i + 1) / count
+        for sy in (1, -1):
+            p.beam((a, sy * 3.4, 1 if i % 2 else 8), (b, sy * 3.4, 8 if i % 2 else 1), 1.1, 1.1, "candle_dark", 0.0)
+        for z in (1.0, 8.0):
+            p.beam((a, -3.4 if i % 2 else 3.4, z), (b, 3.4 if i % 2 else -3.4, z), 0.9, 0.9, "candle_dark", 0.0)
+        if p.rng.random() < 0.55:
+            panels(p, out(a + 0.4, b - 0.4, 1.6, 7.4, half - 1.0), 6, 7, "candle", h=0.7, gone=0.1)
+        block_box(p, a - 0.8, a + 0.8, -half, half, 0.6, 8.4, "candle_dark", 0.2)
+    block_box(p, -14, 14, -1.1, 1.1, 2.4, 3.4, "candle_trim", 0.2)
+    for s in (1, -1):
+        for _ in range(7):
+            y, z = p.rng.uniform(-3.4, 3.4), p.rng.uniform(1, 8)
+            p.beam((s * (long / 2 - 5), y, z), (s * (long / 2 + p.rng.uniform(-1.5, 0.6)), y + p.rng.uniform(-1, 1), z + p.rng.uniform(-0.9, 0.9)), 1.3, 1.1, "candle_hot", 0.0)
+    return finish(p)
+
+
+def plate(name, seed):
+    """One of the loose plates over the well, fifty by sixty and six thick, with its top at 0."""
+    p = small(name, 48.0, seed)
+    w, d = 25.0, 30.0
+    block_box(p, -w + 0.4, w - 0.4, -d + 0.4, d - 0.4, -2.4, -0.4, "candle_dark", 0.3)
+    deck(p, -w + 0.4, w - 0.4, -d + 0.4, d - 0.4, (16.5, 20.0), 0.05 if seed else 0.0)
+    for x in (-18, -6, 6, 18):
+        block_box(p, x - 0.8, x + 0.8, -d + 1, d - 1, -6, -2.2, "candle_dark", 0.2)
+    for y in (-28.4, 0, 28.4):
+        block_box(p, -w + 1, w - 1, y - 0.8, y + 0.8, -5.6, -2.2, "candle", 0.2)
+    for s in (1, -1):
+        block_box(p, s * (w - 0.7) - 0.5, s * (w - 0.7) + 0.5, -d + 2, d - 2, -0.6, 0.02, "candle_trim", 0.0)
+        for y in (-20, 20):
+            block_box(p, s * (w - 3) - 0.5, s * (w - 3) + 0.5, y - 3, y + 3, -0.2, 0.12, "warning", 0.0)
+    return finish(p)
+
+
+def middle(index):
+    return sum(HALLS[index]) / 2
+
+
+def span(index):
+    half = (HALLS[index][0] - HALLS[index][1]) / 2
+    return -half, half
+
+
+def hall(name):
+    p = Part(name, (0, 0, 0), None, 0)
+    p.uv_size = 56.0
+    return p
+
+
+def small(name, size, seed=0):
+    p = Part(name, (0, 0, 0), None, seed)
+    p.uv_size = size
+    return p
+
+
+def finish(p):
+    p.finish()
+    return p
+
+
+def build_parts():
+    return [boats(), engines(), well(), window_hall(), bulkhead(), leaf(), girder(), plate("plate_a", 0), plate("plate_b", 1)]
+
+
+if __name__ == "__main__":
+    total = 0
+    for part in build_parts():
+        total += part.tris()
+        low = [min(v[k] for v in part.v) for k in range(3)]
+        high = [max(v[k] for v in part.v) for k in range(3)]
+        print(f"{part.name:14} {part.tris():7}", *(f"{a:.0f}..{b:.0f}" for a, b in zip(low, high)))
+    print("total", total)

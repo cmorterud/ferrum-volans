@@ -3,7 +3,7 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, Strike, TICKS_PER_SECOND,
-    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World,
+    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -373,6 +373,23 @@ impl Director {
                 let at = ears.offset(world.sections()[section].at).map(|part| part * 0.45);
                 vec![Play::at(Sound::FuelTank, at).level(1.2).pitch(0.48), Play::at(Sound::Crumple, at).level(1.2).pitch(0.4)]
             }
+            // The whole hall, from its far end to the door.
+            EventKind::HallGoes { .. } => {
+                vec![Play::here(Sound::FuelTank).level(1.3).pitch(0.42), Play::here(Sound::Crumple).level(1.1).pitch(0.36)]
+            }
+            EventKind::GivesWay { loose } | EventKind::CameDown { loose } => {
+                let prop = candlemas::prop_of(loose);
+                let at = ears.offset(world.arena.props()[prop].solid.middle()).map(|part| part * 0.7);
+                match (event.kind, candlemas::is_girder(loose)) {
+                    (EventKind::GivesWay { .. }, true) => vec![Play::at(Sound::Snap, at).pitch(0.6)],
+                    (EventKind::GivesWay { .. }, false) => vec![Play::at(Sound::Rubble, at).level(0.7).pitch(0.7)],
+                    (_, true) => {
+                        vec![Play::at(Sound::Crumple, at).level(1.2).pitch(0.62), Play::at(Sound::Rubble, at).pitch(0.55)]
+                    }
+                    (_, false) => vec![Play::at(Sound::Crumple, at).level(0.9).pitch(0.5)],
+                }
+            }
+            EventKind::Crushed { .. } => vec![there(Sound::Armor, world.mechs[event.mech].position).level(1.3).pitch(0.6)],
             // The hum that goes with it is in `levels`.
             EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
             EventKind::GreatShotFired => {
@@ -390,7 +407,7 @@ impl Director {
                     return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
-                    PropKind::Cargo | PropKind::Gate | PropKind::Section => Sound::Crumple,
+                    PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::Crust => Sound::Rubble,

@@ -326,10 +326,16 @@ fn read(
     controls.pitch = (controls.pitch + look.y).clamp(-STEEPEST, STEEPEST);
 }
 
+/// Whether the view follows the target. In a duel of blades it does until somebody says that it shouldn't, and
+/// everywhere else the other way round.
+fn tracks(controls: &Controls, world: &World) -> bool {
+    controls.tracking != world.blades_only()
+}
+
 /// Turns the view toward the locked target, a little behind it, so that the player can still look about.
 fn track(mut controls: ResMut<Controls>, view: Res<ViewTuning>, sim: Res<Sim>, time: Res<Time<Real>>) {
     let mech = sim.player();
-    let target = mech.lock_target.filter(|_| controls.tracking && controls.playing && !controls.scripted);
+    let target = mech.lock_target.filter(|_| tracks(&controls, &sim.world) && controls.playing && !controls.scripted);
     let Some(target) = target.filter(|_| mech.locked && mech.alive()) else {
         return;
     };

@@ -20,6 +20,8 @@ pub struct Pilot {
     course: (i32, i32),
     /// Ticks until it looks again, which is how slow a person is.
     looks_in: u16,
+    /// The side it holds a dash to, right or left, until it looks again. 0 is none.
+    slides: i8,
     /// It is on its way up to something. It fills up first, or it would never get there.
     climbs: bool,
     /// Never gets out of the way, to see what comes of that.
@@ -35,7 +37,7 @@ const ON_IT: Fp = fp_int(13);
 
 impl Pilot {
     pub fn new(seed: u32) -> Self {
-        Self { bot: Bot::new(seed, 0), yaw: 0, pitch: 0, course: (0, 0), looks_in: 0, climbs: false, stubborn: false }
+        Self { bot: Bot::new(seed, 0), yaw: 0, pitch: 0, course: (0, 0), looks_in: 0, slides: 0, climbs: false, stubborn: false }
     }
 
     pub fn think(&mut self, world: &World) -> Input {
@@ -142,20 +144,25 @@ impl Pilot {
             buttons = buttons.with(Buttons::AFTERBURNER);
         }
         if !dodges {
-            self.course = (0, 0);
+            (self.course, self.slides) = ((0, 0), 0);
         }
-        let mut side = 0;
+        let mut side = self.slides;
+        if side != 0 {
+            buttons = buttons.with(Buttons::QUICK_BOOST);
+        }
         if burns && dodges && !self.stubborn && self.looks_in == 0 {
             self.looks_in = REACTION;
             let courses = [0, 6, -6, 13, -13, 22, -22].into_iter().flat_map(|left| [0, 5, -4, 11].map(|up| (left, up)));
             let (cost, course) =
                 courses.map(|course| (self.cost(world, straight, course), course)).min().expect("there are some");
             self.course = course;
+            (side, buttons) = (0, buttons.without(Buttons::QUICK_BOOST));
             // Steering is not enough: step out of it.
-            if cost > fp_int(60) && mech.energy > 25 && mech.quick_cooldown == 0 {
+            if cost > fp_int(60) && mech.energy > 25 && (mech.quick_cooldown == 0 || self.slides != 0) {
                 side = if course.0 > 0 { -127 } else { 127 };
                 buttons = buttons.with(Buttons::QUICK_BOOST);
             }
+            self.slides = if world.tuning.dash_holds > 0 { side } else { 0 };
         }
         let degree = |count: i32| count * 65_536 / 360;
         let most = turn_per_tick(fp_int(110));

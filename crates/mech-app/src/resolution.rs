@@ -9,6 +9,7 @@ use crate::Options;
 use crate::camera::ChaseCamera;
 use crate::loading::Loading;
 use crate::offscreen::Offscreen;
+use crate::screen::in_one_go;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, Viewport, visibility::RenderLayers};
 use bevy::prelude::*;
@@ -161,6 +162,7 @@ fn build(
         Camera { order: 1, ..default() },
         Msaa::Off,
         IsDefaultUiCamera,
+        in_one_go(true),
         // It has nothing of its own to draw: only the readouts, and the picture behind them.
         RenderLayers::none(),
     ));

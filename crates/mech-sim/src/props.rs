@@ -24,6 +24,8 @@ pub enum PropKind {
     Gate,
     /// A low house. An afterburner goes through it, and so does a fortress that walks.
     House,
+    /// A building that takes more than a gun to bring down.
+    Tower,
     /// A block of a ship's section. Nothing that anybody carries breaks it: it goes when its section does, and
     /// that is up to the mission.
     Section,
@@ -63,6 +65,7 @@ impl PropKind {
             Self::Crust => tuning.crust_armor,
             Self::Gate => tuning.gate_armor,
             Self::House => tuning.house_armor,
+            Self::Tower => tuning.house_armor * 6,
             Self::Section => Fp::MAX,
             Self::Girder => tuning.girder_armor,
         }
@@ -74,7 +77,7 @@ impl PropKind {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
             Self::Barrier | Self::Gate | Self::Girder | Self::House => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
-            Self::Section => Fp::MAX,
+            Self::Section | Self::Tower => Fp::MAX,
         }
     }
 }

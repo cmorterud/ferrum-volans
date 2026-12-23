@@ -284,6 +284,11 @@ pub enum EventKind {
     SparBroke {
         spar: usize,
     },
+    /// One that broke came down along the ground, from here to there.
+    SparFell {
+        from: Vec3Fp,
+        to: Vec3Fp,
+    },
     /// One came down here.
     Footfall {
         spar: usize,

@@ -113,8 +113,83 @@ pub struct Spar {
     pub swing: u16,
     /// The tick it broke in.
     pub broke: Option<u32>,
-    /// It as something solid. Its y goes along it, up from the foot.
+    /// Broken, it goes over to its own side: how far it is from upright that way, in degrees, and how fast it falls.
+    tip: Fp,
+    tips: Fp,
+    /// How far it has come down along itself since it broke, and how much it leans along the way for each metre up.
+    drop: Fp,
+    slant: Fp,
+    /// It lies on the ground.
+    pub fell: bool,
+    /// All of it over its joint, as something solid, and what is under that. The y of each goes along it, up from
+    /// the foot.
     pub(crate) body: Hulk,
+    pub(crate) shoe: Hulk,
+}
+
+impl Spar {
+    /// Where all of it over its joint is, seen from where its foot would be, and where its shoe is.
+    pub fn frames(&self) -> [Frame; 2] {
+        [&self.body, &self.shoe].map(|part| Frame { at: part.middle, axes: part.axes })
+    }
+
+    /// Lines it up from its foot to a place over that.
+    fn point_at(&mut self, collar: Vec3Fp) {
+        let Frame { axes, .. } = Frame::new(self.foot, collar - self.foot);
+        for part in [&mut self.body, &mut self.shoe] {
+            (part.middle, part.axes) = (self.foot, axes);
+        }
+    }
+
+    /// Lets go of the rest of it, which leans in toward the hull now.
+    fn snap(&mut self, tick: u32, side: i32) {
+        let up = self.body.axes[1];
+        self.broke = Some(tick);
+        // So near to upright, a slope is as good as its angle.
+        self.tip = up.x * side / up.y * DEGREES;
+        self.tips = fp_int(6);
+        self.slant = up.z / up.y;
+    }
+
+    /// Falls on for a tick, and says whether it came down with that.
+    fn topple(&mut self, side: i32) -> bool {
+        // What was in the air when it broke comes down as well.
+        self.foot.y = (self.foot.y - per_tick(fp_int(40))).max(Fp::ZERO);
+        self.shoe.middle = self.foot;
+        if self.fell {
+            return false;
+        }
+        let turned = |tip: Fp| cos_sin((tip * 65_536 / 360).to_num::<i32>() as u16);
+        let (_, sin) = turned(self.tip);
+        self.tips += per_tick(mul(sin.max(Fp::lit("0.05")), fp_int(9)));
+        self.tip += per_tick(self.tips);
+        self.drop = (self.drop + per_tick(fp_int(44))).min(fp_int(outskirts::SHAFT));
+        let down = self.tip >= LIES;
+        self.tip = self.tip.min(LIES);
+        let (cos, sin) = turned(self.tip);
+        let up = Vec3Fp::new(sin * side, cos, mul(self.slant, cos)).normalized();
+        // Its other axes the way that they can't lose when it lies.
+        let z = (Vec3Fp::ints(0, 0, 1) - up.scaled(up.z)).normalized();
+        self.body.axes = [across(up, z), up, z];
+        // It is as thick as this when it lies.
+        self.body.middle = self.foot + Vec3Fp::up(sin * 17) - up.scaled(self.drop);
+        self.fell = down;
+        down
+    }
+}
+
+const DEGREES: Fp = Fp::lit("57.3");
+/// As far over as one goes: its head is thicker than the rest.
+const LIES: Fp = fp_int(89);
+
+/// Square to both, the way x is to y and z.
+fn across(y: Vec3Fp, z: Vec3Fp) -> Vec3Fp {
+    Vec3Fp::new(mul(y.y, z.z) - mul(y.z, z.y), mul(y.z, z.x) - mul(y.x, z.z), mul(y.x, z.y) - mul(y.y, z.x))
+}
+
+/// Which side a spar is on.
+fn side_of(spar: usize) -> i32 {
+    if spar < 3 { -1 } else { 1 }
 }
 
 /// What goes out over the ground from a step, or from the whole of it coming down.
@@ -226,7 +301,13 @@ impl Giant {
             to: Vec3Fp::ZERO,
             swing: 0,
             broke: None,
-            body: Hulk::new("spar", SPAR, Vec3Fp::ZERO, [0; 3]),
+            tip: Fp::ZERO,
+            tips: Fp::ZERO,
+            drop: Fp::ZERO,
+            slant: Fp::ZERO,
+            fell: false,
+            body: Hulk::new("spar", &SPAR[2..], Vec3Fp::ZERO, [0; 3]),
+            shoe: Hulk::new("shoe", &SPAR[..2], Vec3Fp::ZERO, [0; 3]),
         };
         let mut giant = Self {
             frame,
@@ -289,7 +370,7 @@ impl Giant {
 
     /// Where the middle of a spar's collar is, in the world.
     fn collar(&self, spar: usize) -> Vec3Fp {
-        let side = if spar < 3 { -COLLAR.0 } else { COLLAR.0 };
+        let side = COLLAR.0 * side_of(spar);
         self.frame.place(Vec3Fp::ints(side, COLLAR.1, ALONG[spar % 3]))
     }
 
@@ -298,7 +379,7 @@ impl Giant {
     fn lands(&self, spar: usize) -> Vec3Fp {
         let wide = WIDE[usize::from(self.gait != Gait::Walks)];
         let half = mul(self.speed, Fp::from_num(ROUND - u32::from(SWING)) / 120);
-        let x = if spar < 3 { -wide } else { wide };
+        let x = wide * side_of(spar);
         Vec3Fp::new(x, Fp::ZERO, self.along + fp_int(ALONG[spar % 3]) + half)
     }
 
@@ -306,12 +387,13 @@ impl Giant {
         self.spars.iter().filter(|spar| spar.broke.is_none()).count() as i32
     }
 
-    /// Lines every spar up from its foot through its collar.
+    /// Lines every spar that is whole up from its foot through its collar.
     fn stand_spars(&mut self) {
         for index in 0..SPARS {
-            let foot = self.spars[index].foot;
-            let Frame { axes, .. } = Frame::new(foot, self.collar(index) - foot);
-            (self.spars[index].body.middle, self.spars[index].body.axes) = (foot, axes);
+            let collar = self.collar(index);
+            if self.spars[index].broke.is_none() {
+                self.spars[index].point_at(collar);
+            }
         }
     }
 
@@ -399,7 +481,13 @@ impl Giant {
         if !self.stands() {
             return;
         }
-        self.spars.iter().filter(|spar| spar.broke.is_none()).for_each(|spar| spar.body.push_out(size, at, velocity));
+        for spar in &self.spars {
+            spar.shoe.push_out(size, at, velocity);
+            // One that goes over would sweep up all that is in its way.
+            if spar.broke.is_none() || spar.fell {
+                spar.body.push_out(size, at, velocity);
+            }
+        }
         // The furnace and its plates are one round thing to whoever runs into them.
         let own = self.frame.own(*at) - FURNACE;
         let reach = CAGE + size.radius;
@@ -422,7 +510,7 @@ impl Giant {
         if !self.stands() {
             return None;
         }
-        let spars = self.spars.iter().filter(|spar| spar.broke.is_none()).filter_map(|spar| spar.body.first_touch(from, way));
+        let spars = self.spars.iter().flat_map(|spar| [&spar.body, &spar.shoe]).filter_map(|part| part.first_touch(from, way));
         let first = spars.min();
         let off = from - self.frame.at;
         let near = |off: Fp, way: Fp| off.min(off + way) < REACH && off.max(off + way) > -REACH;
@@ -488,7 +576,7 @@ impl Giant {
         }
         let gone = self.spars.iter().enumerate().filter(|(_, spar)| spar.broke.is_some());
         gone.fold(Vec2Fp::ZERO, |lean, (index, _)| {
-            lean + Vec2Fp::new(if index < 3 { -EACH } else { EACH }, EACH * (1 - (index % 3) as i32) / 2)
+            lean + Vec2Fp::new(EACH * side_of(index), EACH * (1 - (index % 3) as i32) / 2)
         })
     }
 
@@ -544,8 +632,10 @@ impl Giant {
         for value in [*along, *speed, *height, *rise, lean.x, lean.z, sways.x, sways.z] {
             sum.fp(value);
         }
-        for Spar { foot, from, to, swing, broke, body: _ } in spars {
-            [foot, from, to].into_iter().for_each(|at| sum.vec3(*at));
+        for Spar { foot, from, to, swing, broke, tip, tips, drop, slant, fell, body, shoe: _ } in spars {
+            [foot, from, to, &body.middle, &body.axes[1]].into_iter().for_each(|at| sum.vec3(*at));
+            [tip, tips, drop, slant].into_iter().for_each(|value| sum.fp(*value));
+            sum.add(i64::from(*fell));
             sum.add(i64::from(*swing));
             sum.add(broke.map_or(-1, i64::from));
         }
@@ -601,10 +691,9 @@ impl World {
         for (index, ankle) in ankles.enumerate() {
             let spar = &mut giant.spars[index];
             if !ankle.standing() && spar.broke.is_none() {
-                spar.broke = Some(self.tick);
-                let side = if index < 3 { Fp::NEG_ONE } else { Fp::ONE };
+                spar.snap(self.tick, side_of(index));
                 // It gives way on that side.
-                giant.sways = giant.sways + Vec2Fp::new(side * 9 / 100, Fp::from_num(1 - (index % 3) as i32) * 4 / 100);
+                giant.sways = giant.sways + Vec2Fp::new(Fp::from_num(side_of(index) * 9) / 100, Fp::from_num(1 - (index % 3) as i32) * 4 / 100);
                 giant.rise -= fp_int(9);
                 told.push(EventKind::SparBroke { spar: index });
             }
@@ -638,6 +727,11 @@ impl World {
         for spar in landed {
             self.come_down(&mut giant, spar);
         }
+        for spar in 0..SPARS {
+            if giant.spars[spar].broke.is_some() && giant.spars[spar].topple(side_of(spar)) {
+                self.come_over(&mut giant, spar);
+            }
+        }
         if giant.gait == Gait::Drags {
             self.plough(&giant);
         }
@@ -660,6 +754,40 @@ impl World {
             if unit.alive && off.y < 14 && off.flat().length_squared() < wide_mul(room, room) {
                 self.tell(victim, EventKind::Blasted { damage, by: Self::ITS });
                 self.hurt(victim, Self::ITS, damage, impact, off.flat().normalized().scaled(fp_int(120)));
+            }
+        }
+    }
+
+    /// A spar that broke falls along the ground, from its foot out to its own side.
+    fn come_over(&mut self, giant: &mut Giant, spar: usize) {
+        /// How far to its sides it crushes.
+        const HALF: Fp = fp_int(24);
+        let Spar { body, .. } = &giant.spars[spar];
+        let end = |along: Fp| Vec3Fp::ZERO.with_flat((body.middle + body.axes[1].scaled(along)).flat());
+        let (from, to) = (end(fp_int(outskirts::SHAFT)), end(fp_int(outskirts::LONG)));
+        let long = (to - from).flat().length();
+        let way = (to - from).flat().normalized();
+        // How far off the middle of it a place is.
+        let off = |at: Vec3Fp| {
+            let along = (at - from).flat().dot(way).clamp(Fp::ZERO, long);
+            (at - from).flat() - way.scaled(along)
+        };
+        self.tell(Self::ITS, EventKind::SparFell { from, to });
+        giant.rings.push(Ring { at: to, ticks: 0, reach: self.tuning.step_reach, caught: 0 });
+        self.crush(
+            |solid| {
+                let half = (solid.max.x - solid.min.x).max(solid.max.z - solid.min.z) / 2;
+                off(solid.middle()).length() < HALF + half
+            },
+            from,
+        );
+        let (damage, impact) = (self.tuning.step_crush, self.tuning.gun_impact * 5);
+        for victim in 0..self.first_fixture() {
+            let unit = self.unit(victim);
+            let away = off(unit.position);
+            if unit.alive && unit.position.y < 34 && away.length() < HALF + unit.size.radius {
+                self.tell(victim, EventKind::Blasted { damage, by: Self::ITS });
+                self.hurt(victim, Self::ITS, damage, impact, away.normalized().scaled(fp_int(90)));
             }
         }
     }
@@ -905,9 +1033,8 @@ impl Giant {
                 spar.foot = spar.from + (spar.to - spar.from).scaled(share) + Vec3Fp::up(mul(lift, lifted(spar.swing)));
                 if spar.swing == 0 {
                     spar.foot = spar.to;
-                    let side = if index < 3 { Fp::NEG_ONE } else { Fp::ONE };
                     self.rise -= fp_int(4);
-                    self.sways.x += side * 13 / 1_000;
+                    self.sways.x += Fp::from_num(side_of(index) * 13) / 1_000;
                     landed.push(index);
                 }
             }

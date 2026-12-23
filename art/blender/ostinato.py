@@ -382,9 +382,10 @@ def spar():
     p.armor([rect_ring(38, 38, 19, -19, 6, low - 14), rect_ring(58, 58, 29, -29, 9, low + 4), rect_ring(58, 58, 29, -29, 9, high - 14), rect_ring(44, 44, 22, -22, 8, high)], "grave", 15, 0.5, 0.3, **CALM, caps=("grave_dark", "grave_dark"), mats={(1, 0): "grave", (1, 4): "grave", 2: "grave_dark", 6: "grave_dark"})
     for i in range(4):
         with p.at(rot=(0, 0, i * 90)):
-            block_box(p, -18, 18, 28.6, 30, low + 16, low + 24, "grave_trim", 0.3)
-            for x in (-12, 0, 12):
-                block_box(p, x - 3, x + 3, 28.8, 29.8, low + 30, low + 33, "grave_lit", 0.05)
+            # Ribs all the way up, and a band at its foot.
+            for x in (-15, -7.5, 0, 7.5, 15):
+                p.beam((x, 28.4, low + 8), (x, 28.4, high - 17), 3.2, 4.4, "grave_dark", 0.7, up=(0, 1, 0))
+            block_box(p, -19, 19, 28.4, 29.4, low + 3.6, low + 7, "grave_trim", 0.3)
     p.cyl((0, 0, high), (0, 0, high + 26), 1.6, "steel", 8, r2=0.6)
     block_box(p, -1.6, 1.6, -1.6, 1.6, high + 26, high + 29, "warning", 0.2)
     return finish(p)

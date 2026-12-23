@@ -38,6 +38,11 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// Something so large that it carries more than twice as far.
+fn huge(ears: &Ears, at: Vec3Fp, sound: Sound) -> Play {
+    Play::at(sound, ears.offset(at).map(|part| part * 0.45))
+}
+
 /// The square of how far off something is.
 fn far(at: &Offset) -> f32 {
     dot(*at, *at)
@@ -365,6 +370,14 @@ impl Director {
                     FixtureKind::Lamp => {
                         vec![place(Sound::Destroyed).level(1.4).pitch(0.6), place(Sound::FuelTank).level(1.4).pitch(0.5)]
                     }
+                    // Its leg going is an event of its own.
+                    FixtureKind::Ankle => vec![place(Sound::FuelTank).pitch(0.7)],
+                    FixtureKind::Lock => vec![place(Sound::BigBlast).pitch(0.7), place(Sound::Snap).pitch(0.6)],
+                    FixtureKind::Furnace => vec![
+                        Play::here(Sound::Destroyed).level(1.2).pitch(0.6),
+                        Play::here(Sound::Pour).level(1.2).pitch(0.7),
+                        Play::here(Sound::Crumple).pitch(0.4),
+                    ],
                     FixtureKind::Generator => vec![place(Sound::FuelTank).level(1.2), place(Sound::Discharge).level(0.8)],
                     FixtureKind::Drive => vec![place(Sound::FuelTank).level(1.4).pitch(0.6), place(Sound::Discharge).pitch(0.7)],
                     // The last thing there is to hear, and heard as if it were right here.
@@ -404,6 +417,37 @@ impl Director {
                 }
             }
             EventKind::Crushed { .. } => vec![there(Sound::Armor, world.mechs[event.mech].position).level(1.3).pitch(0.6)],
+            // What the fortress that walks does is heard as if it were nearer than it is, for its size.
+            EventKind::SparLifts { spar } => {
+                let at = world.giant.as_ref().map_or(Vec3Fp::ZERO, |giant| giant.spars[spar].foot);
+                vec![huge(ears, at, Sound::SpinUp).level(0.8).pitch(0.32), huge(ears, at, Sound::Vent).level(0.6).pitch(0.45)]
+            }
+            EventKind::Footfall { at, .. } => vec![
+                huge(ears, at, Sound::FuelTank).level(1.3).pitch(0.36),
+                huge(ears, at, Sound::Crash).level(1.2).pitch(0.4),
+                huge(ears, at, Sound::Rubble).level(0.9).pitch(0.5),
+            ],
+            EventKind::SparBroke { spar } => {
+                let at = world.giant.as_ref().map_or(Vec3Fp::ZERO, |giant| giant.spars[spar].foot);
+                vec![huge(ears, at, Sound::Snap).level(1.4).pitch(0.4), huge(ears, at, Sound::Crumple).level(1.3).pitch(0.36)]
+            }
+            EventKind::Groans => {
+                vec![Play::here(Sound::Whistle).level(0.7).pitch(0.3), Play::here(Sound::Crumple).level(1.1).pitch(0.27)]
+            }
+            EventKind::GiantDown { .. } => vec![
+                Play::here(Sound::FuelTank).level(1.4).pitch(0.3),
+                Play::here(Sound::Crumple).level(1.4).pitch(0.3),
+                Play::here(Sound::Rubble).level(1.2).pitch(0.36),
+            ],
+            // A horn, as a warning.
+            EventKind::HeaveComes => vec![Play::here(Sound::Bell).level(0.8).pitch(0.5), Play::here(Sound::Gather).level(0.7).pitch(0.6)],
+            EventKind::Heaves => vec![Play::here(Sound::Crumple).level(1.1).pitch(0.42), Play::here(Sound::Crash).level(0.9).pitch(0.45)],
+            EventKind::ShakenOff => vec![place(Sound::Stagger), place(Sound::Crash).pitch(0.7)],
+            EventKind::GiantBlew { .. } => vec![
+                Play::here(Sound::Destroyed).level(1.4).pitch(0.42),
+                Play::here(Sound::FuelTank).level(1.4).pitch(0.27),
+                Play::here(Sound::Discharge).pitch(0.5),
+            ],
             // The hum that goes with it is in `levels`.
             EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
             EventKind::GreatShotFired => {
@@ -424,7 +468,7 @@ impl Director {
                     PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
-                    PropKind::Barrier | PropKind::Crust => Sound::Rubble,
+                    PropKind::Barrier | PropKind::House | PropKind::Crust => Sound::Rubble,
                 };
                 vec![there(breaks, at)]
             }

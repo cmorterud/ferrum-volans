@@ -81,8 +81,10 @@ pub(crate) const GATE: Solid = block(0, 236, 70, 12, -115, -55);
 /// lower half and the rest is the joint, which is a target of its own. The last block is the weight at its top.
 pub(crate) const SPAR: &[Solid] =
     &[block(0, 0, 66, 66, 0, 12), block(0, 0, 34, 34, 12, 30), block(0, 0, 34, 34, 72, 640), block(0, 0, 58, 58, 640, 700)];
-/// The joint is this far up.
+/// The joint is this far up, all that is over it begins here, and it ends there.
 pub(crate) const ANKLE: i32 = 30;
+pub(crate) const SHAFT: i32 = 72;
+pub(crate) const LONG: i32 = 700;
 
 /// Where the spars go through the hull: how far to the side, how high, and how far along.
 pub(crate) const COLLAR: (i32, i32) = (140, -42);
@@ -165,29 +167,60 @@ fn houses() -> Vec<Prop> {
     all
 }
 
-/// Taller ones to both sides, that nothing breaks.
-pub(crate) const TOWERS: &[Solid] = &[
-    block(-330, 900, 60, 60, 0, 120),
-    block(-420, 700, 70, 70, 0, 170),
-    block(-340, 480, 50, 80, 0, 80),
-    block(-460, 300, 80, 60, 0, 140),
-    block(-350, 60, 60, 60, 0, 100),
-    block(-440, -180, 70, 90, 0, 70),
-    block(-350, -420, 60, 60, 0, 130),
-    block(-470, -640, 80, 80, 0, 90),
-    block(-340, -880, 50, 70, 0, 60),
-    block(330, 980, 70, 60, 0, 150),
-    block(430, 760, 70, 70, 0, 100),
-    block(350, 560, 60, 60, 0, 190),
-    block(450, 340, 80, 80, 0, 110),
-    block(340, 120, 50, 80, 0, 70),
-    block(440, -80, 70, 70, 0, 150),
-    block(350, -330, 60, 60, 0, 90),
-    block(460, -560, 80, 60, 0, 120),
-    block(340, -800, 60, 60, 0, 70),
+/// Taller ones to both sides: along x and z, and which of these sizes.
+pub(crate) const TALLER: [[i32; 3]; 5] = [[64, 64, 130], [56, 56, 210], [72, 60, 170], [84, 50, 90], [60, 60, 70]];
+const TOWERS: [[i32; 3]; 18] = [
+    [-330, 900, 0],
+    [-420, 700, 2],
+    [-340, 480, 3],
+    [-460, 300, 0],
+    [-350, 60, 3],
+    [-440, -180, 4],
+    [-350, -420, 0],
+    [-470, -640, 3],
+    [-340, -880, 4],
+    [330, 980, 0],
+    [430, 760, 3],
+    [350, 560, 1],
+    [450, 340, 0],
+    [340, 120, 4],
+    [440, -80, 0],
+    [350, -330, 3],
+    [460, -560, 0],
+    [340, -800, 4],
 ];
+
+/// The sizes that the buildings of the city itself have, by theirs along x, along z and up.
+pub(crate) const HIGH_RISES: [[i32; 3]; 8] =
+    [[64, 64, 130], [56, 56, 210], [72, 60, 170], [60, 60, 290], [80, 80, 240], [52, 52, 350], [70, 70, 420], [84, 50, 90]];
+
+/// The city that it marches on, with an avenue through its middle.
+fn city() -> Vec<Solid> {
+    let mut all = Vec::new();
+    for row in 0..7 {
+        for column in 0..12 {
+            let x: i32 = (column - 6) * 128 + 64;
+            let side = x.abs();
+            // Highest in its middle, with something low then and then.
+            let pick = match (row * 7 + column * 5 + row * column) % 6 {
+                0 => 7,
+                1 | 2 if side < 420 => 3 + (row + column) % 4,
+                3 if side < 560 => 4,
+                pick => pick % 3,
+            };
+            let [wide, deep, tall] = HIGH_RISES[pick as usize];
+            all.push(block(x, LINE + 70 + row * 150 + (column % 3) * 9, wide, deep, 0, tall));
+        }
+    }
+    all
+}
 
 pub(crate) fn outskirts() -> Arena {
     let spawns = [(START, AHEAD), (Vec3Fp::ints(0, 0, -2_300), BACK)];
-    Arena::new(fp_int(HALF), fp_int(CEILING), TOWERS.to_vec(), spawns).in_place(Place::Outskirts).with_props(houses())
+    let towers = TOWERS.map(|[x, z, size]| {
+        let [wide, deep, tall] = TALLER[size as usize];
+        boxed(PropKind::Tower, x, z, wide, deep, 0, tall)
+    });
+    let props = houses().into_iter().chain(towers).collect();
+    Arena::new(fp_int(HALF), fp_int(CEILING), city(), spawns).in_place(Place::Outskirts).with_props(props)
 }

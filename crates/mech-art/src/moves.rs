@@ -329,6 +329,15 @@ impl Spray {
                     },
                 ));
             }
+            // For as long as it burns, thin sparks race away behind it.
+            if self.dice.unit() < m.drive.launch * 0.7 {
+                let life = self.dice.range(0.12, 0.26);
+                let spark = Vec3::new(6.0, 3.2, 1.3);
+                fx.puff(Puff {
+                    velocity: self.velocity * 0.45 + way * 60.0 + self.dice.ball() * 9.0,
+                    ..self.puff(Kind::Streak, at + way * 3.0 + self.dice.ball() * 0.7, life, Vec2::new(0.14, 0.04), spark)
+                });
+            }
             // Fire comes loose only while a launch throws out more than the engines can hold.
             let over = ((p - 1.0) / 0.4).clamp(0.0, 1.0);
             if self.dice.unit() < over {

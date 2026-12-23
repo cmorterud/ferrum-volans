@@ -178,6 +178,43 @@ impl Volley {
             Weapon::Shell => {
                 (1.0, own.shell_damage, own.shell_impact, own.shell_reload, own.shell_speed, Fp::ZERO, own.shell_recoil)
             }
+            Weapon::Scatter => (
+                whole(own.scatter_slugs),
+                own.scatter_damage,
+                own.scatter_impact,
+                own.scatter_reload,
+                own.scatter_speed,
+                Fp::ZERO,
+                own.scatter_recoil,
+            ),
+            Weapon::Rocket => (
+                whole(own.volley_count),
+                own.volley_damage,
+                own.volley_impact,
+                own.volley_reload,
+                own.volley_speed,
+                Fp::ZERO,
+                Fp::ZERO,
+            ),
+            // They come from above, so their speed says nothing.
+            Weapon::Mortar => (
+                whole(own.mortar_count),
+                own.mortar_damage,
+                own.mortar_impact,
+                own.mortar_reload,
+                Fp::ZERO,
+                own.mortar_fall,
+                Fp::ZERO,
+            ),
+            Weapon::Cluster | Weapon::Bomblet => (
+                whole(own.cluster_count),
+                own.cluster_damage,
+                own.cluster_impact,
+                own.cluster_reload,
+                own.cluster_speed,
+                Fp::ZERO,
+                own.cluster_recoil,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -322,7 +359,17 @@ mod tests {
                 for _ in 0..ticks {
                     world.step(&[Input { buttons: button, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
-                    let counts = |kind| matches!(kind, EventKind::Launched { .. } | EventKind::Hit { weapon: Weapon::Beam, .. });
+                    let shell = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar, .. });
+                    // What was thrown up comes down later, and a shell is counted by what is in it.
+                    let counts = |kind| {
+                        !shell(kind)
+                            && matches!(
+                                kind,
+                                EventKind::Launched { .. }
+                                    | EventKind::Lobbed { .. }
+                                    | EventKind::Hit { weapon: Weapon::Beam, .. }
+                            )
+                    };
                     fired += world.events.iter().filter(|event| counts(event.kind)).count();
                 }
                 assert_eq!(fired as f32, find(&figures, "Shots").now, "{} in {}", item.id, slot.id());

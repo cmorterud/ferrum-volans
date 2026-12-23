@@ -396,22 +396,11 @@ impl World {
     /// A round from a rotary cannon.
     pub(crate) fn fire_loosely(&mut self, index: usize, mount: usize, from: Vec3Fp) {
         let tuning = self.rigs[index].weapons[mount];
-        let way = self.stray(self.aim(index, from, tuning.rotary_speed), tuning.rotary_spread);
+        // By its number: one round goes near the last one, and so the stream sways.
+        let dice = self.next_id.wrapping_mul(2_654_435_769);
+        let way = stray(self.aim(index, from, tuning.rotary_speed), tuning.rotary_spread, dice);
         self.send_off(index, Weapon::Rotary, mount as u8, from, way.scaled(tuning.rotary_speed));
         self.kick(index, way, tuning.rotary_recoil);
-    }
-
-    /// `way`, but up to `spread` degrees off it. By the number of the next shot, so that it is the same every
-    /// time and still looks like chance.
-    pub(crate) fn stray(&self, way: Vec3Fp, spread: Fp) -> Vec3Fp {
-        let mut dice = self.next_id.wrapping_mul(2_654_435_769);
-        let mut off = || {
-            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            // -1 to 1.
-            Fp::from_bits((dice >> 15) as i32 - 65_536)
-        };
-        let wide = mul(spread, Fp::lit("0.01745"));
-        (way + Vec3Fp::new(off(), off(), off()).scaled(wide)).normalized()
     }
 
     fn launch_shell(&mut self, index: usize, slot: Slot) {
@@ -843,6 +832,17 @@ impl World {
             }
         }
     }
+}
+
+/// `way`, but up to `spread` degrees off it to each side. The same `dice` always fall the same way.
+pub(crate) fn stray(way: Vec3Fp, spread: Fp, mut dice: u32) -> Vec3Fp {
+    let mut off = || {
+        dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        // -1 to 1.
+        Fp::from_bits((dice >> 15) as i32 - 65_536)
+    };
+    let wide = mul(spread, Fp::lit("0.01745"));
+    (way + Vec3Fp::new(off(), off(), off()).scaled(wide)).normalized()
 }
 
 /// Degrees as a binary angle.

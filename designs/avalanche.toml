@@ -1,0 +1,18 @@
+# Everything falls at once: slugs up close, rockets in a roll.
+name = "Avalanche"
+
+[parts]
+legs = "buttress"
+engines = "dragonfly"
+right_hand = "thresher"
+shoulders = "stampede"
+left_hand = "thresher"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+
+[paint]
+armor = "#8a4b2a"
+accent = "#d9d2c0"
+bone = "#2c2f33"
+sensor = "#ffce4a"
+wear = 0.65

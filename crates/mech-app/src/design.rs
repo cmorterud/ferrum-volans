@@ -20,6 +20,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("gunsmith", include_str!("../../../designs/gunsmith.toml")),
     ("lamplighter", include_str!("../../../designs/lamplighter.toml")),
     ("gatekeeper", include_str!("../../../designs/gatekeeper.toml")),
+    ("avalanche", include_str!("../../../designs/avalanche.toml")),
+    ("bellwether", include_str!("../../../designs/bellwether.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.

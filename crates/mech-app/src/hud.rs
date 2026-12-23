@@ -41,6 +41,10 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
         Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
         Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
+        Weapon::Scatter => ("SCATTER", "scatter cannon", Color::srgb(1.0, 0.65, 0.4)),
+        Weapon::Rocket => ("ROCKETS", "rocket volley", Color::srgb(1.0, 0.7, 0.3)),
+        Weapon::Mortar => ("MORTARS", "siege mortars", Color::srgb(1.0, 0.55, 0.3)),
+        Weapon::Cluster | Weapon::Bomblet => ("CLUSTER", "cluster shell", Color::srgb(1.0, 0.7, 0.45)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -271,6 +275,10 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     Weapon::Missile => load(state.wait, own.missile_reload, bright),
                     Weapon::Plasma => load(state.wait, own.plasma_reload, bright),
                     Weapon::Shell => load(state.wait, own.shell_reload, bright),
+                    Weapon::Scatter => load(state.wait, own.scatter_reload, bright),
+                    Weapon::Rocket => load(state.wait, own.volley_reload, bright),
+                    Weapon::Mortar => load(state.wait, own.mortar_reload, bright),
+                    Weapon::Cluster | Weapon::Bomblet => load(state.wait, own.cluster_reload, bright),
                     // While it fires, what is left in the drum.
                     Weapon::Rotary if state.left > 0 => {
                         (percent(f32::from(state.left) / own.rotary_rounds.to_num::<f32>() * 100.0), bright)

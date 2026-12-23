@@ -58,6 +58,12 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Rotary => (Sound::Gun, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
         Weapon::Beam => (Sound::Ray, Sound::Sear),
+        Weapon::Scatter => (Sound::Scatter, Sound::Round),
+        Weapon::Rocket => (Sound::Missile, Sound::Blast),
+        // The whistle comes with the mark, long before.
+        Weapon::Mortar => (Sound::Shell, Sound::BigBlast),
+        Weapon::Cluster => (Sound::Shell, Sound::Shower),
+        Weapon::Bomblet => (Sound::Shower, Sound::Blast),
     }
 }
 
@@ -72,6 +78,10 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Rotary => tuning.rotary_damage,
             Weapon::Shell => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
+            Weapon::Scatter => tuning.scatter_damage,
+            Weapon::Rocket => tuning.volley_damage,
+            Weapon::Mortar => tuning.mortar_damage,
+            Weapon::Cluster | Weapon::Bomblet => tuning.cluster_damage,
         })
     };
     let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
@@ -167,6 +177,12 @@ impl Director {
             EventKind::Hit { weapon: Weapon::Beam, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
+            EventKind::Lobbed { at, .. } => {
+                // It is thrown here, and comes down whistling there.
+                vec![place(Sound::Shell).level(0.55).pitch(1.25), there(Sound::Whistle, at)]
+            }
+            // Heard when it was thrown, or when what it was in burst open.
+            EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => Vec::new(),
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
@@ -323,7 +339,7 @@ impl Director {
 
         let me = floats(world.mechs[self.me].middle());
         let (mut rush, mut side) = (0.0, [0.0; 3]);
-        for shot in world.projectiles.iter().filter(|shot| shot.weapon == Weapon::Missile) {
+        for shot in world.projectiles.iter().filter(|shot| matches!(shot.weapon, Weapon::Missile | Weapon::Rocket)) {
             let at = floats(shot.position);
             let away = ((at[0] - me[0]).powi(2) + (at[1] - me[1]).powi(2) + (at[2] - me[2]).powi(2)).sqrt();
             // Your own are already on their way out.

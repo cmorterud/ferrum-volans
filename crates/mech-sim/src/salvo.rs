@@ -1,6 +1,6 @@
 //! What fires many at once: slugs, rockets, shells that fall from high up, and a shell full of bomblets.
 
-use crate::combat::{Projectile, Weapon, lead};
+use crate::combat::{Projectile, Weapon, lead, stray};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
 use crate::world::{EventKind, World};
@@ -16,6 +16,24 @@ pub struct Marked {
     pub at: Vec3Fp,
     /// Ticks until the shell is there.
     pub ticks: u16,
+}
+
+/// To the right of `way` and up from it, both square to it.
+fn across(way: Vec3Fp) -> (Vec3Fp, Vec3Fp) {
+    let flat = way.flat();
+    // Straight up or down there is no right, so any will do.
+    let flat = if flat.length_squared() < wide_mul(Fp::lit("0.01"), Fp::lit("0.01")) {
+        Vec2Fp::new(Fp::ZERO, Fp::NEG_ONE)
+    } else {
+        flat.normalized()
+    };
+    let right = Vec3Fp::new(-flat.z, Fp::ZERO, flat.x);
+    let up = Vec3Fp::new(
+        mul(right.y, way.z) - mul(right.z, way.y),
+        mul(right.z, way.x) - mul(right.x, way.z),
+        mul(right.x, way.y) - mul(right.y, way.x),
+    );
+    (right, up)
 }
 
 /// For its last ticks a shell is in flight like any other, and hits whatever is in its way.
@@ -34,8 +52,15 @@ impl World {
         self.mechs[index].weapons[slot.mount()].left -= 1;
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.aim(index, from, tuning.scatter_speed);
-        for _ in 0..tuning.scatter_slugs.to_num::<i32>() {
-            let way = self.stray(way, tuning.scatter_spread);
+        // Evenly over a disc, each a golden angle on from the last, and turned a little further with every shot.
+        let slugs = tuning.scatter_slugs.to_num::<i32>();
+        let (right, up) = across(way);
+        let turned = self.next_id.wrapping_mul(7_919);
+        for number in 0..slugs {
+            let (cos, sin) = cos_sin((number as u32).wrapping_mul(25_031).wrapping_add(turned) as u16);
+            let out = (Fp::from_num(number * 2 + 1) / (slugs * 2)).sqrt();
+            let out = mul(mul(tuning.scatter_spread, Fp::lit("0.01745")), out);
+            let way = (way + right.scaled(mul(cos, out)) + up.scaled(mul(sin, out))).normalized();
             self.launch(index, slot, from, way.scaled(tuning.scatter_speed));
         }
         self.kick(index, way, tuning.scatter_recoil);
@@ -51,7 +76,9 @@ impl World {
         let side = if mount.left % 2 == 1 { Fp::ONE } else { Fp::NEG_ONE };
         let rack = mech.place(side * 3, fp_int(14), fp_int(-3));
         let from = self.clear_of_walls(index, rack);
-        let way = self.stray(self.aim(index, from, tuning.volley_speed), tuning.volley_spread);
+        // Shaken up, so that two in a row have nothing to do with each other.
+        let dice = (self.next_id ^ self.next_id >> 4).wrapping_mul(2_246_822_519);
+        let way = stray(self.aim(index, from, tuning.volley_speed), tuning.volley_spread, dice ^ dice >> 15);
         self.launch(index, slot, from, way.scaled(tuning.volley_speed));
     }
 

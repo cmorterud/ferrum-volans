@@ -121,6 +121,18 @@ fn weapon(of: mech_sim::Weapon, team: Team) -> Weapon {
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
         mech_sim::Weapon::Beam => Weapon::Ray,
+        mech_sim::Weapon::Scatter => Weapon::Rotary,
+        mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet => Weapon::Missile,
+        mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster => Weapon::Shell,
+    }
+}
+
+/// The same for a shot as it leaves its gun.
+fn leaves(of: mech_sim::Weapon, team: Team) -> Weapon {
+    match of {
+        // All its slugs go in one great flash.
+        mech_sim::Weapon::Scatter => Weapon::Shell,
+        of => weapon(of, team),
     }
 }
 
@@ -273,12 +285,29 @@ fn strike(
     };
     // What has just come apart was still there for the shot that did it.
     let mut broken: Vec<(Vec3, Vec3)> = Vec::new();
+    // The mounts that have flashed already, where one shot is many.
+    let mut flashed: Vec<(usize, u8)> = Vec::new();
     for Happened(event) in happened.read() {
         match event.kind {
+            // Those come out of the sky, or out of another shell.
+            EventKind::Launched { weapon: mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet, .. } => {}
+            EventKind::Launched { weapon: mech_sim::Weapon::Scatter, mount, .. } if flashed.contains(&(event.mech, mount)) => {}
+            EventKind::Lobbed { .. } => {
+                let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
+                // From one shoulder and then the other.
+                let side = if sim.world.marked.len().is_multiple_of(2) { 1.0 } else { -1.0 };
+                let (at, team) = (body.point("torso", Vec3::new(3.2 * side, 16.5, 0.5)), sim.team(event.mech));
+                let icy = sim.world.arena.ground == Stuff::Ice;
+                let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
+                let way = (body.turn * Vec3::new(0.0, 0.9, -0.44)).normalize();
+                let (weapon, tint) = (Weapon::Shell, tint(Weapon::Shell, team));
+                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint });
+            }
             EventKind::Launched { weapon: fired, mount, at, direction, .. } => {
+                flashed.push((event.mech, mount));
                 let body = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech && sim.world.is_mech(event.mech));
                 let team = sim.team(event.mech);
-                let weapon = weapon(fired, team);
+                let weapon = leaves(fired, team);
                 let carried = shown.0[event.mech].velocity;
                 // From the drawn gun. A light mech is drawn as the simulation has it, and missiles leave the rack one by one, from where the simulation says.
                 let from = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.0[event.mech].position;

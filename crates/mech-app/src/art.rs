@@ -32,7 +32,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND};
+use mech_sim::{Blow, EventKind, Rig, Slot, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -505,6 +505,12 @@ impl Act {
         let firing = chest.left > 0 && chest.windup == 0;
         d.chest_kick = if firing { f32::from(chest.left % 4) / 3.0 } else { 0.0 };
 
+        // Barrels are thrown back at once and creep home.
+        d.recoil.iter_mut().chain([&mut d.tubes]).for_each(|kick| toward(kick, 0.0, 6.5, 6.5, seconds));
+        let shoulders = Slot::Shoulders;
+        let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
+        toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
+
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
@@ -573,10 +579,19 @@ fn pose(
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
+                EventKind::Launched { weapon: Weapon::Scatter | Weapon::Cluster | Weapon::Shell, mount, .. } => {
+                    act.aiming = 1.2;
+                    if let Some(kick) = act.drive.recoil.get_mut(usize::from(mount) / 2) {
+                        *kick = 1.0;
+                    }
+                }
+                EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
+                // What falls or rains was fired long ago.
+                EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet, .. } => {}
                 EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
-                        && let EventKind::Launched { weapon: mech_sim::Weapon::Cannon, .. } = event.kind
+                        && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind
                     {
                         act.drive.kick = 1.1;
                     }

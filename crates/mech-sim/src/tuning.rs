@@ -198,7 +198,7 @@ tuning! {
     }
     scatter {
         scatter_slugs = "14", "1" ..= "40" by "1" "", "SCATTER CANNON: slugs in one shot";
-        scatter_spread = "5", "0" ..= "30" by "0.5" "deg", "SCATTER CANNON: how far off its line a slug can go";
+        scatter_spread = "6", "0" ..= "30" by "0.5" "deg", "SCATTER CANNON: how far off its line a slug can go";
         scatter_reload = "2.4", "0.1" ..= "30" by "0.1" "s", "SCATTER CANNON: from one shot to the next";
         scatter_speed = "800", "50" ..= "3000" by "20" "m/s", "SCATTER CANNON: speed of the slugs";
         scatter_damage = "54", "0" ..= "1000" by "2" "armor", "SCATTER CANNON: damage of each slug";

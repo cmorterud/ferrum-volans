@@ -30,6 +30,7 @@ E / RB (hold)          charge the afterburner, let go to launch
                        it goes where you look: up too
                        dash or pull back to break off
 X / L3                 boost on and off
+                       at high speed: cut the engines and glide
 R restart   N next arena   Esc menu
 H / D-pad down         hide everything but the picture
 P / D-pad up           free camera, in free roam
@@ -230,6 +231,8 @@ fn words(
                     "AFTERBURNER"
                 } else if mech.at_the_moment(&sim.world.tuning_of(PLAYER)) {
                     "LET GO"
+                } else if mech.gliding && !mech.charging {
+                    "ENGINES CUT"
                 } else if mech.sway > 0.5 && mech.lock_target.is_some() && !mech.charging {
                     if mech.locked { "LOCK SLIPPING" } else { "LOCK LOST" }
                 } else if mech.charging && mech.charge == 1 {

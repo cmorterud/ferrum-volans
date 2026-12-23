@@ -28,6 +28,8 @@ const SHAKE: f32 = 0.045;
 const SIDEWAYS: f32 = 0.6;
 /// How fast it notices that the mech keeps its speed, per second.
 const NOTICES: f32 = 1.1;
+/// How much of the way that a mech gliding backward would come closer is left out.
+const NO_CLOSER: f32 = 0.8;
 /// The push to one side, in m/s2, that tips the view all the way.
 const TIPS: f32 = 900.0;
 /// How fast that swings, in radians a second, and how much of each swing the next one keeps back.
@@ -53,6 +55,8 @@ struct Chase {
     /// How far a dash has tipped it, from -1 to 1 and a little past that, and how fast that changes.
     swing: f32,
     swing_speed: f32,
+    /// How much of a glide it is in, from 0 to 1.
+    glide: f32,
     /// The mech's velocity in the frame before.
     going: Vec3,
     /// 0 to 1. The shake is its square, so small knocks barely show.
@@ -192,6 +196,10 @@ fn follow(
     // Less of it to the side, where the mech would soon be out of the picture.
     let aside = look * Vec3::X * behind.dot(look * Vec3::X);
     behind += reined_in(aside, view.camera_most_lag * SIDEWAYS) - aside;
+    // A mech that glides backward would drift right into it.
+    chase.glide += (f32::from(u8::from(mech.gliding)) - chase.glide) * ease(5.0);
+    let toward = look * Vec3::Z * behind.dot(look * Vec3::Z).max(0.0);
+    behind -= toward * chase.glide * NO_CLOSER;
     let sideways = (shown.velocity.dot(look * Vec3::X) / boost.max(1.0)).clamp(-1.5, 1.5);
     chase.roll += (-sideways * view.camera_roll.to_radians() - chase.roll) * ease(5.0);
 

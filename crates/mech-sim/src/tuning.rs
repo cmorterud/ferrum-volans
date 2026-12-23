@@ -84,6 +84,13 @@ tuning! {
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
         burst_cost = "50", "0" ..= "100" by "5" "% of the usual", "BURST: what the launch costs";
         burst_bot = "50", "0" ..= "100" by "5" "%", "BURST: how often the bot gets it right";
+        glide_from = "110", "80" ..= "400" by "5" "m/s", "GLIDE: turning boost off at this speed or faster cuts the engines and keeps the speed";
+        glide_brake = "35", "0" ..= "500" by "5" "m/s2", "GLIDE: how fast the speed bleeds off. A third of that in space";
+        glide_steer = "20", "0" ..= "360" by "5" "deg/s", "GLIDE: how far the stick can still bend its way";
+        glide_fall = "35", "0" ..= "100" by "5" "% of gravity", "GLIDE: how hard it falls";
+        glide_turn = "200", "100" ..= "500" by "10" "% of the usual", "GLIDE: how fast it turns to face where you look, and how fast its aim settles";
+        glide_regen = "60", "0" ..= "500" by "2" "energy/s", "GLIDE: refill while the engines rest";
+        glide_bot = "40", "0" ..= "100" by "5" "%", "GLIDE: how often the bot ends a launch with one";
         dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
     }
     movement {

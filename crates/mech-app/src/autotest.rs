@@ -26,13 +26,14 @@ pub fn script(at: u32) -> Input {
         292..340 => (40, 40, Buttons::default()),
         340..342 => (0, 0, Buttons::HOVER),
         342..450 => (0, 0, Buttons::default()),
-        // Charge, launch, coast, break off.
+        // Charge, launch, coast, break off with a dash that is held, charge again in that, and flow into a second launch.
         450..510 => (0, 0, Buttons::AFTERBURNER),
         510..640 => (0, 127, Buttons::default()),
-        640..644 => (-127, 0, Buttons::QUICK_BOOST),
-        644..720 => (0, -127, Buttons::default()),
+        640..665 => (-127, 0, Buttons::QUICK_BOOST),
+        665..701 => (-127, 0, Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER)),
+        701..790 => (0, 0, Buttons::default()),
         // And one launched into the air.
-        720..780 => (0, 0, Buttons::AFTERBURNER),
+        790..850 => (0, 0, Buttons::AFTERBURNER),
         _ => (0, 0, Buttons::default()),
     };
     // Turning back down the arena at the end keeps it off the far wall.
@@ -43,13 +44,13 @@ pub fn script(at: u32) -> Input {
         300..303 | 460..463 => Buttons::PLASMA,
         _ => Buttons::default(),
     };
-    let pitch = if at > 720 { ((at - 720) * 120).min(0x1400) as i16 } else { -0x0200 };
+    let pitch = if at > 800 { ((at - 800) * 120).min(0x1400) as i16 } else { -0x0200 };
     Input { move_right: right, move_forward: forward, yaw: turned as u16, pitch, buttons: buttons.with(fire) }
 }
 
 /// The ticks worth a picture.
 const SHOTS: &[u32] = &[
-    30, 75, 125, 139, 178, 192, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 800, 830, //
+    30, 75, 125, 139, 178, 192, 255, 325, 420, 505, 514, 522, 545, 585, 610, 648, 690, 712, 800, 860, //
     960, 1010, 1060, 1110, 1160, 1210, 1260, 1310, 1360, 1410, 1460, 1510, 1560, 1610, 1660, 1710, 1760,
 ];
 

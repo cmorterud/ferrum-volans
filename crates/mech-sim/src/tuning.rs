@@ -78,6 +78,12 @@ tuning! {
         dash_sway = "60", "0" ..= "100" by "5" "% of all the way", "AIM: how far off it stays while a dash is held. Over 50 the lock slips";
         dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
         dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
+        chain_time = "0.55", "0.05" ..= "5" by "0.05" "s", "CHAIN: a full charge of the afterburner, wound up in a held dash";
+        burst_window = "0.13", "0" ..= "1" by "0.0167" "s", "BURST: let go of a charge this soon after it is full, or half of that before, and the launch is a burst. 0 is never";
+        burst_speed = "118", "100" ..= "200" by "1" "% of the usual", "BURST: how fast it launches";
+        burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
+        burst_cost = "50", "0" ..= "100" by "5" "% of the usual", "BURST: what the launch costs";
+        burst_bot = "50", "0" ..= "100" by "5" "%", "BURST: how often the bot gets it right";
         dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
     }
     movement {

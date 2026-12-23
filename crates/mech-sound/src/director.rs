@@ -125,6 +125,8 @@ fn along(world: &World, unit: usize, ears: &Ears) -> Option<(Offset, f32)> {
 /// Listens on behalf of one mech.
 pub struct Director {
     me: usize,
+    /// Whether letting go of the afterburner's charge would have been a burst.
+    moment: bool,
     /// How far each mech has walked since its last footfall.
     walked: Vec<f32>,
     /// Whether each mech's rotary cannon was already spinning up.
@@ -148,6 +150,7 @@ impl Director {
     pub fn new(me: usize) -> Self {
         Self {
             me,
+            moment: false,
             walked: Vec::new(),
             spinning: Vec::new(),
             burning: Vec::new(),
@@ -179,6 +182,8 @@ impl Director {
             EventKind::Afterburner { charge } => {
                 vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
             }
+            // A second, brighter crack on top of the launch.
+            EventKind::WellTimed => vec![place(Sound::Launch).level(0.7).pitch(1.5)],
             EventKind::HitWall { speed } => vec![place(Sound::Crash).level((0.4 + float(speed) / 250.0).min(1.3))],
             EventKind::Burnout => only_mine(Sound::Burnout),
             EventKind::Recovered => only_mine(Sound::Recovered),
@@ -301,6 +306,12 @@ impl Director {
     /// What comes of time going by: footfalls and warnings.
     pub fn pass(&mut self, world: &World, ears: &Ears, seconds: f32) -> Vec<Play> {
         let mut plays = Vec::new();
+        // The moment to let go of a charge can be heard, too.
+        let moment = world.mechs[self.me].at_the_moment(&world.tuning_of(self.me));
+        if moment && !self.moment {
+            plays.push(Play::here(Sound::Recovered).level(0.6).pitch(1.7));
+        }
+        self.moment = moment;
         self.walked.resize(world.mechs.len(), 0.0);
         for (index, mech) in world.mechs.iter().enumerate() {
             let speed = float(mech.velocity.x).hypot(float(mech.velocity.z));

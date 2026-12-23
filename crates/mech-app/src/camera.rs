@@ -13,7 +13,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-use mech_sim::{EventKind, PropKind, Weapon};
+use mech_sim::{Blow, EventKind, PropKind, Weapon};
 
 /// Kept clear around the camera, so that a wall is never cut open.
 const CLEAR: f32 = 1.5;
@@ -148,7 +148,17 @@ fn follow(
         let away = Vec2::new(vent.at.x.to_num(), vent.at.z.to_num()).distance(shown.position.xz());
         sim.force(index).sqrt() * 0.55 * (1.0 - away / 130.0).max(0.0)
     });
-    let rumble = vents.fold(rumble, f32::max);
+    // And the hole in a hull, from further off.
+    let breach = sim.world.arena.breach.iter().map(|breach| {
+        let away = Vec2::new(breach.at.x.to_num(), breach.at.z.to_num()).distance(shown.position.xz());
+        let force = match breach.blow(sim.world.tick) {
+            Blow::Quiet => 0.0,
+            Blow::Rumbles(part) => 0.45 * part.to_num::<f32>(),
+            Blow::Erupts(_) => 1.0,
+        };
+        force * 0.5 * (1.0 - away / breach.reach.to_num::<f32>()).max(0.0).sqrt()
+    });
+    let rumble = vents.chain(breach).fold(rumble, f32::max);
     // And the surge, as it gathers and as its ring goes by.
     let surge = sim.surge(0.0);
     let passes = surge.runs.map_or(0.0, |ring| 0.5 * (1.0 - (ring - shown.position.xz().length()).abs() / 60.0).max(0.0));

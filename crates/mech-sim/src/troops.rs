@@ -307,6 +307,10 @@ impl World {
                 surge.hop(self.tick, at, velocity, grounded);
             }
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
+            if let Some(breach) = &self.arena.breach {
+                let (at, velocity) = (&mut troop.position, &mut troop.velocity);
+                breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
+            }
             let follows = troop.target.is_some_and(|target| units[usize::from(target)].position.y < 0);
             if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });

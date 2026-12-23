@@ -10,6 +10,8 @@ struct Drum {
     air: vec4<f32>,
     // The great hole: its angle round the axis, z, and radius. w is how fast air dims, per metre.
     hole: vec4<f32>,
+    // The z of a wall that ends the drum on this side, or 0 for none. There is a hole in it, where nothing solid is.
+    wall: vec4<f32>,
 }
 
 @group(3) @binding(0) var<uniform> drum: Drum;
@@ -60,8 +62,10 @@ fn outside(d: vec3<f32>) -> vec3<f32> {
         color = vec3(0.62, 0.58, 0.54) * (0.45 + rock * 0.75) * clamp(dot(q, normalize(vec3(-0.76, 0.5, 0.41))) * 1.3 + 0.12, 0.0, 1.0);
     }
     // The planet, half of it lit.
-    let to = normalize(vec3(0.52, 0.52, -0.68));
-    let wide = 0.34;
+    // Through a hole in the wall it goes round what is straight ahead.
+    let ahead = drum.wall.x < 0.0;
+    let to = select(normalize(vec3(0.52, 0.52, -0.68)), normalize(vec3(0.27, 0.24, -0.93)), ahead);
+    let wide = select(0.34, 0.4, ahead);
     let b = dot(e, to);
     let gap = wide * wide - (1.0 - b * b);
     if gap > 0.0 && b > 0.0 {
@@ -72,6 +76,48 @@ fn outside(d: vec3<f32>) -> vec3<f32> {
         color = textureSampleLevel(globe, globe_sampler, at, 0.0).rgb * day * 1.5 + vec3(0.25, 0.5, 0.95) * edge * day * 1.2;
     }
     return color;
+}
+
+// The wall at the end of the drum: rings of terraces and shafts that run in to the harbour on the axis, with the
+// lights of those who live in it. m is a place on it from the axis, and px how much of it a pixel covers.
+fn bulk(m: vec2<f32>, px: f32) -> vec3<f32> {
+    let r = length(m);
+    let w = atan2(m.x, -m.y);
+    let storey = 104.0;
+    let ring = r / storey;
+    let level = floor(ring);
+    let up = fract(ring);
+    // As many bays in each ring as leave them about as wide as they are high.
+    let bays = floor(r / 120.0) * 6.0 + 12.0;
+    let bay = w / (2.0 * PI) * bays;
+    let side = abs(fract(bay) - 0.5);
+    let soft = clamp(px / storey, 0.004, 0.5);
+    let own = cloud(vec2(floor(bay) * 0.137 + level * 0.391, level * 0.271 + 0.1));
+    var color = mix(vec3(0.115, 0.125, 0.14), vec3(0.24, 0.245, 0.245), smoothstep(0.3, 0.7, own));
+    // Stains that run down.
+    color *= 0.75 + 0.5 * cloud(vec2(w * 3.0, r / 900.0));
+    // The edge of each terrace catches the light of the lamp, and has shade under it.
+    color *= 1.0 - 0.6 * smoothstep(0.2, 0.0, up) * (1.0 - soft);
+    color += vec3(0.2, 0.18, 0.15) * smoothstep(0.95 - soft, 0.97, up);
+    color *= 1.0 - 0.55 * smoothstep(0.465 - soft, 0.49, side);
+    // Rows of windows, some of the bays dark.
+    let cell = vec2(fract(bay) * 14.0, up * 9.0);
+    let pane = step(0.25, fract(cell.x)) * step(0.45, fract(cell.y)) * step(1.0, cell.y) * step(cell.y, 8.0);
+    let house = smoothstep(0.42, 0.5, own);
+    let lone = step(0.42, cloud(vec2(floor(cell.x) * 0.173 + floor(bay) * 0.37, floor(cell.y) * 0.219 + level * 0.41)));
+    let fine = smoothstep(9.0, 3.0, px);
+    color += vec3(1.1, 0.82, 0.48) * house * mix(0.13, pane * lone * 0.9, fine);
+    // Shafts for the lifts, with a line of light down each.
+    let shaft = abs(fract(w / (2.0 * PI) * 16.0) - 0.5) * 2.0 * PI * r / 16.0;
+    color = mix(color, vec3(0.05, 0.055, 0.065), smoothstep(26.0, 22.0, shaft));
+    color += vec3(0.7, 1.1, 1.4) * smoothstep(4.0 + px, 2.0, shaft) * (0.35 + 0.65 * step(0.5, fract(r / 48.0 - globals.time * 0.2)));
+    // Great ribs.
+    let rib = abs(fract(w / (2.0 * PI) * 16.0 + 0.5) - 0.5) * 2.0 * PI * r / 16.0;
+    color = mix(color, vec3(0.33, 0.33, 0.32), smoothstep(20.0, 17.0, rib) * 0.8);
+    // The harbour.
+    let gate = smoothstep(400.0, 385.0, r);
+    color = mix(color, vec3(0.3, 0.3, 0.29) + vec3(0.25) * smoothstep(0.4, 0.5, abs(fract(w * 24.0 / PI) - 0.5)), gate);
+    return color + vec3(1.5, 1.25, 0.9) * smoothstep(300.0, 280.0, r);
 }
 
 struct Rim {
@@ -100,6 +146,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if drum.air.w > 0.5 {
         return vec4(outside(d), 1.0);
     }
+    let walled = drum.wall.x < 0.0;
+    // How far it is to the wall, for whoever looks that way.
+    let near = select(1.0e9, (drum.wall.x - o.z) / d.z, walled && d.z < -1e-4);
+    if walled && o.z < drum.wall.x {
+        return vec4(outside(d), 1.0);
+    }
     let c = vec2(o.x, o.y - AXIS);
     let a = max(dot(d.xy, d.xy), 1e-7);
     let b = dot(c, d.xy);
@@ -116,7 +168,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let turn = atan2(p.x, AXIS - p.y);
     let q = vec2(turn * R, p.z);
     var swirl = vec2(0.0);
-    if abs(p.z) > LONG {
+    if near < t {
+        t = near;
+        p = o + d * t;
+        // What is not covered by the wall's own model here is where it is open.
+        if length(p.xy) < 806.0 {
+            return vec4(outside(d), 1.0);
+        }
+        color = bulk(vec2(p.x, p.y - AXIS), length(fwidth(d)) * t / max(-d.z, 0.1));
+    } else if abs(p.z) > LONG {
         // An end of the drum: rings of terraces round the harbour in the middle.
         t = (LONG - o.z * sign(d.z)) / max(abs(d.z), 1e-6);
         p = o + d * t;
@@ -176,14 +236,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let u = (-b + root * select(-1.0, 1.0, k == 0)) / a;
             let g = o + d * u;
             if u <= 0.0 || u > t || abs(g.z) > LONG { continue; }
-            let w = vec2(atan2(g.x, AXIS - g.y) * SHELL, g.z + globals.time * 6.0);
+            // A hole in the wall draws them out in long bands.
+            let w = vec2(atan2(g.x, AXIS - g.y) * SHELL, select(g.z + globals.time * 6.0, g.z * 0.4 + globals.time * 22.0, walled));
             let puff = cloud((w + swirl) / 5200.0) * 0.8 + cloud((w + swirl * 1.6) / 1500.0 + 0.4) * 0.35;
             let thick = smoothstep(0.3, 0.95, puff) * clamp(abs(dot(vec2(g.x, g.y - AXIS), d.xy)) / SHELL * 3.0, 0.0, 1.0);
             let lit = mix(vec3(0.95, 0.93, 0.88), drum.air.rgb, 1.0 - exp(-u * drum.hole.w * 0.9));
             color = mix(color, lit * (0.75 + 0.35 * puff), thick * 0.85 * (1.0 - open * 0.9));
         }
     }
-    if ahead > 0.0 && ahead < t * 1.02 {
+    if ahead > 0.0 && ahead < t * 1.02 && !(near < 1.0e8 && ahead > near) {
         color += warm * (smoothstep(46.0, 26.0, miss) * 5.0 + glow) * exp(-ahead / 13000.0);
     }
     return vec4(color, 1.0);

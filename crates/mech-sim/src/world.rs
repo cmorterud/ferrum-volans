@@ -9,6 +9,7 @@ use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::flares::Flare;
+use crate::gale::{self, WreckKind};
 use crate::great_shot;
 use crate::harpoon::Line;
 use crate::lanes::Ride;
@@ -220,6 +221,10 @@ pub enum EventKind {
     Struck {
         damage: Fp,
     },
+    /// This mech fell behind the rocket it was on, into the exhaust, and was thrown back up.
+    Backwash {
+        damage: Fp,
+    },
     /// This mech stood in the water when a surge went by.
     Shocked {
         damage: Fp,
@@ -276,6 +281,39 @@ pub enum EventKind {
     /// A girder came down on this mech.
     Crushed {
         damage: Fp,
+    },
+    /// Something broke through the wall of the place from outside.
+    WallBroke,
+    /// The doors over the hole have come closer, or have shut: where they stand, by its place in [`crate::GAPS`].
+    DoorsClose {
+        place: usize,
+    },
+    /// The air tore the top off a building or took a prop along. It is a wreck from now on: the one of this number.
+    TornOff {
+        top: usize,
+        id: u32,
+    },
+    TornLoose {
+        prop: usize,
+        id: u32,
+    },
+    /// This wreck broke up here, on its `way`. This mech broke it, or nobody did.
+    WreckBroke {
+        id: u32,
+        kind: WreckKind,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    /// This one came down, because the air is still.
+    WreckFell {
+        id: u32,
+        kind: WreckKind,
+        at: Vec3Fp,
+    },
+    /// A wreck struck this mech.
+    Slammed {
+        damage: Fp,
+        at: Vec3Fp,
     },
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
@@ -432,6 +470,10 @@ impl World {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
                     breach.drag(self.tick, at, velocity, mech.grounded, &mut ground, tuning.step_height);
                 }
+                if let Some(gale) = self.mission.as_mut().and_then(|mission| mission.gale.as_mut()) {
+                    let (step, share) = (tuning.step_height, gale::share(&self.tuning, mech.grounded, rig.lightness));
+                    gale.carry(index, &mut mech.position, share, &mut ground, step, &self.tuning);
+                }
                 let ride = Ride::begin(&self.arena.lanes, mech.position, &mut mech.velocity);
                 mech.step(input, tuning, &mut ground, |kind| {
                     if let EventKind::Landed { speed } = kind {
@@ -458,6 +500,8 @@ impl World {
         self.fall();
         self.scorch_before_it();
         self.burn_down();
+        self.blow_out();
+        self.go_up();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
@@ -493,6 +537,8 @@ impl World {
             "battle" => self.battle.is_some(),
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),
+            "gale" => self.gale().is_some(),
+            "launch" => self.rocket().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

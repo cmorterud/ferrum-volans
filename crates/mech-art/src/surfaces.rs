@@ -133,7 +133,8 @@ impl From<&Frost> for FrostSettings {
 pub struct FrostSettings {
     /// Clear ice where it is deep. w is 1 for ice and 0 for metal.
     pub deep: Vec4,
-    /// And where it is shallow. w is how much frost lies on what faces up.
+    /// And where it is shallow. w is how much frost lies on what faces up. On rock, the color of what lies there if
+    /// that isn't frost.
     pub shallow: Vec4,
     /// For a glacier: how plain its layers are, how much light comes through the walls of its crevasses, whether this
     /// is thin ice, and how worn that is.
@@ -470,6 +471,13 @@ pub fn rock(t: &Textures, scars: &Scars) -> FrostMaterial {
 pub(crate) fn sea_rock(t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.72), ..default() };
     let base = StandardMaterial { base_color: Color::linear_rgb(0.062, 0.074, 0.086), perceptual_roughness: 0.85, ..default() };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+}
+
+/// The red rock of a desert, with sand on whatever is not too steep.
+pub(crate) fn desert(t: &Textures, scars: &Scars) -> FrostMaterial {
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.25, 0.128, 0.062, 0.86), ..default() };
+    let base = StandardMaterial { base_color: Color::linear_rgb(0.15, 0.062, 0.032), perceptual_roughness: 0.95, ..default() };
     ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 

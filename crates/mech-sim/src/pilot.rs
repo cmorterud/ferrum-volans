@@ -4,11 +4,13 @@
 use crate::bot::Bot;
 use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
-use crate::math::{Fp, Vec3Fp, angle_of, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
-use crate::mech::{Buttons, Input, look};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
+use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
-use crate::places::gravamen;
+use crate::places::spaceport::DECKS;
+use crate::places::{bulkhead, gravamen};
 use crate::props::PropKind;
+use crate::storm::steer;
 use crate::world::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +46,7 @@ impl Pilot {
         let Some(mission) = &world.mission else { return Input::default() };
         let mech = &world.mechs[0];
         // It looks at what it has done.
-        if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
+        if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
         if world.blades_only() {
@@ -57,16 +59,31 @@ impl Pilot {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) => self.bot.think(world, 0),
+            // Straight up the avenue, low, and out of the way of what comes down it.
+            Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
             Objective::Take(_) => self.overtake(world),
+            Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
                 let near = near.min_by_key(|(_, fixture)| (fixture.position - mech.position).length());
                 match near {
                     Some((index, fixture)) => {
+                        // Over open space to the ship first.
+                        let far = world.rocket().is_some() && (fixture.position - mech.position).length() > 620;
+                        if far && world.arena.space.is_some() {
+                            let front = fixture.muzzle() + Vec3Fp { z: fp_int(260), ..Vec3Fp::ZERO };
+                            return self.burn_to(world, front, true);
+                        }
                         let mut input = self.bot.fight(world, 0, first + index);
                         if world.arena.space.is_some() {
                             return input;
+                        }
+                        if world.gale().is_some() {
+                            return self.hold_on(world, input, first + index);
+                        }
+                        if world.rocket().is_some() {
+                            return self.stay_aboard(world, input);
                         }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
@@ -90,6 +107,114 @@ impl Pilot {
                 }
             }
         }
+    }
+
+    /// Fights in the wind: keeps clear of the hole, and gets out of the way of what comes flying.
+    fn hold_on(&mut self, world: &World, mut input: Input, target: usize) -> Input {
+        /// Nearer to the wall than this it goes the other way.
+        const NEAR: Fp = fp_int(bulkhead::WALL + 170);
+        let mech = &world.mechs[0];
+        let ahead = crate::mech::forward(input.yaw);
+        let right = Vec2Fp::new(-ahead.z, ahead.x);
+        let mut go = |way: Vec2Fp| {
+            let part = |along: Vec2Fp| (way.dot(along) * 127).to_num::<i32>().clamp(-127, 127) as i8;
+            (input.move_forward, input.move_right) = (part(ahead), part(right));
+        };
+        let far = (world.unit(target).position - mech.position).flat().length();
+        if mech.position.z < NEAR {
+            let to_the_middle = if mech.position.x.abs() > 200 { -mech.position.x.signum() } else { Fp::ZERO };
+            go(Vec2Fp::new(to_the_middle / 2, Fp::ONE).normalized());
+            // The air has less of a hold on whoever walks.
+            input.buttons = input.buttons.without(Buttons::HOVER);
+            if mech.position.z < NEAR - fp_int(90) {
+                input.buttons = input.buttons.without(Buttons::AFTERBURNER).with(Buttons::QUICK_BOOST);
+            }
+            if mech.position.z < fp_int(bulkhead::WALL) || mech.position.y < 0 {
+                input.buttons = input.buttons.with(Buttons::JUMP);
+            }
+        } else if !self.stubborn && world.wreck_ahead(mech.middle(), mech.velocity + world.wind(0), fp_int(12)) {
+            self.looks_in = self.looks_in.saturating_sub(1);
+            if self.looks_in == 0 {
+                self.looks_in = 40;
+                self.slides = if self.slides > 0 { -1 } else { 1 };
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+            go(Vec2Fp::new(Fp::from_num(self.slides), Fp::ZERO));
+        } else if far > 340 {
+            input.move_forward = 127;
+        }
+        input
+    }
+
+    /// Fights what is after the rocket, and gets up on it when it is time to.
+    fn go_up(&mut self, world: &World) -> Input {
+        let (mech, launch) = (&world.mechs[0], world.rocket().expect("only a launch has these goals"));
+        let goal = world.mission.as_ref().and_then(|mission| mission.goal()).expect("there is one to do");
+        match goal.objective {
+            Objective::Board => self.get_up(world, DECKS[0]),
+            Objective::Climb(height) => self.get_up(world, height),
+            _ if launch.lifted.is_some() => {
+                let input = self.bot.think(world, 0);
+                self.stay_aboard(world, input)
+            }
+            // Siege guns before anybody else, once they are near.
+            _ => {
+                let near = |fixture: &&(usize, &crate::Fixture)| {
+                    let (_, gun) = fixture;
+                    gun.kind == FixtureKind::Breaker && gun.standing() && !gun.shut && gun.position.z > -1_250
+                };
+                let guns: Vec<_> = world.fixtures().iter().enumerate().collect();
+                let gun = guns.iter().filter(near).min_by_key(|(_, gun)| (gun.position - mech.position).length());
+                match gun {
+                    Some((index, _)) => self.bot.fight(world, 0, world.first_fixture() + index),
+                    None => self.bot.think(world, 0),
+                }
+            }
+        }
+    }
+
+    /// Up beside the rocket, and in over the deck at this height.
+    fn get_up(&mut self, world: &World, deck: i32) -> Input {
+        let mech = &world.mechs[0];
+        let (at, whole) = (mech.position, world.tuning_of(0).energy_max);
+        let out = if at.flat().length() < 1 { forward(0) } else { at.flat().normalized() };
+        let over = at.y > deck + 5;
+        // Out from under it first, and halfway between its edge and the hull in the end.
+        let post = out.scaled(if over { fp_int(118) } else { fp_int(178) });
+        let way = post - at.flat();
+        let input = Input { yaw: yaw_of(-out), ..Input::default() };
+        let mut input = if way.length() > 6 { steer(input, way) } else { input };
+        if at.y >= deck && mech.grounded {
+            return input;
+        }
+        let near = at.flat().length() < 420;
+        self.climbs = near && !over && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+        if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        } else if near && mech.grounded && world.rocket().is_some_and(|launch| launch.lifted.is_some()) {
+            // It defends itself until its engines are full again.
+            let fights = self.bot.think(world, 0);
+            let mut input = self.stay_aboard(world, fights);
+            input.buttons = input.buttons.without(Buttons::QUICK_BOOST).without(Buttons::JUMP);
+            return input;
+        }
+        input
+    }
+
+    /// Back toward the hull before it goes over the edge of the deck.
+    fn stay_aboard(&self, world: &World, mut input: Input) -> Input {
+        let mech = &world.mechs[0];
+        let deck = if world.rocket().is_some_and(|launch| launch.staged.is_some()) { (DECKS[1], 100) } else { (DECKS[0], 128) };
+        let soon = mech.position.flat() + mech.velocity.flat().scaled(Fp::lit("0.6"));
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+        if soon.x.abs().max(soon.z.abs()) > deck.1 {
+            input.buttons = input.buttons.without(Buttons::QUICK_BOOST);
+            input = steer(input, -mech.position.flat());
+        }
+        if mech.position.y < deck.0 {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+        input
     }
 
     fn cross(&mut self, world: &World) -> Input {
@@ -234,6 +359,9 @@ impl Pilot {
         }
         if crate::fall::in_the_way(world, mech.middle(), line, fp_int(9)) {
             cost += fp_int(200);
+        }
+        if world.wreck_ahead(mech.middle(), ahead.scaled(speed) + world.wind(0), fp_int(10)) {
+            cost += fp_int(120);
         }
         let Some(mission) = &world.mission else { return cost };
         let first = world.first_fixture();

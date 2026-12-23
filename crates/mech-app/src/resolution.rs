@@ -30,6 +30,14 @@ const VERY_LATE: Duration = Duration::from_millis(28);
 const ON_THEIR_WAY: u32 = 4;
 /// How long nothing has to be late before the picture grows again, at first and at most.
 const CALM: [Duration; 2] = [Duration::from_millis(1500), Duration::from_secs(12)];
+/// A frame of a larger picture is expected to keep up if it should take no longer than this.
+const FITS: f32 = 0.016;
+/// How much of a frame's time goes with the pixels, for that. Rather too much of it than too little.
+const BY_PIXELS: f32 = 0.8;
+/// How long after a change a larger picture may be expected to keep up, at first and at most.
+const SOON: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+/// About how far back it counts what frames usually take, in seconds.
+const USUALLY: f32 = 0.5;
 /// Being late again within so many frames of growing means that it was too early.
 const TOO_EARLY: u32 = 90;
 /// If the smallest picture is late for so long, then its size is not what takes the time.
@@ -58,8 +66,11 @@ impl Resolution {
 /// Finds the largest picture that keeps up.
 struct Pace {
     step: usize,
-    /// Frames since the last change.
+    /// Frames since the last change, and time.
     since: u32,
+    ago: Duration,
+    /// What a frame has usually taken since then, in seconds.
+    usual: Option<f32>,
     /// That change was to a larger picture.
     grew: bool,
     /// The last eight frames, a bit each: which were late.
@@ -67,6 +78,8 @@ struct Pace {
     calm: Duration,
     /// How long it has to be calm, which grows each time that growing turns out to be too early.
     needed: Duration,
+    /// How long after a change it may grow because a larger picture should keep up. This grows in the same way.
+    soon: Duration,
     /// How long it has been late at the last step.
     in_vain: Duration,
     rest: Duration,
@@ -75,7 +88,19 @@ struct Pace {
 impl Default for Pace {
     fn default() -> Self {
         let none = Duration::ZERO;
-        Self { step: 0, since: 0, grew: false, late: 0, calm: none, needed: CALM[0], in_vain: none, rest: none }
+        Self {
+            step: 0,
+            since: 0,
+            ago: none,
+            usual: None,
+            grew: false,
+            late: 0,
+            calm: none,
+            needed: CALM[0],
+            soon: SOON[0],
+            in_vain: none,
+            rest: none,
+        }
     }
 }
 
@@ -93,6 +118,10 @@ impl Pace {
         let late = took > LATE;
         self.late = self.late << 1 | u8::from(late);
         self.calm = if late { Duration::ZERO } else { self.calm + took };
+        self.ago += took;
+        let seconds = took.as_secs_f32();
+        let usual = self.usual.map_or(seconds, |usual| usual + (seconds - usual) * (seconds / USUALLY).min(1.0));
+        self.usual = Some(usual);
         // One late frame is a hiccup, which fewer pixels wouldn't have helped.
         let down = if took > VERY_LATE && self.late & 0b11 == 0b11 { 2 } else { usize::from(self.late.count_ones() >= 4) };
         let last = STEPS.len() - 1;
@@ -104,22 +133,33 @@ impl Pace {
         } else if down > 0 {
             if self.grew && self.since < TOO_EARLY {
                 self.needed = (self.needed * 2).min(CALM[1]);
+                self.soon = (self.soon * 2).min(SOON[1]);
             }
             self.change((self.step + down).min(last));
         } else if self.calm > self.needed {
             self.in_vain = Duration::ZERO;
             if self.step == 0 {
-                self.needed = CALM[0];
+                (self.needed, self.soon) = (CALM[0], SOON[0]);
             } else {
                 self.change(self.step - 1);
             }
+        } else if self.late == 0 && self.ago > self.soon {
+            // In a long fight some frame is always late, so it would never be calm for long.
+            let step = (0..self.step).find(|step| usual * self.costs(*step) < FITS);
+            step.into_iter().for_each(|step| self.change(step));
         }
         STEPS[self.step]
+    }
+
+    /// About how many times as long as now a frame would take at another step.
+    fn costs(&self, step: usize) -> f32 {
+        1.0 + ((STEPS[step] / STEPS[self.step]).powi(2) - 1.0) * BY_PIXELS
     }
 
     fn change(&mut self, step: usize) {
         self.grew = step < self.step;
         (self.step, self.since, self.late, self.calm) = (step, 0, 0, Duration::ZERO);
+        (self.ago, self.usual) = (Duration::ZERO, None);
     }
 }
 
@@ -289,6 +329,27 @@ mod tests {
         let step = play(&mut pace, 30.0, Duration::from_millis(400));
         assert!(step > 0 && 30.0 * (0.1 + 0.9 * STEPS[step].powi(2)) < 18.5, "step {step}");
         assert_eq!(play(&mut pace, 15.0, Duration::from_secs(8)), 0);
+    }
+
+    /// As logged on a MacBook: about 12 ms, but every half a second one frame is late.
+    #[test]
+    fn a_late_frame_now_and_then_does_not_keep_the_picture_small() {
+        let mut pace = Pace::default();
+        assert!(play(&mut pace, 30.0, Duration::from_millis(400)) > 0);
+        for _ in 0..10 {
+            play(&mut pace, 12.0, Duration::from_millis(500));
+            pace.next(Duration::from_micros(20_800));
+        }
+        assert_eq!(pace.step, 0);
+        // One that wouldn't keep up with more pixels isn't given any.
+        let mut pace = Pace::default();
+        play(&mut pace, 24.0, Duration::from_secs(1));
+        let step = pace.step;
+        for _ in 0..10 {
+            play(&mut pace, 24.0, Duration::from_millis(500));
+            pace.next(Duration::from_micros(20_800));
+            assert!(pace.step >= step.min(1), "step {}", pace.step);
+        }
     }
 
     #[test]

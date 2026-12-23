@@ -89,8 +89,9 @@ pub fn building_name(size: Vec3) -> String {
 /// Matches drum.wesl.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct DrumMaterial {
+    /// The air, the great hole overhead, and the z of a wall that ends the drum on this side, or 0.
     #[uniform(0)]
-    drum: [Vec4; 2],
+    drum: [Vec4; 3],
     #[texture(1)]
     #[sampler(2)]
     land: Handle<Image>,
@@ -188,14 +189,33 @@ pub(super) fn raise(
     blocks: &[Block],
     breach: Option<&Breach>,
 ) -> Backdrop {
+    let backdrop = city(scenery, commands, parent, blocks, breach, None);
+    put(scenery, commands, parent, "streets", Transform::IDENTITY, Shadow::Receives);
+    for part in 0..4 {
+        put(scenery, commands, parent, &format!("trees_{part}"), Transform::IDENTITY, Shadow::Both);
+    }
+    backdrop
+}
+
+/// The drum with these buildings in it, but with no ground between them. With a `wall`, the drum ends at that z.
+pub(super) fn city(
+    scenery: &mut Scenery,
+    commands: &mut Commands,
+    parent: Entity,
+    blocks: &[Block],
+    breach: Option<&Breach>,
+    wall: Option<f32>,
+) -> Backdrop {
+    // Nothing of it stands behind the wall.
+    let inside = |z: f32| wall.is_none_or(|wall| z > wall);
     let drum = DrumMaterial {
-        drum: [AIR.extend(0.0), GREAT_HOLE.extend(HAZE)],
+        drum: [AIR.extend(0.0), GREAT_HOLE.extend(HAZE), Vec4::new(wall.unwrap_or(0.0), 0.0, 0.0, 0.0)],
         land: scenery.workshop.models.textures.own("land.jpg"),
         clouds: scenery.workshop.models.textures.own("clouds.png"),
         stars: scenery.sky.stars(),
         globe: scenery.sky.globe(),
     };
-    let space = scenery.drums.add(DrumMaterial { drum: [AIR.extend(1.0), Vec4::ZERO], ..drum.clone() });
+    let space = scenery.drums.add(DrumMaterial { drum: [AIR.extend(1.0), Vec4::ZERO, Vec4::ZERO], ..drum.clone() });
     let sky = scenery.drums.add(drum);
     heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
     lights(commands, parent);
@@ -216,15 +236,14 @@ pub(super) fn raise(
             }
         }
     }
-    put(scenery, commands, parent, "streets", Transform::IDENTITY, Shadow::Receives);
-    for part in 0..4 {
-        put(scenery, commands, parent, &format!("trees_{part}"), Transform::IDENTITY, Shadow::Both);
-    }
+    let suburb = if wall.is_some() { "breach_suburb" } else { "suburb" };
     for part in 0..12 {
-        put(scenery, commands, parent, &format!("suburb_{part}"), Transform::IDENTITY, Shadow::None);
+        put(scenery, commands, parent, &format!("{suburb}_{part}"), Transform::IDENTITY, Shadow::None);
     }
     // More spokes further down the drum.
-    for (x, z) in [(375.0, -2_700.0), (-375.0, -2_700.0), (375.0, 2_700.0), (-375.0, 2_700.0)] {
+    for (x, z) in
+        [(375.0, -2_700.0), (-375.0, -2_700.0), (375.0, 2_700.0), (-375.0, 2_700.0)].into_iter().filter(|(_, z)| inside(*z))
+    {
         for piece in 0..6 {
             let at = Transform::from_xyz(x, piece as f32 * PIECE, z);
             put(scenery, commands, parent, "spoke", at, Shadow::None);

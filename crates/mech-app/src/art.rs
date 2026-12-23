@@ -21,6 +21,7 @@ use crate::light;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
+use crate::outrush;
 use crate::props_art;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use crate::view_tuning::ViewTuning;
@@ -48,7 +49,9 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Ace, Blow, CoreKind, EventKind, Loadout, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{
+    Ace, Blow, CoreKind, EventKind, FixtureKind, Loadout, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon,
+};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -107,6 +110,8 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Cape => Place::Cape,
         mech_sim::Place::Gravamen => Place::Gravamen,
         mech_sim::Place::Candlemas => Place::Candlemas,
+        mech_sim::Place::Bulkhead => Place::Bulkhead,
+        mech_sim::Place::Spaceport => Place::Spaceport,
     }
 }
 
@@ -214,6 +219,9 @@ fn build(
         sections: descent::sections(&sim.world),
         plumes: descent::plumes(&sim.world),
         ship: candlemas::ship(&sim.world),
+        tops: outrush::tops(&sim.world),
+        anchors: outrush::feet(&sim.world, FixtureKind::Anchor),
+        rams: outrush::feet(&sim.world, FixtureKind::Ram),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -1437,11 +1445,28 @@ mod tests {
         {
             assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
         }
+        let site = names("spaceport.glb");
+        let launch = mech_sim::World::for_mission(mech_sim::MissionKind::Liftoff, default(), default(), default());
+        for name in descent::sections(&launch).iter().map(|section| section.name).chain(["clamps", "crane"]) {
+            assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
+        }
+        for name in blocks(&launch.arena)
+            .iter()
+            .filter(|block| !places::spaceport::is_rock(block))
+            .map(|block| places::spaceport::part_name(block.size()))
+        {
+            assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
+        }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");
         let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);
         for name in built.map(|block| places::cape::part_name(block.size())) {
             assert!(cape.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
+        }
+        let world = mech_sim::World::for_mission(mech_sim::MissionKind::Blowout, default(), default(), default());
+        let city = blocks(&world.arena).into_iter().filter(places::bulkhead::is_built).chain(outrush::tops(&world));
+        for name in city.map(|block| places::drum::building_name(block.size())) {
+            assert!(drum.contains(&format!("\"{name}\"")), "art/blender/drum.py has to make {name}");
         }
     }
 

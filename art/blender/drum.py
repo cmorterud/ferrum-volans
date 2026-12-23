@@ -558,10 +558,13 @@ def shutter():
 
 
 # Outside the arena ------------------------------------------------------------------------------
-def suburbs():
-    """The buildings of drum_land.py in twelve parts. Each is a box: the picture on it has the rest."""
-    parts = [Part(f"suburb_{k}", (0, 0, 0), None, k) for k in range(12)]
+def suburbs(name="suburb", end=-math.inf):
+    """The buildings of drum_land.py in twelve parts. Each is a box: the picture on it has the rest.
+    There are none beyond the `end`, a z of the simulation's."""
+    parts = [Part(f"{name}_{k}", (0, 0, 0), None, k) for k in range(12)]
     for u, z, wide, deep, foot, top in land.suburbs():
+        if z - deep / 2 < end:
+            continue
         x, y, slope = land.on_land(u)
         which = int((math.atan2(z, u) + math.pi) / (2 * math.pi) * 11.999)
         p = parts[which]

@@ -16,8 +16,8 @@ use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
-    self, black_hole, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, reentry, refinery,
-    tether,
+    self, black_hole, bulkhead, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, reentry,
+    refinery, spaceport, tether,
 };
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
@@ -39,7 +39,7 @@ pub fn plugin(app: &mut App) {
                 all::<ClothMaterial>,
             ),
             (all::<EarthMaterial>, all::<HeavensMaterial>, all::<places::SteamMaterial>),
-            (all::<drum::DrumMaterial>, all::<drum::GaleMaterial>, all::<refinery::CloudMaterial>),
+            (all::<drum::DrumMaterial>, all::<drum::GaleMaterial>, all::<bulkhead::GustMaterial>, all::<refinery::CloudMaterial>),
             (all::<glacier::DuskMaterial>, all::<forge::StarMaterial>, all::<forge::HeatMaterial>),
             (all::<tether::TetherMaterial>, all::<drift::OrbitMaterial>, all::<cape::CapeMaterial>),
             (all::<black_hole::HoleMaterial>, all::<frozen_sea::SeaMaterial>, all::<frozen_sea::MirrorMaterial>),
@@ -48,6 +48,7 @@ pub fn plugin(app: &mut App) {
                 all::<gravamen::DescentMaterial>,
                 all::<gravamen::PlasmaMaterial>,
                 all::<candlemas::BlazeMaterial>,
+                all::<spaceport::AscentMaterial>,
                 all::<fireball::FireballMaterial>,
                 all::<reentry::ScorchMaterial>,
                 all::<reentry::WakeMaterial>,

@@ -15,6 +15,7 @@
 use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::combat::{Weapon, degrees, lead};
+use crate::gale;
 use crate::lanes::Ride;
 use crate::loadout::Loadout;
 use crate::math::{
@@ -110,6 +111,8 @@ const DROP_SPEED: Fp = fp_int(75);
 const FLOORS: [i32; 5] = [0, 30, -26, 52, -48];
 /// How fast a wave comes flying in there.
 const COMES_IN: Fp = fp_int(110);
+/// How much further off they stand from a rocket than from a mech.
+const ROCKET: Fp = fp_int(170);
 /// How far ahead a light mech looks for something in its way.
 const FEELER: Fp = fp_int(28);
 
@@ -318,7 +321,7 @@ impl World {
     pub(crate) fn march(&mut self) {
         self.trample();
         // They leave what stands fixed to the full mechs.
-        let units: Vec<Unit> = self.units().take(self.first_fixture()).map(|(_, unit)| unit).collect();
+        let units: Vec<Unit> = self.units().take(self.sought()).map(|(_, unit)| unit).collect();
         let Some(mut battle) = self.battle.take() else {
             return;
         };
@@ -326,7 +329,9 @@ impl World {
         battle.hush.iter_mut().for_each(|wait| *wait = wait.saturating_sub(1));
         let first = self.mechs.len();
         let plans = (0..battle.squads.len()).filter(|squad| (self.tick + *squad as u32 * 7).is_multiple_of(PLAN));
-        plans.for_each(|squad| battle.plan(squad, first, &units, &self.tuning, self.arena.space.is_some()));
+        let flies = self.light_ones_fly();
+        let fixed = first + battle.troops.len();
+        plans.for_each(|squad| battle.plan(squad, first, &units, &self.tuning, flies, fixed));
         let mut smashed = Vec::new();
         for index in 0..battle.troops.len() {
             let me = first + index;
@@ -350,7 +355,12 @@ impl World {
                 let (at, velocity) = (&mut troop.position, &mut troop.velocity);
                 breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
             }
-            if self.arena.space.is_some() {
+            if let Some(gale) = self.mission.as_mut().and_then(|mission| mission.gale.as_mut()) {
+                let share = gale::share(&self.tuning, troop.grounded, Fp::ONE);
+                let step = self.tuning.step_height;
+                gale.carry(me, &mut troop.position, share, &mut ground, step, &self.tuning);
+            }
+            if flies {
                 troop.fly(&self.tuning, &mut ground);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, me)));
                 battle.shoot(index, self, &units);
@@ -456,6 +466,11 @@ fn inside(a: &Unit, b: &Unit) -> Option<Fp> {
 }
 
 impl Battle {
+    /// Lets light mechs take turns at more than each other and the full mechs.
+    pub(crate) fn make_room(&mut self, sought: usize) {
+        self.hush.resize(sought, 0);
+    }
+
     /// Brings a destroyed light mech back when its wave comes.
     fn come_back(&mut self, index: usize, world: &mut World) {
         let first = world.mechs.len();
@@ -467,7 +482,7 @@ impl Battle {
         if troop.down_ticks > 0 {
             return;
         }
-        let (start, yaw) = world.arena.spawns[usize::from(troop.side)];
+        let (start, yaw) = world.comes_from(usize::from(troop.side));
         // Everybody over a place of their own, further back than where they first stood.
         let each = self.troops.len() / 2;
         let place = index % each.max(1);
@@ -478,7 +493,7 @@ impl Battle {
         let troop = &mut self.troops[index];
         troop.position = Vec3Fp::up(start.y + DROP).with_flat(at);
         troop.velocity = Vec3Fp::up(-DROP_SPEED);
-        if world.arena.space.is_some() {
+        if world.light_ones_fly() {
             // Out of the dark behind its side, and not from above.
             troop.position.y = start.y + fp_int(FLOORS[place % FLOORS.len()]);
             troop.velocity = Vec3Fp::ZERO.with_flat(ahead.scaled(COMES_IN));
@@ -499,7 +514,7 @@ impl Battle {
     }
 
     /// Picks whom a squad goes for, and where each of it stands to do so.
-    fn plan(&mut self, squad: usize, first: usize, units: &[Unit], tuning: &Tuning, in_space: bool) {
+    fn plan(&mut self, squad: usize, first: usize, units: &[Unit], tuning: &Tuning, in_space: bool, fixed: usize) {
         /// Metres that another squad of its side being after somebody is worth.
         const TAKEN: Fp = fp_int(260);
         /// Metres that staying with the same target is worth.
@@ -535,7 +550,11 @@ impl Battle {
             (foe.position - centre).length() + TAKEN * after - loyal
         };
         let foes = units.iter().enumerate().filter(|(_, unit)| unit.alive && unit.side != side);
-        let best = foes.min_by_key(cost).map(|(unit, _)| unit);
+        // What stands fixed and can be gone for is a rocket. Some squads want that and nothing else.
+        let rocket = units.iter().enumerate().skip(fixed).find(|(_, unit)| unit.alive && unit.side != side);
+        let rocket = rocket.filter(|_| if in_space { squad % 3 == 2 } else { squad % 3 != 1 });
+        let foes = foes.filter(|(unit, _)| *unit < fixed);
+        let best = rocket.map(|(unit, _)| unit).or_else(|| foes.min_by_key(cost).map(|(unit, _)| unit));
         let plan = &mut self.squads[squad];
         plan.target = best.map(|unit| unit as u8);
         plan.shift += plan.way;
@@ -551,7 +570,7 @@ impl Battle {
         };
         // Against another squad, everyone takes on somebody else of it.
         let mut each = vec![target];
-        if target >= first {
+        if target >= first && target < fixed {
             let same =
                 units.iter().enumerate().filter(|(unit, foe)| *unit >= first && foe.alive && group(*unit) == group(target));
             each = same.map(|(unit, _)| unit).collect();
@@ -562,7 +581,9 @@ impl Battle {
             let target = each[place % each.len()];
             let troop = &mut self.troops[member];
             let round = place as i32 * APART - (members.len() as i32 - 1) * APART / 2 + shift;
-            let out = turned(back, degrees(fp_int(round)) as u16).scaled(troop.kind.range(tuning));
+            // From further off where it is as large as that.
+            let far = troop.kind.range(tuning) + if target >= fixed { ROCKET } else { Fp::ZERO };
+            let out = turned(back, degrees(fp_int(round)) as u16).scaled(far);
             troop.target = Some(target as u8);
             let up = if in_space { FLOORS[(place + squad) % FLOORS.len()] + shift / 2 } else { 0 };
             troop.post = units[target].position + Vec3Fp::up(fp_int(up)).with_flat(out);
@@ -606,7 +627,7 @@ impl Battle {
         let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
         let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
-        if world.arena.space.is_some() {
+        if world.light_ones_fly() {
             let there = (goal - troop.position).length() < THERE * 2;
             let next = world.arena.way_round(middle, goal);
             let way = world.arena.feel_ahead(&world.props, middle, next, FEELER * 3 / 2, index);
@@ -641,6 +662,7 @@ impl Battle {
         const FACING: i32 = 0x0AAA;
         let me = world.mechs.len() + index;
         let tuning = world.tuning;
+        let fixed = world.mechs.len() + self.troops.len();
         let troop = &mut self.troops[index];
         troop.gun.wait = troop.gun.wait.saturating_sub(1);
         troop.gun.next = troop.gun.next.saturating_sub(1);
@@ -673,13 +695,15 @@ impl Battle {
             return;
         }
         let faces = i32::from(want.wrapping_sub(troop.yaw) as i16).abs() < FACING;
-        let ready = troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || world.arena.space.is_some());
+        let ready = troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || world.light_ones_fly());
         if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 {
             return;
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());
-        let reach = troop.kind.range(&tuning) * 3 / 2;
-        if (to - from).length_squared() > wide_mul(reach, reach) || !world.in_sight(from, to) {
+        // Nothing hides a rocket.
+        let large = target >= fixed;
+        let reach = troop.kind.range(&tuning) * 3 / 2 + if large { ROCKET } else { Fp::ZERO };
+        if (to - from).length_squared() > wide_mul(reach, reach) || !large && !world.in_sight(from, to) {
             // It costs too much to ask in every tick.
             troop.gun.wait = 20;
             return;

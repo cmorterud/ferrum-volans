@@ -131,6 +131,22 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/candlemas.jpg"),
             card: include_bytes!("../../assets/places/candlemas-card.jpg"),
         },
+        Place::Bulkhead => Showing {
+            name: "The Bulkhead",
+            about: "The end of a colony, with its wall torn open.",
+            from: Vec3::new(-150.0, 120.0, -90.0),
+            to: Vec3::new(20.0, 235.0, -800.0),
+            picture: include_bytes!("../../assets/places/bulkhead.jpg"),
+            card: include_bytes!("../../assets/places/bulkhead-card.jpg"),
+        },
+        Place::Spaceport => Showing {
+            name: "The Bellwether",
+            about: "A rocket more than a kilometre tall, on its pad in the desert before sunrise.",
+            from: Vec3::new(882.0, 84.0, 1_222.0),
+            to: Vec3::new(130.0, 440.0, 0.0),
+            picture: include_bytes!("../../assets/places/spaceport.jpg"),
+            card: include_bytes!("../../assets/places/spaceport-card.jpg"),
+        },
     }
 }
 
@@ -164,6 +180,14 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Flashover => Briefing {
             name: "Flashover",
             about: "Marrow is on a ship that burns from the stern to the bow, and won't leave it without you. Nothing but blades, hall after hall, while the roof comes down. When a hall goes, get out of it before the fire does.",
+        },
+        MissionKind::Blowout => Briefing {
+            name: "Blowout",
+            about: "The wall of a colony breaks open, and all of its air wants out. Fight your way up the wind, cut the machine in the hole loose and let the doors fall shut. Look up the wind: what it tears off comes past you. Behind a building it hardly pulls.",
+        },
+        MissionKind::Liftoff => Briefing {
+            name: "Liftoff",
+            about: "The Bellwether has to get to orbit, and an army has come to keep it on the ground. Hold the pad until its engines light, get on, and fight on its decks all the way up while the boosters fall away under you. Then break the ship that blocks the way.",
         },
     }
 }

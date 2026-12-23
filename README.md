@@ -242,9 +242,9 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee` and
-`--mission flashover`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
-of your armor. Once you are destroyed you can go on from the last goal, or start over.
+`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
+`--mission flashover`, `--mission blowout` and `--mission liftoff`. What to do is at the top of the screen, and orange marks show where. Every
+goal reached mends some of your armor. Once you are destroyed you can go on from the last goal, or start over.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -267,6 +267,19 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
+- **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out
+  through the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air
+  the wind has all of you, on your feet about a third, and behind a building hardly any, and it blows a light mech further than
+  a heavy one, so fly with it to get there fast and use the buildings to get back. **GUST COMING** means that for a few seconds
+  it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
+  four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
+  the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
+- **liftoff**: a rocket more than a kilometre tall has to get to orbit. An army comes over the desert for it, with siege guns
+  that crawl up to the pad: break them before they are in range. Once the engines light, get on. The thrust holds
+  everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
+  desert falls away. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
+  before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
+  way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 
 ## Where you fight
 
@@ -578,6 +591,15 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
+- The wind of blowout is in `mech-sim/src/gale.rs`: how hard it pulls where (`flow`), what it does to whoever is in it (`carry`),
+  gusts, wreckage and the doors. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
+  place is `mech-sim/src/places/bulkhead.rs`. `mech-app/src/outrush.rs` tells `mech-art/src/places/bulkhead.rs` what is open, cut
+  and flying. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. To balance it: `cargo test --release -p mech-sim
+  --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
+- The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
+  the siege guns and the gunships, with the numbers in the `[launch]` part of the tuning. `mech-app/src/liftoff.rs` tells
+  `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
+  `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

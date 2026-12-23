@@ -79,8 +79,11 @@ pub struct Descent {
 }
 
 impl Descent {
-    /// How much of the air round the ship burns, from 0 to 1.
+    /// How much of the air round the ship burns, from 0 to 1. None does where no ship falls.
     pub fn burn(&self) -> f32 {
+        if self.gone.is_empty() {
+            return 0.0;
+        }
         smooth((350.0 - self.height) / 270.0) * (1.0 - smooth(self.saved))
     }
 
@@ -470,7 +473,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
 }
 
 /// Puts up one of the models. `with` adds to each of its pieces. Gives the meshes of its hull.
-fn put(
+pub(super) fn put(
     scenery: &mut Scenery,
     commands: &mut Commands,
     parent: Entity,
@@ -482,7 +485,7 @@ fn put(
     // What is the same in a mirror is only in the file once.
     let mirrored = name.strip_suffix("_left");
     let Some(pieces) = scenery.workshop.pieces(mirrored.unwrap_or(name)) else {
-        warn!("there is no model of {name}. art/blender/gravamen.py makes them.");
+        warn!("there is no model of {name}. The place's script in art/blender makes them.");
         return hull;
     };
     for (mesh, slot) in pieces {
@@ -495,7 +498,10 @@ fn put(
         };
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), at, ChildOf(parent)));
-        if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot") {
+        if matches!(
+            slot.as_str(),
+            "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit"
+        ) {
             piece.insert(NotShadowCaster);
         } else {
             hull.push(mesh);
@@ -625,7 +631,7 @@ pub(super) fn jet() -> Mesh {
 }
 
 /// What something round trails as it falls: a cap in front of it and a long tail. It is one metre to each side.
-fn comet() -> Mesh {
+pub(super) fn comet() -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=16)
         .map(|ring| {
             let share = ring as f32 / 16.0;
@@ -812,11 +818,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_air_only_burns_round_a_ship_that_falls() {
+        assert_eq!(Descent::default().burn(), 0.0, "the view would shake in every other place");
+        let falls = |height| Descent { height, gone: vec![None], ..default() }.burn();
+        assert_eq!((falls(400.0), falls(60.0)), (0.0, 1.0));
+    }
+
+    #[test]
     fn earth_only_ever_grows() {
         let width = |height| Descent { height, ..default() }.width();
         let widths: Vec<f32> = (0..=42).rev().map(|step| width(step as f32 * 10.0)).collect();
         assert!(widths.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(widths[0] < 0.6 && widths[42] < 1.0);
+    }
+
+    #[test]
+    fn the_air_burns_only_where_a_ship_falls() {
+        assert_eq!(Descent::default().burn(), 0.0);
+        let falls = |height| Descent { height, gone: vec![None], ..default() }.burn();
+        assert!(falls(400.0) == 0.0 && falls(80.0) == 1.0);
     }
 
     #[test]

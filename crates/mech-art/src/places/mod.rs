@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod black_hole;
+pub mod bulkhead;
 pub mod candlemas;
 pub mod cape;
 pub mod drift;
@@ -16,6 +17,7 @@ pub mod headlong;
 pub mod reentry;
 pub mod refinery;
 pub mod shipfall;
+pub mod spaceport;
 mod swell;
 pub mod tether;
 
@@ -63,11 +65,21 @@ pub enum Place {
     Gravamen,
     /// The halls of a ship that burns.
     Candlemas,
+    /// The end of the drum city, whose wall is broken open.
+    Bulkhead,
+    /// A rocket on its launch site in a desert, and all the way up from there.
+    Spaceport,
 }
 
 impl Place {
     /// Starts loading what only this place needs: its file of models, and its pictures.
     pub fn own(self, assets: &AssetServer) -> Own {
+        if self == Self::Bulkhead {
+            // Its city is the drum's.
+            let city = Self::Drum.own(assets);
+            let end = assets.load(format!("{}/models/bulkhead.glb", crate::ROOT));
+            return Own { models: city.models.into_iter().chain([end]).collect(), ..city };
+        }
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
@@ -82,9 +94,11 @@ impl Place {
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
+            Self::Bulkhead => unreachable!("it has two files of models"),
+            Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
         };
         Own {
-            models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
+            models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
             pictures: pictures.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect(),
         }
     }
@@ -105,6 +119,8 @@ impl Place {
             Self::Cape => cape::sun(),
             Self::Gravamen => gravamen::sun(),
             Self::Candlemas => candlemas::sun(),
+            Self::Bulkhead => drum::sun(),
+            Self::Spaceport => spaceport::sun(),
         }
     }
 }
@@ -121,6 +137,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&spaceport::PICTURES) {
+        // Before the next one, whose picture it has as well.
+        spaceport::paint(name, textures)
     } else if textures.has(&gravamen::PICTURES) {
         gravamen::paint(name, textures)
     } else if textures.has(&candlemas::PICTURES) {
@@ -136,7 +155,7 @@ pub type Picture = (&'static str, Kind);
 /// What is loaded for one place alone.
 #[derive(Default)]
 pub struct Own {
-    pub models: Option<Handle<Gltf>>,
+    pub models: Vec<Handle<Gltf>>,
     /// Read them by name with [`Textures::own`].
     pub pictures: Vec<(&'static str, Handle<Image>)>,
 }
@@ -163,6 +182,11 @@ pub struct Arena {
     pub plumes: Vec<gravamen::Plume>,
     /// The ship that burns, if this is one.
     pub ship: Option<candlemas::Ship>,
+    /// Tops of buildings that come off.
+    pub tops: Vec<Block>,
+    /// The feet of what holds the machine in a wall's hole, and of what keeps the doors from closing.
+    pub anchors: Vec<Vec3>,
+    pub rams: Vec<Vec3>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -286,6 +310,7 @@ pub struct Scenery<'w> {
     tracks: ResMut<'w, Assets<headlong::TrackMaterial>>,
     drums: ResMut<'w, Assets<drum::DrumMaterial>>,
     gales: ResMut<'w, Assets<drum::GaleMaterial>>,
+    gusts: ResMut<'w, Assets<bulkhead::GustMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     star: ResMut<'w, Assets<forge::StarMaterial>>,
@@ -296,6 +321,7 @@ pub struct Scenery<'w> {
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
+    ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
@@ -329,6 +355,8 @@ impl Scenery<'_> {
             Place::Cape => cape::raise(self, commands, parent, blocks),
             Place::Gravamen => gravamen::raise(self, commands, parent, arena),
             Place::Candlemas => candlemas::raise(self, commands, parent, arena),
+            Place::Bulkhead => bulkhead::raise(self, commands, parent, arena),
+            Place::Spaceport => spaceport::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

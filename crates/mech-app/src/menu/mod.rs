@@ -777,15 +777,16 @@ fn point(
         Press::Choice(row, choice) => {
             menu.go_to(row);
             if owed.clicked {
-                match menu.rows()[row] {
-                    Row::Key(_) => {
+                match menu.rows().get(row) {
+                    Some(Row::Key(_)) => {
                         menu.slot = choice;
                         menu.pick(row, &mut knobs);
                     }
-                    Row::Place => menu.pick_place(Place::ALL[choice]),
-                    Row::Mission => menu.pick_mission(MissionKind::ALL[choice]),
-                    Row::Rival => menu.pick_rival(RIVALS[choice]),
-                    _ => menu.pick_fight(Fight::ALL[choice]),
+                    Some(Row::Place) => menu.pick_place(Place::ALL[choice]),
+                    Some(Row::Mission) => menu.pick_mission(MissionKind::ALL[choice]),
+                    Some(Row::Rival) => menu.pick_rival(RIVALS[choice]),
+                    Some(Row::Enemy) => menu.pick_fight(Fight::ALL[choice]),
+                    _ => {}
                 }
             }
         }

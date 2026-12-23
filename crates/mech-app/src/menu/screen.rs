@@ -815,7 +815,9 @@ fn light(
             Some(Row::Mission) => menu.fight == Fight::Mission(MissionKind::ALL[choice]),
             Some(Row::Rival) => menu.rival == RIVALS[choice],
             Some(Row::Key(_)) => menu.row == row && menu.slot == choice,
-            _ => menu.fight == Fight::ALL[choice],
+            Some(Row::Enemy) => menu.fight == Fight::ALL[choice],
+            // What was there a moment ago, before another fight was picked, or another page.
+            _ => false,
         },
     };
     for (on, glow) in &mut *glows {
@@ -991,5 +993,21 @@ mod tests {
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }
         }
+    }
+
+    #[test]
+    fn rows_that_are_gone_with_the_fight_that_had_them_do_no_harm() {
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .insert_resource(Menu { page: Some(Page::Deploy), fight: Fight::Duel, ..default() })
+            .add_systems(Update, light);
+        let row = Page::Deploy.rows(Fight::Duel).iter().position(|row| *row == Row::Rival).unwrap();
+        for choice in 0..RIVALS.len() {
+            app.world_mut().spawn(Part::new(On::Choice(row, choice), 0.0));
+        }
+        app.update();
+        // Now there is nobody to pick.
+        app.world_mut().resource_mut::<Menu>().fight = Fight::BATTLE;
+        app.update();
     }
 }

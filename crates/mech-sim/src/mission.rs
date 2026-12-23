@@ -8,9 +8,10 @@ use crate::arena::Place;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::great_shot::GreatShot;
+use crate::launch::{self, Launch, Step};
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
-use crate::places::{cape, gravamen};
+use crate::places::{cape, gravamen, spaceport};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
@@ -21,6 +22,8 @@ pub enum MissionKind {
     Landfall,
     /// Through a fortress ship on its way down on a planet, to break its drives and then what is left of it.
     Perigee,
+    /// In front of a rocket until it lifts off, and then on it all the way up.
+    Liftoff,
 }
 
 /// What has to be done.
@@ -32,12 +35,18 @@ pub enum Objective {
     Destroy(FixtureKind),
     /// Get this near to the great cannon, which waits in front of what falls.
     Take(i32),
+    /// See this out.
+    Hold,
+    /// Get on the rocket. It doesn't go before its engines are ready, nor without the player.
+    Board,
+    /// Get to its deck at this height, before what is under that falls away.
+    Climb(i32),
 }
 
 /// A time that can be tuned.
 type Seconds = fn(&Tuning) -> Fp;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug)]
 pub struct Goal {
     pub objective: Objective,
     /// What the screen says while it is the one to do.
@@ -58,6 +67,10 @@ pub struct Goal {
     pub breaks_up: bool,
     /// The player has the great cannon.
     pub great_shot: bool,
+    /// How long it lasts, if it ends by itself or can't be reached sooner.
+    pub(crate) lasts: Option<Seconds>,
+    /// What the rocket does when it begins.
+    pub step: Option<Step>,
 }
 
 /// What a goal is unless it says otherwise.
@@ -72,6 +85,8 @@ const PLAIN: Goal = Goal {
     rival: None,
     breaks_up: false,
     great_shot: false,
+    lasts: None,
+    step: None,
 };
 
 /// All that makes one mission different from another.
@@ -112,6 +127,8 @@ pub struct Mission {
     /// How far down the place is, if it falls.
     pub fall: Option<Fall>,
     pub shot: GreatShot,
+    /// How the rocket is doing, if there is one.
+    pub launch: Option<Launch>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
@@ -167,14 +184,53 @@ const PERIGEE: &[Goal] = &[
     },
 ];
 
+const LIFTOFF: &[Goal] = &[
+    Goal { objective: Objective::Hold, order: "HOLD THE PAD", lands: true, lasts: Some(|tuning| tuning.hold_time), ..PLAIN },
+    Goal {
+        objective: Objective::Board,
+        order: "GET ON THE ROCKET",
+        lasts: Some(|tuning| tuning.light_time),
+        step: Some(Step::Ignites),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Hold,
+        order: "KEEP THEM OFF THE ROCKET",
+        lasts: Some(|tuning| tuning.climb_time),
+        step: Some(Step::LiftsOff),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Climb(spaceport::DECKS[1]),
+        order: "GET ABOVE THE BOOSTERS",
+        lasts: Some(|tuning| tuning.spent_time),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Gunship),
+        order: "SHOOT DOWN THE GUNSHIPS",
+        step: Some(Step::DropsBoosters),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Destroy(FixtureKind::Generator),
+        order: "BREAK THE BLOCKADE",
+        gap: Some(75),
+        rival: Some(600),
+        step: Some(Step::Floats),
+        ..PLAIN
+    },
+];
+
 impl MissionKind {
-    pub const ALL: [Self; 2] = [Self::Landfall, Self::Perigee];
+    pub const ALL: [Self; 3] = [Self::Landfall, Self::Perigee, Self::Liftoff];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
         match self {
             Self::Landfall => "landfall",
             Self::Perigee => "perigee",
+            Self::Liftoff => "liftoff",
         }
     }
 
@@ -190,6 +246,7 @@ impl MissionKind {
         match self {
             Self::Landfall => LANDFALL,
             Self::Perigee => PERIGEE,
+            Self::Liftoff => LIFTOFF,
         }
     }
 
@@ -198,6 +255,8 @@ impl MissionKind {
         match self {
             Self::Landfall => cape::SHORE,
             Self::Perigee => gravamen::BOW,
+            // There is no run in.
+            Self::Liftoff => i32::from(i16::MAX),
         }
     }
 
@@ -219,6 +278,14 @@ impl MissionKind {
                 rival: (gravamen::RIVAL, 0x8000),
                 fixtures: gravamen::fixtures(),
                 height: Some(420),
+            },
+            Self::Liftoff => Plan {
+                place: Place::Spaceport,
+                start: (spaceport::START, 0),
+                light: 15,
+                rival: (spaceport::RIVAL, 0x8000),
+                fixtures: spaceport::fixtures(),
+                height: None,
             },
         }
     }
@@ -250,7 +317,7 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, quiet, dice } = self;
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, launch, quiet, dice } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -259,6 +326,9 @@ impl Mission {
         if let Some(fall) = fall {
             fall.add_to(sum);
             shot.add_to(sum);
+        }
+        if let Some(launch) = launch {
+            launch.add_to(sum);
         }
     }
 }
@@ -281,7 +351,11 @@ impl World {
         }
         let first = &kind.goals()[0];
         world.mechs[0].tanks = first.tanks.then(|| ticks(tuning.tank_burn));
-        let fixtures = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
+        let mut fixtures: Vec<_> = plan.fixtures.iter().map(|&(kind, at, yaw)| Fixture::new(kind, at, yaw, &tuning)).collect();
+        let launch = (kind == MissionKind::Liftoff).then(|| Launch::new(&tuning));
+        if launch.is_some() {
+            launch::shut_the_rest(&mut fixtures);
+        }
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         world.mission = Some(Mission {
             kind,
@@ -293,9 +367,15 @@ impl World {
             rays: Vec::new(),
             fall,
             shot: GreatShot::default(),
+            launch,
             quiet: 90,
             dice: 4_241,
         });
+        if world.rocket().is_some() {
+            world.set_ship(true);
+        }
+        let sought = world.sought();
+        world.battle.as_mut().expect("just made").make_room(sought);
         world.keep_away();
         world
     }
@@ -328,6 +408,15 @@ impl World {
             Objective::Reach(z) => me.position.z <= fp_int(z),
             Objective::Destroy(_) => mission.left().is_some_and(|(_, left)| left == 0),
             Objective::Take(_) => self.way_to_go().is_some_and(|way| way == 0),
+            Objective::Hold => launch::over(mission, self.tick, &self.tuning),
+            Objective::Board => {
+                let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
+                aboard && me.grounded && launch::over(mission, self.tick, &self.tuning)
+            }
+            Objective::Climb(height) => {
+                let there = self.rocket().is_some_and(|launch| launch.aboard(me.position, height));
+                there && me.grounded || launch::over(mission, self.tick, &self.tuning)
+            }
         };
         // It is down.
         let too_late = mission.fall.is_some_and(|fall| fall.left == 0) && !reached;
@@ -370,6 +459,9 @@ impl World {
                 }
             }
         }
+        if let Some(step) = next.step {
+            self.take_step(step);
+        }
         if next.lands
             && let Some(battle) = &mut self.battle
         {
@@ -389,7 +481,7 @@ impl World {
         }
     }
 
-    fn decide(&mut self, outcome: Outcome) {
+    pub(crate) fn decide(&mut self, outcome: Outcome) {
         let tick = self.tick;
         if let Some(mission) = &mut self.mission {
             (mission.outcome, mission.ended) = (Some(outcome), tick);
@@ -400,12 +492,20 @@ impl World {
         }
     }
 
+    /// How many ticks are left of a goal that ends by itself, or before it can be reached.
+    pub fn time_to_go(&self) -> Option<u32> {
+        let mission = self.mission.as_ref()?;
+        let lasts = mission.goal()?.lasts?;
+        Some(u32::from(ticks(lasts(&self.tuning))).saturating_sub(self.tick.saturating_sub(mission.since)))
+    }
+
     /// How far it still is to the line that has to be reached, or to the great cannon, in metres.
     pub fn way_to_go(&self) -> Option<Fp> {
         let mission = self.mission.as_ref()?;
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
-            Objective::Destroy(_) => None,
+            Objective::Destroy(_) | Objective::Hold | Objective::Board => None,
+            Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
         }
     }

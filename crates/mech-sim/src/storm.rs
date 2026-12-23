@@ -203,7 +203,7 @@ fn climb(world: &World, mech: &Mech, mut input: Input) -> Input {
 }
 
 /// The stick pushed all the way toward `way`, as seen along the input's own yaw.
-fn steer(input: Input, way: Vec2Fp) -> Input {
+pub(crate) fn steer(input: Input, way: Vec2Fp) -> Input {
     if way.length() < 1 {
         return Input { move_right: 0, move_forward: 0, ..input };
     }

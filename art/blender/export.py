@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [spaceport] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -20,7 +20,9 @@ import kit
 PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_dark", "trim", "frame", "ship", "ship_dark", "ship_trim",
                                 "soot", "soot_dark", "brick", "fleet", "fleet_dark", "fleet_trim", "husk", "husk_trim",
                                 "keep", "keep_dark", "keep_pale", "keep_trim",
-                                "grave", "grave_dark", "grave_pale", "grave_trim")}
+                                "grave", "grave_dark", "grave_pale", "grave_trim",
+                                "rocket", "rocket_dark", "rocket_band", "site", "site_dark", "site_trim",
+                                "warden", "warden_dark", "warden_band")}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 
@@ -139,7 +141,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "bolt_ons",
+        "tether", "headlong", "drift", "cape", "gravamen", "spaceport", "bolt_ons",
     ]
     if "mech" in what:
         import mech
@@ -250,6 +252,10 @@ if __name__ == "__main__":
         import gravamen
         reset()
         export(gravamen.build_parts(), out / "gravamen.glb", 16.0, 12, 0.08, apart=True)
+    if "spaceport" in what:
+        import spaceport
+        reset()
+        export(spaceport.build_parts(), out / "spaceport.glb", 14.0, 12, 0.1, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

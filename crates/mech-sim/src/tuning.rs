@@ -627,6 +627,22 @@ tuning! {
         heart_holds = "1.2", "0.1" ..= "10" by "0.1" "s", "THE HEART: how long it stands up to the great shot";
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
+    launch {
+        rocket_armor = "9000", "100" ..= "30000" by "500" "armor", "THE ROCKET: what its hull takes. From the next restart";
+        rocket_repair = "1000", "0" ..= "20000" by "100" "armor", "THE ROCKET: what it gets back for each goal reached";
+        rocket_share = "40", "0" ..= "500" by "5" "%", "THE ROCKET: how much of a light mech's damage gets through its hull";
+        hold_time = "66", "5" ..= "300" by "2" "s", "THE PAD: how long it has to be held";
+        light_time = "6", "1" ..= "60" by "1" "s", "THE ENGINES: how long they take to get to full thrust. The clamps hold until then";
+        climb_time = "24", "1" ..= "120" by "1" "s", "THE CLIMB: how long until its boosters are nearly spent";
+        spent_time = "14", "1" ..= "60" by "1" "s", "THE CLIMB: how long there is to get above them";
+        breaker_armor = "2200", "10" ..= "20000" by "50" "armor", "SIEGE GUNS: what one takes";
+        breaker_damage = "420", "0" ..= "5000" by "10" "armor", "SIEGE GUNS: damage to a mech in their beam";
+        breaker_bite = "950", "0" ..= "20000" by "50" "armor", "SIEGE GUNS: what one beam takes off the rocket";
+        gunship_armor = "850", "10" ..= "20000" by "50" "armor", "GUNSHIPS: what one takes";
+        gunship_damage = "210", "0" ..= "5000" by "10" "armor", "GUNSHIPS: damage of their sweeping beam";
+        gunship_bite = "120", "0" ..= "20000" by "10" "armor", "GUNSHIPS: what one beam takes off the rocket";
+        backwash_damage = "200", "0" ..= "5000" by "10" "armor", "EXHAUST: what falling off the rocket costs. It throws you back up";
+    }
 }
 
 impl Tuning {

@@ -46,7 +46,7 @@ use mech_art::{
     mech::Mech,
     models::{self, Models},
     moves::STEP,
-    places::{Arena, Backdrop, Block, Breach, Column, Own, Place, Scenery, Vent, drum},
+    places::{Arena, Backdrop, Block, Breach, Column, Own, Place, Scenery, Vent, drum, gravamen::Section, spaceport::Ascent},
     sky,
     surfaces::{LIONFISH, RIVAL},
 };
@@ -200,6 +200,7 @@ fn furnish(
             scenery.workshop.colony(&mut commands, root, colony::landmarks());
         }
     }
+    commands.insert_resource(ascent(name));
     commands.run_system_cached(dress);
     let workshop = &mut scenery.workshop;
     fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut scenery.images, fx.sun);
@@ -254,6 +255,7 @@ fn place_of(name: &str) -> Place {
         _ if name.starts_with("drum") => Place::Drum,
         _ if name.starts_with("refinery") => Place::Refinery,
         _ if name.starts_with("glacier") => Place::Glacier,
+        _ if name.starts_with("spaceport") => Place::Spaceport,
         _ => Place::Colony,
     }
 }
@@ -274,6 +276,7 @@ fn stand(place: Place) -> Arena {
         Place::Cape => mech_sim::Place::Cape.arena(),
         // Its sections come from the mission, so here there is only its sky.
         Place::Gravamen => mech_sim::Place::Gravamen.arena(),
+        Place::Spaceport => mech_sim::Place::Spaceport.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;
@@ -294,7 +297,32 @@ fn stand(place: Place) -> Arena {
         vents: vents.collect(),
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
+        sections: if place == Place::Spaceport { sections() } else { Vec::new() },
         ..default()
+    }
+}
+
+/// The rocket and the ship in its way, as far as a still needs them.
+fn sections() -> Vec<Section> {
+    let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
+    let all = mech_sim::Place::Spaceport.sections().iter();
+    all.map(|section| Section { name: section.name, at: Transform::from_translation(vec3(section.at)), blocks: Vec::new() }).collect()
+}
+
+/// How far up a still of the launch is.
+fn ascent(name: &str) -> Ascent {
+    let count = mech_sim::Place::Spaceport.sections().len();
+    let rising = |height, engines| Ascent { height, engines, gone: vec![None; count], ..default() };
+    // Its arms are the first three.
+    let free = |ascent: Ascent| Ascent { gone: (0..count).map(|index| (index < 3).then_some(9.0)).collect(), ..ascent };
+    let alone = |ascent: Ascent| Ascent { gone: (0..count).map(|index| (index < 9).then_some(60.0)).collect(), ..ascent };
+    match name {
+        "spaceport-lift" => free(rising(0.12, 1.0)),
+        "spaceport-cloud" => free(rising(2.9, 1.0)),
+        "spaceport-climb" => free(rising(9.0, 1.0)),
+        "spaceport-high" => free(rising(45.0, 1.0)),
+        "spaceport-orbit" => Ascent { ship: Some(0.0), ..alone(rising(200.0, 0.0)) },
+        _ => rising(0.0, 0.0),
     }
 }
 

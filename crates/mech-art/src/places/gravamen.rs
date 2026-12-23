@@ -152,10 +152,10 @@ impl Material for DescentMaterial {
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct PlasmaMaterial {
     #[uniform(0)]
-    plasma: [Vec4; 3],
+    pub(super) plasma: [Vec4; 3],
     #[texture(1)]
     #[sampler(2)]
-    threads: Handle<Image>,
+    pub(super) threads: Handle<Image>,
 }
 
 impl Material for PlasmaMaterial {
@@ -416,7 +416,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
 }
 
 /// Puts up one of the models. `with` adds to each of its pieces.
-fn put(
+pub(super) fn put(
     scenery: &mut Scenery,
     commands: &mut Commands,
     parent: Entity,
@@ -427,7 +427,7 @@ fn put(
     // What is the same in a mirror is only in the file once.
     let mirrored = name.strip_suffix("_left");
     let Some(pieces) = scenery.workshop.pieces(mirrored.unwrap_or(name)) else {
-        warn!("there is no model of {name}. art/blender/gravamen.py makes them.");
+        warn!("there is no model of {name}. The place's script in art/blender makes them.");
         return;
     };
     for (mesh, slot) in pieces {
@@ -440,7 +440,7 @@ fn put(
         };
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
-        if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot") {
+        if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit") {
             piece.insert(NotShadowCaster);
         }
         with(&mut piece);
@@ -509,7 +509,7 @@ fn in_the_wind(name: &str) -> f32 {
 }
 
 /// A hose of `rings`: how far along each is and how wide, and what it is at each angle round it.
-fn tube(rings: &[(f32, f32)], around: usize, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
+pub(super) fn tube(rings: &[(f32, f32)], around: usize, at: impl Fn(f32, f32) -> Vec3) -> Mesh {
     let (mut points, mut uvs, mut index) = (Vec::new(), Vec::new(), Vec::new());
     let across = around as u32 + 1;
     for (ring, &(along, wide)) in rings.iter().enumerate() {
@@ -553,7 +553,7 @@ fn hose(half: Vec3, open: bool) -> Mesh {
 }
 
 /// A jet one metre long and one to each side, from the origin toward +z.
-fn jet() -> Mesh {
+pub(super) fn jet() -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=14)
         .map(|ring| {
             let share = ring as f32 / 14.0;
@@ -565,7 +565,7 @@ fn jet() -> Mesh {
 }
 
 /// What something round trails as it falls: a cap in front of it and a long tail. It is one metre to each side.
-fn comet() -> Mesh {
+pub(super) fn comet() -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=16)
         .map(|ring| {
             let share = ring as f32 / 16.0;

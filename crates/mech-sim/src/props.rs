@@ -1,7 +1,7 @@
 //! What breaks: containers, fuel tanks, masts and low walls standing about the arena.
 
 use crate::arena::{Arena, Solid};
-use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, wide_mul};
+use crate::math::{Fp, mul, Vec2Fp, Vec3Fp, fp_int, wide_mul};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{EventKind, World};
@@ -144,6 +144,9 @@ impl World {
 
     /// Damages a prop with something moving at `way`, and says whether that broke it.
     pub(crate) fn hit_prop(&mut self, prop: usize, damage: Fp, at: Vec3Fp, way: Vec3Fp, by: usize) -> bool {
+        if damage > 0 && self.arena.props()[prop].kind == PropKind::Section && self.side(by) == 1 && self.is_rocket(prop) {
+            self.hurt_rocket(mul(damage, self.tuning.rocket_share / 100));
+        }
         let state = &mut self.props[prop];
         if state.broken || damage <= 0 || self.arena.props()[prop].kind == PropKind::Section {
             return false;

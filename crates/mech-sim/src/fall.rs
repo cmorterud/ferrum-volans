@@ -65,10 +65,7 @@ pub(crate) const SLOWER: u32 = 10 * 60;
 impl World {
     /// The sections of the place, if it has any. Their blocks are the first of the arena's props, in this order.
     pub fn sections(&self) -> &'static [Section] {
-        match self.mission.as_ref().map(|mission| mission.kind) {
-            Some(MissionKind::Perigee) => gravamen::SECTIONS,
-            _ => &[],
-        }
+        self.arena.place.sections()
     }
 
     /// Every section, whether it still holds, and which of the arena's props is its first block.

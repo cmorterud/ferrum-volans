@@ -13,6 +13,7 @@ pub mod gravamen;
 pub mod headlong;
 pub mod refinery;
 pub mod shipfall;
+pub mod spaceport;
 mod swell;
 pub mod tether;
 
@@ -58,6 +59,8 @@ pub enum Place {
     Cape,
     /// A fortress ship that is falling to Earth.
     Gravamen,
+    /// A rocket on its launch site in a desert, and all the way up from there.
+    Spaceport,
 }
 
 impl Place {
@@ -76,6 +79,7 @@ impl Place {
             Self::Drift => (Some("drift.glb"), &drift::PICTURES),
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
+            Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -98,6 +102,7 @@ impl Place {
             Self::Drift => drift::sun(),
             Self::Cape => cape::sun(),
             Self::Gravamen => gravamen::sun(),
+            Self::Spaceport => spaceport::sun(),
         }
     }
 }
@@ -114,6 +119,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&spaceport::PICTURES) {
+        // Before the next one, whose picture it has as well.
+        spaceport::paint(name, textures)
     } else if textures.has(&gravamen::PICTURES) {
         gravamen::paint(name, textures)
     } else {
@@ -285,6 +293,7 @@ pub struct Scenery<'w> {
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
+    ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
@@ -313,6 +322,7 @@ impl Scenery<'_> {
             Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
             Place::Cape => cape::raise(self, commands, parent, blocks),
             Place::Gravamen => gravamen::raise(self, commands, parent, arena),
+            Place::Spaceport => spaceport::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

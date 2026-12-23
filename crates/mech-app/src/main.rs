@@ -53,6 +53,7 @@ mod sim;
 mod sound;
 mod strikes;
 mod targeting;
+mod tempest;
 mod tour;
 mod view_tuning;
 mod wrecks;
@@ -311,6 +312,7 @@ fn main() {
             (
                 combat::plugin,
                 firebrand::plugin,
+                tempest::plugin,
                 strikes::plugin,
                 barrage::plugin,
                 (fortress::plugin, mission::plugin, descent::plugin),

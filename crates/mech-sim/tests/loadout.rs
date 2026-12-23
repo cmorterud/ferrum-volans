@@ -77,6 +77,36 @@ fn hermit() -> Loadout {
     ])
 }
 
+/// As in designs/thumbsplitter.toml.
+fn thumbsplitter() -> Loadout {
+    made_of(&[
+        (Slot::Head, "gimlet"),
+        (Slot::Torso, "hogback"),
+        (Slot::Arms, "pugilist"),
+        (Slot::Legs, "hobnail"),
+        (Slot::Engines, "catapult"),
+        (Slot::RightHand, "haymaker"),
+        (Slot::Shoulders, "stampede"),
+        (Slot::Fitting1, "gyros"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
+/// As in designs/man_o_war.toml.
+fn man_o_war() -> Loadout {
+    made_of(&[
+        (Slot::Head, "ocelli"),
+        (Slot::Torso, "canopy"),
+        (Slot::Arms, "palps"),
+        (Slot::Legs, "pendant"),
+        (Slot::Engines, "siphon"),
+        (Slot::RightHand, "medusa"),
+        (Slot::Shoulders, "brood"),
+        (Slot::Fitting1, "spare_tank"),
+        (Slot::Fitting2, "flares"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -126,6 +156,8 @@ fn every_item_is_sound() {
                     Weapon::Shell => "shell_",
                     Weapon::Beam => "beam_",
                     Weapon::Coil => "coil_",
+                    Weapon::Hammer => "hammer_",
+                    Weapon::Sting => "sting_",
                     Weapon::Scatter => "scatter_",
                     Weapon::Rocket => "volley_",
                     Weapon::Rail => "rail_",
@@ -416,6 +448,8 @@ fn balance_table() {
             ("(gunner)", gunner()),
             ("(ammonite)", ammonite()),
             ("(hermit)", hermit()),
+            ("(thumbsplitter)", thumbsplitter()),
+            ("(man_o_war)", man_o_war()),
         ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))

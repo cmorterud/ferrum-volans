@@ -434,7 +434,7 @@ impl Editor {
         match self.row() {
             Row::Design => {
                 let kept = self.garage.iter().flatten().flatten().cloned();
-                let whose = |design: &Design| if design.is_signature() { "signature mech" } else { "" };
+                let whose = |design: &Design| if design.is_signature() { "signature" } else { "" };
                 let all = design::built_in().map(|design| (design.clone(), whose(&design))).chain(kept.map(|own| (own, "yours")));
                 all.map(|(design, whose)| {
                     let name = design.name.clone();

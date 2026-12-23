@@ -1,0 +1,23 @@
+# A storm in a bell. It hangs in the air under a dome twelve metres wide, on legs that have never set foot on anything,
+# and strikes at whatever its cables come near. Get out from under it.
+name = "Man-o'-War"
+
+[parts]
+head = "ocelli"
+torso = "canopy"
+arms = "palps"
+legs = "pendant"
+engines = "siphon"
+right_hand = "medusa"
+shoulders = "brood"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+
+[paint]
+armor = "#2a3056"
+accent = "#8a2b5a"
+bone = "#b9bdcc"
+sensor = "#b48cff"
+wear = 0.35
+flame = "#b9a0ff"
+shots = "#c9b4ff"

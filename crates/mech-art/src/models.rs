@@ -568,8 +568,16 @@ impl Workshop<'_> {
                 });
             }
             pieces.push(Piece {
-                // There is only room for so many lists, and nobody sees a scar on what is hardly ever out.
-                scars: if shape.is_empty() || from == BLADE { 0 } else { self.scars.new_part() },
+                // There is only room for so many lists, and nobody sees a scar on what is hardly ever out, or as thin as
+                // a cable.
+                scars: if shape.is_empty()
+                    || from == BLADE
+                    || ["cable", "sting", "whip"].iter().any(|thin| name.starts_with(thin))
+                {
+                    0
+                } else {
+                    self.scars.new_part()
+                },
                 shape,
                 // A model made for one hand hangs from the other when it is held there.
                 parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),

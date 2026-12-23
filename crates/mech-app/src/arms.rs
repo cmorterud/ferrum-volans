@@ -75,6 +75,8 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
+        Weapon::Hammer => ("HAMMERS", "hammers, hold and let go", Color::srgb(1.0, 0.62, 0.35)),
+        Weapon::Sting => ("STORM", "storm, hold", Color::srgb(0.75, 0.65, 1.0)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
@@ -157,6 +159,13 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
                     (full, if state.left > 0 { color } else { Color::WHITE })
                 }
                 Weapon::Coil => (loaded(state.wait, own.coil_vent), color),
+                // White as the springs are drawn.
+                Weapon::Hammer if state.windup > 0 => (mech.drawn(&rig).map_or(0.0, |drawn| drawn.to_num::<f32>()), Color::WHITE),
+                Weapon::Hammer => (loaded(state.wait, own.hammer_reload), color),
+                // White as it gathers, and then it runs out.
+                Weapon::Sting if state.windup > 0 => (1.0 - share(seconds(state.windup), own.sting_windup), Color::WHITE),
+                Weapon::Sting if state.left > 0 => (share(seconds(state.left), own.sting_time), color),
+                Weapon::Sting => (loaded(state.wait, own.sting_reload), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
@@ -179,6 +188,7 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
             // It says when to let go.
             let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
+            let ready = if weapon == Weapon::Hammer && state.windup > 0 { full >= 1.0 } else { ready };
             (name, color, full, ready, sim.world.in_reach(PLAYER, slot))
         }
         Spot::Core => {

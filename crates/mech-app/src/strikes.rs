@@ -125,11 +125,24 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 let gap = world.unit(event.mech).middle() - world.unit(by).middle();
                 flights.ways.insert(id, vec3(gap).normalize_or(Vec3::NEG_Z));
             }
+            EventKind::Stung { to, foe: true } => {
+                let way = vec3(to) - vec3(world.mechs[event.mech].middle());
+                flights.last.insert(event.mech, way.normalize_or(Vec3::NEG_Z));
+            }
             // Told just before the hit.
             EventKind::Arced { from, to, .. } => {
                 flights.last.insert(event.mech, (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
             }
-            EventKind::Hit { id, weapon: mech_sim::Weapon::Rail | mech_sim::Weapon::Arc, by, .. } => {
+            // So is this.
+            EventKind::Hammered { direction, .. } => {
+                flights.last.insert(event.mech, vec3(direction).normalize_or(Vec3::NEG_Z));
+            }
+            EventKind::Hit {
+                id,
+                weapon: mech_sim::Weapon::Rail | mech_sim::Weapon::Arc | mech_sim::Weapon::Hammer | mech_sim::Weapon::Sting,
+                by,
+                ..
+            } => {
                 if let Some(way) = flights.last.get(&by).copied() {
                     flights.ways.insert(id, way);
                 }
@@ -160,13 +173,13 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
-        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan => Weapon::Ray,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone => Weapon::Rotary,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
         mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear => Weapon::Missile,
-        mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster => Weapon::Shell,
+        mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster | mech_sim::Weapon::Hammer => Weapon::Shell,
     }
 }
 
@@ -508,6 +521,19 @@ fn strike(
                     let reach = mark.reach(false) * (0.85 + 0.3 * seed(id));
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
                 }
+            }
+            EventKind::Hammered { at, direction, reach } => {
+                let near = |(_, drawn, _): &(_, &art::Drawn, _)| drawn.mech == event.mech;
+                let Some((_, _, body)) = bodies.iter().find(near) else { continue };
+                let (from, way) = (body.at + vec3(at) - vec3(sim.world.mechs[event.mech].position), vec3(direction));
+                let floor = art::floor_under(&sim, from);
+                let surface = match sim.world.arena.ground {
+                    _ if sim.in_space() => Surface::Air,
+                    Stuff::Ice => Surface::Ice,
+                    Stuff::Water if floor < 0.5 => Surface::Water,
+                    _ => Surface::Deck,
+                };
+                impacts.clap(&mut fx, from, way, reach.to_num(), floor, surface);
             }
             EventKind::Shocked { .. } => {
                 for (_, _, body) in bodies.iter().filter(|(_, drawn, _)| drawn.mech == event.mech) {

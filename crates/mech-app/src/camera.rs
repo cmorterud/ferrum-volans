@@ -42,6 +42,9 @@ const ASIDE: f32 = 6.5;
 const PAST_COIL: Vec2 = Vec2::new(15.0, 5.0);
 /// `CLOSE_UP` with a coil, so that the camera goes over it and not into it.
 const OVER_COIL: f32 = 27.0;
+/// The same under a dome, which is as high, and how much further up the camera is behind one.
+const OVER_DOME: f32 = 28.0;
+const DOME: f32 = 6.0;
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -150,6 +153,8 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Scatter, .. } => chase.trauma += 0.05,
             EventKind::Launched { weapon: Weapon::Rocket, .. } => chase.trauma += 0.06,
             EventKind::Launched { weapon: Weapon::Cluster, .. } => chase.trauma += 0.4,
+            EventKind::Leapt { .. } => chase.trauma += 0.45,
+            EventKind::Hammered { .. } => chase.trauma += 1.0,
             EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::BeamFired => chase.trauma += 0.9,
@@ -161,6 +166,8 @@ fn follow(
             EventKind::Core { .. } => chase.trauma += 0.7,
             EventKind::Pierced { .. } => chase.trauma += 1.0,
             EventKind::Arced { .. } => chase.trauma += 0.3,
+            // Five times a second, from each of the cables.
+            EventKind::Stung { foe, .. } => chase.trauma += if foe { 0.09 } else { 0.05 },
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
             EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. } => chase.trauma += 0.09,
@@ -298,10 +305,16 @@ fn follow(
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
     let floor = sim.world.arena.floor.to_num::<f32>();
-    let (close_up, past) = if coil { (OVER_COIL, PAST_COIL) } else { (CLOSE_UP, Vec2::X * ASIDE) };
+    let dome = mech.loadout.get(Slot::Torso).id == "canopy";
+    let (close_up, past) = match (coil, dome) {
+        (true, _) => (OVER_COIL, PAST_COIL),
+        (_, true) => (OVER_DOME, Vec2::X * ASIDE),
+        _ => (CLOSE_UP, Vec2::X * ASIDE),
+    };
+    let camera_up = view.camera_up + if dome { DOME } else { 0.0 };
     let past = past * chase.aside;
     let place = |share: f32| {
-        let up = close_up + (view.camera_up - close_up) * share;
+        let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
             + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back) * share;

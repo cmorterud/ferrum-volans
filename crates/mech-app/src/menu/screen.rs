@@ -602,7 +602,7 @@ fn light(
         On::Never => false,
         On::Row(row) => menu.row == row,
         On::Choice(row, choice) => match menu.rows().get(row) {
-            Some(Row::Place) => menu.place as usize == choice,
+            Some(Row::Place) => menu.place.index() == choice,
             _ => menu.fight == Fight::ALL[choice],
         },
     };
@@ -678,7 +678,7 @@ fn roll(
     if !window.is_empty() {
         *room = window.size().x * window.inverse_scale_factor();
     }
-    let to = rolled(menu.place as usize, Place::ALL.len(), *room);
+    let to = rolled(menu.place.index(), Place::ALL.len(), *room);
     let ease = 1.0 - (-ROLLS * time.delta_secs()).exp();
     let at = now.map_or(to, |now| now + (to - now) * ease);
     // It knows how much room there is from its second frame on.

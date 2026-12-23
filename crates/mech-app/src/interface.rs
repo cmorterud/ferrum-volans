@@ -30,7 +30,9 @@ pub fn plugin(app: &mut App) {
 }
 
 fn bare(hands: Hands, controls: Res<Controls>, mut bare: ResMut<Bare>) {
-    if controls.playing && hands.tapped(&[KeyCode::KeyH], &[GamepadButton::DPadDown]) {
+    // On a gamepad only while the camera flies by itself: a mech draws its blade with that button.
+    let pad: &[GamepadButton] = if controls.away { &[GamepadButton::DPadDown] } else { &[] };
+    if controls.playing && hands.tapped(&[KeyCode::KeyH], pad) {
         bare.0 = !bare.0;
     }
 }

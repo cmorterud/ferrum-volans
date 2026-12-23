@@ -26,6 +26,9 @@ use bevy::{
 };
 use std::sync::Arc;
 
+/// Where the pieces of the blade are among the files of mechs.
+const BLADE: usize = 4;
+
 /// Everything that is loaded, and how far along it is.
 #[derive(Resource)]
 pub struct Models {
@@ -35,6 +38,8 @@ pub struct Models {
     great: Handle<Gltf>,
     /// Four legs.
     trestle: Handle<Gltf>,
+    /// What comes out of the armor with the blade.
+    blade: Handle<Gltf>,
     /// What can be fixed to any of these for its looks.
     bolt_ons: Handle<Gltf>,
     colony: Handle<Gltf>,
@@ -78,6 +83,11 @@ impl Models {
         self.emblems.as_ref()
     }
 
+    /// The files that mechs are made of. The first has the default one.
+    fn of_mechs(&self) -> [&Handle<Gltf>; 5] {
+        [&self.mech, &self.parts, &self.great, &self.trestle, &self.blade]
+    }
+
     pub fn is_ready(&self) -> bool {
         self.ready
     }
@@ -104,6 +114,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         parts: assets.load(format!("{ROOT}/models/parts.glb")),
         great: assets.load(format!("{ROOT}/models/great.glb")),
         trestle: assets.load(format!("{ROOT}/models/trestle.glb")),
+        blade: assets.load(format!("{ROOT}/models/blade.glb")),
         bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
@@ -143,8 +154,7 @@ pub fn prepare(
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let mechs = [&models.mech, &models.parts, &models.great, &models.trestle, &models.bolt_ons];
-        let files = mechs.into_iter().chain([&models.colony, &models.arena, &models.props]);
+        let files = models.of_mechs().into_iter().chain([&models.bolt_ons, &models.colony, &models.arena, &models.props]);
         let ids: Vec<_> = files.chain(&models.place).map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
@@ -170,7 +180,7 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let mech = mechs.iter().any(|mech| mech.id() == *id);
+            let mech = models.of_mechs().into_iter().chain([&models.bolt_ons]).any(|mech| mech.id() == *id);
             let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
@@ -384,12 +394,11 @@ impl Workshop<'_> {
     ) -> Entity {
         let markings = self.models.stencils.as_mut().and_then(|stencils| stencils.picture(marks, &self.assets));
         let models = &self.models;
-        let files =
-            [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
+        let files = models.of_mechs().map(|file| self.gltfs.get(file).expect("loaded"));
         // Parts that are painted alike share their materials.
         let mut paints: HashMap<(String, usize), Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
-        let mut parents: [HashMap<String, String>; 4] = default();
+        let mut parents: [HashMap<String, String>; 5] = default();
         for (file, parents) in files.iter().zip(&mut parents) {
             for (name, h) in &file.named_nodes {
                 for child in &self.nodes.get(h).expect("loaded").children {
@@ -400,11 +409,11 @@ impl Workshop<'_> {
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
         let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
-        let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        let wanted = kit.pieces(default, parts.chain(great).chain(trestle));
+        let [default, parts, great, trestle, blade] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
+        let wanted = kit.pieces(default, parts.chain(great).chain(trestle).chain(blade));
         let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
         let joints =
-            if *extras == Extras::default() { [const { None }; 4] } else { files.map(|file| Some(pivots(file, &self.nodes))) };
+            if *extras == Extras::default() { [const { None }; 5] } else { files.map(|file| Some(pivots(file, &self.nodes))) };
         let mut cuts = Vec::new();
         for Wanted { own, model, name, build, zone } in wanted {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
@@ -518,7 +527,8 @@ impl Workshop<'_> {
                 });
             }
             pieces.push(Piece {
-                scars: if shape.is_empty() { 0 } else { self.scars.new_part() },
+                // There is only room for so many lists, and nobody sees a scar on what is hardly ever out.
+                scars: if shape.is_empty() || from == BLADE { 0 } else { self.scars.new_part() },
                 shape,
                 // A model made for one hand hangs from the other when it is held there.
                 parent: parents[from].get(&model).map(|parent| on_the_side_of(&name, parent)),

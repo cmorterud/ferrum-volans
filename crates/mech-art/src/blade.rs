@@ -1,0 +1,205 @@
+//! How a mech stands and moves with its firebrand: the guns on its hips, the gills out, and the arm that swings
+//! the blade. What hangs from what is in art/blender/blade.py.
+
+use bevy::prelude::*;
+use std::f32::consts::PI;
+
+/// The pieces that only show while the armor is open, by what their names begin with.
+pub(crate) const HIDDEN: [&str; 2] = ["emitter", "gill"];
+/// The gills that hang from the shins of two legs.
+pub(crate) const CALF: &str = "gill2";
+/// Where the prongs of the torch end, from the middle of the fist.
+const PRONGS: Vec3 = Vec3::new(0.0, 0.0, -3.9);
+/// Where a gun hangs on the hips, from their joint, on the right.
+const HUNG: Vec3 = Vec3::new(3.5, -0.1, -1.4);
+
+/// What the arm with the blade is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Swing {
+    /// Held low and to the side.
+    #[default]
+    Low,
+    /// Drawn back, for a lunge or for a sweep.
+    Raised { lunge: bool },
+    /// Flying at somebody, with the blade held out behind on the right.
+    Lunge,
+    /// The cut that a lunge ends in, down across the front from right to left, from 0 to 1.
+    Through(f32),
+    /// A cut all round the front, from 0 to 1.
+    Sweep(f32),
+}
+
+/// Where the fist is and how it is turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Held {
+    /// From the shoulder, without the turn of the mech.
+    pub fist: Vec3,
+    /// The blade points along -z of this, and cuts along y.
+    pub turn: Quat,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Swing::Low.held(0.0)
+    }
+}
+
+impl Swing {
+    /// Where the arm wants to be. `fast` is how fast the mech goes, from 0 to 1.
+    fn held(self, fast: f32) -> Held {
+        let place = |fist: Vec3, way: Vec3, edge: Vec3| Held { fist, turn: Transform::default().looking_to(way, edge).rotation };
+        match self {
+            // Out to the side, and it trails as the mech picks up speed.
+            Swing::Low => {
+                let fist = Vec3::new(2.5, -4.6, -1.6).lerp(Vec3::new(3.0, -3.6, 2.2), fast);
+                place(fist, Vec3::new(0.7, -0.16, -0.7).lerp(Vec3::new(0.62, 0.02, 0.78), fast), Vec3::Y)
+            }
+            Swing::Raised { lunge: true } => place(Vec3::new(2.9, 1.2, 3.0), Vec3::new(0.62, 0.62, 0.48), Vec3::Y),
+            Swing::Raised { lunge: false } => sweeping(0.0),
+            Swing::Lunge => place(Vec3::new(3.6, -0.6, 3.0), Vec3::new(0.9, 0.2, 0.42), Vec3::Y),
+            Swing::Through(done) => through(done),
+            Swing::Sweep(done) => sweeping(done),
+        }
+    }
+
+    /// How far the chest turns to help the arm, in degrees. Up is to the left.
+    pub(crate) fn twist(self) -> f32 {
+        match self {
+            Swing::Low => -10.0,
+            Swing::Raised { lunge: true } => -48.0,
+            Swing::Lunge => -42.0,
+            Swing::Through(done) => -42.0 + 100.0 * done,
+            Swing::Raised { lunge: false } => 52.0,
+            Swing::Sweep(done) => 52.0 - 110.0 * done,
+        }
+    }
+
+    fn haste(self) -> f32 {
+        match self {
+            Swing::Low => 9.0,
+            Swing::Raised { .. } => 24.0,
+            Swing::Lunge => 34.0,
+            Swing::Through(_) | Swing::Sweep(_) => 70.0,
+        }
+    }
+}
+
+/// From behind on the left, round the front, to behind on the right.
+fn sweeping(done: f32) -> Held {
+    let angle = (0.72 - 1.44 * done) * PI;
+    let (sin, cos) = (angle * 0.6).sin_cos();
+    let way = Vec3::new(-angle.sin(), 0.16 - 0.3 * done, -angle.cos());
+    let edge = Vec3::new(angle.cos(), 0.0, -angle.sin());
+    let fist = Vec3::new(-1.6 - 4.6 * sin, 0.2 - 1.6 * done, -4.6 * cos);
+    Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+/// From high behind on the right, over the front, to low on the left.
+fn through(done: f32) -> Held {
+    let angle = (1.22 * done - 0.62) * PI;
+    let way = Vec3::new(-angle.sin(), 0.55 - 1.05 * done, -angle.cos());
+    let edge = Vec3::new(-angle.cos(), -0.5, angle.sin());
+    let (sin, cos) = (angle * 0.65).sin_cos();
+    let fist = Vec3::new(-1.4 - 4.4 * sin, 1.6 - 4.0 * done, -4.4 * cos);
+    Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+impl Held {
+    /// Goes on toward where the swing wants the arm.
+    pub(crate) fn follow(&mut self, swing: Swing, fast: f32, dt: f32) {
+        let want = swing.held(fast);
+        let share = 1.0 - (-swing.haste() * dt).exp();
+        self.fist = self.fist.lerp(want.fist, share);
+        self.turn = self.turn.slerp(want.turn, share);
+    }
+}
+
+/// How far out a gill or the torch has come, from 0 to 1, when the armor is this far open.
+pub(crate) fn out(base: &str, bare: f32) -> f32 {
+    if base == "emitter" { smooth(0.4, 0.75, bare) } else { smooth(0.05, 0.4, bare) }
+}
+
+/// How far a gill has swung up, in radians. They open from the top down, with some weight.
+pub(crate) fn swung(base: &str, bare: f32) -> f32 {
+    let (most, from) = match base {
+        "gill0" => (2.15, 0.15),
+        "gill1" => (1.45, 0.25),
+        _ => (1.0, 0.3),
+    };
+    let open = smooth(from, from + 0.6, bare);
+    most * (open + 0.1 * (open * PI).sin() * open)
+}
+
+/// Where it starts out from, inside the armor, next to where it ends up.
+pub(crate) fn inside(base: &str) -> Vec3 {
+    if base == "emitter" { Vec3::Y * 2.4 } else { Vec3::NEG_Z * 1.3 }
+}
+
+/// A gun on the hips, next to them: the barrel runs back past the leg. `wide` is how much wider than two legs
+/// the hips are, in metres.
+pub(crate) fn holster(left: bool, wide: f32) -> (Vec3, Quat) {
+    let side = if left { -1.0 } else { 1.0 };
+    let at = HUNG + Vec3::X * wide;
+    (at * Vec3::new(side, 1.0, 1.0), Quat::from_rotation_y(-0.1 * side) * Quat::from_rotation_x(-2.84))
+}
+
+/// How far the guns are on their way to the hips, and the arm on its way to the blade.
+pub(crate) fn stowed(bare: f32) -> f32 {
+    smooth(0.0, 0.65, bare)
+}
+
+pub(crate) fn drawn(bare: f32) -> f32 {
+    smooth(0.3, 0.9, bare)
+}
+
+/// Where the blade starts from, next to the torch.
+pub(crate) fn root() -> Vec3 {
+    PRONGS
+}
+
+fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let x = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sweep_goes_round_the_front_from_left_to_right() {
+        let way = |done| sweeping(done).turn * Vec3::NEG_Z;
+        assert!(way(0.0).x < -0.5 && way(0.0).z > 0.3, "it starts behind on the left: {}", way(0.0));
+        assert!(way(0.5).z < -0.9, "the middle of it is straight ahead: {}", way(0.5));
+        assert!(way(1.0).x > 0.5 && way(1.0).z > 0.3, "it ends behind on the right: {}", way(1.0));
+    }
+
+    #[test]
+    fn a_lunge_ends_in_a_cut_from_right_to_left_and_down() {
+        let way = |done| through(done).turn * Vec3::NEG_Z;
+        assert!(way(0.0).x > 0.5 && way(0.0).y > 0.2, "{}", way(0.0));
+        assert!(way(0.5).z < -0.9, "{}", way(0.5));
+        assert!(way(1.0).x < -0.5 && way(1.0).y < -0.2, "{}", way(1.0));
+    }
+
+    #[test]
+    fn the_arm_can_reach_every_stance() {
+        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge];
+        let done = (0..=10).map(|step| step as f32 / 10.0);
+        for swing in swings.into_iter().chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done)])) {
+            for fast in [0.0, 1.0] {
+                let held = swing.held(fast);
+                assert!(held.fist.length() < 7.2, "{swing:?} is {} m from the shoulder", held.fist.length());
+                assert!(held.turn.is_finite() && held.turn.is_normalized(), "{swing:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_of_it_shows_until_the_armor_opens() {
+        for base in ["emitter", "gill0", "gill1", "gill2"] {
+            assert_eq!((out(base, 0.0), swung(base, 0.0), out(base, 1.0)), (0.0, 0.0, 1.0));
+        }
+        assert_eq!((stowed(0.0), drawn(0.0), stowed(1.0), drawn(1.0)), (0.0, 0.0, 1.0, 1.0));
+    }
+}

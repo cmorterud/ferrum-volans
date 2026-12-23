@@ -18,6 +18,9 @@ pub const PLAYER: usize = 0;
 /// stands aside. A battle adds more when it first needs them.
 pub const CREW: usize = 2;
 
+/// How readily the bots draw their blades, from 0 for never to 100. The levels take some off that.
+const EAGER: u8 = 30;
+
 /// What kind of match it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fight {
@@ -138,7 +141,8 @@ impl Sim {
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
-        let bots = (1..world.mechs.len()).map(|index| Bot::new(index as u32, world.mechs[index].aim_yaw)).collect();
+        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
+        let bots = (1..world.mechs.len()).map(bot).collect();
         Self {
             before: world.mechs.clone(),
             light_before: light(&world).to_vec(),

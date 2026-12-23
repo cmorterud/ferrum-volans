@@ -8,6 +8,7 @@
 mod arcs;
 pub mod arena;
 mod beam;
+mod blade;
 mod body;
 mod bot;
 mod breach;
@@ -15,6 +16,7 @@ mod combat;
 mod cores;
 mod crust;
 mod drones;
+mod duelist;
 mod fan;
 mod fixtures;
 mod flares;
@@ -46,6 +48,7 @@ mod world;
 
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use beam::{BITE, Beam};
+pub use blade::{Blade, Stance, Strike};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use combat::{Projectile, Weapon};

@@ -1,0 +1,499 @@
+//! The firebrand: a blade of light that every mech carries, and the mode it is used in. One press stows the
+//! guns, opens the armor so that the engines can breathe, and lights the blade. The mech is far faster then and
+//! dashes harder, but every hit does more to it, and it can't shoot until it has put the blade away again.
+//!
+//! The blade heats up for as long as it burns. What it cuts cools it, so whoever keeps connecting can stay in, and
+//! whoever only runs about with it overheats: then it goes out by itself, and the armor takes long to close.
+//!
+//! It asks for no aim. A lunge goes after the locked enemy, or else the nearest one, whatever way the mech
+//! faces. A sweep cuts all round the front, missiles included. Two blades that meet throw each other back.
+
+use crate::combat::{Weapon, lead, touch};
+use crate::cores::CoreKind;
+use crate::drones::Drone;
+use crate::math::{Fp, Vec3Fp, cos_sin, fp_int, mul, radians_per_tick, ticks};
+use crate::mech::{Buttons, Input, Mech, Mount, forward, look};
+use crate::tuning::Tuning;
+use crate::units::Unit;
+use crate::world::{EventKind, World};
+
+/// The two ways to strike with it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Strike {
+    /// Flies at an enemy and cuts it down the middle.
+    Lunge,
+    /// A wide cut to everything near by.
+    Sweep,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Stance {
+    /// The blade is away.
+    #[default]
+    Guns,
+    /// The guns go away and the armor opens.
+    Drawing,
+    /// The blade burns.
+    Drawn,
+    /// It is out, and the armor closes.
+    Stowing,
+}
+
+/// How a mech's blade is doing. The default is one that is put away and cold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Blade {
+    pub stance: Stance,
+    /// Ticks until the change from one stance to the next is done.
+    pub shift: u16,
+    /// 1 is too hot to hold.
+    pub heat: Fp,
+    pub strike: Option<Strike>,
+    /// Ticks until the strike begins to cut, and then until it is over.
+    pub windup: u16,
+    pub left: u16,
+    /// Ticks until the next.
+    pub wait: u16,
+    /// Which way a lunge flies, while it does.
+    pub way: Vec3Fp,
+    /// Whom it is after.
+    pub target: Option<u8>,
+    /// How fast the mech was when it struck, from 0 for boosting to 1 for a dash or an afterburner.
+    pub rush: Fp,
+    /// Ticks for which the mech hangs where it is, because a blade just went into it or its own into another.
+    pub still: u16,
+    /// Whom this strike has cut already.
+    pub(crate) cut: Vec<u8>,
+}
+
+impl Blade {
+    /// Whether the armor is open, which it is from the moment the guns go away until they are back.
+    pub fn open(&self) -> bool {
+        self.stance != Stance::Guns
+    }
+
+    /// Whether it is out and burning.
+    pub fn lit(&self) -> bool {
+        self.stance == Stance::Drawn
+    }
+
+    /// Whether the strike is past its wind-up.
+    pub fn cutting(&self) -> bool {
+        self.strike.is_some() && self.windup == 0
+    }
+
+    /// Whether it flies at somebody.
+    pub(crate) fn lunging(&self) -> bool {
+        self.strike == Some(Strike::Lunge) && self.windup == 0
+    }
+
+    fn end_strike(&mut self) {
+        (self.strike, self.windup, self.left, self.target, self.way) = (None, 0, 0, None, Vec3Fp::ZERO);
+        self.cut.clear();
+    }
+}
+
+/// How far the blade reaches past the mech in a lunge.
+const LUNGE_CUTS: Fp = fp_int(6);
+/// So near that it doesn't matter which way the mech faces.
+const ALL_ROUND: Fp = fp_int(9);
+
+/// Makes a mech's numbers into those it has with its armor open.
+pub(crate) fn unshackle(body: &mut Tuning, game: &Tuning) {
+    let faster = game.blade_speed / 100;
+    for value in [
+        &mut body.walk_speed,
+        &mut body.boost_speed,
+        &mut body.boost_accel,
+        &mut body.air_accel,
+        &mut body.climb_speed,
+        &mut body.climb_accel,
+        &mut body.space_accel,
+        &mut body.turn_speed,
+    ] {
+        *value = mul(*value, faster);
+    }
+    let harder = game.blade_quick / 100;
+    for value in [&mut body.quick_speed, &mut body.quick_accel, &mut body.dash_speed, &mut body.dash_turn, &mut body.dash_reverse]
+    {
+        *value = mul(*value, harder);
+    }
+    body.quick_cooldown = mul(body.quick_cooldown, game.blade_quick_wait / 100);
+    for value in [&mut body.quick_cost, &mut body.dash_drain] {
+        *value = mul(*value, game.blade_quick_cost / 100);
+    }
+}
+
+impl Mech {
+    /// Whether a press would draw the blade.
+    pub fn blade_ready(&self, tuning: &Tuning) -> bool {
+        self.blade.stance == Stance::Guns && self.blade.heat <= tuning.blade_ready / 100 && self.stagger_ticks == 0 && !self.fed()
+    }
+}
+
+impl World {
+    /// Takes this share of a whole blade's heat off it, and does nothing to one that isn't burning.
+    pub fn cool_blade(&mut self, index: usize, share: Fp) {
+        let blade = &mut self.mechs[index].blade;
+        if blade.lit() {
+            blade.heat = (blade.heat - share).max(Fp::ZERO);
+        }
+    }
+
+    /// Everything about one mech's blade in one tick. `before` is where each unit was.
+    pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
+        let tuning = self.rigs[index].body;
+        let mech = &mut self.mechs[index];
+        let ready = mech.blade_ready(&tuning);
+        let staggered = mech.stagger_ticks > 0;
+        let blade = &mut mech.blade;
+        let part = |seconds: Fp| Fp::ONE / i32::from(ticks(seconds).max(1));
+        blade.wait = blade.wait.saturating_sub(1);
+        blade.shift = blade.shift.saturating_sub(1);
+        match blade.stance {
+            Stance::Guns => {
+                blade.heat = (blade.heat - part(tuning.blade_cool)).max(Fp::ZERO);
+                if pressed && ready {
+                    self.draw_blade(index);
+                }
+            }
+            // A stagger knocks it out of the mech's hand.
+            Stance::Drawing if staggered => self.stow_blade(index, tuning.blade_stow, false),
+            Stance::Drawing if blade.shift == 0 => {
+                blade.stance = Stance::Drawn;
+                blade.wait = 0;
+                mech.energy = (mech.energy + mul(tuning.energy_max, tuning.blade_fill / 100)).min(tuning.energy_max);
+                mech.burnout &= mech.energy < mul(tuning.energy_max, tuning.burnout_until / 100);
+                self.tell(index, EventKind::BladeLit);
+            }
+            Stance::Drawing => {}
+            Stance::Drawn => {
+                blade.heat = (blade.heat + part(tuning.blade_time)).min(Fp::ONE);
+                if staggered {
+                    blade.end_strike();
+                }
+                // A strike that has begun is seen through first.
+                let free = blade.strike.is_none();
+                if free && blade.heat == Fp::ONE {
+                    self.stow_blade(index, tuning.blade_vent, true);
+                } else if free && pressed && !staggered {
+                    self.stow_blade(index, tuning.blade_stow, false);
+                } else if !staggered {
+                    self.strike_out(index, input, before);
+                }
+            }
+            Stance::Stowing => {
+                if blade.shift == 0 {
+                    blade.stance = Stance::Guns;
+                    self.tell(index, EventKind::BladeStowed);
+                }
+            }
+        }
+    }
+
+    /// The guns go away: whatever they were doing ends, and what was on its way out of them is lost.
+    fn draw_blade(&mut self, index: usize) {
+        let tuning = self.rigs[index].body;
+        let mech = &mut self.mechs[index];
+        for mount in &mut mech.weapons {
+            (mount.windup, mount.left) = (0, 0);
+        }
+        let gates = mech.gates_open();
+        mech.chest = Mount { wait: mech.chest.wait, ..Mount::default() };
+        (mech.beam, mech.fans, mech.wards) = (None, Default::default(), Default::default());
+        (mech.blade.stance, mech.blade.shift) = (Stance::Drawing, ticks(tuning.blade_draw).max(1));
+        if gates {
+            self.tell(index, EventKind::Gates { open: false });
+        }
+        self.tell(index, EventKind::BladeDrawn);
+    }
+
+    fn stow_blade(&mut self, index: usize, seconds: Fp, overheated: bool) {
+        let blade = &mut self.mechs[index].blade;
+        blade.end_strike();
+        (blade.stance, blade.shift) = (Stance::Stowing, ticks(seconds).max(1));
+        self.tell(index, EventKind::BladeOut { overheated });
+    }
+
+    /// Begins a strike if a trigger is down, and carries on with one that has begun.
+    fn strike_out(&mut self, index: usize, input: Input, before: &[Vec3Fp]) {
+        let tuning = self.rigs[index].body;
+        let blade = &self.mechs[index].blade;
+        let wants = if input.buttons.has(Buttons::CANNON) {
+            Some(Strike::Lunge)
+        } else if input.buttons.has(Buttons::MISSILES) {
+            Some(Strike::Sweep)
+        } else {
+            None
+        };
+        if let (None, 0, Some(strike)) = (blade.strike, blade.wait, wants) {
+            self.wind_up(index, strike);
+        }
+        let mech = &mut self.mechs[index];
+        let Some(strike) = mech.blade.strike else { return };
+        if mech.blade.windup > 0 {
+            mech.blade.windup -= 1;
+            if mech.blade.windup == 0 {
+                self.swing(index, strike);
+            }
+            return;
+        }
+        mech.blade.left = mech.blade.left.saturating_sub(1);
+        match strike {
+            Strike::Lunge => self.steer_lunge(index),
+            Strike::Sweep => self.cut_down_shots(index),
+        }
+        self.cut(index, strike, before);
+        let mech = &mut self.mechs[index];
+        if mech.blade.strike.is_some() && mech.blade.left == 0 {
+            if strike == Strike::Lunge && mech.blade.cut.is_empty() {
+                // Into thin air, and for a moment it only slides.
+                mech.landing_ticks = mech.landing_ticks.max(ticks(tuning.lunge_miss));
+                mech.velocity = mech.velocity.scaled(Fp::lit("0.5"));
+            }
+            mech.blade.end_strike();
+        }
+    }
+
+    fn wind_up(&mut self, index: usize, strike: Strike) {
+        let tuning = self.rigs[index].body;
+        let target = if strike == Strike::Lunge { self.prey(index) } else { None };
+        let mech = &mut self.mechs[index];
+        let speed = mech.velocity.length();
+        // From a little over what boosting alone gives it, to a dash.
+        let boosting = tuning.boost_speed + fp_int(10);
+        let (windup, wait) = match strike {
+            Strike::Lunge => (tuning.lunge_windup, tuning.lunge_wait),
+            Strike::Sweep => (tuning.sweep_windup, tuning.sweep_wait),
+        };
+        let blade = &mut mech.blade;
+        blade.strike = Some(strike);
+        blade.rush = ((speed - boosting) / (tuning.quick_speed - boosting).max(fp_int(10))).clamp(Fp::ZERO, Fp::ONE);
+        blade.windup = ticks(windup).max(1);
+        blade.wait = ticks(wait).max(1);
+        blade.target = target.map(|target| target as u8);
+        self.tell(index, EventKind::BladeRaised { strike });
+    }
+
+    /// The wind-up is over.
+    fn swing(&mut self, index: usize, strike: Strike) {
+        let tuning = self.rigs[index].body;
+        let mech = &mut self.mechs[index];
+        match strike {
+            Strike::Lunge => {
+                mech.blade.left = ticks(tuning.lunge_time).max(1);
+                // With nobody to go after, it goes where the mech looks.
+                let ahead = look(mech.aim_yaw, mech.aim_pitch);
+                let level = Vec3Fp::ZERO.with_flat(forward(mech.aim_yaw));
+                mech.blade.way = if mech.grounded { level } else { ahead };
+                // Whatever else moved it is over.
+                (mech.charging, mech.charge, mech.burn_ticks, mech.coasting) = (false, Fp::ZERO, 0, false);
+                (mech.quick_ticks, mech.quick_windup, mech.dash_ticks, mech.hovering) = (0, 0, 0, false);
+                if let Some(want) = self.way_to_prey(index) {
+                    self.mechs[index].blade.way = want;
+                }
+            }
+            Strike::Sweep => {
+                mech.blade.left = ticks(tuning.sweep_time).max(1);
+                // What stands in front of it breaks. Its reach is that of the blade and not of a blast.
+                let ahead = Vec3Fp::ZERO.with_flat(forward(mech.body_yaw).scaled(tuning.sweep_reach / 2));
+                let at = mech.middle() + ahead;
+                self.blast_props(at, tuning.sweep_reach / 2 + fp_int(4), tuning.sweep_damage * 2, index, None);
+            }
+        }
+        self.tell(index, EventKind::BladeSwung { strike });
+    }
+
+    /// Whom a lunge goes after: the locked enemy if it is near enough, or else the nearest one that is.
+    fn prey(&self, index: usize) -> Option<usize> {
+        let reach = self.rigs[index].body.lunge_reach;
+        let (middle, side) = (self.mechs[index].middle(), self.side(index));
+        let near = |target: usize| {
+            let unit = self.unit(target);
+            let far = (unit.middle() - middle).length();
+            let can = unit.alive && unit.side != side && far <= reach && self.in_sight(middle, unit.middle());
+            // A full mech is worth going twice as far for.
+            can.then_some(if self.is_mech(target) { far / 2 } else { far })
+        };
+        let locked = self.mechs[index].lock_target.map(usize::from).filter(|target| near(*target).is_some());
+        locked.or_else(|| {
+            let seen = (0..self.crowd()).filter_map(|target| Some((near(target)?, target)));
+            seen.min().map(|(_, target)| target)
+        })
+    }
+
+    fn way_to_prey(&self, index: usize) -> Option<Vec3Fp> {
+        let mech = &self.mechs[index];
+        let unit = self.unit(usize::from(mech.blade.target?));
+        let middle = mech.middle();
+        unit.alive.then(|| (lead(middle, &unit, self.rigs[index].body.lunge_speed) - middle).normalized())
+    }
+
+    /// It only follows so fast: a dash to the side at the right moment gets away from it.
+    fn steer_lunge(&mut self, index: usize) {
+        let turn = radians_per_tick(self.rigs[index].body.lunge_turn);
+        if let Some(want) = self.way_to_prey(index) {
+            let blade = &mut self.mechs[index].blade;
+            blade.way = blade.way.turned_toward(want, turn);
+        }
+    }
+
+    /// Whom the blade goes into in this tick.
+    fn cut(&mut self, index: usize, strike: Strike, before: &[Vec3Fp]) {
+        let tuning = self.rigs[index].body;
+        let (reach, damage, impact, push, arc) = match strike {
+            Strike::Lunge => (LUNGE_CUTS, tuning.lunge_damage, tuning.lunge_impact, tuning.lunge_push, fp_int(200)),
+            Strike::Sweep => (tuning.sweep_reach, tuning.sweep_damage, tuning.sweep_impact, tuning.sweep_push, tuning.sweep_arc),
+        };
+        let damage = mul(damage, Fp::ONE + mul(self.mechs[index].blade.rush, tuning.blade_rush / 100));
+        let (edge, _) = cos_sin(crate::combat::degrees(arc / 2) as u16);
+        let side = self.side(index);
+        for victim in 0..self.crowd() {
+            let unit = self.unit(victim);
+            if unit.side == side || !unit.alive || self.mechs[index].blade.cut.contains(&(victim as u8)) {
+                continue;
+            }
+            let mech = &self.mechs[index];
+            // The way one has gone past the other in this tick, so that no speed is too high to connect.
+            let from = before[index] + Vec3Fp::up(fp_int(10)) - before[victim];
+            let way = (mech.position - before[index]) - (unit.position - before[victim]);
+            let Some(share) = touch(from, way, unit.size, reach) else { continue };
+            let gap = (unit.middle() - mech.middle()).flat();
+            let facing = if strike == Strike::Lunge { mech.blade.way.flat().normalized() } else { forward(mech.body_yaw) };
+            let near = gap.length() < ALL_ROUND + unit.size.radius;
+            if !(near || gap.normalized().dot(facing) >= edge) || !self.in_sight(mech.middle(), unit.middle()) {
+                continue;
+            }
+            if self.blades_meet(index, victim, before, share) {
+                return;
+            }
+            let away = -(from + way.scaled(share)).flat().normalized();
+            let at = edge_of(&unit, unit.middle() - Vec3Fp::ZERO.with_flat(away));
+            self.mechs[index].blade.cut.push(victim as u8);
+            // It is the way of the blade that throws them, more than where they stand.
+            let thrown = if strike == Strike::Lunge { facing } else { away };
+            self.sear(victim, index, Weapon::Blade, at, damage, impact, thrown.scaled(push));
+            let heavy = victim < self.mechs.len() || !self.is_troop(victim);
+            let relief = if heavy { tuning.blade_relief } else { tuning.blade_relief / 4 };
+            self.cool_blade(index, relief / 100);
+            if heavy {
+                let still = ticks(tuning.blade_stop);
+                if let Some(other) = self.mechs.get_mut(victim).filter(|other| other.alive()) {
+                    other.blade.still = still;
+                }
+                self.mechs[index].blade.still = still;
+            }
+            if strike == Strike::Lunge {
+                let mech = &mut self.mechs[index];
+                // Through and past, with some of the speed left. A light mech doesn't even slow it.
+                if heavy {
+                    // Back to where it touched, or it would hang there on the far side.
+                    mech.position = between(before[index], mech.position, share);
+                    mech.velocity = mech.blade.way.scaled(mul(tuning.lunge_speed, Fp::lit("0.3")));
+                    mech.blade.end_strike();
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Two mechs that strike at each other cut neither: the blades catch, and throw both back.
+    fn blades_meet(&mut self, index: usize, victim: usize, before: &[Vec3Fp], share: Fp) -> bool {
+        let tuning = self.tuning;
+        let Some(other) = self.mechs.get(victim) else { return false };
+        let met = [index, victim].map(|who| between(before[who], self.mechs[who].position, share));
+        let gap = met[1] - met[0];
+        let faces = gap.flat().normalized().dot(forward(other.body_yaw)) < 0;
+        if other.blade.strike.is_none() || !faces {
+            return false;
+        }
+        let apart = gap.flat().normalized();
+        let at = between(met[0], met[1], Fp::lit("0.5")) + Vec3Fp::up(fp_int(10));
+        for ((who, way), met) in [(index, -apart), (victim, apart)].into_iter().zip(met) {
+            self.cool_blade(who, tuning.blade_relief / 200);
+            let mech = &mut self.mechs[who];
+            mech.position = met;
+            mech.blade.end_strike();
+            mech.blade.wait = ticks(tuning.clash_wait);
+            mech.blade.still = ticks(tuning.blade_stop) * 2;
+            mech.velocity = mech.velocity.with_flat(way.scaled(tuning.clash_push));
+        }
+        self.tell(index, EventKind::Clash { with: victim, at });
+        true
+    }
+
+    /// A sweep takes whatever is made of metal out of the air. Light goes on through.
+    fn cut_down_shots(&mut self, index: usize) {
+        let reach = self.rigs[index].body.sweep_reach;
+        let (middle, side) = (self.mechs[index].middle(), self.side(index));
+        let ahead = forward(self.mechs[index].body_yaw);
+        let near = |at: Vec3Fp, going: Vec3Fp| {
+            // Where it is now, and where it will be by the next tick.
+            [at, at + going.per_tick()].into_iter().any(|at| {
+                let gap = at - middle;
+                gap.length() < reach && gap.flat().dot(ahead) > -ALL_ROUND
+            })
+        };
+        let mut stopped = Vec::new();
+        for (place, shot) in self.projectiles.iter().enumerate() {
+            let metal =
+                matches!(shot.weapon, Weapon::Missile | Weapon::Rocket | Weapon::Shell | Weapon::Cluster | Weapon::Bomblet);
+            if metal && self.side(usize::from(shot.owner)) != side && near(shot.position, shot.velocity) {
+                stopped.push(place);
+            }
+        }
+        for place in stopped.into_iter().rev() {
+            let shot = self.projectiles.remove(place);
+            self.tell(usize::from(shot.owner), EventKind::Burst { id: shot.id, weapon: shot.weapon, at: shot.position });
+        }
+        for drone in 0..self.drones.len() {
+            let Drone { owner, position, velocity, .. } = self.drones[drone];
+            if self.side(usize::from(owner)) != side && near(position, velocity) {
+                self.hurt_drone(drone, self.rigs[index].body.sweep_damage);
+            }
+        }
+    }
+
+    /// How far off the nearest enemy is that this mech could see.
+    pub fn nearest_foe(&self, index: usize) -> Option<Fp> {
+        let (middle, side) = (self.mechs[index].middle(), self.side(index));
+        let foes = self.units().filter(|(_, unit)| unit.alive && unit.side != side);
+        let near = foes.filter(|(_, unit)| self.in_sight(middle, unit.middle()));
+        near.map(|(_, unit)| (unit.middle() - middle).length()).min()
+    }
+
+    /// Whoever has raised a blade to lunge at this mech, or is on the way.
+    pub fn blade_after(&self, me: usize) -> Option<usize> {
+        self.mechs.iter().position(|mech| {
+            let after = mech.blade.target == Some(me as u8);
+            after && mech.blade.strike == Some(Strike::Lunge) && mech.alive()
+        })
+    }
+
+    /// Whether somebody's blade is about to come down on this mech.
+    pub(crate) fn about_to_be_cut(&self, me: usize) -> bool {
+        /// A dash before the wind-up is nearly over doesn't help: the lunge starts out after it.
+        const SOON: u16 = 3;
+        let (here, side) = (&self.mechs[me], self.side(me));
+        self.mechs.iter().enumerate().any(|(index, mech)| {
+            let after = mech.blade.target == Some(me as u8);
+            let near = || (mech.position - here.position).length() < fp_int(40);
+            let strikes = mech.blade.strike.is_some() && mech.blade.windup <= SOON;
+            mech.alive() && self.side(index) != side && strikes && (after || near())
+        })
+    }
+
+    /// Whether this core would do nothing for a mech that has its guns away.
+    pub(crate) fn core_needs_guns(&self, index: usize, kind: CoreKind) -> bool {
+        kind == CoreKind::Broadside && self.mechs[index].blade.open()
+    }
+}
+
+fn between(from: Vec3Fp, to: Vec3Fp, share: Fp) -> Vec3Fp {
+    from + (to - from).scaled(share)
+}
+
+/// The place on the outside of a body that is nearest to `at`.
+fn edge_of(unit: &Unit, at: Vec3Fp) -> Vec3Fp {
+    let out = (at - unit.position).flat().normalized().scaled(unit.size.radius);
+    Vec3Fp { y: at.y, ..unit.position }.with_flat(unit.position.flat() + out)
+}

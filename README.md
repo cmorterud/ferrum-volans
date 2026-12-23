@@ -44,6 +44,7 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
+| Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
 | Afterburner: hold to charge, let go to launch | E | RB |
 | Hover on and off, in the air | C | B |
 | Boost on and off | X | L3 |
@@ -52,7 +53,7 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Next arena | N | |
 | Pause, and the way back to the menu | Esc | Start |
 | Free camera, in free roam | P | D-pad up |
-| Hide everything but the picture | H | D-pad down |
+| Hide everything but the picture | H | D-pad down, with the free camera |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
 | Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
@@ -93,6 +94,26 @@ F2 panel says how long, and 0 is never.
 - The **laser cannon** glows for a moment before it fires. Dash on the flash.
 - **Plasma** comes in waves with gaps between the orbs.
 - Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can dash.
+
+### The firebrand
+
+Every mech has a blade in it, whatever it carries. Tab locks the guns on the hips, the armor swings open to let the engines
+breathe, and half a second later the blade catches fire.
+
+- With it out a mech is **half again as fast**, and its dash is stronger, cheaper and ready sooner. The energy fills up by half
+  as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.
+- **Left click lunges**: a short wind-up, and the mech flies at the locked enemy, or else at the nearest one within 130 m.
+  It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
+  it, and whoever hits nothing is left sliding for a moment.
+- **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
+  out of the air.
+- **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
+- **Two blades that meet** throw each other back, and neither cuts.
+- It **heats up** for as long as it burns, and is too hot to hold after ten seconds. Every full mech it cuts cools it by a fifth. Tab puts it
+  away in time. One that overheats goes out by itself, and the armor stays open for almost two seconds.
+
+The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
+of the F2 panel.
 
 ### Easy, normal and hard
 

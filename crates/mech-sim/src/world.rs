@@ -2,6 +2,7 @@
 
 use crate::arena::Arena;
 use crate::beam::Beam;
+use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
@@ -100,6 +101,26 @@ pub enum EventKind {
     /// This mech threw a shell high up, which will fall on this place: the newest of [`World::marked`].
     Lobbed {
         mount: u8,
+        at: Vec3Fp,
+    },
+    /// This mech began to stow its guns and open its armor, and then its blade lit up.
+    BladeDrawn,
+    BladeLit,
+    /// The blade went out, because it was put away or got too hot, and then the guns were back.
+    BladeOut {
+        overheated: bool,
+    },
+    BladeStowed,
+    /// It winds up for a strike, and then the blade comes down.
+    BladeRaised {
+        strike: Strike,
+    },
+    BladeSwung {
+        strike: Strike,
+    },
+    /// This mech's blade met another's at this place, and both were thrown back.
+    Clash {
+        with: usize,
         at: Vec3Fp,
     },
     /// This mech began to throw its flares.
@@ -262,9 +283,13 @@ impl World {
         let switches: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::SWITCH)).collect();
         let gates: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::GATES)).collect();
         let cores: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::CORE)).collect();
+        let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() {
+            if mech.alive() && mech.blade.still > 0 {
+                // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
+                mech.hang(input, &self.rigs[index].body);
+            } else if mech.alive() {
                 self.arena
                     .vents
                     .iter()
@@ -300,7 +325,7 @@ impl World {
         self.march();
         self.earth(&before);
         self.fire_guns();
-        let presses = Presses { switches, gates, cores };
+        let presses = Presses { switches, gates, cores, blades };
         self.fight(inputs, &presses, &before);
         self.judge();
         self.tick += 1;
@@ -322,8 +347,10 @@ impl World {
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
+        let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
         let counts = |group: &str| match group {
+            "blade" => blades,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased,
             "ice" => thin,
@@ -446,6 +473,7 @@ impl World {
                 chest,
                 fans,
                 core,
+                blade,
                 wards,
                 beam,
                 loadout,
@@ -479,6 +507,20 @@ impl World {
                 sum.fp(core.charge);
                 sum.add(i64::from(core.left));
                 sum.add(i64::from(core.molted));
+            }
+            if *blade != Blade::default() {
+                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, cut } = blade;
+                sum.add(*stance as i64);
+                sum.add(strike.map_or(-1, |strike| strike as i64));
+                sum.add(target.map_or(-1, i64::from));
+                for value in [shift, windup, left, wait, still] {
+                    sum.add(i64::from(*value));
+                }
+                sum.fp(*heat);
+                sum.fp(*rush);
+                sum.vec3(*way);
+                sum.add(cut.len() as i64);
+                cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

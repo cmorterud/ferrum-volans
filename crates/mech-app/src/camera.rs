@@ -114,6 +114,10 @@ fn follow(
         if let EventKind::Hit { weapon: Weapon::Blade, by: PLAYER, .. } | EventKind::Clash { with: PLAYER, .. } = event.kind {
             chase.trauma += 0.6;
         }
+        if let EventKind::BrokeAway { section } = event.kind {
+            let away = vec3(sim.world.sections()[section].at).distance(shown.position);
+            chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
+        }
         if event.mech != PLAYER {
             continue;
         }
@@ -155,7 +159,7 @@ fn follow(
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } => chase.trauma += 1.0,
-            EventKind::Destroyed { .. } => chase.trauma += 1.0,
+            EventKind::Destroyed { .. } | EventKind::GreatShotFired => chase.trauma += 1.0,
             _ => {}
         }
     }
@@ -166,6 +170,11 @@ fn follow(
     }
     if sim.world.beams.iter().any(|beam| usize::from(beam.owner) == PLAYER) {
         chase.trauma = chase.trauma.max(0.22);
+    }
+
+    if let Some(shot) = sim.world.mission.as_ref().map(|mission| mission.shot) {
+        let full = shot.charge.to_num::<f32>();
+        chase.trauma = chase.trauma.max(if shot.burning > 0 { 0.55 } else { 0.4 * full * full });
     }
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
@@ -244,13 +253,29 @@ fn follow(
     let surge = sim.surge(0.0);
     let passes = surge.runs.map_or(0.0, |ring| 0.5 * (1.0 - (ring - shown.position.xz().length()).abs() / 60.0).max(0.0));
     let rumble = rumble.max(passes).max(surge.gathers * 0.3 * (1.0 - shown.position.xz().length() / 700.0).max(0.2));
+    // And a ship that falls, more and more the lower it is.
+    let height = sim
+        .world
+        .mission
+        .as_ref()
+        .filter(|mission| mission.outcome.is_none())
+        .and_then(|mission| mission.fall)
+        .map(|fall| fall.height().to_num::<f32>());
+    let rumble = rumble.max(height.map_or(0.0, |height| 0.27 * ((170.0 - height) / 150.0).clamp(0.0, 1.0)));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
     // The mech's own back would hide its beam.
-    let aside = if mech.beam.is_some() { 1.0 } else { 0.0 };
+    let aside = if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) {
+        // The great shot is as wide as a street.
+        2.6
+    } else if mech.beam.is_some() {
+        1.0
+    } else {
+        0.0
+    };
     chase.aside += (aside - chase.aside) * ease(if aside > chase.aside { 5.0 } else { 2.0 });
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.

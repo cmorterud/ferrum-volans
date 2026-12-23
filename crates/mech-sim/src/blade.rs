@@ -139,11 +139,17 @@ impl World {
         }
     }
 
+    /// The great shot at the end of a mission takes the right hand, so there is no blade in it then.
+    pub fn needs_its_hand(&self, index: usize) -> bool {
+        index == 0 && self.has_great_shot()
+    }
+
     /// Everything about one mech's blade in one tick. `before` is where each unit was.
     pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
+        let needs_hand = self.needs_its_hand(index);
         let mech = &mut self.mechs[index];
-        let ready = mech.blade_ready(&tuning);
+        let ready = mech.blade_ready(&tuning) && !needs_hand;
         let staggered = mech.stagger_ticks > 0;
         let blade = &mut mech.blade;
         let part = |seconds: Fp| Fp::ONE / i32::from(ticks(seconds).max(1));
@@ -175,7 +181,7 @@ impl World {
                 let free = blade.strike.is_none();
                 if free && blade.heat == Fp::ONE {
                     self.stow_blade(index, tuning.blade_vent, true);
-                } else if free && pressed && !staggered {
+                } else if free && (pressed && !staggered || needs_hand) {
                     self.stow_blade(index, tuning.blade_stow, false);
                 } else if !staggered {
                     self.strike_out(index, input, before);

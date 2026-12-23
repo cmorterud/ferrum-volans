@@ -2,10 +2,13 @@
 //! sees, and then from one goal to the next. For tests and for scripted runs.
 
 use crate::bot::Bot;
-use crate::fixtures::FixtureKind;
+use crate::fixtures::{FixtureKind, nearly_on};
+use crate::loadout::Slot;
 use crate::math::{Fp, Vec3Fp, angle_of, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, look};
-use crate::mission::Objective;
+use crate::mission::{MissionKind, Objective};
+use crate::places::gravamen;
+use crate::props::PropKind;
 use crate::world::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,8 +43,18 @@ impl Pilot {
     pub fn think(&mut self, world: &World) -> Input {
         let Some(mission) = &world.mission else { return Input::default() };
         let mech = &world.mechs[0];
+        // It looks at what it has done.
+        if mission.kind == MissionKind::Perigee && mission.outcome.is_some() {
+            return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        }
+        if world.has_great_shot() {
+            return self.end_it(world);
+        }
         match mission.kind.goals()[mission.goal].objective {
+            Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
+            // Over it, so that it can be seen.
+            Objective::Catch(_) => self.burn_to(world, mission.heart + Vec3Fp::up(fp_int(330)), true),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
@@ -49,6 +62,9 @@ impl Pilot {
                 match near {
                     Some((index, fixture)) => {
                         let mut input = self.bot.fight(world, 0, first + index);
+                        if world.arena.space.is_some() {
+                            return input;
+                        }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
                         let whole = world.tuning_of(0).energy_max;
@@ -75,14 +91,7 @@ impl Pilot {
 
     fn cross(&mut self, world: &World) -> Input {
         let mech = &world.mechs[0];
-        let way = GATE - mech.position;
-        let straight = (yaw_of(way.flat()), i32::from(angle_of(way.flat().length(), way.y) as i16));
-        self.looks_in = self.looks_in.saturating_sub(1);
-        let mut buttons = Buttons::default();
         let burns = mech.burn_ticks > 0;
-        if !burns && mech.charge < Fp::ONE {
-            buttons = buttons.with(Buttons::AFTERBURNER);
-        }
         // Beside the gate and against the wall: out again, to come in straight.
         let missed = mech.position.z < GATE.z + fp_int(260) && mech.position.x.abs() > 45 && !burns;
         if missed {
@@ -91,15 +100,57 @@ impl Pilot {
             return Input { move_forward: 127, yaw: self.yaw, ..Input::default() };
         }
         // The last stretch is for lining up.
-        let close = mech.position.z < GATE.z + fp_int(420);
-        if close {
-            self.course = (0, 0);
+        self.burn_to(world, GATE, mech.position.z >= GATE.z + fp_int(420))
+    }
+
+    /// Through the ship from the stern to the bow.
+    fn fly_through(&mut self, world: &World) -> Input {
+        let at = world.mechs[0].position;
+        let next = gravamen::WAY.into_iter().find(|next| next.z < at.z - fp_int(24));
+        self.burn_to(world, next.unwrap_or(gravamen::WAY[5]), at.z > gravamen::WAY[0].z + fp_int(500))
+    }
+
+    /// Gathers for the great shot with its eyes on the heart, steps out of the way of what is about to burn, and
+    /// lets go when it is full.
+    fn end_it(&mut self, world: &World) -> Input {
+        let (mech, mission) = (&world.mechs[0], world.mission.as_ref().expect("it has the shot"));
+        let way = mission.heart + Vec3Fp::up(fp_int(75)) - (mech.position + Vec3Fp::up(fp_int(20)));
+        let most = turn_per_tick(fp_int(150));
+        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);
+        let pitch = i32::from(angle_of(way.flat().length(), way.y) as i16);
+        self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
+        let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        if mission.shot.charge < Fp::ONE {
+            input.buttons = input.buttons.with(Slot::RightHand.button());
+        }
+        input.move_right = if (world.tick / 100).is_multiple_of(2) { 127 } else { -127 };
+        self.looks_in = self.looks_in.saturating_sub(1);
+        if !self.stubborn && self.looks_in == 0 && mech.quick_cooldown == 0 && nearly_on(world, 0) {
+            self.looks_in = 50;
+            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+        }
+        input
+    }
+
+    /// Burns toward a place on its afterburner, and gets out of the way of what it sees if it `dodges`.
+    fn burn_to(&mut self, world: &World, goal: Vec3Fp, dodges: bool) -> Input {
+        let mech = &world.mechs[0];
+        let way = goal - mech.position;
+        let straight = (yaw_of(way.flat()), i32::from(angle_of(way.flat().length(), way.y) as i16));
+        self.looks_in = self.looks_in.saturating_sub(1);
+        let mut buttons = Buttons::default();
+        let burns = mech.burn_ticks > 0;
+        if !burns && mech.charge < Fp::ONE {
+            buttons = buttons.with(Buttons::AFTERBURNER);
+        }
+        if !dodges {
+            (self.course, self.slides) = ((0, 0), 0);
         }
         let mut side = self.slides;
         if side != 0 {
             buttons = buttons.with(Buttons::QUICK_BOOST);
         }
-        if burns && !close && !self.stubborn && self.looks_in == 0 {
+        if burns && dodges && !self.stubborn && self.looks_in == 0 {
             self.looks_in = REACTION;
             let courses = [0, 6, -6, 13, -13, 22, -22].into_iter().flat_map(|left| [0, 5, -4, 11].map(|up| (left, up)));
             let (cost, course) =
@@ -131,12 +182,16 @@ impl Pilot {
         let mut cost = Fp::from_num((course.0 - self.course.0).abs() + course.0.abs() + course.1.abs()) / 8;
         let line = ahead.scaled(speed * 3 / 2);
         if let Some((share, prop)) = world.arena.first_touch(&world.props, mech.middle(), line)
-            && prop.is_none()
+            && prop.is_none_or(|prop| world.arena.props()[prop].kind == PropKind::Section)
         {
             cost += fp_int(300) - share * 100;
         }
-        if mech.position.y + line.y > 260 {
+        let high = mech.position.y + line.y;
+        if if world.arena.space.is_some() { !(fp_int(120)..fp_int(800)).contains(&high) } else { high > 260 } {
             cost += fp_int(30);
+        }
+        if crate::fall::in_the_way(world, mech.middle(), line, fp_int(9)) {
+            cost += fp_int(200);
         }
         let Some(mission) = &world.mission else { return cost };
         let first = world.first_fixture();

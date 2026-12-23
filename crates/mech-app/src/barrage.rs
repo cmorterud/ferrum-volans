@@ -11,7 +11,7 @@ use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     places::cape::{Beam, Weather},
 };
-use mech_sim::{FixtureKind, Ray, TICKS_PER_SECOND, World};
+use mech_sim::{FixtureKind, Place, Ray, TICKS_PER_SECOND, World};
 
 /// Seconds a beam takes to close once it has burned.
 const CLOSES: f32 = 0.16;
@@ -81,25 +81,32 @@ impl Barrage {
         let me = world.unit(PLAYER);
         let (at, velocity) = (vec3(me.middle()), vec3(me.velocity));
         for (ray, to) in self.shown(part) {
-            let lamp = kind(world, ray) == Some(FixtureKind::Lamp);
+            let (from, lamp) = (start(world, ray, part), kind(world, ray) == Some(FixtureKind::Lamp));
             match ray.warning {
                 Some(left) => {
                     let left = left.to_num::<f32>();
-                    warn(ray, to, left, lamp, view, glow);
+                    warn(ray, from, to, left, lamp, view, glow);
                     if me.alive {
-                        foretell(ray, to, left, lamp, at, velocity, view, glow);
+                        foretell(ray, from, to, left, lamp, at, velocity, view, glow);
                     }
                 }
-                None => burn(ray, to, 1.0, lamp, world.tick, view, glow),
+                None => burn(ray, from, to, 1.0, lamp, world.tick, view, glow),
             }
         }
         for (ray, since) in &self.closing {
             let gone = ((world.tick - since) as f32 + part) / TICKS_PER_SECOND as f32;
             let left = (1.0 - gone / CLOSES).clamp(0.0, 1.0);
             let lamp = kind(world, ray) == Some(FixtureKind::Lamp);
-            burn(ray, vec3(ray.to), left, lamp, world.tick, view, glow);
+            burn(ray, start(world, ray, part), vec3(ray.to), left, lamp, world.tick, view, glow);
         }
     }
+}
+
+/// Where a beam begins. Some of the guns move.
+fn start(world: &World, ray: &Ray, part: f32) -> Vec3 {
+    let gun = ray.gun.checked_sub(world.first_fixture()).and_then(|gun| world.fixtures().get(gun));
+    let moves = gun.map_or(Vec3::ZERO, |gun| vec3(gun.velocity));
+    vec3(ray.from) - moves * (1.0 - part) / TICKS_PER_SECOND as f32
 }
 
 fn hot(lamp: bool) -> Vec3 {
@@ -134,8 +141,7 @@ fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glo
 }
 
 /// The line that shows where it will burn: thin while it follows its target, and bright once it stands still.
-fn warn(ray: &Ray, to: Vec3, left: f32, lamp: bool, view: &Transform, glow: &mut Quads) {
-    let from = vec3(ray.from);
+fn warn(ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, view: &Transform, glow: &mut Quads) {
     let line: Vec<Vec3> = along(from, to, view.translation).collect();
     let color = hot(lamp).extend(1.0);
     let near = 1.0 - left;
@@ -158,8 +164,17 @@ fn warn(ray: &Ray, to: Vec3, left: f32, lamp: bool, view: &Transform, glow: &mut
 
 /// Shows what of it matters to the player: where it will be when they get there, in a ring that closes until it
 /// burns, and for one that sweeps, how it will go across.
-fn foretell(ray: &Ray, to: Vec3, left: f32, lamp: bool, at: Vec3, velocity: Vec3, view: &Transform, glow: &mut Quads) {
-    let from = vec3(ray.from);
+fn foretell(
+    ray: &Ray,
+    from: Vec3,
+    to: Vec3,
+    left: f32,
+    lamp: bool,
+    at: Vec3,
+    velocity: Vec3,
+    view: &Transform,
+    glow: &mut Quads,
+) {
     let way = (to - from).normalize_or(Vec3::Z);
     // As long as a warning lasts is how far ahead of the player the guns aim.
     let ahead = at + velocity * left * if lamp { 2.5 } else { 1.25 };
@@ -203,8 +218,7 @@ fn ring(at: Vec3, radius: f32, view: &Transform, color: Vec4, glow: &mut Quads) 
 }
 
 /// The beam: a white middle in a color, as wide as what it hits. `left` closes it.
-fn burn(ray: &Ray, to: Vec3, left: f32, lamp: bool, tick: u32, view: &Transform, glow: &mut Quads) {
-    let from = vec3(ray.from);
+fn burn(ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, tick: u32, view: &Transform, glow: &mut Quads) {
     let line: Vec<Vec3> = along(from, to, view.translation).collect();
     // Every other tick it is a little wider.
     let flicker = 1.0 + 0.07 * ((tick * 5 + ray.gun as u32 * 3) as f32).sin();
@@ -226,6 +240,67 @@ fn burn(ray: &Ray, to: Vec3, left: f32, lamp: bool, tick: u32, view: &Transform,
     }
 }
 
+/// The great shot: light that gathers at the muzzle, and then the beam, as wide as a mech is tall.
+pub fn great_shot(world: &World, from: Vec3, part: f32, view: &Transform, glow: &mut Quads) {
+    let Some(mission) = &world.mission else { return };
+    let shot = &mission.shot;
+    let color = side(Team::Own).hot.extend(1.0);
+    let clock = (world.tick as f32 + part) / TICKS_PER_SECOND as f32;
+    if let Some((_, to, hits)) = shot.line {
+        let to = vec3(to);
+        // It opens at once, burns, and closes at the end.
+        let left = shot.burning as f32 / TICKS_PER_SECOND as f32;
+        let wide = (left / 0.25).min(1.0) * (1.0 + 0.09 * (clock * 47.0).sin() + 0.05 * (clock * 91.0).sin());
+        let line: Vec<Vec3> = along(from, to, view.translation).collect();
+        // Narrow at the muzzle, or it would hide all that is ahead.
+        let drawn = |half: f32, color: Vec4, glow: &mut Quads| {
+            let points: Vec<_> =
+                line.iter().map(|at| (*at, half * wide * (0.12 + at.distance(from) / 170.0).min(1.0), color)).collect();
+            glow.band(&points, 0.35, view);
+        };
+        drawn(62.0, color * 0.16, glow);
+        drawn(30.0, color * 0.7, glow);
+        drawn(13.0, Vec4::splat(7.0), glow);
+        // Knots of light run down it.
+        let long = from.distance(to).max(1.0);
+        for knot in 0..14 {
+            let share = (knot as f32 / 14.0 + clock * 1.9).fract();
+            if share * long > 90.0 {
+                glow.spot(from.lerp(to, share), 34.0 * wide, view, color * 0.8);
+            }
+        }
+        glow.spot(from, 11.0 * wide, view, color * 1.4);
+        glow.spot(from, 5.0 * wide, view, Vec4::splat(6.0));
+        if hits {
+            glow.spot(to, 130.0 * wide, view, color * 0.5);
+            glow.spot(to, 36.0 * wide, view, Vec4::splat(5.0));
+        }
+        return;
+    }
+    let full = shot.charge.to_num::<f32>();
+    if full <= 0.0 {
+        return;
+    }
+    let ready = full >= 1.0;
+    let beat = if ready { 1.0 + 0.16 * (clock * 26.0).sin() } else { 1.0 };
+    glow.spot(from, (2.5 + 9.0 * full) * beat, view, color * (0.5 + 0.9 * full));
+    glow.spot(from, (0.8 + 3.2 * full) * beat, view, Vec4::splat(3.0 + 4.0 * full));
+    // Light is drawn in from all round, faster and faster.
+    for spoke in 0..18 {
+        let turn = spoke as f32 * 2.399;
+        let run = (clock * (1.1 + 1.6 * full) + spoke as f32 * 0.37).fract();
+        let (sin, cos) = turn.sin_cos();
+        let out = view.right() * cos + view.up() * sin + view.forward() * (turn * 1.7).sin() * 0.6;
+        let (head, tail) = ((1.0 - run) * 34.0 + 2.0, (1.0 - run) * 34.0 + 5.0 + 9.0 * full);
+        let points = [(from + out * tail, 0.05, color * 0.0), (from + out * head, 0.3 + 0.3 * full, color * (0.3 + full) * run)];
+        glow.band(&points, 0.05, view);
+    }
+    // A thread shows where it will go.
+    let far = from + vec3(shot.way) * 2_600.0;
+    let line: Vec<Vec3> = along(from, far, view.translation).collect();
+    band(&line, 0.2 + 0.5 * full, 0.0008 + 0.0008 * full, color * (0.1 + 0.5 * full), view, glow);
+}
+
 /// The sea mirrors the beams that burn nearest to the camera.
 fn tell_the_sea(
     sim: Res<Sim>,
@@ -235,7 +310,7 @@ fn tell_the_sea(
     view: Single<&Transform, With<crate::camera::ChaseCamera>>,
     mut weather: ResMut<Weather>,
 ) {
-    if sim.world.mission.is_none() && weather.beams.is_empty() {
+    if sim.place() != Place::Cape {
         return;
     }
     weather.player = shown.player().position;

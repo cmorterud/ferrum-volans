@@ -118,7 +118,9 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
             let (heat, near) = (mech.blade.heat.to_num::<f32>(), rig.body.lunge_reach);
             let tells = mech.locked && sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= near);
             match mech.blade.stance {
-                Stance::Guns => (name, color, 1.0 - heat, mech.blade_ready(&rig.body), tells),
+                Stance::Guns => {
+                    (name, color, 1.0 - heat, mech.blade_ready(&rig.body) && !sim.world.needs_its_hand(PLAYER), tells)
+                }
                 // What is left before it is too hot to hold.
                 Stance::Drawn => (name, color.mix(&Color::srgb(1.0, 0.16, 0.08), heat * heat), 1.0 - heat, true, false),
                 Stance::Drawing | Stance::Stowing => (name, color, 1.0 - heat, false, false),

@@ -89,9 +89,12 @@ fn sky_at(d: vec3<f32>) -> vec3<f32> {
     return textureSampleLevel(sky, sky_sampler, uv, 0.0).rgb * 1.5;
 }
 
+// How far the camera has sunk into it, from 0 to 1.
+fn sunk() -> f32 { return smoothstep(clouds.top.x + 4.0, clouds.top.x - 12.0, view.world_position.y); }
+
 // Inside the cloud there is nothing to see but its own grey, and the flashes.
 fn within(color: vec3<f32>) -> vec3<f32> {
-    let deep = smoothstep(clouds.top.x + 4.0, clouds.top.x - 12.0, view.world_position.y);
+    let deep = sunk();
     let flash = lightning(view.world_position.xz, 1500.0);
     return mix(color, vec3(0.3, 0.27, 0.32) + vec3(0.6, 0.65, 1.1) * flash, deep);
 }
@@ -129,7 +132,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color = mix(color, sky_at(vec3(d.x, 0.0, d.z)), haze);
     var alpha = 1.0;
     if clouds.sun.w > 1.5 {
-        alpha = smoothstep(0.0, 1.0, in.uv.y + (fine.b - 0.5) * 1.1 * in.uv.y * (1.0 - in.uv.y) * 4.0);
+        alpha = (1.0 - sunk()) * smoothstep(0.0, 1.0, in.uv.y + (fine.b - 0.5) * 1.1 * in.uv.y * (1.0 - in.uv.y) * 4.0);
     }
     return vec4(within(color), alpha);
 }

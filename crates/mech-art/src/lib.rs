@@ -49,6 +49,7 @@ impl Plugin for ArtPlugin {
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
+            "models/tether.glb" "shaders/tether.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -61,6 +62,7 @@ impl Plugin for ArtPlugin {
             "textures/facade_color.png" "textures/facade_orm.png" "textures/road_color.png" "textures/lawn_color.png"
             "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/fire.png"
+            "textures/dusk.jpg" "textures/waves.png"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -79,6 +81,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::glacier::DuskMaterial>::default(),
             MaterialPlugin::<places::forge::StarMaterial>::default(),
             MaterialPlugin::<places::forge::HeatMaterial>::default(),
+            MaterialPlugin::<places::tether::TetherMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
@@ -87,10 +90,18 @@ impl Plugin for ArtPlugin {
         .init_resource::<loose::Loose>()
         .add_systems(
             Update,
-            (models::prepare, shadows::take_over, places::blow, places::drum::pull, places::refinery::burn, places::forge::burn),
+            (
+                models::prepare,
+                shadows::take_over,
+                places::blow,
+                places::tether::climb,
+                places::drum::pull,
+                places::refinery::burn,
+                places::forge::burn,
+            ),
         )
         .add_systems(PostUpdate, places::refinery::close_in)
-        .add_systems(PostUpdate, scars::upload);
+        .add_systems(PostUpdate, (scars::upload, places::tether::flow));
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));
         app.insert_resource(Shared(shared));

@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall] [drum] [refinery] [headlong] [forge]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall] [drum] [refinery] [headlong] [forge] [tether]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -135,7 +135,7 @@ def export(parts, path, reach, samples, grain, apart=False, groups=None, mech=()
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall", "drum", "refinery", "forge", "headlong"]
+    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall", "drum", "refinery", "forge", "tether", "headlong"]
     if "mech" in what:
         import mech
         reset()
@@ -181,6 +181,10 @@ if __name__ == "__main__":
         import forge
         reset()
         export(forge.build_parts(), out / "forge.glb", 12.0, 12, 0.12, apart=True)
+    if "tether" in what:
+        import tether
+        reset()
+        export(tether.build_parts(), out / "tether.glb", 12.0, 12, 0.12, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

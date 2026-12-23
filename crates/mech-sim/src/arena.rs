@@ -7,6 +7,7 @@ use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 use crate::melts::Melt;
 use crate::props::{self, Prop, PropState};
 use crate::storm::Storm;
+use crate::surge::Surge;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -130,11 +131,13 @@ pub enum Place {
     Glacier,
     /// A foundry that hangs beside a star.
     Forge,
+    /// A flooded plain round the foot of a cable to orbit.
+    Tether,
 }
 
 impl Place {
-    pub const ALL: [Self; 7] =
-        [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier, Self::Forge, Self::Headlong];
+    pub const ALL: [Self; 8] =
+        [Self::Colony, Self::Shipfall, Self::Drum, Self::Refinery, Self::Glacier, Self::Forge, Self::Tether, Self::Headlong];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -146,6 +149,7 @@ impl Place {
             Self::Refinery => "refinery",
             Self::Glacier => "glacier",
             Self::Forge => "forge",
+            Self::Tether => "tether",
         }
     }
 
@@ -156,7 +160,7 @@ impl Place {
     /// Whether it has room for a battle. One that hasn't is for duels.
     pub fn holds_battles(self) -> bool {
         match self {
-            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier | Self::Forge | Self::Headlong => true,
+            Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier | Self::Forge | Self::Tether | Self::Headlong => true,
             // Light mechs don't mind edges yet.
             Self::Refinery => false,
         }
@@ -171,6 +175,7 @@ impl Place {
             Self::Refinery => crate::places::refinery(),
             Self::Glacier => crate::places::glacier(),
             Self::Forge => crate::places::forge(),
+            Self::Tether => crate::places::tether(),
         }
     }
 }
@@ -181,6 +186,8 @@ pub enum Stuff {
     #[default]
     Metal,
     Ice,
+    /// Only ever the ground. It is shallow enough to stand in.
+    Water,
 }
 
 /// The ground is y = 0. The play area is a square around the middle.
@@ -208,6 +215,8 @@ pub struct Arena {
     pub storm: Option<Storm>,
     /// Channels and pools of molten metal.
     pub melts: Vec<Melt>,
+    /// The current that runs out over the ground now and then.
+    pub surge: Option<Surge>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
     /// Each side's starting place and the way it faces.
@@ -292,6 +301,7 @@ impl Arena {
             breach: None,
             storm: None,
             melts: Vec::new(),
+            surge: None,
             props: Vec::new(),
             spawns,
             grid,

@@ -304,6 +304,9 @@ impl World {
             let troop = &mut battle.troops[index];
             let (at, velocity, grounded) = (troop.position, &mut troop.velocity, &mut troop.grounded);
             self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, at, velocity, grounded));
+            if let Some(surge) = self.arena.surge {
+                surge.hop(self.tick, at, velocity, grounded);
+            }
             let ride = Ride::begin(&self.arena.lanes, troop.position, &mut troop.velocity);
             let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
             if let Some(breach) = &self.arena.breach {

@@ -50,6 +50,8 @@ pub enum EventKind {
     },
     /// That launch was let go just as its charge was full. It comes right after it.
     WellTimed,
+    /// It cut its engines at speed, to glide.
+    EnginesCut,
     /// An afterburner ended against something, losing this much speed.
     HitWall {
         speed: Fp,
@@ -505,6 +507,8 @@ impl World {
                 sway,
                 charging,
                 full_ticks,
+                gliding,
+                carried,
                 burst_ticks,
                 charge,
                 burn_ticks,
@@ -536,6 +540,7 @@ impl World {
                 jump_pressed,
                 ledge_grace,
                 climb_wait,
+                cut_wait,
                 regen_wait,
                 held,
             } = mech;
@@ -594,6 +599,9 @@ impl World {
                 sum.fp(*sway);
                 sum.add(i64::from(*full_ticks));
                 sum.add(i64::from(*burst_ticks));
+                sum.add(i64::from(*gliding));
+                sum.fp(*carried);
+                sum.add(i64::from(*cut_wait));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

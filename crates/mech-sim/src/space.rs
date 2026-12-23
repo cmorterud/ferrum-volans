@@ -219,11 +219,16 @@ impl Mech {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
         let going = self.velocity;
         if self.quick_ticks > 0 {
-            self.velocity = toward(going, self.dash_way().scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+            let speed = tuning.quick_speed.max(self.carried);
+            self.velocity = toward(going, self.dash_way().scaled(speed), per_tick(tuning.quick_accel));
             return;
         }
         if self.dash_ticks > 0 {
             self.velocity = self.dash(going, push, tuning, event);
+            return;
+        }
+        if self.gliding {
+            self.velocity = Self::glide(going, push, tuning.glide_brake / 3, tuning);
             return;
         }
         let top = if self.braced() {

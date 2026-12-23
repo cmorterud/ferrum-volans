@@ -274,3 +274,71 @@ fn a_dash_breaks_out_of_a_burn_and_goes_on_from_there() {
     assert!(world.mechs[0].burn_ticks == 0 && world.mechs[0].dash_ticks > 0);
     assert!(path.last().unwrap().0 < 1.0 - top(&world), "{:?}", path.last());
 }
+
+const CUT: Buttons = Buttons::AFTERBURNER;
+
+/// In the air at the end of a launch straight ahead, with the engines cut.
+fn glide() -> World {
+    let mut world = flat(1);
+    go(&mut world, Input { buttons: Buttons::JUMP, ..Input::default() }, 90);
+    go(&mut world, Input { buttons: CHARGE, ..Input::default() }, 56);
+    go(&mut world, Input::default(), 40);
+    go(&mut world, Input { buttons: CUT, ..Input::default() }, 1);
+    assert!(world.mechs[0].gliding && world.mechs[0].burn_ticks == 0 && world.mechs[0].boosting);
+    world
+}
+
+#[test]
+fn with_its_engines_cut_it_keeps_its_way_and_faces_any_other() {
+    let mut world = glide();
+    let before = world.mechs[0].velocity;
+    let energy = world.mechs[0].energy;
+    let path = go(&mut world, Input { yaw: 0x8000, ..Input::default() }, 60);
+    let mech = &world.mechs[0];
+    assert_eq!(mech.body_yaw, 0x8000, "it has turned right round");
+    assert!(path[59].1 > before.flat().length().to_num::<f64>() - 40.0 && path[59].0.abs() < 1.0, "{:?}", path[59]);
+    assert!(mech.gliding && mech.energy > energy + fp_int(20), "the engines rest: {} from {energy}", mech.energy);
+    assert!(mech.position.y > 20, "it hardly falls: {}", mech.position.y);
+}
+
+#[test]
+fn a_dash_out_of_a_glide_swings_all_of_its_speed_round() {
+    let mut world = glide();
+    let speed = world.mechs[0].velocity.length().to_num::<f64>();
+    go(&mut world, steer(127, 0, false), 30);
+    let path = go(&mut world, steer(127, 0, true), 14);
+    assert!(path[13].0 > speed - 30.0 && path[13].0 > 280.0, "{:?} from {speed}", path[13]);
+    assert!(!world.mechs[0].gliding);
+}
+
+#[test]
+fn a_glide_ends_by_itself_or_with_a_jump_and_never_starts_from_a_cruise() {
+    let mut world = flat(1);
+    go(&mut world, steer(0, 127, false), 120);
+    go(&mut world, Input { buttons: CUT, ..steer(0, 127, false) }, 2);
+    assert!(!world.mechs[0].gliding && world.mechs[0].charging, "there it winds up a launch");
+
+    let mut world = glide();
+    go(&mut world, Input { buttons: CUT, ..Input::default() }, 6);
+    go(&mut world, steer(0, 127, false), 30);
+    assert!(world.mechs[0].gliding && !world.mechs[0].charging, "a tap only cuts the engines");
+    go(&mut world, Input { buttons: Buttons::JUMP, ..Input::default() }, 1);
+    assert!(!world.mechs[0].gliding);
+
+    let mut world = glide();
+    go(&mut world, steer(0, 127, false), 60 * 14);
+    assert!(!world.mechs[0].gliding && world.mechs[0].boosting);
+    let boost = world.tuning.boost_speed.to_num::<f64>();
+    assert!((world.mechs[0].velocity.length().to_num::<f64>() - boost).abs() < 1.0);
+}
+
+#[test]
+fn a_launch_can_be_wound_up_in_a_glide_and_goes_where_it_looks() {
+    let mut world = glide();
+    let back = Input { yaw: 0x8000, ..Input::default() };
+    // The button is still down from cutting the engines.
+    let slowest = go(&mut world, Input { buttons: CHARGE, ..back }, 64).last().unwrap().1;
+    assert!(slowest > 260.0, "it braced itself: {slowest}");
+    let path = go(&mut world, back, 30);
+    assert!(path[29].1 < -330.0 && bursts(&world), "{:?}", path[29]);
+}

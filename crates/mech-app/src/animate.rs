@@ -467,6 +467,10 @@ fn hold(
     } else if mech.quick_ticks > 0 {
         forward = -quick.z * 0.42;
         right = quick.x * 0.42;
+    } else if mech.gliding {
+        // Nothing pushes: it hangs loose, whichever way it faces.
+        forward = -going.z / boost_speed * 0.06;
+        right = going.x / boost_speed * 0.06;
     } else if mech.dash_ticks > 0 {
         // Lying into it for as long as it burns, and further into a curve or a reversal.
         forward = -quick.z * 0.5 - push.z / 1_100.0;
@@ -597,6 +601,9 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
         (-quick - push / 900.0, 0.7 + 0.35 * turns + 0.25 * charge * charge)
     } else if mech.quick_windup > 0 {
         (-quick, 0.3)
+    } else if mech.gliding {
+        // Dark, but for what a charge draws in.
+        (back - Vec3::Y * 0.3, 0.4 * charge * charge)
     } else if mech.braced() {
         (back - Vec3::Y * 0.15, 0.15 + 0.5 * charge * charge)
     } else if in_space && !mech.grounded {

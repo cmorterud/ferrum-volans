@@ -190,6 +190,7 @@ impl Director {
             }
             // A second, brighter crack on top of the launch.
             EventKind::WellTimed => vec![place(Sound::Launch).level(0.7).pitch(1.5)],
+            EventKind::EnginesCut => vec![place(Sound::Vent).level(0.7).pitch(0.8)],
             EventKind::HitWall { speed } => vec![place(Sound::Crash).level((0.4 + float(speed) / 250.0).min(1.3))],
             EventKind::Burnout => only_mine(Sound::Burnout),
             EventKind::Recovered => only_mine(Sound::Recovered),
@@ -592,7 +593,8 @@ fn engine(world: &World, index: usize) -> EngineLevel {
         0.0
     };
     EngineLevel {
-        idle: 1.0,
+        // With its engines cut there is little but the air going by.
+        idle: if mech.gliding { 0.35 } else { 1.0 },
         burn: float(mech.thrust).clamp(0.0, 1.0).max(if mech.dashing() { 1.0 } else { 0.0 }),
         lift: if mech.climbing {
             1.0

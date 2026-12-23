@@ -371,6 +371,18 @@ pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
 }
 
+/// What a mech of long ago is made of now, for one of the names in its model, deep in frost. Seen from far away.
+pub fn long_dead(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
+    let color = match name {
+        "armor" | "bone" => Vec3::new(0.3, 0.36, 0.43),
+        "accent" | "hazard" => Vec3::new(0.2, 0.1, 0.095),
+        _ => Vec3::new(0.08, 0.095, 0.12),
+    };
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.0), ..default() };
+    let base = StandardMaterial { reflectance: 0.35, ..surface(&t.armor, color, 0.8, 0.3) };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+}
+
 /// A colony material for one of the names in the model.
 pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     // As colony.wesl has it.

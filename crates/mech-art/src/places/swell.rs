@@ -192,10 +192,10 @@ pub fn great_wave(long: f32, high: f32, seed: u32) -> Mesh {
         let share = step as f32 / steps as f32;
         let z = (share - 0.5) * long;
         // Highest in the middle, and jagged along the top.
-        let taper = (share * std::f32::consts::PI).sin().powf(0.55);
+        let taper = (share * std::f32::consts::PI).sin().max(0.0).powf(0.55);
         let tall = high * taper * (0.86 + 0.14 * sways[0].at(share * 7.0));
         // It breaks here before it does there.
-        let breaks = (0.72 + 0.55 * sways[1].at(share * 5.0)).clamp(0.0, 1.0) * taper;
+        let breaks = (0.85 + 0.5 * sways[1].at(share * 5.0)).clamp(0.0, 1.0) * taper;
         let bow = 0.32 * long * (share - 0.5).powi(2) + high * 0.22 * sways[2].at(share * 6.0);
         let drip = sways[3].at(step as f32 * 0.83);
         for row in 0..ROWS {
@@ -229,6 +229,9 @@ pub struct Parts {
 
 /// The most that the ice lies inside its blocks, or that an icicle hangs out of them.
 pub const DEEP: f32 = 3.0;
+
+/// How high the spray on its crest stands.
+pub const SPRAY: f32 = 5.0;
 
 /// A wave that fills three blocks, `long` from end to end. It runs along z and breaks toward +x.
 pub fn wave(parts: &Parts, long: f32, seed: u32) -> Mesh {
@@ -284,8 +287,13 @@ pub fn wave(parts: &Parts, long: f32, seed: u32) -> Mesh {
             if front && at.y < under + 3.0 {
                 place.y -= (quick * at.z * 3.4).max(0.0).min(DEEP);
             }
+            // Spray froze along the crest, too thin to stand on.
+            let crest = 1.0 - ((at.x - (lip.y - 3.0)) / 4.5).abs();
+            if crest > 0.0 && at.y > lip.z - 1.0 {
+                place.y += crest * (1.2 + 2.2 * quick.max(0.0) + 1.8 * sways[2].at(z * 0.31)).clamp(0.0, SPRAY);
+            }
             // The ends are broken off unevenly.
-            let edge = if step_along == 0 || step_along == steps { 1.2 * sways[2].at(at.y * 0.2 + at.x * 0.13).abs() } else { 0.0 };
+            let edge = if step_along == 0 || step_along == steps { DEEP * sways[2].at(at.y * 0.2 + at.x * 0.13).abs() } else { 0.0 };
             points.push(place.extend(z - z.signum() * edge));
         }
     }
@@ -322,10 +330,9 @@ mod tests {
         for seed in 0..5 {
             let mesh = wave(&PARTS, 110.0, seed);
             for p in read(&mesh, Mesh::ATTRIBUTE_POSITION) {
-                let outside = boxes.map(|(part, low)| p.xy().distance(p.xy().clamp(Vec2::new(part.x, low), Vec2::new(part.y, part.z))));
+                let outside = boxes.map(|(part, low)| p.xy().distance(p.xy().clamp(Vec2::new(part.x, low), Vec2::new(part.y, part.z + if p.x > part.y - 8.0 { SPRAY } else { 0.0 }))));
                 let off = outside.into_iter().fold(f32::INFINITY, f32::min);
                 assert!(off <= DEEP && p.z.abs() <= 55.0, "{p} stands {off} m out of its blocks");
-                assert!(p.y <= 56.001);
             }
         }
     }

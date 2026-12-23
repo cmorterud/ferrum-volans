@@ -53,14 +53,18 @@ fn blocked(p: vec3<f32>, d: vec3<f32>) -> f32 {
         let hi = max(a, b);
         let near = max(lo.x, max(lo.y, lo.z));
         let last = min(hi.x, min(hi.y, hi.z));
-        hit = max(hit, select(0.0, 1.0, last > max(near, 0.0)));
+        // Its edges are soft, more so the further off it is.
+        hit = max(hit, smoothstep(0.0, 0.08, (last - max(near, 0.0)) / max(near, 8.0)));
     }
     return hit;
 }
 
-// Cracks at one depth: `at` is where the line of sight gets there.
+// Cracks at one depth: `at` is where the line of sight gets there. Drawn this large they would be as
+// wide as roads, so only the middle of each is kept.
 fn sheet(at: vec2<f32>, size: f32, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
-    return textureSampleGrad(maps, maps_sampler, at / size, dx / size, dy / size).g;
+    let g = textureSampleGrad(maps, maps_sampler, at / size, dx / size, dy / size).g;
+    let far = clamp((length(dx) + length(dy)) * 0.35, 0.0, 1.0);
+    return mix(smoothstep(0.62, 0.98, g), g * 0.3, far);
 }
 
 @fragment
@@ -90,21 +94,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let drift = textureSampleGrad(maps, maps_sampler, wind * long, wx * long, wy * long).rgb;
         let near = textureSampleGrad(maps, maps_sampler, p.xz / 40.0, dx.xz / 40.0, dy.xz / 40.0).rgb;
         let combed = textureSampleGrad(maps, maps_sampler, wind * vec2(0.008, 0.06) + 0.37, wx * vec2(0.008, 0.06), wy * vec2(0.008, 0.06)).rgb;
-        let lies = drift.b * 1.15 + combed.r * 0.34 + near.r * 0.2 - 0.98;
+        let lies = drift.b * 1.15 + combed.r * 0.34 + near.r * 0.2 - 1.05;
         snow = smoothstep(0.0, 0.3, lies);
 
         // Looking down into it. Light bends as it goes in, so it never gets very slanted.
         let down = refract(-v, vec3(0.0, 1.0, 0.0), 1.0 / 1.31);
         let into = down.xz / max(-down.y, 0.3);
-        let top = sheet(p.xz + 11.0, 230.0, dx.xz, dy.xz);
-        let mid = sheet(p.zx + into.yx * 3.5, 96.0, dx.zx, dy.zx);
-        let low = sheet(p.xz + into * 10.0 + 57.0, 170.0, dx.xz, dy.xz);
+        let top = sheet(p.xz + 11.0, 420.0, dx.xz, dy.xz);
+        let mid = sheet(p.zx + into.yx * 3.5, 210.0, dx.zx, dy.zx);
+        let low = sheet(p.xz + into * 10.0 + 57.0, 330.0, dx.xz, dy.xz);
         let deep = textureSampleGrad(maps, maps_sampler, (p.xz + into * 16.0) / 310.0, dx.xz / 310.0, dy.xz / 310.0).b;
         let hair = near.g * smoothstep(420.0, 60.0, distance);
         color = CLEAR * (0.45 + 1.5 * deep * deep);
-        color += vec3(0.05, 0.14, 0.17) * low * 0.8;
-        color += vec3(0.12, 0.25, 0.29) * mid * 0.8;
-        let white = clamp(top * 0.95 + hair * 0.45, 0.0, 1.0);
+        color += vec3(0.03, 0.09, 0.115) * low * 0.7;
+        color += vec3(0.07, 0.17, 0.2) * mid * 0.7;
+        let white = clamp(top * 0.8 + hair * 0.16, 0.0, 1.0);
         color = mix(color, vec3(0.42, 0.54, 0.6), white * 0.85);
         color = mix(color, PALE, snow);
         // What the star sends into it comes back out blue.
@@ -112,9 +116,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         let bump = textureSampleGrad(bumps, maps_sampler, p.xz / 40.0, dx.xz / 40.0, dy.xz / 40.0).xyz * 2.0 - 1.0;
         let swell = textureSampleGrad(bumps, maps_sampler, wind * vec2(0.0021, 0.0065), wx * vec2(0.0021, 0.0065), wy * vec2(0.0021, 0.0065)).xyz * 2.0 - 1.0;
-        let tilt = bump.xy * mix(0.05, 0.5, snow) / (1.0 + distance * 0.004) + swell.xy * 0.035;
+        let tilt = bump.xy * mix(0.022, 0.5, snow) / (1.0 + distance * 0.004) + swell.xy * 0.018;
         n = normalize(vec3(tilt.x, 1.0, -tilt.y));
-        rough = mix(0.035 + 0.1 * white + 0.05 * combed.r, 0.8, snow);
+        rough = mix(0.02 + 0.12 * white + 0.04 * combed.r, 0.8, snow);
     } else {
         // A wave: ribs run up its face the way the water went.
         thin = in.color.g;
@@ -141,7 +145,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let to = select(sea.hole.xyz, sea.star.xyz, i == 0);
             let tint = select(vec3(1.0, 0.62, 0.34), vec3(0.6, 0.8, 1.0), i == 0);
             let through = 0.35 * max(dot(-n, to), 0.0) + 0.9 * pow(max(dot(-v, to), 0.0), 5.0);
-            light += through * tint * mix(vec3(0.004, 0.05, 0.07), vec3(0.16, 0.62, 0.66), thin * thin) * thin * clear * (1.0 - 0.7 * snow) * 1.1;
+            light += through * tint * mix(vec3(0.004, 0.05, 0.07), vec3(0.1, 0.46, 0.52), thin * thin) * thin * (0.25 + 1.1 * far.b * near.b + 0.4 * near.g) * (1.0 - 0.7 * snow) * 1.1;
         }
         rough = mix(0.16, 0.8, max(snow, near.g * 0.5));
     }
@@ -176,10 +180,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         r = normalize(r);
         let share = 0.02 + (max(1.0 - rough * 1.4, 0.02) - 0.02) * pow(1.0 - facing, 5.0);
         // Far off, bumps smaller than a pixel smear it out, mostly up and down.
-        let blur = rough * 0.45 + 0.05 * smoothstep(60.0, 900.0, distance);
+        let blur = rough * 0.4 + 0.022 * smoothstep(60.0, 900.0, distance);
         var seen = sky_at(r, vec2(blur * mix(0.25, 1.0, facing), blur)) + dust(r) * exp(-r.y * 13.0);
-        if sea.star.w < 0.5 && blocked(p + vec3(0.0, 0.05, 0.0), r) > 0.5 {
-            seen = vec3(0.01, 0.035, 0.045);
+        if sea.star.w < 0.5 {
+            seen = mix(seen, vec3(0.01, 0.035, 0.045), blocked(p + vec3(0.0, 0.05, 0.0), r));
         }
         out.color = vec4(out.color.rgb + seen * share * (1.0 - snow), 1.0);
     }

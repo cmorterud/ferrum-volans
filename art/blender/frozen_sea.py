@@ -20,7 +20,7 @@ INNER, OUTER = 2.7, 11.5
 YAW, HIGH = 6.0, 17.0
 ABOVE, ROLL = 10.0, -20.0
 STAR = (26.0, np.radians(200.0))
-STAR_SIZE = 1.9
+STAR_SIZE = 1.5
 SPIN = -1.0
 
 REACH, TURNS = 1.75, 3 * np.pi

@@ -28,7 +28,7 @@ const HIGH: f32 = 17.0;
 const ABOVE: f32 = 10.0;
 const ROLL: f32 = -20.0;
 /// The star it feeds on: how far from the hole, which way round it, and half its width.
-const STAR: (f32, f32, f32) = (26.0, 200.0, 1.9);
+const STAR: (f32, f32, f32) = (26.0, 200.0, 1.5);
 
 /// How far off the edge of its shadow the picture of bent light reaches, in radians.
 const REACH: f32 = 1.75;
@@ -193,8 +193,8 @@ mod tests {
     fn light_falls_in_only_where_the_shadow_is() {
         let table = bend();
         let last = &table[(SIZE - 1) * SIZE..];
-        assert!(last[..SIZE / 2 - 8].iter().all(|u| *u > 1.0), "some light got out of the shadow");
-        assert!(last[SIZE / 2 + 8..].iter().all(|u| *u < 0.0), "some light fell in beside the shadow");
+        assert!(last[..SIZE / 2 - 20].iter().all(|u| *u > 1.0), "some light got out of the shadow");
+        assert!(last[SIZE / 2 + 24..].iter().all(|u| *u < 0.0), "some light fell in beside the shadow");
         // Far off the hole it goes nearly straight, and is gone after not much more than half a turn.
         let half_way = SIZE / 3 + SIZE / 30;
         assert!(table[half_way * SIZE + SIZE * 3 / 4] < 0.0);

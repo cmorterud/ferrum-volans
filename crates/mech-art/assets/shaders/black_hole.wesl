@@ -148,7 +148,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let off = acos(clamp(dot(d, hole.star.xyz), -1.0, 1.0));
     let size = hole.star.w;
     let limb = sqrt(max(1.0 - (off / size) * (off / size), 0.0));
-    color += vec3(5.0, 6.6, 9.0) * smoothstep(size + px, size - px, off) * (0.4 + 0.6 * limb);
+    // Its face boils, too bright to see much of it.
+    let face = textureSampleLevel(gas, gas_sampler, (d.xy + d.zy) * 5.0 + vec2(globals.time * 0.002, 0.0), 1.0).g;
+    color += mix(vec3(0.7, 1.6, 4.6), vec3(3.4, 4.6, 6.6), limb) * smoothstep(size + px, size - px, off) * (0.35 + 1.3 * face * face);
     color += vec3(0.35, 0.55, 1.0) * (0.9 * exp(-off / size * 1.1) + 0.22 * exp(-off * 9.0));
 
     color += dust(d) * exp(-max(d.y, 0.0) * 13.0);

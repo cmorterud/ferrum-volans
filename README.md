@@ -124,6 +124,11 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   stands in them, about a tenth of its armor every second: jump over, quick boost across, or take a bridge. Every 26 seconds
   the ladle over the middle glows for three seconds and then **pours**. A wave of fire runs from there down every channel
   at 150 m/s, and burns whoever is lower than 26 m over one. The falling metal itself is worse.
+- **tether**: a flooded plain at sunset, round the foot of a cable to orbit. Launch between its legs, or stand on its
+  deck. The harbour round it has barges, cranes and a railway on stilts. Every 26 seconds a **surge** comes down
+  the cable. The water under the foot lights up for three seconds, and then a ring of current runs out over the whole
+  plain. It hurts and staggers whoever touches the water as it goes by. Jump over it, or stand on something. A
+  mech that boosts over the water throws up spray, which gives it away.
 
 ## Build a mech
 

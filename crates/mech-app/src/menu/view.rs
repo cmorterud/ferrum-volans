@@ -75,6 +75,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/forge.jpg"),
             card: include_bytes!("../../assets/places/forge-card.jpg"),
         },
+        Place::Tether => Showing {
+            name: "The Tether",
+            about: "A flooded plain under a cable to orbit. When the foot of it lights up, get off the water: a surge runs out over it.",
+            from: Vec3::new(300.0, 96.0, 800.0),
+            to: Vec3::new(30.0, 120.0, 0.0),
+            picture: include_bytes!("../../assets/places/tether.jpg"),
+            card: include_bytes!("../../assets/places/tether-card.jpg"),
+        },
     }
 }
 

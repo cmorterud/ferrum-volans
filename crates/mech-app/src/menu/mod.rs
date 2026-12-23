@@ -255,8 +255,9 @@ fn first_place(menu: Res<Menu>, designs: Res<Designs>, record: Res<Record>, mut 
 impl Menu {
     /// This kind of fight at the chosen place, against whoever was picked.
     fn begins(&self, fight: Fight, last: &Sim, designs: &Designs, record: &Record) -> Sim {
-        let beaten = self.rival.map_or(0, |ace| record.beaten(ace));
-        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(self.rival, beaten)
+        let ace = if fight == Fight::Duel { self.rival } else { Some(record.next()) };
+        let beaten = ace.map_or(0, |ace| record.beaten(ace));
+        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(ace, beaten)
     }
 
     pub fn is_open(&self) -> bool {
@@ -897,7 +898,7 @@ mod tests {
         play.tap(South);
         assert_eq!(play.row(), Row::Go);
         play.tap(South);
-        assert!(play.is_on() && play.sim().ace() == Some((Ace::Marrow, 0)));
+        assert!(play.is_on() && play.sim().ace().is_some_and(|rival| (rival.ace, rival.beaten) == (Ace::Marrow, 0)));
         assert_eq!(play.sim().world.level(1), Level::Normal, "an ace has the level that was picked");
         // Changing one's own mech doesn't send them away.
         let kestrel = crate::design::Design::find("kestrel").unwrap().loadout;

@@ -1,0 +1,38 @@
+# More of everything that falls.
+name = "Hard Rain"
+
+[parts]
+torso = "crucible"
+legs = "heron"
+engines = "dragonfly"
+right_hand = "sunspear"
+shoulders = "monsoon"
+left_hand = "chandelier"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+
+[paint]
+armor = "#d8dce6"
+accent = "#8d74c4"
+bone = "#6f7488"
+sensor = "#ffd1f4"
+flame = "#d9b8ff"
+shots = "#ead2ff"
+wear = 0.25
+finish = "pearl"
+
+[paint.shoulders]
+armor = "#8d74c4"
+
+[marks]
+name = "Merrin Gale"
+number = 7
+emblem = "moth"
+emblem_on = "both"
+color = "#e6e9f2"
+
+[extras]
+fins = "strakes"
+antennas = "whips"
+cloak = "tails"
+cloth = "#8d74c4"

@@ -1,0 +1,33 @@
+# You will hear it land. That is all you will hear.
+name = "Nobody Home"
+
+[parts]
+legs = "heron"
+engines = "dragonfly"
+right_hand = "bellringer"
+shoulders = "stampede"
+left_hand = "thresher"
+fitting_1 = "gyros"
+
+[paint]
+armor = "#1b1d1f"
+accent = "#2f5f5b"
+bone = "#3a3d3e"
+sensor = "#58d6c8"
+flame = "#2f7f86"
+shots = "#58d6c8"
+wear = 0.5
+weather = "soot"
+finish = "matte"
+
+[marks]
+name = "Hush"
+number = 0
+emblem = "owl"
+emblem_on = "both"
+color = "#3f7f7a"
+
+[extras]
+crest = "hood"
+cloak = "full"
+cloth = "#22302f"

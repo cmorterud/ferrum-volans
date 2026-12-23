@@ -86,6 +86,8 @@ pub struct Options {
     pub level: Option<mech_sim::Level>,
     /// Who is in the bot's place, in a duel.
     pub ace: Option<mech_sim::Ace>,
+    /// And how often they have been beaten, which says what they come in.
+    pub beaten: u32,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
     /// Starts in grey blocks, without loading the art.
@@ -109,7 +111,7 @@ fn usage() -> String {
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
-        "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces}] [--arena {arenas}] [--level {levels}]
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
@@ -149,6 +151,10 @@ impl Options {
                 "--level" => {
                     let level = args.next().and_then(|name| mech_sim::Level::named(&name));
                     options.level = Some(level.ok_or("--level needs one of: easy, normal, hard")?);
+                }
+                "--beaten" => {
+                    let times = args.next().and_then(|value| value.parse().ok());
+                    options.beaten = times.ok_or("--beaten needs how often the ace has been beaten before")?;
                 }
                 "--plain" => options.plain = true,
                 "--roam" => options.fight = sim::Fight::Roam,

@@ -113,16 +113,24 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 
 ### Rival aces
 
-A duel can also be against somebody with a name. Pick them in the row under the fights, or with `--ace marrow`:
+There are six rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
 
 | | How they fight | Colors |
 |---|---|---|
 | **Marrow** | Launches straight at you and past you, and shoots only from close by. After a charge there are nearly two seconds of nothing: that is the moment | Oxide red and bone, antlers |
 | **Odile Tarn** | Circles far off, always the same way round, and gives ground as soon as you come closer | Navy and yellow, a compass |
+| **Hush** | Stays behind something until everything is loaded, comes out, spends it all at once, and dashes back out of sight. Find them while they load | Soot and dull teal, an owl |
+| **Anneke Twice** | Does what you did about half a second ago, shots included. Do something that you can answer. If you do nothing for five seconds, they start by themselves | Black and white, an eclipse |
+| **Merrin Gale** | Hardly ever lands. When the tank is empty they have to, and stand there without a shot until it is nearly full | Violet and silver, a moth |
+| **Old Patience** | Walks up to you behind a shield and never shoots first. Every shot of yours has an answer, so make it one that counts | Deep green and brass, an hourglass |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
-their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten.
+their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten. The first of Anneke's is a copy
+of yours. `--beaten 2` with `--ace` shows the third.
+
+One of them also turns up in every battle and mission, a different one as you win and as they are beaten: in a battle some time after
+the first half minute, in a mission in place of the rival. Their name is over their mark, and once they are beaten they stay away until the next one.
 
 What is coloured breaks, and stays broken until a restart:
 

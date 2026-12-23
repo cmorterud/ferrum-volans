@@ -5,9 +5,9 @@
 use crate::Draw;
 use crate::aces::billing;
 use crate::design::Designs;
-use crate::sim::{Happened, Sim};
+use crate::sim::{Fight, Happened, Sim};
 use bevy::prelude::*;
-use mech_sim::{EventKind, TICKS_PER_SECOND};
+use mech_sim::{Ace, EventKind, TICKS_PER_SECOND};
 
 /// How long it is there, and how much of that it takes to fade, in ticks.
 const STAYS: u32 = 4 * TICKS_PER_SECOND as u32;
@@ -16,6 +16,8 @@ const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45
 
 /// Over what else there is to read, and out of the way of an ace who is being looked at.
 const TOP: Val = Val::Px(58.0);
+/// Under what each side has left, in a battle.
+const UNDER: Val = Val::Px(84.0);
 const LOW: Val = Val::Percent(76.0);
 
 /// The line for a side's first mech.
@@ -33,6 +35,8 @@ struct Arrived {
     last: u32,
     /// And that an ace got away at.
     left: Option<u32>,
+    /// The ace who did, or who was the last to arrive.
+    who: Option<Ace>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -68,11 +72,16 @@ fn announce(
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
-    let top = if sim.watching().is_some() { LOW } else { TOP };
+    let top = match sim.fight() {
+        _ if sim.watching().is_some() => LOW,
+        Fight::Battle { .. } => UNDER,
+        _ => TOP,
+    };
     names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
         arrived.left = None;
+        arrived.who = None;
     }
     arrived.last = now;
     for Happened(event) in happened.read() {
@@ -82,11 +91,21 @@ fn announce(
         if !matches!(event.kind, EventKind::Respawned) {
             continue;
         }
+        // An ace may come in place of any of them.
+        if sim.world.rival(event.mech).is_some() {
+            arrived.at[1] = Some(now);
+        }
         for side in (0..2).filter(|side| sim.fight().lead(*side) == event.mech) {
             arrived.at[side] = Some(now);
         }
     }
-    let ace = sim.ace().map(|(ace, _)| billing(ace));
+    // Whoever has got away for good is still named for a moment.
+    if let Some(rival) = sim.ace() {
+        arrived.who = Some(rival.ace);
+    } else if arrived.left.is_none_or(|left| left + STAYS < now) {
+        arrived.who = None;
+    }
+    let ace = arrived.who.map(billing);
     // The newest thing there is to say of an ace has both lines, since the player knows their own name.
     let said = match (&ace, arrived.at[1], arrived.left) {
         (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {

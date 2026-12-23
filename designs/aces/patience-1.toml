@@ -1,0 +1,34 @@
+# It walks. It has never been late.
+name = "The Long Wait"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "buttress"
+right_hand = "sunspear"
+shoulders = "hailstorm"
+left_hand = "floodgate"
+fitting_1 = "gyros"
+
+[paint]
+armor = "#1f4a33"
+accent = "#c79a3b"
+bone = "#3a3a30"
+sensor = "#ffcf5a"
+flame = "#ffb84a"
+shots = "#ffd98a"
+wear = 0.6
+weather = "dust"
+finish = "satin"
+
+[marks]
+name = "Old Patience"
+number = 60
+emblem = "hourglass"
+emblem_on = "both"
+color = "#c79a3b"
+
+[extras]
+skirts = "tassets"
+cloak = "half"
+cloth = "#5c4a22"

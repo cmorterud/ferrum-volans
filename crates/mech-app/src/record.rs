@@ -40,6 +40,12 @@ impl Record {
         self.aces.get(ace.id()).copied().unwrap_or(0)
     }
 
+    /// Whoever turns up in a battle or a mission: each of them in turn.
+    pub fn next(&self) -> Ace {
+        let met = self.wins + self.aces.values().sum::<u32>();
+        Ace::ALL[met as usize % Ace::ALL.len()]
+    }
+
     fn win(&mut self) {
         // Without a file nothing is kept.
         self.wins += u32::from(self.file.is_some());
@@ -100,8 +106,8 @@ fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMu
     for Happened(event) in happened.read() {
         let beaten = matches!(event.kind, EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER })
             && event.mech != PLAYER;
-        if let (EventKind::Withdrew { .. }, Some((ace, beaten))) = (event.kind, sim.ace()) {
-            record.beat(ace, beaten);
+        if let (EventKind::Withdrew { .. }, Some(rival)) = (event.kind, sim.ace()) {
+            record.beat(rival.ace, rival.beaten);
         }
         if beaten && sim.fight() == Fight::Duel && sim.world.is_mech(event.mech) {
             record.win();

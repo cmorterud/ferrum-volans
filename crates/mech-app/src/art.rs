@@ -343,21 +343,22 @@ fn rebuild(
     mut workshop: Workshop,
     mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
     mut fought: Local<Option<Fight>>,
-    mut guests: Local<Option<Ace>>,
+    mut guests: Local<Option<(Ace, Vec<usize>)>>,
 ) {
     let fight = sim.fight();
+    // Whatever an ace comes in is put together during the fight, so what takes long about it is done now, as the
+    // fight begins.
+    let coming = sim.to_come();
+    if sim.world.tick < 5 && *guests != coming {
+        for form in coming.iter().flat_map(|(ace, forms)| forms.iter().map(|form| &aces::mechs(*ace)[*form])) {
+            workshop.foresee(&form.kit(), &form.marks);
+        }
+        *guests = coming;
+    }
     if !designs.is_changed() && *fought == Some(fight) {
         return;
     }
     *fought = Some(fight);
-    // Whatever an ace comes back in is put together during the fight, so what takes long about it is done now, as
-    // the fight begins.
-    if let Some((ace, _)) = designs.guest.filter(|guest| *guests != Some(guest.0)) {
-        for design in aces::mechs(ace) {
-            workshop.foresee(&design.kit(), &design.marks);
-        }
-        *guests = Some(ace);
-    }
     for mech in bodies.iter().len()..sim.world.mechs.len() {
         recruit(&mut commands, root.0, &mut workshop, Made::of(&designs, fight, mech), mech);
     }

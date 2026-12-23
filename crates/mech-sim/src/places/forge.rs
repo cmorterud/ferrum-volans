@@ -19,6 +19,7 @@ const MIDDLE: &[Solid] = &[
     block(0, 0, 84, 120, 110, 230),
 ];
 
+/// Buildings of the same size as one of the colony's have the colony's model, black from smoke.
 const WORKS: &[Solid] = &[
     // A tower that holds up one end of the beam, with a gallery round it, and an arm of the ladle.
     block(150, 0, 56, 64, 0, 300),
@@ -50,12 +51,12 @@ const WORKS: &[Solid] = &[
     block(-430, 330, 104, 220, 50, 62),
     // Casting halls beside the pool.
     block(310, 110, 120, 80, 0, 62),
-    block(310, 110, 64, 44, 62, 96),
-    block(430, 150, 60, 60, 0, 40),
+    block(310, 110, 40, 40, 62, 136),
+    block(430, 150, 56, 56, 0, 60),
     // Roofs to climb by, on the left of the start.
-    block(-170, 350, 60, 60, 0, 18),
-    block(-240, 400, 60, 60, 0, 42),
-    block(-300, 460, 70, 70, 0, 72),
+    block(-170, 350, 60, 60, 0, 16),
+    block(-240, 400, 60, 60, 0, 34),
+    block(-300, 460, 60, 60, 0, 56),
     // Blocks of cast metal, still hot: cover in the open.
     block(-60, 260, 48, 12, 0, 13),
     block(-16, 344, 12, 44, 0, 13),
@@ -75,28 +76,27 @@ const WORKS: &[Solid] = &[
     block(-560, 480, 26, 26, 0, 170),
     block(640, 420, 26, 26, 0, 230),
     // Further out, with room to launch between.
-    block(760, 470, 150, 130, 0, 120),
-    block(780, 480, 80, 80, 120, 176),
-    block(900, 420, 80, 200, 0, 78),
-    block(560, 520, 90, 90, 0, 90),
-    block(-730, 420, 140, 140, 0, 150),
-    block(-700, 440, 70, 70, 150, 220),
-    block(-860, 180, 100, 160, 0, 104),
-    block(-650, 160, 80, 60, 0, 58),
-    block(-600, 780, 200, 110, 0, 110),
-    block(-560, 790, 80, 80, 110, 168),
+    block(770, 470, 120, 120, 0, 210),
+    block(900, 420, 70, 160, 0, 84),
+    block(560, 520, 90, 90, 0, 128),
+    block(-730, 420, 140, 100, 0, 150),
+    block(-710, 426, 70, 70, 150, 270),
+    block(-860, 180, 90, 90, 0, 170),
+    block(-650, 160, 56, 56, 0, 60),
+    block(-600, 780, 200, 60, 0, 64),
+    block(-560, 840, 56, 56, 0, 150),
     block(-300, 800, 90, 90, 0, 116),
     block(-300, 800, 64, 64, 116, 190),
     block(-300, 800, 36, 36, 190, 236),
-    block(-840, 820, 120, 120, 0, 230),
+    block(-840, 820, 80, 80, 0, 240),
     block(340, 760, 120, 80, 0, 62),
-    block(520, 820, 150, 130, 0, 120),
-    block(760, 780, 140, 140, 0, 150),
-    block(730, 760, 70, 70, 150, 220),
-    block(20, 780, 140, 40, 0, 40),
-    block(-110, 820, 60, 60, 0, 90),
-    block(310, 600, 60, 60, 0, 42),
-    block(-420, 540, 80, 60, 0, 58),
+    block(520, 820, 90, 90, 0, 170),
+    block(760, 780, 140, 100, 0, 150),
+    block(740, 780, 70, 70, 150, 270),
+    block(20, 780, 130, 40, 0, 26),
+    block(-110, 820, 56, 56, 0, 95),
+    block(310, 600, 60, 60, 0, 34),
+    block(-420, 500, 48, 130, 0, 44),
 ];
 
 const STACKS: &[Stack] = &[
@@ -115,8 +115,8 @@ const STACKS: &[Stack] = &[
     // In the rolling mill, to go straight through.
     stack(-430, 330, false, (2, 1, 2)),
     // On a roof, and further out.
-    Stack { x: -240, z: 400, on: 42, across: true, size: (2, 1, 2) },
-    Stack { x: 430, z: 150, on: 40, across: true, size: (2, 1, 1) },
+    Stack { x: -240, z: 400, on: 34, across: true, size: (2, 1, 2) },
+    Stack { x: 430, z: 150, on: 60, across: true, size: (2, 1, 1) },
     stack(640, 330, true, (3, 1, 3)),
     stack(560, 440, false, (3, 1, 2)),
     stack(-620, 300, false, (3, 1, 3)),

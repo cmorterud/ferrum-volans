@@ -25,7 +25,9 @@ def blocks():
     for numbers in re.findall(r"\bblock\(([^)]*)\)", "".join(lists)):
         _, _, wide, deep, bottom, top = (int(n) for n in numbers.split(","))
         found.add((wide, deep, top - bottom))
-    return sorted(found - {NO_MODEL})
+    # The rest are drawn with the colony's buildings, painted anew.
+    colony = {size[:3] for size in arena.blocks()}
+    return sorted(found - colony - {NO_MODEL})
 
 
 def smoke(p):

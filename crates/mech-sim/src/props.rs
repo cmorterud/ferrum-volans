@@ -21,6 +21,9 @@ pub enum PropKind {
     Crust,
     /// One leaf of a great gate. An afterburner goes through it.
     Gate,
+    /// A block of a ship's section. Nothing that anybody carries breaks it: it goes when its section does, and
+    /// that is up to the mission.
+    Section,
 }
 
 /// Something that breaks, as it stands when a game starts.
@@ -53,6 +56,7 @@ impl PropKind {
             Self::Barrier => tuning.barrier_armor,
             Self::Crust => tuning.crust_armor,
             Self::Gate => tuning.gate_armor,
+            Self::Section => Fp::MAX,
         }
     }
 
@@ -62,6 +66,7 @@ impl PropKind {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
             Self::Barrier | Self::Gate => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
+            Self::Section => Fp::MAX,
         }
     }
 }
@@ -140,7 +145,7 @@ impl World {
     /// Damages a prop with something moving at `way`, and says whether that broke it.
     pub(crate) fn hit_prop(&mut self, prop: usize, damage: Fp, at: Vec3Fp, way: Vec3Fp, by: usize) -> bool {
         let state = &mut self.props[prop];
-        if state.broken || damage <= 0 {
+        if state.broken || damage <= 0 || self.arena.props()[prop].kind == PropKind::Section {
             return false;
         }
         let armor = self.arena.props()[prop].kind.armor(&self.tuning);
@@ -184,7 +189,7 @@ impl World {
         for index in 0..self.props.len() {
             let Prop { kind, solid } = self.arena.props()[index];
             let state = self.props[index];
-            if state.broken || state.fuse > 0 || Some(index) == spared {
+            if state.broken || state.fuse > 0 || Some(index) == spared || kind == PropKind::Section {
                 continue;
             }
             let away = solid.closest(at) - at;
@@ -349,7 +354,7 @@ mod tests {
 
     #[test]
     fn every_prop_stands_on_something_and_in_nothing() {
-        for place in Place::ALL.into_iter().chain([Place::Cape]) {
+        for place in Place::ALL.into_iter().chain(Place::OF_MISSIONS) {
             check(&place.arena());
         }
     }

@@ -4,11 +4,15 @@
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     light::{NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshVertexBufferLayoutRef},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{AsBindGroup, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    render::render_resource::{
+        AsBindGroup, Extent3d, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
+        TextureFormat,
+    },
     shader::ShaderRef,
 };
 
@@ -38,6 +42,11 @@ impl Dice {
     }
 }
 
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Glow = 0,
@@ -47,6 +56,12 @@ pub enum Kind {
     Ring = 4,
     Beam = 5,
     Trail = 6,
+    /// The flash of a shot: a hot middle with spikes.
+    Star = 7,
+    /// Lightning from where it is let loose to that place plus its velocity. It jumps, and doesn't move.
+    Arc = 8,
+    /// A tongue of burning gas that opens out along its velocity, which is its length.
+    Jet = 9,
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +103,12 @@ pub struct Puff {
     /// Falls, for sparks and scraps.
     pub weight: f32,
 }
+
+/// More than this and the oldest go early, so that the heaviest fighting still draws in time.
+const MOST: usize = 2_600;
+/// How many times over smoke and fire may cover the screen. They are the dearest thing there is to
+/// draw, so when a fight fills the view with them, some of them thin out.
+const LAYERS: f32 = 5.0;
 
 struct Ribbon {
     points: Vec<Vec3>,
@@ -132,6 +153,10 @@ impl Ribbon {
 #[derive(Resource, Default)]
 pub struct Fx {
     pub now: f32,
+    /// Where it was last seen from.
+    eye: Vec3,
+    /// The share of all smoke and fire that goes undrawn, because there is too much of it to see through.
+    thinned: f32,
     ribbons: Vec<Ribbon>,
     sprites: Vec<Sprite>,
     puffs: Vec<Puff>,
@@ -176,7 +201,10 @@ impl Fx {
             return;
         }
         let length = bore * (2.5 + 19.0 * power);
-        let n = 46;
+        // Fewer from far away and end on, where they lie over each other. They are brighter to match.
+        let seen = (self.eye - at).normalize_or(Vec3::Y).cross(along).length();
+        let n = (46.0 * (0.3 + 0.7 * seen) * (70.0 / self.eye.distance(at).max(70.0)).max(0.3)).round() as i32;
+        let share = 46.0 / n as f32;
         let flick = 1.0 + 0.06 * (time * 91.0).sin() + 0.05 * (time * 57.0 + 1.0).sin();
         for i in 0..n {
             let t = i as f32 / n as f32;
@@ -186,8 +214,8 @@ impl Fx {
             let core = Vec3::new(2.6, 3.4, 5.2) * (1.0 - t * 1.6).max(0.0);
             let sheath = Vec3::new(3.4, 0.95, 0.2) * (0.35 + 0.65 * t) * (1.0 - t);
             let size = bore * (0.75 + 0.75 * t) * (0.45 + 0.55 * taper);
-            self.glow(p, size, (core * knots + sheath * 0.5) * power.powf(0.7) * 0.42);
-            self.glow(p, size * 2.1, sheath * power * 0.13);
+            self.glow(p, size, (core * knots + sheath * 0.5) * power.powf(0.7) * 0.42 * share);
+            self.glow(p, size * 2.1, sheath * power * 0.13 * share);
         }
         self.glow(at, bore * (2.0 + 3.0 * power), Vec3::new(3.0, 2.6, 2.6) * power * 0.7);
         self.glow(at, bore * (6.0 + 9.0 * power), Vec3::new(1.2, 0.5, 0.2) * power * 0.14);
@@ -209,28 +237,53 @@ impl Fx {
             seed: 0.0,
             weight: 0.0,
         };
-        self.puff(Puff {
-            kind: Kind::Glow,
-            life: 0.22,
-            size: Vec2::new(size * 5.0, size * 2.0),
-            color: Vec3::new(9.0, 6.0, 3.4),
-            hide: 0.0,
-            ..base
-        });
-        for _ in 0..16 {
+        let color = Vec3::new(5.0, 3.0, 1.4);
+        self.puff(Puff { kind: Kind::Glow, life: 0.16, size: Vec2::new(size * 2.9, size * 1.5), color, hide: 0.0, ..base });
+        // The first bright burst, over in a moment.
+        for _ in 0..4 {
             let d = dice.ball();
             self.puff(Puff {
-                at: at + d * size * 0.35,
-                velocity: d * size * 3.4,
-                life: dice.range(0.7, 1.7),
-                size: Vec2::new(size * 0.45, size * dice.range(0.8, 1.3)),
-                color: Vec3::splat(1.5),
-                hide: 0.95,
+                at: at + d * size * 0.2,
+                velocity: d * size * 3.0,
+                life: dice.range(0.3, 0.5),
+                size: Vec2::new(size * 0.4, size * dice.range(0.9, 1.15)),
+                color: Vec3::splat(1.35),
                 seed: dice.unit(),
                 ..base
             });
         }
-        for _ in 0..40 {
+        // Then clouds that burn from orange to black as they roll outward and climb.
+        for _ in 0..8 {
+            let d = (dice.ball() + Vec3::Y * 0.25).normalize_or(Vec3::Y) * dice.range(0.55, 1.0);
+            self.puff(Puff {
+                at: at + d * size * 0.3,
+                velocity: d * size * 3.6,
+                life: dice.range(0.7, 1.5),
+                size: Vec2::new(size * 0.3, size * dice.range(0.55, 0.9)),
+                color: Vec3::splat(0.95),
+                hide: 0.95,
+                seed: dice.unit(),
+                weight: -5.0,
+                ..base
+            });
+        }
+        for _ in 0..4 {
+            let d = dice.ball();
+            self.puff(Puff {
+                kind: Kind::Smoke,
+                born: born + dice.range(0.15, 0.4),
+                at: at + d * size * 0.7,
+                velocity: d * size * 0.7 + Vec3::Y * size * 0.35,
+                drag: 0.8,
+                life: dice.range(1.6, 2.8),
+                size: Vec2::new(size * 0.6, size * dice.range(1.0, 1.4)),
+                color: Vec3::splat(0.11),
+                hide: 0.6,
+                seed: dice.unit(),
+                ..base
+            });
+        }
+        for _ in 0..30 {
             let d = dice.ball().normalize_or_zero();
             self.puff(Puff {
                 kind: Kind::Streak,
@@ -247,9 +300,52 @@ impl Fx {
         }
     }
 
+    /// Leaves out what can't be seen, what is so near that it would only blind, and some of the smoke
+    /// and fire when there is too much.
+    fn thin(&mut self, sprites: &mut Vec<Sprite>, camera: &Transform, lens: &Projection, seconds: f32) {
+        let (tall, aspect) = match lens {
+            Projection::Perspective(lens) => ((lens.fov / 2.0).tan(), lens.aspect_ratio),
+            _ => (0.5, 1.6),
+        };
+        let (eye, ahead) = (camera.translation, camera.forward().as_vec3());
+        let cloud = |s: &Sprite| matches!(s.kind, Kind::Smoke | Kind::Fire);
+        let mut layers = 0.0;
+        let thinned = self.thinned;
+        sprites.retain_mut(|s| {
+            let off = s.at - eye;
+            let reach = match s.shape {
+                Shape::Along(tail, head) => tail.distance(head) / 2.0 + s.size,
+                _ => s.size * 1.5,
+            };
+            if off.dot(ahead) < -reach {
+                return false;
+            }
+            if !cloud(s) {
+                return true;
+            }
+            let near = smoothstep(0.5, 1.6, off.length() / s.size.max(0.01));
+            s.color.w *= near;
+            if s.color.w < 0.012 {
+                return false;
+            }
+            let high = s.size / (off.length().max(0.1) * tall);
+            layers += (high * high * std::f32::consts::FRAC_PI_4 / aspect).min(1.0);
+            // The same ones each frame, and they fade, so nothing flickers.
+            s.color.w *= smoothstep(0.0, 0.2, (s.seed * 7.13).fract() - thinned * 1.2 + 0.2);
+            s.color.w >= 0.012
+        });
+        let wanted = (1.0 - LAYERS / layers.max(LAYERS)).min(0.8);
+        self.thinned += (wanted - self.thinned) * (seconds * 9.0).min(1.0);
+        if self.thinned < 0.01 {
+            self.thinned = 0.0;
+        }
+    }
+
     fn live(&mut self) {
         let now = self.now;
         self.puffs.retain(|p| now < p.born + p.life);
+        let extra = self.puffs.len().saturating_sub(MOST);
+        self.puffs.drain(..extra);
         for i in 0..self.puffs.len() {
             let p = self.puffs[i];
             let a = now - p.born;
@@ -261,6 +357,8 @@ impl Fx {
             let at = p.at + p.velocity * far - Vec3::Y * 0.5 * p.weight * a * a;
             let grown = p.size.x + (p.size.y - p.size.x) * (1.0 - (1.0 - t).powi(3));
             let fade = 1.0 - t;
+            // Clouds roll over the ground instead of being cut off by it.
+            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire) { at.with_y(at.y.max(grown * 0.55)) } else { at };
             match p.kind {
                 Kind::Smoke => {
                     let show = p.hide * fade.powf(1.2) * (a * 9.0).min(1.0);
@@ -288,6 +386,15 @@ impl Fx {
                     p.seed,
                     t,
                 ),
+                Kind::Arc | Kind::Jet => {
+                    // Lightning is in another place every few frames.
+                    let seed = if p.kind == Kind::Arc { (p.seed + (a * 40.0).floor() * 0.37).fract() } else { p.seed };
+                    let shape = Shape::Along(p.at, p.at + p.velocity);
+                    self.push(p.kind, p.at, grown, shape, (p.color * fade).extend(p.hide * fade), seed, t);
+                }
+                Kind::Star => {
+                    self.push(p.kind, at, grown, Shape::Billboard(p.seed * 6.3), (p.color * fade).extend(0.0), p.seed, t)
+                }
                 _ => {
                     self.push(p.kind, at, grown, Shape::Billboard(0.0), (p.color * fade * fade).extend(p.hide * fade), p.seed, t)
                 }
@@ -300,6 +407,71 @@ impl Fx {
 pub struct FxMaterial {
     #[uniform(0)]
     sun: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    clouds: Handle<Image>,
+}
+
+/// One tile of cloud, with how it slopes across and down, and a softer one for bending the first.
+/// Working clouds out for every dot on the screen is what made big explosions slow.
+fn clouds() -> Image {
+    const SIZE: usize = 512;
+    let lattice = |x: usize, y: usize, seed: u32| {
+        let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);
+        h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+        h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+        ((h ^ (h >> 15)) >> 8) as f32 / 16_777_216.0
+    };
+    // Noise that comes round again after `cells`.
+    let noise = |x: usize, y: usize, cells: usize, seed: u32| {
+        let step = SIZE / cells;
+        let ease = |a: usize| {
+            let f = (a % step) as f32 / step as f32;
+            f * f * (3.0 - 2.0 * f)
+        };
+        let (i, j, u, v) = (x / step, y / step, ease(x), ease(y));
+        let at = |a: usize, b: usize| lattice((i + a) % cells, (j + b) % cells, seed);
+        at(0, 0).lerp(at(1, 0), u).lerp(at(0, 1).lerp(at(1, 1), u), v)
+    };
+    let places = (0..SIZE * SIZE).map(|i| (i % SIZE, i / SIZE));
+    let octaves = [(8, 0.5), (16, 0.27), (32, 0.15), (64, 0.1), (128, 0.06)];
+    let cloud: Vec<f32> = places
+        .clone()
+        .map(|(x, y)| octaves.iter().enumerate().map(|(seed, (cells, share))| noise(x, y, *cells, seed as u32) * share).sum())
+        .collect();
+    let mut level: Vec<[f32; 4]> = places
+        .map(|(x, y)| {
+            let n = cloud[y * SIZE + x];
+            let slope = |x: usize, y: usize| (cloud[(y % SIZE) * SIZE + x % SIZE] - n) * 2.0 + 0.5;
+            [n, slope(x + 6, y), slope(x, y + 6), noise(x, y, 8, 9)]
+        })
+        .collect();
+    let bytes = |level: &[[f32; 4]]| level.iter().flatten().map(|v| (v * 255.0).round() as u8).collect::<Vec<u8>>();
+    let extent = Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 };
+    let mut data = bytes(&level);
+    let mut image =
+        Image::new(extent, TextureDimension::D2, data.clone(), TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let mut size = SIZE;
+    while size > 1 {
+        size /= 2;
+        let of = |x: usize, y: usize| Vec4::from_array(level[y * size * 2 + x]);
+        level = (0..size * size)
+            .map(|i| (i % size * 2, i / size * 2))
+            .map(|(x, y)| ((of(x, y) + of(x + 1, y) + of(x, y + 1) + of(x + 1, y + 1)) / 4.0).to_array())
+            .collect();
+        data.extend(bytes(&level));
+    }
+    image.texture_descriptor.mip_level_count = SIZE.ilog2() + 1;
+    image.data = Some(data);
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    image
 }
 
 impl Material for FxMaterial {
@@ -347,7 +519,14 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
             nrm.push([0.0, 1.0, 0.0]);
             let end = if k < 2 { s.ends.x } else { s.ends.y };
             uv.push([if k == 0 || k == 3 { 0.0 } else { 1.0 }, end]);
-            uvb.push([s.kind as u32 as f32 + s.seed.fract().clamp(0.001, 0.99), s.age]);
+            // How many eighths of a meter over the ground it fades out in, so that the ground
+            // doesn't cut it off along a line.
+            let soft = if matches!(s.shape, Shape::Billboard(_)) {
+                (s.size * 0.5).min(if s.kind == Kind::Glow { 14.0 } else { 4.0 }) * 8.0
+            } else {
+                0.0
+            };
+            uvb.push([s.kind as u32 as f32 + s.seed.fract().clamp(0.001, 0.99), soft.floor() + s.age.clamp(0.0, 0.999)]);
             col.push(s.color.to_array());
         }
         idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
@@ -370,11 +549,17 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)]) -> Mesh {
 }
 
 /// The one mesh that every effect is drawn with, under `parent`.
-pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<FxMaterial>) {
+pub fn spawn(
+    commands: &mut Commands,
+    parent: Entity,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<FxMaterial>,
+    images: &mut Assets<Image>,
+) {
     commands.spawn((
         FxMesh,
         Mesh3d(meshes.add(mesh_of(&[]))),
-        MeshMaterial3d(materials.add(FxMaterial { sun: crate::sky::sun().extend(0.0) })),
+        MeshMaterial3d(materials.add(FxMaterial { sun: crate::sky::sun().extend(0.0), clouds: images.add(clouds()) })),
         NoFrustumCulling,
         NotShadowCaster,
         NotShadowReceiver,
@@ -385,19 +570,24 @@ pub fn spawn(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>,
 /// Turns this frame's sprites into the mesh, farthest first.
 pub fn draw(
     mut fx: ResMut<Fx>,
-    camera: Single<&Transform, With<Camera3d>>,
+    time: Res<Time>,
+    camera: Single<(&Transform, &Projection), With<Camera3d>>,
     mesh: Single<&Mesh3d, With<FxMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     fx.live();
+    let (camera, lens) = *camera;
     let eye = camera.translation;
+    fx.eye = eye;
     let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
     // The sun itself.
     let far = eye + crate::sky::sun() * 30_000.0;
     fx.glow(far, 620.0, Vec3::new(60.0, 54.0, 44.0));
     fx.glow(far, 3600.0, Vec3::new(1.1, 0.85, 0.6));
     let mut quads: Vec<([Vec3; 4], Sprite)> = Vec::with_capacity(fx.sprites.len());
-    for s in std::mem::take(&mut fx.sprites) {
+    let mut sprites = std::mem::take(&mut fx.sprites);
+    fx.thin(&mut sprites, camera, lens, time.delta_secs());
+    for s in sprites {
         let (a, b) = match s.shape {
             Shape::Billboard(r) => {
                 let (sn, cs) = r.sin_cos();

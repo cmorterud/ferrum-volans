@@ -443,6 +443,14 @@ impl Mech {
             self.move_flat(stick, tuning, &mut event);
             self.move_up_or_down(input, tuning, &mut event);
         }
+        // A dash gets out of anything, this too.
+        if let Some(step) =
+            self.blade.steps_in().filter(|_| self.quick_ticks == 0 && self.dash_ticks == 0 && self.burn_ticks == 0)
+        {
+            let way = step.normalized();
+            let aside = self.velocity - way.scaled(self.velocity.dot(way));
+            self.velocity = step + aside.scaled(Fp::lit("0.85"));
+        }
         self.throw_off_aim(before, tuning);
         self.heat_engines(tuning, &mut event);
 

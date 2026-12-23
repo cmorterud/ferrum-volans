@@ -104,6 +104,12 @@ impl Fight {
         Role { side: mech / full, place: mech % full }
     }
 
+    /// Whether there is such a full mech. Those drawn for a battle are still there in a smaller fight after it, for
+    /// the next battle, and have no role until then.
+    pub fn has(self, mech: usize) -> bool {
+        mech < self.crew().max(CREW)
+    }
+
     /// The place in the simulation of the mech that a side's picked design is for.
     pub fn lead(self, side: usize) -> usize {
         if let Self::Battle { full, .. } = self { side * usize::from(full) } else { side }
@@ -603,6 +609,14 @@ mod tests {
         assert!(!sim.refit(&[kestrel, gunsmith]));
         assert!(sim.refit(&[gunsmith, gunsmith]) && sim.fight() == Fight::BATTLE);
         assert_eq!(lead(&sim, 0), gunsmith);
+    }
+
+    #[test]
+    fn every_mech_that_a_fight_has_is_on_one_of_the_two_sides() {
+        let fights = Fight::ALL.into_iter().chain(MissionKind::ALL.map(Fight::Mission));
+        for fight in fights {
+            assert!((0..Fight::BATTLE.crew()).all(|mech| fight.has(mech) == (fight.role(mech).side < 2)), "{}", fight.name());
+        }
     }
 
     #[test]

@@ -189,12 +189,13 @@ const AFTERSHOCK: &[Goal] = &[
         objective: Objective::Destroy(FixtureKind::Ankle),
         order: "BREAK THREE OF ITS LEGS",
         spare: 3,
-        gap: Some(105),
+        gap: Some(58),
+        mends: false,
         ..PLAIN
     },
-    Goal { objective: Objective::Destroy(FixtureKind::Lock), order: "CLIMB IT AND BREAK THE LOCKS", gap: Some(130), ..PLAIN },
-    Goal { objective: Objective::Board, order: "DROP IN THROUGH THE TOP", gap: Some(130), ..PLAIN },
-    Goal { objective: Objective::Destroy(FixtureKind::Furnace), order: "PUT OUT ITS FURNACE", gap: Some(170), ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Lock), order: "CLIMB IT AND BREAK THE LOCKS", gap: Some(48), ..PLAIN },
+    Goal { objective: Objective::Board, order: "DROP IN THROUGH THE TOP", gap: Some(48), mends: false, ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Furnace), order: "PUT OUT ITS FURNACE", gap: Some(75), ..PLAIN },
     Goal { objective: Objective::GetClear, order: "GET OUT OF THERE", tanks: true, ..PLAIN },
 ];
 

@@ -113,19 +113,41 @@ impl Pilot {
                 let out = if joint.position.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
                 let (cos, sin) = cos_sin((world.tick * 60) as u16);
                 let off = Vec3Fp::new(out * 90 + cos * 40, Fp::ZERO, sin * 90);
-                (Vec3Fp { y: Fp::ZERO, ..joint.position + off }, joint.muzzle())
+                let to = joint.position + off;
+                // Over one that lies in its way.
+                let lies = |at: Fp| at > feet.z.min(to.z) - fp_int(60) && at < feet.z.max(to.z) + fp_int(60);
+                let blocked = giant.spars.iter().any(|spar| spar.fell && spar.foot.x * out > 0 && lies(spar.foot.z));
+                (Vec3Fp { y: if blocked { fp_int(44) } else { Fp::ZERO }, ..to }, joint.muzzle())
             }
             1 => {
                 let Some(lock) = nearest(FixtureKind::Lock) else { return Input::default() };
                 let own = giant.frame.own(lock.position);
                 let off =
                     if own.y > 10 { Vec3Fp::new(own.x.signum() * 55, fp_int(16), Fp::ZERO) } else { Vec3Fp::ints(40, 14, 40) };
-                (giant.frame.place(own + off), lock.muzzle())
+                let here = giant.frame.own(feet);
+                let to = if here.y < -110 && here.x.abs() < 135 {
+                    // Out from under it first.
+                    Vec3Fp::new(here.x.signum() * 160, here.y, here.z)
+                } else if own.y > 10 && here.x * own.x < 0 && here.x.abs() < 100 {
+                    // On the other side of the keep: over its top.
+                    let to = if here.y < 138 { here } else { own + off };
+                    Vec3Fp { y: fp_int(146), ..to }
+                } else {
+                    own + off
+                };
+                (giant.frame.place(to), lock.muzzle())
             }
             2 => {
-                let hatch = giant.openings()[0];
-                let over = (hatch - feet).flat().length() < 14;
-                (if over { giant.frame.place(Vec3Fp::ints(0, -115, -90)) } else { hatch + Vec3Fp::up(fp_int(12)) }, hatch)
+                let (hatch, here) = (giant.openings()[0], giant.frame.own(feet));
+                let to = if (hatch - feet).flat().length() < 14 {
+                    giant.frame.place(Vec3Fp::ints(0, -115, -90))
+                } else if here.y < -15 && here.x.abs() < 150 {
+                    // It fell off, and is under it.
+                    giant.frame.place(Vec3Fp::new(here.x.signum() * 165, here.y, here.z))
+                } else {
+                    hatch + Vec3Fp::up(fp_int(12))
+                };
+                (to, hatch)
             }
             3 => {
                 let Some(furnace) = nearest(FixtureKind::Furnace) else { return Input::default() };
@@ -157,6 +179,12 @@ impl Pilot {
                 }
             }
         };
+        // Out from under a shoe before anything else.
+        let shoe = giant.spars.iter().find(|spar| {
+            spar.broke.is_none() && spar.swing > 0 && spar.swing < 110 && (spar.to - feet).flat().length() < 62 && feet.y < 100
+        });
+        let shoe = shoe.filter(|_| !self.stubborn);
+        let to = if let Some(spar) = shoe { feet + Vec3Fp::ZERO.with_flat((feet - spar.to).flat().normalized().scaled(fp_int(60))) } else { to };
         let way = look_at - (feet + Vec3Fp::up(fp_int(9)));
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(240)));
         self.pitch = angle_of(way.flat().length(), way.y) as i16;
@@ -184,9 +212,7 @@ impl Pilot {
             if inside && giant.beams().is_some() {
                 up |= !giant.high && feet.y < giant.frame.place(Vec3Fp::ints(0, -98, 0)).y;
             }
-            // Out from under a shoe.
-            let under = giant.spars.iter().filter(|spar| spar.swing > 0 && spar.swing < 70);
-            if under.into_iter().any(|spar| (spar.to - feet).flat().length() < 52 && feet.y < 100) && world.tick % 20 < 3 {
+            if shoe.is_some_and(|spar| spar.swing < 70) && world.tick % 20 < 3 {
                 buttons = buttons.with(Buttons::QUICK_BOOST);
             }
         }

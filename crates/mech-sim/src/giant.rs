@@ -159,7 +159,8 @@ impl Spar {
         if self.fell {
             return false;
         }
-        let turned = |tip: Fp| cos_sin((tip * 65_536 / 360).to_num::<i32>() as u16);
+        // A whole turn is 65,536 parts, as many as one degree has bits.
+        let turned = |tip: Fp| cos_sin((tip.to_bits() / 360) as u16);
         let (_, sin) = turned(self.tip);
         self.tips += per_tick(mul(sin.max(Fp::lit("0.05")), fp_int(9)));
         self.tip += per_tick(self.tips);

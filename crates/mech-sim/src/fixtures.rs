@@ -492,7 +492,11 @@ impl World {
         }
         let wanted = mission.kind.goals().get(mission.goal).is_some_and(|goal| goal.objective == Objective::Destroy(kind));
         if wanted && self.mechs[0].alive() {
-            self.mechs[0].armor = (self.mechs[0].armor + self.tuning.target_repair).min(self.rigs[0].body.armor_max);
+            let more = match kind {
+                FixtureKind::Ankle | FixtureKind::Lock => self.tuning.giant_repair,
+                _ => self.tuning.target_repair,
+            };
+            self.mechs[0].armor = (self.mechs[0].armor + more).min(self.rigs[0].body.armor_max);
         }
         self.tell(victim, EventKind::Destroyed { by });
     }

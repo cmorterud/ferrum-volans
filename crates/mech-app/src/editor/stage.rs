@@ -1,6 +1,7 @@
 //! Where the mech stands while it is worked on, and where it is looked at from.
 
-use super::{Editor, open};
+use super::photo::Photo;
+use super::{Editor, Mark, open};
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::sim::{Sim, vec3};
@@ -60,6 +61,16 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
     }
 }
 
+/// The same for a mark.
+fn close(mark: Mark) -> [f32; 4] {
+    match mark {
+        Mark::Number => [40.0, 8.0, 20.0, 13.0],
+        Mark::Name => [14.0, 4.0, 15.0, 12.5],
+        Mark::Emblem => [30.0, 8.0, 23.0, 12.5],
+        Mark::Victories => [72.0, 6.0, 22.0, 10.0],
+    }
+}
+
 fn orbit(
     time: Res<Time<Real>>,
     editor: Res<Editor>,
@@ -67,12 +78,12 @@ fn orbit(
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut view: Local<View>,
 ) {
-    let [yaw, pitch, distance, height] = best(editor.slot());
+    let [yaw, pitch, distance, height] = editor.mark().map_or_else(|| best(editor.slot()), close);
     let goal = View {
         yaw: yaw.to_radians() + editor.orbit.x,
         pitch: (pitch.to_radians() + editor.orbit.y).clamp(-STEEPEST, STEEPEST),
         distance: distance * editor.zoom,
-        height,
+        height: height + editor.pose().height(),
     };
     // Straight there the first time, and then smoothly.
     let share = if view.distance == 0.0 { 1.0 } else { 1.0 - (-7.0 * time.delta_secs()).exp() };
@@ -88,9 +99,11 @@ fn orbit(
     let mut at = middle + stage.turn * way * view.distance;
     at.y = at.y.max(stage.at.y + 1.2);
     *place = Transform::from_translation(at).looking_at(middle, Vec3::Y);
-    // The list on the right is wider than the one on the left.
-    let aside = place.right() * view.distance * 0.05;
-    place.translation += aside;
+    if editor.photo == Photo::None {
+        // The list on the right is wider than the one on the left.
+        let aside = place.right() * view.distance * 0.05;
+        place.translation += aside;
+    }
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = LENS.to_radians();
     }

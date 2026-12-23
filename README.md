@@ -163,7 +163,9 @@ A mech is a part or weapon in each of eight slots, and room for two small fittin
 Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
 left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
 and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
-Left turns to the page with the paint, which goes on the whole mech or on one part of it by itself.
+Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
+marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
+and it is shown when the mech arrives. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
 `Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
@@ -238,6 +240,15 @@ strikes whoever is near. From then on the mech is lighter, faster and easier to 
 | `weather` | What the wear leaves: `dry`, `rust`, `soot`, `frost` or `dust` |
 
 `[paint.head]`, `[paint.right_hand]` and so on take the same for one part, over what `[paint]` says.
+
+| In `[marks]` | What it takes |
+| --- | --- |
+| `number` | From 0 to 99 |
+| `name` | Up to 16 letters, digits and any of `- . ' & / +`. `""` paints it over |
+| `emblem` | `lionfish`, `anvil`, `comet`, `eclipse`, `hare`, `spade`, `bolt`, `wrenches`, `lighthouse`, `breaker`, `beetle`, `hourglass`, `owl`, `compass`, `serpent`, `summit`, `lantern`, `fluke`, `antlers`, `moth` or `none` |
+| `emblem_on` | `shoulders`, `chest` or `both` |
+| `color` | What all of them are painted in |
+| `victories` | `false` leaves the marks for wins off. The wins themselves are in `garage/record.toml` |
 
 ## Tune it
 

@@ -1,0 +1,127 @@
+//! The name of a mech that has one, in large letters for a moment as it arrives: at the start of a fight, and
+//! whenever it comes back. A mech without a name comes without a word.
+
+use crate::Draw;
+use crate::design::Designs;
+use crate::sim::{Happened, Sim};
+use bevy::prelude::*;
+use mech_sim::{EventKind, TICKS_PER_SECOND};
+
+/// How long it is there, and how much of that it takes to fade, in ticks.
+const STAYS: u32 = 4 * TICKS_PER_SECOND as u32;
+const FADES: u32 = TICKS_PER_SECOND as u32;
+const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45, 0.32)];
+
+/// The line for a side's first mech.
+#[derive(Component)]
+struct Line(usize);
+
+/// The tick that the first mech of each side arrived at.
+#[derive(Default)]
+struct Arrived {
+    at: [Option<u32>; 2],
+    last: u32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, build).add_systems(Update, announce.in_set(Draw::Hud));
+}
+
+fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+    let stencil = fonts.add(Font::from_bytes(include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf").to_vec()));
+    let column = Node {
+        position_type: PositionType::Absolute,
+        top: percent(15),
+        width: percent(100),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(2),
+        ..default()
+    };
+    commands.spawn(column).with_children(|column| {
+        for (side, size) in [58.0, 27.0].into_iter().enumerate() {
+            let font = TextFont { font: stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
+            let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::NONE };
+            column.spawn((Line(side), Text::default(), font, shadow, TextColor(Color::NONE)));
+        }
+    });
+}
+
+fn announce(
+    sim: Res<Sim>,
+    designs: Res<Designs>,
+    mut happened: MessageReader<Happened>,
+    mut arrived: Local<Arrived>,
+    mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
+) {
+    let now = sim.world.tick;
+    if now < arrived.last || arrived.last == 0 {
+        arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
+    }
+    arrived.last = now;
+    for Happened(event) in happened.read().filter(|Happened(event)| matches!(event.kind, EventKind::Respawned)) {
+        for side in (0..2).filter(|side| sim.fight().lead(*side) == event.mech) {
+            arrived.at[side] = Some(now);
+        }
+    }
+    for (Line(side), mut text, mut color, mut shadow) in &mut lines {
+        let there = *side == 0 || !sim.alone();
+        let left = arrived.at[*side].filter(|_| there).map_or(0, |at| (at + STAYS).saturating_sub(now));
+        let words = if left > 0 { words(&designs, *side) } else { String::new() };
+        if text.0 != words {
+            text.0 = words;
+        }
+        let solid = (left as f32 / FADES as f32).min(1.0);
+        color.set_if_neq(TextColor(COLORS[*side].with_alpha(solid)));
+        shadow.color = Color::linear_rgba(0.0, 0.0, 0.0, 0.8 * solid);
+    }
+}
+
+/// What there is to say of a side's first mech: its name, and the number if one was picked.
+fn words(designs: &Designs, side: usize) -> String {
+    let marks = &designs.shown(side).marks;
+    let Some(name) = marks.name.as_deref().map(str::trim).filter(|name| !name.is_empty()) else { return String::new() };
+    let number = marks.number.map(|number| format!("  {number:02}")).unwrap_or_default();
+    format!("{}{name}{number}", if side == 1 { "against  " } else { "" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::Design;
+    use crate::sim::Fight;
+    use mech_sim::Event;
+
+    #[test]
+    fn a_name_is_shown_when_its_mech_arrives_and_goes_away() {
+        let mut designs = Designs::named(&[Some(Design::read("[marks]\nname = \"Bad Penny\"\nnumber = 3").unwrap()), None]);
+        let mut app = App::new();
+        app.insert_resource(Sim::new(default(), Fight::Duel, default(), &[default(); 2]))
+            .add_message::<Happened>()
+            .add_systems(Update, announce);
+        designs.chosen[1].marks.name = Some(String::new());
+        app.insert_resource(designs);
+        app.world_mut().spawn_batch([0, 1].map(|side| {
+            (Line(side), Text::default(), TextColor(Color::NONE), TextShadow { offset: Vec2::ZERO, color: Color::NONE })
+        }));
+        let mut at = |tick: u32| {
+            app.world_mut().resource_mut::<Sim>().world.tick = tick;
+            if tick == 1000 {
+                app.world_mut().write_message(Happened(Event { mech: 0, kind: EventKind::Respawned }));
+            }
+            app.update();
+            let mut lines: Vec<_> =
+                app.world_mut().query::<(&Line, &Text)>().iter(app.world()).map(|(l, t)| (l.0, t.0.clone())).collect();
+            lines.sort();
+            lines.into_iter().map(|(_, text)| text).collect::<Vec<_>>()
+        };
+        let (named, nothing) = (["BAD PENNY  03", ""], ["", ""]);
+        assert_eq!(at(0), nothing);
+        assert_eq!(at(1), named);
+        assert_eq!(at(STAYS / 2), named);
+        assert_eq!(at(STAYS + 2), nothing);
+        assert_eq!(at(1000), named);
+        assert_eq!(at(1000 + STAYS), nothing);
+        assert_eq!(at(2), named, "it started over");
+    }
+}

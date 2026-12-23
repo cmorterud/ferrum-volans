@@ -3,6 +3,7 @@
 
 use super::figures::{self, Figure};
 use super::palette::{self, Paintable};
+use super::photo::Photo;
 use super::{Choice, Editor, PAGES, Pane, Press, Row};
 use crate::Draw;
 use crate::design::Designs;
@@ -10,6 +11,8 @@ use crate::hud::small;
 use crate::interface::Cover;
 use crate::sim::Sim;
 use bevy::prelude::*;
+use mech_art::marks::Emblem;
+use mech_art::models::Models;
 use mech_sim::Slot;
 
 const PANE: Color = Color::srgba(0.01, 0.014, 0.02, 0.92);
@@ -40,11 +43,18 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, draw.in_set(Draw::Hud).run_if(resource_changed::<Editor>));
 }
 
-fn draw(mut commands: Commands, editor: Res<Editor>, designs: Res<Designs>, sim: Res<Sim>, old: Query<Entity, With<Screen>>) {
+fn draw(
+    mut commands: Commands,
+    editor: Res<Editor>,
+    designs: Res<Designs>,
+    sim: Res<Sim>,
+    models: Option<Res<Models>>,
+    old: Query<Entity, With<Screen>>,
+) {
     for old in &old {
         commands.entity(old).despawn();
     }
-    if !editor.open {
+    if !editor.open || editor.photo != Photo::None {
         return;
     }
     let whole = Node {
@@ -64,8 +74,9 @@ fn draw(mut commands: Commands, editor: Res<Editor>, designs: Res<Designs>, sim:
             whole.spawn((Text::new("Getting the mechs ready"), small(20.0), TextColor(AMBER)));
         }
         let choices = editor.choices(&designs);
+        let emblems = models.as_ref().and_then(|models| models.emblems());
         whole.spawn(pane(476.0)).with_children(|pane| {
-            list(pane, &editor, &choices);
+            list(pane, &editor, &choices, emblems);
             numbers(pane, &editor, &designs, &sim);
         });
     });
@@ -107,6 +118,12 @@ fn swatch(color: Color) -> impl Bundle {
     (Node { width: px(30), height: px(14), border_radius: BorderRadius::all(px(2)), ..default() }, BackgroundColor(color))
 }
 
+/// A small picture of an emblem, in a line that is no higher for it.
+fn icon(emblem: Emblem, picture: &Handle<Image>) -> impl Bundle {
+    let node = Node { width: px(26), height: px(26), margin: UiRect::vertical(px(-4)), ..default() };
+    (node, ImageNode { image: picture.clone(), rect: Some(emblem.icon()), ..default() })
+}
+
 fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
     let design = &designs.chosen[editor.who];
     pane.spawn(Node { column_gap: px(6), margin: UiRect::bottom(px(6)), ..default() }).with_children(|tabs| {
@@ -135,6 +152,8 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
             Row::Part(Slot::RightHand) => drop(pane.spawn(heading("WEAPONS"))),
             Row::Part(Slot::Fitting1) => drop(pane.spawn(heading("FITTINGS AND CORE"))),
             Row::Pattern => drop(pane.spawn(heading("HOW IT IS PUT ON"))),
+            Row::Name => drop(pane.spawn(heading("NAME AND EMBLEM"))),
+            Row::Tens => drop(pane.spawn(heading("NUMBER"))),
             Row::Paint(Paintable::Flame) => drop(pane.spawn(heading("WHAT IT BURNS"))),
             Row::Paint(Paintable::Shots) if editor.part.is_some() => drop(pane.spawn(heading("WHAT IT FIRES"))),
             Row::Keep => drop(pane.spawn(heading(""))),
@@ -172,6 +191,34 @@ fn described(row: Row, editor: &Editor, design: &crate::design::Design) -> (&'st
         Row::Finish => ("Finish", known(editor, palette::FINISHES, coat.finish), None),
         Row::Wear => ("Wear", known(editor, palette::WEAR, coat.wear), None),
         Row::Weather => ("Weather", known(editor, palette::WEATHERS, coat.weather), None),
+        Row::Tens | Row::Ones => {
+            let place = usize::from(row == Row::Ones);
+            let digit = design.marks.number.map(|number| [number / 10, number % 10][place].to_string());
+            (["Tens", "Ones"][place], digit.unwrap_or("As it comes".into()), None)
+        }
+        Row::Name => match &design.marks.name {
+            None => ("Name", "As it comes".into(), None),
+            Some(name) if name.is_empty() => ("Name", "No name".into(), None),
+            Some(name) => ("Name", name.clone(), None),
+        },
+        Row::Emblem => {
+            let emblem = palette::EMBLEMS.iter().find(|(.., emblem)| *emblem == design.marks.emblem);
+            ("Emblem", emblem.map_or("", |(name, ..)| name).into(), None)
+        }
+        Row::Spot => {
+            let spot = palette::SPOTS.iter().find(|(.., spot)| *spot == design.marks.spot);
+            ("Emblem on", spot.map_or("", |(name, ..)| name).into(), None)
+        }
+        Row::Ink => match design.marks.ink {
+            None => ("Color", "As it comes".into(), None),
+            Some(own) => {
+                let known = palette::inks().find(|(_, ink)| *ink == own).map_or("Its own", |(name, _)| name);
+                ("Color", known.into(), Some(Color::srgb_u8(own[0], own[1], own[2])))
+            }
+        },
+        Row::Victories => ("Victory marks", if design.victories { "Painted on" } else { "Left off" }.into(), None),
+        Row::Pose => ("Pose", editor.pose.name().into(), None),
+        Row::Picture => ("Picture", "save it now".into(), None),
         Row::Keep => ("Save", "in the garage".into(), None),
         Row::Fight => ("Fight", "with these mechs".into(), None),
     }
@@ -198,25 +245,39 @@ pub(super) fn slot_name(slot: Slot) -> &'static str {
     }
 }
 
-fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice]) {
+fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice], emblems: Option<&Handle<Image>>) {
     let about = match editor.row() {
         Row::Design => "Start from a whole design",
         Row::Where => "What the paint goes on",
         Row::Weather => "How much of it there is, the wear says",
         Row::Paint(Paintable::Shots) => "Beams and plasma. Bullets and shells burn powder, whoever fires them",
         Row::Keep => "Save this mech in one of these places",
+        Row::Name if editor.typing.is_some() => "Letters, digits and - . ' & / +   Enter when it is done, Esc to leave it",
+        Row::Name => "On the chest, and shown when the mech arrives",
+        Row::Ink => "What the marks are painted in",
+        Row::Victories => "On the right arm of your mech, however it was built",
+        Row::Picture => "Turn the view as you like it first. The picture goes to garage/pictures",
         Row::Fight => "Starts the fight. It starts over if a mech was changed",
         _ => "",
     };
     if !about.is_empty() {
         pane.spawn((Text::new(about), small(15.0), TextColor(TEXT), Node { margin: UiRect::bottom(px(8)), ..default() }));
     }
-    let colors = choices.iter().any(|choice| choice.color.is_some());
+    if let Some(typed) = &editor.typing {
+        let node = Node { margin: UiRect::vertical(px(8)), ..default() };
+        pane.spawn((Text::new(format!("{typed}_")), small(30.0), TextColor(AMBER), node));
+        return;
+    }
+    // Long lists have low lines, or they wouldn't fit.
+    let low = choices.len() > 16 || choices.iter().any(|choice| choice.color.is_some());
     for (index, choice) in choices.iter().enumerate() {
         let lit = (editor.trying == Some(index)).then_some(LIT);
-        pane.spawn(line(Press::Choice(index), if colors { 26.0 } else { 42.0 }, lit)).with_children(|line| {
+        pane.spawn(line(Press::Choice(index), if low { 26.0 } else { 42.0 }, lit)).with_children(|line| {
             if let Some(color) = choice.color {
                 line.spawn(swatch(color));
+            }
+            if let Some((emblem, picture)) = choice.emblem.zip(emblems) {
+                line.spawn(icon(emblem, picture));
             }
             let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() };
             line.spawn(words).with_children(|words| {

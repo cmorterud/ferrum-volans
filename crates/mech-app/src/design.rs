@@ -7,6 +7,7 @@ use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
 use mech_art::kit::{Kit, ZONES, Zone};
+use mech_art::marks::{Emblem, Marks, Spot};
 use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
 use mech_sim::loadout::Misfit;
 use mech_sim::{Loadout, Slot};
@@ -43,6 +44,8 @@ pub struct Designs {
     pub chosen: [Design; 2],
     /// Looked at in the editor and not chosen yet, in place of that mech's.
     pub tried: Option<(usize, Design)>,
+    /// The fights the player's mech has a mark for. See [`crate::record`].
+    pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
     folder: Option<PathBuf>,
 }
@@ -74,6 +77,16 @@ impl Designs {
         (role.place == 0).then(|| &self.shown(role.side).paint)
     }
 
+    /// What is written on a full mech.
+    pub fn marks(&self, role: Role) -> Marks {
+        if role.place > 0 {
+            return Marks::default();
+        }
+        let design = self.shown(role.side);
+        let wins = if role.side == 0 && design.victories { self.wins } else { 0 };
+        Marks { wins, ..design.marks.clone() }
+    }
+
     pub fn loadouts(&self) -> [Loadout; 2] {
         self.chosen.each_ref().map(|design| design.loadout)
     }
@@ -92,12 +105,12 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, folder: Some(folder) }
+        Self { chosen, tried: None, wins: 0, folder: Some(folder) }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
-        Self { chosen: named.each_ref().map(|design| design.clone().unwrap_or_default()), tried: None, folder: None }
+        Self { chosen: named.each_ref().map(|design| design.clone().unwrap_or_default()), tried: None, wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.
@@ -159,11 +172,21 @@ pub struct Design {
     pub name: String,
     pub loadout: Loadout,
     pub paint: Paint,
+    /// What is written on it. The wins aren't kept here.
+    pub marks: Marks,
+    /// Whether it wears a mark for each win.
+    pub victories: bool,
 }
 
 impl Default for Design {
     fn default() -> Self {
-        Self { name: "Standard".into(), loadout: Loadout::default(), paint: Paint::default() }
+        Self {
+            name: "Standard".into(),
+            loadout: Loadout::default(),
+            paint: Paint::default(),
+            marks: Marks::default(),
+            victories: true,
+        }
     }
 }
 
@@ -273,6 +296,18 @@ fn place_of(slot: Slot) -> Option<usize> {
     PAINTED.iter().position(|(other, _)| *other == slot)
 }
 
+/// One of the kinds there are, by its name.
+fn kind<T: Copy>(place: &str, value: &toml::Value, all: &[T], id: fn(T) -> &'static str) -> Result<Option<T>, String> {
+    let found = value.as_str().and_then(|text| all.iter().copied().find(|kind| id(*kind) == text));
+    let names = || all.iter().map(|kind| id(*kind)).collect::<Vec<_>>().join(", ");
+    found.map(Some).ok_or_else(|| format!("{place} has to be one of these, in quotes: {}", names()))
+}
+
+fn color_of(place: &str, value: &toml::Value) -> Result<Srgba, String> {
+    let read = value.as_str().and_then(|text| Srgba::hex(text).ok());
+    read.ok_or_else(|| format!("{place} has to be a color such as \"#c25a1e\""))
+}
+
 impl Coat {
     const PLACES: &str = "armor, accent, bone, sensor, second, pattern, finish, wear, weather, flame, shots";
 
@@ -314,12 +349,6 @@ impl Coat {
     }
 
     fn set(&mut self, place: &str, value: &toml::Value) -> Result<(), String> {
-        /// One of the kinds there are, by its name.
-        fn kind<T: Copy>(place: &str, value: &toml::Value, all: &[T], id: fn(T) -> &'static str) -> Result<Option<T>, String> {
-            let found = value.as_str().and_then(|text| all.iter().copied().find(|kind| id(*kind) == text));
-            let names = || all.iter().map(|kind| id(*kind)).collect::<Vec<_>>().join(", ");
-            found.map(Some).ok_or_else(|| format!("{place} has to be one of these, in quotes: {}", names()))
-        }
         let color = match place {
             "armor" => &mut self.armor,
             "accent" => &mut self.accent,
@@ -348,8 +377,7 @@ impl Coat {
             }
             _ => return Err(format!("nothing called {place} can be painted. These can: {}", Self::PLACES)),
         };
-        let read = value.as_str().and_then(|text| Srgba::hex(text).ok());
-        *color = Some(read.ok_or_else(|| format!("{place} has to be a color such as \"#c25a1e\""))?.into());
+        *color = Some(color_of(place, value)?.into());
         Ok(())
     }
 
@@ -427,6 +455,11 @@ impl Design {
                         design.paint.set(place, value)?;
                     }
                 }
+                ("marks", toml::Value::Table(marks)) => {
+                    for (mark, value) in marks {
+                        design.mark(mark, value)?;
+                    }
+                }
                 _ => return Err(format!("{key} is not something a design has, or not in the right form")),
             }
         }
@@ -445,6 +478,41 @@ impl Design {
         })
     }
 
+    fn mark(&mut self, mark: &str, value: &toml::Value) -> Result<(), String> {
+        let marks = &mut self.marks;
+        match mark {
+            "number" => {
+                let number = value.as_integer().and_then(|number| u8::try_from(number).ok()).filter(|number| *number < 100);
+                marks.number = Some(number.ok_or("number has to be one from 0 to 99")?);
+            }
+            "name" => marks.name = Some(Marks::stenciled(value.as_str().ok_or("the name has to be in quotes")?)),
+            "emblem" => marks.emblem = kind(mark, value, Emblem::ALL, Emblem::id)?,
+            "emblem_on" => marks.spot = kind(mark, value, Spot::ALL, Spot::id)?.unwrap_or_default(),
+            "color" => marks.ink = Some(color_of(mark, value)?.to_u8_array_no_alpha()),
+            "victories" => self.victories = value.as_bool().ok_or("victories has to be true or false")?,
+            _ => {
+                let known = "number, name, emblem, emblem_on, color, victories";
+                return Err(format!("{mark} is not a mark. These are: {known}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// What of its marks isn't as every mech comes.
+    fn write_marks(&self) -> toml::Table {
+        let Marks { number, name, emblem, spot, ink, wins: _ } = &self.marks;
+        let color = ink.map(|[r, g, b]| Srgba::rgb_u8(r, g, b).to_hex());
+        let mut marks = toml::Table::new();
+        let mut put = |mark: &str, value: Option<toml::Value>| value.and_then(|value| marks.insert(mark.into(), value));
+        put("number", number.map(|number| i64::from(number).into()));
+        put("name", name.clone().map(Into::into));
+        put("emblem", emblem.map(|emblem| emblem.id().into()));
+        put("emblem_on", (*spot != Spot::default()).then(|| spot.id().into()));
+        put("color", color.map(Into::into));
+        put("victories", (!self.victories).then(|| false.into()));
+        marks
+    }
+
     /// The text that [`Self::read`] turns back into this.
     pub fn write(&self) -> String {
         let mut parts = toml::Table::new();
@@ -455,6 +523,10 @@ impl Design {
         design.insert("name".into(), self.name.clone().into());
         design.insert("parts".into(), parts.into());
         design.insert("paint".into(), self.paint.write().into());
+        let marks = self.write_marks();
+        if !marks.is_empty() {
+            design.insert("marks".into(), marks.into());
+        }
         design.to_string()
     }
 }
@@ -546,6 +618,29 @@ mod tests {
     }
 
     #[test]
+    fn its_marks_are_kept_and_only_what_was_picked() {
+        let text = "[marks]\nnumber = 4\nname = \"Old Thunder\"\nemblem = \"owl\"\nemblem_on = \"both\"
+            color = \"#FF8000\"\nvictories = false";
+        let design = Design::read(text).unwrap();
+        let marks = &design.marks;
+        assert_eq!((marks.number, marks.name.as_deref(), marks.emblem), (Some(4), Some("OLD THUNDER"), Some(Emblem::Owl)));
+        assert_eq!((marks.spot, marks.ink, design.victories), (Spot::Both, Some([255, 128, 0]), false));
+        assert_eq!(Design::read(&design.write()).unwrap(), design);
+        assert!(!Design::default().write().contains("marks"));
+    }
+
+    #[test]
+    fn only_the_player_wears_the_wins() {
+        let mut designs = Designs::named(&[None, None]);
+        let role = |side, place| Role { side, place };
+        assert_eq!(designs.marks(role(0, 0)), Marks::default());
+        designs.wins = 7;
+        assert_eq!([role(0, 0), role(1, 0), role(0, 1)].map(|role| designs.marks(role).wins), [7, 0, 0]);
+        designs.chosen[0].victories = false;
+        assert_eq!(designs.marks(role(0, 0)).wins, 0);
+    }
+
+    #[test]
     fn a_mistake_is_explained() {
         for (text, says) in [
             ("[parts]\nwings = \"heron\"", "a mech has no wings"),
@@ -558,6 +653,9 @@ mod tests {
             ("[paint]\npattern = \"plaid\"", "one of these, in quotes: plain, splinter"),
             ("[paint.tail]\narmor = \"#ffffff\"", "no tail to paint"),
             ("[paint.head]\nhair = \"#ffffff\"", "nothing called hair"),
+            ("[marks]\nnumber = 100", "from 0 to 99"),
+            ("[marks]\nemblem = \"cat\"", "one of these, in quotes: lionfish"),
+            ("[marks]\ntail = 3", "is not a mark"),
             ("speed = 9", "speed is not something"),
             ("[parts", "TOML"),
         ] {

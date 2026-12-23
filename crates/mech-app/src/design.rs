@@ -171,6 +171,9 @@ pub fn hired(role: Role) -> Design {
     Design::read(text).expect("a test reads every one of them")
 }
 
+/// Those among them whose every piece was made for them, around one idea.
+const SIGNATURE: &[&str] = &["Ammonite"];
+
 /// The designs that come with the game.
 pub fn built_in() -> impl Iterator<Item = Design> {
     BUILT_IN.iter().map(|(_, text)| Design::read(text).expect("a test reads every one of them"))
@@ -426,6 +429,10 @@ impl Coat {
 }
 
 impl Design {
+    pub fn is_signature(&self) -> bool {
+        SIGNATURE.contains(&self.name.as_str())
+    }
+
     /// The design that comes with the game under this name, or else the file at this path.
     pub fn find(name: &str) -> Result<Self, String> {
         if let Some((_, text)) = BUILT_IN.iter().find(|(known, _)| *known == name) {

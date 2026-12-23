@@ -154,9 +154,9 @@ fn bring_in(
         (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
         (Some(mut models), None) => {
             let crew = (0..CREW).map(|mech| designs.of(sim.fight().role(mech)).0);
-            // Asks for all of them, so that they load at once.
-            let all_here = crew.fold(true, |here, kit| models.fetch(&assets, &kit) && here);
-            if all_here && models.is_ready() {
+            // Counted, so that all of them are asked for and load at once.
+            let late = crew.filter(|kit| !models.fetch(&assets, kit)).count();
+            if late == 0 && models.is_ready() {
                 commands.run_system_cached(build);
             }
         }

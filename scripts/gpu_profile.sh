@@ -110,6 +110,12 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
   play branch "$out/arena-beams-1" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
     || echo "::warning::The duel with beams ended with a failure; see arena-beams-1/log.txt."
 fi
+# A signature mech has models of its own, and the widest beam.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
+  echo "Branch, two Ammonites"
+  play branch "$out/arena-ammonites-1" --no-vsync --autotest "$seconds" --mech ammonite --rival ammonite \
+    || echo "::warning::The duel of Ammonites ended with a failure; see arena-ammonites-1/log.txt."
+fi
 # Everything that a mech can wear, on both. It changes nothing about the fight, so what these take longer than the
 # branch's first runs is what it costs.
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then

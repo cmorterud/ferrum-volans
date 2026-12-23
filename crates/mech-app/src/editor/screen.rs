@@ -294,9 +294,11 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice], em
     }
     // Long lists have low lines, or they wouldn't fit.
     let low = choices.len() > 16 || choices.iter().any(|choice| choice.color.is_some());
+    // There are many designs, and little to say about each.
+    let beside = editor.row() == Row::Design;
     for (index, choice) in choices.iter().enumerate() {
         let lit = (editor.trying == Some(index)).then_some(LIT);
-        pane.spawn(line(Press::Choice(index), if low { 26.0 } else { 42.0 }, lit)).with_children(|line| {
+        pane.spawn(line(Press::Choice(index), if low || beside { 26.0 } else { 42.0 }, lit)).with_children(|line| {
             if let Some(color) = choice.color {
                 line.spawn(swatch(color));
             }
@@ -304,8 +306,14 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice], em
                 line.spawn(icon(emblem, picture));
             }
             let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: px(0), ..default() };
+            let words = if beside {
+                Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, ..words }
+            } else {
+                words
+            };
             line.spawn(words).with_children(|words| {
-                words.spawn((Text::new(&choice.name), small(16.0), TextColor(if choice.chosen { AMBER } else { TEXT })));
+                let wide = Node { width: if beside { px(150) } else { auto() }, ..default() };
+                words.spawn((Text::new(&choice.name), small(16.0), TextColor(if choice.chosen { AMBER } else { TEXT }), wide));
                 if !choice.about.is_empty() {
                     words.spawn((Text::new(&choice.about), small(12.0), TextColor(FAINT)));
                 }

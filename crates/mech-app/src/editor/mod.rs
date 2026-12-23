@@ -434,7 +434,8 @@ impl Editor {
         match self.row() {
             Row::Design => {
                 let kept = self.garage.iter().flatten().flatten().cloned();
-                let all = design::built_in().map(|design| (design, "comes with the game")).chain(kept.map(|own| (own, "yours")));
+                let whose = |design: &Design| if design.is_signature() { "a signature mech" } else { "comes with the game" };
+                let all = design::built_in().map(|design| (design.clone(), whose(&design))).chain(kept.map(|own| (own, "yours")));
                 all.map(|(design, whose)| {
                     let (name, weight) = (design.name.clone(), design.loadout.weight());
                     let (chosen, gives) = gives(design);

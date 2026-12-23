@@ -158,8 +158,9 @@ fn build(
     let Some(mut models) = models.filter(|_| built.is_none()) else { return };
     let name = job.as_ref().map_or("", |job| job.name.as_str());
     let looks = paints::row(name).into_iter().chain(cast::look(name));
-    let all_here = looks.fold(true, |here, look| models.fetch(&assets, &look.kit) && here);
-    if !all_here || !models.is_ready() {
+    // All of them at once, and not one after another.
+    let late = looks.filter(|look| !models.fetch(&assets, &look.kit)).count();
+    if late > 0 || !models.is_ready() {
         return;
     }
     commands.insert_resource(Built);

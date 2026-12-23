@@ -712,9 +712,14 @@ fn stand(
         toward(&mut d.vanes, running, 3.0, 2.0, seconds);
         toward(&mut d.heat, 0.6 * running, 2.0, 1.0, seconds);
         toward(&mut d.open, 0.7 * show(armed), 3.0, 2.0, seconds);
+        // Whatever is behind the plates of a torso is worth a look, too.
+        let bared = show(slot == Some(Slot::Torso));
+        d.gates = (d.gates + (bared * 2.0 - 1.0) * seconds / (GATES_OPEN * 2.0)).clamp(0.0, 1.0);
+        toward(&mut d.chest, 0.35 * bared, 2.0, 2.0, seconds);
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
+        let (gates, chest) = (d.gates, d.chest);
         let great = Some(stage.turn * Vec3::NEG_Z);
-        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, ..default() };
+        body.drive = Drive { aim, thrust, petals, vanes, heat, open, great, gates, chest, ..default() };
         *d = body.drive;
         (body.hurt, body.grounded, body.at, body.turn) = ([0.0; PLACES], true, stage.at, stage.turn);
         let parts = (seconds / STEP).ceil().max(1.0);

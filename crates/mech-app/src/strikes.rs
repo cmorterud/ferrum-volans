@@ -300,7 +300,8 @@ fn strike(
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
                 let way = (body.turn * Vec3::new(0.0, 0.9, -0.44)).normalize();
-                let (weapon, tint) = (Weapon::Shell, tint(Weapon::Shell, team));
+                // A great flash each would hide the target behind them.
+                let (weapon, tint) = (Weapon::Missile, tint(Weapon::Missile, team));
                 impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint });
             }
             EventKind::Launched { weapon: fired, mount, at, direction, .. } => {

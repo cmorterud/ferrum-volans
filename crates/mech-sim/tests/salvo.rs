@@ -111,8 +111,8 @@ fn whoever_moves_off_the_marks_is_safe() {
     };
     let weaves = |tick: u32| Input {
         yaw: 0x8000,
-        move_right: if tick / 40 % 2 == 0 { 127 } else { -127 },
-        buttons: if tick % 40 == 0 { Buttons::QUICK_BOOST } else { Buttons::default() },
+        move_right: if (tick / 40).is_multiple_of(2) { 127 } else { -127 },
+        buttons: if tick.is_multiple_of(40) { Buttons::QUICK_BOOST } else { Buttons::default() },
         ..Input::default()
     };
     let (stood, wove) = (after(stands), after(weaves));

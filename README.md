@@ -85,6 +85,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   over it along its decks, or straight through its hull on the afterburner. **Steam vents** go off
   on a beat. They rumble and leak for a moment first, and then throw up any mech that stands in them,
   far enough to reach the high decks. Nothing sees or locks through the steam, but shots pass.
+- **forge**: a foundry on a platform beside a red star. **Molten channels** cut through the deck and burn any mech that
+  stands in them, about a tenth of its armor every second: jump over, quick boost across, or take a bridge. Every 26 seconds
+  the ladle over the middle glows for three seconds and then **pours**. A wave of fire runs from there down every channel
+  at 150 m/s, and burns whoever is lower than 26 m over one. The falling metal itself is worse.
 
 ## Build a mech
 
@@ -181,7 +185,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
-- An arena is a list of blocks, props and vents. The colony's is in `mech-sim/src/arena.rs` and each other place
+- An arena is a list of blocks, props, and what is dangerous: vents or molten metal. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
   `Place::ALL`, and the tests then make bots fight in it. `Place::own` in `mech-art/src/places/mod.rs` lists the models
   and pictures that only it needs, which are loaded when a fight goes there, and `paint` there has its materials.

@@ -13,6 +13,7 @@ const WARNING: u32 = 180;
 const LASTS: u32 = 300;
 /// Half the width of what falls. It reaches from the ground to the ladle.
 const STREAM: Fp = fp_int(13);
+const UNDER_THE_LADLE: Fp = fp_int(110);
 /// How fast the wave runs, in metres a second, and how long it is from front to back.
 const WAVE_SPEED: i32 = 150;
 const WAVE_LENGTH: Fp = fp_int(120);
@@ -71,10 +72,51 @@ impl Melt {
         at.x > self.min.x && at.x < self.max.x && at.z > self.min.z && at.z < self.max.z
     }
 
+    /// Toward the nearest side of it, from a place in it.
+    pub(crate) fn way_out(&self, at: Vec2Fp) -> Option<Vec2Fp> {
+        let (one, none) = (Fp::ONE, Fp::ZERO);
+        let sides = [
+            (at.x - self.min.x, Vec2Fp::new(-one, none)),
+            (self.max.x - at.x, Vec2Fp::new(one, none)),
+            (at.z - self.min.z, Vec2Fp::new(none, -one)),
+            (self.max.z - at.z, Vec2Fp::new(none, one)),
+        ];
+        sides.into_iter().filter(|_| self.holds(at)).min_by_key(|(far, _)| *far).map(|(_, out)| out)
+    }
+
     /// How far a place in it is from the ladle, along the channels.
     pub fn along(&self, at: Vec2Fp) -> Fp {
         let size = self.max - self.min;
         self.begins + if size.x > size.z { (at.x - self.source.x).abs() } else { (at.z - self.source.z).abs() }
+    }
+
+    /// The box in which the wave burns at this tick, if it is over this stretch.
+    pub fn fire(&self, tick: u32) -> Option<(Vec3Fp, Vec3Fp)> {
+        let front = Pour::wave(tick).filter(|_| self.level == 0)? - self.begins;
+        let size = self.max - self.min;
+        let long = if size.x > size.z { size.x } else { size.z };
+        // The pool has its source in its middle.
+        let (from, to) = ((front - WAVE_LENGTH).max(Fp::ZERO), front.min(long));
+        if from >= to {
+            return None;
+        }
+        let mut min = Vec3Fp { x: self.min.x, y: self.level, z: self.min.z };
+        let mut max = Vec3Fp { x: self.max.x, y: WAVE_HEIGHT, z: self.max.z };
+        let reach = |least: &mut Fp, most: &mut Fp, source: Fp| {
+            (*least, *most) = if source <= *least {
+                (source + from, source + to)
+            } else if source >= *most {
+                (source - to, source - from)
+            } else {
+                ((source - to).max(*least), (source + to).min(*most))
+            };
+        };
+        if size.x > size.z {
+            reach(&mut min.x, &mut max.x, self.source.x);
+        } else {
+            reach(&mut min.z, &mut max.z, self.source.z);
+        }
+        Some((min, max))
     }
 
     /// Its twin on the other side, half way round the middle.
@@ -119,11 +161,18 @@ impl World {
 }
 
 impl crate::arena::Arena {
+    /// The box that the metal falls through at this tick, if it does.
+    pub fn stream(&self, tick: u32) -> Option<(Vec3Fp, Vec3Fp)> {
+        let falls = !self.melts.is_empty() && matches!(Pour::at(tick), Pour::Falls(_));
+        let corner = |side: Fp, y| Vec3Fp { x: side, y, z: side };
+        falls.then(|| (corner(-STREAM, Fp::ZERO), corner(STREAM, UNDER_THE_LADLE)))
+    }
+
     /// What one beat of the heat costs a mech whose feet are here.
     fn heat(&self, tick: u32, at: Vec3Fp) -> Fp {
         let flat = at.flat();
         let under = matches!(Pour::at(tick), Pour::Falls(_))
-            && at.y < fp_int(110)
+            && at.y < UNDER_THE_LADLE
             && flat.x.abs().max(flat.z.abs()) < STREAM
             && flat.length_squared() < wide_mul(STREAM, STREAM);
         if under && !self.melts.is_empty() {
@@ -146,6 +195,22 @@ impl crate::arena::Arena {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wave_is_drawn_where_it_burns() {
+        let arena = crate::arena::Place::Forge.arena();
+        let mut seen = 0;
+        for tick in (FIRST..FIRST + 800).step_by(7) {
+            for melt in arena.melts.iter().filter(|melt| melt.begins > 0) {
+                let Some((min, max)) = melt.fire(tick) else { continue };
+                seen += 1;
+                let half = Fp::lit("0.5");
+                let middle = Vec3Fp { x: (min.x + max.x) * half, y: fp_int(5), z: (min.z + max.z) * half };
+                assert!(melt.is_afire(tick, middle), "{melt:?} at {tick}");
+            }
+        }
+        assert!(seen > 100);
+    }
 
     #[test]
     fn it_glows_before_it_falls_and_then_rests() {

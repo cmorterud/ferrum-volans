@@ -281,6 +281,15 @@ impl Workshop<'_> {
         Some(mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect())
     }
 
+    /// The same for a piece of the colony or one of its blocks.
+    pub fn colony_pieces(&self, name: &str) -> Option<Vec<(Handle<Mesh>, String)>> {
+        let files = [&self.models.colony, &self.models.arena].map(|file| self.gltfs.get(file).expect("loaded"));
+        let (file, mesh) = files.into_iter().find_map(|file| Some((file, file.named_meshes.get(name)?)))?;
+        let known = names(file);
+        let mesh = self.gmeshes.get(mesh)?;
+        Some(mesh.primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect())
+    }
+
     /// A colony material, by the name the models give it.
     pub fn paint(&mut self, slot: &str) -> Handle<ColonyMaterial> {
         let models = &mut *self.models;

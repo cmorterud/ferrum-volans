@@ -161,7 +161,7 @@ fn a_fight_in_the_wreck_reaches_the_known_checksum() {
 
 #[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Forge), "?");
+    assert_eq!(after_two_minutes(Place::Forge), "5682cca105b32798");
 }
 
 fn after_two_minutes(place: Place) -> String {

@@ -3,8 +3,8 @@
 
 use crate::combat::Weapon;
 use crate::loadout::{MOUNTS, Slot};
-use crate::math::{Fp, FpWide, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
-use crate::mech::{Buttons, Input, Mech};
+use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
+use crate::mech::{Buttons, Input, Mech, forward};
 use crate::tuning::Tuning;
 use crate::world::World;
 
@@ -216,6 +216,13 @@ fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
     // From the ground it takes a new press.
     if hot && !(mech.grounded && world.tick.is_multiple_of(4)) {
         input.buttons = input.buttons.with(Buttons::JUMP);
+    }
+    // And with nothing left to fly on, the shortest way out.
+    if hot && let Some(out) = world.arena.melts.iter().find_map(|melt| melt.way_out(mech.position.flat())) {
+        let ahead = forward(input.yaw);
+        let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
+        input.move_forward = part(out.dot(ahead));
+        input.move_right = part(out.dot(Vec2Fp::new(-ahead.z, ahead.x)));
     }
 }
 

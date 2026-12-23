@@ -124,6 +124,8 @@ impl Director {
                 vec![place(Sound::Armor).level(if mine { 1.25 * hard } else { hard }), there(sounds_of(weapon).1, at)]
             }
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
+            // Ten of these a second while it stands in molten metal.
+            EventKind::Burned { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],

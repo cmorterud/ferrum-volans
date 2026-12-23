@@ -11,7 +11,7 @@ use crate::camera::ChaseCamera;
 use crate::combat::Sides;
 use crate::cuts;
 use crate::descent;
-use crate::design::{Designs, Paint};
+use crate::design::{Design, Designs, Paint};
 use crate::editor::{Editor, Pose, Stage};
 use crate::firebrand::swing_of;
 use crate::fortress;
@@ -44,7 +44,7 @@ use mech_art::{
     sky,
     surfaces::Livery,
 };
-use mech_sim::{Ace, Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
+use mech_sim::{Blow, CoreKind, EventKind, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon};
 
 /// The one parent of everything the art shows, so that one switch hides it all.
 #[derive(Resource)]
@@ -158,7 +158,7 @@ fn bring_in(
     match (models, root) {
         (None, _) => models::load(&mut commands, &assets, art_of(sim.place()).own(&assets)),
         (Some(mut models), None) => {
-            let crew = (0..CREW).map(|mech| designs.of(sim.fight().role(mech)).0);
+            let crew = (0..CREW).map(|mech| designs.of(sim.fight().role(mech)).0).chain(guests(&sim).map(Design::kit));
             // Counted, so that all of them are asked for and load at once.
             let late = crew.filter(|kit| !models.fetch(&assets, kit)).count();
             if late == 0 && models.is_ready() {
@@ -346,6 +346,11 @@ impl Made {
     }
 }
 
+/// The mechs that an ace may bring into the middle of this fight.
+fn guests(sim: &Sim) -> impl Iterator<Item = &'static Design> {
+    sim.to_come().into_iter().flat_map(|(ace, forms)| forms.into_iter().map(move |form| &aces::mechs(ace)[form]))
+}
+
 /// Puts a mech together again when it is to be made of something else, in the stance it was in. A battle
 /// brings mechs that nobody has seen yet.
 fn rebuild(
@@ -356,17 +361,20 @@ fn rebuild(
     mut workshop: Workshop,
     mut bodies: Query<(Entity, &mut Drawn, &Made, &Body)>,
     mut fought: Local<Option<Fight>>,
-    mut guests: Local<Option<(Ace, Vec<usize>)>>,
+    mut foreseen: Local<Vec<&'static Design>>,
 ) {
     let fight = sim.fight();
     // Whatever an ace comes in is put together during the fight, so what takes long about it is done now, as the
-    // fight begins.
-    let coming = sim.to_come();
-    if sim.world.tick < 5 && *guests != coming {
-        for form in coming.iter().flat_map(|(ace, forms)| forms.iter().map(|form| &aces::mechs(*ace)[*form])) {
+    // fight begins. All of it is asked for at once, and in a rematch it may take a moment to load.
+    if sim.world.tick < 5 {
+        foreseen.clear();
+    }
+    let coming: Vec<_> = guests(&sim).filter(|form| !foreseen.contains(form)).collect();
+    if coming.iter().filter(|form| !workshop.fetch(&form.kit())).count() == 0 {
+        for form in coming {
             workshop.foresee(&form.kit(), &form.marks);
+            foreseen.push(form);
         }
-        *guests = coming;
     }
     if !designs.is_changed() && *fought == Some(fight) {
         return;

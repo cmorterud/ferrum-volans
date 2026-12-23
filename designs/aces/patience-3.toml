@@ -1,13 +1,15 @@
+# No shield any more, only patience: one great beam, wound up in the coil on its back while small jets keep watch.
 # The sand is nearly through.
 name = "Last Grain"
 
 [parts]
-torso = "rampart"
-arms = "stonemason"
-legs = "buttress"
-right_hand = "landslide"
-shoulders = "hammerfall"
-left_hand = "floodgate"
+head = "anchorite"
+torso = "whorl"
+arms = "stevedore"
+legs = "pedestal"
+engines = "bellows"
+right_hand = "volute"
+shoulders = "wolfpack"
 fitting_1 = "gyros"
 fitting_2 = "flares"
 core = "broadside"
@@ -32,6 +34,3 @@ color = "#c79a3b"
 
 [extras]
 skirts = "both"
-plates = "slabs"
-cloak = "full"
-cloth = "#1f4a33"

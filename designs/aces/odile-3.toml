@@ -1,14 +1,16 @@
-# The longest gun there is, and enough missiles to keep its target busy while it warms up.
+# The turret of a dead battleship on four legs, and enough missiles to keep its target busy between the shells.
 name = "Far Side"
 
 [parts]
-head = "lookout"
-arms = "stonemason"
-engines = "dragonfly"
-right_hand = "solstice"
+head = "masthead"
+torso = "barbette"
+arms = "bosun"
+legs = "outrigger"
+engines = "stokehold"
+right_hand = "epitaph"
 shoulders = "monsoon"
-fitting_1 = "gyros"
-fitting_2 = "spare_tank"
+fitting_1 = "range_finder"
+fitting_2 = "flares"
 core = "floodtide"
 
 [paint]
@@ -31,7 +33,5 @@ emblem_on = "both"
 color = "#f0c419"
 
 [extras]
-crest = "keel"
-antennas = "mast"
 cloak = "tails"
 cloth = "#f0c419"

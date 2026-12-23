@@ -1,15 +1,16 @@
-# By the time you know where it is, it is where you are.
+# Where you see the lamp, they are not. By the time you know where it is, it is where you are.
 name = "Under the Floor"
 
 [parts]
-torso = "rampart"
-arms = "stonemason"
-legs = "heron"
-right_hand = "landslide"
-shoulders = "hammerfall"
-left_hand = "thresher"
-fitting_1 = "gyros"
-core = "floodtide"
+head = "souwester"
+torso = "keelson"
+arms = "longshore"
+legs = "wader"
+engines = "snuffer"
+right_hand = "gaffer"
+shoulders = "falselight"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
 
 [paint]
 armor = "#141617"
@@ -33,7 +34,5 @@ emblem_on = "both"
 color = "#3f7f7a"
 
 [extras]
-crest = "hood"
-antennas = "mast"
 cloak = "full"
 cloth = "#101212"

@@ -198,8 +198,8 @@ impl Sim {
             }
             Fight::Mission(_) => {
                 self.world.expect(1..2, ace, &mechs, beaten, 0);
-                // Whoever rains fire from above makes a coast full of guns harder, and an ace is not meant to.
-                if ace == Ace::Merrin {
+                // Whoever rains fire from above or from afar makes a coast full of guns harder, and an ace is not meant to.
+                if matches!(ace, Ace::Merrin | Ace::Odile) {
                     self.world.set_level(1, Level::Normal);
                 }
             }

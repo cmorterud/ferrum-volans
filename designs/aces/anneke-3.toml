@@ -1,13 +1,16 @@
-# Two of everything.
+# Your own move, with an edge on it.
 name = "You First"
 
 [parts]
-torso = "rampart"
-right_hand = "daybreaker"
-shoulders = "hailstorm"
-left_hand = "daybreaker"
-fitting_1 = "range_finder"
-core = "broadside"
+head = "lorgnette"
+torso = "doublet"
+arms = "braggart"
+legs = "fleche"
+engines = "coattails"
+right_hand = "estoc"
+shoulders = "monsoon"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
 
 [paint]
 armor = "#e9e7e2"
@@ -29,7 +32,5 @@ emblem_on = "both"
 color = "#c8102e"
 
 [extras]
-crest = "keel"
-fins = "blades"
 cloak = "half"
 cloth = "#c8102e"

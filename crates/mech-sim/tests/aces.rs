@@ -42,8 +42,9 @@ struct Look {
     round: f64,
     round_one_way: f64,
     burns: f64,
-    /// Seconds that nothing stood between the two.
+    /// Seconds that nothing stood between the two, and seconds that the ace stood on the ground.
     seen: f64,
+    down: f64,
 }
 
 impl Look {
@@ -59,6 +60,7 @@ impl Look {
             round_one_way: self.round_one_way + other.round_one_way,
             burns: self.burns + other.burns,
             seen: self.seen + other.seen,
+            down: self.down + other.down,
         }
     }
 
@@ -83,6 +85,10 @@ impl Look {
 
     fn height(&self) -> f64 {
         self.high / self.there
+    }
+
+    fn grounded(&self) -> f64 {
+        self.down / self.there
     }
 
     /// Launches a minute.
@@ -135,6 +141,7 @@ fn watch(
         look.away += gap.length().to_num::<f64>() / 60.0;
         let hidden = world.solids().any(|solid| solid.first_touch(me.middle(), gap).is_some());
         look.seen += f64::from(u8::from(!hidden)) / 60.0;
+        look.down += f64::from(u8::from(other.grounded)) / 60.0;
         look.high += other.position.y.to_num::<f64>() / 60.0;
         // By the quarter of a second, or a dodge would count as going round.
         if tick % 15 == 0 {
@@ -205,6 +212,26 @@ fn old_patience_never_shoots_first() {
     let shoot = |_| Input { buttons: Buttons::CANNON, ..Input::default() };
     let (world, shots) = against(Ace::Patience, Level::Hard, 11, shoot);
     assert!(!shots.is_empty(), "{:?}", world.mechs[1].position);
+}
+
+#[test]
+fn old_patience_winds_the_coil_and_waits_with_it() {
+    let last = *forms(Ace::Patience).last().unwrap();
+    let meets = |shoots: bool| {
+        let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+        world.cast(1, Ace::Patience, &[last], 0);
+        let mut bot = Bot::new(3, 0x8000);
+        let (mut wound, mut fired) = (false, false);
+        for tick in 0..14 * 60 {
+            let buttons = if shoots && tick > 10 * 60 { Buttons::CANNON } else { Buttons(0) };
+            let input = bot.think(&world, 1);
+            world.step(&[Input { buttons, ..Input::default() }, input]);
+            wound |= tick < 10 * 60 && world.mechs[1].is_wound_up();
+            fired |= world.events.iter().any(|event| event.mech == 1 && matches!(event.kind, EventKind::BeamFired));
+        }
+        (wound, fired)
+    };
+    assert_eq!([false, true].map(meets), [(true, false), (true, true)]);
 }
 
 #[test]
@@ -362,7 +389,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["88b33e8f5d7384ab", "f2e9e439e696ec69", "d1ca1f776bbf2e13", "49257f1fcda63d80", "f4b21b7dc9be7afc", "7ffcd52371f9b553"];
+        ["6139de185fe43940", "94729ed26f696cf1", "d7dde1daea864ca3", "ba903ce7e3fb697c", "c7ffb50e47d37a2f", "89e0ebbae3402c4e"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 
@@ -372,7 +399,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
 #[ignore = "prints how a player fares against each ace in each mech, to tune by"]
 fn aces_table() {
     println!(
-        "            level   player wins   a minute: beats, is beaten   metres away   high   one way round   charges   in sight"
+        "            level   player wins   a minute: beats, is beaten   metres away   high   one way round   charges   in sight   on the ground"
     );
     let only = std::env::var("ONLY").unwrap_or_default();
     let count = std::env::var("COUNT").map_or(16, |count| count.parse().unwrap());
@@ -390,7 +417,7 @@ fn aces_table() {
             let look = fights(ace, made, level, count, 180);
             let minutes = look.seconds / 60.0;
             println!(
-                "{name:11} {:7} {:5.0}% {:16.2} {:5.2} {:20.0} {:7.0} {:9.0}% {:13.1} {:9.0}%",
+                "{name:11} {:7} {:5.0}% {:16.2} {:5.2} {:20.0} {:7.0} {:9.0}% {:13.1} {:9.0}% {:14.0}%",
                 level.name(),
                 look.share_won() * 100.0,
                 look.won / minutes,
@@ -400,6 +427,7 @@ fn aces_table() {
                 100.0 * look.circles(),
                 look.charges(),
                 100.0 * look.in_sight(),
+                100.0 * look.grounded(),
             );
         }
     }
@@ -484,7 +512,7 @@ fn battle_table() {
         let side = [Loadout::default(); 3];
         let mut world = World::for_battle(Place::Colony.arena(), tuning(), [&side, &side], 15);
         if let Some(ace) = ace {
-            world.expect(4..6, ace, &forms(ace), seed, 30 * 60);
+            world.expect(4..6, ace, &brings(ace), seed, 30 * 60);
         }
         (1..6).for_each(|mech| world.set_rewards(mech, Level::Normal));
         let mut bots: Vec<_> = (0..6).map(|index| Bot::new(seed * 100 + index as u32, world.mechs[index].aim_yaw)).collect();
@@ -526,6 +554,15 @@ fn battle_table() {
     }
 }
 
+/// What an ace may come in for a table: with LAST=1 only the last of their mechs, which is the hardest.
+fn brings(ace: Ace) -> Vec<Loadout> {
+    let mut all = forms(ace);
+    if std::env::var("LAST").is_ok() {
+        all.drain(..all.len() - 1);
+    }
+    all
+}
+
 /// Numbers to try in a table, as in `SET=nerve_on=1`. Whoever plays has that one switched on.
 fn tuning() -> Tuning {
     let mut tuning = Tuning::default();
@@ -541,7 +578,7 @@ fn missions_won(kind: MissionKind, ace: Option<Ace>, tries: u32) -> usize {
     let won = |seed: u32| {
         let mut world = World::for_mission(kind, tuning(), Loadout::default(), Loadout::default());
         if let Some(ace) = ace {
-            world.expect(1..2, ace, &forms(ace), seed, 0);
+            world.expect(1..2, ace, &brings(ace), seed, 0);
         }
         world.set_rewards(1, Level::Normal);
         if let Some(level) = std::env::var("LEVEL").ok().and_then(|name| Level::named(&name)) {

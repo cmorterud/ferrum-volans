@@ -1,14 +1,16 @@
-# A swarm of its own, and a core that never lets it down. Nearly never.
+# A storm that has hung there for days. Get out from under it.
 name = "No Ceiling"
 
 [parts]
-legs = "heron"
-right_hand = "stormglass"
-shoulders = "wolfpack"
-left_hand = "chandelier"
-fitting_1 = "spare_tank"
+head = "ocelli"
+torso = "canopy"
+arms = "palps"
+legs = "pendant"
+engines = "siphon"
+right_hand = "medusa"
+shoulders = "hammerfall"
+fitting_1 = "gyros"
 fitting_2 = "flares"
-core = "floodtide"
 
 [paint]
 armor = "#8d74c4"
@@ -30,7 +32,5 @@ emblem_on = "both"
 color = "#e6e9f2"
 
 [extras]
-fins = "blades"
-crest = "quills"
 cloak = "tails"
 cloth = "#d8dce6"

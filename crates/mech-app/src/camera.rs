@@ -24,6 +24,10 @@ const CLOSE_UP: f32 = 15.0;
 const STEPS: u32 = 16;
 /// The most the camera shakes, in radians, at full strength.
 const SHAKE: f32 = 0.045;
+/// How much of the furthest the mech may pull away to the side.
+const SIDEWAYS: f32 = 0.6;
+/// How fast it notices that the mech keeps its speed, per second.
+const NOTICES: f32 = 1.1;
 /// How far to the right it goes while a beam burns, which is the side the gun is on.
 const ASIDE: f32 = 6.5;
 
@@ -34,6 +38,8 @@ pub struct ChaseCamera;
 struct Chase {
     /// How far the mech has pulled away from where the camera thinks it is.
     lag: Vec3,
+    /// How far it has been pulled away for a while, which the camera starts to make up for.
+    held: Vec3,
     last: Vec3,
     /// How much of its full distance back it is, which drops when a wall is in the way.
     share: f32,
@@ -140,14 +146,16 @@ fn follow(
     chase.last = shown.position;
     if moved.length() > 60.0 {
         // It was put somewhere else, not moved.
-        chase.lag = Vec3::ZERO;
+        (chase.lag, chase.held) = (Vec3::ZERO, Vec3::ZERO);
     } else if seconds > 0.0 {
         // Half of it up and down: a mech that falls out of the picture can't be landed.
         let rise = if sim.in_space() { 0.75 } else { 0.45 };
         let settles = moved * Vec3::new(1.0, rise, 1.0) / seconds / view.camera_follow;
-        chase.lag =
-            (settles + (chase.lag - settles) * (-view.camera_follow * seconds).exp()).clamp_length_max(view.camera_most_lag);
+        chase.lag = settles + (chase.lag - settles) * (-view.camera_follow * seconds).exp();
+        chase.held += (reined_in(chase.lag, view.camera_most_lag) - chase.held) * ease(NOTICES);
     }
+    // So a launch or a dodge leaves the camera behind, and then it hauls itself back to its usual distance.
+    let mut behind = reined_in(chase.lag, view.camera_most_lag) - chase.held * view.camera_catch_up;
 
     // Wider with speed: up to boost speed, then on up to the afterburner's.
     let speed = shown.velocity.length();
@@ -162,11 +170,14 @@ fn follow(
     chase.fov += (wide - chase.fov) * ease(if wide > chase.fov { 9.0 } else { 3.5 });
 
     let look = Quat::from_euler(EulerRot::YXZ, controls.yaw, controls.pitch, 0.0);
+    // Less of it to the side, where the mech would soon be out of the picture.
+    let aside = look * Vec3::X * behind.dot(look * Vec3::X);
+    behind += reined_in(aside, view.camera_most_lag * SIDEWAYS) - aside;
     let sideways = (shown.velocity.dot(look * Vec3::X) / boost.max(1.0)).clamp(-1.5, 1.5);
     chase.roll += (-sideways * view.camera_roll.to_radians() - chase.roll) * ease(5.0);
 
     // A burn and a full charge rumble for as long as they last.
-    let rumble = if mech.burn_ticks > 0 { 0.5 } else { charge * charge * 0.42 };
+    let rumble = if mech.burn_ticks > 0 { 0.36 } else { charge * charge * 0.42 };
     // So does a vent close by, and first it warns.
     let vents = sim.world.arena.vents.iter().enumerate().map(|(index, vent)| {
         let away = Vec2::new(vent.at.x.to_num(), vent.at.z.to_num()).distance(shown.position.xz());
@@ -203,7 +214,7 @@ fn follow(
     let floor = sim.world.arena.floor.to_num::<f32>();
     let place = |share: f32| {
         let up = CLOSE_UP + (view.camera_up - CLOSE_UP) * share;
-        let mut at = shown.position - chase.lag
+        let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
             + look * Vec3::new(view.camera_side + ASIDE * chase.aside, 0.0, view.camera_back) * share;
         at.y = at.y.max(floor + CLEAR);
@@ -234,6 +245,11 @@ fn follow(
         perspective.fov = chase.fov.to_radians();
     }
     sky.translation = at;
+}
+
+/// The same way, but never as far as `most`, and ever harder to pull the closer it gets.
+fn reined_in(lag: Vec3, most: f32) -> Vec3 {
+    lag / (1.0 + (lag.length() / most.max(0.001)).powi(2)).sqrt()
 }
 
 /// Every block, grown by the room kept around the camera.
@@ -282,6 +298,14 @@ fn enters(from: Vec3, way: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mech_never_pulls_further_away_than_it_may() {
+        let lag = |speed: f32| reined_in(Vec3::X * speed, 48.0).length();
+        assert!((lag(4.0) - 4.0).abs() < 0.1, "a little lag is left as it is");
+        assert!(lag(30.0) < lag(80.0) && lag(10_000.0) <= 48.0);
+        assert_eq!(reined_in(Vec3::X * 9.0, 0.0).length().round(), 0.0, "none at all when none is allowed");
+    }
 
     #[test]
     fn a_line_finds_the_near_face_of_a_box() {

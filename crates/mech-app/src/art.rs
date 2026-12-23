@@ -15,6 +15,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::props_art;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::view_tuning::ViewTuning;
 use crate::wrecks;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
@@ -430,6 +431,8 @@ struct Act {
     aiming: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
+    /// Seconds since the afterburner was let go.
+    burned: f32,
 }
 
 fn toward(value: &mut f32, target: f32, up: f32, down: f32, seconds: f32) {
@@ -457,7 +460,7 @@ impl Act {
     }
 
     /// Reads one mech's state as a stance and what its engines are doing.
-    /// `over` is how fast it moves over what it stands on.
+    /// `over` is how fast it moves over what it stands on, and `keeps` how much flame an afterburner keeps.
     fn read(
         &mut self,
         mech: &mech_sim::Mech,
@@ -465,7 +468,7 @@ impl Act {
         in_space: bool,
         pace: Pace,
         (shown, over): (&ShownMech, Vec3),
-        engines: &MechEngines,
+        (engines, keeps): (&MechEngines, f32),
         seconds: f32,
     ) {
         let d = &mut self.drive;
@@ -553,7 +556,15 @@ impl Act {
         toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
 
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
-        d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
+        // The launch throws out all it has. Then the flame draws in, or it would hide the mech and what lies ahead.
+        if burning {
+            self.burned += seconds;
+        } else if engines.burn < 0.05 {
+            self.burned = 0.0;
+        }
+        let full = 1.0 - smooth(0.35, 1.1, self.burned);
+        let steady = working * (1.0 + (keeps - 1.0) * engines.burn);
+        d.thrust = if mech.charging { 0.3 * charge } else { steady + (working + 0.4 * engines.burn - steady) * full };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
         toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
@@ -609,6 +620,7 @@ fn pose(
     mut happened: MessageReader<Happened>,
     mut owed: ResMut<Owed>,
     mut effects: ResMut<Fx>,
+    view: Res<ViewTuning>,
     mut bodies: Query<(&mut Drawn, &mut Body)>,
 ) {
     let seconds = time.delta_secs();
@@ -680,7 +692,7 @@ fn pose(
         // Standing on a cargo track, it goes nowhere as far as its legs can tell.
         let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
         let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
-        act.read(mech, &rig, sim.in_space(), pace, (shown, over), engines, seconds);
+        act.read(mech, &rig, sim.in_space(), pace, (shown, over), (engines, view.burn_flame), seconds);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;

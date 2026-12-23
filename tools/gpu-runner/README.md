@@ -46,7 +46,7 @@ A build with no `--no-window` in its usage text is not timed. If that is the bra
 
 All three repositories use Azure's resource group `rg-gpu-ci`, for its disk image and its network.
 Their sweeps delete any machine there over 90 minutes old, so a job here must stay well under that:
-the timing is stopped after 30.
+the timing, which takes about 50 with every arena, is stopped after 60.
 
 ## Pull requests from strangers
 

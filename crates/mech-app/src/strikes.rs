@@ -11,6 +11,7 @@ use crate::combat::side;
 use crate::look::art_shows;
 use crate::props_art::is_ice;
 use crate::sim::{Happened, Shown, Sim, Team, step, vec3};
+use crate::wrecks;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use mech_art::{
@@ -124,14 +125,22 @@ fn surface_at(
         return Some((made(None, Surface::Deck), Vec3::Y));
     }
     let solid = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
-    let (min, max) = solid;
+    let (out, _) = side_of(at, way, solid.0, solid.1, NEAR)?;
+    Some((made(Some(solid), Surface::Plating), out))
+}
+
+/// The way out of the side of a block that a place is on, and how far off that side it is. Nothing if it is
+/// more than `off` outside the block.
+pub fn side_of(at: Vec3, way: Vec3, min: Vec3, max: Vec3, off: f32) -> Option<(Vec3, f32)> {
+    if at.cmplt(min - off).any() || at.cmpgt(max + off).any() {
+        return None;
+    }
     let sides = [Vec3::X, Vec3::Y, Vec3::Z]
         .into_iter()
-        .flat_map(|axis| [(axis, (*max - at).dot(axis).abs()), (-axis, (at - *min).dot(axis).abs())]);
+        .flat_map(|axis| [(axis, (max - at).dot(axis).abs()), (-axis, (at - min).dot(axis).abs())]);
     // At an edge it came in through the side that faced it.
     let far = |(out, off): &(Vec3, f32)| off + if out.dot(way) > 0.0 { 4.0 } else { 0.0 };
-    let (out, _) = sides.min_by(|a, b| far(a).total_cmp(&far(b)))?;
-    Some((made(Some(solid), Surface::Plating), out))
+    sides.min_by(|a, b| far(a).total_cmp(&far(b)))
 }
 
 /// What a block is made of, or the ground.
@@ -180,6 +189,7 @@ fn strike(
     if again || loose.solids().is_empty() {
         (loose.floor, fx.floor) = (sim.world.arena.floor.to_num(), sim.world.arena.floor.to_num());
         loose.set_solids(sim.world.solids().map(corners));
+        (loose.weightless, fx.weightless) = (sim.in_space(), sim.in_space());
     }
     if again {
         scars.clear();
@@ -271,7 +281,13 @@ fn strike(
                 let team = sim.team(event.mech);
                 let (weapon, mut at, way) = (weapon(fired, team), vec3(at), way_of(id));
                 let made = |block: Option<&(Vec3, Vec3)>| stuff(&sim, block);
-                let (surface, mut out) = surface_at(at, way, loose.solids(), loose.floor, made).unwrap_or((Surface::Air, -way));
+                // A wreck that floats at an angle is none of the arena's blocks.
+                let wreck = || {
+                    let near = wrecks::near(&sim.world.arena, at, 1.0);
+                    near.iter().find_map(|wreck| wreck.side_at(at, way, 0.4)).map(|out| (Surface::Plating, out))
+                };
+                let struck = surface_at(at, way, loose.solids(), loose.floor, made).or_else(wreck);
+                let (surface, mut out) = struck.unwrap_or((Surface::Air, -way));
                 // A block of ice is broken, and lies up to a few meters inside its box.
                 let mut there = true;
                 if surface == Surface::Ice && at.y >= NEAR {

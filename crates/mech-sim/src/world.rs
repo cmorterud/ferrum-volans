@@ -217,10 +217,11 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        // The numbers of thin ice mean nothing where there is none, and those of battles mean nothing in a duel.
+        // The numbers of thin ice and of space mean nothing where there is none, and those of battles nothing in a duel.
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
         let counts = |group: &str| match group {
             "ice" => thin,
+            "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
             _ => true,
         };
@@ -263,6 +264,7 @@ impl World {
                 energy,
                 burnout,
                 quick_direction,
+                quick_rise,
                 quick_windup,
                 quick_ticks,
                 quick_cooldown,
@@ -314,6 +316,10 @@ impl World {
             sum.add(lock_target.map_or(-1, i64::from));
             sum.fp(quick_direction.x);
             sum.fp(quick_direction.z);
+            // On the ground it is always 0.
+            if self.arena.space.is_some() {
+                sum.fp(*quick_rise);
+            }
             sum.add(i64::from(*aim_pitch));
             sum.add(i64::from(*burn_pitch));
             for flag in [grounded, boosting, hovering, climbing, burnout, charging, coasting, locked] {

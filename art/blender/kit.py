@@ -52,6 +52,11 @@ SLOTS = [
     "brick",      # what lines a furnace
     "molten",     # metal that has just been poured
     "ember",      # metal that has nearly set
+    "fleet",      # the armor of the ships in the field of wrecks, faded by the sun
+    "fleet_dark", # what is behind it
+    "fleet_trim", # its painted bands
+    "husk",       # the armor of those that they fought
+    "husk_trim",  # and its bands
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

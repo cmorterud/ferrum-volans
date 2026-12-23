@@ -41,6 +41,7 @@ mod strikes;
 mod targeting;
 mod tour;
 mod view_tuning;
+mod wrecks;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;

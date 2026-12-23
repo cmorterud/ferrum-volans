@@ -82,6 +82,8 @@ pub struct Loose {
     solids: Vec<(Vec3, Vec3)>,
     /// What nothing falls past.
     pub floor: f32,
+    /// Nothing falls or comes to rest in open space.
+    pub weightless: bool,
     /// Something that things may have been lying on is gone.
     moved: bool,
 }
@@ -95,6 +97,7 @@ impl Default for Loose {
             next: [0; KINDS.len()],
             solids: Vec::new(),
             floor: 0.0,
+            weightless: false,
             moved: false,
         }
     }
@@ -240,7 +243,9 @@ pub fn tumble(
         if piece.resting {
             continue;
         }
-        piece.velocity.y -= GRAVITY * seconds;
+        if !loose.weightless {
+            piece.velocity.y -= GRAVITY * seconds;
+        }
         place.translation += piece.velocity * seconds;
         let spin = piece.spin * seconds;
         place.rotation = (Quat::from_scaled_axis(spin) * place.rotation).normalize();
@@ -255,7 +260,7 @@ pub fn tumble(
                 piece.spin = piece.spin * 0.5 + change * (-into / 20.0).min(1.0);
                 clang(&mut fx, &mut loose.dice, piece.thing, place.translation, out, -into);
             }
-            if out == Vec3::Y {
+            if out == Vec3::Y && !loose.weightless {
                 // It comes down on its side.
                 let long = if piece.thing == Thing::Shard { Vec3::Z } else { Vec3::Y };
                 let axis = place.rotation * long;

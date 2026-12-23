@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod drift;
 pub mod drum;
 pub mod forge;
 pub mod glacier;
@@ -40,6 +41,8 @@ pub enum Place {
     Forge,
     /// A flooded plain at sunset, round the foot of a cable to orbit.
     Tether,
+    /// A field of wrecks in orbit, with no ground at all.
+    Drift,
 }
 
 impl Place {
@@ -53,6 +56,7 @@ impl Place {
             Self::Glacier => (None, &[]),
             Self::Forge => (Some("forge.glb"), &forge::PICTURES),
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
+            Self::Drift => (Some("drift.glb"), &drift::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -70,6 +74,7 @@ impl Place {
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
             Self::Tether => tether::sun(),
+            Self::Drift => drift::sun(),
         }
     }
 }
@@ -82,6 +87,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
         forge::paint(name, textures)
+    } else if textures.has(&drift::PICTURES) {
+        drift::paint(name, textures)
     } else {
         None
     }
@@ -109,6 +116,10 @@ pub struct Arena {
     /// How high the storm clouds reach, where there are any instead of a ground.
     pub storm: Option<f32>,
     pub melts: Vec<forge::Melt>,
+    /// How high play goes.
+    pub high: f32,
+    /// The wrecks of open space. Those that float level have their blocks in `blocks` as well.
+    pub hulks: Vec<drift::Hulk>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -226,13 +237,14 @@ pub struct Scenery<'w> {
     star: ResMut<'w, Assets<forge::StarMaterial>>,
     heat: ResMut<'w, Assets<forge::HeatMaterial>>,
     tether: ResMut<'w, Assets<tether::TetherMaterial>>,
+    orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, breach, storm, melts } = arena;
+        let Arena { half, blocks, vents, breach, storm, melts, high, hulks } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -248,6 +260,7 @@ impl Scenery<'_> {
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
+            Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
         };
         commands.insert_resource(backdrop);
     }

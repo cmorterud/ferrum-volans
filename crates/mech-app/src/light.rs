@@ -66,6 +66,8 @@ struct Gait {
     kick: f32,
     /// How far it is down on its knees: it lands hard, and braces to fire.
     squat: f32,
+    /// How far it tips forward and to its right as it flies through open space, in radians.
+    tip: Vec2,
 }
 
 pub fn plugin(app: &mut App) {
@@ -157,8 +159,14 @@ impl Gait {
         self.squat += (squat - self.squat) * ease(9.0);
     }
 
+    /// Tips it the way it flies. `going` is as for [`Self::step`].
+    fn fly(&mut self, going: Vec3, top: f32, seconds: f32) {
+        let tip = (Vec2::new(-going.z, going.x) / top.max(1.0)).clamp_length_max(1.0) * Vec2::new(0.55, 0.4);
+        self.tip += (tip - self.tip) * (1.0 - (-4.0 * seconds).exp());
+    }
+
     fn stance(&self, at: Vec3, facing: f32, grounded: bool) -> Stance {
-        let turned = Quat::from_rotation_y(facing);
+        let turned = Quat::from_rotation_y(facing) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
         let x = Quat::from_rotation_x;
         let run = self.pace;
         // Two steps make a stride, so the hull rises and sinks twice in it.
@@ -174,7 +182,7 @@ impl Gait {
             // The foot goes back along the ground and forward above it.
             let (reach, lift) = (phase.sin() * 2.5 * run, (phase.cos().max(0.0)) * 1.5 * run);
             let hip = HIPS.y + bob;
-            let foot = if grounded { Vec2::new(reach, hip - lift) } else { Vec2::new(0.5 * side, 4.4) };
+            let foot = if grounded { Vec2::new(reach, hip - lift) } else { Vec2::new(0.5 * side - 3.4 * self.tip.x, 4.4) };
             let (swing, bend) = bent(foot);
             let hips = turned * Quat::from_rotation_y(self.hips);
             let spread = Quat::from_rotation_z(0.06 * side);
@@ -229,6 +237,9 @@ fn pose(
         let shown = shown.0.get(first + index).filter(|_| troop.alive() && !alone)?;
         let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity;
         gait.step(going, top, troop.grounded, troop.gun.windup > 0, time.delta_secs());
+        if sim.in_space() {
+            gait.fly(going, sim.world.tuning.space_troop_speed.to_num(), time.delta_secs());
+        }
         Some(gait.stance(shown.position, shown.body_yaw, troop.grounded))
     }));
     for (Piece(index, part), mut transform, mut visibility) in &mut pieces {

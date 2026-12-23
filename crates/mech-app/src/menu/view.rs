@@ -83,6 +83,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/tether.jpg"),
             card: include_bytes!("../../assets/places/tether-card.jpg"),
         },
+        Place::Drift => Showing {
+            name: "The Drift",
+            about: "What is left of a fleet and its harbour, adrift over a green planet. There is no ground: everybody floats, and flying costs nothing.",
+            from: Vec3::new(-330.0, 560.0, 860.0),
+            to: Vec3::new(20.0, 330.0, 0.0),
+            picture: include_bytes!("../../assets/places/drift.jpg"),
+            card: include_bytes!("../../assets/places/drift-card.jpg"),
+        },
     }
 }
 
@@ -204,6 +212,11 @@ mod tests {
                 for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
                     let nearest = at.clamp(vec3(solid.min), vec3(solid.max));
                     assert!(nearest.distance(at) > 10.0, "{}: something stands in front of the camera", shown.name);
+                }
+                for wreck in crate::wrecks::near(&arena, at, 10.0) {
+                    let (at, _) = wreck.own(at, Vec3::ZERO);
+                    let clear = wreck.blocks().iter().all(|(min, max)| at.clamp(*min, *max).distance(at) > 10.0);
+                    assert!(clear, "{}: a wreck floats in front of the camera", shown.name);
                 }
             }
         }

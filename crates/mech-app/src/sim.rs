@@ -187,6 +187,17 @@ impl Sim {
         }
     }
 
+    /// Whether everybody floats, with no ground under them.
+    pub fn in_space(&self) -> bool {
+        self.world.arena.space.is_some()
+    }
+
+    /// How far the player is into the edge of open space, from 0 to 1.
+    pub fn at_the_edge(&self) -> f32 {
+        let arena = &self.world.arena;
+        arena.space.as_ref().map_or(0.0, |space| space.at_the_edge(arena, self.player().position).to_num())
+    }
+
     /// Whether there is nobody but the player: free roam.
     pub fn alone(&self) -> bool {
         self.fight == Fight::Roam

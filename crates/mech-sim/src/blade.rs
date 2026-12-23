@@ -674,7 +674,8 @@ impl World {
 
     /// Whether a sweep would get to somebody, with its step.
     pub fn sweep_connects(&self, index: usize) -> bool {
-        let own = &self.rigs[index].body;
+        // There are none before the first tick.
+        let Some(own) = self.rigs.get(index).map(|rig| &rig.body) else { return false };
         let steps = || self.prey(index, own.sweep_reach + own.sweep_step).is_some_and(|target| self.in_front(index, target));
         self.nearest_foe(index).is_some_and(|far| far <= own.sweep_reach) || steps()
     }

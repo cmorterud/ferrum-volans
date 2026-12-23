@@ -33,7 +33,7 @@ pub fn script(at: u32) -> Input {
         665..701 => (-127, 0, Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER)),
         701..740 => (0, 0, Buttons::default()),
         // Cut the engines, glide on and turn round, and dash off with all of that speed.
-        740..744 => (0, 0, Buttons::AFTERBURNER),
+        740..742 => (0, 0, Buttons::AFTERBURNER),
         742..800 => (0, 0, Buttons::default()),
         800..830 => (127, 0, Buttons::QUICK_BOOST),
         // And one launched into the air.

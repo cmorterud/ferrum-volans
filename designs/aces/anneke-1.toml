@@ -1,0 +1,24 @@
+# Whatever you came in. These parts only stand in for yours.
+name = "After You"
+
+[parts]
+
+
+[paint]
+armor = "#e9e7e2"
+accent = "#121214"
+bone = "#8a8a8a"
+second = "#121214"
+pattern = "halves"
+sensor = "#ffffff"
+flame = "#ffffff"
+shots = "#ffffff"
+wear = 0.1
+finish = "gloss"
+
+[marks]
+name = "Anneke Twice"
+number = 2
+emblem = "eclipse"
+emblem_on = "both"
+color = "#121214"

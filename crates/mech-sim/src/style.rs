@@ -5,13 +5,14 @@
 //! Every style has a tell and an opening, so that it can be learned.
 
 use crate::aces::Ace;
-use crate::bot::Bot;
-use crate::level::Habits;
-use crate::math::{Fp, fp_int, mul};
-use crate::mech::{Buttons, Input};
+use crate::bot::{Bot, threatened};
+use crate::level::{Habits, Level};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
+use crate::mech::{Buttons, Input, Mech, forward};
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
+use std::collections::VecDeque;
 
 /// How a bot moves about when nothing special goes on.
 pub(crate) struct Manner {
@@ -73,6 +74,12 @@ impl Manner {
             Some(Ace::Odile) => {
                 Self { range: fp_int(400), comes_in: fp_int(350), keeps_on: (300, 240), turns: 30, climbs: 15, ..plain }
             }
+            Some(Ace::Hush) => Self { range: fp_int(90), comes_in: fp_int(130), climbs: 10, slides: 0, waits: 0, ..plain },
+            Some(Ace::Anneke) => Self { dodges: 40, ..plain },
+            Some(Ace::Merrin) => Self { range: fp_int(170), comes_in: fp_int(420), climbs: 0, ..plain },
+            Some(Ace::Patience) => {
+                Self { range: fp_int(60), comes_in: Fp::MAX / 2, climbs: 0, slides: 0, dodges: 0, waits: 4, gap: 60, ..plain }
+            }
         }
     }
 
@@ -94,23 +101,54 @@ pub(crate) struct Mind {
     /// Ticks until they are over what they did last, and until they do it again.
     spent: u16,
     rest: u16,
+    /// Ticks left of an attack that began, for those who only fight now and then.
+    strikes: u16,
+    /// Ticks until the next quick boost on the way out of sight.
+    dashes: u16,
+    /// Where to hide.
+    cover: Option<Vec2Fp>,
+    /// What the other one did lately, the newest last.
+    seen: VecDeque<Done>,
+    /// Has to come down until the tank is full again.
+    dry: bool,
+    /// How much was left of its armor.
+    armor: Fp,
+}
+
+/// What somebody did in one tick, as far as it can be seen from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Done {
+    buttons: Buttons,
+    right: i8,
+    forward: i8,
 }
 
 impl Bot {
     /// What only this ace does, over what any bot would.
-    pub(crate) fn play(&mut self, ace: Ace, world: &World, me: usize, target: &Unit, far: Fp, input: &mut Input) {
+    pub(crate) fn play(&mut self, ace: Ace, world: &World, me: usize, foe: usize, far: Fp, input: &mut Input) {
+        let target = &world.unit(foe);
         self.mind.spent = self.mind.spent.saturating_sub(1);
         self.mind.rest = self.mind.rest.saturating_sub(1);
+        self.mind.dashes = self.mind.dashes.saturating_sub(1);
         match ace {
             Ace::Marrow => self.charge(world, me, far, input),
             Ace::Odile => self.keep_away(world, me, target, far, input),
+            Ace::Hush => self.lie_in_wait(world, me, target, input),
+            Ace::Anneke => self.do_the_same(world, me, foe, far, input),
+            Ace::Merrin => self.stay_up(world, me, target, input),
+            Ace::Patience => self.wait_and_see(world, me, far, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
 
+    /// Whether they are getting over something, or at something that nothing else goes with.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.mind.spent > 0
+    }
+
     /// An ace lets everybody see who has come before it starts, and one whose charge has gone past is busy stopping.
     pub(crate) fn holds_fire(&self, world: &World, me: usize) -> bool {
-        self.mind.spent > 0 || world.rival(me).is_some_and(|rival| rival.arrives > 0)
+        self.is_busy() || world.rival(me).is_some_and(|rival| rival.arrives > 0)
     }
 
     /// Marrow. The tell is the brace before the afterburner, and the way out is to the side. After that there is a
@@ -166,4 +204,202 @@ impl Bot {
             self.mind.rest = 55 + self.roll(40);
         }
     }
+
+    /// Hush. They come from where nobody looks, and all of it at once. After that there is nothing in their guns, and
+    /// their back is turned.
+    fn lie_in_wait(&mut self, world: &World, me: usize, target: &Unit, input: &mut Input) {
+        /// Ticks that an attack goes on at most, and that they stay away after it at least.
+        const STRIKES: u16 = 170;
+        const AWAY: u16 = 240;
+        /// Ticks from one look round for a better place to the next.
+        const LOOKS: u32 = 12;
+        let mech = &world.mechs[me];
+        let whole = world.tuning_of(me).energy_max;
+        if self.mind.strikes > 0 {
+            self.mind.strikes -= 1;
+            // Once most of it is on its way there is no reason to stay.
+            let spent = mech.weapons.iter().filter(|mount| mount.wait > 0 && mount.left == 0).count();
+            if self.mind.strikes == 0 || (spent > 1 && mech.beam.is_none()) {
+                (self.mind.strikes, self.mind.rest) = (0, AWAY + self.roll(120));
+                self.mind.cover = None;
+                self.burst(&world.tuning, (0, -127), 30, input);
+            }
+            return;
+        }
+        let loaded = mech.weapons.iter().all(|mount| mount.wait == 0);
+        let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
+        if arrived && self.mind.rest == 0 && loaded && mech.energy > whole / 2 {
+            self.mind.strikes = STRIKES;
+            return;
+        }
+        self.mind.spent = 2;
+        let seen = |at: Vec2Fp| world.in_sight(target.middle(), Vec3Fp::up(fp_int(10)).with_flat(at));
+        if world.tick.is_multiple_of(LOOKS) && self.mind.cover.is_none_or(seen) {
+            self.mind.cover = self.find_cover(world, mech, target);
+        }
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+        let way = self.mind.cover.map_or(Vec2Fp::ZERO, |cover| cover - mech.position.flat());
+        let there = way.length() < 8;
+        go(input, if there { Vec2Fp::ZERO } else { way.normalized() });
+        if there || !arrived {
+            self.settle();
+        } else if self.has_sight() && mech.quick_cooldown == 0 && self.mind.dashes == 0 && mech.energy > whole / 3 {
+            self.burst(&world.tuning, (input.move_right, input.move_forward), 40, input);
+            self.mind.dashes = 80;
+        }
+        if !self.climbs_over() {
+            input.buttons = input.buttons.without(Buttons::JUMP);
+        }
+    }
+
+    /// The best of a few places about the target: behind something, or at least behind its back, and not far to go.
+    fn find_cover(&mut self, world: &World, mech: &Mech, target: &Unit) -> Option<Vec2Fp> {
+        let looks = world.mechs.iter().find(|other| other.position == target.position).map(|other| forward(other.aim_yaw));
+        let edge = world.arena.half - fp_int(60);
+        let mut best = None;
+        for look in 0..24 {
+            // About as many close to where it is as anywhere.
+            let near = look % 2 == 0;
+            let away = if near { 15 + self.roll(110) } else { 110 + self.roll(230) };
+            let from = if near { mech.position.flat() } else { target.position.flat() };
+            let at = from + forward(self.roll(u16::MAX)).scaled(fp_int(i32::from(away)));
+            let out = at - target.position.flat();
+            if out.length() < 90 {
+                continue;
+            }
+            let inside = at.x.abs() < edge && at.z.abs() < edge && !world.solids().any(|solid| solid.under(at, fp_int(6)));
+            if !inside {
+                continue;
+            }
+            let seen = world.in_sight(target.middle(), Vec3Fp::up(fp_int(10)).with_flat(at));
+            let in_view = looks.is_some_and(|looks| looks.dot(out) > 0);
+            let mut cost = (at - mech.position.flat()).length() * 2;
+            cost += if seen { fp_int(500) } else { Fp::ZERO } + if in_view { fp_int(150) } else { Fp::ZERO };
+            if best.is_none_or(|(least, _)| cost < least) {
+                best = Some((cost, at));
+            }
+        }
+        best.map(|(_, at)| at)
+    }
+
+    /// Anneke. Whatever comes is known, since it is what one did oneself, and so is when. Whoever does nothing gets
+    /// the first shot after all.
+    fn do_the_same(&mut self, world: &World, me: usize, foe: usize, far: Fp, input: &mut Input) {
+        /// Ticks of nothing before they lose patience.
+        const BORED: u16 = 300;
+        const SHOOTS: [Buttons; 5] = [Buttons::CANNON, Buttons::MISSILES, Buttons::PLASMA, Buttons::GATES, Buttons::CORE];
+        const MOVES: [Buttons; 3] = [Buttons::JUMP, Buttons::QUICK_BOOST, Buttons::AFTERBURNER];
+        let Some(other) = world.mechs.get(foe) else { return };
+        let ahead = forward(other.aim_yaw);
+        let top = world.tuning_of(foe).boost_speed.max(Fp::ONE);
+        let part = |way: Fp| mul((way / top).clamp(-Fp::ONE, Fp::ONE), fp_int(127)).to_num::<i8>();
+        let flat = other.velocity.flat();
+        self.mind.seen.push_back(Done {
+            buttons: other.held,
+            right: part(flat.dot(Vec2Fp::new(-ahead.z, ahead.x))),
+            forward: part(flat.dot(ahead)),
+        });
+        let shoots = |done: &Done| SHOOTS.iter().any(|button| done.buttons.has(*button));
+        let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
+        if !arrived || self.mind.seen.back().is_some_and(shoots) {
+            self.mind.rest = BORED;
+        }
+        let late = match world.level(me) {
+            Level::Easy => 50,
+            Level::Normal => 36,
+            Level::Hard => 26,
+        };
+        while self.mind.seen.len() > late {
+            self.mind.seen.pop_front();
+        }
+        // On their own from here on, or until there is something to go by.
+        if self.mind.rest == 0 || self.mind.seen.len() < late {
+            return;
+        }
+        // Not a shot or a step of their own meanwhile.
+        self.mind.spent = 2;
+        self.let_go();
+        let done = self.mind.seen[0];
+        let mech = &world.mechs[me];
+        if far < 520 {
+            (input.move_right, input.move_forward) = (done.right, done.forward);
+            for button in MOVES {
+                input.buttons = input.buttons.without(button);
+                if done.buttons.has(button) {
+                    input.buttons = input.buttons.with(button);
+                }
+            }
+        }
+        if arrived && mech.locked && world.in_sight(mech.middle(), other.middle()) {
+            for button in SHOOTS.into_iter().filter(|button| done.buttons.has(*button)) {
+                input.buttons = input.buttons.with(button);
+            }
+        }
+    }
+
+    /// Merrin. Out of reach and raining fire, for as long as the tank lasts. Then they have to come down, and stand
+    /// there until it is full.
+    fn stay_up(&mut self, world: &World, me: usize, target: &Unit, input: &mut Input) {
+        const LOW: Fp = fp_int(75);
+        let mech = &world.mechs[me];
+        let whole = world.tuning_of(me).energy_max;
+        if mech.energy < whole / 8 {
+            self.mind.dry = true;
+        } else if mech.energy > mul(whole, Fp::lit("0.8")) {
+            self.mind.dry = false;
+        }
+        input.buttons = input.buttons.without(Buttons::JUMP);
+        if self.mind.dry {
+            // What little there is goes into getting out of the way.
+            self.mind.spent = 2;
+            self.let_go();
+            (input.move_right, input.move_forward) = (input.move_right / 3, 0);
+            input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+            return;
+        }
+        // They touch the ground once, so that everybody has seen them.
+        if world.rival(me).is_some_and(|rival| rival.arrives > 0) {
+            return;
+        }
+        let up = mech.position.y - target.position.y.max(Fp::ZERO);
+        // A jump takes a new press.
+        if up < LOW && !(mech.grounded && world.tick.is_multiple_of(12)) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+    }
+
+    /// Old Patience. Nothing happens until somebody shoots at them, and then it comes back. Not from behind, and not
+    /// while the shield is loading.
+    fn wait_and_see(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+        /// Ticks that an answer goes on for.
+        const ANSWERS: u16 = 150;
+        /// Nobody is let this close.
+        const TOO_CLOSE: Fp = fp_int(70);
+        let mech = &world.mechs[me];
+        self.mind.strikes = self.mind.strikes.saturating_sub(1);
+        if threatened(world, me) || mech.armor < self.mind.armor || far < TOO_CLOSE {
+            self.mind.strikes = ANSWERS;
+        }
+        self.mind.armor = mech.armor;
+        if self.mind.strikes == 0 {
+            self.mind.spent = 2;
+        }
+        // At a walk, and straight there.
+        if self.climbs_over() || self.has_lost_sight() {
+            input.move_right /= 2;
+        } else {
+            input.move_right = 0;
+            input.buttons = input.buttons.without(Buttons::JUMP);
+        }
+        input.move_forward = if far > TOO_CLOSE { 75 } else { 0 };
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+    }
+}
+
+/// Moves that way, wherever it looks.
+fn go(input: &mut Input, way: Vec2Fp) {
+    let ahead = forward(input.yaw);
+    let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
+    input.move_forward = part(way.dot(ahead));
+    input.move_right = part(way.dot(Vec2Fp::new(-ahead.z, ahead.x)));
 }

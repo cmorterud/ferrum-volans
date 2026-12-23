@@ -7,6 +7,7 @@ use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
 use crate::mech::Mech;
 use crate::world::{Checksum, World};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ace {
@@ -14,16 +15,28 @@ pub enum Ace {
     Marrow,
     /// Goes round and round a long way off, always the same way, and gives ground to whoever comes close.
     Odile,
+    /// Stays out of sight until everything is loaded, comes out, spends it all at once, and is gone again.
+    Hush,
+    /// Does whatever the other one did half a second ago.
+    Anneke,
+    /// Hardly ever lands, and has to when the tank is empty.
+    Merrin,
+    /// Walks up to whoever it is and never shoots first. Whatever comes, the shield throws back.
+    Patience,
 }
 
 impl Ace {
-    pub const ALL: [Self; 2] = [Self::Marrow, Self::Odile];
+    pub const ALL: [Self; 6] = [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience];
 
     /// What picks it, in a file or on the command line. What it is called on the screen is on its mech.
     pub const fn id(self) -> &'static str {
         match self {
             Self::Marrow => "marrow",
             Self::Odile => "odile",
+            Self::Hush => "hush",
+            Self::Anneke => "anneke",
+            Self::Merrin => "merrin",
+            Self::Patience => "patience",
         }
     }
 
@@ -44,6 +57,12 @@ pub struct Rival {
     pub beaten: u32,
     /// Ticks until they have finished arriving. Until then they hold their fire.
     pub arrives: u16,
+    /// Ticks that they can still be seen getting away for.
+    leaves: u16,
+    /// They are still on the way, and come as soon as one of these mechs is next replaced after this tick.
+    due: Option<(u32, Range<usize>)>,
+    /// They come once, and whoever had the mech before has it again after them.
+    before: Option<Loadout>,
 }
 
 impl Rival {
@@ -56,12 +75,22 @@ impl Rival {
         self.forms[self.form()]
     }
 
+    /// Everything they may come in here from now on.
+    pub fn to_come(&self) -> impl Iterator<Item = usize> {
+        let all = if self.due.is_some() || self.before.is_some() { 1 } else { self.forms.len() };
+        (0..all).map(|next| (self.beaten as usize + next) % self.forms.len())
+    }
+
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { ace, mech, forms, beaten, arrives } = self;
+        let Self { ace, mech, forms, beaten, arrives, leaves, due, before } = self;
         for value in [*ace as i64, *mech as i64, i64::from(*beaten), i64::from(*arrives)] {
             sum.add(value);
         }
-        forms.iter().for_each(|form| sum.loadout(form));
+        forms.iter().chain(before).for_each(|form| sum.loadout(form));
+        sum.add(i64::from(*leaves));
+        if let Some((after, among)) = due {
+            [i64::from(*after), among.start as i64, among.end as i64].into_iter().for_each(|value| sum.add(value));
+        }
     }
 }
 
@@ -81,7 +110,8 @@ impl World {
     /// If there are no forms, or no such mech.
     pub fn cast(&mut self, mech: usize, ace: Ace, forms: &[Loadout], beaten: u32) {
         assert!(!forms.is_empty(), "an ace needs a mech");
-        let rival = Rival { ace, mech, forms: forms.to_vec(), beaten, arrives: ARRIVAL };
+        let forms = forms.to_vec();
+        let rival = Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due: None, before: None };
         let Mech { position, aim_yaw, .. } = self.mechs[mech];
         self.mechs[mech] = Mech::with_loadout(position, aim_yaw, &self.tuning, rival.loadout());
         self.rivals.retain(|other| other.mech != mech);
@@ -89,14 +119,51 @@ impl World {
         self.drop_in(mech);
     }
 
+    /// Lets an ace turn up in the middle of a fight: when one of these mechs is next replaced after so many ticks, they
+    /// are the one who comes, in the next of `forms` that they haven't been beaten in. Once they are, they are gone.
+    ///
+    /// # Panics
+    /// If there are no forms.
+    pub fn expect(&mut self, among: Range<usize>, ace: Ace, forms: &[Loadout], beaten: u32, after: u32) {
+        assert!(!forms.is_empty(), "an ace needs a mech");
+        let (mech, forms) = (among.start, forms.to_vec());
+        let due = Some((self.tick + after, among));
+        self.rivals.push(Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due, before: None });
+    }
+
     /// The ace who flies this mech, if one does.
     pub fn rival(&self, mech: usize) -> Option<&Rival> {
-        self.rivals.iter().find(|rival| rival.mech == mech)
+        self.aces().find(|rival| rival.mech == mech)
+    }
+
+    /// All who are there.
+    pub fn aces(&self) -> impl Iterator<Item = &Rival> {
+        self.rivals.iter().filter(|rival| rival.due.is_none())
+    }
+
+    /// And those who are still to come.
+    pub fn expected(&self) -> impl Iterator<Item = &Rival> {
+        self.rivals.iter().filter(|rival| rival.due.is_some())
+    }
+
+    /// Who comes when this mech is replaced now: an ace's next one, or whoever it is again. An ace who only came once is
+    /// gone after that.
+    pub(crate) fn replacement(&mut self, mech: usize) -> Option<(Loadout, bool)> {
+        let now = self.tick;
+        if let Some(at) = self.rivals.iter().position(|rival| rival.mech == mech && rival.due.is_none()) {
+            let Some(before) = self.rivals[at].before else { return Some((self.rivals[at].loadout(), true)) };
+            self.rivals.remove(at);
+            return Some((before, false));
+        }
+        let comes = |rival: &&mut Rival| rival.due.as_ref().is_some_and(|(after, among)| *after <= now && among.contains(&mech));
+        let rival = self.rivals.iter_mut().find(comes)?;
+        (rival.due, rival.mech, rival.before) = (None, mech, Some(self.mechs[mech].loadout));
+        Some((rival.loadout(), true))
     }
 
     /// Whether this mech is an ace's that has been beaten and is still to be seen getting away.
     pub fn is_leaving(&self, mech: usize) -> bool {
-        self.mechs[mech].down_ticks > RETURNS - LEAVES && self.rival(mech).is_some()
+        self.rival(mech).is_some_and(|rival| rival.leaves > 0)
     }
 
     /// Whether there is a mech to be seen: one that is in the fight, or an ace's on the way out of it.
@@ -106,8 +173,9 @@ impl World {
 
     /// Counts a defeat of an ace, and says how long they stay away. Nothing if nobody known flies this mech.
     pub(crate) fn beat(&mut self, mech: usize) -> Option<u16> {
-        let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech)?;
+        let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none())?;
         rival.beaten += 1;
+        rival.leaves = LEAVES;
         rival.arrives = ARRIVAL;
         Some(RETURNS)
     }
@@ -120,16 +188,20 @@ impl World {
         for index in 0..self.rivals.len() {
             let rival = &mut self.rivals[index];
             let mech = &mut self.mechs[rival.mech];
+            if rival.due.is_some() {
+                continue;
+            }
             if mech.alive() {
                 rival.arrives = rival.arrives.saturating_sub(1);
                 continue;
             }
-            if mech.down_ticks <= RETURNS - LEAVES {
+            if rival.leaves == 0 {
                 (mech.velocity, mech.burn_ticks) = (Vec3Fp::ZERO, 0);
                 continue;
             }
+            rival.leaves -= 1;
             // It falls back for a moment, and then the engines catch.
-            if mech.down_ticks > RETURNS - 25 {
+            if rival.leaves > LEAVES - 25 {
                 continue;
             }
             let from_middle = mech.position.flat();

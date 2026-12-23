@@ -3,6 +3,7 @@
 //! A place for duels lists its near side only. Everything has a twin turned half way round the middle, so
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
+pub(crate) mod bulkhead;
 pub(crate) mod cape;
 mod drift;
 mod drum;
@@ -15,6 +16,7 @@ mod refinery;
 mod shipfall;
 mod tether;
 
+pub(crate) use bulkhead::bulkhead;
 pub(crate) use cape::cape;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;

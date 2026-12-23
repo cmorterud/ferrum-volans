@@ -350,6 +350,10 @@ impl World {
                 let (at, velocity) = (&mut troop.position, &mut troop.velocity);
                 breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
             }
+            if let Some(gale) = self.mission.as_mut().and_then(|mission| mission.gale.as_mut()) {
+                let step = self.tuning.step_height;
+                gale.carry(me, &mut troop.position, troop.grounded, &mut ground, step, &self.tuning);
+            }
             if self.arena.space.is_some() {
                 troop.fly(&self.tuning, &mut ground);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, me)));

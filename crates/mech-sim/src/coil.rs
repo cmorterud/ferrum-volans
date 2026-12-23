@@ -39,7 +39,7 @@ impl Mech {
     }
 
     /// Whether no more goes into the coil.
-    pub(crate) fn is_wound_up(&self) -> bool {
+    pub fn is_wound_up(&self) -> bool {
         self.winds() && self.weapons[Slot::RightHand.mount()].windup == 1
     }
 }

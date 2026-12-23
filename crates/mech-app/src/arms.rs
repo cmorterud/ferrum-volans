@@ -1,0 +1,454 @@
+//! The row of weapons over the bars: what each is called, which key fires it, how near it is to ready, and
+//! whether it would tell if it were fired now. What is ready and forgotten gets a word.
+
+use crate::Draw;
+use crate::controls::Controls;
+use crate::hud::small;
+use crate::sim::{PLAYER, Sim};
+use crate::view_tuning::ViewTuning;
+use bevy::prelude::*;
+use mech_sim::{CHEST, CoreKind, Slot, TICKS_PER_SECOND, Weapon};
+
+/// Seconds that a word about a forgotten weapon stays, and that it is quiet after one.
+const STAYS: f32 = 3.5;
+const QUIET: f32 = 14.0;
+/// Seconds that a weapon flashes for when it has just loaded.
+const FLASH: f32 = 0.45;
+const WIDE: f32 = 134.0;
+
+const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
+const DARK: Color = Color::srgb(0.02, 0.025, 0.035);
+const BEHIND: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
+
+/// A place in the row, from the left. What only some mechs have comes last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    Arm(Slot),
+    Core,
+    Chest,
+    Flares,
+}
+
+const SPOTS: [Spot; 6] =
+    [Spot::Arm(Slot::RightHand), Spot::Arm(Slot::Shoulders), Spot::Arm(Slot::LeftHand), Spot::Core, Spot::Chest, Spot::Flares];
+
+/// What is to be seen at one place in the row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Entry {
+    name: &'static str,
+    /// What fires it, and nothing for what goes off by itself.
+    key: Option<&'static str>,
+    color: Color,
+    /// How full its bar is, from 0 to 1.
+    full: f32,
+    /// It would go off if its key were pressed.
+    ready: bool,
+    /// And it would do some good: something is locked, and near enough.
+    tells: bool,
+}
+
+/// What a kind of weapon is called over its bar and among the keys, and its color.
+pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
+    match weapon {
+        Weapon::Cannon => ("CANNON", "laser cannon", Color::srgb(0.45, 0.8, 1.0)),
+        Weapon::Missile => ("MISSILES", "missile barrage", Color::srgb(1.0, 0.75, 0.35)),
+        Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
+        Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
+        Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
+        Weapon::Scatter => ("SCATTER", "scatter cannon", Color::srgb(1.0, 0.65, 0.4)),
+        Weapon::Rocket => ("ROCKETS", "rocket volley", Color::srgb(1.0, 0.7, 0.3)),
+        Weapon::Mortar => ("MORTARS", "siege mortars", Color::srgb(1.0, 0.55, 0.3)),
+        Weapon::Cluster | Weapon::Bomblet => ("CLUSTER", "cluster shell", Color::srgb(1.0, 0.7, 0.45)),
+        Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
+        Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
+        Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
+        Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
+        Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
+        Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
+    }
+}
+
+/// The key for a place in the row, on what was touched last.
+fn key(spot: Spot, on_pad: bool) -> Option<&'static str> {
+    let [keys, pad] = match spot {
+        Spot::Arm(Slot::RightHand) => ["L-CLICK", "RT"],
+        Spot::Arm(Slot::Shoulders) => ["R-CLICK", "X"],
+        Spot::Arm(_) => ["Q", "Y"],
+        Spot::Core => ["Z", "UP"],
+        Spot::Chest => ["G", "LEFT"],
+        Spot::Flares => return None,
+    };
+    Some(if on_pad { pad } else { keys })
+}
+
+/// What the player's mech has there, if it has anything.
+fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
+    let mech = sim.player();
+    let rig = sim.world.rig(PLAYER);
+    let seconds = |ticks: u16| f32::from(ticks) / TICKS_PER_SECOND as f32;
+    let share = |part: f32, whole: mech_sim::Fp| part / whole.to_num::<f32>().max(0.02);
+    let loaded = |wait: u16, reload: mech_sim::Fp| 1.0 - share(seconds(wait), reload);
+    let (name, color, full, ready, tells) = match spot {
+        Spot::Arm(slot) => {
+            let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
+            let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));
+            let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
+            // White is for what fills up while its trigger is held.
+            let (full, color) = match weapon {
+                Weapon::Cannon => (loaded(state.wait, own.cannon_reload), color),
+                Weapon::Missile => (loaded(state.wait, own.missile_reload), color),
+                Weapon::Plasma => (loaded(state.wait, own.plasma_reload), color),
+                Weapon::Shell => (loaded(state.wait, own.shell_reload), color),
+                Weapon::Scatter => (loaded(state.wait, own.scatter_reload), color),
+                Weapon::Rocket => (loaded(state.wait, own.volley_reload), color),
+                Weapon::Mortar => (loaded(state.wait, own.mortar_reload), color),
+                Weapon::Cluster | Weapon::Bomblet => (loaded(state.wait, own.cluster_reload), color),
+                // While it fires, what is left in the drum.
+                Weapon::Rotary if state.left > 0 => (share(f32::from(state.left), own.rotary_rounds), color),
+                Weapon::Rotary => (loaded(state.wait, own.rotary_reload), color),
+                // It fills with white light, and then runs out as it burns.
+                Weapon::Beam | Weapon::Rail if mech.beam.is_some() && state.windup > 0 => {
+                    (sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>()), Color::WHITE)
+                }
+                // White while it is wound, and then it runs out.
+                Weapon::Coil if mech.beam.is_some() => {
+                    let full = sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>());
+                    (full, if state.left > 0 { color } else { Color::WHITE })
+                }
+                Weapon::Coil => (loaded(state.wait, own.coil_vent), color),
+                Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
+                Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
+                Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
+                Weapon::Fan => (loaded(state.wait, own.fan_reload), color),
+                // How many of them are still up.
+                Weapon::Drone if up() > 0 => (share(up() as f32, own.drone_count), color),
+                Weapon::Drone => (loaded(state.wait, own.drone_reload), color),
+                // How much it has swallowed.
+                Weapon::Ward if state.left > 0 => {
+                    let store = mech.wards[usize::from(slot == Slot::LeftHand)].to_num::<f32>();
+                    (share(store, own.ward_most).max(0.03), Color::WHITE)
+                }
+                Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
+                Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
+                Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
+            };
+            // The two ways that a great gun fires share its barrel.
+            let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
+            // It says when to let go.
+            let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
+            (name, color, full, ready, sim.world.in_reach(PLAYER, slot))
+        }
+        Spot::Core => {
+            let kind = mech.loadout.core()?;
+            let color = Color::srgb(0.75, 0.7, 1.0);
+            if mech.core.left > 0 {
+                let whole = match kind {
+                    CoreKind::Floodtide => rig.body.flood_time,
+                    CoreKind::Broadside => rig.body.broadside_time,
+                    CoreKind::Molt => rig.body.molt_time,
+                };
+                ("CORE", Color::WHITE, share(seconds(mech.core.left), whole), false, false)
+            } else {
+                ("CORE", color, mech.core.charge.to_num(), mech.core_ready(), mech.locked)
+            }
+        }
+        Spot::Chest => {
+            if !mech.loadout.has_chest_guns() {
+                return None;
+            }
+            let guns = &rig.weapons[CHEST];
+            // While they fire, what is left in the drums.
+            let full = if mech.gates_open() {
+                share(f32::from(mech.chest.left), guns.rotary_rounds)
+            } else {
+                loaded(mech.chest.wait, guns.rotary_reload)
+            };
+            ("CHEST", Color::srgb(1.0, 0.6, 0.3), full, mech.chest.wait == 0 && !mech.gates_open(), mech.locked)
+        }
+        Spot::Flares => {
+            if !mech.loadout.has_flares() {
+                return None;
+            }
+            let full = loaded(mech.flares.wait, rig.body.flare_reload);
+            ("FLARES", Color::srgb(1.0, 0.85, 0.55), full, mech.flares.wait == 0, true)
+        }
+    };
+    let able = mech.alive() && mech.stagger_ticks == 0;
+    Some(Entry { name, key: key(spot, on_pad), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
+}
+
+/// How long each weapon has been of use and not used, in seconds, and what is being said about it.
+#[derive(Default, Debug)]
+struct Forgotten {
+    unused: [f32; SPOTS.len()],
+    /// Which it is about, and seconds left of that.
+    word: Option<(usize, f32)>,
+    quiet: f32,
+}
+
+impl Forgotten {
+    /// Another `seconds` have gone by. A word comes after `patience` seconds, or never if that is 0.
+    fn pass(&mut self, entries: &[Option<Entry>; SPOTS.len()], seconds: f32, patience: f32) {
+        for (unused, entry) in self.unused.iter_mut().zip(entries) {
+            match entry {
+                // What is not ready was used just now.
+                Some(entry) if entry.ready && entry.key.is_some() => *unused += if entry.tells { seconds } else { 0.0 },
+                _ => *unused = 0.0,
+            }
+        }
+        self.quiet = (self.quiet - seconds).max(0.0);
+        if let Some((which, left)) = self.word {
+            // It has said enough as soon as the weapon is used.
+            self.word = (self.unused[which] > 0.0 && left > seconds).then_some((which, left - seconds));
+            if self.word.is_none() {
+                self.unused[which] = 0.0;
+                self.quiet = QUIET;
+            }
+        } else if patience > 0.0 && self.quiet == 0.0 {
+            let longest = (0..SPOTS.len()).max_by(|a, b| self.unused[*a].total_cmp(&self.unused[*b]));
+            self.word = longest.filter(|which| self.unused[*which] >= patience).map(|which| (which, STAYS));
+        }
+    }
+}
+
+#[derive(Component, Clone, Copy)]
+enum Piece {
+    /// A whole place in the row, by its number in [`SPOTS`], and what is in it.
+    Column(usize),
+    Key(usize),
+    KeyWord(usize),
+    Name(usize),
+    Frame(usize),
+    Bar(usize),
+    /// The word about a forgotten weapon.
+    Word,
+    WordKey,
+    WordText,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, build).add_systems(Update, show.in_set(Draw::Hud));
+}
+
+fn build(mut commands: Commands) {
+    let chip = || Node { padding: UiRect::axes(px(5), px(0)), border: UiRect::all(px(1)), ..default() };
+    let line = |bottom: f32, gap: f32| Node {
+        position_type: PositionType::Absolute,
+        bottom: px(bottom),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        column_gap: px(gap),
+        ..default()
+    };
+    commands.spawn(line(90.0, 8.0)).with_children(|row| {
+        for at in 0..SPOTS.len() {
+            let column = Node {
+                display: Display::None,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(3),
+                padding: UiRect::axes(px(3), px(2)),
+                ..default()
+            };
+            // Dark enough behind the letters to read them over snow.
+            row.spawn((Piece::Column(at), column, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)))).with_children(|column| {
+                let top = Node { column_gap: px(6), align_items: AlignItems::Center, ..default() };
+                column.spawn(top).with_children(|top| {
+                    let (key, border) = ((Piece::Key(at), BackgroundColor(BEHIND)), BorderColor::all(PALE));
+                    top.spawn((key, border, chip())).with_child((
+                        Piece::KeyWord(at),
+                        Text::default(),
+                        TextFont { font_size: FontSize::Px(12.0), ..default() },
+                        TextColor(PALE),
+                    ));
+                    top.spawn((Piece::Name(at), Text::default(), small(13.0), TextColor(PALE)));
+                });
+                let frame = Node { width: px(WIDE), height: px(8), padding: UiRect::all(px(1)), ..default() };
+                column.spawn((Piece::Frame(at), frame, BackgroundColor(BEHIND))).with_child((
+                    Piece::Bar(at),
+                    Node { width: percent(0), height: percent(100), ..default() },
+                    BackgroundColor(PALE),
+                ));
+            });
+        }
+    });
+    let word = Node { display: Display::None, ..line(142.0, 9.0) };
+    commands.spawn((Piece::Word, word)).with_children(|word| {
+        word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
+            Piece::WordKey,
+            Text::default(),
+            TextFont { font_size: FontSize::Px(17.0), ..default() },
+            TextColor(DARK),
+        ));
+        word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+    });
+}
+
+fn show(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    controls: Res<Controls>,
+    view: Res<ViewTuning>,
+    mut pieces: Query<(
+        &Piece,
+        Option<&mut Node>,
+        Option<&mut Text>,
+        Option<&mut TextColor>,
+        Option<&mut BackgroundColor>,
+        Option<&mut BorderColor>,
+    )>,
+    mut forgotten: Local<Forgotten>,
+    mut flash: Local<[f32; SPOTS.len()]>,
+    mut before: Local<[bool; SPOTS.len()]>,
+) {
+    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.on_pad));
+    let seconds = time.delta_secs();
+    for (at, entry) in entries.iter().enumerate() {
+        let ready = entry.is_some_and(|entry| entry.ready);
+        flash[at] = if ready && !before[at] { FLASH } else { (flash[at] - seconds).max(0.0) };
+        before[at] = ready;
+    }
+    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
+        *forgotten = default();
+    }
+    forgotten.pass(&entries, seconds, view.weapon_hints);
+    let word = forgotten.word.and_then(|(at, _)| entries[at]);
+    for (piece, node, text, ink, fill, edge) in &mut pieces {
+        let of = |at: usize| (entries[at], flash[at] / FLASH, forgotten.word.is_some_and(|(which, _)| which == at));
+        let (entry, flash, forgotten) = match *piece {
+            Piece::Column(at) | Piece::Key(at) | Piece::KeyWord(at) => of(at),
+            Piece::Name(at) | Piece::Frame(at) | Piece::Bar(at) => of(at),
+            Piece::Word | Piece::WordKey | Piece::WordText => (word, 0.0, false),
+        };
+        let shown = |node: Option<Mut<Node>>, on: bool| {
+            let display = if on { Display::Flex } else { Display::None };
+            if let Some(mut node) = node.filter(|node| node.display != display) {
+                node.display = display;
+            }
+        };
+        let Some(entry) = entry else {
+            if matches!(piece, Piece::Column(_) | Piece::Word) {
+                shown(node, false);
+            }
+            continue;
+        };
+        let lit = entry.ready && entry.tells;
+        // A slow beat, for what waits to be used.
+        let beat = if forgotten { 0.5 + 0.5 * (time.elapsed_secs() * 9.0).sin() } else { 0.0 };
+        let bright = entry.color.mix(&Color::WHITE, flash.max(beat * 0.6));
+        let paint = |fill: Option<Mut<BackgroundColor>>, color: Color| {
+            if let Some(mut fill) = fill {
+                fill.set_if_neq(BackgroundColor(color));
+            }
+        };
+        let write = |text: Option<Mut<Text>>, words: &str| {
+            if let Some(mut text) = text.filter(|text| text.0 != words) {
+                text.0 = words.into();
+            }
+        };
+        let color = |ink: Option<Mut<TextColor>>, color: Color| {
+            if let Some(mut ink) = ink {
+                ink.set_if_neq(TextColor(color));
+            }
+        };
+        match piece {
+            Piece::Column(_) | Piece::Word => shown(node, true),
+            Piece::Key(_) => {
+                shown(node, entry.key.is_some());
+                paint(fill, if lit { bright } else { BEHIND });
+                if let Some(mut edge) = edge {
+                    edge.set_if_neq(BorderColor::all(if entry.ready { bright } else { PALE.with_alpha(0.35) }));
+                }
+            }
+            Piece::KeyWord(_) => {
+                write(text, entry.key.unwrap_or_default());
+                color(ink, if lit { DARK } else { PALE.with_alpha(if entry.ready { 0.95 } else { 0.7 }) });
+            }
+            Piece::Name(_) => {
+                write(text, entry.name);
+                color(ink, if lit { Color::WHITE } else { PALE.with_alpha(if entry.ready { 0.9 } else { 0.7 }) });
+            }
+            Piece::Frame(_) => paint(fill, if lit { bright.with_alpha(0.55) } else { BEHIND }),
+            Piece::Bar(_) => {
+                if let Some(mut node) = node {
+                    node.width = percent(entry.full * 100.0);
+                }
+                paint(fill, if entry.ready { bright } else { entry.color.with_alpha(0.45) });
+            }
+            Piece::WordKey => {
+                write(text, entry.key.unwrap_or_default());
+                paint(fill, entry.color);
+            }
+            Piece::WordText => write(text, &format!("{} READY", entry.name)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::Design;
+    use crate::sim::Fight;
+    use mech_sim::{Buttons, Input};
+
+    fn facing(design: &str) -> Sim {
+        let own = Design::find(design).unwrap().loadout;
+        let mut sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
+        sim.world.tuning.bot_fights = mech_sim::Fp::ZERO;
+        sim.world.mechs[1].position = sim.world.mechs[0].position - mech_sim::Vec3Fp::ints(0, 0, 150);
+        sim
+    }
+
+    fn hold(sim: &mut Sim, buttons: Buttons, ticks: u32) {
+        for _ in 0..ticks {
+            sim.world.step(&[Input { buttons, ..default() }, Input::default()]);
+        }
+    }
+
+    #[test]
+    fn a_weapon_is_ready_then_it_would_tell_and_once_fired_it_loads() {
+        let mut sim = facing("standard");
+        let left = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), false).unwrap();
+        assert!(left(&sim).ready && !left(&sim).tells, "nothing is locked yet");
+        hold(&mut sim, Buttons::default(), 60);
+        assert!(sim.player().locked && left(&sim).ready && left(&sim).tells);
+        assert_eq!((left(&sim).name, left(&sim).key), ("PLASMA", Some("Q")));
+        hold(&mut sim, Buttons::PLASMA, 1);
+        assert!(!left(&sim).ready && left(&sim).full < 0.1);
+        hold(&mut sim, Buttons::default(), 90);
+        assert!((0.3..0.8).contains(&left(&sim).full));
+        assert!([Spot::Core, Spot::Chest, Spot::Flares].iter().all(|spot| entry(&sim, *spot, false).is_none()));
+    }
+
+    #[test]
+    fn every_design_has_a_full_row_and_every_button_its_key() {
+        for (design, spots) in [("gatekeeper", vec![Spot::Chest]), ("undertow", vec![Spot::Core]), ("standard", vec![])] {
+            let sim = facing(design);
+            for spot in SPOTS.into_iter().take(3).chain(spots) {
+                let [keys, pad] = [false, true].map(|on_pad| entry(&sim, spot, on_pad).unwrap());
+                assert!(keys.key.is_some() && pad.key.is_some() && keys.key != pad.key, "{design}: {spot:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_comes_for_what_is_of_use_and_unused_and_goes_once_it_is_used() {
+        let entry = |ready, tells| Some(Entry { name: "PLASMA", key: Some("Q"), color: Color::WHITE, full: 1.0, ready, tells });
+        let row = |plasma: Option<Entry>| [entry(false, true), entry(false, true), plasma, None, None, None];
+        let run = |forgotten: &mut Forgotten, plasma, seconds: u32, patience: f32| {
+            (0..seconds * 10).for_each(|_| forgotten.pass(&row(plasma), 0.1, patience));
+            forgotten.word.map(|(which, _)| which)
+        };
+        let mut forgotten = Forgotten::default();
+        assert_eq!(run(&mut forgotten, entry(true, false), 60, 8.0), None, "nothing to shoot at");
+        assert_eq!(run(&mut forgotten, entry(true, true), 7, 8.0), None);
+        assert_eq!(run(&mut forgotten, entry(true, true), 2, 8.0), Some(2));
+        assert_eq!(run(&mut forgotten, entry(false, true), 1, 8.0), None, "it was fired");
+        assert_eq!(run(&mut forgotten, entry(true, true), 10, 8.0), None, "quiet for a while");
+        assert_eq!(run(&mut forgotten, entry(true, true), 5, 8.0), Some(2));
+        assert_eq!(run(&mut forgotten, entry(true, true), 5, 8.0), None, "it doesn't stay for ever");
+        assert_eq!(run(&mut Forgotten::default(), entry(true, true), 60, 0.0), None, "turned off");
+    }
+}

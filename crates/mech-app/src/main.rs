@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_types)]
 
 mod animate;
+mod arms;
 mod arrival;
 mod art;
 mod autotest;
@@ -38,6 +39,7 @@ mod profile;
 mod props;
 mod props_art;
 mod record;
+mod rehearse;
 mod resolution;
 mod roam;
 mod scene;
@@ -270,12 +272,20 @@ fn main() {
             controls::plugin,
             scene::plugin,
             (animate::plugin, light::plugin, art::plugin),
-            (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin, screen::plugin),
+            (
+                camera::plugin,
+                resolution::plugin,
+                one_pass::plugin,
+                plain_sky::plugin,
+                roam::plugin,
+                screen::plugin,
+                rehearse::plugin,
+            ),
             effects::plugin,
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
-            (hud::plugin, record::plugin, arrival::plugin),
+            (hud::plugin, arms::plugin, record::plugin, arrival::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

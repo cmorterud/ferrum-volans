@@ -10,7 +10,7 @@ use crate::scene::Sky;
 use crate::sim::{Sim, vec3};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
-use mech_sim::Place;
+use mech_sim::{MissionKind, Place};
 
 /// How a place is shown in the menu. The places themselves are in `mech-sim/src/places` and
 /// `mech-art/src/places`.
@@ -107,6 +107,40 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/drift.jpg"),
             card: include_bytes!("../../assets/places/drift-card.jpg"),
         },
+        Place::Cape => Showing {
+            name: "The Cape",
+            about: "A fortress in a bay between cliffs, under a storm.",
+            from: Vec3::new(-560.0, 96.0, -4_180.0),
+            to: Vec3::new(20.0, 250.0, -5_800.0),
+            picture: include_bytes!("../../assets/places/cape.jpg"),
+            card: include_bytes!("../../assets/places/cape-card.jpg"),
+        },
+    }
+}
+
+/// Every place there is a picture of: those to pick, in the same order, and then those that only missions go to.
+pub const SHOWN: [Place; Place::ALL.len() + 1] = {
+    let mut all = [Place::Cape; Place::ALL.len() + 1];
+    let mut at = 0;
+    while at < Place::ALL.len() {
+        all[at] = Place::ALL[at];
+        at += 1;
+    }
+    all
+};
+
+/// What a mission is called, and what it is.
+pub struct Briefing {
+    pub name: &'static str,
+    pub about: &'static str,
+}
+
+pub fn mission(kind: MissionKind) -> Briefing {
+    match kind {
+        MissionKind::Landfall => Briefing {
+            name: "Landfall",
+            about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then break its generators and put out its light.",
+        },
     }
 }
 
@@ -128,6 +162,7 @@ const DRIFT: [f32; 2] = [0.05, 26.0];
 
 #[derive(Resource)]
 pub struct Pictures {
+    /// In the order of [`SHOWN`].
     pub places: Vec<[Handle<Image>; 2]>,
 }
 
@@ -151,7 +186,7 @@ pub fn develop(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         let image = Image::from_buffer(bytes, kind, CompressedImageFormats::NONE, true, ImageSampler::linear(), default());
         images.add(image.expect("a test reads every picture"))
     };
-    let places = Place::ALL.map(showing).map(|shown| [read(shown.picture), read(shown.card)]);
+    let places = SHOWN.map(showing).map(|shown| [read(shown.picture), read(shown.card)]);
     commands.insert_resource(Pictures { places: places.into() });
 }
 
@@ -183,7 +218,7 @@ fn look(
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
     let seconds = time.delta_secs().min(0.1);
-    let up = menu.page() == Some(Page::Deploy);
+    let up = matches!(menu.page(), Some(Page::Deploy | Page::Mission));
     if up && !menu.is_live() {
         // Behind the picture nobody sees it move.
         *flight = Flight { share: 1.0, adrift: 0.0 };
@@ -213,7 +248,7 @@ mod tests {
 
     #[test]
     fn every_place_has_its_pictures_and_a_clear_view() {
-        for place in Place::ALL {
+        for place in SHOWN {
             let shown = showing(place);
             for (bytes, wide) in [(shown.picture, 1600), (shown.card, 480)] {
                 let kind = ImageType::Extension("jpg");

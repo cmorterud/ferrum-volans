@@ -158,7 +158,7 @@ pub fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, pictures: 
     });
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Cover, GlobalZIndex(1), Node { overflow: Overflow::clip(), ..whole.clone() })).with_children(|stills| {
-        for (place, [picture, _]) in Place::ALL.into_iter().zip(&pictures.places) {
+        for (place, [picture, _]) in view::SHOWN.into_iter().zip(&pictures.places) {
             let image = ImageNode {
                 image: picture.clone(),
                 image_mode: NodeImageMode::Stretch,
@@ -232,6 +232,7 @@ fn draw(
         match shows.page {
             Page::Title => title(page, letters, &shows),
             Page::Deploy => deploy(page, letters, &shows, &pictures),
+            Page::Mission => mission(page, letters, &shows),
             Page::Settings => settings_page(page, letters, &shows),
             Page::Pause => pause(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
@@ -262,7 +263,7 @@ fn shade(page: Page) -> BackgroundGradient {
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 90.0)],
         Page::Pause => vec![left(0.94, 72.0)],
-        Page::Deploy | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
+        Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
 
@@ -288,13 +289,18 @@ fn title(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 }
 
 fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let name = match shows.now {
+        Fight::Mission(kind) => view::mission(kind).name,
+        _ => view::showing(shows.place).name,
+    };
     let against = match shows.now {
         Fight::Duel => format!("Against the {}", shows.designs[1]),
         Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
         Fight::Roam => "Free roam".into(),
+        Fight::Mission(_) => "Mission".into(),
     };
     page.spawn(column(10.0)).with_children(|top| {
-        top.spawn((words(view::showing(shows.place).name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
+        top.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
         top.spawn((words(format!("{against}. Everything stands still."), FAINT, 0.05), letters.plain(24.0)));
     });
     page.spawn(column(20.0)).with_children(|low| {
@@ -308,6 +314,8 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
     let [own, rival] = &shows.designs;
     match row {
         Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
+        Row::Missions => ("Missions", "Set pieces, one mech against all that waits there".into()),
+        Row::Hangar if shows.page == Page::Mission => ("Hangar", format!("Your mech is the {own}. Tab or Y goes there too")),
         Row::Hangar => ("Hangar", format!("Build the mechs: yours is the {own}, the bot's is the {rival}")),
         Row::Settings => ("Settings", "Sound, controls and picture".into()),
         Row::Quit => ("Quit", "Back to the desktop".into()),
@@ -358,7 +366,7 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let keys = match shows.page {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
-        Page::Deploy => "Enter or A  pick        Start  launch at once        Esc or B  back",
+        Page::Deploy | Page::Mission => "Enter or A  pick        Start  launch at once        Esc or B  back",
         _ => "Left and right  change        Esc or B  back",
     };
     under.spawn(column(6.0)).with_children(|foot| {
@@ -394,6 +402,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                     Fight::Duel => ("One enemy", format!("A bot in the {}", shows.designs[1])),
                     Fight::Battle { full, light } => ("Battle", format!("{full} mechs and {light} light ones a side")),
                     Fight::Roam => ("No enemy", "Free roam: look around".into()),
+                    Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
                 let part = Part::new(on, 0.16 + choice as f32 * NEXT);
@@ -407,6 +416,27 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let part = Part::new(On::Row(row), 0.27).fill(ORANGE.with_alpha(0.62), ORANGE);
             let where_to = if shows.fight == Fight::Roam { "Look around" } else { "Fight" };
             plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 210.0);
+        });
+        foot(low, letters, shows);
+    });
+}
+
+/// What a mission is, and the way into it.
+fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Fight::Mission(kind) = shows.fight else { return };
+    let told = view::mission(kind);
+    page.spawn(column(12.0)).with_children(|top| {
+        top.spawn((words("Mission", ORANGE, 0.0), letters.strong(26.0)));
+        top.spawn((words(told.name.to_uppercase(), BONE, 0.03), letters.name(118.0)));
+        let narrow = Node { max_width: px(600), ..default() };
+        top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(Node { column_gap: px(GAP), ..default() }).with_children(|plates| {
+            let mech = Part::new(On::Row(0), 0.16).fill(PLATE, PLATE_LIT);
+            plate(plates, letters, Press::Row(0), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
+            let go = Part::new(On::Row(1), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
+            plate(plates, letters, Press::Row(1), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
         });
         foot(low, letters, shows);
     });
@@ -548,11 +578,15 @@ fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, nam
 
 fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let shown = view::showing(shows.place);
+    let (name, about) = match shows.fight {
+        Fight::Mission(kind) => (view::mission(kind).name, view::mission(kind).about),
+        _ => (shown.name, shown.about),
+    };
     page.spawn(Node::default());
     page.spawn(column(12.0)).with_children(|low| {
-        low.spawn((words(shown.name.to_uppercase(), BONE, 0.0), letters.name(118.0)));
+        low.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(118.0)));
         let narrow = Node { max_width: px(620), ..default() };
-        low.spawn((words(shown.about, BONE.with_alpha(0.86), 0.05), letters.plain(24.0), narrow));
+        low.spawn((words(about, BONE.with_alpha(0.86), 0.05), letters.plain(24.0), narrow));
         let track = Node { width: px(620), height: px(4), margin: UiRect::top(px(16)), overflow: Overflow::clip(), ..default() };
         let faint = BONE.with_alpha(0.18);
         low.spawn((track, BackgroundColor(NOTHING), Part::new(On::Never, 0.1).fill(faint, faint))).with_child((

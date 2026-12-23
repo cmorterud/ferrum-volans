@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [trestle] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -18,7 +18,8 @@ from mathutils import noise as mnoise
 import kit
 
 PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_dark", "trim", "frame", "ship", "ship_dark", "ship_trim",
-                                "soot", "soot_dark", "brick", "fleet", "fleet_dark", "fleet_trim", "husk", "husk_trim")}
+                                "soot", "soot_dark", "brick", "fleet", "fleet_dark", "fleet_trim", "husk", "husk_trim",
+                                "keep", "keep_dark", "keep_pale", "keep_trim")}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 
@@ -137,7 +138,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "trestle", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift",
+        "tether", "headlong", "drift", "cape",
     ]
     if "mech" in what:
         import mech
@@ -199,6 +200,10 @@ if __name__ == "__main__":
         import drift
         reset()
         export(drift.build_parts(), out / "drift.glb", 12.0, 12, 0.12, apart=True)
+    if "cape" in what:
+        import cape
+        reset()
+        export(cape.build_parts(), out / "cape.glb", 14.0, 12, 0.12, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

@@ -8,6 +8,7 @@
 mod animate;
 mod art;
 mod autotest;
+mod barrage;
 mod battle;
 
 mod camera;
@@ -16,6 +17,7 @@ mod controls;
 mod design;
 mod editor;
 mod effects;
+mod fortress;
 mod frame_stats;
 mod gpu_times;
 mod hands;
@@ -26,6 +28,7 @@ mod light;
 mod loading;
 mod look;
 mod menu;
+mod mission;
 mod offscreen;
 mod one_pass;
 mod panel;
@@ -90,11 +93,12 @@ pub const NAME: &str = "ferrum volans";
 /// scripts/gpu_profile.sh reads the arenas from it.
 fn usage() -> String {
     let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
+    let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
-    [--roam | --battle | --battle-of FULLxLIGHT] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
-       mech-app --profile [--arena ARENA] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
+       mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
@@ -130,6 +134,14 @@ impl Options {
                     let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
                     options.fight =
                         size.ok_or("--battle-of needs a size for each side, such as 3x15: full mechs and light ones")?;
+                }
+                "--mission" => {
+                    let kind = args.next().and_then(|name| mech_sim::MissionKind::named(&name));
+                    let kind = kind.ok_or_else(|| {
+                        let names = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name);
+                        format!("--mission needs one of: {}", names.join(", "))
+                    })?;
+                    (options.fight, options.arena) = (sim::Fight::Mission(kind), kind.place());
                 }
                 "--every" => {
                     let ticks = args.next().and_then(|value| value.parse().ok()).filter(|ticks| *ticks > 0);
@@ -249,7 +261,7 @@ fn main() {
             (animate::plugin, light::plugin, art::plugin),
             (camera::plugin, resolution::plugin, one_pass::plugin, plain_sky::plugin, roam::plugin),
             effects::plugin,
-            (combat::plugin, strikes::plugin),
+            (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin),
             hud::plugin,
@@ -277,6 +289,8 @@ mod tests {
         let options = read("--autotest 30 --no-vsync --no-window 1920x1080 --shots out").unwrap();
         assert_eq!((options.autotest, options.no_vsync, options.no_window), (Some(30), true, Some(UVec2::new(1920, 1080))));
         assert_eq!(read("--arena shipfall").unwrap().arena, mech_sim::Place::Shipfall);
+        let mission = read("--mission landfall").unwrap();
+        assert_eq!((mission.fight.name(), mission.arena, mission.straight()), ("landfall", mech_sim::Place::Cape, true));
         for (line, straight) in [("", false), ("--plain --no-vsync", false), ("--arena colony", true), ("--roam", true)] {
             assert_eq!(read(line).unwrap().straight(), straight, "{line}");
         }
@@ -289,6 +303,8 @@ mod tests {
             "--rival no-such-design",
             "--arena",
             "--arena moon",
+            "--mission",
+            "--mission colony",
             "--autotest",
             "--autotest x",
             "--keep-up",

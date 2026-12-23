@@ -68,8 +68,6 @@ impl Bot {
 
     /// What it does this tick with the mech at `me`.
     pub fn think(&mut self, world: &World, me: usize) -> Input {
-        // Its own mech's numbers, and the game's for how it plays.
-        let tuning = &world.tuning_of(me);
         let mech = &world.mechs[me];
         for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
             *timer = timer.saturating_sub(1);
@@ -78,6 +76,14 @@ impl Bot {
         let Some(target) = self.pick(world, me).filter(|_| mech.alive()) else {
             return idle;
         };
+        self.fight(world, me, target)
+    }
+
+    /// The same, against this unit and no other.
+    pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
+        // Its own mech's numbers, and the game's for how it plays.
+        let tuning = &world.tuning_of(me);
+        let mech = &world.mechs[me];
         let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
         let far = gap.length();
@@ -113,7 +119,7 @@ impl Bot {
         const STAYS: u16 = 240;
         let mech = &world.mechs[me];
         let side = world.side(me);
-        let foes = world.units().filter(|(_, other)| other.alive && other.side != side);
+        let foes = world.units().take(world.first_fixture()).filter(|(_, other)| other.alive && other.side != side);
         if world.battle.is_none() {
             return foes.min_by_key(|(_, other)| (other.position - mech.position).length_squared()).map(|(index, _)| index);
         }
@@ -365,6 +371,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
         || world.about_to_fall_on(me)
+        || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.

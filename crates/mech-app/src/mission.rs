@@ -1,0 +1,257 @@
+//! What the screen shows of a mission: what to do, how far it is, where it stands, and how it ended.
+
+use crate::Draw;
+use crate::camera::ChaseCamera;
+use crate::controls::Controls;
+use crate::hands::Hands;
+use crate::hud::small;
+use crate::sim::{PLAYER, Shown, Sim, vec3};
+use bevy::prelude::*;
+use bevy::ui::UiTransform;
+use mech_sim::{Mission, Objective, Outcome, TICKS_PER_SECOND};
+
+const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
+const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
+const WON: Color = Color::srgb(0.42, 0.82, 1.0);
+const LOST: Color = Color::srgb(1.0, 0.33, 0.22);
+
+/// Seconds that a new order stands large on the screen.
+const NEW: f32 = 3.4;
+/// Seconds from the end of it to the words about that, so that what ended it can be seen.
+const AFTER: f32 = 1.8;
+/// Marks on what has to be destroyed. No goal has more.
+const MARKS: usize = 6;
+/// How near the edge of the screen a mark goes, in pixels.
+const EDGE: f32 = 46.0;
+
+/// The one parent of all of this.
+#[derive(Component)]
+struct Readouts;
+
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Piece {
+    /// The order when it is new, and from then on.
+    Fresh,
+    Order,
+    /// How far it is or how many are left.
+    Left,
+    Verdict,
+    Tally,
+    /// What to do about it.
+    Next,
+}
+
+/// The words at the end, and what darkens the picture behind them.
+#[derive(Component)]
+struct End;
+
+/// The mark on one of the goals, and how far off that is.
+#[derive(Component)]
+struct Mark(usize);
+
+#[derive(Component)]
+struct Diamond;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, build)
+        .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
+        .add_systems(Update, (tell, mark).in_set(Draw::Hud));
+}
+
+fn build(mut commands: Commands) {
+    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    let across = |top: Val| Node {
+        position_type: PositionType::Absolute,
+        top,
+        width: percent(100),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(4),
+        ..default()
+    };
+    let words = |piece: Piece, size: f32, color: Color| (piece, Text::default(), small(size), TextColor(color));
+    commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
+        all.spawn((across(px(30)), children![words(Piece::Order, 22.0, GOLD), words(Piece::Left, 18.0, PALE)]));
+        all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
+        for index in 0..MARKS {
+            let place = Node {
+                position_type: PositionType::Absolute,
+                left: px(-60),
+                top: px(-7),
+                width: px(120),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(6),
+                ..default()
+            };
+            let node = Node { width: px(14), height: px(14), border: UiRect::all(px(2)), ..default() };
+            let turned = UiTransform { rotation: Rot2::degrees(45.0), ..default() };
+            let diamond = (Diamond, node, turned, BorderColor::all(GOLD), BackgroundColor(GOLD.with_alpha(0.2)));
+            let far = (Text::default(), small(14.0), TextColor(GOLD));
+            all.spawn((Mark(index), place, UiTransform::default(), Visibility::Hidden, children![diamond, far]));
+        }
+        let dark = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5));
+        let middle = Node { justify_content: JustifyContent::Center, ..across(px(0)) };
+        let middle = Node { height: percent(100), row_gap: px(16), ..middle };
+        let tally = (words(Piece::Tally, 24.0, PALE), TextLayout::justify(Justify::Center));
+        let next = (words(Piece::Next, 20.0, PALE), TextLayout::justify(Justify::Center));
+        all.spawn((End, middle, dark, Visibility::Hidden, children![words(Piece::Verdict, 68.0, WON), tally, next]));
+    });
+}
+
+/// Seconds since it ended.
+fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
+    mission.outcome.map(|_| (sim.world.tick - mission.ended) as f32 / TICKS_PER_SECOND as f32)
+}
+
+/// Once it is over: from the last goal, or all of it once more.
+fn again(hands: Hands, mut sim: ResMut<Sim>, mut controls: ResMut<Controls>) {
+    let over = sim.world.mission.as_ref().and_then(|mission| ended(&sim, mission)).is_some_and(|since| since > AFTER);
+    if !over || !controls.playing || !hands.tapped(&[KeyCode::Space, KeyCode::Enter], &[GamepadButton::South]) {
+        return;
+    }
+    if sim.can_go_on() {
+        sim.go_on();
+    } else {
+        sim.restart();
+    }
+    let mech = sim.player();
+    controls.look_along(mech.aim_yaw);
+}
+
+fn distance(metres: f32) -> String {
+    if metres >= 1_000.0 { format!("{:.1} km", metres / 1_000.0) } else { format!("{metres:.0} m") }
+}
+
+fn tell(
+    sim: Res<Sim>,
+    mut all: Single<&mut Visibility, (With<Readouts>, Without<End>)>,
+    mut end: Single<&mut Visibility, With<End>>,
+    mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
+    mut since: Local<(usize, u32)>,
+) {
+    let mission = sim.world.mission.as_ref();
+    all.set_if_neq(if mission.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let Some(mission) = mission else { return };
+    let tick = sim.world.tick;
+    if since.0 != mission.goal || tick < since.1 {
+        *since = (mission.goal, tick);
+    }
+    let new = 1.0 - (tick - since.1) as f32 / TICKS_PER_SECOND as f32 / NEW;
+    let over = ended(&sim, mission).is_some_and(|gone| gone > AFTER);
+    end.set_if_neq(if over { Visibility::Inherited } else { Visibility::Hidden });
+    let order = mission.kind.goals().get(mission.goal).map_or("", |goal| goal.order);
+    let running = mission.outcome.is_none();
+    let won = mission.outcome == Some(Outcome::Won);
+    for (piece, mut text, mut color) in &mut words {
+        let said = match piece {
+            Piece::Fresh if running && new > 0.0 => {
+                // It goes out over its last third.
+                color.set_if_neq(TextColor(GOLD.with_alpha((new * 3.0).min(1.0))));
+                order.to_string()
+            }
+            Piece::Order if running && new <= 0.0 => order.to_string(),
+            Piece::Left if running => {
+                let tanks = sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
+                match (sim.world.way_to_go(), mission.left()) {
+                    (Some(way), _) => format!("{} to go{}", distance(way.to_num()), tanks.unwrap_or_default()),
+                    (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
+                    _ => String::new(),
+                }
+            }
+            Piece::Verdict if over => {
+                color.set_if_neq(TextColor(if won { WON } else { LOST }));
+                if won { "MISSION COMPLETE" } else { "MISSION FAILED" }.into()
+            }
+            Piece::Tally if over => tally(&sim, mission),
+            Piece::Next if over && !won && sim.can_go_on() => {
+                "Space / A   go on from the last goal\nR   from the beginning        Esc   menu".into()
+            }
+            Piece::Next if over => "Space / A   again        Esc   menu".into(),
+            _ => String::new(),
+        };
+        text.set_if_neq(Text(said));
+    }
+}
+
+fn tally(sim: &Sim, mission: &Mission) -> String {
+    let seconds = mission.ended / TICKS_PER_SECOND as u32;
+    let mech = sim.player();
+    let armor = mech.armor.to_num::<f32>() / sim.world.tuning_of(PLAYER).armor_max.to_num::<f32>() * 100.0;
+    let (down, guns) = mission.guns_down();
+    format!("Time   {}:{:02}\nArmor left   {armor:.0}%\nGuns destroyed   {down} of {guns}", seconds / 60, seconds % 60)
+}
+
+/// Puts a mark on everything that the goal is about. What is out of sight has its mark at the edge of the screen.
+fn mark(
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    camera: Single<(&Camera, &Transform, &Projection), (With<ChaseCamera>, Without<Mark>)>,
+    mut marks: Query<(&Mark, &mut UiTransform, &mut Visibility, &Children)>,
+    mut texts: Query<&mut Text>,
+) {
+    let Some(mission) = sim.world.mission.as_ref() else { return };
+    let mut goals: Vec<Vec3> = Vec::new();
+    if mission.outcome.is_none() {
+        match mission.kind.goals().get(mission.goal).map(|goal| goal.objective) {
+            Some(Objective::Reach(z)) => goals.push(Vec3::new(0.0, 60.0, z as f32)),
+            Some(Objective::Destroy(kind)) => {
+                let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
+                goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
+            }
+            None => {}
+        }
+    }
+    let (camera, view, projection) = *camera;
+    let (Some(size), Projection::Perspective(lens)) = (camera.logical_viewport_size(), projection) else { return };
+    for (Mark(index), mut place, mut visibility, children) in &mut marks {
+        let Some(goal) = goals.get(*index) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        let at = on_edge(view, *goal, (lens.fov / 2.0).tan(), size);
+        place.translation = Val2::px(at.x, at.y);
+        // How far the line to reach is stands at the top already.
+        let far = if sim.world.way_to_go().is_some() { String::new() } else { distance(goal.distance(shown.player().position)) };
+        if let Some(mut text) = children.get(1).and_then(|text| texts.get_mut(*text).ok()) {
+            text.set_if_neq(Text(far));
+        }
+    }
+}
+
+/// Where on the screen a place is, or the nearest to that along its edge.
+fn on_edge(view: &Transform, place: Vec3, slope: f32, size: Vec2) -> Vec2 {
+    let way = view.rotation.inverse() * (place - view.translation);
+    let half = size / 2.0;
+    let ahead = -way.z;
+    let mut off = Vec2::new(way.x, -way.y) / (ahead.abs().max(0.01) * slope) * half.y;
+    let room = half - EDGE;
+    if ahead <= 0.0 {
+        // Behind is out at the side, whatever its height.
+        off = Vec2::new(if way.x < 0.0 { -1.0 } else { 1.0 } * size.x, off.y);
+    }
+    let over = (off.abs() / room).max_element();
+    half + if over > 1.0 { off / over } else { off }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_is_where_its_goal_is_seen_or_at_the_edge() {
+        let (view, size) = (Transform::default(), Vec2::new(1_600.0, 900.0));
+        let at = |place: Vec3| on_edge(&view, place, 0.5, size);
+        assert_eq!(at(Vec3::new(0.0, 0.0, -100.0)), size / 2.0);
+        assert!(at(Vec3::new(10.0, 10.0, -100.0)).distance(Vec2::new(890.0, 360.0)) < 0.1);
+        for (place, side) in [(Vec3::new(-900.0, 0.0, -10.0), EDGE), (Vec3::new(3.0, 0.0, 100.0), size.x - EDGE)] {
+            assert!((at(place).x - side).abs() < 0.1, "{place}");
+        }
+    }
+
+    #[test]
+    fn distances_read_well() {
+        assert_eq!([distance(11_490.0), distance(640.4)], ["11.5 km", "640 m"]);
+    }
+}

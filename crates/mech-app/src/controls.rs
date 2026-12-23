@@ -9,7 +9,7 @@ use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Bot, Buttons, Input, World};
+use mech_sim::{Bot, Buttons, Input, Pilot, World};
 use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
@@ -77,13 +77,23 @@ pub struct Controls {
     scripted: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
+    /// The same in a mission.
+    pilot: Option<Pilot>,
 }
 
 impl Controls {
+    /// The view starts out this way, and what is held down now is no order.
+    pub fn look_along(&mut self, yaw: u16) {
+        (self.yaw, self.pitch) = (f32::from(yaw) / 65_536.0 * TAU, 0.0);
+        self.stale = Buttons(!0);
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
-            let input = if world.tick < autotest::SCRIPT && world.battle.is_none() {
+            let input = if world.mission.is_some() {
+                self.pilot.get_or_insert_with(|| Pilot::new(1)).think(world)
+            } else if world.tick < autotest::SCRIPT && world.battle.is_none() {
                 autotest::script(world.tick)
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;

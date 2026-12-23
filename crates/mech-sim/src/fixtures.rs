@@ -1,0 +1,459 @@
+//! What a base is defended by and what keeps it going: guns, generators and a great lamp, each in a place
+//! of its own. They are units like any other, so they can be locked and shot at.
+//!
+//! A gun's beam can always be seen coming. First a thin line shows where it will burn, and follows
+//! its target for a while. Then the line stands still for a moment, and that is when to get off it. Then it
+//! burns, whoever is there. Nothing of it is ever in flight.
+
+use crate::combat::{Blow, Weapon, part_at, touch};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
+use crate::mech::forward;
+use crate::mission::Objective;
+use crate::troops::roll;
+use crate::tuning::Tuning;
+use crate::units::{Size, Unit};
+use crate::world::{Checksum, EventKind, World};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FixtureKind {
+    /// One beam at where its target will be, or near it.
+    Needle,
+    /// A beam that sweeps across its target's way, at its target's height. Go over it or under it.
+    Scythe,
+    /// Seven beams side by side, with room between them.
+    Rake,
+    /// It feeds the lamp and shoots at nobody.
+    Generator,
+    /// The lighthouse's lamp, which is a gun like no other. Nothing hurts it before its time comes.
+    Lamp,
+}
+
+/// How many beams a rake has, and from one to the next where its target is.
+const TINES: i32 = 7;
+const APART: Fp = fp_int(46);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fixture {
+    pub kind: FixtureKind,
+    /// The middle of its foot.
+    pub position: Vec3Fp,
+    /// Which way is ahead of it. It shoots at nothing behind.
+    pub yaw: u16,
+    /// 0 is destroyed. It never comes back.
+    pub armor: Fp,
+    /// Nothing hurts it, and nobody can lock on to it.
+    pub shut: bool,
+    /// Ticks until it may shoot again.
+    pub(crate) wait: u16,
+    /// Ticks until what it warned of burns. 0 is no warning.
+    warning: u16,
+    /// Ticks left of its beam.
+    burning: u16,
+    /// What its line goes through when it starts to burn.
+    aim: Vec3Fp,
+    /// From there to where the line goes through when it ends. For a rake, from one beam to the next.
+    sweep: Vec3Fp,
+    /// Off its target by this, on purpose.
+    off: Vec3Fp,
+    /// Which full mechs this beam has struck, a bit for each. It strikes nobody twice.
+    struck: u32,
+}
+
+/// A line that a gun burns along, or is about to.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Ray {
+    /// Whose it is, by [`World::unit`].
+    pub gun: usize,
+    pub from: Vec3Fp,
+    /// Where it ends: on whatever is in the way, on the water, or far off.
+    pub to: Vec3Fp,
+    pub lands: bool,
+    /// Half its width.
+    pub radius: Fp,
+    /// How much of the warning is left, 1 to 0. Nothing once it burns.
+    pub warning: Option<Fp>,
+    /// The line stands still and is about to burn.
+    pub fixed: bool,
+    /// How much of the burning is left, 1 to 0.
+    pub left: Fp,
+    /// Where it will end when it has swept across. Only while it warns.
+    pub ends: Vec3Fp,
+}
+
+/// What a shot of a gun is like.
+struct Shot {
+    /// How long it warns, how much of that the line stands still for, and how long it burns, in ticks.
+    warning: u16,
+    fixed: u16,
+    burning: u16,
+    /// Ticks from one shot to the next, at least.
+    reload: u16,
+    radius: Fp,
+    damage: Fp,
+    /// How far off a target may be.
+    range: Fp,
+}
+
+impl FixtureKind {
+    fn size(self) -> Size {
+        let (radius, height, middle) = match self {
+            Self::Needle | Self::Scythe | Self::Rake => (9, 18, 10),
+            Self::Generator => (20, 36, 18),
+            Self::Lamp => (34, 60, 30),
+        };
+        Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
+    }
+
+    pub fn armor(self, tuning: &Tuning) -> Fp {
+        match self {
+            Self::Needle | Self::Scythe | Self::Rake => tuning.gun_armor,
+            Self::Generator => tuning.generator_armor,
+            Self::Lamp => tuning.lamp_armor,
+        }
+    }
+
+    /// How high its beam leaves it, over its foot.
+    fn muzzle(self) -> Fp {
+        self.size().middle
+    }
+
+    fn shot(self, tuning: &Tuning) -> Option<Shot> {
+        let fixed = ticks(tuning.gun_holds);
+        let shot = |warning: i32, burning, reload, radius, damage, range| Shot {
+            warning: fixed + ticks(tuning.gun_warning * warning / 100),
+            fixed,
+            burning,
+            reload,
+            radius: fp_int(radius),
+            damage,
+            range: fp_int(range),
+        };
+        match self {
+            Self::Needle => Some(shot(100, 16, 170, 3, tuning.needle_damage, 12_500)),
+            Self::Scythe => Some(shot(110, 56, 330, 3, tuning.scythe_damage, 7_000)),
+            Self::Rake => Some(shot(140, 22, 330, 3, tuning.rake_damage, 6_000)),
+            Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
+            Self::Generator => None,
+        }
+    }
+
+    pub fn is_gun(self) -> bool {
+        self != Self::Generator
+    }
+
+    /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
+    /// across it will have swept.
+    pub(crate) fn burns_at(self, ray: &Ray, when: Fp, tuning: &Tuning) -> Option<(Vec3Fp, Vec3Fp, Fp)> {
+        let shot = self.shot(tuning)?;
+        let lasts = Fp::from_num(shot.burning) / 60;
+        let gone = match ray.warning {
+            Some(warning) => when - warning * i32::from(shot.warning) / 60,
+            None => when + mul(lasts, Fp::ONE - ray.left),
+        };
+        (gone >= -Fp::lit("0.07") && gone <= lasts).then(|| (ray.from, ray.to, (gone / lasts).clamp(Fp::ZERO, Fp::ONE)))
+    }
+}
+
+impl Fixture {
+    pub(crate) fn new(kind: FixtureKind, position: Vec3Fp, yaw: u16, tuning: &Tuning) -> Self {
+        Self {
+            kind,
+            position,
+            yaw,
+            armor: kind.armor(tuning),
+            shut: kind == FixtureKind::Lamp,
+            wait: 0,
+            warning: 0,
+            burning: 0,
+            aim: Vec3Fp::ZERO,
+            sweep: Vec3Fp::ZERO,
+            off: Vec3Fp::ZERO,
+            struck: 0,
+        }
+    }
+
+    pub fn standing(&self) -> bool {
+        self.armor > 0
+    }
+
+    pub(crate) fn unit(&self) -> Unit {
+        let alive = self.standing() && !self.shut;
+        Unit { position: self.position, velocity: Vec3Fp::ZERO, side: 1, size: self.kind.size(), alive }
+    }
+
+    /// Where its beam comes from.
+    pub fn muzzle(&self) -> Vec3Fp {
+        self.position + Vec3Fp::up(self.kind.muzzle())
+    }
+
+    /// The way it points: at what it burns or warns of, and otherwise ahead.
+    pub fn points(&self) -> Vec3Fp {
+        if self.warning > 0 || self.burning > 0 {
+            (self.aim - self.muzzle()).normalized()
+        } else {
+            Vec3Fp::ZERO.with_flat(forward(self.yaw))
+        }
+    }
+
+    /// Whether it could shoot at a place now, if nothing were in between.
+    fn reaches(&self, at: Vec3Fp, tuning: &Tuning) -> bool {
+        let way = at - self.muzzle();
+        let ready = self.standing() && self.wait == 0 && self.warning == 0 && self.burning == 0;
+        ready && way.flat().dot(forward(self.yaw)) > 0 && self.kind.shot(tuning).is_some_and(|shot| way.length() < shot.range)
+    }
+
+    /// Starts to warn, `off` its target.
+    fn take_aim(&mut self, off: Vec3Fp, tuning: &Tuning) {
+        let Some(shot) = self.kind.shot(tuning) else { return };
+        (self.warning, self.off, self.struck) = (shot.warning, off, 0);
+        self.wait = shot.warning + shot.burning + shot.reload;
+    }
+
+    /// Follows its target: where that will be when it burns, if it goes on as it does.
+    fn follow(&mut self, target: &Unit, tuning: &Tuning) {
+        let Some(shot) = self.kind.shot(tuning) else { return };
+        let when = Fp::from_num(self.warning) / 60;
+        // At the height of its waist, so that going up and going down are as good.
+        let at = target.position + Vec3Fp::up(fp_int(8)) + target.velocity.scaled(when);
+        let at = Vec3Fp { y: at.y.max(Fp::ONE), ..at };
+        // Straight across the line from the gun.
+        let line = (at - self.muzzle()).flat().normalized();
+        let across = Vec2Fp::new(-line.z, line.x);
+        let side = if self.off.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
+        let lasts = Fp::from_num(shot.burning) / 60;
+        match self.kind {
+            FixtureKind::Scythe | FixtureKind::Lamp => {
+                // It comes from one side and goes to the other, and keeps up with what it is after.
+                let near = (at - self.muzzle()).length() < 1_600;
+                let half = match self.kind {
+                    FixtureKind::Lamp if near => fp_int(170),
+                    FixtureKind::Lamp => fp_int(620),
+                    _ if near => fp_int(120),
+                    _ => fp_int(260),
+                };
+                let ends = across.scaled(mul(half, side));
+                let start = at.flat() - ends;
+                let moved = target.velocity.flat().scaled(lasts);
+                self.aim = at.with_flat(start);
+                self.sweep = Vec3Fp::ZERO.with_flat(ends + ends + moved);
+            }
+            FixtureKind::Rake => {
+                self.aim = at.with_flat(at.flat() + across.scaled(self.off.x));
+                self.sweep = Vec3Fp::ZERO.with_flat(across.scaled(APART));
+            }
+            FixtureKind::Needle | FixtureKind::Generator => {
+                self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
+            }
+        }
+    }
+
+    /// What each of its beams goes through, `share` of the way through burning.
+    fn points_at(&self, share: Fp) -> impl Iterator<Item = Vec3Fp> + use<> {
+        let (aim, sweep) = (self.aim, self.sweep);
+        let rake = self.kind == FixtureKind::Rake;
+        let count = if rake { TINES } else { 1 };
+        (0..count).map(move |index| aim + sweep.scaled(if rake { fp_int(index - TINES / 2) } else { share }))
+    }
+}
+
+impl World {
+    /// The guns, generators and lamp of a mission.
+    pub fn fixtures(&self) -> &[Fixture] {
+        self.mission.as_ref().map_or(&[], |mission| &mission.fixtures)
+    }
+
+    /// The number of the first fixture as a unit. They come after everybody else.
+    pub fn first_fixture(&self) -> usize {
+        self.mechs.len() + self.battle.as_ref().map_or(0, |battle| battle.troops.len())
+    }
+
+    /// Orders the next shot, moves every gun's line along, and burns what is on one.
+    pub(crate) fn fire_guns(&mut self) {
+        let Some(mut mission) = self.mission.take() else { return };
+        mission.rays.clear();
+        let target = self.unit(0);
+        if target.alive && mission.outcome.is_none() {
+            self.order(&mut mission.fixtures, &mut mission.quiet, &mut mission.dice, &target);
+        }
+        let first = self.first_fixture();
+        let tuning = self.tuning;
+        let mut hits = Vec::new();
+        for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
+            fixture.wait = fixture.wait.saturating_sub(1);
+            let Some(shot) = fixture.kind.shot(&tuning).filter(|_| fixture.standing()) else { continue };
+            let gun = first + index;
+            let mut ray = Ray {
+                gun,
+                from: fixture.muzzle(),
+                to: Vec3Fp::ZERO,
+                lands: false,
+                radius: shot.radius,
+                warning: None,
+                fixed: false,
+                left: Fp::ZERO,
+                ends: Vec3Fp::ZERO,
+            };
+            if fixture.warning > 0 {
+                if fixture.warning > shot.fixed {
+                    fixture.follow(&target, &tuning);
+                    if fixture.warning == shot.warning {
+                        self.events.push(crate::Event { mech: gun, kind: EventKind::BeamCharging });
+                    }
+                }
+                (ray.warning, ray.fixed) =
+                    (Some(Fp::from_num(fixture.warning) / i32::from(shot.warning)), fixture.warning <= shot.fixed);
+                for (point, end) in fixture.points_at(Fp::ZERO).zip(fixture.points_at(Fp::ONE)) {
+                    let (to, lands) = self.line_ends(ray.from, point);
+                    let ends = if end == point { to } else { self.line_ends(ray.from, end).0 };
+                    mission.rays.push(Ray { to, lands, ends, ..ray });
+                }
+                fixture.warning -= 1;
+                if fixture.warning == 0 {
+                    fixture.burning = shot.burning;
+                    self.events.push(crate::Event { mech: gun, kind: EventKind::BeamFired });
+                }
+                continue;
+            }
+            if fixture.burning == 0 {
+                continue;
+            }
+            ray.left = Fp::from_num(fixture.burning) / i32::from(shot.burning);
+            fixture.burning -= 1;
+            for point in fixture.points_at(Fp::ONE - ray.left) {
+                let (to, lands) = self.line_ends(ray.from, point);
+                mission.rays.push(Ray { to, lands, ends: to, ..ray });
+                for victim in 0..self.mechs.len() {
+                    let unit = self.unit(victim);
+                    if unit.side == 1 || !unit.alive || fixture.struck >> victim & 1 == 1 {
+                        continue;
+                    }
+                    let way = to - ray.from;
+                    if let Some(share) = touch(ray.from - unit.position, way, unit.size, shot.radius) {
+                        fixture.struck |= 1 << victim;
+                        hits.push((victim, gun, ray.from + way.scaled(share), way, shot.damage));
+                    }
+                }
+            }
+        }
+        self.mission = Some(mission);
+        for (victim, gun, at, way, damage) in hits {
+            let part = part_at(&self.mechs[victim], at);
+            self.mechs[victim].part_damage[part as usize] += damage;
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            self.tell(victim, EventKind::Hit { id, weapon: Weapon::Beam, at, part, damage, by: gun });
+            let Blow { push, .. } = Weapon::Beam.blow(&self.tuning);
+            self.hurt(victim, gun, damage, self.tuning.gun_impact, way.flat().normalized().scaled(push * 4));
+        }
+    }
+
+    /// Where a line from a gun through a place ends, and whether that is on something.
+    fn line_ends(&self, from: Vec3Fp, through: Vec3Fp) -> (Vec3Fp, bool) {
+        /// Nothing goes on for longer than this.
+        const FAR: Fp = fp_int(15_000);
+        let line = (through - from).normalized().scaled(FAR);
+        match self.arena.first_touch(&self.props, from, line) {
+            Some((share, _)) => (from + line.scaled(share), true),
+            None => (from + line, false),
+        }
+    }
+
+    /// Lets the next gun shoot when it is time. They come faster the nearer the target gets, so that a run in
+    /// begins with a few lines and ends in a storm of them.
+    fn order(&self, fixtures: &mut [Fixture], quiet: &mut u16, dice: &mut u32, target: &Unit) {
+        let tuning = &self.tuning;
+        let sees = |fixture: &Fixture| {
+            fixture.reaches(target.middle(), tuning) && self.arena.in_sight(&self.props, fixture.muzzle(), target.middle())
+        };
+        // The lamp keeps its own time.
+        if let Some(lamp) = fixtures.iter_mut().find(|fixture| fixture.kind == FixtureKind::Lamp && fixture.wait == 0)
+            && sees(lamp)
+        {
+            let side = if roll(dice) & 1 == 0 { Fp::ONE } else { Fp::NEG_ONE };
+            lamp.take_aim(Vec3Fp::ZERO.with_flat(Vec2Fp::new(side, Fp::ZERO)), tuning);
+        }
+        *quiet = quiet.saturating_sub(1);
+        if *quiet > 0 {
+            return;
+        }
+        let shore = Fp::from(crate::places::cape::SHORE as i16);
+        let far = (target.position.z - shore).max(Fp::ZERO);
+        let ashore = far == 0;
+        let gap = if ashore { fp_int(120) } else { fp_int(11) + far / 260 };
+        *quiet = (gap * 100 / tuning.gun_pace.max(Fp::ONE)).to_num::<u16>().max(1);
+
+        let want = match roll(dice) % 8 {
+            0 | 1 => FixtureKind::Scythe,
+            2 => FixtureKind::Rake,
+            _ => FixtureKind::Needle,
+        };
+        let start = usize::from(roll(dice)) % fixtures.len().max(1);
+        let round = (start..fixtures.len()).chain(0..start);
+        let ready = |kind: FixtureKind| round.clone().find(|index| fixtures[*index].kind == kind && sees(&fixtures[*index]));
+        let Some(chosen) = ready(want).or_else(|| ready(FixtureKind::Needle)) else { return };
+        // From -1 to 1.
+        let mut chance = || Fp::from_bits(i32::from(roll(dice)) * 2 - 65_536);
+        let off = match want {
+            FixtureKind::Rake => Vec2Fp::new(mul(chance(), APART), Fp::ZERO),
+            // Two in five are right on it, and the others close by to either side.
+            FixtureKind::Needle => {
+                let wide = chance();
+                let near = if wide.abs() < Fp::lit("0.4") { Fp::ZERO } else { mul(wide, fp_int(130)) };
+                Vec2Fp::new(near, Fp::ZERO)
+            }
+            _ => Vec2Fp::new(chance(), Fp::ZERO),
+        };
+        fixtures[chosen].take_aim(Vec3Fp::ZERO.with_flat(off), tuning);
+    }
+
+    /// Damages a gun, a generator or the lamp.
+    pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
+        let first = self.first_fixture();
+        let Some(mission) = &mut self.mission else { return };
+        let fixture = &mut mission.fixtures[victim - first];
+        if !fixture.standing() || fixture.shut {
+            return;
+        }
+        fixture.armor = (fixture.armor - damage).max(Fp::ZERO);
+        if fixture.armor > 0 {
+            return;
+        }
+        (fixture.warning, fixture.burning) = (0, 0);
+        let kind = fixture.kind;
+        let wanted = mission.kind.goals().get(mission.goal).is_some_and(|goal| goal.objective == Objective::Destroy(kind));
+        if wanted && self.mechs[0].alive() {
+            self.mechs[0].armor = (self.mechs[0].armor + self.tuning.target_repair).min(self.rigs[0].body.armor_max);
+        }
+        self.tell(victim, EventKind::Destroyed { by });
+    }
+}
+
+/// Whether a line that is about to burn, or burns, goes close by this mech.
+pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
+    /// Nobody gets out of the way of it sooner than this, as a share of the warning.
+    const SOON: Fp = Fp::lit("0.24");
+    const CLOSE: Fp = fp_int(6);
+    let here = world.unit(me);
+    let rays = world.mission.iter().flat_map(|mission| &mission.rays);
+    here.side == 0
+        && rays
+            .filter(|ray| ray.warning.is_none_or(|left| left < SOON))
+            .any(|ray| touch(ray.from - here.position, ray.to - ray.from, here.size, ray.radius + CLOSE).is_some())
+}
+
+impl Fixture {
+    /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
+    /// compile until it is added here.
+    pub(crate) fn add_to(&self, sum: &mut Checksum) {
+        let Self { kind, position, yaw, armor, shut, wait, warning, burning, aim, sweep, off, struck } = self;
+        sum.add((*kind as i64) << 1 | i64::from(*shut));
+        for value in [yaw, wait, warning, burning] {
+            sum.add(i64::from(*value));
+        }
+        sum.fp(*armor);
+        sum.add(i64::from(*struck));
+        for place in [position, aim, sweep, off] {
+            sum.vec3(*place);
+        }
+    }
+}

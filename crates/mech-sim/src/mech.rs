@@ -140,6 +140,9 @@ pub struct Mech {
     pub burn_pitch: i16,
     /// Still carrying speed from a burn that has ended.
     pub coasting: bool,
+    /// Tanks that feed the afterburner, with this many ticks in them. Only a mission hands them out: while
+    /// they last a burn goes on by itself, and a quick boost is a step to the side that keeps it going.
+    pub tanks: Option<u16>,
     /// Ticks left of recovering from a heavy landing.
     pub landing_ticks: u16,
     pub armor: Fp,
@@ -214,6 +217,7 @@ impl Mech {
             burn_yaw: yaw,
             burn_pitch: 0,
             coasting: false,
+            tanks: None,
             landing_ticks: 0,
             armor: tuning.armor_max,
             part_damage: [Fp::ZERO; PARTS],
@@ -405,14 +409,21 @@ impl Mech {
         if fires {
             self.quick_ticks = ticks(tuning.quick_time).max(1);
             self.landing_ticks = 0;
-            // It breaks off a charge or a burn, which makes it the way out of a launch.
-            self.charging = false;
-            self.charge = Fp::ZERO;
-            self.burn_ticks = 0;
-            self.coasting = false;
+            // It breaks off a charge or a burn, which makes it the way out of a launch. Not one on tanks.
+            if !self.fed() {
+                self.charging = false;
+                self.charge = Fp::ZERO;
+                self.burn_ticks = 0;
+                self.coasting = false;
+            }
             event(EventKind::QuickBoost { direction: self.quick_direction });
             self.spend(tuning.quick_cost, tuning, event);
         }
+    }
+
+    /// Burning, with something left in its tanks.
+    fn fed(&self) -> bool {
+        self.burn_ticks > 0 && self.tanks.is_some_and(|left| left > 0)
     }
 
     /// Builds the charge while the button is held, and launches when it is let go.
@@ -457,6 +468,12 @@ impl Mech {
 
     /// Flies where it was launched, turning slowly to the aim. Up and down count too.
     fn burn(&mut self, input: Input, stick: Vec2Fp, tuning: &Tuning) {
+        let fed = self.fed();
+        if let Some(left) = self.tanks.as_mut().filter(|_| fed) {
+            *left -= 1;
+            // It doesn't get any shorter.
+            self.burn_ticks += 1;
+        }
         let most = turn_per_tick(tuning.burn_turn);
         self.burn_yaw = turn_toward(self.burn_yaw, input.yaw, most);
         // Pitch never passes straight up or down, so it doesn't wrap.
@@ -474,12 +491,23 @@ impl Mech {
         let speed = mul(tuning.burn_speed, self.burn_strength(tuning));
         let (level, rise) = cos_sin(self.burn_pitch as u16);
         let step = per_tick(tuning.burn_accel);
-        self.velocity = self.velocity.with_flat(self.velocity.flat().approach(ahead.scaled(mul(level, speed)), step));
+        let (mut flat, mut kick) = (ahead.scaled(mul(level, speed)), step);
+        if fed && self.quick_ticks > 0 {
+            (flat, kick) = (flat + self.quick_direction.scaled(tuning.quick_speed), per_tick(tuning.quick_accel));
+        }
+        self.velocity = self.velocity.with_flat(self.velocity.flat().approach(flat, kick));
         self.velocity.y = approach(self.velocity.y, mul(rise, speed), step);
         if self.velocity.y > 0 {
             self.grounded = false;
         }
-        self.regen_wait = ticks(tuning.regen_delay).max(1);
+        if fed {
+            /// What the tanks spare for quick boosts: a little less than one after another would take.
+            const SPARE: Fp = fp_int(22);
+            self.energy += per_tick(SPARE);
+            (self.burnout, self.regen_wait) = (false, 0);
+        } else {
+            self.regen_wait = ticks(tuning.regen_delay).max(1);
+        }
     }
 
     /// A glancing hit slides along; a square one ends the burn.

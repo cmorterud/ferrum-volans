@@ -227,7 +227,7 @@ pub struct Textures {
     armor: [Handle<Image>; 3],
     pub(crate) hull: [Handle<Image>; 3],
     inner: [Handle<Image>; 3],
-    windows: Handle<Image>,
+    pub(crate) windows: Handle<Image>,
     decals: Handle<Image>,
     pub ice: [Handle<Image>; 2],
     pub giant: Handle<Image>,
@@ -456,6 +456,13 @@ pub fn thin_ice(t: &Textures, scars: &Scars, worn: f32) -> FrostMaterial {
 pub fn rock(t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.1), ..default() };
     let base = StandardMaterial { base_color: Color::linear_rgb(0.05, 0.048, 0.055), perceptual_roughness: 0.95, ..default() };
+    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+}
+
+/// Wet, dark rock by the sea, with old snow on what is level.
+pub(crate) fn sea_rock(t: &Textures, scars: &Scars) -> FrostMaterial {
+    let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.72), ..default() };
+    let base = StandardMaterial { base_color: Color::linear_rgb(0.062, 0.074, 0.086), perceptual_roughness: 0.85, ..default() };
     ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
 }
 

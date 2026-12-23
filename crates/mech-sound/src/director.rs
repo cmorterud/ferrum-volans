@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, Fp, LANE_REACH, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop, TroopKind, Tuning,
-    Vec3Fp, Weapon, World,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Pour, PropKind, Slot, TICKS_PER_SECOND, Troop,
+    TroopKind, Tuning, Vec3Fp, Weapon, World,
 };
 
 /// Metres walked from one footfall to the next.
@@ -104,6 +104,21 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
     ratio.clamp(0.4, 3.0).sqrt()
 }
 
+/// Where the beam of a gun of a base comes nearest to the ears, and how heavy it is, from 0 to 1. Nothing for
+/// anybody else's.
+fn along(world: &World, unit: usize, ears: &Ears) -> Option<(Offset, f32)> {
+    let kind = world.fixtures().get(unit.checked_sub(world.first_fixture())?)?.kind;
+    let rays = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == unit);
+    let near = rays.map(|ray| {
+        let (from, to) = (ears.offset(ray.from), ears.offset(ray.to));
+        let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let share = (-dot(from, way) / far(&way).max(1.0)).clamp(0.0, 1.0);
+        [0, 1, 2].map(|axis| from[axis] + way[axis] * share)
+    });
+    let near = near.min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    Some((near, if kind == FixtureKind::Lamp { 1.0 } else { 0.0 }))
+}
+
 /// Listens on behalf of one mech.
 pub struct Director {
     me: usize,
@@ -178,8 +193,17 @@ impl Director {
                 vec![place(Sound::CannonCharge).pitch((0.27 / cannon).clamp(0.3, 2.0))]
             }
             // The hum that goes with it is in `levels`.
-            EventKind::BeamCharging => Vec::new(),
-            EventKind::BeamFired => vec![place(Sound::Ray)],
+            EventKind::BeamCharging => match along(world, event.mech, ears) {
+                Some((near, heavy)) => {
+                    vec![Play::at(Sound::CannonCharge, near).level(0.35 + 0.6 * heavy).pitch(0.5 - 0.25 * heavy)]
+                }
+                None => Vec::new(),
+            },
+            EventKind::BeamFired => match along(world, event.mech, ears) {
+                // It is heard where it goes by, which is what tells how near that was.
+                Some((near, heavy)) => vec![Play::at(Sound::Ray, near).level(0.8 + 0.5 * heavy).pitch(1.25 - 0.55 * heavy)],
+                None => vec![place(Sound::Ray)],
+            },
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
@@ -234,9 +258,21 @@ impl Director {
             EventKind::Staggered => vec![place(Sound::Stagger)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],
             // A light mech goes up in one blast, not in a row of them.
+            EventKind::Destroyed { .. } if event.mech >= world.first_fixture() => {
+                let fixture = &world.fixtures()[event.mech - world.first_fixture()];
+                match fixture.kind {
+                    FixtureKind::Lamp => {
+                        vec![place(Sound::Destroyed).level(1.4).pitch(0.6), place(Sound::FuelTank).level(1.4).pitch(0.5)]
+                    }
+                    FixtureKind::Generator => vec![place(Sound::FuelTank).level(1.2), place(Sound::Discharge).level(0.8)],
+                    _ => vec![place(Sound::BigBlast)],
+                }
+            }
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
+            EventKind::GoalReached { .. } => vec![Play::here(Sound::PowerUp)],
+            EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
@@ -248,7 +284,7 @@ impl Director {
                     return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
-                    PropKind::Cargo => Sound::Crumple,
+                    PropKind::Cargo | PropKind::Gate => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::Crust => Sound::Rubble,

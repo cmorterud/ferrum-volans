@@ -203,7 +203,7 @@ impl Troop {
 }
 
 /// A number from 0 to 65,535 that looks like chance and isn't.
-fn roll(dice: &mut u32) -> u16 {
+pub(crate) fn roll(dice: &mut u32) -> u16 {
     *dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     (*dice >> 16) as u16
 }
@@ -317,7 +317,8 @@ impl World {
     /// Moves every light mech by itself and lets it shoot.
     pub(crate) fn march(&mut self) {
         self.trample();
-        let units: Vec<Unit> = self.units().map(|(_, unit)| unit).collect();
+        // They leave what stands fixed to the full mechs.
+        let units: Vec<Unit> = self.units().take(self.first_fixture()).map(|(_, unit)| unit).collect();
         let Some(mut battle) = self.battle.take() else {
             return;
         };
@@ -379,7 +380,7 @@ impl World {
             if !mech.alive() || velocity.length_squared() < wide_mul(fast, fast) {
                 continue;
             }
-            for victim in self.mechs.len()..self.crowd() {
+            for victim in self.mechs.len()..self.first_fixture() {
                 let (mech, unit) = (self.unit(index), self.unit(victim));
                 if unit.alive && unit.side != mech.side && inside(&mech, &unit).is_some() {
                     self.tell(victim, EventKind::Blasted { damage: self.tuning.troop_armor, by: index });

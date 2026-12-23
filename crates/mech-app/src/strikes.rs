@@ -130,7 +130,10 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 }
             }
             EventKind::Hit { id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Fan, by, .. } => {
-                if let Some(way) = flights.burns.iter().rev().find(|burn| burn.owner == by).map(|burn| burn.way) {
+                let guns = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == by);
+                let guns = guns.map(|ray| (vec3(ray.to) - vec3(ray.from)).normalize_or(Vec3::NEG_Z));
+                let own = flights.burns.iter().rev().filter(|burn| burn.owner == by).map(|burn| burn.way);
+                if let Some(way) = own.chain(guns).next() {
                     flights.ways.insert(id, way);
                 }
             }
@@ -422,6 +425,7 @@ fn strike(
                 let impact = Impact { weapon, surface, at, out: -way, way, carried, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
             }
+            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
                 let (now, shown) = (fx.now, &shown.0[event.mech]);
                 let at = shown.position + Vec3::Y * 6.0;

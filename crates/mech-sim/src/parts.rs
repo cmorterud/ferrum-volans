@@ -615,7 +615,7 @@ pub static ITEMS: &[Item] = &[
         18,
         "A sword as long as its mech. Hold it, and each cut flies on as an edge of light as wide as a street: a flat one, an upright one, and \
          then both at once. They cut missiles and shells out of the air. The left trigger spits plasma from the other sleeve",
-        changes![plasma_waves + "-1", plasma_orbs + "-2", plasma_spread * "1.5"],
+        changes![plasma_waves + "-1", plasma_orbs + "-2", plasma_spread * "1.5", plasma_damage * "1.2", plasma_reload * "0.85"],
     ),
     weapon(
         Weapon::Ward,

@@ -34,6 +34,19 @@ fn cloudy(p: vec2<f32>, level: f32) -> vec4<f32> {
     return textureSampleLevel(clouds, tiled, p / 8.0, level);
 }
 
+// Fire that takes the usual color times another, or burns in a color of its own if that has less than no red.
+// Then it is as bright as usual, and what was near white stays pale. fx.rs does the same for what isn't drawn here.
+fn burning(usual: vec3<f32>, color: vec3<f32>) -> vec3<f32> {
+    if color.r >= 0.0 {
+        return usual * color;
+    }
+    let own = abs(color);
+    let bright = max(own.r, max(own.g, own.b));
+    let top = max(max(usual.r, max(usual.g, usual.b)), 0.0001);
+    let pale = min(usual.r, min(usual.g, usual.b)) / top;
+    return mix(own / bright, vec3(1.0), pale * 0.8) * top * bright;
+}
+
 // in.color is the light it gives (rgb) and how much it hides (a).
 // in.uv_b is the kind, with a seed in its fraction, and the age from 0 to 1 on top of how many
 // eighths of a meter it takes to fade into the ground.
@@ -74,7 +87,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let flame = vec3(0.9, 0.13, 0.015) * smoothstep(0.0, 0.3, hot) + vec3(2.3, 0.85, 0.12) * smoothstep(0.25, 0.75, hot) + vec3(2.6, 2.1, 1.1) * smoothstep(0.7, 1.05, hot);
         let soot = vec3(0.05, 0.045, 0.045) * (0.3 + lit);
         let hide = a * in.color.a;
-        return vec4((flame * in.color.rgb + soot) * hide, hide * mix(1.0, 0.8, hot));
+        return vec4((burning(flame, in.color.rgb) + soot) * hide, hide * mix(1.0, 0.8, hot));
     }
     if kind == 3u {
         // Streak: bright down the middle, tapering to the tail.
@@ -126,7 +139,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let d = body * 1.2 + (n - 0.5) * 1.9 * (0.3 + y) - y * y * 0.75 - age * 0.3;
         let hot = clamp(d, 0.0, 1.0);
         let flame = vec3(1.0, 0.2, 0.03) * smoothstep(0.0, 0.3, hot) + vec3(2.6, 1.2, 0.25) * smoothstep(0.25, 0.7, hot) + vec3(4.0, 3.6, 2.8) * smoothstep(0.6, 1.0, hot);
-        return vec4(flame * in.color.rgb, smoothstep(0.0, 0.4, hot) * in.color.a);
+        return vec4(burning(flame, in.color.rgb), smoothstep(0.0, 0.4, hot) * in.color.a);
     }
     // Trail: a ribbon of smoke, thinning at the sides.
     let n = cloudy(vec2(q.x * 1.4 + seed, in.uv.y * 0.6 + seed), level).r;

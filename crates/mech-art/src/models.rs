@@ -1,8 +1,9 @@
 //! Loads the models and pictures, and puts mechs and buildings together from them.
 
 use crate::ROOT;
+use crate::coats::Pattern;
 use crate::joined::{self, Paint, Pictures};
-use crate::kit::{Kit, Wanted};
+use crate::kit::{Kit, Wanted, ZONES};
 use crate::mech::{Drive, Mech, Piece};
 use crate::places::Own;
 use crate::scars::Scars;
@@ -11,6 +12,7 @@ use crate::sky::{self, SkyImages};
 use crate::surfaces::{self, BattleMaterial, ColonyMaterial, Livery, Textures};
 use bevy::{
     asset::AssetId,
+    camera::visibility::NoFrustumCulling,
     ecs::system::SystemParam,
     gltf::{Gltf, GltfMesh, GltfNode},
     light::{NotShadowCaster, NotShadowReceiver},
@@ -114,6 +116,7 @@ pub fn prepare(
     models: Option<ResMut<Models>>,
     sky: Option<ResMut<SkyImages>>,
     gltfs: Res<Assets<Gltf>>,
+    nodes: Res<Assets<GltfNode>>,
     gmeshes: Res<Assets<GltfMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -145,12 +148,16 @@ pub fn prepare(
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
             let mech = [&models.mech, &models.parts, &models.great, &models.trestle].iter().any(|mech| mech.id() == *id);
+            let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
                 let mut pieces: Vec<_> = primitives.iter().map(|p| (p.mesh.clone(), slot(&known, p).to_string())).collect();
                 let alike = if mech { alike_on_a_mech(&pieces) } else { alike(&pieces, &models.textures, &mut models.painted) };
-                for (mesh, joined, of) in join(&mut pieces, alike, &mut meshes) {
+                for (mesh, mut joined, of) in join(&mut pieces, alike, &mut meshes) {
                     models.made_of.insert(mesh, of);
+                    if let Some(pivot) = pivots.get(&thing.id()) {
+                        joined::place_on_mech(&mut joined, *pivot);
+                    }
                     work.push((mesh, finish(joined)));
                 }
                 work.extend(pieces.iter().filter_map(|(mesh, _)| Some((mesh.id(), finish(meshes.get(mesh)?.clone())))));
@@ -209,6 +216,27 @@ fn alike_on_a_mech(pieces: &[(Handle<Mesh>, String)]) -> Alike {
     });
     let numbered: Vec<_> = numbered.collect();
     if numbered.is_empty() { Vec::new() } else { vec![(surfaces::MECH_PAINTED.to_string(), numbered)] }
+}
+
+/// Where the joint of each part is on a mech that stands unposed, by the part's mesh.
+fn pivots(file: &Gltf, nodes: &Assets<GltfNode>) -> HashMap<AssetId<GltfMesh>, Vec3> {
+    let mut found: HashMap<_, (Vec3, u32)> = HashMap::default();
+    // Every node under every other, so the longest way down to it is the one from the top.
+    for top in &file.nodes {
+        let mut next = vec![(top.id(), Vec3::ZERO, 0)];
+        while let Some((id, from, deep)) = next.pop() {
+            let Some(node) = nodes.get(id) else { continue };
+            let at = from + node.transform.translation;
+            if let Some(mesh) = &node.mesh {
+                let known = found.entry(mesh.id()).or_insert((at, deep));
+                if known.1 < deep {
+                    *known = (at, deep);
+                }
+            }
+            next.extend(node.children.iter().map(|child| (child.id(), at, deep + 1)));
+        }
+    }
+    found.into_iter().map(|(mesh, (at, _))| (mesh, at)).collect()
 }
 
 /// A new mesh, and the names of the materials that its pieces had, with how many corners each has.
@@ -285,13 +313,19 @@ fn on_the_side_of(name: &str, parent: &str) -> String {
     }
 }
 
+/// What [`Workshop::rehearse`] puts up. It can go when the game is ready.
+#[derive(Component)]
+pub struct Rehearsal;
+
 impl Workshop<'_> {
-    /// A mech, under `parent`, made of these parts. Its [`Mech`] is on the entity that comes back.
-    pub fn mech(&mut self, commands: &mut Commands, parent: Entity, livery: &Livery, kit: &Kit) -> Entity {
+    /// A mech, under `parent`, made of these parts, each painted in its own way. Its [`Mech`] is on the entity
+    /// that comes back.
+    pub fn mech(&mut self, commands: &mut Commands, parent: Entity, liveries: &[Livery; ZONES], kit: &Kit) -> Entity {
         let models = &self.models;
         let files =
             [&models.mech, &models.parts, &models.great, &models.trestle].map(|file| self.gltfs.get(file).expect("loaded"));
-        let mut paints: HashMap<String, Handle<BattleMaterial>> = HashMap::default();
+        // Parts that are painted alike share their materials.
+        let mut paints: HashMap<(String, usize), Handle<BattleMaterial>> = HashMap::default();
         // What each piece hangs from, by the names they have on a mech.
         let mut parents: [HashMap<String, String>; 4] = default();
         for (file, parents) in files.iter().zip(&mut parents) {
@@ -304,16 +338,18 @@ impl Workshop<'_> {
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut pieces = Vec::new();
         let [default, parts, great, trestle] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
-        for Wanted { own, model, name, build } in kit.pieces(default, parts.chain(great).chain(trestle)) {
+        for Wanted { own, model, name, build, zone } in kit.pieces(default, parts.chain(great).chain(trestle)) {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
             let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
             let node = self.nodes.get(&files[from].named_nodes[model.as_str()]).expect("loaded");
             let part = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
+            let livery = &liveries[zone as usize];
+            let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             for (mesh, slot) in &made {
                 let paint = paints
-                    .entry(slot.to_string())
+                    .entry((slot.to_string(), alike))
                     .or_insert_with(|| self.battle.add(surfaces::mech(slot, livery, &self.models.textures, &self.scars)))
                     .clone();
                 let mut e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), MeshTag::new(0), ChildOf(part)));
@@ -342,6 +378,25 @@ impl Workshop<'_> {
         owner
     }
 
+    /// Something too small to see in the paint that has a shader of its own. Drawn while the game loads, it has that
+    /// shader made ready, or a mech would be black for a moment when somebody first picks such a paint.
+    pub fn rehearse(&mut self, commands: &mut Commands, parent: Entity) {
+        let pieces = self.models.built.values().flat_map(|(_, pieces)| pieces);
+        let Some((mesh, slot)) = pieces.into_iter().find(|(_, slot)| slot == surfaces::MECH_PAINTED) else { return };
+        let livery = Livery { pattern: Pattern::Bands, ..surfaces::LIONFISH };
+        let paint = self.battle.add(surfaces::mech(slot, &livery, &self.models.textures, &self.scars));
+        let tiny = Transform::from_scale(Vec3::splat(1e-4));
+        commands.spawn((
+            Rehearsal,
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(paint),
+            MeshTag::new(0),
+            NoFrustumCulling,
+            tiny,
+            ChildOf(parent),
+        ));
+    }
+
     /// A mech that never moves again, for scenery: one mesh for each of its materials, by name. It faces -z.
     /// Pieces whose names begin with one of `lost` are gone.
     pub fn still(&self, kit: &Kit, drive: Drive, lost: &[&str]) -> Vec<(String, Mesh)> {
@@ -353,7 +408,7 @@ impl Workshop<'_> {
         };
         let [default, own] = files.map(|file| file.named_nodes.keys().map(|name| &**name));
         let wanted = kit.pieces(default, own);
-        let pieces = wanted.iter().map(|Wanted { own, model, name, build }| Piece {
+        let pieces = wanted.iter().map(|Wanted { own, model, name, build, .. }| Piece {
             name: name.clone(),
             parent: hangs_from(usize::from(*own), name, model),
             rest: node(&files[usize::from(*own)].named_nodes[model.as_str()]).transform.translation,

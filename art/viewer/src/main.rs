@@ -9,6 +9,7 @@
 //!                                                                or with `ice` or `ice-wall` after it, ice
 
 mod ideas;
+mod paints;
 mod range;
 mod show;
 
@@ -36,7 +37,7 @@ use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
     impacts,
-    kit::Kit,
+    kit::{Kit, ZONES},
     loose::{self, Loose},
     mech::Mech,
     models::{self, Models},
@@ -200,9 +201,15 @@ fn furnish(
     let great = Kit { right_hand: "solstice", left_hand: "solstice", ..default() };
     let kit = if on_range { guns } else { great };
     let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
-    workshop.mech(&mut commands, root, &LIONFISH, &kit);
+    let row = paints::row(name);
+    let own = row.first().copied().unwrap_or([LIONFISH; ZONES]);
+    workshop.mech(&mut commands, root, &own, &kit);
+    for liveries in row.iter().skip(1) {
+        let other = workshop.mech(&mut commands, root, liveries, &Kit::default());
+        commands.entity(other).insert(Extra);
+    }
     if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || place_of(name) != Place::Colony {
-        let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
+        let other = workshop.mech(&mut commands, root, &[if name == "wear" { LIONFISH } else { RIVAL }; ZONES], &Kit::default());
         commands.entity(other).insert(Extra);
     }
     commands.spawn((
@@ -396,6 +403,9 @@ fn record(
 
     if job.warm == 0 {
         pose(&job.name, &mut stage, &mut m, &mut fx, extra.single_mut().ok());
+        if !paints::row(&job.name).is_empty() {
+            paints::line_up(std::iter::once(m.reborrow()).chain(extra.iter_mut()));
+        }
     }
     job.warm += 1;
     stage.draw(&m, &mut fx);
@@ -511,6 +521,7 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "great-carried" => (m.at + Vec3::new(-13.0, 6.0, -26.0), m.at + Vec3::new(0.5, 8.5, -3.0), 46.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
         _ if ideas::known(name) || place_of(name) != Place::Colony => ideas::view(name, m.at),
+        _ if !paints::row(name).is_empty() => paints::view(paints::row(name).len()),
         _ => stage.camera(m),
     }
 }

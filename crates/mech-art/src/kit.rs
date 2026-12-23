@@ -36,6 +36,21 @@ impl Default for Kit {
     }
 }
 
+/// The parts of a mech that can be painted by themselves, in the order of the fields of a [`Kit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    Head,
+    Torso,
+    Arms,
+    Legs,
+    Engines,
+    RightHand,
+    Shoulders,
+    LeftHand,
+}
+
+pub const ZONES: usize = 8;
+
 /// How a stand-in differs from the default part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Build {
@@ -54,6 +69,7 @@ pub(crate) struct Wanted {
     /// What it is called on the mech.
     pub name: String,
     pub build: Build,
+    pub zone: Zone,
 }
 
 /// What the hands of the default mech hold. A weapon without a model of its own looks like the
@@ -70,18 +86,56 @@ impl Kit {
         if left { self.left_hand } else { self.right_hand }
     }
 
-    /// The item that a piece of the default mech belongs to.
-    fn item(&self, name: &str) -> &'static str {
+    /// What a piece of the default mech is a part of.
+    fn zone(name: &str) -> Zone {
         let (base, left) = split(name);
         match base {
-            "head" => self.head,
-            "torso" => self.torso,
-            "shoulder" | "upper_arm" | "forearm" | "hand" => self.arms,
-            "rack" => self.shoulders,
-            _ if HELD.contains(&base) => self.hand(left),
-            _ if ["engine", "fan", "petal", "vane"].iter().any(|part| base.starts_with(part)) => self.engines,
-            _ => self.legs,
+            "head" => Zone::Head,
+            "torso" => Zone::Torso,
+            "shoulder" | "upper_arm" | "forearm" | "hand" => Zone::Arms,
+            "rack" => Zone::Shoulders,
+            _ if HELD.contains(&base) => {
+                if left {
+                    Zone::LeftHand
+                } else {
+                    Zone::RightHand
+                }
+            }
+            _ if ["engine", "fan", "petal", "vane"].iter().any(|part| base.starts_with(part)) => Zone::Engines,
+            _ => Zone::Legs,
         }
+    }
+
+    /// And a piece that belongs to an item.
+    fn zone_of(&self, item: &str, name: &str) -> Zone {
+        let body = [
+            (self.head, Zone::Head),
+            (self.torso, Zone::Torso),
+            (self.arms, Zone::Arms),
+            (self.legs, Zone::Legs),
+            (self.engines, Zone::Engines),
+            (self.shoulders, Zone::Shoulders),
+        ];
+        let hand = if split(name).1 { Zone::LeftHand } else { Zone::RightHand };
+        body.into_iter().find(|(its, _)| *its == item).map_or(hand, |(_, zone)| zone)
+    }
+
+    fn item_in(&self, zone: Zone) -> &'static str {
+        match zone {
+            Zone::Head => self.head,
+            Zone::Torso => self.torso,
+            Zone::Arms => self.arms,
+            Zone::Legs => self.legs,
+            Zone::Engines => self.engines,
+            Zone::RightHand => self.right_hand,
+            Zone::Shoulders => self.shoulders,
+            Zone::LeftHand => self.left_hand,
+        }
+    }
+
+    /// The item that a piece of the default mech belongs to.
+    fn item(&self, name: &str) -> &'static str {
+        self.item_in(Self::zone(name))
     }
 
     /// Every piece of a mech made of this, from the names of the default mech's and of the others'.
@@ -93,15 +147,22 @@ impl Kit {
         let body = [self.head, self.torso, self.arms, self.legs, self.engines, self.shoulders];
         let fitted = own.filter_map(|model| model.split_once('/').map(|(item, name)| (model, item, name)));
         let fitted = fitted.filter(|(_, item, name)| body.contains(item) || *item == self.hand(split(name).1));
+        let both = fitted.clone().any(|(_, _, name)| name == GREAT);
         let mut all: Vec<Wanted> = fitted
             .clone()
-            .map(|(model, _, name)| Wanted { own: true, model: model.into(), name: name.into(), build: AS_IT_IS })
+            .map(|(model, item, name)| {
+                // A weapon that takes both hands counts as the right one's.
+                let zone = match self.zone_of(item, name) {
+                    Zone::LeftHand if both => Zone::RightHand,
+                    zone => zone,
+                };
+                Wanted { own: true, model: model.into(), name: name.into(), build: AS_IT_IS, zone }
+            })
             .collect();
-        let both = fitted.clone().any(|(_, _, name)| name == GREAT);
         let four = fitted.clone().any(|(_, _, name)| name == FOURTH);
         for name in default {
             let ((base, left), item) = (split(name), self.item(name));
-            let held = HELD.contains(&base);
+            let (held, zone) = (HELD.contains(&base), Self::zone(name));
             if held && both || four && TWO_LEGS.contains(&base) {
                 continue;
             }
@@ -111,12 +172,12 @@ impl Kit {
             }
             // Each is in the file for one hand only.
             if !held {
-                all.push(Wanted { own: false, model: name.into(), name: name.into(), build: self.build(name) });
+                all.push(Wanted { own: false, model: name.into(), name: name.into(), build: self.build(name), zone });
             } else if base != "barrels" {
                 let side = if left { "L" } else { "R" };
                 for part in ["rotary", "barrels"] {
                     let name = format!("{part}_{side}");
-                    all.push(Wanted { own: false, model: format!("{part}_L"), build: self.build(&name), name });
+                    all.push(Wanted { own: false, model: format!("{part}_L"), build: self.build(&name), name, zone });
                 }
             }
         }
@@ -199,6 +260,23 @@ mod tests {
     fn a_weapon_for_both_hands_is_there_once_and_leaves_no_other() {
         let all = made(&Kit { right_hand: "solstice", left_hand: "solstice", ..default() });
         assert_eq!(names(&all), ["engine_L", "great", "hand_L", "hand_R", "jaw0", "rack_R", "thigh_R", "torso"]);
+    }
+
+    #[test]
+    fn every_piece_is_painted_with_its_part() {
+        let all = made(&Kit { shoulders: "monsoon", legs: "buttress", left_hand: "millstone", ..default() });
+        let zone = |name: &str| all.iter().find(|piece| piece.name == name).unwrap().zone;
+        for (name, of) in [
+            ("torso", Zone::Torso),
+            ("hand_L", Zone::Arms),
+            ("spur_R", Zone::Legs),
+            ("engine_L", Zone::Engines),
+            ("rack_R", Zone::Shoulders),
+            ("gun_R", Zone::RightHand),
+            ("barrels_L", Zone::LeftHand),
+        ] {
+            assert_eq!(zone(name), of, "{name}");
+        }
     }
 
     #[test]

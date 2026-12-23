@@ -3,13 +3,15 @@
 use bevy::{
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
-    pbr::{ExtendedMaterial, MaterialExtension},
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
     shader::ShaderRef,
 };
 
+use crate::coats::{Finish, Pattern, Weather};
 use crate::joined;
 use crate::scars::Scars;
 
@@ -23,6 +25,7 @@ pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 #[data(50, BattleSettings, binding_array(101))]
+#[bind_group_data(Coated)]
 #[bindless(index_table(range(50..55), binding(100)))]
 pub struct Battle {
     pub settings: BattleSettings,
@@ -36,13 +39,30 @@ impl From<&Battle> for BattleSettings {
     }
 }
 
+/// Whether there is more to its paint than colors, which has a shader of its own, so that a mech without it costs
+/// nothing more.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Coated(bool);
+
+impl From<&Battle> for Coated {
+    fn from(battle: &Battle) -> Self {
+        let BattleSettings { pattern, second, more, .. } = &battle.settings;
+        Self(*pattern != 0 || second.w != 0.0 || more.x != 0.0)
+    }
+}
+
 /// Matches `Battle` in battle.wesl.
 #[derive(ShaderType, Reflect, Debug, Clone, Default)]
 pub struct BattleSettings {
     pub kind: u32,
     pub wear: f32,
     pub glow: f32,
-    pub pad: f32,
+    /// The pattern on armor and trim, by its place in [`Pattern::ALL`].
+    pub pattern: u32,
+    /// Its second color, and what the weather left, by its place in [`Weather::ALL`].
+    pub second: Vec4,
+    /// How pearly the paint is.
+    pub more: Vec4,
     /// For joined pieces, two for each name in [`MECH_PAINTS`]: its color and how rough it is, and
     /// then its metal, kind and glow.
     pub paints: [Vec4; MECH_PAINTS.len() * 2],
@@ -62,6 +82,19 @@ impl MaterialExtension for Battle {
     }
     fn prepass_vertex_shader() -> ShaderRef {
         "embedded://mech_art/shaders/battle.wesl".into()
+    }
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.0
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("COATED".into());
+        }
+        Ok(())
     }
 }
 
@@ -140,7 +173,7 @@ impl MaterialExtension for Scarred {
     }
 }
 
-/// The three paints a mech is recognized by. Change these to recolor it.
+/// The three paints a mech is recognized by, and how they are put on. Change these to recolor it, or a part of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Livery {
     pub armor: Vec3,
@@ -148,6 +181,25 @@ pub struct Livery {
     pub bone: Vec3,
     pub sensor: Vec3,
     pub wear: f32,
+    pub pattern: Pattern,
+    /// The second color of the pattern.
+    pub second: Vec3,
+    pub finish: Finish,
+    pub weather: Weather,
+}
+
+impl Livery {
+    const PLAIN: Self = Self {
+        armor: Vec3::ONE,
+        accent: Vec3::ONE,
+        bone: Vec3::ONE,
+        sensor: Vec3::ONE,
+        wear: 0.0,
+        pattern: Pattern::Plain,
+        second: Vec3::ZERO,
+        finish: Finish::Satin,
+        weather: Weather::Dry,
+    };
 }
 
 pub const LIONFISH: Livery = Livery {
@@ -156,6 +208,7 @@ pub const LIONFISH: Livery = Livery {
     bone: Vec3::new(0.62, 0.56, 0.45),
     sensor: Vec3::new(0.5, 4.5, 6.5),
     wear: 0.45,
+    ..Livery::PLAIN
 };
 
 pub const RIVAL: Livery = Livery {
@@ -164,6 +217,7 @@ pub const RIVAL: Livery = Livery {
     bone: Vec3::new(0.2, 0.24, 0.22),
     sensor: Vec3::new(8.0, 1.1, 0.25),
     wear: 0.7,
+    ..Livery::PLAIN
 };
 
 /// The brightness the exporter gives a clean plate; paint is divided by it to come out right.
@@ -327,6 +381,9 @@ fn marking(t: &Textures) -> StandardMaterial {
 pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMaterial {
     let mut settings = BattleSettings { wear: l.wear, ..default() };
     let mut base = if name == MECH_PAINTED {
+        settings.pattern = l.pattern as u32;
+        settings.second = (l.second / PLATE).extend(l.weather as u32 as f32);
+        settings.more.x = if l.finish == Finish::Pearl { 1.0 } else { 0.0 };
         for (name, two) in MECH_PAINTS.iter().zip(settings.paints.as_chunks_mut::<2>().0) {
             let (paint, kind, glow) = mech_paint(name, l, t);
             let color = paint.base_color.to_linear().to_vec3();
@@ -345,10 +402,14 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
 /// What a material is made of, its kind as battle.wesl has it, and how much it glows with heat.
 fn mech_paint(name: &str, l: &Livery, t: &Textures) -> (StandardMaterial, u32, f32) {
     let grey = |g: f32| Vec3::splat(g);
+    let finished = |color: Vec3, rough: f32, metal: f32| {
+        let (color, rough, metal) = l.finish.over(color, rough, metal);
+        surface(&t.armor, color, rough, metal)
+    };
     match name {
-        "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
-        "accent" => (surface(&t.armor, l.accent, 0.58, 0.2), 0, 0.0),
-        "bone" => (surface(&t.armor, l.bone, 0.6, 0.1), 0, 0.0),
+        "armor" => (finished(l.armor, 0.6, 0.35), 0, 0.0),
+        "accent" => (finished(l.accent, 0.58, 0.2), 0, 0.0),
+        "bone" => (finished(l.bone, 0.6, 0.1), 0, 0.0),
         "dark" => (surface(&t.armor, Vec3::new(0.04, 0.045, 0.052), 0.62, 0.4), 0, 0.0),
         "recess" => (surface(&t.inner, grey(0.35), 0.8, 1.0), 1, 0.0),
         "frame" => (surface(&t.armor, Vec3::new(0.1, 0.105, 0.11), 0.62, 1.1), 3, 0.0),

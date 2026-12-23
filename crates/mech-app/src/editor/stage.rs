@@ -1,6 +1,6 @@
 //! Where the mech stands while it is worked on, and where it is looked at from.
 
-use super::{Editor, ROWS, Row, open};
+use super::{Editor, open};
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::sim::{Sim, vec3};
@@ -44,19 +44,19 @@ fn set(sim: Res<Sim>, sun: Query<(&DirectionalLight, &GlobalTransform)>, mut sta
 }
 
 /// Degrees round from the front toward the mech's right, degrees up, meters off, and the height looked at.
-fn best(row: Row) -> [f32; 4] {
-    match row {
-        Row::Part(Slot::Head) => [24.0, 4.0, 17.0, 15.2],
-        Row::Part(Slot::Torso) => [28.0, 3.0, 25.0, 12.0],
-        Row::Part(Slot::Arms) => [48.0, 4.0, 27.0, 10.5],
-        Row::Part(Slot::Legs) => [32.0, 3.0, 27.0, 5.0],
-        Row::Part(Slot::Engines) => [152.0, 14.0, 32.0, 11.0],
-        Row::Part(Slot::RightHand) => [38.0, 5.0, 34.0, 9.4],
-        Row::Part(Slot::LeftHand) => [-38.0, 5.0, 34.0, 9.4],
-        Row::Part(Slot::Shoulders) => [36.0, 22.0, 27.0, 13.5],
+fn best(slot: Option<Slot>) -> [f32; 4] {
+    match slot {
+        Some(Slot::Head) => [24.0, 4.0, 17.0, 15.2],
+        Some(Slot::Torso) => [28.0, 3.0, 25.0, 12.0],
+        Some(Slot::Arms) => [48.0, 4.0, 27.0, 10.5],
+        Some(Slot::Legs) => [32.0, 3.0, 27.0, 5.0],
+        Some(Slot::Engines) => [152.0, 14.0, 32.0, 11.0],
+        Some(Slot::RightHand) => [38.0, 5.0, 34.0, 9.4],
+        Some(Slot::LeftHand) => [-38.0, 5.0, 34.0, 9.4],
+        Some(Slot::Shoulders) => [36.0, 22.0, 27.0, 13.5],
         // Their work is at the back.
-        Row::Part(Slot::Fitting1 | Slot::Fitting2) => [150.0, 12.0, 38.0, 10.0],
-        _ => [32.0, 5.0, 36.0, 8.6],
+        Some(Slot::Fitting1 | Slot::Fitting2) => [150.0, 12.0, 38.0, 10.0],
+        None => [32.0, 5.0, 36.0, 8.6],
     }
 }
 
@@ -67,7 +67,7 @@ fn orbit(
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut view: Local<View>,
 ) {
-    let [yaw, pitch, distance, height] = best(ROWS[editor.row]);
+    let [yaw, pitch, distance, height] = best(editor.slot());
     let goal = View {
         yaw: yaw.to_radians() + editor.orbit.x,
         pitch: (pitch.to_radians() + editor.orbit.y).clamp(-STEEPEST, STEEPEST),

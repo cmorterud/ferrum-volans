@@ -7,6 +7,8 @@ arms = "stonemason"
 right_hand = "solstice"
 shoulders = "hammerfall"
 left_hand = "solstice"
+fitting_1 = "gyros"
+fitting_2 = "spare_tank"
 
 [paint]
 armor = "#c9c4b4"

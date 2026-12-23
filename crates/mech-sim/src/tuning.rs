@@ -188,6 +188,14 @@ tuning! {
         beam_brace = "55", "5" ..= "100" by "5" "% of normal", "BEAM CANNON: how fast the shooter still moves";
         beam_recoil = "50", "0" ..= "500" by "5" "m/s2", "BEAM CANNON: how hard it pushes the shooter back";
     }
+    flares {
+        flare_count = "12", "2" ..= "60" by "2" "", "FLARES: how many in a salvo";
+        flare_gap = "0.07", "0" ..= "1" by "0.01" "s", "FLARES: from one pair to the next";
+        flare_reload = "14", "1" ..= "60" by "1" "s", "FLARES: from one salvo to the next";
+        flare_speed = "230", "10" ..= "600" by "10" "m/s", "FLARES: how fast they leave the back";
+        flare_burn = "3.2", "0.5" ..= "15" by "0.1" "s", "FLARES: how long each burns";
+        flare_fools = "65", "0" ..= "100" by "5" "% of missiles", "FLARES: how many missiles go after them. The rest must be dodged";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";

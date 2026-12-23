@@ -39,6 +39,8 @@ pub struct Projectile {
     pub owner: u8,
     /// What it still homes on.
     pub target: Option<u8>,
+    /// The flare it goes after instead.
+    pub decoy: Option<u32>,
     /// A missile on its last stretch, which can hardly turn any more. This is the time to dodge.
     pub committed: bool,
     pub position: Vec3Fp,
@@ -89,6 +91,9 @@ pub(crate) struct Blow {
     blast: Fp,
 }
 
+/// The fitting that shows [`World::meeting_point`].
+pub(crate) const RANGE_FINDER: &str = "range_finder";
+
 /// How far ahead a shot with no lock looks for something to converge on.
 const SIGHT: Fp = fp_int(900);
 /// The chase camera's height over the feet: the middle of the screen looks along a line from here.
@@ -113,6 +118,7 @@ impl World {
                 self.shoot(index, *input);
             }
         }
+        self.flare_up();
         self.fly(before);
     }
 
@@ -471,6 +477,28 @@ impl World {
         (point - from).normalized()
     }
 
+    /// Where the shots of this mech's slowest hand weapon would meet what it is locking, if it carries a range
+    /// finder and has something that takes time to get there.
+    pub fn meeting_point(&self, index: usize) -> Option<Vec3Fp> {
+        let mech = &self.mechs[index];
+        if !Slot::FITTINGS.iter().any(|slot| mech.loadout.get(*slot).id == RANGE_FINDER) {
+            return None;
+        }
+        let target = self.unit(usize::from(mech.lock_target?));
+        let rig = self.rig(index);
+        let speeds = [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(|slot| {
+            let own = &rig.weapons[slot.mount()];
+            match mech.loadout.weapon(slot) {
+                Weapon::Cannon => Some(own.cannon_speed),
+                Weapon::Plasma => Some(own.plasma_speed),
+                Weapon::Rotary => Some(own.rotary_speed),
+                Weapon::Shell => Some(own.shell_speed),
+                Weapon::Missile | Weapon::Beam => None,
+            }
+        });
+        Some(lead(mech.middle(), &target, speeds.min()?))
+    }
+
     fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
         let weapon = self.mechs[index].loadout.weapon(slot);
         self.send_off(index, weapon, slot.mount() as u8, position, velocity);
@@ -486,6 +514,7 @@ impl World {
             mount,
             owner: owner as u8,
             target: None,
+            decoy: None,
             committed: false,
             position,
             velocity,
@@ -505,6 +534,10 @@ impl World {
                     projectile.velocity = projectile.velocity + breach.bend(self.tick, projectile.position);
                 }
                 self.guide(projectile, spread[usize::from(projectile.owner)]);
+                if self.caught(projectile) {
+                    self.burst(projectile, projectile.position, None);
+                    return false;
+                }
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
             let mut struck = self.struck(projectile, way, before);
@@ -605,6 +638,11 @@ impl World {
                     if missile.committed { tuning.missile_last_turn.min(tuning.missile_turn) } else { tuning.missile_turn };
                 way = way.turned_toward(want, radians_per_tick(turn));
             }
+        }
+        if missile.age > ticks(tuning.missile_fan)
+            && let Some(at) = self.decoy(missile)
+        {
+            way = way.turned_toward((at - missile.position).normalized(), radians_per_tick(tuning.missile_turn));
         }
         missile.velocity = way.scaled(speed);
     }

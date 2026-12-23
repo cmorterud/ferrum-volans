@@ -83,6 +83,14 @@ const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
     (("Energy back, airborne", "/s", 0, Better::More), |rig, _| rig.body.regen_air.to_num()),
     (("Lock range", "m", 0, Better::More), |rig, _| rig.body.lock_range.to_num()),
     (("Locks in", "s", 2, Better::Less), |rig, _| rig.body.lock_time.to_num()),
+    (("Lock cone", "deg", 0, Better::More), |rig, _| rig.body.lock_cone.to_num()),
+    (("Back up from a landing", "s", 2, Better::Less), |rig, _| rig.body.landing_time.to_num()),
+    (
+        ("Missiles drawn off", "%", 0, Better::More),
+        |rig, loadout| {
+            if loadout.has_flares() { rig.body.flare_fools.to_num() } else { 0.0 }
+        },
+    ),
 ];
 
 const WEAPON: &[(Kind, fn(&Volley) -> f32)] = &[

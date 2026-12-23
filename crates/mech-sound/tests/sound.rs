@@ -1,7 +1,7 @@
 //! Measures what the mixer makes. Nothing here can tell whether it sounds good.
 
 use mech_sim::{Arena, Bot, Buttons, Fp, Input, Loadout, Place, Slot, TICKS_PER_SECOND, Tuning, World};
-use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, RayLevel, Sound};
+use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, RayLevel, ShipLevel, Sound};
 use std::sync::{Arc, LazyLock};
 
 const RATE: f32 = 48_000.0;
@@ -276,6 +276,41 @@ fn the_engines_follow_a_charge_and_a_launch() {
         launched |= engine.after > 0.9 && engine.charge == 0.0;
     }
     assert!(charge > 0.9 && launched, "{charge} {launched}");
+}
+
+/// A ship under way is heard all the time, so it has to stay well under the fight.
+#[test]
+fn a_ship_under_way_is_felt_and_stays_under_the_fight() {
+    let heard = |ship: ShipLevel| {
+        let mut mixer = ready();
+        mixer.set(Levels { ship, ..Levels::default() });
+        run(&mut mixer, 1.5);
+        loudness(&run(&mut mixer, 3.0))
+    };
+    let (still, under_way) = (heard(ShipLevel::default()), heard(ShipLevel { drive: 1.0, track: 0.0 }));
+    let riding = heard(ShipLevel { drive: 1.0, track: 1.0 });
+    assert_eq!(still, 0.0);
+    assert!(under_way > 0.008 && riding > under_way * 1.2, "{under_way} {riding}");
+    let mut mixer = ready();
+    mixer.set(with_engine(EngineLevel { idle: 1.0, burn: 1.0, ..Default::default() }));
+    run(&mut mixer, 1.0);
+    let boost = loudness(&run(&mut mixer, 3.0));
+    assert!(riding < boost * 0.8, "{riding} against {boost}");
+}
+
+#[test]
+fn a_track_is_heard_from_on_it_and_not_from_far_off() {
+    let track = |place: Place, x: i32, y: i32| {
+        let mut world = World::new(place.arena(), Tuning::default(), 2);
+        world.mechs[0].position = mech_sim::Vec3Fp::ints(x, y, 0);
+        Director::new(0).levels(&world, &EARS).ship
+    };
+    assert_eq!(track(Place::Headlong, 170, 0), ShipLevel { drive: 1.0, track: 1.0 });
+    let beside = track(Place::Headlong, 200, 0).track;
+    assert!(beside > 0.3 && beside < 0.9, "{beside}");
+    assert_eq!(track(Place::Headlong, 0, 0).track, 0.0);
+    assert_eq!(track(Place::Headlong, 170, 60).track, 0.0);
+    assert_eq!(track(Place::Colony, 170, 0), ShipLevel::default());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Measures what the mixer makes. Nothing here can tell whether it sounds good.
 
-use mech_sim::{Arena, Bot, Buttons, Input, Loadout, Place, Slot, TICKS_PER_SECOND, Tuning, World};
+use mech_sim::{Arena, Bot, Buttons, Fp, Input, Loadout, Place, Slot, TICKS_PER_SECOND, Tuning, World};
 use mech_sound::{Bank, Director, Ears, EngineLevel, Levels, MOST_VOICES, Mixer, Offset, Play, ShipLevel, Sound};
 use std::sync::{Arc, LazyLock};
 
@@ -306,6 +306,45 @@ fn a_track_is_heard_from_on_it_and_not_from_far_off() {
     assert_eq!(track(Place::Headlong, 0, 0).track, 0.0);
     assert_eq!(track(Place::Headlong, 170, 60).track, 0.0);
     assert_eq!(track(Place::Colony, 170, 0), ShipLevel::default());
+}
+
+#[test]
+fn a_hole_and_a_vent_are_heard_from_their_side_before_they_let_go() {
+    let ears = |x: f32, z: f32| Ears { at: [x, 20.0, z], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], back: [0.0, 0.0, 1.0] };
+    for (place, reach) in [(Place::Drum, 900.0), (Place::Shipfall, 340.0)] {
+        let mut arena = place.arena();
+        arena.vents.truncate(1);
+        let mut world = World::new(arena, Tuning::default(), 1);
+        let at = world.arena.breach.map_or_else(|| world.arena.vents[0].at, |breach| breach.at);
+        world.mechs[0].position.x = at.x - Fp::from_num(100);
+        world.mechs[0].position.z = at.z;
+        let director = Director::new(0);
+        let here = ears(at.x.to_num::<f32>() - 100.0, at.z.to_num());
+        let mut loudest = [0.0_f32; 2];
+        for tick in 0..1_400 {
+            world.tick = tick;
+            let (level, offset) = director.levels(&world, &here).roar;
+            assert!((0.0..=1.0).contains(&level));
+            if level > 0.0 {
+                assert!(offset[0] > 90.0, "it is on the right");
+            }
+            loudest[usize::from(level > 0.4)] = level.max(loudest[usize::from(level > 0.4)]);
+        }
+        let expected = 1.0 - 100.0 / reach;
+        assert!((loudest[1] - expected).abs() < 0.01 && loudest[0] > 0.15, "{place:?}: {loudest:?}");
+    }
+    let blowing = |level: f32| {
+        let mut mixer = ready();
+        mixer.set(Levels { roar: (level, [100.0, 0.0, 0.0]), ..Levels::default() });
+        run(&mut mixer, 0.6);
+        run(&mut mixer, 1.0)
+    };
+    let (soft, full) = (blowing(0.25), blowing(1.0));
+    println!("soft {:.4}, full {:.4}, peak {:.3}", loudness(&soft), loudness(&full), peak(&full));
+    assert!(loudness(&full) > 3.0 * loudness(&soft) && loudness(&soft) > 0.001);
+    assert!(peak(&full) <= 1.0);
+    let side = |samples: &[[f32; 2]], ear: usize| samples.iter().map(|sample| sample[ear].powi(2)).sum::<f32>();
+    assert!(side(&full, 1) > 1.3 * side(&full, 0));
 }
 
 #[test]

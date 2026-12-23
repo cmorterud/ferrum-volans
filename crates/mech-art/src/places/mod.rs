@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod drum;
 pub mod gates;
 pub mod glacier;
 pub mod headlong;
@@ -31,6 +32,8 @@ pub enum Place {
     Shipfall,
     /// The back of a starship at full speed.
     Headlong,
+    /// A city inside a turning colony, with a hole torn in the hull under it.
+    Drum,
     /// A refinery on stilts over the storms of a giant planet.
     Refinery,
     /// A glacier split by crevasses, in the dusk under an aurora.
@@ -44,6 +47,7 @@ impl Place {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
             Self::Headlong => (Some("headlong.glb"), &[]),
+            Self::Drum => (Some("drum.glb"), &drum::PICTURES),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
         };
@@ -59,6 +63,7 @@ impl Place {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
             Self::Headlong => headlong::sun(),
+            Self::Drum => drum::sun(),
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
         }
@@ -68,7 +73,8 @@ impl Place {
 /// A place's own material for one of the names in its models, if it has one. The colony's paints
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
-    headlong::paint(name, textures)
+    // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
+    if textures.has(&drum::PICTURES) { drum::paint(name, textures) } else { headlong::paint(name, textures) }
 }
 
 /// The name of a picture in `assets/textures`, and what is in it.
@@ -90,6 +96,7 @@ pub struct Arena {
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
     pub lanes: Vec<Lane>,
+    pub breach: Option<Breach>,
     /// How high the storm clouds reach, where there are any instead of a ground.
     pub storm: Option<f32>,
 }
@@ -129,6 +136,13 @@ pub struct Lane {
     pub min: Vec2,
     pub max: Vec2,
     pub flow: f32,
+}
+
+/// A hole in the ground that pulls in the air, and what is in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Breach {
+    pub at: Vec3,
+    pub radius: f32,
 }
 
 /// A vent's column of steam. The game says how hard it blows.
@@ -206,6 +220,8 @@ pub struct Scenery<'w> {
     rush: ResMut<'w, Assets<headlong::RushMaterial>>,
     streaks: ResMut<'w, Assets<headlong::StreakMaterial>>,
     tracks: ResMut<'w, Assets<headlong::TrackMaterial>>,
+    drums: ResMut<'w, Assets<drum::DrumMaterial>>,
+    gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
@@ -214,7 +230,7 @@ pub struct Scenery<'w> {
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, lanes, storm } = arena;
+        let Arena { half, blocks, vents, lanes, storm, breach } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -226,6 +242,7 @@ impl Scenery<'_> {
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
             Place::Headlong => headlong::raise(self, commands, parent, half, blocks, lanes),
+            Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
         };

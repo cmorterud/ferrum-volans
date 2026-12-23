@@ -3,8 +3,8 @@
 A third-person mech action game in Rust. Working name. GPL-3.0.
 
 Your mech against a bot in another, in a 2 km arena: on the outside of a space colony, in the wreck
-of a warship on an ice moon, on a refinery over a storm, on a glacier that breaks underfoot, or on the back of a
-starship at full speed. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
+of a warship on an ice moon, in a city inside a turning colony, on a refinery over a storm, on a glacier that breaks
+underfoot, or on the back of a starship at full speed. You move, lock on, fire a laser cannon, missile barrages and plasma, and dodge the same.
 Or take part in a battle: three mechs like yours and a crowd of light ones on each side.
 
 ## Play it
@@ -109,6 +109,10 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
   hull and carry whoever is on them, or low over them, at 100 m/s: the blue ones to the bow, the amber ones to the
   engines. Boosting along one adds up, and an afterburner on one is the fastest there is. Your speed stays with you for
   a moment when you leave it. The one on your right at the start goes your way.
+- **drum**: a city inside a turning colony. The land closes 6 km overhead, with a lamp down the middle of it.
+  Fight in the streets, on the roofs, or over them. A **hole in the hull** in the square opens every 22 seconds. Lamps
+  flash round it for a moment first, and then the air rushes out: it drags in whatever flies, and bends missiles off
+  their way. Walking mechs are only pulled along a little, so land, or put a building in between.
 - **refinery**: decks on stilts over the storms of a giant planet, held up in part by gasbags. There is no ground.
   Bridges join the middle decks, and the others take a leap or an afterburner. Nothing sees or locks into the clouds below,
   so you can cross under a deck unseen, but sink deep and **lightning** strikes: it costs armor, fills your energy

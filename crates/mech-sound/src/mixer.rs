@@ -68,6 +68,8 @@ pub struct Levels {
     pub swarm: (f32, Offset),
     /// The ship underfoot, if there is one.
     pub ship: ShipLevel,
+    /// What a place lets loose, such as steam or the air through a hole: 0 to 1, and from where.
+    pub roar: (f32, Offset),
 }
 
 impl Default for Levels {
@@ -80,6 +82,7 @@ impl Default for Levels {
             engines: Default::default(),
             swarm: (0.0, [0.0; 3]),
             ship: ShipLevel::default(),
+            roar: (0.0, [0.0; 3]),
         }
     }
 }
@@ -197,8 +200,9 @@ pub struct Mixer {
     since: [[(f32, f32); Sound::ALL.len()]; 2],
     engines: Vec<(Engine, Place, f32)>,
     engine_dull: [Soft; MOST_ENGINES],
-    swarm: Swarm,
     ship: Ship,
+    swarm: Rush,
+    roar: Rush,
     noise: Noise,
     echo: Echo,
     levels: Levels,
@@ -213,13 +217,39 @@ pub struct Mixer {
     heard: f32,
 }
 
-struct Swarm {
+/// Noise that goes on, from one side.
+struct Rush {
     level: f32,
     place: Place,
     noise: Noise,
     soft: Soft,
     rough: Soft,
     cut: Cut,
+}
+
+impl Rush {
+    fn new(seed: u32) -> Self {
+        Self {
+            level: 0.0,
+            place: Place::new(None),
+            noise: Noise::new(seed),
+            soft: Soft::default(),
+            rough: Soft::default(),
+            cut: Cut::default(),
+        }
+    }
+
+    /// Goes on toward how loud it is meant to be and from where. False while there is nothing to hear.
+    fn toward(&mut self, (level, at): (f32, Offset), seconds: f32, rate: f32) -> bool {
+        self.level += (level - self.level) * fade(seconds, rate);
+        if self.level < 0.001 {
+            return false;
+        }
+        // Only the side it is on: the level already says how near.
+        let near = at.map(|part| part / at.iter().map(|part| part * part).sum::<f32>().sqrt().max(1.0) * NEAR);
+        self.place.toward(&Place::new(Some(near)), fade(0.04, rate));
+        true
+    }
 }
 
 impl Mixer {
@@ -232,15 +262,9 @@ impl Mixer {
             since: [[(f32::INFINITY, 0.0); Sound::ALL.len()]; 2],
             engines: (0..MOST_ENGINES).map(|index| (Engine::new(index as u32 + 1), Place::new(None), 0.0)).collect(),
             engine_dull: [Soft::default(); MOST_ENGINES],
-            swarm: Swarm {
-                level: 0.0,
-                place: Place::new(None),
-                noise: Noise::new(77),
-                soft: Soft::default(),
-                rough: Soft::default(),
-                cut: Cut::default(),
-            },
             ship: Ship::new(41),
+            swarm: Rush::new(77),
+            roar: Rush::new(78),
             noise: Noise::new(5),
             echo: Echo::new(rate),
             levels: Levels { running: false, ..Levels::default() },
@@ -374,6 +398,7 @@ impl Mixer {
         let mut send = 0.0;
         self.engines(&mut out, &mut send);
         self.swarm(&mut out, &mut send, hush);
+        self.roar(&mut out, &mut send, under);
         self.clips(&mut out, &mut send, under, false);
         let ship = self.ship.next(&self.levels.ship, rate);
         out[0] += ship[0] * under;
@@ -414,21 +439,32 @@ impl Mixer {
     }
 
     fn swarm(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32) {
-        let (level, at) = self.levels.swarm;
         let swarm = &mut self.swarm;
-        swarm.level += (level - swarm.level) * fade(0.05, self.rate);
-        if swarm.level < 0.001 {
+        if !swarm.toward(self.levels.swarm, 0.05, self.rate) {
             return;
         }
-        // Only the side it is on: the level already says how near.
-        let near = at.map(|part| part / at.iter().map(|part| part * part).sum::<f32>().sqrt().max(1.0) * NEAR);
-        swarm.place.toward(&Place::new(Some(near)), fade(0.04, self.rate));
         let rough = 1.0 + 8.0 * swarm.rough.run(swarm.noise.next(), share(38.0, self.rate));
         let rush = swarm.soft.run(swarm.noise.next(), share(700.0 + 2_600.0 * swarm.level, self.rate));
         let made = swarm.cut.run(rush, share(160.0, self.rate)) * rough * swarm.level * 0.8 * under;
         out[0] += made * swarm.place.left;
         out[1] += made * swarm.place.right;
         *send += made * 0.1;
+    }
+
+    fn roar(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32) {
+        let roar = &mut self.roar;
+        if !roar.toward(self.levels.roar, 0.12, self.rate) {
+            return;
+        }
+        // Low and heavy, and it flutters. The harder it blows, the more there is on top.
+        let flutter = 1.0 + 9.0 * roar.rough.run(roar.noise.next(), share(11.0, self.rate));
+        let rush = roar.soft.run(roar.noise.next(), share(150.0 + 750.0 * roar.level * roar.level, self.rate));
+        let made = roar.cut.run(rush, share(38.0, self.rate)) * flutter * roar.level.sqrt() * roar.level * 2.4 * under;
+        // It is too big to come from one side alone.
+        let both = 0.35;
+        out[0] += made * (both + (1.0 - both) * roar.place.left);
+        out[1] += made * (both + (1.0 - both) * roar.place.right);
+        *send += made * 0.25;
     }
 
     /// Moves on the sounds of the menu, or those of the fight.

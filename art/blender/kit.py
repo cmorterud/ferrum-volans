@@ -45,6 +45,15 @@ SLOTS = [
     "liner_lit",  # its windows
     "liner_glow", # lines of light
     "liner_heat", # hot radiators
+    "stone",      # the drum city's walls, roofs and pavements
+    "clay",       # its second color
+    "asphalt",    # its streets where nothing is painted on them
+    "road",       # and where lanes are
+    "glass",      # walls of windows
+    "facade",     # walls of buildings outside the arena, windows and all
+    "lawn",       # grass
+    "leaf",       # trees
+    "warning",    # lamps round the hole in the drum
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

@@ -1,0 +1,32 @@
+# It lands when it has to, and it hates that.
+name = "Never Down Long"
+
+[parts]
+torso = "crucible"
+legs = "heron"
+right_hand = "chandelier"
+shoulders = "hailstorm"
+left_hand = "millstone"
+fitting_1 = "spare_tank"
+
+[paint]
+armor = "#b9a7dc"
+accent = "#d8dce6"
+bone = "#8f94a6"
+sensor = "#ffd1f4"
+flame = "#d9b8ff"
+shots = "#ead2ff"
+wear = 0.15
+finish = "pearl"
+
+[marks]
+name = "Merrin Gale"
+number = 7
+emblem = "moth"
+emblem_on = "both"
+color = "#e6e9f2"
+
+[extras]
+fins = "blades"
+cloak = "tails"
+cloth = "#e6e9f2"

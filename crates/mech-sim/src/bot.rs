@@ -98,6 +98,25 @@ impl Bot {
         }
     }
 
+    /// Whether something is in its way that it has to get over.
+    pub(crate) fn climbs_over(&self) -> bool {
+        self.climb_ticks > 20
+    }
+
+    pub(crate) fn has_sight(&self) -> bool {
+        self.lost_ticks == 0
+    }
+
+    /// Whether it hasn't seen its target for a while.
+    pub(crate) fn has_lost_sight(&self) -> bool {
+        self.lost_ticks > 90
+    }
+
+    /// It stands where it wants to be, and nothing is in its way.
+    pub(crate) fn settle(&mut self) {
+        (self.stuck_ticks, self.climb_ticks) = (0, 0);
+    }
+
     /// One that draws its blade this readily, from 0 for never to 100 for whenever it could.
     pub fn with_blade(self, eager: u8) -> Self {
         Self { blade: eager, ..self }
@@ -127,7 +146,12 @@ impl Bot {
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
         let ace = world.rival(me).map(|rival| rival.ace);
-        let manner = &Manner::of(ace, &world.tuning);
+        let mut manner = Manner::of(ace, &world.tuning);
+        if self.is_busy() {
+            // Not coming in at all.
+            manner.comes_in = world.arena.half * 4;
+        }
+        let manner = &manner;
         let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
         let foe = target;
@@ -142,7 +166,7 @@ impl Bot {
         if tuning.bot_moves > 0 {
             self.move_about(world, tuning, manner, mech, target, far, &mut input);
             if let Some(ace) = ace {
-                self.play(ace, world, me, target, far, &mut input);
+                self.play(ace, world, me, foe, far, &mut input);
             }
             self.dodge(world, me, habits, &mut input);
             self.keep_dashing(mech, &mut input);

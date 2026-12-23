@@ -283,7 +283,7 @@ fn words(
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
-                let who = sim.ace().map_or("bot", |(ace, _)| billing(ace).name);
+                let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
                 format!("you {} : {lost} {who}", mech.kills)
             }
             Piece::Help => help(&mech.loadout, sim.in_space()),

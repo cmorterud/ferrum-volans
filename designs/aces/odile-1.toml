@@ -26,3 +26,6 @@ number = 11
 emblem = "compass"
 emblem_on = "both"
 color = "#f0c419"
+
+[extras]
+antennas = "whips"

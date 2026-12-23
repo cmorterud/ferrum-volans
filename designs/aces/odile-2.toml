@@ -30,3 +30,7 @@ number = 12
 emblem = "compass"
 emblem_on = "both"
 color = "#1d2f52"
+
+[extras]
+antennas = "both"
+fins = "strakes"

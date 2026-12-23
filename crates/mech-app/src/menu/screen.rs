@@ -37,6 +37,8 @@ const LIGHTS: f32 = 16.0;
 /// A place's card, and the gap between two.
 const CARD: f32 = 252.0;
 const GAP: f32 = 16.0;
+/// How wide the plate of a rival is. All of them have to fit side by side.
+const ACE: f32 = 157.0;
 /// How quickly the row of cards comes round to the chosen one, per second.
 const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
@@ -224,7 +226,7 @@ fn draw(
         fight: menu.fight,
         level: menu.level,
         rival: menu.rival,
-        against: knobs.sim.ace(),
+        against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
         now: knobs.sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
         settings: match page {
@@ -531,19 +533,21 @@ fn plate(
     [rest, lit]: [Color; 2],
     width: f32,
 ) {
+    // A whole name fits on one line of a narrow one, too.
+    let (size, inset) = if width > ACE { (26.0, 16.0) } else { (22.0, 13.0) };
     let node = Node {
         width: px(width),
         height: px(78),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
-        padding: UiRect::horizontal(px(16)),
+        padding: UiRect::horizontal(px(inset)),
         border: UiRect::all(px(3)),
         ..default()
     };
     let ink = Part { fill: None, edge: None, ..part }.ink(rest, lit);
     let part = part.edge(NOTHING, BONE);
     plates.spawn((press, node, part, BackgroundColor(NOTHING), BorderColor::all(NOTHING))).with_children(|plate| {
-        plate.spawn((Text::new(name.to_uppercase()), letters.strong(26.0), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
+        plate.spawn((Text::new(name.to_uppercase()), letters.strong(size), LetterSpacing::Px(0.6), TextColor(NOTHING), ink));
         plate.spawn((Text::new(about), letters.plain(17.0), TextColor(NOTHING), ink));
     });
 }
@@ -558,7 +562,7 @@ fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
             Some(ace) => (billing(ace).name, billing(ace).fights.into()),
         };
         let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
-        plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], 176.0);
+        plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], ACE);
     }
     plates.spawn(Node { width: px(8), ..default() });
     let row = index(Row::Level);

@@ -1,0 +1,33 @@
+# Four legs, because standing is what it does best.
+name = "Still Here"
+
+[parts]
+torso = "rampart"
+arms = "stonemason"
+legs = "trestle"
+right_hand = "bellringer"
+shoulders = "carillon"
+left_hand = "floodgate"
+fitting_1 = "flares"
+
+[paint]
+armor = "#17382a"
+accent = "#c79a3b"
+bone = "#5c4a22"
+sensor = "#ffcf5a"
+flame = "#ffb84a"
+shots = "#ffd98a"
+wear = 0.75
+weather = "rust"
+finish = "metal"
+
+[marks]
+name = "Old Patience"
+number = 60
+emblem = "hourglass"
+emblem_on = "both"
+color = "#c79a3b"
+
+[extras]
+cables = "loops"
+plates = "slabs"

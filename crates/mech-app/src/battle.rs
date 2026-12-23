@@ -2,6 +2,7 @@
 //! each side has left to lose, and who won.
 
 use crate::Draw;
+use crate::aces::billing;
 use crate::camera::ChaseCamera;
 use crate::hud::small;
 use crate::sim::{PLAYER, Shown, Sim, Team};
@@ -14,6 +15,9 @@ const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
 const BAR: Vec2 = Vec2::new(250.0, 9.0);
 /// The mark over a full mech, and over a light one.
 const MARKS: [f32; 2] = [11.0, 6.0];
+/// The one over an ace, and how far over it their name is.
+const ACE: f32 = 17.0;
+const OVER: f32 = 38.0;
 /// Light mechs further off than this have no mark, in metres. Full ones always do.
 const FAR: f32 = 900.0;
 
@@ -35,12 +39,20 @@ enum Piece {
 #[derive(Component)]
 struct Mark(usize);
 
+/// The name of an ace, over their mark.
+#[derive(Component)]
+struct Name;
+
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, (tell, place_marks).in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    // By itself, since a mission has nothing else of this.
+    let over = Node { position_type: PositionType::Absolute, left: px(0), top: px(0), ..default() };
+    let name = (Name, Text::default(), small(18.0), TextColor(THEIRS), TextLayout::no_wrap());
+    commands.spawn((name, over, UiTransform::default(), Visibility::Hidden));
     commands.spawn((Readouts, whole, Visibility::Hidden)).with_children(|all| {
         let top = Node {
             position_type: PositionType::Absolute,
@@ -125,6 +137,7 @@ fn place_marks(
     camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
     readouts: Single<Entity, With<Readouts>>,
     mut marks: Query<(&Mark, &mut Node, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
+    name: Single<(&mut Text, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
 ) {
     let count = if sim.world.battle.is_some() { sim.world.first_fixture() } else { 0 };
     // As many as were ever needed, so that going from match to match makes no more of them.
@@ -134,6 +147,8 @@ fn place_marks(
         commands.entity(*readouts).with_child(mark);
     }
     let (camera, view) = *camera;
+    let ace = sim.ace().filter(|rival| count > 0 && sim.world.mechs[rival.mech].alive());
+    let mut named = None;
     for (Mark(index), mut node, mut transform, mut color, mut visibility) in &mut marks {
         let unit = (*index < count && *index != PLAYER).then(|| sim.world.unit(*index)).filter(|unit| unit.alive);
         let spot = unit.zip(shown.0.get(*index)).and_then(|(unit, shown)| {
@@ -148,7 +163,11 @@ fn place_marks(
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
-        let size = MARKS[usize::from(!full)];
+        let is_ace = ace.is_some_and(|ace| ace.mech == *index);
+        let size = if is_ace { ACE } else { MARKS[usize::from(!full)] };
+        if is_ace {
+            named = Some(at);
+        }
         if node.width != px(size) {
             (node.width, node.height) = (px(size), px(size));
         }
@@ -164,4 +183,11 @@ fn place_marks(
         };
         color.set_if_neq(BackgroundColor(if friend { OURS } else { THEIRS }.with_alpha(solid)));
     }
+    let (mut text, size, mut transform, mut visibility) = name.into_inner();
+    if let Some((at, ace)) = named.zip(ace) {
+        let wide = size.size.x * size.inverse_scale_factor;
+        transform.translation = Val2::px(at.x - wide / 2.0, at.y - OVER);
+        text.set_if_neq(Text(billing(ace.ace).name.into()));
+    }
+    visibility.set_if_neq(if named.is_some() { Visibility::Inherited } else { Visibility::Hidden });
 }

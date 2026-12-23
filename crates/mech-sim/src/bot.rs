@@ -315,7 +315,8 @@ impl Bot {
             }
         }
         // Somebody right in its face gets the flame of its engines, and the distance is its own again.
-        let in_my_face = tuning.dash_holds > 0 && far < 45 && self.dash_left == 0 && self.dodge_rest == 0;
+        // Whoever never backs off (an ace of that kind) stays.
+        let in_my_face = tuning.dash_holds > 0 && manner.breaks_off && far < 45 && self.dash_left == 0 && self.dodge_rest == 0;
         if in_my_face && sight && spare && !mech.charging && mech.burn_ticks == 0 && self.roll(100) < 12 {
             self.dash((self.strafe * 40, -127), 26);
             self.dodge_rest = 50;

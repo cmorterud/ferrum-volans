@@ -14,6 +14,7 @@ pub mod glacier;
 pub mod gravamen;
 pub mod headlong;
 pub mod outskirts;
+pub mod reentry;
 pub mod refinery;
 pub mod shipfall;
 mod swell;
@@ -304,6 +305,8 @@ pub struct Scenery<'w> {
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
+    scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
+    wakes: ResMut<'w, Assets<reentry::WakeMaterial>>,
     blaze: ResMut<'w, Assets<candlemas::BlazeMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }

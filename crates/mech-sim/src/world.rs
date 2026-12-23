@@ -311,6 +311,8 @@ pub enum EventKind {
     },
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
+    /// Its engines swing round and burn astern, to stay ahead of what falls.
+    BurnsAstern,
     GreatShotFired,
     /// The front of the blast that ends a mission went over this mech and took it along.
     Engulfed,
@@ -433,7 +435,7 @@ impl World {
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         self.walk_on();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
-        let nearer = self.comes_nearer();
+        let nearer = self.comes_nearer().zip(self.heart());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
@@ -448,8 +450,15 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 let rig = &self.rigs[index];
+                let mut input = input;
                 let braced = match nearer.filter(|_| index == 0) {
-                    Some(speed) => {
+                    Some((speed, heart)) => {
+                        let shot = &mut self.mission.as_mut().expect("there is one").shot;
+                        let lit;
+                        (input, lit) = great_shot::burn_astern(shot, mech, heart, input);
+                        if lit {
+                            self.events.push(Event { mech: 0, kind: EventKind::BurnsAstern });
+                        }
                         great_shot::feed(mech, input, &rig.body);
                         mech.position.z += per_tick(speed);
                         Some(great_shot::burdened(&rig.body))

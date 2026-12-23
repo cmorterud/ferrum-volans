@@ -57,6 +57,8 @@ pub struct MechEngines {
     pub level: f32,
     /// How much of the afterburner's flame shows.
     pub burn: f32,
+    /// How much of that is blown ahead, to fly backward.
+    pub astern: f32,
     pub nozzles: [Vec3; 2],
     /// How far the body leans forward and to its right, in radians.
     pub lean: Vec2,
@@ -540,7 +542,13 @@ fn hold(
         * Quat::from_rotation_x(-lean_forward * 0.4);
     let chest_world = root * hips * chest;
 
-    let (exhaust, level) = exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing);
+    engines.astern = sim.world.burns_astern(index).to_num();
+    let astern = engines.astern > 0.0;
+    let (exhaust, level) = if astern {
+        ((facing * Vec3::new(0.0, -0.3, -1.0)).normalize(), 0.4 + 1.1 * engines.astern)
+    } else {
+        exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing)
+    };
     // The engines swing round to it. A dash can't wait for that, so they nearly snap.
     let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 {
         45.0
@@ -552,7 +560,8 @@ fn hold(
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
-    engines.burn += (f32::from(u8::from(burning)) - engines.burn) * ease(if burning { 30.0 } else { 5.0 });
+    let burns = burning || astern;
+    engines.burn += (f32::from(u8::from(burns)) - engines.burn) * ease(if burns { 30.0 } else { 5.0 });
     engines.lean = Vec2::new(lean_forward, lean_right);
     let engine = chest_world.inverse() * Quat::from_rotation_arc(Vec3::Z, engines.exhaust);
 

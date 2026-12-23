@@ -59,7 +59,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let q = in.uv * 2.0 - 1.0;
     let r = length(q);
     let level = log2(max(length(dpdx(q)), length(dpdy(q))) * 64.0);
-    let ground = select(clamp(in.world_position.y * 8.0 / max(soft, 0.01), 0.0, 1.0), 1.0, soft > 199.0);
+    // What comes between the corners of a sprite may be a hair under 200, and nothing else is over 112.
+    let ground = select(clamp(in.world_position.y * 8.0 / max(soft, 0.01), 0.0, 1.0), 1.0, soft > 150.0);
     if kind == 0u {
         // Glow.
         let g = max(0.0, (exp(-r * r * 9.0) + 0.22 * exp(-r * 4.0)) * (1.0 - r * r)) * ground;

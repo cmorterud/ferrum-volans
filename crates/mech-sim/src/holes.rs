@@ -1,0 +1,232 @@
+//! Holes that heavy weapons blast into buildings. An experiment: nothing breaks unless [`World::walls_break`] is set.
+//!
+//! A building is a box, and a hole is a smaller box taken out of it. What is left is again boxes, at most six, so
+//! everything else goes on as before: what flies, walks or looks for a way asks the same list of solids. The
+//! ground never breaks, and neither do low steps, nor ice.
+
+use crate::arena::{Arena, Solid, Stuff};
+use crate::combat::Weapon;
+use crate::math::{Fp, Vec3Fp, fp_int};
+use crate::mech::HEIGHT;
+use crate::world::{EventKind, World};
+use std::sync::Arc;
+
+/// Blocks no higher than this are part of the ground.
+const LOW: Fp = fp_int(5);
+/// What is thinner than this goes along with the hole.
+const SLIVER: Fp = fp_int(3);
+/// After so many the rest of the buildings hold. It bounds how many boxes there can ever be.
+const MOST: usize = 60;
+
+impl Weapon {
+    /// Half the size of the hole that it blasts, across and along the way it goes.
+    fn breaks(self) -> Option<(i32, i32)> {
+        match self {
+            Self::Shell => Some((7, 9)),
+            Self::Mortar => Some((8, 8)),
+            // Large enough for a mech to go through.
+            Self::Beam => Some((11, 11)),
+            _ => None,
+        }
+    }
+}
+
+/// What is left of a box around a hole in it.
+fn around(solid: Solid, hole: &Solid) -> Vec<Solid> {
+    let mut left = Vec::new();
+    let mut rest = solid;
+    let mut keep = |piece: Solid| {
+        let size = piece.max - piece.min;
+        if size.x.min(size.y).min(size.z) >= SLIVER {
+            left.push(piece);
+        }
+    };
+    // Above and below it first, so that floors stay in one piece as long as they can.
+    if hole.max.y < rest.max.y {
+        keep(Solid { min: Vec3Fp { y: hole.max.y, ..rest.min }, ..rest });
+        rest.max.y = hole.max.y;
+    }
+    if hole.min.y > rest.min.y {
+        keep(Solid { max: Vec3Fp { y: hole.min.y, ..rest.max }, ..rest });
+        rest.min.y = hole.min.y;
+    }
+    if hole.max.x < rest.max.x {
+        keep(Solid { min: Vec3Fp { x: hole.max.x, ..rest.min }, ..rest });
+        rest.max.x = hole.max.x;
+    }
+    if hole.min.x > rest.min.x {
+        keep(Solid { max: Vec3Fp { x: hole.min.x, ..rest.max }, ..rest });
+        rest.min.x = hole.min.x;
+    }
+    if hole.max.z < rest.max.z {
+        keep(Solid { min: Vec3Fp { z: hole.max.z, ..rest.min }, ..rest });
+    }
+    if hole.min.z > rest.min.z {
+        keep(Solid { max: Vec3Fp { z: hole.min.z, ..rest.max }, ..rest });
+    }
+    left
+}
+
+fn meet(a: &Solid, b: &Solid) -> bool {
+    a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y
+}
+
+impl Arena {
+    /// Whether a blast can take something out of this block.
+    fn gives_way(&self, index: usize) -> bool {
+        self.stuff(index) == Stuff::Metal && self.solids[index].max.y > LOW
+    }
+
+    /// The same arena with a hole in whatever it goes through.
+    fn with_hole(self, hole: &Solid) -> Self {
+        let broken: Vec<bool> =
+            (0..self.solids.len()).map(|index| self.gives_way(index) && meet(&self.solids[index], hole)).collect();
+        let pieces = |(solid, broken): (&Solid, &bool)| if *broken { around(*solid, hole) } else { vec![*solid] };
+        let solids = self.solids.iter().zip(&broken).flat_map(pieces).collect();
+        self.with_solids(solids)
+    }
+}
+
+impl World {
+    /// Blasts a hole where something heavy went into a wall, and says so.
+    pub(crate) fn break_wall(&mut self, by: usize, weapon: Weapon, at: Vec3Fp, way: Vec3Fp) {
+        let Some((wide, deep)) = weapon.breaks().filter(|_| self.walls_break && self.holes.len() < MOST) else { return };
+        let way = way.normalized();
+        // A step into the wall, to know which one it is.
+        let inside = at + way.scaled(Fp::ONE / 2);
+        let is_in = |solid: &Solid| solid.closest(inside) == inside;
+        let Some(struck) =
+            (0..self.arena.solids.len()).find(|index| self.arena.gives_way(*index) && is_in(&self.arena.solids[*index]))
+        else {
+            return;
+        };
+        let block = self.arena.solids[struck];
+        // Along the axis that it went in by, more or less.
+        let along = way.x.abs() > way.z.abs();
+        let half = if along { Vec3Fp::ints(deep, wide, wide) } else { Vec3Fp::ints(wide, wide, deep) };
+        let middle = at + way.scaled(fp_int(deep) * 7 / 8);
+        // Whole meters, so that holes side by side leave no splinters between them.
+        let whole = |v: Vec3Fp| Vec3Fp::new(v.x.round(), v.y.round(), v.z.round());
+        let (mut min, mut max) = (whole(middle - half), whole(middle + half));
+        // One near the foot of a wall goes down to the ground, and is high enough to walk through if it nearly is.
+        if min.y < fp_int(8) {
+            min.y = block.min.y.min(min.y.max(Fp::ZERO));
+            if max.y > HEIGHT - fp_int(3) && max.y < HEIGHT + fp_int(2) {
+                max.y = HEIGHT + fp_int(2);
+            }
+        }
+        // A thin rest goes too.
+        for (low, high, least, most) in [
+            (&mut min.x, &mut max.x, block.min.x, block.max.x),
+            (&mut min.y, &mut max.y, block.min.y, block.max.y),
+            (&mut min.z, &mut max.z, block.min.z, block.max.z),
+        ] {
+            if (*low - least).abs() < SLIVER {
+                *low = least;
+            }
+            if (most - *high).abs() < SLIVER {
+                *high = most;
+            }
+        }
+        let hole = Solid { min, max };
+        self.arena = Arc::new(Arena::clone(&self.arena).with_hole(&hole));
+        self.holes.push(hole);
+        self.tell(by, EventKind::WallBroken { hole, way });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arena::{Place, block};
+    use crate::tuning::Tuning;
+
+    fn volume(solid: &Solid) -> i64 {
+        let size = solid.max - solid.min;
+        size.x.to_num::<i64>() * size.y.to_num::<i64>() * size.z.to_num::<i64>()
+    }
+
+    #[test]
+    fn what_is_left_round_a_hole_is_all_but_the_hole_and_never_overlaps() {
+        let wall = block(0, 0, 60, 40, 0, 90);
+        for (x, z, y) in [(0, 0, 30), (-30, 0, 0), (25, 10, 80), (30, 20, 90)] {
+            let hole = block(x, z, 20, 20, y, y + 20);
+            let left = around(wall, &hole);
+            let clip = |a: Fp, low: Fp, high: Fp| a.clamp(low, high);
+            let inside = Solid {
+                min: Vec3Fp::new(clip(hole.min.x, wall.min.x, wall.max.x), hole.min.y, clip(hole.min.z, wall.min.z, wall.max.z)),
+                max: Vec3Fp::new(
+                    clip(hole.max.x, wall.min.x, wall.max.x),
+                    hole.max.y.min(wall.max.y),
+                    clip(hole.max.z, wall.min.z, wall.max.z),
+                ),
+            };
+            assert!(left.len() <= 6);
+            assert_eq!(left.iter().map(volume).sum::<i64>() + volume(&inside), volume(&wall));
+            for (index, one) in left.iter().enumerate() {
+                assert!(!meet(one, &hole));
+                assert!(left[index + 1..].iter().all(|other| !meet(one, other)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_shell_opens_a_wall_and_the_next_shot_goes_in_there() {
+        let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+        // At a face that looks toward +z.
+        let (from, way) = (Vec3Fp::ints(700, 10, 900), Vec3Fp::ints(0, 0, -200));
+        let far = |world: &World| {
+            let (share, _) = world.arena.first_touch(&world.props, from, way).unwrap();
+            (from + way.scaled(share)).z.to_num::<i32>()
+        };
+        let before = far(&world);
+        assert!((758..=760).contains(&before), "{before}");
+        let at = Vec3Fp::ints(700, 10, 760);
+        world.break_wall(0, Weapon::Shell, at, way);
+        assert_eq!(far(&world), before, "nothing breaks unless it is asked for");
+        world.walls_break = true;
+        let sum = world.checksum();
+        world.break_wall(0, Weapon::Rotary, at, way);
+        assert_eq!((far(&world), world.checksum()), (before, sum), "nor by a light weapon");
+        world.break_wall(0, Weapon::Shell, at, way);
+        assert!(far(&world) < before - 14, "{}", far(&world));
+        assert_ne!(world.checksum(), sum);
+        // Down to the ground and no further.
+        let below = world.arena.first_touch(&world.props, Vec3Fp::ints(700, 10, 755), Vec3Fp::ints(0, -20, 0)).unwrap();
+        assert_eq!(below, (Fp::ONE / 2, None));
+        let ground = Vec3Fp::ints(0, 0, 0);
+        let solids = world.arena.solids.len();
+        world.break_wall(0, Weapon::Shell, ground, Vec3Fp::ints(0, -1, 0));
+        assert_eq!(world.arena.solids.len(), solids, "the ground holds");
+    }
+
+    /// `cargo test --release -p mech-sim holes -- --ignored --nocapture`
+    #[test]
+    #[ignore = "it measures"]
+    fn what_a_hole_costs() {
+        let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+        world.walls_break = true;
+        let blocks: Vec<Solid> =
+            world.arena.solids.iter().copied().filter(|solid| solid.max.y > fp_int(40) && solid.min.y == 0).collect();
+        #[allow(clippy::disallowed_types, clippy::disallowed_methods)]
+        let now = std::time::Instant::now;
+        let (before, from) = (world.arena.solids.len(), now());
+        for block in blocks.iter().cycle().take(MOST) {
+            let at = block.middle()
+                + Vec3Fp::new(Fp::ZERO, Fp::from_num(world.holes.len() as i32 % 20), (block.max.z - block.min.z) / 2);
+            world.break_wall(0, Weapon::Shell, at, Vec3Fp::ints(0, 0, -1));
+        }
+        let took = from.elapsed();
+        println!("{} holes: {took:?} in all, {before} boxes became {}", world.holes.len(), world.arena.solids.len());
+        for (name, world) in [("whole", World::new(Place::Colony.arena(), Tuning::default(), 2)), ("holed", world)] {
+            let mut world = world;
+            let mut bots: Vec<_> = [1, 2].map(|seed| crate::Bot::new(seed, 0)).into();
+            let from = now();
+            for _ in 0..3000 {
+                let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+                world.step(&inputs);
+            }
+            println!("a step {name}: {:?}", from.elapsed() / 3000);
+        }
+    }
+}

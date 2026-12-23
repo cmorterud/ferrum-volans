@@ -542,6 +542,9 @@ impl Director {
                 vec![there(Sound::IceCrack, at).level(0.6 + 0.8 * worn).pitch(1.25 - 0.5 * worn)]
             }
             EventKind::PropHit { at, .. } => vec![there(Sound::Armor, at).level(0.7).pitch(0.85)],
+            EventKind::WallBroken { hole, .. } => {
+                vec![there(Sound::Crumple, hole.middle()).level(1.1).pitch(0.6), there(Sound::Rubble, hole.middle()).pitch(0.7)]
+            }
             EventKind::PropBroken { prop, at, .. } => {
                 if world.arena.props()[prop].kind == PropKind::Crust {
                     return vec![there(Sound::IceBreak, at)];

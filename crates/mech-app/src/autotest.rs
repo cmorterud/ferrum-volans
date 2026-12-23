@@ -74,13 +74,17 @@ pub fn plugin(app: &mut App) {
     if autotest {
         app.add_systems(PostUpdate, watch);
         if shots {
-            app.add_systems(PreUpdate, one_tick_a_frame);
+            app.init_resource::<Frames>().add_systems(PreUpdate, one_tick_a_frame);
         }
     }
     if only_shots {
         app.add_systems(Update, rest_between_shots);
     }
 }
+
+/// Frames since it was loaded. With `--finishes` time runs slower now and then, so that there are more of them than ticks.
+#[derive(Resource, Default)]
+struct Frames(u32);
 
 /// The first tick from this one on that is worth a picture.
 fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
@@ -92,18 +96,33 @@ fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
 }
 
 /// Pictures of two builds can only be compared if nothing in them depends on how long frames took.
-fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>) {
+fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>, mut frames: ResMut<Frames>) {
     if loading.ready {
+        frames.0 += 1;
         *time = TimeUpdateStrategy::FixedTimesteps(1);
     }
 }
 
 /// With `--shots` each frame is one tick, so the frames to draw are known.
-fn rest_between_shots(options: Res<Options>, sim: Res<Sim>, loading: Res<Loading>, mut cameras: Query<&mut Camera>) {
-    let draw = !loading.ready || next_shot(&options, &sim, sim.world.tick) == Some(sim.world.tick);
+fn rest_between_shots(
+    options: Res<Options>,
+    sim: Res<Sim>,
+    loading: Res<Loading>,
+    frames: Res<Frames>,
+    mut cameras: Query<&mut Camera>,
+) {
+    let due =
+        slowed(&options, &sim, &frames).unwrap_or_else(|| next_shot(&options, &sim, sim.world.tick) == Some(sim.world.tick));
+    let draw = !loading.ready || due;
     for mut camera in &mut cameras {
         camera.is_active = draw;
     }
+}
+
+/// Whether this frame is worth a picture, where they are counted by frames and not by ticks.
+fn slowed(options: &Options, sim: &Sim, frames: &Frames) -> Option<bool> {
+    let every = options.every.filter(|_| options.finishes)?;
+    Some(sim.world.tick >= options.from && frames.0.is_multiple_of(every))
 }
 
 fn watch(
@@ -113,16 +132,19 @@ fn watch(
     stats: Res<FrameStats>,
     offscreen: Option<Res<Offscreen>>,
     mut exit: MessageWriter<AppExit>,
+    frames: Option<Res<Frames>>,
     mut next: Local<u32>,
     mut done: Local<bool>,
 ) {
     let tick = sim.world.tick;
+    let slowed = frames.as_ref().and_then(|frames| slowed(&options, &sim, frames));
     if let Some(folder) = &options.shots
-        && next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot)
+        && slowed.unwrap_or_else(|| next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot))
     {
         *next = tick + 1;
+        let number = if slowed.is_some() { frames.map_or(0, |frames| frames.0) } else { tick };
         let picture = offscreen.map_or_else(Screenshot::primary_window, |offscreen| Screenshot::image(offscreen.image.clone()));
-        commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{tick:04}.png"))));
+        commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{number:04}.png"))));
     }
     if tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32 && !*done {
         *done = true;

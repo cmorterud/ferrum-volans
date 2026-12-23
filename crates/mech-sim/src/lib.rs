@@ -33,6 +33,7 @@ mod giant;
 mod great_shot;
 mod hammer;
 mod harpoon;
+mod holes;
 mod hulks;
 mod lanes;
 mod launch;

@@ -55,7 +55,7 @@ fn best(slot: Option<Slot>) -> [f32; 4] {
         Some(Slot::LeftHand) => [-38.0, 5.0, 34.0, 9.4],
         Some(Slot::Shoulders) => [36.0, 22.0, 27.0, 13.5],
         // Their work is at the back.
-        Some(Slot::Fitting1 | Slot::Fitting2) => [150.0, 12.0, 38.0, 10.0],
+        Some(Slot::Fitting1 | Slot::Fitting2 | Slot::Core) => [150.0, 12.0, 38.0, 10.0],
         None => [32.0, 5.0, 36.0, 8.6],
     }
 }

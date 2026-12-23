@@ -9,6 +9,7 @@ shoulders = "hammerfall"
 left_hand = "solstice"
 fitting_1 = "gyros"
 fitting_2 = "spare_tank"
+core = "floodtide"
 
 [paint]
 armor = "#c9c4b4"

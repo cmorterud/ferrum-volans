@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Pilot, Place, Slot, Solid, Tuning, Vec3Fp, Weapon,
-    World, fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Pilot, Place, Slot, Solid, Stance, Tuning, Vec3Fp,
+    Weapon, World, fp_int,
 };
 
 fn on() -> Tuning {
@@ -202,6 +202,53 @@ fn the_lesser_bots_get_less_out_of_it_than_a_player() {
     assert_eq!(extra(Level::Hard, Some(Level::Normal)), normal, "one that plays as well as it can");
     assert!(hard[0] > 0.0 && hard[1] > 0.0 && normal[0] == 0.0 && easy[0] == 0.0, "{easy:?} {normal:?} {hard:?}");
     assert!(easy[1] < normal[1] && normal[1] < 0.0, "{easy:?} {normal:?}");
+}
+
+#[test]
+fn a_near_miss_cools_a_blade_even_with_a_full_nerve_and_a_reprisal_waits_until_it_is_away() {
+    let heat = |aside: i32, charge: Fp| {
+        let mut world = facing(500);
+        world.tuning.lock_range = fp_int(50);
+        world.step(&[press(Buttons::BLADE), still(0x8000)]);
+        while world.mechs[0].blade.stance != Stance::Drawn {
+            world.step(&[AHEAD, still(0x8000)]);
+        }
+        world.mechs[0].position = Vec3Fp::ZERO.beside(world.mechs[1].muzzle(Slot::RightHand).x + fp_int(aside));
+        world.mechs[0].velocity = Vec3Fp::ints(0, 0, -78);
+        world.mechs[1].position = Vec3Fp::ints(0, 0, -300);
+        world.mechs[0].nerve.charge = charge;
+        let mut fills = 0;
+        for tick in 0..60 {
+            let fire = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+            world.step(&[Input { buttons: Buttons::REPRISAL, ..AHEAD }, Input { buttons: fire, ..still(0x8000) }]);
+            fills += world.events.iter().filter(|event| event.kind == EventKind::NerveFull).count();
+        }
+        assert!(!world.mechs[0].striking() && world.mechs[0].nerve.charge >= charge && fills == 0);
+        world.mechs[0].blade.heat
+    };
+    for charge in [Fp::ZERO, Fp::ONE] {
+        assert!(heat(9, charge) < heat(60, charge) - Fp::lit("0.005"), "{} {}", heat(9, charge), heat(60, charge));
+    }
+}
+
+/// A lunge ends at its enemy, faster than anybody rams.
+#[test]
+fn a_lunge_is_not_a_ram_as_well() {
+    let mut world = facing(300);
+    world.step(&[press(Buttons::BLADE), still(0x8000)]);
+    let (mut cut, mut rams) = (0, 0);
+    for tick in 0..240 {
+        // Once it is up to speed.
+        let lunge = if tick > 60 { Buttons::CANNON } else { Buttons::default() };
+        world.mechs[0].nerve.momentum = Fp::ONE;
+        world.step(&[press(lunge), still(0x8000)]);
+        cut += world.events.iter().filter(|event| matches!(event.kind, EventKind::Hit { weapon: Weapon::Blade, .. })).count();
+        rams += world.events.iter().filter(|event| matches!(event.kind, EventKind::Rammed { .. })).count();
+        if cut > 0 {
+            break;
+        }
+    }
+    assert_eq!((cut, rams), (1, 0));
 }
 
 #[test]

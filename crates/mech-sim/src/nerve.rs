@@ -51,9 +51,9 @@ impl Tuning {
 }
 
 impl Mech {
-    /// Whether a press would let a reprisal go.
+    /// Whether a press would let a reprisal go. With the guns stowed for the blade it has to wait.
     pub fn nerve_ready(&self) -> bool {
-        self.nerve.charge == Fp::ONE && !self.striking()
+        self.nerve.charge == Fp::ONE && !self.striking() && !self.blade.open()
     }
 
     /// Whether a reprisal is on its way out.
@@ -207,7 +207,9 @@ impl World {
     fn dares(&self, index: usize) -> bool {
         let mech = &self.mechs[index];
         let fast = self.tuning.near_speed;
-        mech.alive() && !mech.striking() && mech.nerve.charge < Fp::ONE && mech.velocity.length_squared() >= wide_mul(fast, fast)
+        // A full one has no use for more, but a blade that burns has.
+        let useful = mech.nerve.charge < Fp::ONE || mech.blade.lit();
+        mech.alive() && !mech.striking() && useful && mech.velocity.length_squared() >= wide_mul(fast, fast)
     }
 
     /// Looks whom a shot goes by in this tick, on its `way` from where it is. `ends` is where it ended, if it did.
@@ -283,8 +285,10 @@ impl World {
         let close = (Fp::ONE - missed / self.tuning.near_reach.max(Fp::ONE)).clamp(Fp::ZERO, Fp::ONE);
         let worth = mul(damage.min(WORTH), LEAST + mul(Fp::ONE - LEAST, close));
         let nerve = &mut self.mechs[index].nerve;
+        let was_full = nerve.charge == Fp::ONE;
         nerve.charge = (nerve.charge + worth / self.tuning.nerve_need.max(Fp::ONE)).min(Fp::ONE);
-        let full = nerve.charge == Fp::ONE;
+        let full = nerve.charge == Fp::ONE && !was_full;
+        self.cool_blade(index, mul(self.tuning.near_cools / 100, close));
         self.tell(index, EventKind::NearMiss { at, way, close });
         if full {
             self.tell(index, EventKind::NerveFull);
@@ -299,7 +303,9 @@ impl World {
         }
         let ahead = |index: usize| self.mechs[index].nerve.momentum;
         let (by, victim, way) = if ahead(first) >= ahead(second) { (first, second, apart) } else { (second, first, -apart) };
-        if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed {
+        // A blade that goes into somebody is a hit of its own.
+        let cuts = [first, second].into_iter().any(|index| self.mechs[index].blade.strike.is_some());
+        if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed || cuts {
             return;
         }
         let share = (closing / self.tuning.burn_speed.max(Fp::ONE)).min(Fp::ONE);

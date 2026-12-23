@@ -2,17 +2,20 @@
 
 use bevy::prelude::*;
 use mech_art::{
+    blade::Swing,
     coats::{Finish, Pattern, Weather},
     extras::{Antennas, Cables, Cloak, Crest, Extras, Fins, Plates, Skirts},
     kit::{Kit, ZONES},
     marks::{Emblem, Marks, Spot},
-    mech::Mech,
+    mech::{Drive, Mech},
     surfaces::{LIONFISH, Livery, RIVAL},
 };
 use mech_sim::Slot;
 
 /// How far apart they stand.
 const APART: f32 = 15.0;
+
+const STROKES: [Swing; 5] = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Through(0.55), Swing::Sweep(0.7)];
 
 /// One mech of a row.
 #[derive(Clone)]
@@ -55,6 +58,14 @@ pub fn row(name: &str) -> Vec<Look> {
         "fit-engines" => Slot::Engines.choices().map(|item| fitted(Kit { engines: item.id, ..default() })).collect(),
         "cloaks" => Cloak::ALL[1..].iter().map(|&cloak| wears(Extras { cloak, ..default() })).collect(),
         "burning" => [Cloak::Full; 4].map(|cloak| wears(Extras { cloak, ..default() })).into(),
+        // The blade out: what the arm does with it, and what gives way for it on other mechs.
+        "blade" => vec![wears(Extras::default()); STROKES.len()],
+        "blade-mechs" => vec![
+            wears(Extras { cloak: Cloak::Full, ..default() }),
+            fitted(Kit { legs: "trestle", ..default() }),
+            fitted(Kit { right_hand: "solstice", ..default() }),
+            fitted(Kit { torso: "portcullis", ..default() }),
+        ],
         "marks" => {
             let torsos = Slot::Torso.choices().map(|item| Kit { torso: item.id, ..default() });
             torsos.enumerate().map(marked).collect()
@@ -125,6 +136,10 @@ pub fn line_up<'a>(name: &str, mechs: impl Iterator<Item = Mut<'a, Mech>>) {
         if name.starts_with("burning") {
             mech.drive.damage = 0.18 * index as f32;
             (0..500).for_each(|_| mech.step(1.0 / 60.0));
+        }
+        if name.starts_with("blade") {
+            let swing = STROKES.get(index).copied().filter(|_| !name.starts_with("blade-mechs"));
+            mech.drive = Drive { bare: 1.0, heat: 0.7, swing: swing.unwrap_or_default(), ..mech.drive };
         }
         (0..200).for_each(|_| mech.step(1.0 / 60.0));
     }

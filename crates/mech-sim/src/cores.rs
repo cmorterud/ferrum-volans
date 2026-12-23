@@ -1,6 +1,7 @@
 //! Cores: one great thing that a mech can do once or twice in a fight. Every point of damage it deals or
 //! takes fills its core, and a press spends it all.
 
+use crate::blade::unshackle;
 use crate::combat::{Projectile, Weapon};
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, mul, ticks};
@@ -73,6 +74,9 @@ impl Mech {
             faster.into_iter().for_each(|value| *value = mul(*value, more));
             body.quick_cooldown = mul(body.quick_cooldown, game.flood_quick / 100);
         }
+        if self.blade.lit() {
+            unshackle(&mut rig.body, game);
+        }
         rig
     }
 }
@@ -88,6 +92,7 @@ impl World {
             CoreKind::Molt => tuning.molt_time,
         };
         let whole = ticks(lasts).max(1);
+        let pressed = pressed && !self.core_needs_guns(index, kind);
         let mech = &mut self.mechs[index];
         if pressed && mech.core_ready() && mech.stagger_ticks == 0 {
             (mech.core.charge, mech.core.left) = (Fp::ZERO, whole);

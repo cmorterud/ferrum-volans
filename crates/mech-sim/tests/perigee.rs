@@ -287,3 +287,22 @@ fn how_it_goes() {
         );
     }
 }
+
+#[test]
+fn a_blade_makes_way_for_the_great_shot() {
+    let mut world = after(&[0, 1, 2, 3]);
+    let draws = Input { buttons: Buttons::BLADE, ..Input::default() };
+    wait(&mut world, 1, draws, |_| {});
+    let mut lit = false;
+    while !world.has_great_shot() {
+        world.mechs[0].position = Vec3Fp::ints(0, 450, -4_800);
+        world.mechs[0].blade.heat = Fp::ZERO;
+        wait(&mut world, 1, Input::default(), |_| {});
+        lit |= world.mechs[0].blade.lit();
+    }
+    assert!(lit, "it was out before");
+    wait(&mut world, 60, Input::default(), |_| {});
+    assert!(!world.mechs[0].blade.open());
+    wait(&mut world, 60, draws, |_| {});
+    assert!(!world.mechs[0].blade.open(), "and can't be drawn");
+}

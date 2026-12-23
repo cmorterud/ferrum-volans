@@ -22,6 +22,7 @@ mod design;
 mod editor;
 mod effects;
 mod entrance;
+mod firebrand;
 mod fortress;
 mod frame_stats;
 mod gpu_times;
@@ -86,6 +87,8 @@ pub struct Options {
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
     /// compare, and a player has what was picked last.
     pub level: Option<mech_sim::Level>,
+    /// A scripted run is a fight from the start, in which the player's mech goes for its blade.
+    pub blades: bool,
     /// Who is in the bot's place, in a duel.
     pub ace: Option<mech_sim::Ace>,
     /// The player's mech and the bot's.
@@ -115,7 +118,7 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces}] [--arena {arenas}] [--level {levels}]
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
     )
@@ -199,6 +202,7 @@ impl Options {
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
                 "--keep-up" => options.keep_up = true,
+                "--blades" => options.blades = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -235,6 +239,9 @@ impl Options {
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
+        }
+        if options.blades && options.autotest.is_none() {
+            return Err("--blades only works with --autotest".into());
         }
         if options.keep_up && options.autotest.is_none() {
             return Err("--keep-up only works with --autotest: play always does".into());
@@ -283,9 +290,7 @@ fn main() {
         .add_plugins((
             offscreen::plugin,
             (loading::plugin, look::plugin),
-            sim::plugin,
-            controls::plugin,
-            scene::plugin,
+            (sim::plugin, controls::plugin, scene::plugin),
             (animate::plugin, light::plugin, art::plugin),
             (
                 camera::plugin,
@@ -297,7 +302,13 @@ fn main() {
                 rehearse::plugin,
             ),
             effects::plugin,
-            (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin, descent::plugin),
+            (
+                combat::plugin,
+                firebrand::plugin,
+                strikes::plugin,
+                barrage::plugin,
+                (fortress::plugin, mission::plugin, descent::plugin),
+            ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),

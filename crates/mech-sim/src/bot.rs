@@ -3,6 +3,7 @@
 
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
+use crate::duelist::Duelist;
 use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
@@ -44,11 +45,14 @@ pub struct Bot {
     patience: [u16; MOUNTS],
     /// The same for the guns in its torso.
     gates_wait: u16,
+    /// How readily it draws its blade, from 0 for never to 100.
+    pub(crate) blade: u8,
+    pub(crate) duelist: Duelist,
     /// Ticks until it opens fire with another weapon, until it stops attacking, and until it goes on. Only on the
     /// lower levels: see [`crate::Level`].
     gap: u16,
     attack: u16,
-    lull: u16,
+    pub(crate) lull: u16,
     /// Ticks until it uses the reprisal it has ready, once it has one.
     nerve_in: Option<u16>,
     /// What only an ace has on their mind.
@@ -76,12 +80,19 @@ impl Bot {
             target_ticks: 0,
             patience: [40, 90, 60],
             gates_wait: 60,
+            blade: 0,
+            duelist: Duelist::default(),
             gap: 0,
             attack: 0,
             lull: 0,
             nerve_in: None,
             mind: Mind::default(),
         }
+    }
+
+    /// One that draws its blade this readily, from 0 for never to 100 for whenever it could.
+    pub fn with_blade(self, eager: u8) -> Self {
+        Self { blade: eager, ..self }
     }
 
     /// 0 to `most` - 1.
@@ -111,6 +122,7 @@ impl Bot {
         let manner = &Manner::of(ace, &world.tuning);
         let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
+        let foe = target;
         let target = &world.unit(target);
         let gap = target.middle() - mech.middle();
         let far = gap.length();
@@ -137,6 +149,9 @@ impl Bot {
             }
             Self::spend_core(world, me, far, &mut input);
             self.strike_back(world, me, far, habits, &mut input);
+        }
+        if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
+            self.duel(world, me, foe, sight, habits, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
             return space::pilot(world, me, target, sight, input);
@@ -525,7 +540,7 @@ fn leap(world: &World, me: usize, input: &mut Input) {
 }
 
 /// Whether anything of somebody else's will reach this mech very soon if neither changes course.
-fn threatened(world: &World, me: usize) -> bool {
+pub(crate) fn threatened(world: &World, me: usize) -> bool {
     /// How soon, in seconds.
     const SOON: FpWide = FpWide::lit("0.33");
     let mech = &world.mechs[me];
@@ -534,6 +549,7 @@ fn threatened(world: &World, me: usize) -> bool {
         || world.about_to_fall_on(me)
         || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
+        || world.about_to_be_cut(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

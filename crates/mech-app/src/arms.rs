@@ -7,7 +7,7 @@ use crate::hud::small;
 use crate::sim::{PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
-use mech_sim::{CHEST, CoreKind, Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{CHEST, CoreKind, Slot, Stance, TICKS_PER_SECOND, Weapon};
 
 /// Seconds that a word about a forgotten weapon stays, and that it is quiet after one.
 const STAYS: f32 = 3.5;
@@ -24,13 +24,22 @@ const BEHIND: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Spot {
     Arm(Slot),
+    /// Every mech has one. While it burns, two of the places before it are the ways to strike with it.
+    Blade,
     Core,
     Chest,
     Flares,
 }
 
-const SPOTS: [Spot; 6] =
-    [Spot::Arm(Slot::RightHand), Spot::Arm(Slot::Shoulders), Spot::Arm(Slot::LeftHand), Spot::Core, Spot::Chest, Spot::Flares];
+const SPOTS: [Spot; 7] = [
+    Spot::Arm(Slot::RightHand),
+    Spot::Arm(Slot::Shoulders),
+    Spot::Arm(Slot::LeftHand),
+    Spot::Blade,
+    Spot::Core,
+    Spot::Chest,
+    Spot::Flares,
+];
 
 /// What is to be seen at one place in the row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +74,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
+        Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -75,6 +85,7 @@ fn key(spot: Spot, on_pad: bool) -> Option<&'static str> {
         Spot::Arm(Slot::RightHand) => ["L-CLICK", "RT"],
         Spot::Arm(Slot::Shoulders) => ["R-CLICK", "X"],
         Spot::Arm(_) => ["Q", "Y"],
+        Spot::Blade => ["TAB", "DOWN"],
         Spot::Core => ["Z", "UP"],
         Spot::Chest => ["G", "LEFT"],
         Spot::Flares => return None,
@@ -90,6 +101,32 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
     let share = |part: f32, whole: mech_sim::Fp| part / whole.to_num::<f32>().max(0.02);
     let loaded = |wait: u16, reload: mech_sim::Fp| 1.0 - share(seconds(wait), reload);
     let (name, color, full, ready, tells) = match spot {
+        Spot::Arm(slot) if mech.blade.open() => {
+            let (own, color) = (&rig.body, label(Weapon::Blade).2);
+            let near = |reach: mech_sim::Fp| sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= reach);
+            let (name, wait, tells) = match slot {
+                Slot::RightHand => ("LUNGE", own.lunge_wait, near(own.lunge_reach)),
+                Slot::Shoulders => ("SWEEP", own.sweep_wait, near(own.sweep_reach)),
+                _ => return None,
+            };
+            let ready = mech.blade.lit() && mech.blade.strike.is_none() && mech.blade.wait == 0;
+            // Whichever was struck last, the other waits for it too.
+            let full = if ready { 1.0 } else { loaded(mech.blade.wait, wait).min(0.99) };
+            (name, color, full, ready, tells)
+        }
+        Spot::Blade => {
+            let (name, _, color) = label(Weapon::Blade);
+            let (heat, near) = (mech.blade.heat.to_num::<f32>(), rig.body.lunge_reach);
+            let tells = mech.locked && sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= near);
+            match mech.blade.stance {
+                Stance::Guns => {
+                    (name, color, 1.0 - heat, mech.blade_ready(&rig.body) && !sim.world.needs_its_hand(PLAYER), tells)
+                }
+                // What is left before it is too hot to hold.
+                Stance::Drawn => (name, color.mix(&Color::srgb(1.0, 0.16, 0.08), heat * heat), 1.0 - heat, true, false),
+                Stance::Drawing | Stance::Stowing => (name, color, 1.0 - heat, false, false),
+            }
+        }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
             let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));
@@ -128,6 +165,8 @@ fn entry(sim: &Sim, spot: Spot, on_pad: bool) -> Option<Entry> {
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
+                // It is no gun, and has a place of its own.
+                Weapon::Blade => (0.0, color),
             };
             // The two ways that a great gun fires share its barrel.
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
@@ -430,9 +469,21 @@ mod tests {
     }
 
     #[test]
+    fn the_blade_takes_the_place_of_the_guns() {
+        let mut sim = facing("standard");
+        let names = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, false).map_or("", |entry| entry.name));
+        assert_eq!(names(&sim)[..4], ["CANNON", "MISSILES", "PLASMA", "FIREBRAND"]);
+        hold(&mut sim, Buttons::BLADE, 1);
+        hold(&mut sim, Buttons::default(), 60);
+        assert_eq!(names(&sim)[..4], ["LUNGE", "SWEEP", "", "FIREBRAND"]);
+        assert!(entry(&sim, Spot::Arm(Slot::RightHand), false).unwrap().ready);
+        assert!(entry(&sim, Spot::Blade, false).unwrap().full < 1.0, "it heats up");
+    }
+
+    #[test]
     fn a_word_comes_for_what_is_of_use_and_unused_and_goes_once_it_is_used() {
         let entry = |ready, tells| Some(Entry { name: "PLASMA", key: Some("Q"), color: Color::WHITE, full: 1.0, ready, tells });
-        let row = |plasma: Option<Entry>| [entry(false, true), entry(false, true), plasma, None, None, None];
+        let row = |plasma: Option<Entry>| [entry(false, true), entry(false, true), plasma, None, None, None, None];
         let run = |forgotten: &mut Forgotten, plasma, seconds: u32, patience: f32| {
             (0..seconds * 10).for_each(|_| forgotten.pass(&row(plasma), 0.1, patience));
             forgotten.word.map(|(which, _)| which)

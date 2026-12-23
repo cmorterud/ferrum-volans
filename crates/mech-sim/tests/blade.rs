@@ -438,5 +438,7 @@ fn player_table() {
         });
     }
     row("battle", &|| World::for_battle(Arena::colony(), tuning(), [&[mech; 3], &[mech; 3]], 15));
-    row("landfall", &|| World::for_mission(MissionKind::Landfall, tuning(), mech, mech));
+    for kind in MissionKind::ALL {
+        row(kind.name(), &|| World::for_mission(kind, tuning(), mech, mech));
+    }
 }

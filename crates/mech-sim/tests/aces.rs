@@ -360,7 +360,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["089f5944c3a05a77", "f182789eb814ff82", "9feadcdd518a1e22", "0ec976c42c93d8c0", "e80cf745d4b532da", "733d05402c07c3f9"];
+        ["58fb9ee98dda544f", "c0a0870768554b0a", "a6ed29d65c0b727a", "8d21106bda5b6b78", "c64507addeae40d2", "6ba618b0b4b3c211"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 
@@ -496,14 +496,14 @@ fn battle_table() {
     }
 }
 
-/// How many of so many tries at the mission a simple pilot wins, against an ace or whoever else is there.
-fn landfalls(ace: Option<Ace>, tries: u32) -> usize {
+/// How many of so many tries at a mission a simple pilot wins, against an ace or whoever else is there.
+fn missions_won(kind: MissionKind, ace: Option<Ace>, tries: u32) -> usize {
     let won = |seed: u32| {
-        let mut world = World::for_mission(MissionKind::Landfall, Tuning::default(), Loadout::default(), Loadout::default());
+        let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
         if let Some(ace) = ace {
             world.expect(1..2, ace, &forms(ace), seed, 0);
         }
-        world.mechs[0].position.x += fp_int((seed % 16) as i32 * 23);
+        world.mechs[0].position.x += fp_int((seed % 9) as i32 * 11 - 44);
         let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
         while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 5 {
             let inputs = [pilot.think(&world), rival.think(&world, 1)];
@@ -522,8 +522,10 @@ fn landfalls(ace: Option<Ace>, tries: u32) -> usize {
 #[test]
 #[ignore = "prints how a mission goes with each ace in it"]
 fn mission_table() {
-    println!("nobody known: {} of 64", landfalls(None, 64));
-    for ace in Ace::ALL {
-        println!("{}: {} of 64", ace.id(), landfalls(Some(ace), 64));
+    for kind in MissionKind::ALL {
+        println!("{} with nobody known: {} of 64", kind.name(), missions_won(kind, None, 64));
+        for ace in Ace::ALL {
+            println!("{} with {}: {} of 64", kind.name(), ace.id(), missions_won(kind, Some(ace), 64));
+        }
     }
 }

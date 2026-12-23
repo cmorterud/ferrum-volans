@@ -158,7 +158,7 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one. What to do is at the top of the screen, and
+`cargo run --release -- --mission landfall` skips the menu and starts one, and `--mission perigee` the other. What to do is at the top of the screen, and
 orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from the last
 goal, or start over.
 
@@ -168,6 +168,10 @@ goal, or start over.
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
+- **perigee**: a ship three kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, where three
+  gates only open once their locks are broken. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
+  and it tears apart. Its reactor falls on alone, with guns of its own: catch up with it, stay close until the great shot is charged, and
+  hold the trigger. The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 
 ## Where you fight
 
@@ -429,6 +433,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
+- The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
+  sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/descent.rs` hands both to
+  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire on the hull and the sky.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

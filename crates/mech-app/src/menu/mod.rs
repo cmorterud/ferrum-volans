@@ -54,6 +54,8 @@ pub enum Page {
 pub enum Row {
     Deploy,
     Missions,
+    /// Which of the missions.
+    Mission,
     Hangar,
     Settings,
     Quit,
@@ -89,7 +91,7 @@ impl Page {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
-            Self::Mission => &[Row::Hangar, Row::Go],
+            Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
             Self::Pause if fight == Fight::Duel => {
                 &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
@@ -316,7 +318,14 @@ impl Menu {
         self.aside = Some((self.place, self.fight));
         (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
         self.turn_page(Page::Mission);
-        self.row = 1;
+        self.row = 2;
+    }
+
+    fn pick_mission(&mut self, kind: MissionKind) {
+        if self.fight != Fight::Mission(kind) {
+            (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
+            self.cues.push(Sound::Nudge);
+        }
     }
 
     /// The place and the kind of fight for the next time, which a mission's never are.
@@ -365,6 +374,14 @@ impl Menu {
     fn step(&mut self, down: i32) {
         let rows = self.rows();
         self.go_to(match self.page {
+            // Launch is what one comes here for.
+            Some(Page::Mission) => {
+                if rows[self.row] == Row::Mission {
+                    2
+                } else {
+                    0
+                }
+            }
             // Three lines: the places, then the fight and the way into it, and for a duel who it is against.
             Some(Page::Deploy) => {
                 let on = |row: Row| rows.iter().position(|other| *other == row);
@@ -398,7 +415,12 @@ impl Menu {
                     None => {}
                 }
             }
-            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(usize::from(steps > 0)),
+            Some(Row::Mission) => {
+                let now = MissionKind::ALL.iter().position(|kind| self.fight == Fight::Mission(*kind)).unwrap_or(0) as i32;
+                let next = (now + steps).rem_euclid(MissionKind::ALL.len() as i32);
+                self.pick_mission(MissionKind::ALL[next as usize]);
+            }
+            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(if steps > 0 { 2 } else { 1 }),
             Some(Row::Level) if self.page == Some(Page::Pause) => self.next_level(steps),
             Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
             // The same as with the fights: through all of them, and on to the level.
@@ -431,7 +453,7 @@ impl Menu {
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
-            Row::Enemy | Row::Rival => {
+            Row::Enemy | Row::Rival | Row::Mission => {
                 let go = self.rows().iter().position(|row| *row == Row::Go);
                 self.go_to(go.unwrap_or(row));
             }
@@ -626,6 +648,7 @@ fn point(
             if owed.clicked {
                 match menu.rows()[row] {
                     Row::Place => menu.pick_place(Place::ALL[choice]),
+                    Row::Mission => menu.pick_mission(MissionKind::ALL[choice]),
                     Row::Rival => menu.pick_rival(RIVALS[choice]),
                     _ => menu.pick_fight(Fight::ALL[choice]),
                 }
@@ -933,6 +956,9 @@ mod tests {
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Go));
         assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        // The other missions are above that, and what was picked before stays what it was.
+        play.taps([DPadUp, DPadRight]);
+        assert_eq!((play.menu().place, play.menu().fight), (Place::Gravamen, Fight::Mission(MissionKind::Perigee)));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert_eq!(play.menu().picked().0, Place::Shipfall);

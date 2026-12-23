@@ -164,6 +164,13 @@ pub enum EventKind {
     },
     /// The tanks that fed its afterburner fell off this mech.
     TanksDropped,
+    /// This section of the place broke away, by its place in [`World::sections`].
+    BrokeAway {
+        section: usize,
+    },
+    /// This mech began to gather for the great shot, or fired it.
+    GreatShotGathers,
+    GreatShotFired,
     /// Hot metal or its fire burned this mech.
     Burned {
         damage: Fp,
@@ -282,7 +289,8 @@ impl World {
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 let rig = &self.rigs[index];
-                let braced = mech.beam.map(|_| rig.braced());
+                let holds = index == 0 && self.mission.as_ref().is_some_and(|mission| mission.shot.braces());
+                let braced = (mech.beam.is_some() || holds).then(|| rig.braced());
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
                 if let Some(breach) = &self.arena.breach {
                     let (at, velocity) = (&mut mech.position, &mut mech.velocity);
@@ -310,6 +318,7 @@ impl World {
         self.burn();
         self.march();
         self.earth(&before);
+        self.fall();
         self.fire_guns();
         let presses = Presses { switches, gates, cores };
         self.fight(inputs, &presses, &before);

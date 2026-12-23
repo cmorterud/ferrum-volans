@@ -71,6 +71,12 @@ SLOTS = [
     "keep_lit",   # its windows
     "beacon",     # the lens of its lamp
     "beacon_hot", # where its guns and generators glow
+    "grave",      # the falling fortress: dark, heavy plates
+    "grave_dark", # what is between and under them
+    "grave_pale", # its largest faces
+    "grave_trim", # its bands, like tarnished brass
+    "grave_lit",  # its windows
+    "grave_hot",  # its drives, its heart, and wherever it is torn open
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

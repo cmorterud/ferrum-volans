@@ -331,8 +331,11 @@ fn place_warnings(
         let first = coming.first();
         let dodge = first.is_some_and(Threat::dodge_now);
         let jump = surge.is_some_and(|ticks| ticks < 40);
-        let now = dodge || jump;
-        let said = if dodge {
+        let struck = sim.world.reprisal_at(PLAYER);
+        let now = dodge || jump || struck;
+        let said = if struck {
+            "REPRISAL: DODGE"
+        } else if dodge {
             "DODGE"
         } else if jump {
             "JUMP"

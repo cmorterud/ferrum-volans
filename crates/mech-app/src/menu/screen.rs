@@ -190,7 +190,6 @@ fn draw(
     menu: Res<Menu>,
     editor: Res<crate::editor::Editor>,
     designs: Res<Designs>,
-    sim: Res<Sim>,
     knobs: Knobs,
     letters: Res<Letters>,
     pictures: Res<Pictures>,
@@ -203,7 +202,7 @@ fn draw(
         row: menu.row,
         place: menu.place,
         fight: menu.fight,
-        now: sim.fight(),
+        now: knobs.sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
         settings: match page {
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),

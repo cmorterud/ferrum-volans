@@ -6,8 +6,9 @@ use crate::Options;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::look::{Look, Style};
+use crate::nerve;
 use crate::resolution::Resolution;
-use crate::sim::Fight;
+use crate::sim::{Fight, Sim};
 use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -23,6 +24,8 @@ pub enum Setting {
     /// One of the numbers of [`ViewTuning`], by its name there.
     Number(&'static str),
     Invert,
+    /// Whether near misses and speed are rewarded.
+    Nerve,
     Detail,
     Sharpness,
     FullScreen,
@@ -37,6 +40,7 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("mouse_speed"), "Mouse speed"),
     (Setting::Number("pad_speed"), "Stick speed"),
     (Setting::Invert, "Up and down"),
+    (Setting::Nerve, "Nerve and speed"),
     (Setting::Number("shake"), "Camera shake"),
     (Setting::Detail, "Look"),
     (Setting::Sharpness, "Sharpness"),
@@ -57,6 +61,7 @@ pub struct Knobs<'w, 's> {
     view: ResMut<'w, ViewTuning>,
     look: ResMut<'w, Look>,
     resolution: ResMut<'w, Resolution>,
+    pub sim: ResMut<'w, Sim>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
 }
 
@@ -85,6 +90,8 @@ impl Knobs<'_, '_> {
             }
             Setting::Invert if self.view.invert_y > 0.5 => "Turned round",
             Setting::Invert => "Normal",
+            Setting::Nerve if self.sim.world.tuning.rewards_nerve() => "Rewarded",
+            Setting::Nerve => "Off",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
             Setting::Sharpness => return Reading { words: capital(Resolution::NAMES[self.resolution.chosen()]), share: None },
@@ -106,6 +113,10 @@ impl Knobs<'_, '_> {
                 param.set(&mut self.view, (now + steps as f32) * step);
             }
             Setting::Invert => self.view.invert_y = 1.0 - self.view.invert_y.round(),
+            Setting::Nerve => {
+                let on = !self.sim.world.tuning.rewards_nerve();
+                nerve::switch(&mut self.sim.world, on);
+            }
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
             Setting::Sharpness => {
                 let next = (self.resolution.chosen() as i32 + steps).rem_euclid(Resolution::NAMES.len() as i32);
@@ -144,6 +155,7 @@ impl Knobs<'_, '_> {
                     (name, format!("{:.3}", param(name).get(&self.view)).parse::<f64>().expect("a number").into())
                 }
                 Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
+                Setting::Nerve => ("nerve", self.sim.world.tuning.rewards_nerve().into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
                 Setting::Sharpness => ("sharpness", Resolution::NAMES[self.resolution.chosen()].into()),
                 Setting::FullScreen | Setting::Vsync => {
@@ -169,6 +181,7 @@ impl Knobs<'_, '_> {
                 // The fight's, read elsewhere.
                 ("arena" | "enemy", ..) => {}
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
+                ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
                 ("detailed", Some(on), _) => {
                     self.look.wanted = if on && !options.plain { Style::Art } else { Style::Plain };
@@ -301,6 +314,7 @@ mod tests {
         world.insert_resource(Look { wanted: Style::Art, shown: Style::Plain });
         world.init_resource::<ViewTuning>();
         world.init_resource::<Resolution>();
+        world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();
         world.init_resource::<Menu>();
         world.init_resource::<Editor>();

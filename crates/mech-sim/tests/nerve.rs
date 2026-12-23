@@ -275,7 +275,9 @@ fn beams_that_just_miss_fill_it_on_the_way_to_the_fortress() {
 #[test]
 #[ignore = "prints how fights go with the switch off and on, to tune by"]
 fn fights_with_and_without() {
-    println!("            kills/min  between kills  damage/min  near misses/min  fills/min  spears that hit  their damage  rams/min  momentum");
+    println!(
+        "            kills/min  between kills  damage/min  near misses/min  fills/min  spears that hit  their damage  rams/min  momentum"
+    );
     for (name, tuning) in [("off", Tuning::default()), ("on", on())] {
         let tallies: Vec<_> = std::thread::scope(|scope| {
             let running: Vec<_> = (0..24).map(|seed| scope.spawn(move || duel(tuning, seed * 13 + 1, 180))).collect();
@@ -290,10 +292,12 @@ fn fights_with_and_without() {
                     scope.spawn(move || {
                         let side = [Loadout::default(); 3];
                         let mut world = World::for_battle(Place::Colony.arena(), tuning, [&side, &side], 15);
-                        let mut bots: Vec<_> = (0..6).map(|index| Bot::new(seed * 100 + index, world.mechs[index as usize].aim_yaw)).collect();
+                        let mut bots: Vec<_> =
+                            (0..6).map(|index| Bot::new(seed * 100 + index, world.mechs[index as usize].aim_yaw)).collect();
                         let mut tally = Tally::default();
                         while world.battle.as_ref().unwrap().winner.is_none() && tally.ticks < 60 * 600 {
-                            let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+                            let inputs: Vec<_> =
+                                bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
                             world.step(&inputs);
                             count(&world, &mut tally);
                             tally.ticks += 1;

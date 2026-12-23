@@ -158,7 +158,7 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone => Weapon::Rotary,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
-        mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet => Weapon::Missile,
+        mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear => Weapon::Missile,
         mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster => Weapon::Shell,
     }
 }
@@ -343,8 +343,11 @@ fn strike(
     let mut flashed: Vec<(usize, u8)> = Vec::new();
     for Happened(event) in happened.read() {
         match event.kind {
-            // Those come out of the sky, or out of another shell.
-            EventKind::Launched { weapon: mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet, .. } => {}
+            // Those come out of the sky, or out of another shell, or out of thin air.
+            EventKind::Launched {
+                weapon: mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear,
+                ..
+            } => {}
             EventKind::Launched { weapon: mech_sim::Weapon::Scatter, mount, .. } if flashed.contains(&(event.mech, mount)) => {}
             EventKind::Lobbed { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };

@@ -18,7 +18,7 @@ Right click / X        {}
 Q / Y                  {}
 F / R3                 view follows the target
 T / wheel / D-pad right  next target
-{gates}{core}
+{gates}{core}V / L3 and R3 at once   reprisal, once near misses fill NERVE
 Space / LB or A        {up}
 C / B                  {down}
 Shift / LT             quick boost
@@ -29,7 +29,7 @@ X / L3                 boost on and off
 R restart   N next arena   Esc menu
 H / D-pad down         hide everything but the picture
 P / D-pad up           free camera, in free roam
-F11 full screen   V vsync
+F11 full screen   F7 vsync   F3 near misses and speed on and off
 M sound on and off   - and = volume
 F1 hide this   F2 tuning   F4 plain look   F6 sharpness";
 
@@ -48,6 +48,7 @@ fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Rail => ("RAIL GUN", "rail gun, hold", Color::srgb(0.85, 0.92, 1.0)),
         Weapon::Arc => ("LIGHTNING", "lightning", Color::srgb(0.65, 0.7, 1.0)),
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
+        Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
@@ -309,6 +310,8 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     Weapon::Rocket => load(state.wait, own.volley_reload, bright),
                     Weapon::Mortar => load(state.wait, own.mortar_reload, bright),
                     Weapon::Cluster | Weapon::Bomblet => load(state.wait, own.cluster_reload, bright),
+                    // No mount has it.
+                    Weapon::Spear => load(0, own.reprisal_windup, bright),
                     // While it fires, what is left in the drum.
                     Weapon::Rotary if state.left > 0 => {
                         (percent(f32::from(state.left) / own.rotary_rounds.to_num::<f32>() * 100.0), bright)

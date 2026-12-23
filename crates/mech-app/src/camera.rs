@@ -132,6 +132,11 @@ fn follow(
             // Twelve a second.
             EventKind::Hit { weapon: Weapon::Beam, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
+            // A shot that goes by is felt, the nearer the more.
+            EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
+            EventKind::Reprisal => chase.trauma += 0.5,
+            EventKind::Launched { weapon: Weapon::Spear, .. } => chase.trauma += 0.07,
+            EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
             EventKind::Staggered => chase.trauma += 0.6,
             EventKind::Struck { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } => chase.trauma += 1.0,

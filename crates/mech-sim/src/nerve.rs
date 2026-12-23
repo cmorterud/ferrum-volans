@@ -131,7 +131,9 @@ impl World {
     /// The middle of a reprisal: what is locked, or else whoever is nearest the middle of the view.
     fn whom_to_strike(&self, index: usize) -> Option<u8> {
         let locked = self.mechs[index].lock_target.filter(|target| self.unit(usize::from(*target)).alive);
-        locked.or_else(|| self.seen_in(index, FINDS).max_by_key(|&(on, target)| (on, std::cmp::Reverse(target))).map(|(_, target)| target as u8))
+        locked.or_else(|| {
+            self.seen_in(index, FINDS).max_by_key(|&(on, target)| (on, std::cmp::Reverse(target))).map(|(_, target)| target as u8)
+        })
     }
 
     /// Turns a spear to its target. With none it goes where the view does.
@@ -171,6 +173,23 @@ impl World {
             return Fp::ZERO;
         }
         self.mechs.get(by).map_or(Fp::ZERO, |mech| mul(damage, mul(mech.nerve.momentum, self.tuning.momentum_most / 100)))
+    }
+
+    /// How much faster than from a mech that stands this shot hits, as a share of its damage.
+    pub fn boost_of(&self, shot: &Projectile) -> Fp {
+        if !self.tuning.rewards_nerve() || shot.weapon == Weapon::Ward {
+            return Fp::ZERO;
+        }
+        let whole = self.blow_of(shot).damage;
+        shot.power / (whole - shot.power).max(Fp::ONE)
+    }
+
+    /// Whether somebody's reprisal is about to come for this unit, or is on its way to it.
+    pub fn reprisal_at(&self, unit: usize) -> bool {
+        let target = Some(unit as u8);
+        self.tuning.rewards_nerve()
+            && (self.projectiles.iter().any(|shot| shot.weapon == Weapon::Spear && shot.target == target)
+                || self.mechs.iter().any(|mech| mech.alive() && mech.striking() && mech.lock_target == target))
     }
 
     /// Whether this mech is quick enough, and in a state, to be thrilled by a miss.

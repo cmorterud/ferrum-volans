@@ -1,7 +1,7 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
 use crate::design::{self, Designs};
-use crate::{Options, controls::Controls};
+use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
@@ -272,8 +272,10 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
+    // On from the first start, for whoever plays. Runs that are compared with each other stay as they were.
+    let tuning = nerve::tuning(options.nerve || !options.as_new());
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
-    app.insert_resource(Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()))
+    app.insert_resource(Sim::new(options.arena, options.fight, tuning, &designs.loadouts()))
         .insert_resource(designs)
         .init_resource::<Shown>()
         .add_message::<Happened>()

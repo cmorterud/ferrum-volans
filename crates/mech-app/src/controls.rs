@@ -31,6 +31,7 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyT, Buttons::SWITCH),
     (KeyCode::KeyG, Buttons::GATES),
     (KeyCode::KeyZ, Buttons::CORE),
+    (KeyCode::KeyV, Buttons::REPRISAL),
 ];
 
 const MOUSE: &[(MouseButton, Buttons)] = &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES)];
@@ -41,7 +42,6 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::LeftTrigger2, Buttons::QUICK_BOOST),
     (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
     (GamepadButton::East, Buttons::HOVER),
-    (GamepadButton::LeftThumb, Buttons::BOOST),
     (GamepadButton::RightTrigger2, Buttons::CANNON),
     (GamepadButton::West, Buttons::MISSILES),
     (GamepadButton::North, Buttons::PLASMA),
@@ -74,6 +74,8 @@ pub struct Controls {
     pub tracking: bool,
     /// What was already down when play started. It picked something in the menu, and isn't an order.
     stale: Buttons,
+    /// Both sticks were clicked together, and neither has a click of its own until both are up again.
+    both_sticks: bool,
     scripted: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
@@ -178,7 +180,7 @@ fn window_keys(
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
 ) {
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(KeyCode::F7) {
         let on = window.present_mode == PresentMode::AutoVsync;
         window.present_mode = if on { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
     }
@@ -201,6 +203,7 @@ fn read(
     motion: Res<AccumulatedMouseMotion>,
     wheel: Res<AccumulatedMouseScroll>,
     pads: Query<&Gamepad>,
+    sim: Res<Sim>,
 ) {
     if controls.scripted {
         return;
@@ -236,9 +239,24 @@ fn read(
     if wheel.delta.y != 0.0 {
         tapped = tapped.with(Buttons::SWITCH);
     }
-    let pad_tapped = |button| pads.iter().any(|pad| pad.just_pressed(button));
-    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || pad_tapped(GamepadButton::RightThumb) {
+    // The sticks clicked together let a reprisal go. So while there are any, one alone counts when it comes up.
+    let sticks = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
+    let together = sim.world.tuning.rewards_nerve();
+    if together && pads.iter().any(|pad| pad.all_pressed(sticks)) {
+        controls.both_sticks = true;
+        held = held.with(Buttons::REPRISAL);
+    }
+    let alone = !controls.both_sticks;
+    let clicked =
+        |button| pads.iter().any(|pad| if together { alone && pad.just_released(button) } else { pad.just_pressed(button) });
+    if clicked(GamepadButton::LeftThumb) {
+        tapped = tapped.with(Buttons::BOOST);
+    }
+    if keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle) || clicked(GamepadButton::RightThumb) {
         controls.tracking = !controls.tracking;
+    }
+    if !pads.iter().any(|pad| pad.any_pressed(sticks)) {
+        controls.both_sticks = false;
     }
     for pad in &pads {
         stick += dead_zone(pad.left_stick(), view.pad_dead_zone);

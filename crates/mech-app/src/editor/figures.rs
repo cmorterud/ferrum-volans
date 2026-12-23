@@ -266,6 +266,16 @@ impl Volley {
                 Fp::ZERO,
                 own.ward_recoil,
             ),
+            // Nobody carries it: every mech has it in it.
+            Weapon::Spear => (
+                whole(own.reprisal_spears),
+                own.reprisal_damage,
+                own.reprisal_impact,
+                Fp::ZERO,
+                own.reprisal_speed,
+                own.reprisal_windup,
+                Fp::ZERO,
+            ),
             // All of it on one mech, and each bite counted as a shot. It is there at once.
             Weapon::Beam => (
                 (own.beam_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),

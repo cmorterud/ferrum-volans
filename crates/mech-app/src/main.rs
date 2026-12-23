@@ -30,6 +30,7 @@ mod loading;
 mod look;
 mod menu;
 mod mission;
+mod nerve;
 mod offscreen;
 mod one_pass;
 mod panel;
@@ -79,6 +80,8 @@ pub struct Options {
     pub fight: sim::Fight,
     /// The player's mech and the bot's.
     pub designs: [Option<design::Design>; 2],
+    /// Rewards near misses and speed in a scripted run too. Whoever plays has a setting for it.
+    pub nerve: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -99,7 +102,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN] [--arena {arenas}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar] [--film] [--no-window WIDTHxHEIGHT]"
@@ -131,6 +134,7 @@ impl Options {
                     options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
                 }
                 "--plain" => options.plain = true,
+                "--nerve" => options.nerve = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
@@ -266,7 +270,7 @@ fn main() {
             effects::plugin,
             (combat::plugin, strikes::plugin, barrage::plugin, fortress::plugin, mission::plugin),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin),
             (hud::plugin, record::plugin, arrival::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
             frame_stats::plugin,

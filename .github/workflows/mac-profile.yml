@@ -1,0 +1,57 @@
+name: Mac profile
+
+# Says what a frame's time goes on when an Apple chip draws it, with `mech-app --profile`. The rented
+# T4 (gpu-profile.yml) can't tell: Apple's chips draw in tiles, and other things are dear on them.
+#
+# GitHub's own Mac runner has an M1 whose graphics it lends out to a virtual machine. It costs
+# nothing, and is slower than a real Mac: the shares of a frame are worth reading, not the frame rate.
+#
+# It runs for a pull request from this repository that has the `mac-profile` label, or by hand on
+# any branch. The tables are in the log of its last step.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-profile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    name: Time it on an Apple chip
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mac-profile')
+          && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The version comes from rust-toolchain.toml.
+      - run: rustup show
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: mac-profile-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+      # Optimized, but without the slowest step of a real release, which changes nothing here.
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo build --locked --release -p mech-app
+      - name: Profile
+        run: scripts/mac_profile.sh target/release/mech-app mac-profile
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-profile
+          path: mac-profile
+          retention-days: 14

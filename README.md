@@ -152,6 +152,9 @@ It opens no window and takes about two minutes. It stops at five moments, from s
 blowing up, and times each again with one thing at a time left out: shadows, explosions, half the pixels.
 It draws at the size the game was last played at. The table is printed at the end and saved in `logs/`.
 
+Two runs on GitHub do this without a machine of your own. The `gpu-profile` label on a pull request does it on a rented
+NVIDIA T4 (`tools/gpu-runner/README.md`). The `mac-profile` label does it on the Apple chip of GitHub's free Mac.
+
 ## How it is put together
 
 | Path | What it holds |

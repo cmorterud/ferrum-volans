@@ -9,17 +9,19 @@ use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
 use crate::combat::side;
 use crate::look::art_shows;
+use crate::props_art::is_ice;
 use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use mech_art::{
     fx::{self, Fx},
+    ice::Face,
     impacts::{self, Impact, Impacts, Shot, Surface, Weapon},
     loose::{self, Loose},
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{EventKind, Place, Slot, TICKS_PER_SECOND};
+use mech_sim::{EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -101,19 +103,38 @@ fn inside(at: Vec3, min: Vec3, max: Vec3) -> bool {
 }
 
 /// The surface at a place on the outside of the arena's blocks, or on the ground: which it is, and
-/// the way out of it. Nothing if the place is in the open air.
-fn surface_at(at: Vec3, way: Vec3, solids: &[(Vec3, Vec3)]) -> Option<(Surface, Vec3)> {
+/// the way out of it. Nothing if the place is in the open air. `stuff` says what a block is made of,
+/// or the ground if it is given none.
+fn surface_at(
+    at: Vec3,
+    way: Vec3,
+    solids: &[(Vec3, Vec3)],
+    stuff: impl Fn(Option<&(Vec3, Vec3)>) -> Stuff,
+) -> Option<(Surface, Vec3)> {
+    let made = |of, metal| if stuff(of) == Stuff::Ice { Surface::Ice } else { metal };
     if at.y < NEAR {
-        return Some((Surface::Deck, Vec3::Y));
+        return Some((made(None, Surface::Deck), Vec3::Y));
     }
-    let (min, max) = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
+    let solid = solids.iter().find(|(min, max)| inside(at, *min, *max))?;
+    let (min, max) = solid;
     let sides = [Vec3::X, Vec3::Y, Vec3::Z]
         .into_iter()
         .flat_map(|axis| [(axis, (*max - at).dot(axis).abs()), (-axis, (at - *min).dot(axis).abs())]);
     // At an edge it came in through the side that faced it.
     let far = |(out, off): &(Vec3, f32)| off + if out.dot(way) > 0.0 { 4.0 } else { 0.0 };
     let (out, _) = sides.min_by(|a, b| far(a).total_cmp(&far(b)))?;
-    Some((Surface::Plating, out))
+    Some((made(Some(solid), Surface::Plating), out))
+}
+
+/// What a block is made of, or the ground.
+fn stuff(sim: &Sim, block: Option<&(Vec3, Vec3)>) -> Stuff {
+    let arena = &sim.world.arena;
+    let Some(block) = block else { return arena.ground };
+    if let Some(index) = arena.solids.iter().position(|solid| corners(solid) == *block) {
+        return arena.stuff(index);
+    }
+    let prop = arena.props().iter().find(|prop| corners(&prop.solid) == *block);
+    if prop.is_some_and(|prop| is_ice(sim, prop.kind)) { Stuff::Ice } else { Stuff::Metal }
 }
 
 /// Where a shot was when it touched a mech's cylinder, from where the mech stands now. The mech
@@ -144,6 +165,7 @@ fn strike(
     all: Query<&Body>,
     camera: Single<&Transform, With<ChaseCamera>>,
     mut pieces: Query<&mut Visibility, With<loose::Piece>>,
+    faces: Query<(&Face, &GlobalTransform, &InheritedVisibility)>,
 ) {
     impacts.eye = camera.translation;
     let again = std::mem::take(&mut flights.restarted);
@@ -177,7 +199,9 @@ fn strike(
                 });
                 let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Shell));
                 let floor = art::floor_under(&sim, at);
-                let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, tint: tint(weapon, event.mech) };
+                let icy = sim.world.arena.ground == Stuff::Ice;
+                let tint = tint(weapon, event.mech);
+                let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, icy, tint };
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
@@ -205,12 +229,25 @@ fn strike(
                 }
             }
             EventKind::Burst { id, weapon: fired, at } => {
-                let (weapon, at, way) = (weapon(fired, event.mech), vec3(at), way_of(id));
-                let (surface, out) = surface_at(at, way, loose.solids()).unwrap_or((Surface::Air, -way));
+                let (weapon, mut at, way) = (weapon(fired, event.mech), vec3(at), way_of(id));
+                let made = |block: Option<&(Vec3, Vec3)>| stuff(&sim, block);
+                let (surface, mut out) = surface_at(at, way, loose.solids(), made).unwrap_or((Surface::Air, -way));
+                // A block of ice is broken, and lies up to a few meters inside its box.
+                let mut there = true;
+                if surface == Surface::Ice && at.y >= NEAR {
+                    let from = at - way * 4.0;
+                    let seen = faces.iter().filter(|(_, _, seen)| seen.get());
+                    let touches = seen.filter_map(|(face, stand, _)| face.first_touch(stand, from, way, 22.0));
+                    match touches.min_by(|a, b| a.far.total_cmp(&b.far)) {
+                        Some(touch) => (at, out) = (touch.at, touch.out),
+                        // It went past a broken edge.
+                        None => there = false,
+                    }
+                }
                 let tint = tint(weapon, event.mech);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
-                if surface != Surface::Air && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
+                if there && surface != Surface::Air && !broken.iter().any(|(min, max)| inside(at, *min, *max)) {
                     let mark = mark(weapon);
                     let reach = mark.reach(false) * (0.85 + 0.3 * seed(id));
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
@@ -243,7 +280,7 @@ mod tests {
     #[test]
     fn a_shot_marks_the_side_it_struck() {
         let solids = [(Vec3::new(-10.0, 0.0, -10.0), Vec3::new(10.0, 30.0, 10.0))];
-        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids);
+        let at = |x, y, z, way: Vec3| surface_at(Vec3::new(x, y, z), way.normalize(), &solids, |_| Stuff::Metal);
         assert_eq!(at(10.02, 12.0, 3.0, Vec3::NEG_X), Some((Surface::Plating, Vec3::X)));
         assert_eq!(at(2.0, 12.0, -10.0, Vec3::Z), Some((Surface::Plating, Vec3::NEG_Z)));
         assert_eq!(at(2.0, 30.05, 1.0, Vec3::NEG_Y), Some((Surface::Plating, Vec3::Y)));
@@ -252,6 +289,14 @@ mod tests {
         // On the edge between two sides, the one that faced the shot.
         assert_eq!(at(10.0, 12.0, 10.0, Vec3::new(-1.0, 0.0, 0.2)), Some((Surface::Plating, Vec3::X)));
         assert_eq!(at(10.0, 12.0, 10.0, Vec3::new(0.2, 0.0, -1.0)), Some((Surface::Plating, Vec3::Z)));
+    }
+
+    #[test]
+    fn ice_answers_as_ice() {
+        let solids = [(Vec3::splat(-10.0), Vec3::splat(10.0)), (Vec3::new(20.0, 0.0, 0.0), Vec3::new(40.0, 9.0, 9.0))];
+        let made = |block: Option<&(Vec3, Vec3)>| if block == Some(&solids[1]) { Stuff::Metal } else { Stuff::Ice };
+        let at = |x, y| surface_at(Vec3::new(x, y, 5.0), Vec3::NEG_Y, &solids, made).map(|(surface, _)| surface);
+        assert_eq!([at(0.0, 10.0), at(30.0, 9.0), at(60.0, 0.0)], [Surface::Ice, Surface::Plating, Surface::Ice].map(Some));
     }
 
     #[test]

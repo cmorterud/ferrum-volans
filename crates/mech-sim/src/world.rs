@@ -221,6 +221,10 @@ pub enum EventKind {
     Struck {
         damage: Fp,
     },
+    /// This mech fell behind the rocket it was on, into the exhaust, and was thrown back up.
+    Backwash {
+        damage: Fp,
+    },
     /// This mech stood in the water when a surge went by.
     Shocked {
         damage: Fp,
@@ -508,6 +512,7 @@ impl World {
         self.scorch_before_it();
         self.burn_down();
         self.blow_out();
+        self.go_up();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
@@ -544,6 +549,7 @@ impl World {
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),
             "gale" => self.gale().is_some(),
+            "launch" => self.rocket().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

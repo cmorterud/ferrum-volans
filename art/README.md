@@ -41,11 +41,11 @@ Shots of places that are only ideas so far: tether, forge, cloud. Their shapes a
 Colors are in `crates/mech-art/src/surfaces.rs`. The three paints that a mech is recognized by are at the top,
 and changing them needs no Blender.
 
-Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/blade.py`, `blender/trestle.py`, `blender/ammonite.py`, `blender/hermit.py`, `blender/thumbsplitter.py`, `blender/man_o_war.py`, `blender/fiddler.py`, `blender/bolt_ons.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py`, `blender/drift.py`, `blender/cape.py`, `blender/gravamen.py`, `blender/candlemas.py` and `blender/bulkhead.py`. Blender itself comes as a Python package
+Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blender/props.py`, `blender/parts.py` (with `arsenal.py`, `plumbline.py` and `portcullis.py`), `blender/great.py`, `blender/blade.py`, `blender/trestle.py`, `blender/ammonite.py`, `blender/hermit.py`, `blender/thumbsplitter.py`, `blender/man_o_war.py`, `blender/fiddler.py`, `blender/bolt_ons.py`, `blender/shipfall.py`, `blender/drum.py`, `blender/refinery.py`, `blender/forge.py`, `blender/tether.py`, `blender/headlong.py`, `blender/drift.py`, `blender/cape.py`, `blender/gravamen.py`, `blender/candlemas.py`, `blender/bulkhead.py` and `blender/spaceport.py`. Blender itself comes as a Python package
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great blade trestle ammonite hermit thumbsplitter man_o_war fiddler shipfall drum refinery forge tether headlong drift cape gravamen candlemas bulkhead bolt_ons
+    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great blade trestle ammonite hermit thumbsplitter man_o_war fiddler shipfall drum refinery forge tether headlong drift cape gravamen candlemas bulkhead spaceport bolt_ons
     python textures.py ../../crates/mech-art/assets/textures
     python marks.py ../../crates/mech-art/assets/textures
     python place_textures.py ../../crates/mech-art/assets/textures

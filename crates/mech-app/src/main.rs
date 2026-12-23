@@ -34,6 +34,7 @@ mod great_cannon;
 mod hands;
 mod hud;
 mod interface;
+mod liftoff;
 mod light;
 mod lines;
 
@@ -332,7 +333,15 @@ fn main() {
                 lines::plugin,
                 strikes::plugin,
                 (barrage::plugin, sever::plugin),
-                (fortress::plugin, mission::plugin, descent::plugin, great_cannon::plugin, candlemas::plugin, outrush::plugin),
+                (
+                    fortress::plugin,
+                    mission::plugin,
+                    descent::plugin,
+                    great_cannon::plugin,
+                    candlemas::plugin,
+                    outrush::plugin,
+                    liftoff::plugin,
+                ),
             ),
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),

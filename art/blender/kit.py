@@ -83,6 +83,18 @@ SLOTS = [
     "candle_trim", # its brass
     "candle_lit", # its lamps
     "candle_hot", # where the fire shows
+    "rocket",      # the rocket: white plates
+    "rocket_dark", # what is between them, and its decks
+    "rocket_band", # its painted bands
+    "rocket_lit",  # its windows, and the lines of light along its decks
+    "site",        # the launch site: concrete and steel with sand on them
+    "site_dark",   # the same in the shade
+    "site_trim",   # the paint of its tower and masts
+    "site_lit",    # its floodlights and windows
+    "warden",      # the ship that waits in orbit
+    "warden_dark", # what is between its plates
+    "warden_band", # its painted bands
+    "warden_lit",  # its windows
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

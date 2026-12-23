@@ -7,10 +7,10 @@
 use crate::Draw;
 use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
-use crate::candlemas;
 use crate::combat::{Side, Sides};
 use crate::finish::Finish;
 use crate::look::art_shows;
+use crate::mission;
 use crate::props_art::is_ice;
 use crate::sever::Severed;
 use crate::sim::{Happened, Shown, Sim, step, vec3};
@@ -43,6 +43,8 @@ struct Flights {
     last_tick: u32,
     place: Place,
     restarted: bool,
+    /// The ticks of what a rocket has done that it may be on.
+    step: Option<[Option<u32>; 3]>,
     dice: Dice,
 }
 
@@ -69,6 +71,7 @@ pub fn plugin(app: &mut App) {
         last_tick: 0,
         place: default(),
         restarted: false,
+        step: None,
         dice: Dice(5),
     })
     .add_systems(FixedUpdate, follow.after(step))
@@ -319,12 +322,22 @@ fn strike(
 ) {
     impacts.eye = camera.translation;
     let again = std::mem::take(&mut flights.restarted);
-    if again || loose.solids().is_empty() {
+    // A rocket that lifts off leaves the ground behind, with every mark on it and all that lies there.
+    // And what it goes on with has other solids at every step.
+    let step = sim.world.rocket().map(|launch| [launch.lifted, launch.staged, launch.floats]);
+    let before = std::mem::replace(&mut flights.step, step);
+    let other = before != step;
+    if other && before.is_some_and(|before| before[0].is_none()) && step.is_some_and(|step| step[0].is_some()) {
+        scars.clear();
+        impacts.clear();
+        loose::clear(&mut loose, &mut pieces);
+    }
+    if again || other || loose.solids().is_empty() {
         (loose.floor, fx.floor) = (sim.world.arena.floor.to_num(), sim.world.arena.floor.to_num());
         loose.set_solids(sim.world.solids().map(corners));
         (loose.weightless, fx.weightless) = (sim.in_space(), sim.in_space());
     }
-    fx.bottomless = sim.in_space() || candlemas::is_outside(&sim);
+    fx.bottomless = sim.in_space() || mission::is_outside(&sim);
     if again {
         scars.clear();
         impacts.clear();

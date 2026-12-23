@@ -147,11 +147,13 @@ pub enum Place {
     Candlemas,
     /// The end of a turning colony, whose wall is about to be broken open. Only a mission goes there.
     Bulkhead,
+    /// A launch site and its rocket, and all that is on the way up from there. Only a mission goes there.
+    Spaceport,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 4] = [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead];
+    pub const OF_MISSIONS: [Self; 5] = [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead, Self::Spaceport];
 
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
@@ -189,6 +191,7 @@ impl Place {
             Self::Gravamen => "gravamen",
             Self::Candlemas => "candlemas",
             Self::Bulkhead => "bulkhead",
+            Self::Spaceport => "spaceport",
         }
     }
 
@@ -202,7 +205,16 @@ impl Place {
             Self::Colony | Self::Shipfall | Self::Drum | Self::Glacier => true,
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
-            Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead => false,
+            Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport => false,
+        }
+    }
+
+    /// What it is made of that can break away as one. Their blocks are the first of the arena's props, in this order.
+    pub fn sections(self) -> &'static [crate::Section] {
+        match self {
+            Self::Gravamen => crate::places::gravamen::SECTIONS,
+            Self::Spaceport => crate::places::spaceport::SECTIONS,
+            _ => &[],
         }
     }
 
@@ -222,6 +234,7 @@ impl Place {
             Self::Gravamen => crate::places::gravamen(),
             Self::Candlemas => crate::places::candlemas(),
             Self::Bulkhead => crate::places::bulkhead(),
+            Self::Spaceport => crate::places::spaceport::arena(crate::places::spaceport::Stage::Ground),
         }
     }
 }

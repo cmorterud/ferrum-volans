@@ -8,8 +8,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
-    Troop, Tuning, Unit, World as SimWorld,
+    Ace, Blow, Bot, Current, EventKind, FixtureKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge,
+    TICKS_PER_SECOND, Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -294,6 +294,7 @@ impl Sim {
         if let Some((world, bots)) = self.kept.clone() {
             (self.before, self.light_before) = (world.mechs.clone(), light(&world).to_vec());
             (self.world, self.bots) = (world, bots);
+            self.coming = None;
             // With enough left to have a chance.
             let most = self.world.tuning_of(PLAYER).armor_max * 3 / 4;
             let mech = &mut self.world.mechs[PLAYER];
@@ -470,8 +471,10 @@ fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let light = sim.light_before.iter().zip(sim.light());
     let light = light.map(|(a, b)| [(a.position, a.velocity, a.yaw), (b.position, b.velocity, b.yaw)]);
     let fixed = sim.world.fixtures().iter().map(|fixture| {
-        // None of them moves.
-        [(fixture.position, fixture.velocity, fixture.yaw); 2]
+        // Most of them never move, and nobody turns fast.
+        let goes = matches!(fixture.kind, FixtureKind::Breaker | FixtureKind::Gunship);
+        let before = if goes { fixture.position - fixture.velocity.scaled(Fp::ONE / TICKS_PER_SECOND) } else { fixture.position };
+        [(before, fixture.velocity, fixture.yaw), (fixture.position, fixture.velocity, fixture.yaw)]
     });
     shown.0.extend(full.chain(light).chain(fixed).map(|[from, to]| {
         // The short way round.

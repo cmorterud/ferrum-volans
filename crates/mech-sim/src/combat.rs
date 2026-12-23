@@ -1094,7 +1094,7 @@ impl World {
             self.feed_core(by, damage);
             return;
         }
-        if victim == 0 && self.has_shut_them() {
+        if self.flight_is_over() || (victim == 0 && self.has_shut_them()) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];

@@ -42,9 +42,10 @@ def edge(k, n=150):
     # Nearly square at the bottom and round at the top.
     x = math.copysign(abs(c) ** 0.42, c) * (MOUTH + 6)
     z = abs(s) ** 0.62 * HIGH
-    ragged = noise(a, (13, 9, 0.4), (9, 23, 1.9), (6, 47, 0.2), (4, 81, 2.2))
-    # Outward only where somebody can touch it.
-    push = abs(ragged) * 0.9 if z < 480 else ragged * 1.8
+    ragged = noise(a, (17, 11, 0.4), (13, 29, 1.9), (7, 53, 0.2), (4, 81, 2.2))
+    # Outward only where somebody can touch it. Whole plates went, so it goes in steps.
+    ragged = 0.55 * ragged + 0.45 * round(ragged / 12) * 12
+    push = min(abs(ragged) * 1.35, 44) if z < 480 else ragged * 2.0 - 14
     d = V(c, 0, s * 0.8 + 0.05).normalized()
     return x + d.x * push, max(0.0, z + d.z * push)
 

@@ -236,7 +236,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let u = (-b + root * select(-1.0, 1.0, k == 0)) / a;
             let g = o + d * u;
             if u <= 0.0 || u > t || abs(g.z) > LONG { continue; }
-            let w = vec2(atan2(g.x, AXIS - g.y) * SHELL, g.z + globals.time * 6.0);
+            // A hole in the wall draws them out in long bands.
+            let w = vec2(atan2(g.x, AXIS - g.y) * SHELL, select(g.z + globals.time * 6.0, g.z * 0.4 + globals.time * 22.0, walled));
             let puff = cloud((w + swirl) / 5200.0) * 0.8 + cloud((w + swirl * 1.6) / 1500.0 + 0.4) * 0.35;
             let thick = smoothstep(0.3, 0.95, puff) * clamp(abs(dot(vec2(g.x, g.y - AXIS), d.xy)) / SHELL * 3.0, 0.0, 1.0);
             let lit = mix(vec3(0.95, 0.93, 0.88), drum.air.rgb, 1.0 - exp(-u * drum.hole.w * 0.9));

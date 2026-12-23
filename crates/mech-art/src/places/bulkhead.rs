@@ -367,7 +367,7 @@ pub fn follow(
 fn air_mesh() -> Mesh {
     /// Those round whoever looks, streaks as well, and those all the way down the avenue to the hole.
     const NEAR: u32 = 1_700;
-    const STREAKS: u32 = 900;
+    const STREAKS: u32 = 1_300;
     const FAR: u32 = 2_600;
     let mut dice = crate::fx::Dice(191);
     let (mut at, mut corners, mut sizes, mut colors) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -384,8 +384,8 @@ fn air_mesh() -> Mesh {
         let place = Vec3::new(dice.unit(), dice.unit(), dice.unit());
         let size = match kind as u32 {
             0 => Vec2::new(dice.range(0.1, 0.45), dice.range(0.1, 0.32)),
-            1 => Vec2::new(dice.range(9.0, 26.0), dice.range(0.05, 0.11)),
-            _ => Vec2::new(dice.range(0.6, 3.4), dice.range(0.5, 2.0)) * dice.range(0.5, 1.3),
+            1 => Vec2::new(dice.range(12.0, 40.0), dice.range(0.05, 0.13)),
+            _ => Vec2::new(dice.range(0.8, 4.4), dice.range(0.6, 2.8)) * dice.range(0.5, 1.3),
         };
         let color = match dice.unit() {
             // Paper, leaves, plaster, and what was metal.

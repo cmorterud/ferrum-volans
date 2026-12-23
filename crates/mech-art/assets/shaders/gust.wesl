@@ -92,7 +92,7 @@ fn vertex(v: Vertex) -> Scrap {
         let wide = vert.uv_b.y;
         let thick = max(wide, pixel * 0.7);
         p += way * corner.x * long + normalize(cross(way, to_eye)) * corner.y * thick;
-        let light = 0.34 * gust[0].y * smoothstep(6.0, 26.0, away) * wide / thick;
+        let light = 0.7 * gust[0].y * smoothstep(6.0, 26.0, away) * wide / thick;
         out.color = vec4(vec3(0.72, 0.74, 0.72) * light * show, 0.0);
     } else {
         // Turned about an axis of its own.

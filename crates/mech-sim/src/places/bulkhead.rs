@@ -20,9 +20,9 @@ pub(crate) const MOUTH: i32 = 230;
 /// How wide each of the doors is, and how thick.
 pub(crate) const DOOR: i32 = 240;
 const SLAB: i32 = 22;
-/// How far from the middle the edge of each door stands: to begin with, as each cable is cut and as each ram breaks.
-/// Then they are shut.
-pub const GAPS: [i32; 8] = [230, 206, 182, 158, 134, 112, 90, 0];
+/// How far from the middle the edge of each door stands: to begin with, in its slot, as each cable is cut and as each
+/// ram breaks. Then they are shut.
+pub const GAPS: [i32; 8] = [300, 206, 182, 158, 134, 112, 90, 0];
 
 pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 0, -380);
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, 0, 330);

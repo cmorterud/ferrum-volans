@@ -11,7 +11,7 @@ use crate::fixtures::FixtureKind;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
 use crate::mech::forward;
 use crate::mission::{Mission, Outcome};
-use crate::places::bulkhead::{GAPS, PIECES, Piece, THICK, WALL, parts};
+use crate::places::bulkhead::{GAPS, MOUTH, PIECES, Piece, THICK, WALL, parts};
 use crate::props::{Ground, PropKind, PropState};
 use crate::troops::roll;
 use crate::tuning::Tuning;
@@ -225,7 +225,7 @@ impl Gale {
             return Vec3Fp::new(Fp::ZERO, Fp::ZERO, -mul(air * 2, left));
         }
         // Around what stands in the hole.
-        let gap = fp_int(GAPS[self.doors]).max(fp_int(92));
+        let gap = fp_int(GAPS[self.doors]).clamp(fp_int(92), fp_int(MOUTH));
         let wide = at.x.abs().clamp(fp_int(70), gap * 4 / 5);
         let hole = Vec3Fp::new(if at.x < 0 { -wide } else { wide }, at.y.clamp(fp_int(40), fp_int(330)), fp_int(WALL - THICK));
         let way = hole - at;

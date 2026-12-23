@@ -162,6 +162,7 @@ A mech is a part or weapon in each of eight slots, and room for two small fittin
 Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
 left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
 and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
+Left turns to the page with the paint, which goes on the whole mech or on one part of it by itself.
 `Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
@@ -203,7 +204,18 @@ at arm's length and does next to nothing past a hundred metres.
 `flares` need no button. When a mech fires missiles at you, twelve white-hot flares shoot out of your back, and about 65 in 100 of
 the missiles that are on their way go after them. The rest still have to be dodged, and the next salvo takes 14 seconds.
 
-`[paint]` takes a color for `armor`, `accent`, `bone` and `sensor`, and `wear` from 0 to 1. It shows in the detailed look only.
+`[paint]` takes any of these, and what it leaves out is as the mech comes. It shows in the detailed look only.
+
+| In `[paint]` | What it takes |
+| --- | --- |
+| `armor`, `accent`, `bone`, `sensor`, `second` | A color, such as `"#1F5FA8"`. `second` is the pattern's |
+| `flame`, `shots` | A color for what the engines burn, and for beams and plasma. Bullets and shells burn powder in any mech |
+| `pattern` | `plain`, `splinter`, `mottled`, `bands`, `halves`, `hazard` or `faded` |
+| `finish` | `satin`, `matte`, `gloss`, `metal` or `pearl` |
+| `wear` | From 0 to 1 |
+| `weather` | What the wear leaves: `dry`, `rust`, `soot`, `frost` or `dust` |
+
+`[paint.head]`, `[paint.right_hand]` and so on take the same for one part, over what `[paint]` says.
 
 ## Tune it
 
@@ -264,7 +276,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to
   be taken anew when the place or its view changes. They are JPEGs, 1600x900 and 480x270.
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
-  it needs no screen.
+  it needs no screen, and with `--hangar` it only shows the pages of the hangar.
 - The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.

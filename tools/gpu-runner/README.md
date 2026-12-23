@@ -16,6 +16,9 @@ profile" by hand in the Actions tab, on any branch. The table is in the run's su
 slowest frame and average fps, main against the branch. The pictures and logs are in its
 `gpu-profile` download.
 
+By hand it can also time mechs instead of arenas (`what`: `mechs`): duels of the signature mechs, the
+aces, battles that an ace turns up in, and the missions.
+
 A T4 on Linux is not a player's desktop. It shows what a change did to the frame times, not
 whether the game is fast enough, and nothing about how it feels.
 

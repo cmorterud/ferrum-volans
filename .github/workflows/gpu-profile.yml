@@ -24,6 +24,11 @@ on:
       arenas:
         description: Arenas to time next to the colony, with a space between (none is every one)
         default: ""
+      what:
+        description: What to time next to the colony, the arenas or the signature mechs, aces and missions
+        type: choice
+        options: [arenas, mechs]
+        default: arenas
   schedule:
     - cron: "7 * * * *"
 
@@ -205,6 +210,7 @@ jobs:
         env:
           SECONDS_TO_TIME: ${{ inputs.seconds || '30' }}
           GPU_PROFILE_ARENAS: ${{ inputs.arenas }}
+          GPU_PROFILE_WHAT: ${{ inputs.what || 'arenas' }}
         run: scripts/gpu_profile.sh builds/gpu-main/mech-app builds/gpu-branch/mech-app gpu-profile "$SECONDS_TO_TIME"
       - name: Show the table
         if: always()

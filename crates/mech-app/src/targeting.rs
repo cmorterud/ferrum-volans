@@ -197,7 +197,9 @@ fn place_lock(
 ) {
     let (camera, view) = camera.into_inner();
     let mech = sim.player();
-    let target = enemy(&sim).filter(|_| mech.alive());
+    // Once a mission is over its words stand where these would be.
+    let fights = mech.alive() && sim.world.mission.as_ref().is_none_or(|mission| mission.outcome.is_none());
+    let target = enemy(&sim).filter(|_| fights);
     let spot = target.and_then(|target| {
         let middle: f32 = sim.world.unit(target).size.middle.to_num();
         on_screen(camera, view, shown.0[target].position + Vec3::Y * (middle - 1.0))
@@ -250,7 +252,7 @@ fn place_lock(
                 }
             }
             Mark::Meeting => {
-                let place = sim.world.meeting_point(PLAYER).filter(|_| mech.alive());
+                let place = sim.world.meeting_point(PLAYER).filter(|_| fights);
                 if let Some(at) = place.and_then(|place| on_screen(camera, view, vec3(place))) {
                     show = true;
                     (node.left, node.top) = (px(at.x - MEETING / 2.0), px(at.y - MEETING / 2.0));

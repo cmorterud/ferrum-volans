@@ -279,7 +279,6 @@ const FACE: f32 = -3_800.0;
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
         .init_resource::<Descent>()
-        .add_plugins(fireball::materials)
         .add_systems(Update, (fall, drift, burn, tumble).run_if(resource_exists::<Falling>));
 }
 

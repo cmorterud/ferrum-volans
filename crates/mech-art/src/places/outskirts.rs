@@ -137,7 +137,7 @@ const WHEEL: Vec3 = Vec3::new(56.0, -72.0, -250.0);
 pub const STEPS: usize = 48;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.init_resource::<Walk>().add_plugins(fireball::materials).add_systems(Update, walk);
+    app.init_resource::<Walk>().add_systems(Update, walk);
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, blocks: &[Block]) -> Backdrop {

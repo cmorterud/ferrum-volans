@@ -99,7 +99,7 @@ enum Part {
     Front,
 }
 
-pub(super) fn materials(app: &mut App) {
+pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<FireballMaterial>::default()).add_systems(Update, swell);
 }
 

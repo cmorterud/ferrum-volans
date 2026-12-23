@@ -109,7 +109,7 @@ impl Plugin for ArtPlugin {
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins(places::candlemas::materials)
-        .add_plugins(places::outskirts::plugin)
+        .add_plugins((places::outskirts::plugin, places::fireball::materials))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -149,6 +149,15 @@ impl Plugin for ArtPlugin {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Bevy ends the program if something is added twice, as when two places bring the same material.
+    #[test]
+    fn it_can_all_be_added() {
+        let ground = (MinimalPlugins, AssetPlugin::default(), ImagePlugin::default(), bevy::mesh::MeshPlugin);
+        App::new().add_plugins(ground).init_asset::<Shader>().add_plugins(ArtPlugin);
+    }
+
     /// One that isn't in the list is never found, and the place that needs it stays empty.
     #[test]
     fn every_asset_is_built_in() {

@@ -49,6 +49,7 @@ Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blend
     python drum_textures.py ../../crates/mech-art/assets/textures
     python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
     python dusk.py ../../crates/mech-art/assets/textures
+    python frozen_sea.py ../../crates/mech-art/assets/textures
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the

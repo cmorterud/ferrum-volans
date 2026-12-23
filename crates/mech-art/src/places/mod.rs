@@ -1,13 +1,16 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod black_hole;
 pub mod drum;
 pub mod forge;
+pub mod frozen_sea;
 pub mod gates;
 pub mod glacier;
 pub mod headlong;
 pub mod refinery;
 pub mod shipfall;
+mod swell;
 pub mod tether;
 
 use crate::colony;
@@ -44,6 +47,8 @@ pub enum Place {
     Forge,
     /// A flooded plain at sunset, round the foot of a cable to orbit.
     Tether,
+    /// An open sea that froze in a storm, under a black hole.
+    FrozenSea,
 }
 
 impl Place {
@@ -58,6 +63,7 @@ impl Place {
             Self::Glacier => (None, &[]),
             Self::Forge => (Some("forge.glb"), &forge::PICTURES),
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
+            Self::FrozenSea => (None, frozen_sea::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -76,6 +82,7 @@ impl Place {
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
             Self::Tether => tether::sun(),
+            Self::FrozenSea => frozen_sea::sun(),
         }
     }
 }
@@ -244,6 +251,8 @@ pub struct Scenery<'w> {
     star: ResMut<'w, Assets<forge::StarMaterial>>,
     heat: ResMut<'w, Assets<forge::HeatMaterial>>,
     tether: ResMut<'w, Assets<tether::TetherMaterial>>,
+    hole: ResMut<'w, Assets<black_hole::HoleMaterial>>,
+    sea: ResMut<'w, Assets<frozen_sea::SeaMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -267,6 +276,7 @@ impl Scenery<'_> {
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
+            Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

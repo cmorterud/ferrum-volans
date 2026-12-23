@@ -34,7 +34,7 @@ def average(numbers):
 
 def arenas(folder, branch):
     """The branch's other arenas next to its first one."""
-    names = sorted({path.name.split("-")[1] for path in folder.glob("arena-*-[0-9]")})
+    names = sorted({path.name.removeprefix("arena-")[:-2] for path in folder.glob("arena-*-[0-9]")})
     others = {name: runs for name in names if (runs := rounds(folder, f"arena-{name}"))}
     if not others:
         return []

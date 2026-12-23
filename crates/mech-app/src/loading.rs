@@ -14,6 +14,9 @@ const QUIET: u32 = 10;
 /// than no game. A slow machine that is still getting on with it is left to finish.
 const STUCK: f32 = 30.0;
 const LONGEST: f32 = 120.0;
+/// The most that one frame counts for in these. A Mac prepares things within the frame that asks for them, which can
+/// take half a minute the first time. That is headway, though the number of things left never shows it.
+const COUNTED: f32 = 0.25;
 
 #[derive(Resource, Default)]
 pub struct Loading {
@@ -23,8 +26,10 @@ pub struct Loading {
     /// The looks that have been waited for.
     prepared: [bool; 2],
     since: f32,
-    /// When the number of things to prepare last changed, and what it was then.
-    moved: (f32, usize),
+    /// The time that counts since then, and since the number of things to prepare last changed.
+    counted: f32,
+    stuck: f32,
+    before: usize,
     waiting: usize,
     quiet: u32,
 }
@@ -76,15 +81,16 @@ fn judge(mut loading: ResMut<Loading>, time: Res<Time<Real>>, look: Res<Look>) {
     if loading.ready {
         // Another look for the first time.
         (loading.ready, loading.quiet, loading.since) = (false, 0, time.elapsed_secs());
-        loading.moved = (loading.since, loading.waiting);
+        (loading.counted, loading.stuck) = (0.0, 0.0);
     }
-    if loading.waiting != loading.moved.1 {
-        loading.moved = (time.elapsed_secs(), loading.waiting);
-    }
+    let frame = time.delta_secs().min(COUNTED);
+    loading.counted += frame;
+    loading.stuck = if loading.waiting == loading.before { loading.stuck + frame } else { 0.0 };
+    loading.before = loading.waiting;
     let settled = loading.waiting == 0 && look.shown == look.wanted;
     loading.quiet = if settled { loading.quiet + 1 } else { 0 };
     let took = time.elapsed_secs() - loading.since;
-    let late = took > LONGEST || time.elapsed_secs() - loading.moved.0 > STUCK;
+    let late = loading.counted > LONGEST || loading.stuck > STUCK;
     if late {
         warn!("the graphics card still has {} things to prepare after {took:.1} s, starting anyway", loading.waiting);
     }
@@ -92,5 +98,37 @@ fn judge(mut loading: ResMut<Loading>, time: Res<Time<Real>>, look: Res<Look>) {
         info!("ready to draw after {took:.1} s");
         (loading.ready, loading.played) = (true, true);
         loading.prepared[look.shown as usize] = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Plays frames of this many seconds each, with this many things left to prepare, and says whether it is ready.
+    fn after(frames: &[(f32, usize)]) -> bool {
+        let mut world = World::new();
+        world.init_resource::<Loading>();
+        world.init_resource::<Time<Real>>();
+        world.insert_resource(Look { wanted: crate::look::Style::Art, shown: crate::look::Style::Art });
+        for (seconds, waiting) in frames {
+            world.resource_mut::<Time<Real>>().update_with_duration(Duration::from_secs_f32(*seconds));
+            world.resource_mut::<Loading>().waiting = *waiting;
+            world.run_system_cached(judge).unwrap();
+        }
+        world.resource::<Loading>().ready
+    }
+
+    #[test]
+    fn it_waits_as_long_as_there_is_headway() {
+        assert!(after(&[(0.1, 0); 12]));
+        assert!(!after(&[(0.1, 5); 200]));
+        // Something that never gets ready.
+        assert!(after(&[(0.1, 5); 320]));
+        // Slow, but getting on with it.
+        assert!(!after(&(0..320).map(|i| (0.1, 100 - i / 10)).collect::<Vec<_>>()));
+        // One frame that takes half a minute, after which the next has something new to ask for.
+        assert!(!after(&[(0.1, 3), (40.0, 3), (0.1, 3)]));
     }
 }

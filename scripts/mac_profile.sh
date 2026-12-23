@@ -35,6 +35,6 @@ for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
   RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
   echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
   grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
-  # A Mac stops the game for each thing that is only prepared then.
+  # Whatever is only prepared then is missing for a moment.
   grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
 done

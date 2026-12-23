@@ -520,12 +520,21 @@ fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transfor
         1.0 + 0.16 * one + 0.1 * other
     };
     let plain = |color: Vec3| move |_: f32| color.extend(1.0);
-    // The widest one fades out toward both ends, or it would show where it is cut off.
-    let halo = |share: f32| (deep * 0.14).extend((share * 5.0).min((1.0 - share) * 3.0).min(1.0));
-    glow.band(&line(&|share| 9.5 * (0.35 + 0.65 * round(share)), &|_| 0.0, &halo), 0.6, view);
-    glow.band(&line(&|share| (3.9 * round(share) + 0.2) * swell(share), &|_| 0.0, &plain(deep * 0.62)), 1.0, view);
+    // The widest one ends before the tip does, and fades out past it.
+    let halo = |share: f32| 9.5 * (1.0 - 0.5 * share.powi(3));
+    let halo = line(&halo, &|_| 0.0, &plain(deep * 0.14));
+    glow.band(&halo[..=STEPS - 3], 0.6, view);
+    fade_out(&halo[1], &halo[0], 0.6, view, glow);
+    fade_out(&halo[STEPS - 4], &halo[STEPS - 3], 0.6, view, glow);
+    let mantle = line(&|share| (3.9 * round(share) + 0.2) * swell(share), &|_| 0.0, &plain(deep * 0.62));
+    glow.band(&mantle[..STEPS], 1.0, view);
+    fade_out(&mantle[1], &mantle[0], 1.0, view, glow);
+    fade_out(&mantle[STEPS - 2], &mantle[STEPS - 1], 1.0, view, glow);
     let body = |share: f32| (deep * 2.6 * swell(share)).extend(1.0);
-    glow.band(&line(&|share| (1.7 * round(share) + 0.1) * swell(share), &|_| 0.0, &body), 1.0, view);
+    let body = line(&|share| (1.7 * round(share) + 0.1) * swell(share), &|_| 0.0, &body);
+    glow.band(&body[..STEPS], 1.0, view);
+    fade_out(&body[1], &body[0], 1.0, view, glow);
+    fade_out(&body[STEPS - 2], &body[STEPS - 1], 1.0, view, glow);
     let fire = (deep * 9.0 + 3.0).extend(1.0);
     glow.band(&line(&|share| (0.72 * round(share) + 0.1) * swell(share), &|_| 0.0, &|_| fire), 1.0, view);
     for side in [-1.0, 1.0] {
@@ -555,6 +564,15 @@ fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transfor
     // A thin streak across the torch, long as it is lit and as it strikes.
     let reach = (5.0 + 5.0 * hard + 46.0 * flare) * lit;
     streak(root, view.right() * reach, 0.32 + 0.5 * flare, deep * (0.9 + 1.6 * flare), view, glow);
+}
+
+/// Half a round spot past the last point of a band, or it would show where it is cut off.
+fn fade_out(before: &(Vec3, f32, Paint), last: &(Vec3, f32, Paint), least: f32, view: &Transform, glow: &mut Quads) {
+    let (at, half, color) = *last;
+    let along = (at - before.0).normalize_or_zero() * half;
+    let across = along.cross(view.translation - at).normalize_or_zero() * half;
+    let paint = color * clear_of(view, at, half).max(least);
+    glow.quad([at - across, at + across, at + across + along, at - across + along], (0.5, 1.0), (paint, paint));
 }
 
 /// A line of light through a place, that thins out to nothing both ways.

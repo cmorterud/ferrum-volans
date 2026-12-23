@@ -1,0 +1,171 @@
+//! What there is to see behind the menu: the player's mech up close, or the whole of a place from
+//! high up. The camera flies from one to the other. While a place is still being put up, a picture
+//! of it stands in, taken from where the camera is going to be.
+
+use super::{Menu, Page};
+use crate::Draw;
+use crate::camera::ChaseCamera;
+use crate::editor::{self, Stage};
+use crate::scene::Sky;
+use crate::sim::{Sim, vec3};
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::prelude::*;
+use mech_sim::Place;
+
+/// How a place is shown in the menu. The places themselves are in `mech-sim/src/places` and
+/// `mech-art/src/places`.
+pub struct Showing {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Where all of it is seen from, and what is in the middle of the view.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// That view as a picture, and a small one for its card. `--tour` takes them.
+    picture: &'static [u8],
+    card: &'static [u8],
+}
+
+pub fn showing(place: Place) -> Showing {
+    match place {
+        Place::Colony => Showing {
+            name: "Colony",
+            about: "Streets, rooftops and a bridge on the outside of a space colony, with Earth beside it.",
+            from: Vec3::new(-150.0, 120.0, 640.0),
+            to: Vec3::new(60.0, 60.0, 0.0),
+            picture: include_bytes!("../../assets/places/colony.jpg"),
+            card: include_bytes!("../../assets/places/colony-card.jpg"),
+        },
+        Place::Shipfall => Showing {
+            name: "Shipfall",
+            about: "A warship 1.4 km long that broke its back on an ice moon. Steam vents throw up any mech that stands in them.",
+            from: Vec3::new(560.0, 280.0, 760.0),
+            to: Vec3::new(180.0, 110.0, 0.0),
+            picture: include_bytes!("../../assets/places/shipfall.jpg"),
+            card: include_bytes!("../../assets/places/shipfall-card.jpg"),
+        },
+    }
+}
+
+/// The picture's shape. The camera's lens is measured from top to bottom, so it fits any screen by its height.
+pub const SHAPE: f32 = 16.0 / 9.0;
+
+/// Degrees from top to bottom, for a whole place and for the mech.
+const WIDE: f32 = 46.0;
+const CLOSE: f32 = 34.0;
+/// Where the mech is seen from, and what is in the middle of the view, from its feet. It stands to
+/// the right, clear of the words.
+const HERO: [Vec3; 2] = [Vec3::new(-9.0, 3.4, 33.0), Vec3::new(-6.6, 9.6, 0.0)];
+/// Which way it faces, in radians from the way it starts a fight.
+const FACING: f32 = 3.62;
+/// Seconds the camera takes from one view to the other.
+const FLIGHT: f32 = 1.5;
+/// How far the camera drifts to and fro meanwhile, in radians, and how long that takes.
+const DRIFT: [f32; 2] = [0.05, 26.0];
+
+#[derive(Resource)]
+pub struct Pictures {
+    pub places: Vec<[Handle<Image>; 2]>,
+}
+
+/// Where the camera is on its way: 0 is at the mech, and 1 is up above the place.
+#[derive(Resource, Default)]
+struct Flight {
+    share: f32,
+    /// Seconds the wide view has been drifting. It starts from where the picture was taken.
+    adrift: f32,
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Flight>()
+        .add_systems(First, set.run_if(super::on_stage.and_then(not(editor::open))))
+        .add_systems(Update, look.in_set(Draw::Camera).run_if(super::on_stage.and_then(not(editor::open))));
+}
+
+pub fn develop(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut read = |bytes: &[u8]| {
+        let kind = ImageType::Extension("jpg");
+        let image = Image::from_buffer(bytes, kind, CompressedImageFormats::NONE, true, ImageSampler::linear(), default());
+        images.add(image.expect("a test reads every picture"))
+    };
+    let places = Place::ALL.map(showing).map(|shown| [read(shown.picture), read(shown.card)]);
+    commands.insert_resource(Pictures { places: places.into() });
+}
+
+/// The mech stands where a fight starts, turned to whoever looks at the menu.
+fn set(sim: Res<Sim>, mut stage: ResMut<Stage>) {
+    let (at, yaw) = sim.world.arena.spawns[0];
+    stage.at = vec3(at);
+    stage.turn = Quat::from_rotation_y(f32::from(yaw) / 65_536.0 * std::f32::consts::TAU + FACING);
+}
+
+/// The view of a whole place, so long after it was first looked at.
+fn wide(place: Place, adrift: f32) -> Transform {
+    let Showing { from, to, .. } = showing(place);
+    drifting(from, to, adrift)
+}
+
+fn drifting(from: Vec3, to: Vec3, adrift: f32) -> Transform {
+    let turn = DRIFT[0] * (adrift / DRIFT[1] * std::f32::consts::TAU).sin();
+    Transform::from_translation(to + Quat::from_rotation_y(turn) * (from - to)).looking_at(to, Vec3::Y)
+}
+
+fn look(
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    sim: Res<Sim>,
+    stage: Res<Stage>,
+    mut flight: ResMut<Flight>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
+) {
+    let seconds = time.delta_secs().min(0.1);
+    let up = menu.page() == Some(Page::Deploy);
+    if up && !menu.is_live() {
+        // Behind the picture nobody sees it move.
+        *flight = Flight { share: 1.0, adrift: 0.0 };
+    } else {
+        let way = if up { 1.0 } else { -1.0 };
+        flight.share = (flight.share + way * seconds / FLIGHT).clamp(0.0, 1.0);
+        flight.adrift = if flight.share > 0.0 { flight.adrift + seconds } else { 0.0 };
+    }
+    let hero = HERO.map(|part| stage.at + part);
+    let (near, far) = (drifting(hero[0], hero[1], time.elapsed_secs()), wide(sim.place(), flight.adrift));
+    let share = flight.share * flight.share * (3.0 - 2.0 * flight.share);
+    let (mut place, mut projection) = camera.into_inner();
+    // Up first and then away, as something that lifts off.
+    let rise = 1.0 - (1.0 - share) * (1.0 - share);
+    let flat = near.translation.lerp(far.translation, share * share);
+    place.translation = flat.with_y(near.translation.y + (far.translation.y - near.translation.y) * rise);
+    place.rotation = near.rotation.slerp(far.rotation, share);
+    if let Projection::Perspective(lens) = &mut *projection {
+        lens.fov = (CLOSE + (WIDE - CLOSE) * share).to_radians();
+    }
+    sky.translation = place.translation;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_place_has_its_pictures_and_a_clear_view() {
+        for place in Place::ALL {
+            let shown = showing(place);
+            for (bytes, wide) in [(shown.picture, 1600), (shown.card, 480)] {
+                let kind = ImageType::Extension("jpg");
+                let image =
+                    Image::from_buffer(bytes, kind, CompressedImageFormats::NONE, true, ImageSampler::linear(), default());
+                assert_eq!(image.unwrap().size(), UVec2::new(wide, wide * 9 / 16), "{}", shown.name);
+            }
+            // The camera never ends up inside something, wherever it drifts.
+            let arena = place.arena();
+            for moment in 0..52 {
+                let at = super::wide(place, moment as f32 * 0.5).translation;
+                for solid in arena.solids.iter().chain(arena.props().iter().map(|prop| &prop.solid)) {
+                    let nearest = at.clamp(vec3(solid.min), vec3(solid.max));
+                    assert!(nearest.distance(at) > 10.0, "{}: something stands in front of the camera", shown.name);
+                }
+            }
+        }
+    }
+}

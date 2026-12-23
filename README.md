@@ -16,6 +16,16 @@ cargo run --release
 
 The first build takes several minutes, because it builds the engine too.
 
+It opens with a menu, worked with the mouse, the keys or a gamepad:
+
+- **Deploy** picks the place, and whether an enemy is there. Without one it is **free roam**: your mech has the
+  place to itself, takes no damage, and no fight begins or ends.
+- **Hangar** is where the mechs are [built](#build-a-mech).
+- **Settings** has the volume, the controls and the picture.
+
+Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, and the
+place picked last, are kept in `garage/settings.toml`.
+
 | | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD | Left stick |
@@ -31,7 +41,9 @@ The first build takes several minutes, because it builds the engine too.
 | Boost on and off | X | L3 |
 | Restart | R | |
 | Next arena | N | |
-| Pause | Esc | Start |
+| Pause, and the way back to the menu | Esc | Start |
+| Free camera, in free roam | P | D-pad up |
+| Hide everything but the picture | H | D-pad down |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
 | Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
@@ -40,6 +52,9 @@ The first build takes several minutes, because it builds the engine too.
 
 The afterburner goes where you look, up included, and steers slowly. A quick boost breaks out of
 it, and pulling back brakes hard.
+
+The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
+down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
 
 ## Fight
 
@@ -62,7 +77,8 @@ What is coloured breaks, and stays broken until a restart:
 
 ## Where you fight
 
-N goes to the next arena and starts a new fight there. `cargo run --release -- --arena shipfall` starts in it.
+The menu has a picture of each, and N goes on to the next in the middle of a game. `cargo run --release -- --arena shipfall`
+skips the menu and starts a fight there, and `--roam` with it starts without an enemy.
 
 - **colony**: a stretch of a space colony's rim, with Earth beside it. Streets, rooftops and a bridge.
 - **shipfall**: a warship 1.4 km long that broke its back on an ice moon, under a ringed giant. Go round it,
@@ -74,8 +90,8 @@ N goes to the next arena and starts a new fight there. `cargo run --release -- -
 
 A mech is a part or weapon in each of eight slots. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
-Press Tab, or Y on a gamepad, while the game waits for a click. The editor shows the mech and what it has on the left,
-and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
+Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
+left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
 and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
 `Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
@@ -150,6 +166,14 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
+- The menu is in `mech-app/src/menu/`: what it does in `mod.rs`, what is on the screen in `screen.rs`, what is behind that
+  in `view.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
+- Each place has an entry in `showing` in `menu/view.rs`: its name, a line about it, where all of it is seen from, and two
+  pictures in `mech-app/assets/places`. The pictures come from the game, which saves them as `place-NAME.png` while it walks
+  through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to
+  be taken anew when the place or its view changes. They are JPEGs, 1600x900 and 480x270.
+- `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
+  it needs no screen.
 - The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
@@ -183,7 +207,9 @@ cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when
 ```
 
 Fixed-point math and the basics of the sound are adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
-the same author and under the same license.
+the same author and under the same license. The menu's letters are
+[Saira Stencil One and Saira Condensed](https://github.com/Omnibus-Type/Saira) by Omnibus-Type, under the Open Font License, which is
+next to them in `crates/mech-app/assets/fonts`.
 
 ## Checks on a pull request
 

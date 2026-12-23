@@ -6,7 +6,7 @@
 
 use crate::Draw;
 use crate::look::Plain;
-use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim};
+use crate::sim::{CREW, Happened, PLAYER, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -119,7 +119,6 @@ struct Paint {
 
 fn build(
     mut commands: Commands,
-    sim: Res<Sim>,
     mut poses: ResMut<Poses>,
     mut engines: ResMut<Engines>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -157,10 +156,9 @@ fn build(
     let cone = Cone { radius: 1.0, height: 1.0 }.mesh().resolution(20).build();
     let cone = meshes.add(cone.rotated_by(Quat::from_rotation_x(PI / 2.0)).translated_by(Vec3::Z * 0.5));
 
-    let count = sim.world.mechs.len();
-    poses.0.resize_with(count, default);
-    engines.0.resize_with(count, default);
-    for mech in 0..count {
+    poses.0.resize_with(CREW, default);
+    engines.0.resize_with(CREW, default);
+    for mech in 0..CREW {
         let paint = if mech == PLAYER { &ours } else { &theirs };
         build_one(&mut commands, mech, paint, &cube, &cone, &flames);
     }
@@ -322,7 +320,12 @@ fn animate(
         })
         .collect();
     for (PartOf(mech, part), mut transform) in &mut parts {
-        bodies[*mech].place(*part, &mut transform);
+        match bodies.get(*mech) {
+            Some(joints) => joints.place(*part, &mut transform),
+            // Nobody drives it at the moment.
+            None if *part == Part::Root => transform.scale = Vec3::ZERO,
+            None => {}
+        }
     }
 }
 

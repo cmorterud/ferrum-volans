@@ -44,6 +44,8 @@ const MIDDLE: f32 = 9.8;
 const SHOULDER: f32 = 12.4;
 /// How far off the camera is.
 const FAR: f32 = 38.0;
+/// It never gets nearer than this to the middle of whoever struck.
+const CLOSEST: f32 = 20.0;
 /// How far a cut slants after a lunge and after a sweep, in degrees.
 const LUNGE_SLANTS: f32 = 38.0;
 const SWEEP_SLANTS: f32 = 14.0;
@@ -349,6 +351,7 @@ pub fn clear(finish: Res<Finish>, mut fx: ResMut<Fx>, time: Res<Time<Virtual>>) 
 pub fn watch(
     mut finish: ResMut<Finish>,
     loose: Res<Loose>,
+    shown: Res<Shown>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
 ) {
     let Some(cut) = &mut finish.0 else { return };
@@ -381,6 +384,11 @@ pub fn watch(
     let share = into * back;
     let (mut camera, mut projection) = camera.into_inner();
     camera.translation = camera.translation.lerp(there.translation, share);
+    // On its way back whoever struck may be in its way, and it goes round them.
+    if let Some(shown) = shown.0.get(cut.of.by).filter(|_| back < 1.0) {
+        let off = camera.translation - shown.position - Vec3::Y * MIDDLE;
+        camera.translation += off.normalize_or(Vec3::Y) * (CLOSEST - off.length()).max(0.0);
+    }
     camera.rotation = camera.rotation.slerp(there.rotation, share);
     if let Projection::Perspective(perspective) = &mut *projection {
         perspective.fov += (46.0_f32.to_radians() - perspective.fov) * share;

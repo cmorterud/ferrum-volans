@@ -29,7 +29,7 @@ fn fire_at(target: Loadout, missiles: &str, far: i32, ticks: u32) -> Fired {
     world.mechs[1] = Mech::with_loadout(Vec3Fp::ints(0, 0, -far / 2), 0x8000, &world.tuning, target);
     let mut fired = Fired { hits: 0, launched: 0, salvos: Vec::new(), world };
     for tick in 0..ticks {
-        let buttons = if tick >= 60 { Buttons::MISSILES } else { Buttons::default() };
+        let buttons = if tick >= 60 { Buttons::SHOULDERS } else { Buttons::default() };
         fired.world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
         for event in &fired.world.events {
             match event.kind {
@@ -100,8 +100,8 @@ fn nothing_else_sets_them_off() {
     let mut world = World::with_loadouts(Arena::flat(2_000), Tuning::default(), &[Loadout::default(), flares]);
     for _ in 0..600 {
         world.step(&[
-            Input { buttons: Buttons::CANNON.with(Buttons::PLASMA), ..Input::default() },
-            Input { yaw: 0x8000, buttons: Buttons::MISSILES, ..Input::default() },
+            Input { buttons: Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND), ..Input::default() },
+            Input { yaw: 0x8000, buttons: Buttons::SHOULDERS, ..Input::default() },
         ]);
         assert!(world.flares.is_empty());
     }

@@ -192,7 +192,7 @@ fn it_breaks_up_piece_by_piece() {
 #[test]
 fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     let mut world = perigee();
-    let shoots = Input { buttons: Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA), ..Input::default() };
+    let shoots = Input { buttons: Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND), ..Input::default() };
     world.mechs[0].position = Vec3Fp::ints(380, 1_100, 5_200);
     let walls = |world: &World| {
         let props = world.arena.props().iter().zip(&world.props);
@@ -237,7 +237,7 @@ fn hang(world: &mut World, at: Vec3Fp, ticks: u32, input: Input) {
 
 /// Straight in front of the shaft, and looking down it.
 const IN_FRONT: Vec3Fp = Vec3Fp::ints(0, 1_090, -5_300);
-const ASTERN: Input = Input { move_forward: 0, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::CANNON };
+const ASTERN: Input = Input { move_forward: 0, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::RIGHT_HAND };
 
 #[test]
 fn only_the_great_shot_ends_it_and_it_is_the_same_for_every_mech() {

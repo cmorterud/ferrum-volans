@@ -72,7 +72,7 @@ impl Bot {
             Stance::Stowing => self.duelist.rest = ticks(own.blade_rest),
             Stance::Drawn => {
                 // The clicks mean something else now, and there is no braking to charge.
-                let clear = Buttons::CANNON.with(Buttons::MISSILES).with(Buttons::PLASMA).with(Buttons::AFTERBURNER);
+                let clear = Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND).with(Buttons::AFTERBURNER);
                 input.buttons = input.buttons.without(clear);
                 let endless = own.blade_endless > 0;
                 let hot = mech.blade.heat > Fp::lit("0.86") && !endless;
@@ -131,9 +131,9 @@ impl Bot {
         let near = |unit: &crate::Unit| (unit.middle() - mech.middle()).length() < own.sweep_reach;
         let round = world.units().filter(|(_, unit)| unit.alive && unit.side != side && near(unit)).count();
         if round >= 2 || (round == 1 && self.roll(100) < 45) {
-            input.buttons = input.buttons.with(Buttons::MISSILES);
+            input.buttons = input.buttons.with(Buttons::SHOULDERS);
         } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
-            input.buttons = input.buttons.with(Buttons::CANNON);
+            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
         }
     }
 

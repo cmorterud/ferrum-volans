@@ -16,7 +16,7 @@ fn range(weapon: &str, legs: &str) -> World {
 fn salvo(world: &mut World) -> (Vec<(u32, f64)>, f64) {
     let (mut shells, mut back) = (Vec::new(), 0.0_f64);
     for tick in 0..90 {
-        let buttons = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
         for event in &world.events {
             if let EventKind::Launched { weapon: Weapon::Shell, at, .. } = event.kind {

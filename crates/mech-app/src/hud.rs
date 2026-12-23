@@ -252,7 +252,9 @@ fn words(
     for (piece, mut text) in &mut texts {
         let words = match piece {
             Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
-            Piece::Height => format!("{:.0} m up", shown.player().position.y),
+            // Down is only ever in a crevasse.
+            Piece::Height if shown.player().position.y < -0.5 => format!("{:.0} m down", -shown.player().position.y),
+            Piece::Height => format!("{:.0} m up", shown.player().position.y.max(0.0)),
             Piece::State => {
                 let state = if sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
                     // Who won is all there is to say.
@@ -261,6 +263,8 @@ fn words(
                     "DESTROYED"
                 } else if mech.stagger_ticks > 0 {
                     "STAGGERED: QUICK BOOST OUT"
+                } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
+                    "THIN ICE: KEEP MOVING"
                 } else if mech.burnout {
                     "BURNOUT"
                 } else if mech.burn_ticks > 0 {

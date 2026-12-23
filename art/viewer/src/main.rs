@@ -201,7 +201,7 @@ fn furnish(
     let kit = if on_range { guns } else { great };
     let kit = if on_range || name.starts_with("great") { kit } else { Kit::default() };
     workshop.mech(&mut commands, root, &LIONFISH, &kit);
-    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || name.starts_with("shipfall") {
+    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || in_a_place(name) {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
@@ -211,17 +211,28 @@ fn furnish(
     ));
 }
 
+/// Whether a picture is of somewhere to fight that has scenes of its own.
+fn in_a_place(name: &str) -> bool {
+    ["shipfall", "glacier"].iter().any(|place| name.starts_with(place))
+}
+
 /// The place a picture is of.
 fn place_of(name: &str) -> Place {
-    if name.starts_with("shipfall") || name.starts_with("range ice") { Place::Shipfall } else { Place::Colony }
+    match name {
+        _ if name.starts_with("glacier") => Place::Glacier,
+        _ if name.starts_with("shipfall") || name.starts_with("range ice") => Place::Shipfall,
+        _ => Place::Colony,
+    }
 }
 
 /// What the simulation has standing there. The colony's own scenes have landmarks instead.
 fn stand(place: Place) -> Arena {
-    if place == Place::Colony {
-        return default();
-    }
-    let arena = mech_sim::Place::Shipfall.arena();
+    let arena = match place {
+        Place::Colony => return default(),
+        Place::Shipfall => mech_sim::Place::Shipfall.arena(),
+        Place::Refinery => mech_sim::Place::Refinery.arena(),
+        Place::Glacier => mech_sim::Place::Glacier.arena(),
+    };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;
     let blocks = arena.solids.iter().enumerate().map(|(index, solid)| Block {
@@ -408,7 +419,7 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
         }
         "charge" => *stage = Stage::new(Scene::Charge, home),
         "barrage" => *stage = Stage::new(Scene::Barrage, home + Vec3::Z * 40.0),
-        _ if ideas::known(name) || name.starts_with("shipfall") => {
+        _ if ideas::known(name) || in_a_place(name) => {
             let (scene, home, target) = ideas::act(name);
             *stage = Stage::new(scene, home);
             stage.target = target;
@@ -450,7 +461,7 @@ fn pose(name: &str, stage: &mut Stage, m: &mut Mech, fx: &mut Fx, extra: Option<
                 e.drive.hover = 1.0;
                 e.drive.damage = 0.5;
             }
-            _ if ideas::known(name) || name.starts_with("shipfall") => {
+            _ if ideas::known(name) || in_a_place(name) => {
                 e.at = stage.target - Vec3::Y * 9.0;
                 e.turn = Quat::from_rotation_y(2.9);
                 e.grounded = false;
@@ -483,7 +494,7 @@ fn view(name: &str, stage: &Stage, m: &Mech) -> (Vec3, Vec3, f32) {
         "great-behind" => (m.at + Vec3::new(9.0, 15.0, 24.0), m.at + Vec3::new(1.5, 10.0, -8.0), 46.0),
         "great-carried" => (m.at + Vec3::new(-13.0, 6.0, -26.0), m.at + Vec3::new(0.5, 8.5, -3.0), 46.0),
         "duel" => (Vec3::new(-13.0, 9.0, 27.0), Vec3::new(1.0, 10.0, -40.0), 44.0),
-        _ if ideas::known(name) || name.starts_with("shipfall") => ideas::view(name, m.at),
+        _ if ideas::known(name) || in_a_place(name) => ideas::view(name, m.at),
         _ => stage.camera(m),
     }
 }

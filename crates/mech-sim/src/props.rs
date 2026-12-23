@@ -16,6 +16,9 @@ pub enum PropKind {
     Mast,
     /// A low wall that takes some shooting, or an afterburner, to get through.
     Barrier,
+    /// A plate of thin ice over a crevasse, level with the ground. What stands on it wears it out.
+    /// How is in `crust.rs`.
+    Crust,
 }
 
 /// Something that breaks, as it stands when a game starts.
@@ -31,7 +34,8 @@ pub struct PropState {
     pub damage: Fp,
     /// It is gone, and nothing touches it any more.
     pub broken: bool,
-    /// Ticks until a tank that another one set off goes up as well. 0 is not lit.
+    /// Ticks until a tank that another one set off goes up as well, or until thin ice that others broke away
+    /// from gives way. 0 is not lit.
     pub fuse: u16,
     /// Who lit it.
     pub(crate) lit_by: u8,
@@ -45,6 +49,7 @@ impl PropKind {
             Self::Tank => tuning.tank_armor,
             Self::Mast => tuning.mast_armor,
             Self::Barrier => tuning.barrier_armor,
+            Self::Crust => tuning.crust_armor,
         }
     }
 
@@ -53,6 +58,7 @@ impl PropKind {
         match self {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
             Self::Barrier => tuning.smash_wall_speed,
+            Self::Crust => tuning.crust_smash,
         }
     }
 }
@@ -83,10 +89,14 @@ impl<'a> Ground<'a> {
         };
         let goes = speed > self.arena.props()[prop].kind.smash_speed(self.tuning);
         if goes {
-            self.props[prop].broken = true;
-            self.smashed.push((prop, velocity));
+            self.go_through(prop, velocity);
         }
         goes
+    }
+
+    pub fn go_through(&mut self, prop: usize, velocity: Vec3Fp) {
+        self.props[prop].broken = true;
+        self.smashed.push((prop, velocity));
     }
 }
 
@@ -139,8 +149,10 @@ impl World {
                 self.break_prop(index, way.scaled(Fp::lit("0.5")), by);
             }
         }
-        if kind == PropKind::Tank {
-            self.blow_up(at, by);
+        match kind {
+            PropKind::Tank => self.blow_up(at, by),
+            PropKind::Crust => self.break_away(prop, by),
+            _ => {}
         }
     }
 
@@ -166,9 +178,15 @@ impl World {
             }
             let share = Fp::ONE - away.length() / reach;
             let damage = crate::math::mul(damage, share);
-            if kind == PropKind::Tank && state.damage + damage >= kind.armor(&self.tuning) {
+            let fuse = match kind {
+                PropKind::Tank => FUSE,
+                // It breaks up outward from the middle of the blast.
+                PropKind::Crust => FUSE + (away.length() / 3).to_num::<u16>(),
+                _ => 0,
+            };
+            if fuse > 0 && state.damage + damage >= kind.armor(&self.tuning) {
                 let state = &mut self.props[index];
-                (state.fuse, state.lit_by) = (FUSE, by as u8);
+                (state.fuse, state.lit_by) = (fuse, by as u8);
                 continue;
             }
             // Thrown outward, faster the nearer it was.
@@ -327,7 +345,9 @@ mod tests {
                 wrong.push(format!("{prop:?} is in {other:?}"));
             }
             let under = arena.solids.iter().chain(props.iter().map(|prop| &prop.solid));
+            // Thin ice lies between what it is frozen to.
             let stands = prop.solid.min.y == 0
+                || prop.kind == PropKind::Crust && prop.solid.max.y == 0
                 || under.into_iter().any(|under| under.max.y == prop.solid.min.y && prop.solid.overlaps_from_above(under));
             if !stands {
                 wrong.push(format!("{prop:?} hangs in the air"));

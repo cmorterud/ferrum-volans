@@ -6,6 +6,7 @@
 
 pub mod colony;
 pub mod fx;
+pub mod glacier;
 pub mod heavens;
 pub mod ice;
 pub mod impacts;
@@ -45,7 +46,7 @@ impl Plugin for ArtPlugin {
             "models/mech.glb" "models/parts.glb" "models/great.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/refinery.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
-            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/clouds.wesl"
+            "shaders/dusk.wesl" "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/clouds.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -65,6 +66,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
             MaterialPlugin::<places::refinery::CloudMaterial>::default(),
+            MaterialPlugin::<places::glacier::DuskMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()

@@ -72,6 +72,10 @@ pub enum Sound {
     /// Thin ice: a crack that runs away through it, and a plate of it giving way.
     IceCrack,
     IceBreak,
+    /// A beam cannon letting go, what it burns boiling away, and the barrel venting after it.
+    Ray,
+    Sear,
+    Vent,
 }
 
 /// How one kind of sound behaves in the mix.
@@ -153,6 +157,9 @@ impl Sound {
         Self::Shock,
         Self::IceCrack,
         Self::IceBreak,
+        Self::Ray,
+        Self::Sear,
+        Self::Vent,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -176,6 +183,9 @@ impl Sound {
             Self::Round => manner(0.42, 0.03, 6, 0.8),
             Self::SpinUp => manner(0.4, 0.1, 2, 1.5),
             Self::Shell => Manner { dips: Some((0.5, 0.25)), ..manner(1.2, 0.05, 3, 4.5) },
+            Self::Ray => great(1.35, 2, (0.4, 0.6)),
+            Self::Sear => manner(0.5, 0.07, 5, 1.2),
+            Self::Vent => manner(0.4, 0.2, 2, 1.0),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -204,9 +214,15 @@ impl Sound {
     /// How many versions of it there are.
     fn versions(self) -> u32 {
         match self {
-            Self::Missile | Self::Gun | Self::Round | Self::Armor | Self::Blast | Self::Crumple | Self::Step | Self::IceCrack => {
-                5
-            }
+            Self::Missile
+            | Self::Gun
+            | Self::Round
+            | Self::Armor
+            | Self::Blast
+            | Self::Crumple
+            | Self::Step
+            | Self::IceCrack
+            | Self::Sear => 5,
             Self::Cannon
             | Self::Shell
             | Self::QuickBoost
@@ -241,6 +257,9 @@ impl Sound {
             Self::Round => 0.6,
             Self::SpinUp => 0.5,
             Self::Shell => 2.4,
+            Self::Ray => 3.0,
+            Self::Sear => 0.6,
+            Self::Vent => 2.2,
             Self::Armor => 0.9,
             Self::Blast => 1.6,
             Self::BigBlast => 2.4,
@@ -404,6 +423,30 @@ impl Sound {
                     casing.drive(1.0);
                     sheet.lay(&casing, after, level);
                 }
+            }
+            Self::Ray => {
+                // Only the blow of it. The beam goes on by itself (ray.rs).
+                sheet.crack(1.1, 0.014);
+                sheet.tone(1.1, |age| slide(age, 900.0, 38.0, 0.09), (0.002, 0.3), 3.0);
+                sheet.drop(1.9, (135.0, 23.0, 0.14), (0.002, 0.7));
+                sheet.rush(2.0, (6_000.0, 300.0, 0.25), (0.003, 0.5));
+                sheet.rumble(1.2, 0.9);
+                sheet.drive(3.0);
+                sheet.echo(0.24, 0.32);
+            }
+            Self::Sear => {
+                sheet.crack(0.5, 0.006);
+                sheet.rush(1.3, (5_200.0 * tone, 1_300.0, 0.15), (0.01, 0.16));
+                sheet.drop(0.8, (120.0 * tone, 52.0, 0.05), (0.003, 0.1));
+                sheet.crackle(1.2, 240.0, 0.2);
+                sheet.drive(1.7);
+            }
+            Self::Vent => {
+                // Steam under pressure, and the housing ticking as it cools.
+                sheet.crack(0.5, 0.004);
+                sheet.rush(1.1, (7_000.0, 1_500.0, 0.6), (0.03, 0.5));
+                sheet.ring(0.2, 260.0, 7, 0.12);
+                sheet.crackle(0.35, 16.0, 1.2);
             }
             Self::Armor => {
                 sheet.crack(0.6, 0.004);

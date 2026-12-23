@@ -31,7 +31,8 @@ pub const SLOTS: usize = 8;
 /// How many of the slots hold a weapon.
 pub const MOUNTS: usize = 3;
 
-/// What kind of slot an item is made for. Either hand takes any hand weapon.
+/// What kind of slot an item is made for. Either hand takes any hand weapon, and one for both hands
+/// takes up the two of them.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Fits {
     Head,
@@ -40,6 +41,7 @@ pub enum Fits {
     Legs,
     Engines,
     Hand,
+    BothHands,
     Shoulders,
 }
 
@@ -62,21 +64,29 @@ impl Slot {
         }
     }
 
-    pub const fn takes(self) -> Fits {
+    pub const fn takes(self, fits: Fits) -> bool {
         match self {
-            Self::Head => Fits::Head,
-            Self::Torso => Fits::Torso,
-            Self::Arms => Fits::Arms,
-            Self::Legs => Fits::Legs,
-            Self::Engines => Fits::Engines,
-            Self::RightHand | Self::LeftHand => Fits::Hand,
-            Self::Shoulders => Fits::Shoulders,
+            Self::Head => matches!(fits, Fits::Head),
+            Self::Torso => matches!(fits, Fits::Torso),
+            Self::Arms => matches!(fits, Fits::Arms),
+            Self::Legs => matches!(fits, Fits::Legs),
+            Self::Engines => matches!(fits, Fits::Engines),
+            Self::RightHand | Self::LeftHand => matches!(fits, Fits::Hand | Fits::BothHands),
+            Self::Shoulders => matches!(fits, Fits::Shoulders),
+        }
+    }
+
+    pub const fn other_hand(self) -> Option<Self> {
+        match self {
+            Self::RightHand => Some(Self::LeftHand),
+            Self::LeftHand => Some(Self::RightHand),
+            _ => None,
         }
     }
 
     /// Everything that could go here.
     pub fn choices(self) -> impl Iterator<Item = &'static Item> {
-        ITEMS.iter().filter(move |item| item.fits == self.takes())
+        ITEMS.iter().filter(move |item| self.takes(item.fits))
     }
 
     /// Its place among the weapons, in [`crate::Mech::weapons`] and [`Rig::weapons`].
@@ -104,6 +114,8 @@ pub struct Item {
     pub fits: Fits,
     /// How it fires, if it is a weapon.
     pub fires: Option<Weapon>,
+    /// How it fires on the left hand's trigger, if it takes both hands.
+    pub also_fires: Option<Weapon>,
     /// Tons.
     pub weight: i32,
     /// What it changes. A weapon's changes are its own, and a part's are the whole mech's, weapons included.
@@ -161,11 +173,25 @@ impl Loadout {
         &ITEMS[usize::from(self.items[slot as usize])]
     }
 
+    /// Whether one weapon takes up both hands.
+    pub fn two_handed(&self) -> bool {
+        self.get(Slot::RightHand).fits == Fits::BothHands
+    }
+
     /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.
+    /// A weapon for both hands goes in both, and leaves both: the other hand then gets back what
+    /// the default mech holds there.
     pub fn set(&mut self, slot: Slot, id: &str) -> Result<(), Misfit> {
         let place = ITEMS.iter().position(|item| item.id == id).ok_or(Misfit::NoSuchItem)?;
-        if ITEMS[place].fits != slot.takes() {
+        if !slot.takes(ITEMS[place].fits) {
             return Err(Misfit::WrongSlot);
+        }
+        if let Some(other) = slot.other_hand() {
+            if ITEMS[place].fits == Fits::BothHands {
+                self.items[other as usize] = place as u8;
+            } else if self.two_handed() {
+                self.items[other as usize] = Self::default().items[other as usize];
+            }
         }
         self.items[slot as usize] = place as u8;
         Ok(())
@@ -176,12 +202,16 @@ impl Loadout {
     /// # Panics
     /// If it isn't a slot for a weapon.
     pub fn weapon(&self, slot: Slot) -> Weapon {
-        self.get(slot).fires.expect("a slot for a weapon")
+        let item = self.get(slot);
+        let fires = if slot == Slot::LeftHand { item.also_fires.or(item.fires) } else { item.fires };
+        fires.expect("a slot for a weapon")
     }
 
     /// Tons, all together.
     pub fn weight(&self) -> i32 {
-        Slot::ALL.iter().map(|slot| self.get(*slot).weight).sum()
+        // What both hands hold is one thing.
+        let held_twice = if self.two_handed() { self.get(Slot::LeftHand).weight } else { 0 };
+        Slot::ALL.iter().map(|slot| self.get(*slot).weight).sum::<i32>() - held_twice
     }
 
     /// What it all adds up to, starting from the game's own numbers.
@@ -250,6 +280,7 @@ const SLOWED_BY_WEIGHT: &[(&Param, Fp)] = &[
     (&param::cannon_recoil, Fp::ONE),
     (&param::rotary_recoil, Fp::ONE),
     (&param::shell_recoil, Fp::ONE),
+    (&param::beam_recoil, Fp::ONE),
     (&param::walk_speed, Fp::lit("0.5")),
     (&param::boost_speed, Fp::lit("0.5")),
     (&param::quick_speed, Fp::lit("0.5")),

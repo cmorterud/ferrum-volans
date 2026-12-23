@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon, World,
-    fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon,
+    World, fp_int,
 };
 
 fn battle(full: usize, light: usize) -> World {
@@ -53,6 +53,23 @@ fn range(places: &[(i32, i32)]) -> World {
 
 fn hold(buttons: Buttons) -> [Input; 1] {
     [Input { buttons, ..Input::default() }]
+}
+
+#[test]
+fn a_beam_burns_every_enemy_on_its_line_and_no_friend() {
+    let mut world = range(&[(0, -200), (0, -300)]);
+    world.mechs[0].loadout.set(Slot::RightHand, "solstice").unwrap();
+    troop(&mut world, 0).position = Vec3Fp::ints(0, 0, -100);
+    let mut burnt = [0; 5];
+    for _ in 0..200 {
+        world.step(&hold(Buttons::CANNON));
+        for event in &world.events {
+            if let EventKind::Hit { weapon: Weapon::Beam, .. } = event.kind {
+                burnt[event.mech] += 1;
+            }
+        }
+    }
+    assert!(burnt[..3] == [0; 3] && burnt[3] > 0 && burnt[4] > 0, "{burnt:?}");
 }
 
 /// Pins the result, as `determinism.rs` does for a duel.

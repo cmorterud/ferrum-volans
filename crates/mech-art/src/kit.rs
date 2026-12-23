@@ -3,7 +3,7 @@
 //!
 //! mech.glb has the default mech. parts.glb has the pieces of the others, called `millstone/gun_L`:
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
-//! of that name, or is added if there is none. What has no pieces of its own yet is shown as the
+//! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way. What has no pieces of its own yet is shown as the
 //! default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use bevy::prelude::*;
@@ -59,6 +59,8 @@ pub(crate) struct Wanted {
 /// What the hands of the default mech hold. A weapon without a model of its own looks like the
 /// second one, which has barrels, in either hand.
 const HELD: [&str; 3] = ["lance", "rotary", "barrels"];
+/// The main piece of a weapon that takes both hands.
+pub(crate) const GREAT: &str = "great";
 
 impl Kit {
     fn hand(&self, left: bool) -> &'static str {
@@ -92,9 +94,13 @@ impl Kit {
             .clone()
             .map(|(model, _, name)| Wanted { own: true, model: model.into(), name: name.into(), build: AS_IT_IS })
             .collect();
+        let both = fitted.clone().any(|(_, _, name)| name == GREAT);
         for name in default {
             let ((base, left), item) = (split(name), self.item(name));
             let held = HELD.contains(&base);
+            if held && both {
+                continue;
+            }
             // A weapon has pieces of its own number and kind, and a body part only takes the place of others.
             if fitted.clone().any(|(_, its, new)| its == item && (new == name || held && split(new).1 == left)) {
                 continue;
@@ -138,7 +144,9 @@ mod tests {
     use super::*;
 
     const MECH: [&str; 9] = ["torso", "thigh_R", "engine_L", "hand_R", "lance_R", "hand_L", "rotary_L", "barrels_L", "rack_R"];
-    const PARTS: [&str; 9] = [
+    const PARTS: [&str; 11] = [
+        "solstice/great",
+        "solstice/jaw0",
         "hand_R",
         "millstone/gun_R",
         "millstone/barrels_R",
@@ -178,6 +186,12 @@ mod tests {
         assert_eq!(own, ["millstone/barrels_L", "millstone/gun_L"]);
         let rotary = all.iter().find(|piece| piece.name == "rotary_R").unwrap();
         assert_eq!(rotary.model, "rotary_L");
+    }
+
+    #[test]
+    fn a_weapon_for_both_hands_is_there_once_and_leaves_no_other() {
+        let all = made(&Kit { right_hand: "solstice", left_hand: "solstice", ..default() });
+        assert_eq!(names(&all), ["engine_L", "great", "hand_L", "hand_R", "jaw0", "rack_R", "thigh_R", "torso"]);
     }
 
     #[test]

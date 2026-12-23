@@ -250,11 +250,12 @@ pub(super) fn raise(
     Backdrop {
         stars: None,
         light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 3000.0, ..default() },
+        // One color all round. The engine takes a light's part out of the haze where its shadow falls, and what stands
+        // against the star is dark up to where the shadows end and red behind it.
         haze: Some(DistanceFog {
-            color: Color::linear_rgb(0.03, 0.014, 0.011),
-            directional_light_color: Color::linear_rgb(0.11, 0.03, 0.009),
-            directional_light_exponent: 5.0,
+            color: Color::linear_rgb(0.062, 0.021, 0.011),
             falloff: FogFalloff::Exponential { density: 0.00022 },
+            ..default()
         }),
     }
 }
@@ -372,13 +373,11 @@ impl Site<'_, '_, '_, '_> {
     /// A piece of the works, or one of the colony's black from smoke, and whether there is one.
     fn piece(&mut self, name: &str, stand: Transform, far: bool) -> bool {
         let own = self.scenery.workshop.pieces(name);
-        let smoky = own.is_none();
-        let Some(pieces) = own.or_else(|| self.scenery.workshop.colony_pieces(name)) else { return false };
+        let Some(pieces) = own.or_else(|| self.scenery.workshop.repainted(name, smoked)) else { return false };
         for (mesh, slot) in pieces {
-            let slot = if smoky { smoked(&slot) } else { &slot };
-            let paint = self.paint(slot);
+            let paint = self.paint(&slot);
             let mut piece = self.commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), stand, ChildOf(self.parent)));
-            if far || matches!(slot, "decal" | "lamp" | "heat" | "molten" | "ember") || name.starts_with("deck") {
+            if far || matches!(slot.as_str(), "decal" | "lamp" | "heat" | "molten" | "ember") || name.starts_with("deck") {
                 piece.insert(NotShadowCaster);
             }
             if far {

@@ -29,6 +29,7 @@ const KEYS: &[(KeyCode, Buttons)] = &[
     (KeyCode::KeyX, Buttons::BOOST),
     (KeyCode::KeyQ, Buttons::PLASMA),
     (KeyCode::KeyT, Buttons::SWITCH),
+    (KeyCode::KeyG, Buttons::GATES),
 ];
 
 const MOUSE: &[(MouseButton, Buttons)] = &[(MouseButton::Left, Buttons::CANNON), (MouseButton::Right, Buttons::MISSILES)];
@@ -44,6 +45,7 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::West, Buttons::MISSILES),
     (GamepadButton::North, Buttons::PLASMA),
     (GamepadButton::DPadRight, Buttons::SWITCH),
+    (GamepadButton::DPadLeft, Buttons::GATES),
 ];
 
 #[derive(Resource, Default)]

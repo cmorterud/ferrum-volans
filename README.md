@@ -151,6 +151,12 @@ breathe, and half a second later the blade catches fire.
 - It **heats up** for as long as it burns, and is too hot to hold after ten seconds. Every full mech it cuts cools it by a fifth. Tab puts it
   away in time. One that overheats goes out by itself, and the armor stays open for almost two seconds.
 
+**A blade that ends a mech cuts it in two.** The game plays every strike that could be the last a sixth of a second ahead on a
+copy of the fight. If one of yours is sure to finish somebody, or one of theirs is sure to finish you, time slows down before it
+lands: the camera swings round to the two of you, the blade goes through, and the halves slide apart along exactly that cut. Nothing you
+press in that sixth of a second counts, or it might not come true. Settings, "Finishing cuts", has them at full speed instead.
+Light mechs are always cut at full speed.
+
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
 
@@ -510,6 +516,8 @@ cargo run --release -- --autotest 30 --no-vsync
 `--only-shots` with it draws nothing but those pictures, which is far quicker without a graphics card.
 `--every 2` with it saves one at every second tick, which makes a film of 30 frames a second, and
 `--from 3000` leaves out what comes before that tick.
+`--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
+by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 

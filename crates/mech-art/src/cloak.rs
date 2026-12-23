@@ -637,6 +637,7 @@ pub(crate) fn plugin(app: &mut App) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::slice;
 
     /// A mech reduced to one shoulder, an arm and an engine.
     fn around(going: Vec3, change: Vec3, thrust: f32, time: f32) -> Around {
@@ -689,6 +690,23 @@ pub(crate) mod tests {
         let cut = Cut::of(extras::Cloak::Half, true, &Shape::new(std::iter::once(&shoulder))).unwrap();
         assert_eq!(cut.clasps().count(), 5);
         assert!(cut.pins.iter().all(|pin| pin.x < -1.8 || pin.z > 1.9 || pin.z < -1.9), "{:?}", cut.pins);
+    }
+
+    #[test]
+    fn a_blade_cuts_it_too() {
+        let mut cloak = hung(extras::Cloak::Full);
+        after(&mut cloak, 0.5, Vec3::ZERO, Vec3::ZERO, 0.0);
+        let sheets: Vec<_> = cloak.sheets().collect();
+        assert_eq!(sheets.iter().map(|(left, ..)| *left).collect::<Vec<_>>(), [false, true]);
+        for (_, sheet, (low, high), held) in &sheets {
+            assert!(held.y > high.y - 1.0 && high.y - low.y > 5.0, "{low} {high} {held}");
+            let plane = slice::Plane::new((*low + *high) / 2.0, Vec3::new(0.3, 1.0, 0.0));
+            let [upper, lower] = slice::halve(&[(sheet, false)], &plane).expect("it hangs down on both sides");
+            // Nothing of it is lost, and it has no inside.
+            assert!(upper.face.is_none() && lower.face.is_none() && upper.bounds.1.y > lower.bounds.1.y);
+            let left = slice::triangles(&upper.models[0].1) + slice::triangles(&lower.models[0].1);
+            assert!(left >= slice::triangles(sheet), "{left}");
+        }
     }
 
     #[test]

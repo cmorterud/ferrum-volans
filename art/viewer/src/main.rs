@@ -258,7 +258,8 @@ fn furnish(
     }
     if name.starts_with("sliced") {
         for paint in [LIONFISH, RIVAL, RIVAL] {
-            let (marks, extras) = (Marks::default(), Extras::default());
+            // A cloak is cut like all the rest.
+            let (marks, extras) = (Marks::default(), Extras { cloak: Cloak::Full, ..default() });
             let other = workshop.mech(&mut commands, root, &[paint; ZONES], &Kit::default(), &marks, &extras);
             commands.entity(other).insert(Extra);
         }

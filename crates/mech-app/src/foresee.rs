@@ -143,4 +143,50 @@ mod tests {
             assert!(coming.ticks >= 5, "it is seen only {} ticks ahead", coming.ticks);
         }
     }
+    /// When scripted fights end with a cut, to have pictures of them, and what it costs to look ahead.
+    #[test]
+    #[ignore = "a tool: cargo test -p mech-app --release scripted_fights_end -- --ignored --nocapture"]
+    #[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "it is a stopwatch")]
+    fn when_scripted_fights_end_with_a_cut() {
+        let run = |place: Place| {
+            let mut sim = Sim::new(place, Fight::Duel, default(), &[default(); 2]).fencing(true);
+            let mut controls = Controls::new(true, true);
+            let (mut said, mut spent) = (Vec::new(), Vec::new());
+            for _ in 0..10_800 {
+                let mut inputs = vec![controls.take(&sim.world)];
+                inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+                sim.world.step(&inputs);
+                let from = std::time::Instant::now();
+                let coming = look(&sim, &controls);
+                let took = from.elapsed().as_secs_f64() * 1e3;
+                if took > 0.01 {
+                    spent.push(took);
+                }
+                if let Some(coming) = coming.filter(|coming| coming.ticks == 1) {
+                    said.push((sim.world.tick + 1, coming.cut.victim, coming.cut.strike));
+                }
+            }
+            spent.sort_by(f64::total_cmp);
+            let most = spent.last().copied().unwrap_or_default();
+            println!(
+                "{place:?}: {said:?}, looked {} times, median {:.2} ms, most {most:.2}",
+                spent.len(),
+                spent.get(spent.len() / 2).unwrap_or(&0.0)
+            );
+        };
+        std::thread::scope(|all| {
+            for place in [
+                Place::Colony,
+                Place::Glacier,
+                Place::Refinery,
+                Place::Tether,
+                Place::Forge,
+                Place::Drum,
+                Place::FrozenSea,
+                Place::Shipfall,
+            ] {
+                all.spawn(move || run(place));
+            }
+        });
+    }
 }

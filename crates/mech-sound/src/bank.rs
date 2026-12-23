@@ -302,8 +302,8 @@ impl Sound {
             Self::Slash => Manner { dips: Some((0.7, 0.15)), ..manner(1.0, 0.08, 3, 3.4) },
             Self::Rend => great(1.4, 2, (0.3, 0.45)),
             Self::Hush => great(1.0, 1, (0.45, 0.8)),
-            Self::Sever => great(1.5, 1, (0.2, 0.9)),
-            Self::Part => great(1.0, 1, (0.6, 0.6)),
+            Self::Sever => great(1.7, 1, (0.2, 0.9)),
+            Self::Part => great(0.85, 1, (0.6, 0.6)),
             Self::Clash => great(1.4, 2, (0.3, 0.6)),
             Self::Gutter => manner(0.7, 0.2, 2, 2.2),
             Self::Whip => manner(0.62, 0.05, 3, 3.0),
@@ -746,10 +746,10 @@ impl Sound {
                     let struck = if age < 0.23 { 0.0 } else { hit(after(age), 0.003, 0.5) };
                     2.1 * phase.sine(slide(after(age), 150.0, 29.0, 0.09), RATE) * struck
                 });
-                for (note, level) in [(1_244.0, 0.3), (1_867.0, 0.2), (2_793.0, 0.13), (4_190.0, 0.08)] {
+                for (note, level) in [(1_244.0, 0.17), (1_891.0, 0.13), (2_793.0, 0.09), (4_310.0, 0.06)] {
                     let mut phase = Phase::default();
                     sheet.layer(
-                        |age, _| if age < 0.23 { 0.0 } else { level * phase.sine(note, RATE) * hit(after(age), 0.002, 0.7) },
+                        |age, _| if age < 0.23 { 0.0 } else { level * phase.sine(note, RATE) * hit(after(age), 0.002, 0.45) },
                     );
                 }
                 sheet.drive(2.0);

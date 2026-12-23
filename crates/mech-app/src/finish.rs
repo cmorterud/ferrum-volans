@@ -323,8 +323,13 @@ pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, 
     }
     cut.tick = sim.world.tick;
     time.set_relative_speed(cut.speed());
-    // Whoever strikes is drawn where the blade reaches, and is back where they are by the end.
     let share = cut.staged();
+    // At their speeds a mech is meters further on in each tick. Whoever is cut down waits where the blade goes through.
+    if let Some(shown) = shown.0.get_mut(cut.of.victim).filter(|_| cut.landed.is_none()) {
+        shown.position = shown.position.lerp(cut.of.at, share);
+        shown.velocity *= 1.0 - share;
+    }
+    // Whoever strikes is drawn where the blade reaches, and is back where they are by the end.
     if let Some(shown) = shown.0.get_mut(cut.of.by) {
         shown.position = shown.position.lerp(cut.place(), share);
         shown.velocity *= 1.0 - share;
@@ -446,6 +451,23 @@ mod tests {
                 scene.passes(scene.middle + scene.across * 4.0) < 0.47 && scene.passes(scene.middle - scene.across * 4.0) > 0.53
             );
         }
+    }
+
+    #[test]
+    fn each_of_its_sounds_is_heard_once_and_when_it_is_due() {
+        let of = cut(Strike::Sweep);
+        let scene = Scene::of(&of);
+        let cut = Cut { of, clock: 0.0, ahead: 0.16, landed: None, tick: 0, scene, views: None, heard: 0, room: 1.0 };
+        let mut finish = Finish(Some(cut));
+        assert_eq!((finish.next_sound(), finish.next_sound()), (Some(Sound::Hush), None));
+        let mut heard = Vec::new();
+        for step in 0..200 {
+            let cut = finish.0.as_mut().unwrap();
+            (cut.landed, cut.clock) = (Some(LEAD), LEAD + step as f32 / 60.0);
+            heard.extend(finish.next_sound().map(|sound| (sound, step)));
+        }
+        let [(Sound::Sever, 0), (Sound::Part, parts), (Sound::Destroyed, bursts)] = heard[..] else { panic!("{heard:?}") };
+        assert!((45..=50).contains(&parts) && (105..=115).contains(&bursts), "{parts} {bursts}");
     }
 
     #[test]

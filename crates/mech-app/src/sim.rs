@@ -189,7 +189,7 @@ impl Sim {
     }
 
     /// The same, but if so every bot draws its blade as soon as it can and never puts it away.
-    fn fencing(mut self, so: bool) -> Self {
+    pub(crate) fn fencing(mut self, so: bool) -> Self {
         if so {
             self.world.tuning.blade_endless = mech_sim::Fp::ONE;
             self.bots = std::mem::take(&mut self.bots).into_iter().map(|bot| bot.with_blade(100)).collect();

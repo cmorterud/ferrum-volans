@@ -263,7 +263,7 @@ const WING: i32 = LEVEL + 90;
 const INNER: i32 = 820;
 const OUTER: i32 = 1_400;
 /// Where the head ends, and the shaft to the reactor begins.
-const FACE: i32 = -3_800;
+pub(crate) const FACE: i32 = -3_800;
 
 /// Everything the place is made of. The stern goes first, and the head last.
 pub(crate) const SECTIONS: &[Section] = &[

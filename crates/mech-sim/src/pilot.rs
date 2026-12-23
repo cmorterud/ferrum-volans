@@ -2,7 +2,7 @@
 //! sees, and then from one goal to the next. For tests and for scripted runs.
 
 use crate::bot::Bot;
-use crate::fixtures::{FixtureKind, nearly_on};
+use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec3Fp, angle_of, fp_int, mul, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, forward, look};
@@ -214,36 +214,46 @@ impl Pilot {
         self.burn_to(world, goal, true)
     }
 
-    /// Gathers for the great shot with its eyes on the heart, steps out of the way of what is about to burn, and
-    /// lets go when it is full.
+    /// Dashes astern with its eyes on the heart, holds against the pull of the cannon, and lets go once that is
+    /// full and points where it should.
     fn end_it(&mut self, world: &World) -> Input {
         let (mech, mission) = (&world.mechs[0], world.mission.as_ref().expect("it has the shot"));
         let heart = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart).expect("it has one").muzzle();
-        let off = mech.position - heart;
-        let way = -(off + Vec3Fp::up(fp_int(20)));
-        let most = turn_per_tick(fp_int(150));
-        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), most);
-        let pitch = i32::from(angle_of(way.flat().length(), way.y) as i16);
+        let from = mech.muzzle(Slot::RightHand);
+        let way = heart - from;
+        let angles = |way: Vec3Fp| (yaw_of(way.flat()), i32::from(angle_of(way.flat().length(), way.y) as i16));
+        let (to, points) = (angles(way), angles(mission.shot.way));
+        // Slowly, as a hand does that sees it slip off: half of what is missing on top of where the heart is.
+        let missing = (i32::from(to.0.wrapping_sub(points.0) as i16), to.1 - points.1);
+        let near = missing.0.abs() < 4_000 && missing.1.abs() < 4_000;
+        let (yaw, pitch) = if near { (to.0.wrapping_add((missing.0 / 2) as u16), to.1 + missing.1 / 2) } else { to };
+        let most = turn_per_tick(fp_int(if near { 14 } else { 150 }));
+        self.yaw = turn_toward(self.yaw, yaw, most);
         self.pitch = (i32::from(self.pitch) + (pitch - i32::from(self.pitch)).clamp(-most, most)) as i16;
-        let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
-        if mission.shot.charge < Fp::ONE {
+        let mut input = Input { yaw: self.yaw, pitch: self.pitch, move_forward: -127, ..Input::default() };
+        self.looks_in = self.looks_in.saturating_sub(1);
+        // It takes a moment to see that it is on the heart.
+        let sees = mission.shot.sure > 0 && self.looks_in == 0;
+        if self.looks_in == 0 {
+            self.looks_in = REACTION;
+        }
+        if !(mission.shot.charge == Fp::ONE && sees) {
             input.buttons = input.buttons.with(Slot::RightHand.button());
         }
-        // From side to side, but always in front of it. It looks astern, so its right is toward -x.
-        input.move_right = match off.x {
-            x if x > 90 => 127,
-            x if x < -90 => -127,
-            _ if (world.tick / 100).is_multiple_of(2) => 127,
-            _ => -127,
+        // From side to side as it goes, but always in front of it. It looks astern, so its right is toward -x.
+        let off = mech.position - heart;
+        let aside = off.x / (off.z.abs() / 100).max(Fp::ONE);
+        input.move_right = match aside {
+            x if x > 9 => 127,
+            x if x < -9 => -127,
+            _ if self.stubborn => 0,
+            _ if (world.tick / 70).is_multiple_of(2) => 90,
+            _ => -90,
         };
         if off.y.abs() > 140 {
             input.buttons = input.buttons.with(if off.y < 0 { Buttons::JUMP } else { Buttons::HOVER });
         }
-        self.looks_in = self.looks_in.saturating_sub(1);
-        if !self.stubborn && self.looks_in == 0 && mech.quick_cooldown == 0 && nearly_on(world, 0) {
-            self.looks_in = 50;
-            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
-        }
+        input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
         input
     }
 

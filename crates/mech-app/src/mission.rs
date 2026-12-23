@@ -11,7 +11,7 @@ use crate::hud::small;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
-use mech_sim::{Mission, Objective, Outcome, TICKS_PER_SECOND};
+use mech_sim::{FixtureKind, Mission, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND};
 
 const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
@@ -23,7 +23,7 @@ const NEW: f32 = 3.4;
 /// Seconds from the end of it to the words about that, so that what ended it can be seen.
 const AFTER: f32 = 1.8;
 /// And from a great shot that hit, which is worth a longer look.
-const AFTER_GREAT_SHOT: f32 = 5.0;
+const AFTER_GREAT_SHOT: f32 = 8.0;
 /// Marks on what has to be destroyed. No goal has more.
 const MARKS: usize = 6;
 /// How near the edge of the screen a mark goes, in pixels.
@@ -57,6 +57,15 @@ struct Gathers;
 #[derive(Component)]
 struct Bar;
 
+/// The sight of the great cannon: a ring round what it has to point at, one that closes in on that as it fills,
+/// and a cross where it does point.
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Sight {
+    Ring,
+    Closes,
+    Cross,
+}
+
 /// How much armor the rival has left, where a mission is a duel with one: what holds the bar, and the bar.
 #[derive(Component)]
 struct Foe;
@@ -78,7 +87,7 @@ struct Diamond;
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build)
         .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
-        .add_systems(Update, (tell, gather, weigh, mark).in_set(Draw::Hud));
+        .add_systems(Update, (tell, gather, sight, weigh, mark).in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
@@ -113,7 +122,14 @@ fn build(mut commands: Commands) {
         let track = Node { width: px(420), height: px(12), padding: UiRect::all(px(2)), ..default() };
         let bar = (Bar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(WON));
         let track = (track, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![bar]);
-        all.spawn((Gathers, across(percent(72)), Visibility::Hidden, children![track, words(Piece::Shot, 18.0, PALE)]));
+        all.spawn((Gathers, across(percent(68)), Visibility::Hidden, children![track, words(Piece::Shot, 24.0, PALE)]));
+        let ring = |width: f32| {
+            let node = Node { position_type: PositionType::Absolute, border: UiRect::all(px(width)), ..default() };
+            (Node { border_radius: BorderRadius::MAX, ..node }, BorderColor::all(GOLD), Visibility::Hidden)
+        };
+        all.spawn((Sight::Ring, ring(3.0)));
+        all.spawn((Sight::Closes, ring(1.5)));
+        all.spawn((Sight::Cross, ring(3.0), children![line(CROSS, 3.0), line(3.0, CROSS)]));
         for index in 0..MARKS {
             let place = Node {
                 position_type: PositionType::Absolute,
@@ -138,6 +154,19 @@ fn build(mut commands: Commands) {
         let next = (words(Piece::Next, 20.0, PALE), TextLayout::justify(Justify::Center));
         all.spawn((End, middle, dark, Visibility::Hidden, children![words(Piece::Verdict, 68.0, WON), tally, next]));
     });
+}
+
+/// A line of the sight's cross, through its middle.
+fn line(wide: f32, high: f32) -> impl Bundle {
+    let node = Node {
+        position_type: PositionType::Absolute,
+        width: px(wide),
+        height: px(high),
+        left: px((CROSS - wide) / 2.0 - 3.0),
+        top: px((CROSS - high) / 2.0 - 3.0),
+        ..default()
+    };
+    (node, BackgroundColor(Color::WHITE))
 }
 
 /// Seconds since it ended.
@@ -239,15 +268,24 @@ fn tell(
                 },
             },
             Piece::Shot if running && sim.world.has_great_shot() => {
-                if mission.shot.burning > 0 {
-                    String::new()
+                let shot = &mission.shot;
+                let ready = shot.charge >= 1 && shot.sure > 0 && shot.burning == 0;
+                color.set_if_neq(TextColor(if ready { Color::WHITE } else { GOLD }));
+                let key = |act: Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
+                let (fire, dash) = (key(Act::RightHand, "RT"), key(Act::Dash, "B"));
+                let back = key(Act::Back, "stick back");
+                if shot.burning > 0 {
+                    if shot.hits { String::new() } else { format!("MISSED   hold {fire} again") }
+                } else if !sim.world.stays_ahead() {
+                    format!("hold {dash} + {back} to stay ahead of it")
                 } else if !sim.world.lined_up() {
                     "get straight in front of its shaft".into()
-                } else if mission.shot.charge >= 1 {
-                    "LET GO TO FIRE".into()
+                } else if shot.charge < 1 {
+                    format!("hold {fire}, and hold the sight on its heart")
+                } else if shot.sure > 0 {
+                    format!("LET GO OF {fire}")
                 } else {
-                    let key = bindings.label(Act::RightHand).unwrap_or("the right hand's key");
-                    format!("hold {}", if controls.on_pad { "RT" } else { key })
+                    "BRING THE SIGHT BACK TO ITS HEART".into()
                 }
             }
             Piece::Verdict if over => {
@@ -280,6 +318,53 @@ fn gather(
         node.width = width;
     }
     color.set_if_neq(BackgroundColor(if shot.charge >= 1 { Color::WHITE } else { WON }));
+}
+
+/// How wide the cross of the sight is, in pixels.
+const CROSS: f32 = 38.0;
+
+/// The sight of the great cannon.
+fn sight(
+    sim: Res<Sim>,
+    camera: Single<(&Camera, &Transform, &Projection), With<ChaseCamera>>,
+    mut parts: Query<(&Sight, &mut Node, &mut BorderColor, &mut Visibility)>,
+) {
+    let mission = sim.world.mission.as_ref().filter(|mission| sim.world.has_great_shot() && mission.shot.burning == 0);
+    let heart = mission.and_then(|mission| mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart));
+    let (camera, view, projection) = *camera;
+    let lens = if let Projection::Perspective(lens) = projection { Some((lens.fov / 2.0).tan()) } else { None };
+    let all = mission.zip(heart).zip(camera.logical_viewport_size().zip(lens));
+    let Some(((mission, heart), (size, slope))) = all else {
+        parts.iter_mut().for_each(|(_, _, _, mut visibility)| _ = visibility.set_if_neq(Visibility::Hidden));
+        return;
+    };
+    let shot = &mission.shot;
+    let (heart, me) = (vec3(heart.muzzle()), vec3(sim.player().muzzle(Slot::RightHand)));
+    let far = heart.distance(me);
+    let points = me + vec3(shot.way) * far;
+    // As wide as what it still hits.
+    let near_enough = NEAR_ENOUGH.to_num::<f32>() * far / heart.distance(view.translation).max(1.0) / slope * size.y;
+    let (full, sure) = (shot.charge.to_num::<f32>(), shot.sure > 0);
+    let ready = full >= 1.0 && sure;
+    for (part, mut node, mut border, mut visibility) in &mut parts {
+        let (place, wide) = match part {
+            Sight::Ring => (heart, near_enough),
+            Sight::Closes => (heart, near_enough * (1.0 + 2.2 * (1.0 - full))),
+            Sight::Cross => (points, CROSS),
+        };
+        let ahead = (place - view.translation).dot(*view.forward()) > 0.0;
+        visibility.set_if_neq(if ahead { Visibility::Inherited } else { Visibility::Hidden });
+        let at = on_edge(view, place, slope, size) - wide / 2.0;
+        let to = Node { left: px(at.x), top: px(at.y), width: px(wide), height: px(wide), ..node.clone() };
+        node.set_if_neq(to);
+        let color = match part {
+            _ if ready => Color::WHITE,
+            Sight::Closes => WON.with_alpha(0.7),
+            _ if sure => WON,
+            _ => GOLD,
+        };
+        border.set_if_neq(BorderColor::all(color));
+    }
 }
 
 /// The bar of the rival.
@@ -328,6 +413,8 @@ fn mark(
                 None => Vec3::new(0.0, 60.0, z as f32),
             }),
             Some(Objective::Take(_)) => goals.extend(sim.world.great_cannon().map(vec3)),
+            // The sight is there.
+            Some(Objective::Destroy(_)) if sim.world.has_great_shot() && sim.world.lined_up() => {}
             Some(Objective::Destroy(kind)) => {
                 let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
                 goals.extend(left.map(|fixture| vec3(fixture.muzzle())));

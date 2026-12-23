@@ -1,12 +1,13 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
+use crate::aces;
 use crate::design::{self, Designs};
 use crate::{Options, controls::Controls};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop,
+    Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Surge, TICKS_PER_SECOND, Troop,
     Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
@@ -156,6 +157,20 @@ impl Sim {
         self
     }
 
+    /// The same with this ace in the bot's place, who has been beaten so many times before. Only in a duel.
+    pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
+        if let (Some(ace), Fight::Duel) = (ace, self.fight) {
+            self.world.cast(1, ace, &aces::loadouts(ace), beaten);
+            self.before.clone_from(&self.world.mechs);
+        }
+        self
+    }
+
+    /// The ace who is there in the bot's place, and how often they have been beaten.
+    pub fn ace(&self) -> Option<(Ace, u32)> {
+        self.world.rival(self.fight.lead(1)).map(|rival| (rival.ace, rival.beaten))
+    }
+
     /// Takes effect at once, in the middle of a fight too. Only a duel has levels: in a battle and in a mission
     /// everybody plays as well as they can.
     pub fn set_level(&mut self, level: Level) {
@@ -177,7 +192,12 @@ impl Sim {
     pub fn restart(&mut self) {
         let leads = [0, 1].map(|side| self.world.mechs.get(self.fight.lead(side)));
         let loadouts: Vec<Loadout> = leads.into_iter().flatten().map(|mech| mech.loadout).collect();
-        *self = Self::new(self.place(), self.fight, self.world.tuning, &loadouts).at(self.level);
+        self.start_over(&loadouts);
+    }
+
+    fn start_over(&mut self, loadouts: &[Loadout]) {
+        let (ace, beaten) = self.ace().unzip();
+        *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level).against(ace, beaten.unwrap_or(0));
     }
 
     /// Whether it was lost with a goal behind the player to go on from.
@@ -256,12 +276,15 @@ impl Sim {
         self.fight == Fight::Roam
     }
 
-    /// Starts over with these loadouts, unless the mechs have them already. Says whether it did.
+    /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
+    /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
         let lead = |side: usize| self.world.mechs.get(self.fight.lead(side));
-        let changed = loadouts.iter().enumerate().any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
+        let sides = if self.ace().is_some() { 1 } else { loadouts.len() };
+        let mut sides = loadouts.iter().enumerate().take(sides);
+        let changed = sides.any(|(side, loadout)| lead(side).is_some_and(|mech| mech.loadout != *loadout));
         if changed {
-            *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level);
+            self.start_over(loadouts);
         }
         changed
     }
@@ -299,7 +322,9 @@ pub fn plugin(app: &mut App) {
     let most = Duration::from_millis(100);
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
-        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts()).at(options.level.unwrap_or(Level::Hard)),
+        Sim::new(options.arena, options.fight, Tuning::default(), &designs.loadouts())
+            .at(options.level.unwrap_or(Level::Hard))
+            .against(options.ace, 0),
     )
     .insert_resource(designs)
     .init_resource::<Shown>()

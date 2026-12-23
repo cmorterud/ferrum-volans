@@ -734,6 +734,11 @@ fn pose(
                     body.flash = 0.6;
                     places::refinery::strike(fx, shown.position, &mut spray.dice);
                 }
+                // The rest of it leaves in one piece.
+                EventKind::Withdrew { .. } => {
+                    body.flash = 0.6;
+                    fx.explosion(shown.position + Vec3::Y * 12.0, 15.0, &mut spray.dice);
+                }
                 EventKind::Destroyed { .. } => {
                     fx.explosion(shown.position + Vec3::Y * 9.0, 24.0, &mut spray.dice);
                     for _ in 0..4 {
@@ -744,7 +749,7 @@ fn pose(
                 _ => {}
             }
         }
-        *present = mech.alive();
+        *present = sim.world.is_there(*index);
         if !*present {
             // Whatever comes back is a new machine.
             *act = Act::default();

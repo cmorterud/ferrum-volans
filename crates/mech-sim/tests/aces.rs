@@ -1,0 +1,355 @@
+//! Named rivals: that each of them fights in their own way, can be beaten in each of their mechs and on every
+//! level, and gets away and comes back when they are.
+#![allow(clippy::float_arithmetic)]
+
+use mech_sim::{Ace, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Place, Slot, Tuning, Vec3Fp, World, fp_int};
+use std::f64::consts::{PI, TAU};
+use std::path::PathBuf;
+
+/// What an ace flies, from the files that the game reads.
+fn forms(ace: Ace) -> Vec<Loadout> {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../designs/aces");
+    let read = |number: u32| {
+        let text = std::fs::read_to_string(folder.join(format!("{}-{number}.toml", ace.id()))).ok()?;
+        let parts = text.split_once("[parts]").expect("it has parts").1;
+        let mut made = Loadout::default();
+        for line in parts.lines().skip(1).take_while(|line| !line.starts_with('[')).filter(|line| !line.is_empty()) {
+            let (slot, item) = line.split_once(" = ").expect("a slot and what is in it");
+            let slot = Slot::ALL.into_iter().find(|known| known.id() == slot).expect("a slot");
+            made.set(slot, item.trim_matches('"')).unwrap_or_else(|why| panic!("{item}: {why:?}"));
+        }
+        Some(made)
+    };
+    (1..).map_while(read).collect()
+}
+
+/// What a fight against somebody looks like, all in all.
+#[derive(Default, Clone, Copy, Debug)]
+struct Look {
+    seconds: f64,
+    /// How often the player beat the ace, and the other way round.
+    won: f64,
+    lost: f64,
+    /// Seconds that the ace was in the fight, and the sums over them of how far away and how high up they were.
+    there: f64,
+    away: f64,
+    high: f64,
+    /// Radians that the ace went round the player, one way or the other, and the same with the ways set against
+    /// each other, ten seconds at a time.
+    round: f64,
+    round_one_way: f64,
+    burns: f64,
+}
+
+impl Look {
+    fn and(self, other: Self) -> Self {
+        Self {
+            seconds: self.seconds + other.seconds,
+            won: self.won + other.won,
+            lost: self.lost + other.lost,
+            there: self.there + other.there,
+            away: self.away + other.away,
+            high: self.high + other.high,
+            round: self.round + other.round,
+            round_one_way: self.round_one_way + other.round_one_way,
+            burns: self.burns + other.burns,
+        }
+    }
+
+    fn share_won(&self) -> f64 {
+        self.won / (self.won + self.lost).max(1.0)
+    }
+
+    /// Metres between the two.
+    fn distance(&self) -> f64 {
+        self.away / self.there
+    }
+
+    /// How much of the way round the player was all one way.
+    fn circles(&self) -> f64 {
+        self.round_one_way / self.round
+    }
+
+    /// Launches a minute.
+    fn charges(&self) -> f64 {
+        self.burns * 60.0 / self.seconds
+    }
+}
+
+/// Somebody who plays about as well as a person who forgets one of the weapons, against a bot in this mech, or
+/// against this ace, who stays in this one however often they are beaten.
+fn fight(ace: Option<Ace>, made: Loadout, level: Level, place: Place, seed: u32, seconds: u32) -> Look {
+    watch(ace, made, level, place, seed, seconds, |_| {})
+}
+
+/// The same, with a look at every tick of it.
+fn watch(
+    ace: Option<Ace>,
+    made: Loadout,
+    level: Level,
+    place: Place,
+    seed: u32,
+    seconds: u32,
+    mut each: impl FnMut(&World),
+) -> Look {
+    let mut world = World::with_loadouts(place.arena(), Tuning::default(), &[Loadout::default(), made]);
+    if let Some(ace) = ace {
+        world.cast(1, ace, &[made], 0);
+    }
+    world.set_level(1, level);
+    let mut bots = [Bot::new(seed, world.mechs[0].aim_yaw), Bot::new(seed + 77, world.mechs[1].aim_yaw)];
+    let mut look = Look { seconds: f64::from(seconds), ..Look::default() };
+    // Where the ace was seen last, and how far round they went one way in these ten seconds.
+    let (mut seen, mut turn) = (None, 0.0);
+    for tick in 0..seconds * 60 {
+        let mut inputs = [0, 1].map(|index| bots[index].think(&world, index));
+        inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+        world.step(&inputs);
+        each(&world);
+        for event in world.events.iter().filter(|event| event.mech == 1) {
+            look.burns += f64::from(u8::from(matches!(event.kind, EventKind::Afterburner { .. })));
+        }
+        let [me, other] = [&world.mechs[0], &world.mechs[1]];
+        if !(me.alive() && other.alive()) {
+            seen = None;
+            continue;
+        }
+        let gap = other.position - me.position;
+        let (x, z) = (gap.x.to_num::<f64>(), gap.z.to_num::<f64>());
+        look.there += 1.0 / 60.0;
+        look.away += gap.length().to_num::<f64>() / 60.0;
+        look.high += other.position.y.to_num::<f64>() / 60.0;
+        // By the quarter of a second, or a dodge would count as going round.
+        if tick % 15 == 0 {
+            let now = z.atan2(x);
+            if let Some(last) = seen.replace(now) {
+                let turned: f64 = now - last;
+                let turned = (turned + PI).rem_euclid(TAU) - PI;
+                look.round += turned.abs();
+                turn += turned;
+            }
+        }
+        if tick % 600 == 0 {
+            look.round_one_way += std::mem::take(&mut turn).abs();
+        }
+    }
+    (look.won, look.lost) = (f64::from(world.mechs[0].kills), f64::from(world.mechs[1].kills));
+    look
+}
+
+fn fights(ace: Option<Ace>, made: Loadout, level: Level, count: u32, seconds: u32) -> Look {
+    std::thread::scope(|scope| {
+        let running: Vec<_> =
+            (0..count).map(|seed| scope.spawn(move || fight(ace, made, level, Place::Colony, seed * 13 + 1, seconds))).collect();
+        running.into_iter().map(|one| one.join().unwrap()).fold(Look::default(), Look::and)
+    })
+}
+
+/// Only what they are doing and not whose, so that a table isn't needed to see that they differ.
+#[test]
+fn each_ace_fights_in_a_way_of_their_own() {
+    let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 12, 90);
+    let bot = of(None, Loadout::default());
+    let [marrow, odile] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
+    let told = format!("bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}");
+    // Made of the same parts, so that it is all in how they fight.
+    assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
+    assert!(marrow.distance() < bot.distance() && bot.distance() * 1.2 < odile.distance(), "{told}");
+    assert!(odile.circles() > bot.circles() * 1.2 && odile.circles() > marrow.circles() * 1.2, "{told}");
+}
+
+#[test]
+fn every_ace_can_be_beaten_in_every_mech_and_wins_some() {
+    for ace in Ace::ALL {
+        for (index, made) in forms(ace).into_iter().enumerate() {
+            let [easy, normal, hard] = Level::ALL.map(|level| fights(Some(ace), made, level, 8, 120));
+            let shares = [easy, normal, hard].map(|look| look.share_won());
+            let told = format!("{} {}: the player wins {shares:.2?}", ace.id(), index + 1);
+            assert!(shares[0] > 0.45 && shares[1] > 0.3 && shares[2] > 0.15, "{told}");
+            assert!(shares[0] > shares[2] && shares[2] < 0.8, "{told}");
+            assert!(normal.lost > 0.0, "{told}");
+        }
+    }
+}
+
+fn duel(ace: Ace, beaten: u32) -> World {
+    let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+    world.cast(1, ace, &forms(ace), beaten);
+    world
+}
+
+/// Steps with nobody doing anything until something happens to the ace, and says what and after how long.
+fn until(world: &mut World, wanted: impl Fn(&EventKind) -> bool) -> u32 {
+    for tick in 1..2_000 {
+        world.step(&[Input::default(); 2]);
+        if world.events.iter().any(|event| event.mech == 1 && wanted(&event.kind)) {
+            return tick;
+        }
+    }
+    panic!("it never happened")
+}
+
+#[test]
+fn an_ace_drops_in_gets_away_when_beaten_and_comes_back_in_another_mech() {
+    let mut world = duel(Ace::Marrow, 0);
+    let mechs = forms(Ace::Marrow);
+    assert_eq!(world.mechs[1].loadout, mechs[0]);
+    assert!(world.mechs[1].position.y > 100);
+    let falls = until(&mut world, |event| matches!(event, EventKind::Landed { .. }));
+    assert!((60..150).contains(&falls), "{falls}");
+    assert_eq!(world.mechs[1].position.y, 0);
+    assert_eq!(world.mechs[1].armor, world.tuning_of(1).armor_max, "landing doesn't hurt");
+
+    for round in 1..=4 {
+        world.mechs[1].armor = Fp::DELTA;
+        world.mechs[0].armor = fp_int(2_000);
+        // Something of the player's hits them.
+        world.projectiles.clear();
+        let at = world.mechs[1].position;
+        world.mechs[0].position = at + Vec3Fp::ints(0, 0, 60);
+        (world.mechs[0].aim_yaw, world.mechs[0].body_yaw) = (0, 0);
+        let kills = world.mechs[0].kills;
+        for _ in 0..240 {
+            world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }, Input::default()]);
+            if !world.mechs[1].alive() {
+                break;
+            }
+        }
+        assert!(world.events.iter().any(|event| event.kind == EventKind::Withdrew { by: 0 }), "{:?}", world.events);
+        assert_eq!((world.mechs[0].kills, world.rival(1).unwrap().beaten), (kills + 1, round));
+        assert!(world.is_leaving(1));
+        let mut seen = 0;
+        while world.is_leaving(1) {
+            world.step(&[Input::default(); 2]);
+            seen += 1;
+        }
+        assert!(seen > 100 && world.mechs[1].position.y > 150, "{seen} {:?}", world.mechs[1].position);
+        until(&mut world, |event| matches!(event, EventKind::Respawned));
+        assert!(!world.is_leaving(1) && world.mechs[1].alive());
+        assert_eq!(world.mechs[1].loadout, mechs[round as usize % mechs.len()]);
+        assert_eq!(world.mechs[1].armor, world.tuning_of(1).armor_max);
+    }
+}
+
+#[test]
+fn an_ace_starts_in_the_mech_after_the_last_one_they_were_beaten_in() {
+    let mechs = forms(Ace::Odile);
+    for beaten in 0..7 {
+        assert_eq!(duel(Ace::Odile, beaten).mechs[1].loadout, mechs[beaten as usize % mechs.len()]);
+    }
+}
+
+#[test]
+fn an_ace_holds_their_fire_until_they_have_arrived() {
+    for ace in Ace::ALL {
+        let mut world = duel(ace, 0);
+        let mut bot = Bot::new(3, 0x8000);
+        while world.rival(1).unwrap().arrives > 0 {
+            let input = bot.think(&world, 1);
+            world.step(&[Input::default(), input]);
+            assert!(world.projectiles.is_empty() && world.beams.is_empty());
+        }
+        assert!(world.mechs[1].grounded || world.mechs[1].position.y < 60);
+    }
+}
+
+/// Everywhere that a duel can be fought, there and back several times.
+#[test]
+fn aces_fight_everywhere() {
+    std::thread::scope(|scope| {
+        for place in Place::ALL {
+            for ace in Ace::ALL {
+                scope.spawn(move || {
+                    let mut world = World::new(place.arena(), Tuning::default(), 2);
+                    world.cast(1, ace, &forms(ace), 0);
+                    let mut bots = [0, 1].map(|index| Bot::new(index as u32 + 5, world.mechs[index].aim_yaw));
+                    for _ in 0..180 * 60 {
+                        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+                        world.step(&inputs);
+                    }
+                    let kills = [0, 1].map(|index| world.mechs[index].kills);
+                    assert!(kills[0] + kills[1] > 0, "{} at {}: nothing came of it", ace.id(), place.name());
+                    assert!(world.rival(1).unwrap().beaten >= u32::from(kills[0]));
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
+    let play = |ace: Ace, beaten: u32| {
+        let mut world = duel(ace, beaten);
+        let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
+        for _ in 0..3_600 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+        }
+        format!("{:016x}", world.checksum())
+    };
+    assert_eq!(play(Ace::Marrow, 0), play(Ace::Marrow, 0));
+    assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
+    // On every machine. A new number is fine once it is known why it moved.
+    assert_eq!([play(Ace::Marrow, 0), play(Ace::Odile, 0)], ["73f5068860426df3", "f0800800edb0ad66"]);
+}
+
+/// `cargo test --release -p mech-sim --test aces -- --ignored --nocapture`, with ONLY=marrow for one, and
+/// PLAIN=1 to see what the bot would make of the same mechs.
+#[test]
+#[ignore = "prints how a player fares against each ace in each mech, to tune by"]
+fn aces_table() {
+    println!("            level   player wins   a minute: beats, is beaten   metres away   high   one way round   charges");
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let count = std::env::var("COUNT").map_or(16, |count| count.parse().unwrap());
+    let standard = [("the bot".to_string(), None, Loadout::default())];
+    let aces = Ace::ALL.into_iter().filter(|ace| only.is_empty() || only == ace.id()).flat_map(|ace| {
+        let forms = forms(ace).into_iter().enumerate();
+        forms.flat_map(move |(index, made)| {
+            let name = format!("{} {}", ace.id(), index + 1);
+            let plain = std::env::var("PLAIN").is_ok().then(|| ("  as a bot".into(), None, made));
+            std::iter::once((name, Some(ace), made)).chain(plain)
+        })
+    });
+    for (name, ace, made) in standard.into_iter().chain(aces) {
+        for level in Level::ALL {
+            let look = fights(ace, made, level, count, 180);
+            let minutes = look.seconds / 60.0;
+            println!(
+                "{name:11} {:7} {:5.0}% {:16.2} {:5.2} {:20.0} {:7.0} {:9.0}% {:13.1}",
+                level.name(),
+                look.share_won() * 100.0,
+                look.won / minutes,
+                look.lost / minutes,
+                look.distance(),
+                look.high / look.there,
+                100.0 * look.circles(),
+                look.charges(),
+            );
+        }
+    }
+}
+
+/// The same for what the damage of each side comes from.
+#[test]
+#[ignore = "prints which weapons do the damage, to tune by"]
+fn damage_table() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for ace in Ace::ALL.into_iter().filter(|ace| only.is_empty() || only == ace.id()) {
+        for (index, made) in forms(ace).into_iter().enumerate() {
+            let mut dealt = [const { std::collections::BTreeMap::<String, f64>::new() }; 2];
+            for seed in 0..6 {
+                watch(Some(ace), made, Level::Normal, Place::Colony, seed * 13 + 1, 180, |world| {
+                    for event in &world.events {
+                        let (by, what, damage) = match event.kind {
+                            EventKind::Hit { weapon, damage, by, .. } => (by, format!("{weapon:?}"), damage),
+                            EventKind::Blasted { damage, by } => (by, "blast".into(), damage),
+                            _ => continue,
+                        };
+                        *dealt[by].entry(what).or_default() += damage.to_num::<f64>() / 18.0;
+                    }
+                });
+            }
+            println!("{} {}: dealt a minute {:.0?}, taken {:.0?}", ace.id(), index + 1, dealt[1], dealt[0]);
+        }
+    }
+}

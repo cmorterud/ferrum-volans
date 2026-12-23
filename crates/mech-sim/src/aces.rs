@@ -1,0 +1,161 @@
+//! Named rivals: who is at the controls of a mech, and what happens when they are beaten. An ace isn't
+//! destroyed. They get away on their engines, trailing smoke, and come back in another machine.
+//!
+//! How each of them fights is in `style`. What their mechs are made of is up to whoever puts them in a fight.
+
+use crate::loadout::Loadout;
+use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
+use crate::mech::Mech;
+use crate::world::{Checksum, World};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ace {
+    /// Comes straight at whoever it is, and through them, and has to turn round after that.
+    Marrow,
+    /// Goes round and round a long way off, always the same way, and gives ground to whoever comes close.
+    Odile,
+}
+
+impl Ace {
+    pub const ALL: [Self; 2] = [Self::Marrow, Self::Odile];
+
+    /// What picks it, in a file or on the command line. What it is called on the screen is on its mech.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Marrow => "marrow",
+            Self::Odile => "odile",
+        }
+    }
+
+    pub fn named(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|ace| ace.id() == id)
+    }
+}
+
+/// An ace in a fight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rival {
+    pub ace: Ace,
+    /// Which mech they have, by its place in [`World::mechs`].
+    pub mech: usize,
+    /// What they come in, one after another, and then from the first again.
+    forms: Vec<Loadout>,
+    /// How often they have been beaten, earlier fights included.
+    pub beaten: u32,
+    /// Ticks until they have finished arriving. Until then they hold their fire.
+    pub arrives: u16,
+}
+
+impl Rival {
+    /// Which of their mechs they are in, or are coming back in.
+    pub fn form(&self) -> usize {
+        self.beaten as usize % self.forms.len()
+    }
+
+    pub(crate) fn loadout(&self) -> Loadout {
+        self.forms[self.form()]
+    }
+
+    pub(crate) fn add_to(&self, sum: &mut Checksum) {
+        let Self { ace, mech, forms, beaten, arrives } = self;
+        for value in [*ace as i64, *mech as i64, i64::from(*beaten), i64::from(*arrives)] {
+            sum.add(value);
+        }
+        forms.iter().for_each(|form| sum.loadout(form));
+    }
+}
+
+/// Ticks that a beaten ace can be seen getting away, and until they are back.
+const LEAVES: u16 = 150;
+const RETURNS: u16 = 330;
+/// They come down from this high, this fast, and take so long over it and what comes after.
+const DROP: Fp = fp_int(150);
+const FALLS: Fp = fp_int(80);
+const ARRIVAL: u16 = 170;
+
+impl World {
+    /// Puts an ace at the controls of a mech, which becomes the next of `forms` that they haven't been beaten in.
+    /// For before the first step.
+    ///
+    /// # Panics
+    /// If there are no forms, or no such mech.
+    pub fn cast(&mut self, mech: usize, ace: Ace, forms: &[Loadout], beaten: u32) {
+        assert!(!forms.is_empty(), "an ace needs a mech");
+        let rival = Rival { ace, mech, forms: forms.to_vec(), beaten, arrives: ARRIVAL };
+        let Mech { position, aim_yaw, .. } = self.mechs[mech];
+        self.mechs[mech] = Mech::with_loadout(position, aim_yaw, &self.tuning, rival.loadout());
+        self.rivals.retain(|other| other.mech != mech);
+        self.rivals.push(rival);
+        self.drop_in(mech);
+    }
+
+    /// The ace who flies this mech, if one does.
+    pub fn rival(&self, mech: usize) -> Option<&Rival> {
+        self.rivals.iter().find(|rival| rival.mech == mech)
+    }
+
+    /// Whether this mech is an ace's that has been beaten and is still to be seen getting away.
+    pub fn is_leaving(&self, mech: usize) -> bool {
+        self.mechs[mech].down_ticks > RETURNS - LEAVES && self.rival(mech).is_some()
+    }
+
+    /// Whether there is a mech to be seen: one that is in the fight, or an ace's on the way out of it.
+    pub fn is_there(&self, mech: usize) -> bool {
+        self.mechs[mech].alive() || self.is_leaving(mech)
+    }
+
+    /// Counts a defeat of an ace, and says how long they stay away. Nothing if nobody known flies this mech.
+    pub(crate) fn beat(&mut self, mech: usize) -> Option<u16> {
+        let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech)?;
+        rival.beaten += 1;
+        rival.arrives = ARRIVAL;
+        Some(RETURNS)
+    }
+
+    /// Whoever was beaten goes up and away from the middle of the fight. Nothing is in their way: they are out of it.
+    pub(crate) fn get_away(&mut self) {
+        const AWAY: Fp = fp_int(190);
+        const UP: Fp = fp_int(170);
+        const THRUST: Fp = fp_int(260);
+        for index in 0..self.rivals.len() {
+            let rival = &mut self.rivals[index];
+            let mech = &mut self.mechs[rival.mech];
+            if mech.alive() {
+                rival.arrives = rival.arrives.saturating_sub(1);
+                continue;
+            }
+            if mech.down_ticks <= RETURNS - LEAVES {
+                (mech.velocity, mech.burn_ticks) = (Vec3Fp::ZERO, 0);
+                continue;
+            }
+            // It falls back for a moment, and then the engines catch.
+            if mech.down_ticks > RETURNS - 25 {
+                continue;
+            }
+            let from_middle = mech.position.flat();
+            let out = if from_middle == Vec2Fp::ZERO { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { from_middle.normalized() };
+            let step = per_tick(THRUST);
+            let flat = mech.velocity.flat().approach(out.scaled(AWAY), step);
+            mech.velocity = Vec3Fp { y: approach(mech.velocity.y, UP, step), ..mech.velocity }.with_flat(flat);
+            mech.position = mech.position + mech.velocity.per_tick();
+            (mech.grounded, mech.burn_ticks, mech.charge) = (false, 30, Fp::ONE);
+            mech.body_yaw = turn_toward(mech.body_yaw, yaw_of(out), 700);
+            (mech.aim_yaw, mech.burn_yaw) = (mech.body_yaw, mech.body_yaw);
+            mech.burn_pitch = angle_of(AWAY, UP) as i16;
+        }
+    }
+
+    /// Lets a mech that stands at its start come down to it from above, if there is nothing over it.
+    pub(crate) fn drop_in(&mut self, mech: usize) {
+        // Without gravity there is no falling.
+        if self.arena.space.is_some() {
+            return;
+        }
+        let at = self.mechs[mech].position;
+        let high = at + Vec3Fp::up(DROP);
+        if self.arena.first_touch(&self.props, high, at + Vec3Fp::up(Fp::ONE) - high).is_none() {
+            let mech = &mut self.mechs[mech];
+            (mech.position, mech.velocity, mech.grounded) = (high, Vec3Fp::up(-FALLS), false);
+        }
+    }
+}

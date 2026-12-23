@@ -2,6 +2,7 @@
 
 use crate::Draw;
 use crate::Options;
+use crate::aces::billing;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
@@ -416,7 +417,8 @@ fn words(
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
-                format!("you {} : {lost} bot", mech.kills)
+                let who = sim.ace().map_or("bot", |(ace, _)| billing(ace).name);
+                format!("you {} : {lost} {who}", mech.kills)
             }
             Piece::WeaponName(slot) => label(mech.loadout.weapon(*slot)).0.into(),
             Piece::Help => help(&mech.loadout, sim.in_space()),

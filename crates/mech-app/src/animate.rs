@@ -538,7 +538,7 @@ fn hold(
 
     Joints {
         at: shown.position,
-        size: if mech.alive() { 1.0 } else { 0.0001 },
+        size: if sim.world.is_there(index) { 1.0 } else { 0.0001 },
         root,
         hips,
         chest,

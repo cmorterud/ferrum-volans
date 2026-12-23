@@ -723,6 +723,11 @@ fn react(
                     combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
                 }
             }
+            EventKind::Withdrew { .. } => {
+                let at = shown.0[event.mech].position + Vec3::Y * 12.0;
+                combat.explode(at, 3.0, Vec3::new(3.0, 1.6, 0.8));
+                combat.flash(at, Vec3::new(1.0, 0.65, 0.35), 5.0e8, 0.6);
+            }
             EventKind::Destroyed { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 9.0;
                 combat.explode(at, 5.0, Vec3::new(3.0, 1.6, 0.8));
@@ -829,7 +834,7 @@ fn burn_and_smoke(
             }
         }
         for (index, (mech, shown)) in sim.world.mechs.iter().zip(&shown.0).enumerate() {
-            if !mech.alive() {
+            if !sim.world.is_there(index) {
                 continue;
             }
             let full: f32 = sim.world.tuning_of(index).armor_max.to_num();

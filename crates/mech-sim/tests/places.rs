@@ -206,17 +206,17 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Shipfall), "178b56ee544e8fb9");
+    assert_eq!(after_two_minutes(Place::Shipfall), "a6c4957c2e486f35");
 }
 
 #[test]
 fn a_fight_on_the_starship_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Headlong), "6325d442725009fd");
+    assert_eq!(after_two_minutes(Place::Headlong), "eaf9d8c421ed066b");
 }
 
 #[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Forge), "590d729cb9d60e9c");
+    assert_eq!(after_two_minutes(Place::Forge), "e915eb13ba01c943");
 }
 
 fn after_two_minutes(place: Place) -> String {
@@ -237,7 +237,7 @@ fn a_fight_in_the_drum_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "670509454aad3edf");
+    assert_eq!(format!("{:016x}", world.checksum()), "ae257ef12a043628");
 }
 
 /// The place is part of the arena, so two worlds in different places are different.
@@ -397,7 +397,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Refinery), "a81f2786c9970883");
+    assert_eq!(after_two_minutes(Place::Refinery), "d0bfe2f63f628650");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.
@@ -526,5 +526,5 @@ fn a_fight_at_the_tether_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "74d3dfe3551b5aad");
+    assert_eq!(format!("{:016x}", world.checksum()), "fcf6c880ffeb09c5");
 }

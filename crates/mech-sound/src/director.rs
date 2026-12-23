@@ -191,6 +191,9 @@ impl Director {
             EventKind::WellTimed => vec![place(Sound::Launch).level(0.7).pitch(1.5)],
             EventKind::EnginesCut => vec![place(Sound::Vent).level(0.7).pitch(0.8)],
             EventKind::HitWall { speed } => vec![place(Sound::Crash).level((0.4 + float(speed) / 250.0).min(1.3))],
+            // They catch with a roar.
+            EventKind::RunsHot => vec![place(Sound::QuickBoost).level(0.45).pitch(0.6)],
+            EventKind::Overheated => vec![place(Sound::Vent).level(1.3).pitch(0.55), place(Sound::Crash).level(0.35).pitch(0.7)],
             EventKind::Burnout => only_mine(Sound::Burnout),
             EventKind::Recovered => only_mine(Sound::Recovered),
             EventKind::LockedOn { target } if target == self.me => vec![Play::here(Sound::LockedBy)],
@@ -279,7 +282,7 @@ impl Director {
             }
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
             // Ten of these a second while it stands in molten metal.
-            EventKind::Burned { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
+            EventKind::Burned { .. } | EventKind::Singed { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
             // From where it went by, sharper the nearer that was.

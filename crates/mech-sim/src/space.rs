@@ -219,7 +219,7 @@ impl Mech {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
         let going = self.velocity;
         if self.quick_ticks > 0 {
-            let speed = tuning.quick_speed.max(self.carried);
+            let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
             self.velocity = toward(going, self.dash_way().scaled(speed), per_tick(tuning.quick_accel));
             return;
         }
@@ -233,7 +233,7 @@ impl Mech {
         }
         let top = if self.braced() {
             tuning.burn_brace_speed
-        } else if self.boosting {
+        } else if self.boosting && !self.overheated {
             tuning.boost_speed
         } else {
             tuning.walk_speed

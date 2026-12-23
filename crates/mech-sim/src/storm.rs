@@ -141,7 +141,7 @@ pub(crate) fn mind_the_edge(world: &World, mech: &Mech, energy_max: Fp, mut inpu
     if arena.deck_under(at, reach).is_some() {
         let across = |metres: i32| arena.deck_under(at + want.scaled(fp_int(metres)), feet + fp_int(50));
         let other_side = want != Vec2Fp::ZERO && (2..=LEAP / 20).any(|part| across(part * 20).is_some());
-        if other_side && full > Fp::lit("0.8") && !mech.burnout {
+        if other_side && full > Fp::lit("0.8") && !mech.engines_out() {
             input.buttons = input.buttons.without(Buttons::AFTERBURNER);
             return climb(world, mech, input);
         }

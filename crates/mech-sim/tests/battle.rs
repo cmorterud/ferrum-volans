@@ -88,7 +88,7 @@ fn a_battle_is_the_same_every_time_and_from_a_copy() {
         its_bots.step(&mut copy);
     }
     assert_eq!(world.checksum(), copy.checksum());
-    assert_eq!(format!("{:016x}", world.checksum()), "39e3c7ac38b4b4ee");
+    assert_eq!(format!("{:016x}", world.checksum()), "7d173ca9d66e08c3");
 }
 
 #[test]

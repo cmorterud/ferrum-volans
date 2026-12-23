@@ -15,6 +15,9 @@ use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
 
+/// Hotter than this it gives its engines a rest.
+const TOO_HOT: Fp = Fp::lit("0.93");
+
 /// What it remembers from tick to tick. Part of the game's state: copy it along with the [`World`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bot {
@@ -271,6 +274,8 @@ impl Bot {
         // A long way off, it comes in on the afterburner.
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
         let from_far = far > range + manner.comes_in;
+        // One launch from here is about what its engines still take.
+        let ready = ready && mech.heat < Fp::lit("0.68");
         if mech.charging {
             if mech.charge < Fp::ONE || mech.full_ticks < self.launch_late {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
@@ -285,6 +290,12 @@ impl Bot {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
             }
         }
+        // Somebody right in its face gets the flame of its engines, and the distance is its own again.
+        let in_my_face = tuning.dash_holds > 0 && far < 45 && self.dash_left == 0 && self.dodge_rest == 0;
+        if in_my_face && sight && spare && !mech.charging && mech.burn_ticks == 0 && self.roll(100) < 12 {
+            self.dash((self.strafe * 40, -127), 26);
+            self.dodge_rest = 50;
+        }
         // Close enough: break out of it to one side, or fly on past and turn round to shoot.
         self.glides = self.glides.saturating_sub(1);
         if mech.gliding && (self.glides == 0 || !sight) {
@@ -293,7 +304,9 @@ impl Bot {
         } else if mech.burn_ticks > 0 {
             input.move_right = 0;
             let passes = far < range + range / 2 && mech.velocity.length() > tuning.glide_from + fp_int(40);
-            if self.goes_past && passes && !mech.fed() {
+            // Nor does it burn on until they go out.
+            let too_hot = mech.heat > TOO_HOT && mech.velocity.length() > tuning.glide_from;
+            if (self.goes_past && passes || too_hot) && !mech.fed() {
                 self.goes_past = false;
                 self.glides = 50 + self.roll(60);
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
@@ -342,7 +355,7 @@ impl Bot {
         }
         // Up against something, or with the tank as good as empty, it lets go.
         let stuck = mech.dash_ticks > 12 && mech.velocity.length() < 40;
-        if stuck || mech.burnout || mech.dash_ticks > 0 && mech.energy < 25 {
+        if stuck || mech.engines_out() || mech.heat > TOO_HOT || mech.dash_ticks > 0 && mech.energy < 25 {
             self.dash_left = 0;
             return;
         }
@@ -372,7 +385,7 @@ impl Bot {
             }
             return;
         }
-        if self.dodge_rest > 0 || world.mechs[me].burnout || !threatened(world, me) {
+        if self.dodge_rest > 0 || world.mechs[me].engines_out() || !threatened(world, me) {
             return;
         }
         // One decision for everything that arrives together.

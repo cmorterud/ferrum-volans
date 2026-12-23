@@ -290,7 +290,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_eq!(play(Ace::Marrow, 0), play(Ace::Marrow, 0));
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
-    assert_eq!([play(Ace::Marrow, 0), play(Ace::Odile, 0)], ["a1bf8caaa0d030a1", "b8c7f8decc29c70c"]);
+    assert_eq!([play(Ace::Marrow, 0), play(Ace::Odile, 0)], ["8b9046e57a9f91c5", "f15eaff464996ac9"]);
 }
 
 /// `cargo test --release -p mech-sim --test aces -- --ignored --nocapture`, with ONLY=marrow for one, and

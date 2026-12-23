@@ -1,7 +1,7 @@
 //! A dash that burns for as long as it is held: how it moves, what it costs, and what it does to the aim.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Buttons, EventKind, Input, Place, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Place, Tuning, Vec3Fp, World, fp_int};
 
 const DASH: Buttons = Buttons::QUICK_BOOST;
 
@@ -341,4 +341,72 @@ fn a_launch_can_be_wound_up_in_a_glide_and_goes_where_it_looks() {
     assert!(slowest > 260.0, "it braced itself: {slowest}");
     let path = go(&mut world, back, 30);
     assert!(path[29].1 < -330.0 && bursts(&world), "{:?}", path[29]);
+}
+
+#[test]
+fn hot_engines_push_harder() {
+    let fastest = |heat: &str| {
+        let mut world = flat(1);
+        world.mechs[0].heat = heat.parse().unwrap();
+        let path = go(&mut world, steer(127, 0, true), 60);
+        assert_eq!(world.mechs[0].runs_hot(&world.tuning), heat != "0");
+        path[59].0
+    };
+    let (cold, hot) = (fastest("0"), fastest("0.6"));
+    assert!((hot / cold - 1.15).abs() < 0.01, "{cold} and {hot}");
+}
+
+#[test]
+fn a_dash_and_two_launches_in_a_row_run_hot_and_burning_on_puts_the_engines_out() {
+    let mut world = flat(1);
+    let look = Input { pitch: 0x0800, ..Input::default() };
+    go(&mut world, Input { buttons: Buttons::QUICK_BOOST, ..steer(0, 127, true) }, 40);
+    let mut hot = None;
+    for launch in 0..4 {
+        world.mechs[0].energy = world.tuning.energy_max;
+        go(&mut world, Input { buttons: CHARGE, ..look }, 56);
+        for _ in 0..85 {
+            go(&mut world, look, 1);
+            let mech = &world.mechs[0];
+            if mech.runs_hot(&world.tuning) {
+                hot = hot.or(Some(launch));
+            }
+            if mech.overheated {
+                assert!(hot.is_some_and(|hot| launch > hot), "hot in {hot:?}, out in {launch}");
+                // In the middle of the launch: dead engines, and all of its speed.
+                assert!(mech.gliding && mech.burn_ticks == 0 && mech.velocity.length() > 300);
+                return;
+            }
+        }
+    }
+    panic!("it never got too hot: {}", world.mechs[0].heat);
+}
+
+#[test]
+fn overheated_engines_neither_dash_nor_launch_until_they_have_cooled() {
+    let mut world = flat(1);
+    world.mechs[0].heat = "0.99".parse().unwrap();
+    // The burst still goes off, and that was the last of it.
+    go(&mut world, steer(0, 127, true), 18);
+    assert!(world.mechs[0].overheated && !world.mechs[0].dashing());
+    let all = Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER);
+    let path = go(&mut world, Input { buttons: all, ..steer(0, 127, false) }, 120);
+    assert!(world.mechs[0].overheated && !world.mechs[0].charging);
+    assert!(path.windows(2).all(|pair| pair[1].1 <= pair[0].1), "nothing pushes it: {path:?}");
+    go(&mut world, Input::default(), 40);
+    assert!(!world.mechs[0].overheated && world.mechs[0].heat < Fp::lit("0.5"));
+    go(&mut world, steer(0, 127, true), 5);
+    assert!(world.mechs[0].dashing());
+}
+
+#[test]
+fn cutting_the_engines_cools_them_down_in_no_time() {
+    let mut world = glide();
+    world.mechs[0].heat = "0.9".parse().unwrap();
+    go(&mut world, Input::default(), 90);
+    assert!(world.mechs[0].gliding && world.mechs[0].heat < Fp::lit("0.4"), "{}", world.mechs[0].heat);
+    let mut world = flat(1);
+    world.mechs[0].heat = "0.9".parse().unwrap();
+    go(&mut world, steer(0, 127, false), 90);
+    assert!(world.mechs[0].heat > Fp::lit("0.7"), "a cruise takes longer: {}", world.mechs[0].heat);
 }

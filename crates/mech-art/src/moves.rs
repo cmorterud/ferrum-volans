@@ -361,6 +361,55 @@ impl Spray {
         }
     }
 
+    /// It is in a jet of fire that blows along `away`: flames lick round it, and sparks are torn off it.
+    pub fn singe(&mut self, m: &Mech, fx: &mut Fx, away: Vec3, hard: f32) {
+        let middle = m.at + Vec3::Y * 9.0;
+        for _ in 0..(16.0 * hard) as u32 {
+            let round = self.dice.ball();
+            let at = middle + round * Vec3::new(4.5, 7.5, 4.5) - away * 2.0;
+            let velocity = self.velocity * 0.7 + away * self.dice.range(16.0, 44.0) + round * 7.0;
+            let life = self.dice.range(0.2, 0.45);
+            fx.puff(Puff {
+                velocity,
+                drag: 2.4,
+                hide: 0.35,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Fire, at, life, Vec2::new(1.0, 3.2), self.burns.fire(1.0))
+            });
+        }
+        for _ in 0..(26.0 * hard) as u32 {
+            let at = middle + self.dice.ball() * Vec3::new(3.5, 7.0, 3.5);
+            let velocity = self.velocity * 0.6 + away * self.dice.range(40.0, 100.0) + self.dice.ball() * 16.0;
+            let life = self.dice.range(0.25, 0.8);
+            let spark = self.puff(Kind::Streak, at, life, Vec2::new(0.12, 0.04), Vec3::new(8.0, 3.4, 0.9));
+            fx.puff(Puff { velocity, drag: 0.9, weight: 18.0, ..spark });
+        }
+    }
+
+    /// One step of engines that have got too hot and gone out: steam boils off them, and a few embers.
+    pub fn boil(&mut self, m: &Mech, fx: &mut Fx) {
+        for (at, way, _) in m.exhausts() {
+            if self.dice.unit() < 0.5 {
+                let velocity = self.velocity * 0.3 + way * self.dice.range(5.0, 12.0) + Vec3::Y * 7.0 + self.dice.ball() * 2.5;
+                let life = self.dice.range(0.7, 1.2);
+                fx.puff(Puff {
+                    velocity,
+                    drag: 1.4,
+                    weight: -4.0,
+                    hide: 0.3,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, at + way * 0.8, life, Vec2::new(0.8, 4.2), Vec3::splat(0.7))
+                });
+            }
+            if self.dice.unit() < 0.3 {
+                let velocity = self.velocity * 0.6 + way * 14.0 + self.dice.ball() * 8.0;
+                let life = self.dice.range(0.3, 0.7);
+                let ember = self.puff(Kind::Streak, at, life, Vec2::new(0.07, 0.02), Vec3::new(8.0, 2.6, 0.5));
+                fx.puff(Puff { velocity, drag: 0.8, weight: 14.0, ..ember });
+            }
+        }
+    }
+
     /// One step of a damaged machine spitting sparks and trailing smoke.
     pub fn sparks(&mut self, m: &Mech, fx: &mut Fx, damage: f32) {
         self.embers(m, fx);

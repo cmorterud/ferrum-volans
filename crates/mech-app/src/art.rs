@@ -613,8 +613,15 @@ impl Act {
         let shoulders = Slot::Shoulders;
         let rolling = mech.loadout.weapon(shoulders) == Weapon::Rocket && mech.weapons[shoulders.mount()].left > 0;
         toward(&mut d.drums, if rolling { 1.0 } else { 0.0 }, 14.0, 2.5, seconds);
-        let white = if mech.runs(CoreKind::Floodtide) { 1.0 } else { 0.7 * f32::from(u8::from(blade.lit())) };
-        toward(&mut d.white, white, 12.0, 2.0, seconds);
+        let whiter = if mech.runs(CoreKind::Floodtide) {
+            1.0
+        } else if mech.runs_hot(&rig.body) {
+            0.45 + 0.4 * smooth(0.6, 1.0, mech.heat.to_num())
+        } else {
+            0.0
+        };
+        let whiter = if blade.lit() { whiter.max(0.7) } else { whiter };
+        toward(&mut d.white, whiter, 12.0, 2.0, seconds);
         // The bolt is thrown back by the shot, waits there, and rams the next slug home.
         d.bolt = (d.bolt - seconds * if d.bolt > 0.85 { 0.35 } else { 3.2 }).max(0.0);
         for (hand, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
@@ -648,7 +655,10 @@ impl Act {
         let steady = working * (1.0 + (keeps - 1.0) * engines.burn);
         d.thrust = if mech.braced() { 0.3 * charge } else { steady + (working + 0.4 * engines.burn - steady) * full };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
-        toward(&mut d.heat, (d.thrust * 0.9).max(d.charge).max(charge).max(engines.burn).min(1.0), 2.2, 0.4, seconds);
+        // The real heat of its engines on top of that, which makes them glow longest.
+        let hot: f32 = if mech.overheated { 1.0 } else { mech.heat.to_num() };
+        let works = (d.thrust * 0.9).max(d.charge).max(charge).max(engines.burn).min(1.0);
+        toward(&mut d.heat, (works * 0.6).max(hot), 2.2, 0.6, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.braced() { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         if lunges {
@@ -659,6 +669,9 @@ impl Act {
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
+        }
+        if mech.overheated {
+            d.shake += 0.15 * hot;
         }
         if firing {
             d.shake += 0.3;
@@ -891,6 +904,12 @@ fn pose(
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
+                // In the flame of somebody else's engines, or thrown back by one.
+                EventKind::Singed { by, .. } | EventKind::Blasted { by, .. } if sim.world.is_mech(by) => {
+                    let way = shown.position - vec3(sim.world.mechs[by].position);
+                    let hard = if matches!(event.kind, EventKind::Blasted { .. }) { 1.0 } else { 0.4 };
+                    spray.singe(&body, fx, way.normalize_or(Vec3::Y), hard);
+                }
                 _ => {}
             }
         }
@@ -903,6 +922,9 @@ fn pose(
                 spray.charge(&body, fx, mech.charge.to_num());
             }
             spray.wake(&body, fx);
+            if mech.overheated {
+                spray.boil(&body, fx);
+            }
             spray.sparks(&body, fx, body.drive.damage);
             let speed = over.xz().length();
             if mech.grounded && speed > 35.0 {

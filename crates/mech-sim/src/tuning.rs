@@ -91,6 +91,23 @@ tuning! {
         glide_turn = "200", "100" ..= "500" by "10" "% of the usual", "GLIDE: how fast it turns to face where you look, and how fast its aim settles";
         glide_regen = "60", "0" ..= "500" by "2" "energy/s", "GLIDE: refill while the engines rest";
         glide_bot = "40", "0" ..= "100" by "5" "%", "GLIDE: how often the bot ends a launch with one";
+        heat_dash = "20", "0" ..= "100" by "1" "% per s", "HEAT: what a held dash adds";
+        heat_quick = "10", "0" ..= "50" by "1" "%", "HEAT: what the burst that a dash begins with adds";
+        heat_burn = "34", "0" ..= "100" by "2" "% per s", "HEAT: what the afterburner adds";
+        heat_cool = "6", "0" ..= "100" by "1" "% per s", "HEAT: what goes while the engines aren't burning";
+        heat_glide = "35", "0" ..= "200" by "5" "% per s", "HEAT: what goes with the engines cut, and no launch being wound up";
+        heat_hot = "60", "10" ..= "100" by "5" "%", "HEAT: from here on the engines run hot and push harder";
+        heat_push = "15", "0" ..= "100" by "1" "%", "HEAT: how much harder that is, for dashes and the afterburner";
+        heat_vent = "22", "5" ..= "200" by "1" "% per s", "HEAT: how fast engines cool that have overheated";
+        heat_back = "45", "0" ..= "95" by "5" "%", "HEAT: overheated engines light again at this much";
+        blast_damage = "260", "0" ..= "2000" by "10" "armor", "EXHAUST: what a full launch does to whoever is right behind it";
+        blast_impact = "55", "0" ..= "500" by "5" "impact", "EXHAUST: how far that goes toward a stagger";
+        blast_push = "130", "0" ..= "400" by "5" "m/s", "EXHAUST: how hard that throws them back";
+        blast_reach = "55", "0" ..= "200" by "5" "m", "EXHAUST: how far behind it is felt. Half of that behind a dash";
+        blast_burn = "360", "0" ..= "2000" by "20" "armor/s", "EXHAUST: what the afterburner's flame does to whoever is in it";
+        blast_shove = "80", "0" ..= "400" by "5" "m/s2", "EXHAUST: how hard the flame pushes them";
+        blast_dash = "45", "0" ..= "200" by "5" "% of that", "EXHAUST: how strong the flame of a dash is";
+        blast_hot = "40", "0" ..= "200" by "5" "%", "EXHAUST: how much stronger all of it is from hot engines";
         dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
     }
     movement {

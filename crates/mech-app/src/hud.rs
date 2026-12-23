@@ -48,6 +48,7 @@ enum Piece {
     Score,
     Energy,
     Charge,
+    Heat,
     Speed,
     Height,
     State,
@@ -113,6 +114,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>) {
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|bars| {
             bars.spawn(bar(Piece::Charge, 8.0, Color::srgb(1.0, 0.55, 0.15)));
             bars.spawn(bar(Piece::Energy, 12.0, Color::WHITE));
+            bars.spawn(bar(Piece::Heat, 5.0, Color::WHITE));
             bars.spawn(bar(Piece::Armor, 12.0, Color::WHITE));
         });
         row.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|column| {
@@ -177,6 +179,20 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     Color::srgb(1.0, 0.55, 0.15)
                 };
             }
+            Piece::Heat => {
+                let heat: f32 = mech.heat.to_num();
+                node.width = percent(heat * 100.0);
+                color.0 = if mech.overheated {
+                    // It blinks.
+                    let lit = (sim.world.tick / 8).is_multiple_of(2);
+                    Color::srgb(1.0, 0.12, 0.08).with_alpha(if lit { 1.0 } else { 0.35 })
+                } else if mech.runs_hot(tuning) {
+                    // From orange to white as it comes close to the end.
+                    Color::srgb(1.0, 0.5, 0.1).mix(&Color::srgb(1.0, 0.95, 0.8), ((heat - 0.6) / 0.35).clamp(0.0, 1.0))
+                } else {
+                    Color::srgb(0.62, 0.3, 0.2)
+                };
+            }
             Piece::Armor => {
                 let left = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
                 node.width = percent(left * 100.0);
@@ -228,6 +244,10 @@ fn words(
                     "CHEST OPEN: HITS HURT MORE"
                 } else if mech.burnout {
                     "BURNOUT"
+                } else if mech.overheated {
+                    "OVERHEATED: ENGINES OUT"
+                } else if mech.heat > 0.85 && (mech.dashing() || mech.burn_ticks > 0) {
+                    "TOO HOT: LET THEM REST"
                 } else if mech.burst_ticks > 0 {
                     "BURST"
                 } else if mech.burn_ticks > 0 {
@@ -246,6 +266,8 @@ fn words(
                     "HOVER"
                 } else if !mech.boosting {
                     "BOOST OFF"
+                } else if mech.runs_hot(&sim.world.tuning_of(PLAYER)) {
+                    "RUNNING HOT"
                 } else {
                     ""
                 };

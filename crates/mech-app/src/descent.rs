@@ -24,6 +24,11 @@ const LAST_SECONDS: f32 = 1.5;
 const SHAFT: f32 = 400.0;
 /// Seconds after that until the air no longer burns.
 const CLEARS_IN: f32 = 6.0;
+/// How fast the air goes by that rubs on a mech, in metres a second. It is far less than the ship's fall, so that
+/// it shows which way the mech flies through it.
+const WIND: f32 = 420.0;
+/// How high the middle of a mech is over its feet.
+const MIDDLE: f32 = 9.0;
 /// Blasts that wait for their turn. No more than this many, however much breaks at once.
 const MOST_BLASTS: usize = 220;
 
@@ -48,7 +53,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Breakup { broke: Vec::new(), last_tick: 0, chunks: default(), blasts: Vec::new(), dice: Dice(59) })
         .init_resource::<Descent>()
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
-        .add_systems(Update, (break_up, go_off, shine, engulf).chain().in_set(Draw::Effects));
+        .add_systems(Update, (break_up, go_off, shine, engulf, rub).chain().in_set(Draw::Effects));
 }
 
 /// The sections of the ship there is, if there is one.
@@ -81,7 +86,7 @@ pub fn mission() -> World {
     World::for_mission(mech_sim::MissionKind::Perigee, default(), default(), default())
 }
 
-fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut breakup: ResMut<Breakup>, mut descent: ResMut<Descent>) {
+fn tell(sim: Res<Sim>, shown: Res<Shown>, fixed: Res<Time<Fixed>>, mut breakup: ResMut<Breakup>, mut descent: ResMut<Descent>) {
     let world = &sim.world;
     let Some((mission, fall)) = world.mission.as_ref().and_then(|mission| Some((mission, mission.fall?))) else {
         if !breakup.broke.is_empty() {
@@ -117,6 +122,10 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut breakup: ResMut<Breakup>, mu
         Some(Outcome::Won) => seconds(mission.ended) / CLEARS_IN,
         _ => 0.0,
     };
+    descent.flyer = world.mechs[0].alive().then(|| {
+        let me = shown.player();
+        (me.position + Vec3::Y * MIDDLE, (Vec3::Z * WIND - me.velocity).normalize_or(Vec3::Z))
+    });
     let [before, now] = &breakup.chunks;
     descent.chunks.clear();
     descent.chunks.extend(
@@ -239,6 +248,70 @@ fn shine(look: Res<Look>, descent: Res<Descent>, mut fx: ResMut<Fx>) {
     if glow > 0.01 {
         fx.glow(blast.middle, 2_200.0 + 1_500.0 * t, Vec3::new(1.5, 0.62, 0.2) * glow);
         fx.glow(blast.middle - Vec3::Z * SHAFT, 900.0, Vec3::new(5.0, 3.6, 2.4) * (-t * 2.2).exp());
+    }
+}
+
+/// Sparks that the air rubs off the mech and off the tusks of the ship, which meet it first and are white with heat.
+fn rub(
+    time: Res<Time>,
+    look: Res<Look>,
+    sim: Res<Sim>,
+    descent: Res<Descent>,
+    mut breakup: ResMut<Breakup>,
+    mut fx: ResMut<Fx>,
+    mut owed: Local<f32>,
+) {
+    /// How many a second come off the mech and off all the tusks, once all of the air burns.
+    const SPARKS: (f32, f32) = (150.0, 90.0);
+    let burn = descent.burn();
+    if burn < 0.05 || look.shown != Style::Art {
+        return;
+    }
+    let (dice, now) = (&mut breakup.dice, fx.now);
+    let spark = |at: Vec3, velocity: Vec3, life: f32, wide: f32, dice: &mut Dice| Puff {
+        kind: Kind::Streak,
+        born: now,
+        life,
+        at,
+        velocity,
+        drag: 0.6,
+        size: Vec2::new(wide, wide * 0.3),
+        color: Vec3::new(9.0, 3.4, 0.8) * dice.range(0.5, 1.2),
+        hide: 0.0,
+        seed: dice.unit(),
+        weight: 0.0,
+    };
+    // No more than this in a frame, however late that is.
+    *owed = (*owed + time.delta_secs()).min(0.05);
+    let share = std::mem::take(&mut *owed) * burn * burn;
+    let count = |rate: f32, dice: &mut Dice| (rate * share + dice.unit()) as usize;
+    if let Some((at, wind)) = descent.flyer {
+        let going = sim.player().velocity;
+        for _ in 0..count(SPARKS.0, dice) {
+            let off = dice.ball() * Vec3::new(5.0, 8.0, 4.0);
+            let velocity = vec3(going) + wind * dice.range(90.0, 260.0) + dice.ball() * 22.0;
+            let puff = spark(at + off, velocity, dice.range(0.15, 0.5), 0.13, dice);
+            fx.puff(puff);
+        }
+        let flicker = 0.85 + 0.15 * (now * 37.0).sin();
+        fx.glow(at - wind * 5.0, 15.0, Vec3::new(1.5, 0.45, 0.1) * 0.12 * burn * burn * flicker);
+    }
+    if descent.blast.is_some() {
+        return;
+    }
+    let tusks = sim.world.standing_sections().filter(|(_, section, whole)| *whole && section.name == "tusk");
+    for (index, (_, section, _)) in tusks.enumerate() {
+        let front = section.solids().map(|solid| solid.min.z).min().unwrap_or(section.at.z);
+        let tip = vec3(section.at).with_z(front.to_num());
+        let flicker = 0.88 + 0.12 * (now * 29.0 + index as f32 * 2.0).sin();
+        fx.glow(tip, 210.0, Vec3::new(2.6, 1.0, 0.28) * burn * flicker);
+        fx.glow(tip, 70.0, Vec3::new(5.0, 3.4, 1.9) * burn * burn * flicker);
+        for _ in 0..count(SPARKS.1 / 4.0, dice) {
+            let out = dice.ball().with_z(0.0) * 70.0;
+            let velocity = out * 1.6 + Vec3::Z * dice.range(500.0, 1_100.0);
+            let puff = spark(tip + out + Vec3::Z * dice.range(20.0, 260.0), velocity, dice.range(0.5, 1.4), 3.2, dice);
+            fx.puff(puff);
+        }
     }
 }
 

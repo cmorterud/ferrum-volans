@@ -202,6 +202,8 @@ impl Director {
             EventKind::Afterburner { charge } => {
                 vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
             }
+            // Both engines swing round and light at once.
+            EventKind::BurnsAstern => vec![place(Sound::Launch).pitch(0.85), place(Sound::QuickBoost).level(0.8).pitch(0.6)],
             // A second, brighter crack on top of the launch.
             EventKind::WellTimed => vec![place(Sound::Launch).level(0.7).pitch(1.5)],
             EventKind::EnginesCut => vec![place(Sound::Vent).level(0.7).pitch(0.8)],
@@ -691,7 +693,7 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
     }
     // The air that a falling place burns its way through comes from ahead, and drowns out all the rest in the end.
     if let Some(fall) = world.mission.as_ref().and_then(|mission| mission.fall) {
-        let level = 0.75 * ((200.0 - float(fall.height())) / 170.0).clamp(0.0, 1.0).powi(2);
+        let level = 0.85 * ((280.0 - float(fall.height())) / 220.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, [0.0, -30.0, -80.0]);
         }
@@ -712,7 +714,7 @@ fn engine(world: &World, index: usize) -> EngineLevel {
         let left = f32::from(mech.burn_ticks) / TICKS_PER_SECOND as f32;
         (0.6 + 0.4 * float(mech.charge)) * (left / 0.25).min(1.0)
     } else if mech.dash_ticks > 0 {
-        HELD_DASH
+        HELD_DASH.max(0.95 * float(world.burns_astern(index)))
     } else {
         0.0
     };

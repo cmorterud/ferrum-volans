@@ -30,6 +30,7 @@ use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use mech_art::places::reentry::Retros;
 use mech_art::{
     ArtPlugin,
     blade::Swing,
@@ -84,11 +85,10 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sky::follow, flames, show_shots.run_if(crate::editor::open), fx::draw)
-                .chain()
-                .in_set(Draw::Effects)
-                .run_if(art_shows),
-        );
+            (sky::follow, flames, show_shots.run_if(crate::editor::open)).chain().in_set(Draw::Effects).run_if(art_shows),
+        )
+        // Whatever shines for this one frame has to be in by then, or it would flicker.
+        .add_systems(Update, fx::draw.after(Draw::Effects).before(Draw::Hud).run_if(art_shows));
 }
 
 /// What the art calls a place of the simulation's.
@@ -783,6 +783,11 @@ impl Act {
         }
         d.heat = d.heat.max(d.bare * (0.55 + 0.45 * blade.heat.to_num::<f32>()));
         d.vanes = d.vanes.max(d.bare);
+        if engines.astern > 0.0 {
+            // It leans back into it, and everything that lets heat out is open.
+            toward(&mut d.brake, engines.astern, 10.0, 6.0, seconds);
+            (d.vanes, d.petals) = (d.vanes.max(engines.astern), engines.astern);
+        }
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
@@ -800,6 +805,7 @@ impl Act {
         d.lean = Vec2::new(engines.lean.x * 0.3 * (1.0 - d.launch) * (1.0 - d.charge), engines.lean.y).map(f32::to_degrees);
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
         d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
+        d.astern = engines.astern;
         let rise = shown.velocity.y.atan2(speed.max(1.0));
         // In space it turns its nose some of the way to where it flies, too.
         let nose = if in_space && !mech.grounded { rise * flying * 0.55 } else { 0.0 };
@@ -1098,6 +1104,7 @@ fn pose(
                 EventKind::Afterburner { charge } => {
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
+                EventKind::BurnsAstern => spray.blast(&body, fx, engines.exhaust, 0.9),
                 EventKind::BladeSwung { strike: Strike::Lunge } => {
                     spray.dodge(&body, fx, vec3(mech.blade.way), 1.0);
                 }
@@ -1313,7 +1320,10 @@ fn show_shots(
 }
 
 /// The flames themselves. Everything else that burns was let loose earlier.
-pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
+pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>, mut retros: ResMut<Retros>) {
+    // Only the player ever burns astern.
+    let astern = bodies.iter().find(|(drawn, body)| drawn.present && body.drive.astern > 0.0);
+    *retros = astern.map_or_else(Retros::default, |(_, body)| Retros { jets: body.exhausts(), strong: body.drive.astern });
     for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
         drawn.spray.engines(body, &mut effects);
     }

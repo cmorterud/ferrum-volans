@@ -81,13 +81,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "e773e8a15443356b");
+    assert_eq!(format!("{:016x}", world.checksum()), "0449608f7f91fd9d");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "ba99707449d5ee1a");
+    assert_eq!(fight(colony()), "2a1004856f4be4fa");
 }
 
 #[test]

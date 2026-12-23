@@ -44,9 +44,9 @@ place and the bot's level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the far side button without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
-| Afterburner: hold to charge, let go to launch | E | RB |
+| Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | RB |
 | Hover on and off, in the air | C | B |
-| Boost on and off. At high speed: cut the engines and glide | X | L3 |
+| Boost on and off | X | L3 |
 | Restart | R | |
 | Go on from the last goal, once a mission is lost | Space or Enter | A |
 | Next arena | N | |
@@ -81,10 +81,10 @@ bracing. Let go, and the dash flows into the launch.
 Let go of any charge just as it is full and the launch is a **burst**: faster for a moment, at half the cost. The bar over the
 energy lights up and a tone sounds while it is time.
 
-**Glide** by cutting the engines: press the button that turns boost off while you go much faster than a cruise, out of a launch or a
-dash. The mech keeps its speed and its way, sinks slowly, turns twice as fast to face where you look, and its aim settles twice as
-fast. So fly past somebody and shoot behind you. The engines rest and the energy comes back. A dash out of a glide swings all of
-that speed round to where you push, and a launch can be wound up in one. The same button, or a jump, lights the engines again.
+**Glide** by cutting the engines: tap the afterburner's button again in the middle of a launch. The mech keeps its speed and
+its way, sinks slowly, turns twice as fast to face where you look, and its aim settles twice as fast. So fly past somebody
+and shoot behind you. The engines rest and the energy comes back. A dash out of a glide swings all of that speed round to
+where you push, and holding the afterburner's button winds up the next launch in the glide. A jump lights the engines again.
 The line you glide along is easy to lead a shot on.
 
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but

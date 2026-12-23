@@ -28,9 +28,9 @@ Shift / LT             dash, hold to keep burning and steer it
 E / RB (hold)          charge the afterburner, let go to launch
                        just as it is full: a burst. Also in a dash
                        it goes where you look: up too
+                       press again in flight: cut the engines and glide
                        dash or pull back to break off
 X / L3                 boost on and off
-                       at high speed: cut the engines and glide
 R restart   N next arena   Esc menu
 H / D-pad down         hide everything but the picture
 P / D-pad up           free camera, in free roam

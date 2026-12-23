@@ -258,7 +258,7 @@ impl Bot {
             if self.goes_past && passes && !mech.fed() {
                 self.goes_past = false;
                 self.glides = 50 + self.roll(60);
-                input.buttons = input.buttons.with(Buttons::BOOST);
+                input.buttons = input.buttons.with(Buttons::AFTERBURNER);
             } else if far < range {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
                 input.buttons = input.buttons.with(Buttons::QUICK_BOOST);

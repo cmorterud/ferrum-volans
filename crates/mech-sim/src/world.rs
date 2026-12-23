@@ -461,6 +461,7 @@ impl World {
                 jump_pressed,
                 ledge_grace,
                 climb_wait,
+                cut_wait,
                 regen_wait,
                 held,
             } = mech;
@@ -503,6 +504,7 @@ impl World {
                 sum.add(i64::from(*burst_ticks));
                 sum.add(i64::from(*gliding));
                 sum.fp(*carried);
+                sum.add(i64::from(*cut_wait));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);

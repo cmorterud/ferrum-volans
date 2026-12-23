@@ -275,7 +275,7 @@ fn a_dash_breaks_out_of_a_burn_and_goes_on_from_there() {
     assert!(path.last().unwrap().0 < 1.0 - top(&world), "{:?}", path.last());
 }
 
-const CUT: Buttons = Buttons::BOOST;
+const CUT: Buttons = Buttons::AFTERBURNER;
 
 /// In the air at the end of a launch straight ahead, with the engines cut.
 fn glide() -> World {
@@ -312,16 +312,18 @@ fn a_dash_out_of_a_glide_swings_all_of_its_speed_round() {
 }
 
 #[test]
-fn a_glide_ends_by_itself_by_the_same_button_and_never_starts_from_a_cruise() {
+fn a_glide_ends_by_itself_or_with_a_jump_and_never_starts_from_a_cruise() {
     let mut world = flat(1);
     go(&mut world, steer(0, 127, false), 120);
     go(&mut world, Input { buttons: CUT, ..steer(0, 127, false) }, 2);
-    assert!(!world.mechs[0].gliding && !world.mechs[0].boosting, "there it only turns boost off");
+    assert!(!world.mechs[0].gliding && world.mechs[0].charging, "there it winds up a launch");
 
     let mut world = glide();
-    go(&mut world, steer(0, 127, false), 5);
-    go(&mut world, Input { buttons: CUT, ..steer(0, 127, false) }, 1);
-    assert!(!world.mechs[0].gliding && world.mechs[0].boosting);
+    go(&mut world, Input { buttons: CUT, ..Input::default() }, 6);
+    go(&mut world, steer(0, 127, false), 30);
+    assert!(world.mechs[0].gliding && !world.mechs[0].charging, "a tap only cuts the engines");
+    go(&mut world, Input { buttons: Buttons::JUMP, ..Input::default() }, 1);
+    assert!(!world.mechs[0].gliding);
 
     let mut world = glide();
     go(&mut world, steer(0, 127, false), 60 * 14);
@@ -334,7 +336,8 @@ fn a_glide_ends_by_itself_by_the_same_button_and_never_starts_from_a_cruise() {
 fn a_launch_can_be_wound_up_in_a_glide_and_goes_where_it_looks() {
     let mut world = glide();
     let back = Input { yaw: 0x8000, ..Input::default() };
-    let slowest = go(&mut world, Input { buttons: CHARGE, ..back }, 56).last().unwrap().1;
+    // The button is still down from cutting the engines.
+    let slowest = go(&mut world, Input { buttons: CHARGE, ..back }, 64).last().unwrap().1;
     assert!(slowest > 260.0, "it braced itself: {slowest}");
     let path = go(&mut world, back, 30);
     assert!(path[29].1 < -330.0 && bursts(&world), "{:?}", path[29]);

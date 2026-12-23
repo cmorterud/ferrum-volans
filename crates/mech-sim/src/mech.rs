@@ -19,6 +19,8 @@ pub const HEIGHT: Fp = fp_int(17);
 const PRESS_REMEMBERED: u16 = 8;
 /// How long after walking off a ledge a jump still counts.
 const LEDGE_GRACE: u16 = 7;
+/// Holding the afterburner's button this long after it has cut the engines winds up the next launch.
+const TAP: u16 = 9;
 
 /// The buttons held during a tick. The simulation works out presses from the tick before.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -195,6 +197,8 @@ pub struct Mech {
     pub(crate) jump_pressed: u16,
     pub(crate) ledge_grace: u16,
     pub(crate) climb_wait: u16,
+    /// Ticks that the press which cut the engines may still turn out to be a tap.
+    pub(crate) cut_wait: u16,
     pub(crate) regen_wait: u16,
     pub(crate) held: Buttons,
 }
@@ -261,6 +265,7 @@ impl Mech {
             jump_pressed: 0,
             ledge_grace: 0,
             climb_wait: 0,
+            cut_wait: 0,
             regen_wait: 0,
             held: Buttons::default(),
         }
@@ -423,14 +428,14 @@ impl Mech {
             self.quick_pressed = PRESS_REMEMBERED;
         }
         if pressed.has(Buttons::BOOST) {
-            let fast = self.speed(in_space) >= tuning.glide_from;
-            if self.gliding {
-                self.gliding = false;
-            } else if tuning.dash_holds > 0 && self.boosting && fast && self.quick_ticks == 0 && !self.fed() {
-                self.cut_engines(event);
-            } else {
-                self.boosting = !self.boosting;
-            }
+            self.boosting = !self.boosting;
+        }
+        // Launched already, its button cuts the engines.
+        let launched = self.burn_ticks > 0 || self.coasting && !self.charging;
+        let free = launched && self.boosting && !self.dashing() && !self.gliding && !self.fed();
+        let fast = tuning.dash_holds > 0 && self.speed(in_space) >= tuning.glide_from;
+        if pressed.has(Buttons::AFTERBURNER) && free && fast {
+            self.cut_engines(event);
         }
         if pressed.has(Buttons::HOVER) {
             self.hovering = !self.hovering && !self.grounded && !self.burnout;
@@ -457,13 +462,15 @@ impl Mech {
         (self.burn_ticks, self.burst_ticks, self.dash_ticks) = (0, 0, 0);
         // A dash that is still held down has to be asked for again.
         self.quick_pressed = 0;
+        self.cut_wait = TAP;
         event(EventKind::EnginesCut);
     }
 
     /// The engines come back by themselves once it is hardly faster than they would carry it.
     fn keep_gliding(&mut self, in_space: bool, tuning: &Tuning) {
         let climbs = !in_space && self.held.has(Buttons::JUMP);
-        self.gliding &= tuning.dash_holds > 0 && !climbs && self.speed(in_space) > tuning.boost_speed + fp_int(6);
+        self.gliding &=
+            tuning.dash_holds > 0 && self.boosting && !climbs && self.speed(in_space) > tuning.boost_speed + fp_int(6);
     }
 
     /// The velocity a glide makes of `going`: it bleeds off slowly, and `push` bends it a little.
@@ -594,6 +601,11 @@ impl Mech {
             return;
         }
         let held = input.buttons.has(Buttons::AFTERBURNER);
+        // A tap only cut the engines.
+        if self.cut_wait > 0 {
+            self.cut_wait = if held { self.cut_wait - 1 } else { 0 };
+            return;
+        }
         if self.burnout {
             self.charging = false;
         } else if held && !self.charging {
@@ -834,7 +846,8 @@ impl Mech {
     fn refill(&mut self, tuning: &Tuning, moving: bool, in_space: bool, event: &mut impl FnMut(EventKind)) {
         if self.regen_wait == 0 {
             let rate = if self.gliding {
-                tuning.glide_regen
+                // Never less than flying gives, which is much where nothing pulls.
+                tuning.glide_regen.max(if in_space { tuning.space_regen } else { tuning.regen_air })
             } else if !self.grounded && in_space {
                 tuning.space_regen
             } else if !self.grounded {

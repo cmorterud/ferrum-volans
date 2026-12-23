@@ -146,7 +146,7 @@ fn what(kind: WreckKind, id: u32) -> What {
     match kind {
         WreckKind::Crate => What::Crate,
         WreckKind::Truck => What::Truck,
-        WreckKind::Slab if id % 2 == 0 => What::Slab,
+        WreckKind::Slab if id.is_multiple_of(2) => What::Slab,
         WreckKind::Slab => What::Slate,
         WreckKind::Tram => What::Tram,
         WreckKind::Top(top) => What::Top(top),

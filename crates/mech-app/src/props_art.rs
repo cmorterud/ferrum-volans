@@ -7,14 +7,14 @@ use crate::props::{Piece, Standing, lying};
 use crate::sim::{Sim, vec3};
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use mech_art::models::Workshop;
+use mech_art::{models::Workshop, surfaces::ColonyMaterial};
 use mech_sim::PropKind;
 use std::f32::consts::FRAC_PI_2;
 
 /// Models of scraps for each kind of thing.
 const SCRAPS: usize = 3;
 
-type Parts = Vec<(Handle<Mesh>, Handle<StandardMaterial>)>;
+type Parts = Vec<(Handle<Mesh>, Handle<ColonyMaterial>)>;
 
 /// The scraps of everything, by the name of what they come from.
 #[derive(Resource)]
@@ -24,7 +24,7 @@ struct Scraps(Vec<(&'static str, Vec<Parts>)>);
 #[derive(Component)]
 struct Paints {
     prop: usize,
-    both: [Handle<StandardMaterial>; 2],
+    both: [Handle<ColonyMaterial>; 2],
     scorched: bool,
 }
 
@@ -78,7 +78,7 @@ pub fn dress(
         scraps.push((name, (0..SCRAPS).map(|i| workshop.prop(&format!("{name}_scrap{i}"))).collect()));
     }
     let most = scraps.iter().flat_map(|(_, all): &(_, Vec<Parts>)| all).map(Vec::len).max().unwrap_or(0);
-    let nothing = (Mesh3d::default(), MeshMaterial3d::<StandardMaterial>::default());
+    let nothing = (Mesh3d::default(), MeshMaterial3d::<ColonyMaterial>::default());
     for entity in &pieces {
         let cover =
             commands.spawn((Detailed, Cover::default(), Transform::default(), Visibility::default(), ChildOf(entity))).id();
@@ -100,7 +100,7 @@ fn uncover(mut commands: Commands, look: Res<Look>, boxes: Query<Entity, Or<(Wit
 }
 
 /// Something that has taken half of what it can looks it.
-fn scorch(sim: Res<Sim>, mut parts: Query<(&mut Paints, &mut MeshMaterial3d<StandardMaterial>)>) {
+fn scorch(sim: Res<Sim>, mut parts: Query<(&mut Paints, &mut MeshMaterial3d<ColonyMaterial>)>) {
     for (mut paints, mut material) in &mut parts {
         let armor = sim.world.arena.props()[paints.prop].kind.armor(&sim.world.tuning);
         let scorched = sim.world.props[paints.prop].damage * 2 > armor;
@@ -117,7 +117,7 @@ fn cover(
     scraps: Res<Scraps>,
     pieces: Query<&Piece>,
     mut covers: Query<(&mut Cover, &mut Transform, &ChildOf, &Children)>,
-    mut parts: Query<(&mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut parts: Query<(&mut Mesh3d, &mut MeshMaterial3d<ColonyMaterial>)>,
 ) {
     for (mut cover, mut transform, parent, children) in &mut covers {
         let Ok(piece) = pieces.get(parent.0) else { continue };

@@ -21,8 +21,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_art::fx::FxMesh;
-use mech_art::shadows::Caster;
-use mech_art::surfaces::BattleMaterial;
+use mech_art::surfaces::{BattleMaterial, ColonyMaterial};
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -373,24 +372,24 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             hide_these(world, fill, undo);
         }
         Cut::Shading => {
-            let mut drawn = world.query_filtered::<&MeshMaterial3d<StandardMaterial>, Without<Batch>>();
+            let mut drawn = world.query::<&MeshMaterial3d<ColonyMaterial>>();
             let used: Vec<_> = drawn.iter(world).map(|material| material.0.clone()).collect();
-            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            let mut materials = world.resource_mut::<Assets<ColonyMaterial>>();
             for handle in used {
-                if materials.get(&handle).is_none_or(|material| material.unlit) {
+                if materials.get(&handle).is_none_or(|material| material.base.unlit) {
                     continue;
                 }
                 if let Some(mut material) = materials.get_mut(&handle) {
-                    material.unlit = true;
+                    material.base.unlit = true;
                 }
                 undo.push(Box::new(move |world| {
-                    if let Some(mut material) = world.resource_mut::<Assets<StandardMaterial>>().get_mut(&handle) {
-                        material.unlit = false;
+                    if let Some(mut material) = world.resource_mut::<Assets<ColonyMaterial>>().get_mut(&handle) {
+                        material.base.unlit = false;
                     }
                 }));
             }
         }
-        Cut::Buildings => hide::<(With<MeshMaterial3d<StandardMaterial>>, Without<Batch>, Without<Caster>)>(world, undo),
+        Cut::Buildings => hide::<With<MeshMaterial3d<ColonyMaterial>>>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),

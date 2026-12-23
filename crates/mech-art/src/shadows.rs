@@ -14,7 +14,10 @@ use bevy::{
     render::render_resource::Face,
 };
 
-use crate::surfaces::BattleMaterial;
+use crate::{
+    loose,
+    surfaces::{BattleMaterial, ColonyMaterial},
+};
 
 /// What the sun sees and no camera does.
 const LAYER: usize = 9;
@@ -40,7 +43,9 @@ type New = (
     Added<Mesh3d>,
     Without<NotShadowCaster>,
     Without<Caster>,
-    Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<StandardMaterial>>)>,
+    // They fly about, and are simple as they are.
+    Without<loose::Piece>,
+    Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<StandardMaterial>>)>,
 );
 
 /// Takes the shadows over from whatever has just been put together under `parent`s. The parts of

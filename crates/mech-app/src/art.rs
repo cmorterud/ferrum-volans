@@ -21,7 +21,9 @@ use bevy::prelude::*;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
+    impacts,
     kit::Kit,
+    loose::{self, Loose},
     mech::{Drive, Mech as Body, PLACES},
     models::{self, Models, Workshop},
     moves::{STEP, Spray},
@@ -36,8 +38,8 @@ struct Root(Entity);
 
 /// A drawn mech, and which of the simulation's it is.
 #[derive(Component)]
-struct Drawn {
-    mech: usize,
+pub struct Drawn {
+    pub mech: usize,
     act: Act,
     spray: Spray,
     /// It has stood in its place at least once.
@@ -101,11 +103,16 @@ fn build(
     sky: Res<SkyImages>,
     mut earth: ResMut<Assets<EarthMaterial>>,
     mut effects: ResMut<Assets<FxMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut paints: ResMut<Assets<StandardMaterial>>,
+    mut debris: ResMut<Loose>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.insert_resource(Root(root));
     sky::spawn(&mut commands, root, &sky, &mut workshop.meshes, &mut earth);
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects);
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut images);
+    impacts::spawn(&mut commands, root);
+    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
     workshop.colony(&mut commands, root, colony::surroundings(arena.half.to_num()));
     workshop.arena(&mut commands, root, arena.solids.iter().map(|solid| (vec3(solid.min), vec3(solid.max))));
@@ -156,6 +163,7 @@ fn rebuild(
         let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
         commands.entity(new).insert((wanted, drawn));
         commands.entity(new).entry::<Body>().and_modify(move |mut body| body.take_over(&old));
+        body.let_go(&mut workshop.scars);
         commands.entity(entity).despawn();
     }
 }
@@ -298,6 +306,13 @@ impl Act {
         self.aiming -= seconds;
         toward(&mut d.aim, if self.aiming > 0.0 && free { 1.0 } else { 0.0 }, 14.0, 4.0, seconds);
 
+        // They take a while to come to rest.
+        let firing = [Slot::RightHand, Slot::LeftHand].into_iter().any(|hand| {
+            let gun = mech.weapons[hand.mount()];
+            mech.loadout.weapon(hand) == mech_sim::Weapon::Rotary && (gun.windup > 0 || gun.left > 0)
+        });
+        toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
+
         let working = ((engines.level.max(0.0).sqrt() - 0.2) / 0.8).clamp(0.0, 1.0);
         d.thrust = if mech.charging { 0.3 * charge } else { working + 0.4 * engines.burn };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
@@ -319,7 +334,7 @@ impl Act {
 struct Owed(f32);
 
 /// The height of whatever is straight under `at`.
-fn floor_under(sim: &Sim, at: Vec3) -> f32 {
+pub fn floor_under(sim: &Sim, at: Vec3) -> f32 {
     let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
     let under = boxes.filter(|(min, max)| {
         max.y <= at.y + 3.0 && at.x > min.x - 3.0 && at.x < max.x + 3.0 && at.z > min.z - 3.0 && at.z < max.z + 3.0
@@ -503,7 +518,7 @@ fn place(
 }
 
 /// The flames themselves. Everything else that burns was let loose earlier.
-fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
+pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>) {
     for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
         drawn.spray.engines(body, &mut effects);
     }

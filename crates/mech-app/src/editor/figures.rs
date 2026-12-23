@@ -189,9 +189,15 @@ impl Volley {
                 own.rotary_windup,
                 own.rotary_recoil,
             ),
-            Weapon::Shell => {
-                (1.0, own.shell_damage, own.shell_impact, own.shell_reload, own.shell_speed, Fp::ZERO, own.shell_recoil)
-            }
+            Weapon::Shell => (
+                whole(own.shell_count),
+                own.shell_damage,
+                own.shell_impact,
+                own.shell_reload,
+                own.shell_speed,
+                Fp::ZERO,
+                own.shell_recoil,
+            ),
             Weapon::Scatter => (
                 whole(own.scatter_slugs),
                 own.scatter_damage,

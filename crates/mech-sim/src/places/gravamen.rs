@@ -225,6 +225,11 @@ impl Section {
     }
 }
 
+/// One that stays where it is, for a place whose own rules say what breaks away and when.
+pub(crate) const fn piece(name: &'static str, blocks: &'static [Solid], at: [i32; 3], lies: Lies) -> Section {
+    section(name, blocks, at, lies, Breaks::Never)
+}
+
 const fn section(name: &'static str, blocks: &'static [Solid], at: [i32; 3], lies: Lies, breaks: Breaks) -> Section {
     Section { name, at: Vec3Fp::ints(at[0], at[1], at[2]), lies, breaks, blocks }
 }

@@ -125,6 +125,7 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
     length="$seconds"
     [[ "$name" == battle* ]] && length=75
     [[ " ${missions//$'\n'/ } " == *" $name "* ]] && length=118
+    [[ "$name" == liftoff ]] && length=181
     echo "Branch, $name: ${how[$name]}"
     # shellcheck disable=SC2086 # These are several options.
     play branch "$out/arena-$name-1" --no-vsync --autotest "$length" ${how[$name]} \
@@ -207,9 +208,12 @@ fi
 # A mission is long enough for the way in and a good part of what comes after, and the falling ship for all of it:
 # its last blast is the largest there is.
 missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' || true)
+# The rocket takes longer to get to its blast.
 for mission in $missions; do
   echo "Branch, the mission $mission"
-  play branch "$out/arena-$mission-1" --no-vsync --autotest 118 --mission "$mission" \
+  length=118
+  if [[ "$mission" == liftoff ]]; then length=181; fi
+  play branch "$out/arena-$mission-1" --no-vsync --autotest "$length" --mission "$mission" \
     || echo "::warning::The mission ended with a failure; see arena-$mission-1/log.txt."
 done
 python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"

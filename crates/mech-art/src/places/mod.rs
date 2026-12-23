@@ -17,6 +17,7 @@ pub mod headlong;
 pub mod reentry;
 pub mod refinery;
 pub mod shipfall;
+pub mod spaceport;
 mod swell;
 pub mod tether;
 
@@ -66,6 +67,8 @@ pub enum Place {
     Candlemas,
     /// The end of the drum city, whose wall is broken open.
     Bulkhead,
+    /// A rocket on its launch site in a desert, and all the way up from there.
+    Spaceport,
 }
 
 impl Place {
@@ -92,6 +95,7 @@ impl Place {
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
             Self::Bulkhead => unreachable!("it has two files of models"),
+            Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
         };
         Own {
             models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
@@ -116,6 +120,7 @@ impl Place {
             Self::Gravamen => gravamen::sun(),
             Self::Candlemas => candlemas::sun(),
             Self::Bulkhead => drum::sun(),
+            Self::Spaceport => spaceport::sun(),
         }
     }
 }
@@ -132,6 +137,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&spaceport::PICTURES) {
+        // Before the next one, whose picture it has as well.
+        spaceport::paint(name, textures)
     } else if textures.has(&gravamen::PICTURES) {
         gravamen::paint(name, textures)
     } else if textures.has(&candlemas::PICTURES) {
@@ -313,6 +321,7 @@ pub struct Scenery<'w> {
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
+    ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
@@ -347,6 +356,7 @@ impl Scenery<'_> {
             Place::Gravamen => gravamen::raise(self, commands, parent, arena),
             Place::Candlemas => candlemas::raise(self, commands, parent, arena),
             Place::Bulkhead => bulkhead::raise(self, commands, parent, arena),
+            Place::Spaceport => spaceport::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

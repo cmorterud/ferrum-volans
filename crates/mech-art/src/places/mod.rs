@@ -2,6 +2,7 @@
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
 pub mod drum;
+pub mod forge;
 pub mod gates;
 pub mod glacier;
 pub mod headlong;
@@ -38,6 +39,8 @@ pub enum Place {
     Refinery,
     /// A glacier split by crevasses, in the dusk under an aurora.
     Glacier,
+    /// A foundry on a platform beside a red star.
+    Forge,
 }
 
 impl Place {
@@ -50,6 +53,7 @@ impl Place {
             Self::Drum => (Some("drum.glb"), &drum::PICTURES),
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
+            Self::Forge => (Some("forge.glb"), &forge::PICTURES),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -66,6 +70,7 @@ impl Place {
             Self::Drum => drum::sun(),
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
+            Self::Forge => forge::sun(),
         }
     }
 }
@@ -74,7 +79,13 @@ impl Place {
 /// are there as well, and are in `surfaces.rs`.
 pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial> {
     // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
-    if textures.has(&drum::PICTURES) { drum::paint(name, textures) } else { headlong::paint(name, textures) }
+    if textures.has(&drum::PICTURES) {
+        drum::paint(name, textures)
+    } else if textures.has(&forge::PICTURES) {
+        forge::paint(name, textures)
+    } else {
+        headlong::paint(name, textures)
+    }
 }
 
 /// The name of a picture in `assets/textures`, and what is in it.
@@ -99,6 +110,7 @@ pub struct Arena {
     pub breach: Option<Breach>,
     /// How high the storm clouds reach, where there are any instead of a ground.
     pub storm: Option<f32>,
+    pub melts: Vec<forge::Melt>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -224,13 +236,15 @@ pub struct Scenery<'w> {
     gales: ResMut<'w, Assets<drum::GaleMaterial>>,
     clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
+    star: ResMut<'w, Assets<forge::StarMaterial>>,
+    heat: ResMut<'w, Assets<forge::HeatMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents, lanes, storm, breach } = arena;
+        let Arena { half, blocks, vents, lanes, storm, breach, melts } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -245,6 +259,7 @@ impl Scenery<'_> {
             Place::Drum => drum::raise(self, commands, parent, blocks, breach.as_ref()),
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
+            Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
         };
         commands.insert_resource(backdrop);
     }

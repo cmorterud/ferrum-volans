@@ -227,6 +227,7 @@ fn stand(place: Place) -> Arena {
     let arena = match place {
         Place::Colony => return default(),
         Place::Shipfall => mech_sim::Place::Shipfall.arena(),
+        Place::Refinery => mech_sim::Place::Refinery.arena(),
         Place::Glacier => mech_sim::Place::Glacier.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());

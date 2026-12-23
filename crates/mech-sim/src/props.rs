@@ -3,6 +3,7 @@
 use crate::arena::{Arena, Solid};
 use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
 use crate::tuning::Tuning;
+use crate::units::Size;
 use crate::world::{EventKind, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -70,13 +71,15 @@ pub(crate) struct Ground<'a> {
     pub arena: &'a Arena,
     pub props: &'a mut [PropState],
     pub tuning: &'a Tuning,
+    /// How big what moves is.
+    pub size: Size,
     /// What was run through, and how fast. Already gone, but nothing has come of it yet.
     pub smashed: Vec<(usize, Vec3Fp)>,
 }
 
 impl<'a> Ground<'a> {
-    pub fn new(arena: &'a Arena, props: &'a mut [PropState], tuning: &'a Tuning) -> Self {
-        Self { arena, props, tuning, smashed: Vec::new() }
+    pub fn new(arena: &'a Arena, props: &'a mut [PropState], tuning: &'a Tuning, size: Size) -> Self {
+        Self { arena, props, tuning, size, smashed: Vec::new() }
     }
 
     /// Goes through a prop if `speed` straight into it is enough, and says whether it did.
@@ -156,7 +159,7 @@ impl World {
     /// Fire doesn't take sides: a tank hurts whoever set it off as much as anyone.
     fn blow_up(&mut self, at: Vec3Fp, by: usize) {
         let tuning = self.tuning;
-        self.blast_mechs(at, tuning.tank_blast, tuning.tank_damage, tuning.tank_impact, tuning.tank_push, by, None);
+        self.blast_units(at, tuning.tank_blast, tuning.tank_damage, tuning.tank_impact, tuning.tank_push, by, None);
         self.blast_props(at, tuning.tank_blast, tuning.tank_damage, by, None);
     }
 

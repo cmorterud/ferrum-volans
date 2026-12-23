@@ -47,7 +47,16 @@ fn steps() -> Vec<Step> {
             steps.push(Shot("deploy-other"));
         }
     }
-    steps.extend([Press(ArrowDown), Rest(0.4), Press(ArrowRight), Rest(0.4), Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
+    steps.extend([
+        Press(ArrowDown),
+        Rest(0.4),
+        Press(ArrowRight),
+        Rest(0.4),
+        Shot("battle-chosen"),
+        Press(ArrowRight),
+        Rest(0.4),
+    ]);
+    steps.extend([Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
     // A short run and a launch, and then the camera leaves the mech and backs away over the rooftops.
     steps.extend([
         Press(Enter),

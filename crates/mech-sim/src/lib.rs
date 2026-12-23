@@ -16,8 +16,11 @@ pub mod mech;
 pub mod parts;
 mod places;
 mod props;
+mod storm;
 mod threat;
+mod troops;
 pub mod tuning;
+mod units;
 mod vents;
 mod world;
 
@@ -28,8 +31,11 @@ pub use loadout::{Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};
 pub use mech::{Buttons, Input, Mech, Mount, Part};
 pub use props::{Prop, PropKind, PropState};
+pub use storm::Storm;
 pub use threat::Threat;
+pub use troops::{Battle, Troop, TroopKind};
 pub use tuning::{Param, Tuning};
+pub use units::{Size, Unit};
 pub use vents::{Blow, Vent};
 pub use world::{Event, EventKind, World};
 

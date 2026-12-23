@@ -16,9 +16,9 @@ use crate::world::{EventKind, World};
 /// Ticks from one plate breaking to the ones beside it that it took along.
 const FOLLOWS: u16 = 11;
 
-/// The plates that a mech standing on the ground at `at` rests on, and none if something firm holds it.
-fn under(arena: &Arena, states: &[PropState], at: Vec2Fp) -> Vec<usize> {
-    let bears = |solid: &Solid| solid.max.y == 0 && solid.under(at, mech::RADIUS);
+/// The plates that a body this wide, standing on the ground at `at`, rests on, and none if something firm holds it.
+fn under(arena: &Arena, states: &[PropState], at: Vec2Fp, radius: Fp) -> Vec<usize> {
+    let bears = |solid: &Solid| solid.max.y == 0 && solid.under(at, radius);
     let props = arena.props().iter().zip(states).enumerate();
     let plates = props.filter(|(_, (prop, state))| prop.kind == PropKind::Crust && !state.broken && bears(&prop.solid));
     let plates: Vec<usize> = plates.map(|(index, _)| index).collect();
@@ -33,13 +33,13 @@ fn beside(a: &Solid, b: &Solid) -> bool {
 }
 
 impl Ground<'_> {
-    /// Takes a mech that rises from under thin ice up through it. Its head goes from `from` to `to`.
+    /// Takes a body that rises from under thin ice up through it. Its head goes from `from` to `to`.
     pub fn break_out(&mut self, at: Vec2Fp, from: Fp, to: Fp, velocity: Vec3Fp) {
         for (index, Prop { kind, solid }) in self.arena.props().iter().enumerate() {
             if *kind == PropKind::Crust
                 && !self.props[index].broken
                 && (from..to).contains(&solid.min.y)
-                && solid.under(at, mech::RADIUS)
+                && solid.under(at, self.size.radius)
             {
                 self.go_through(index, velocity);
             }
@@ -56,10 +56,11 @@ impl World {
         }
         let armor = PropKind::Crust.armor(&self.tuning);
         let worn = |plate: usize| if self.props[plate].fuse > 0 { Fp::ONE } else { self.props[plate].damage / armor };
-        under(&self.arena, &self.props, mech.position.flat()).into_iter().map(worn).max()
+        under(&self.arena, &self.props, mech.position.flat(), mech::RADIUS).into_iter().map(worn).max()
     }
 
-    /// Lets every mech that stands on thin ice wear it out. `landed` is who came down in this tick and how fast.
+    /// Lets everybody who stands on thin ice wear it out, a light mech half as fast. `landed` is which full mechs
+    /// came down in this tick, and how fast.
     pub(crate) fn weigh_on_ice(&mut self, landed: &[(usize, Fp)]) {
         let arena = self.arena.clone();
         // Down in a crevasse or anywhere else, nothing is over it.
@@ -68,16 +69,17 @@ impl World {
         }
         let armor = PropKind::Crust.armor(&self.tuning);
         let wear = armor / i32::from(ticks(self.tuning.crust_holds).max(1));
-        for index in 0..self.mechs.len() {
-            let mech = &self.mechs[index];
-            if !mech.alive() || !mech.grounded || mech.position.y != 0 {
+        for index in 0..self.crowd() {
+            let unit = self.unit(index);
+            if !unit.alive || !self.grounded(index) || unit.position.y != 0 {
                 continue;
             }
-            let (at, way) = (mech.position, mech.velocity);
+            let (at, way) = (unit.position, unit.velocity);
+            let wear = if self.is_mech(index) { wear } else { wear / 2 };
             let fell = landed.iter().find(|(who, _)| *who == index).map_or(Fp::ZERO, |(_, speed)| *speed);
             let hard = (fell / self.tuning.crust_smash).min(Fp::ONE);
             let blow = mul(mul(armor, self.tuning.crust_landing / 100), hard);
-            for plate in under(&arena, &self.props, at.flat()) {
+            for plate in under(&arena, &self.props, at.flat(), unit.size.radius) {
                 self.wear_ice(plate, wear + blow, at, way, index);
             }
         }

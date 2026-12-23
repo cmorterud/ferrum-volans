@@ -13,7 +13,7 @@ use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use mech_sim::Place;
+use mech_sim::{Level, Place};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -179,7 +179,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy", ..) => {}
+                ("arena" | "enemy" | "fight" | "level", ..) => {}
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
@@ -263,6 +263,8 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
     match read {
         Ok(table) => {
             knobs.take(&table, &options).iter().for_each(|trouble| warn!("{}: {trouble}", path.display()));
+            let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
+            menu.level = options.level.or(level).unwrap_or(menu.level);
             if !options.straight() {
                 let place = table.get("arena").and_then(|name| name.as_str()).and_then(Place::named);
                 menu.place = place.unwrap_or(menu.place);
@@ -281,6 +283,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     let (place, fight) = menu.picked();
     table.insert("arena".into(), place.name().into());
     table.insert("fight".into(), fight.name().into());
+    table.insert("level".into(), menu.level.name().into());
     table
 }
 
@@ -333,6 +336,7 @@ mod tests {
         first.run_system_once(turn_all).unwrap();
         first.resource_mut::<Menu>().place = Place::Shipfall;
         first.resource_mut::<Menu>().fight = Fight::Roam;
+        first.resource_mut::<Menu>().level = Level::Easy;
         first.resource_mut::<Controls>().playing = true;
         first.run_system_once(keep).unwrap();
 
@@ -348,13 +352,16 @@ mod tests {
             assert_ne!(before, after, "{setting:?} did not change");
         }
         let menu = second.resource::<Menu>();
-        assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam);
+        assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
     }
 
     #[test]
     fn a_bad_file_is_reported_and_the_rest_of_it_used() {
         let mut world = world(Path::new("nowhere"));
-        let table: toml::Table = "volume = 0.3\nwings = 2\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90".parse().unwrap();
+        let table: toml::Table =
+            "fight = \"duel\"\nlevel = \"hard\"\nvolume = 0.3\nwings = 2\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90"
+                .parse()
+                .unwrap();
         let take = move |mut knobs: Knobs, options: Res<Options>| knobs.take(&table, &options).len();
         assert_eq!(world.run_system_once(take).unwrap(), 4);
         assert_eq!(world.resource::<ViewTuning>().volume, 0.3);

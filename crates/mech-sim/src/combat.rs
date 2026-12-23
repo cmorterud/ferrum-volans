@@ -587,7 +587,11 @@ impl World {
     pub(crate) fn aim(&self, index: usize, from: Vec3Fp, speed: Fp) -> Vec3Fp {
         let mech = &self.mechs[index];
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
-            return (lead(from, &self.unit(usize::from(target)), speed) - from).normalized();
+            let target = self.unit(usize::from(target));
+            let way = (lead(from, &target, speed) - from).normalized();
+            let miss = self.misses_by(index, target.velocity);
+            // By the number of the next shot, so that every one goes its own way.
+            return if miss == 0 { way } else { stray(way, miss, self.next_id.wrapping_mul(2_654_435_769)) };
         }
         (self.looked_at(index) - from).normalized()
     }

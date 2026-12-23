@@ -7,11 +7,11 @@ use crate::Draw;
 use crate::NAME;
 use crate::design::Designs;
 use crate::interface::Cover;
-use crate::sim::{Fight, Sim};
+use crate::sim::Fight;
 use bevy::prelude::*;
 use bevy::text::{LetterSpacing, LineHeight};
 use bevy::ui::UiTransform;
-use mech_sim::Place;
+use mech_sim::{Level, Place};
 use settings::{Knobs, Reading};
 
 /// Paint on a hull: bone white, and the orange of the markings on the deck.
@@ -179,10 +179,26 @@ struct Shows {
     row: usize,
     place: Place,
     fight: Fight,
+    level: Level,
     /// What is being fought, under a pause.
     now: Fight,
     designs: [String; 2],
     settings: Vec<Reading>,
+}
+
+impl Shows {
+    fn rows(&self) -> &'static [Row] {
+        self.page.rows(self.fight)
+    }
+}
+
+/// What a level is called, and what it is like.
+fn level(level: Level) -> (&'static str, &'static str, &'static str) {
+    match level {
+        Level::Easy => ("Easy", "Bot: easy", "It gives you time, and often misses"),
+        Level::Normal => ("Normal", "Bot: normal", "A fair fight, with pauses to strike back in"),
+        Level::Hard => ("Hard", "Bot: hard", "It aims well and never lets up"),
+    }
 }
 
 fn draw(
@@ -202,6 +218,7 @@ fn draw(
         row: menu.row,
         place: menu.place,
         fight: menu.fight,
+        level: menu.level,
         now: knobs.sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
         settings: match page {
@@ -322,6 +339,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Back => ("Back", "Your settings are kept".into()),
+        Row::Level => (level(shows.level).1, format!("{}. Enter or A changes it", level(shows.level).2)),
         Row::Place | Row::Enemy | Row::Go | Row::Setting(_) => ("", String::new()),
     }
 }
@@ -329,7 +347,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
 /// A plain list of large words.
 fn rows(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, after: f32) {
     under.spawn(column(2.0)).with_children(|list| {
-        for (index, row) in shows.page.rows().iter().enumerate() {
+        for (index, row) in shows.rows().iter().enumerate() {
             row_of_words(list, letters, index, called(*row, shows).0, after + index as f32 * NEXT);
         }
     });
@@ -361,7 +379,7 @@ fn row_of_words(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize
 
 /// What the row in use is for, and which keys there are.
 fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
-    let row = shows.page.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
+    let row = shows.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
     let keys = match shows.page {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
@@ -382,7 +400,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
         name_of_place(top, letters, &shown);
     });
     let line = || Node { column_gap: px(GAP), align_items: AlignItems::Stretch, ..default() };
-    let index = |row: Row| shows.page.rows().iter().position(|other| *other == row).expect("on this page");
+    let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("on this page");
     page.spawn(column(20.0)).with_children(|low| {
         let window = Node { width: percent(100), overflow: Overflow::clip_x(), ..default() };
         low.spawn((Window, window)).with_children(|window| {
@@ -405,16 +423,22 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
                 let part = Part::new(on, 0.16 + choice as f32 * NEXT);
-                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 252.0);
+                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 244.0);
+            }
+            plates.spawn(Node { width: px(8), ..default() });
+            if shows.fight == Fight::Duel {
+                let row = index(Row::Level);
+                let part = Part::new(On::Row(row), 0.21).fill(PLATE, PLATE_LIT);
+                let name = level(shows.level).0;
+                plate(plates, letters, Press::Row(row), part, [name, "How well the bot plays"], [FAINT, BONE], 190.0);
             }
             let row = index(Row::Hangar);
             let part = Part::new(On::Row(row), 0.23).fill(PLATE, PLATE_LIT);
-            plates.spawn(Node { width: px(18), ..default() });
-            plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 210.0);
+            plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 190.0);
             let row = index(Row::Go);
             let part = Part::new(On::Row(row), 0.27).fill(ORANGE.with_alpha(0.62), ORANGE);
             let where_to = if shows.fight == Fight::Roam { "Look around" } else { "Fight" };
-            plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 210.0);
+            plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 190.0);
         });
         foot(low, letters, shows);
     });
@@ -798,12 +822,13 @@ mod tests {
             row: 0,
             place: Place::Colony,
             fight: Fight::Duel,
+            level: Level::Normal,
             now: Fight::Duel,
             designs: ["Kestrel".into(), "Juggernaut".into()],
             settings: Vec::new(),
         };
         for page in [Page::Title, Page::Pause] {
-            for row in page.rows() {
+            for row in page.rows(Fight::Duel) {
                 let (name, about) = called(*row, &shows(page));
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }

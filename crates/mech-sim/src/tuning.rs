@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props, ice, space, bot, battle or mission.
+    /// What it belongs to: movement, weapons, props, ice, space, bot, levels, battle or mission.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -374,6 +374,26 @@ tuning! {
         bot_dodge = "55", "0" ..= "100" by "5" "%", "How often the bot tries to dodge what is about to hit it";
         bot_range = "190", "50" ..= "900" by "10" "m", "How far off the bot likes to fight";
         bot_wait = "0.7", "0" ..= "10" by "0.1" "s", "How long, on average, the bot waits with a weapon ready";
+    }
+    levels {
+        normal_miss = "3.5", "0" ..= "20" by "0.25" "deg", "NORMAL: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
+        normal_aim = "120", "10" ..= "1000" by "10" "deg/s", "NORMAL: how fast the bot turns its aim";
+        normal_dodge = "35", "0" ..= "100" by "5" "%", "NORMAL: how often it tries to dodge";
+        normal_late = "0.05", "0" ..= "1" by "0.0167" "s", "NORMAL: how much later it does than it could";
+        normal_wait = "0.9", "0" ..= "10" by "0.1" "s", "NORMAL: how long, on average, it waits with a weapon ready";
+        normal_gap = "0.4", "0" ..= "5" by "0.05" "s", "NORMAL: at least this long between opening fire with two weapons";
+        normal_attack = "9", "0.5" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it attacks before it holds its fire";
+        normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
+        normal_nerve = "4", "0" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it takes to use the reprisal it has ready";
+        easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
+        easy_aim = "80", "10" ..= "1000" by "10" "deg/s", "EASY: how fast the bot turns its aim";
+        easy_dodge = "15", "0" ..= "100" by "5" "%", "EASY: how often it tries to dodge";
+        easy_late = "0.1", "0" ..= "1" by "0.0167" "s", "EASY: how much later it does than it could";
+        easy_wait = "1.3", "0" ..= "10" by "0.1" "s", "EASY: how long, on average, it waits with a weapon ready";
+        easy_gap = "0.8", "0" ..= "5" by "0.05" "s", "EASY: at least this long between opening fire with two weapons";
+        easy_attack = "7", "0.5" ..= "60" by "0.5" "s", "EASY: how long, on average, it attacks before it holds its fire";
+        easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
+        easy_nerve = "9", "0" ..= "60" by "0.5" "s", "EASY: how long, on average, it takes to use the reprisal it has ready";
     }
     battle {
         battle_strength = "200", "1" ..= "2000" by "5" "", "What each side can lose before it has lost: a full mech is 4 and a light one 1. From the next restart";

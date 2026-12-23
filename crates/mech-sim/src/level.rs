@@ -1,0 +1,115 @@
+//! How well a bot plays. A lower level fires nearly as much and hits less with it, so that the sky stays
+//! as full of shots and there is more time between them that hurt.
+
+use crate::math::{Fp, Vec3Fp, mul, ticks};
+use crate::tuning::Tuning;
+use crate::world::World;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    Easy,
+    Normal,
+    /// As good as a bot gets. Whoever isn't given a level, a player too, is on this one, which changes nothing.
+    #[default]
+    Hard,
+}
+
+/// What a level comes to for the bot.
+pub(crate) struct Habits {
+    /// Degrees a second that it turns its aim by.
+    pub aim: Fp,
+    /// Percent of what comes that it tries to dodge, and ticks that it is late with that.
+    pub dodge: Fp,
+    pub late: u16,
+    /// Ticks that it waits with a weapon ready, on average, and at least between opening fire with two of them.
+    pub wait: u16,
+    pub gap: u16,
+    /// Ticks that it attacks for and then holds its fire for. A lull of 0 is none.
+    pub attack: u16,
+    pub lull: u16,
+    /// Ticks that it takes, on average, to think of the reprisal it has ready.
+    pub nerve: u16,
+}
+
+impl Level {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Normal, Self::Hard];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Hard => "hard",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.name() == name)
+    }
+
+    pub(crate) fn habits(self, tuning: &Tuning) -> Habits {
+        match self {
+            Self::Easy => Habits {
+                aim: tuning.easy_aim,
+                dodge: tuning.easy_dodge,
+                late: ticks(tuning.easy_late),
+                wait: ticks(tuning.easy_wait),
+                gap: ticks(tuning.easy_gap),
+                attack: ticks(tuning.easy_attack),
+                lull: ticks(tuning.easy_lull),
+                nerve: ticks(tuning.easy_nerve),
+            },
+            Self::Normal => Habits {
+                aim: tuning.normal_aim,
+                dodge: tuning.normal_dodge,
+                late: ticks(tuning.normal_late),
+                wait: ticks(tuning.normal_wait),
+                gap: ticks(tuning.normal_gap),
+                attack: ticks(tuning.normal_attack),
+                lull: ticks(tuning.normal_lull),
+                nerve: ticks(tuning.normal_nerve),
+            },
+            Self::Hard => Habits {
+                aim: tuning.bot_aim,
+                dodge: tuning.bot_dodge,
+                late: 0,
+                wait: ticks(tuning.bot_wait),
+                gap: 0,
+                attack: 0,
+                lull: 0,
+                nerve: 0,
+            },
+        }
+    }
+
+    /// Degrees that a shot can go off its line, at a target that boosts at full speed.
+    fn miss(self, tuning: &Tuning) -> Fp {
+        match self {
+            Self::Easy => tuning.easy_miss,
+            Self::Normal => tuning.normal_miss,
+            Self::Hard => Fp::ZERO,
+        }
+    }
+}
+
+impl World {
+    /// How well this mech is played, if by a bot.
+    pub fn level(&self, mech: usize) -> Level {
+        self.levels.get(mech).copied().unwrap_or_default()
+    }
+
+    /// Can be changed at any time.
+    pub fn set_level(&mut self, mech: usize, level: Level) {
+        self.levels.resize(self.mechs.len(), Level::default());
+        self.levels[mech] = level;
+    }
+
+    /// How far a shot of this mech at something with this velocity can go off its line, in degrees. Whoever
+    /// stands still is always hit, and whoever keeps moving hears it go by.
+    pub(crate) fn misses_by(&self, mech: usize, velocity: Vec3Fp) -> Fp {
+        let most = self.level(mech).miss(&self.tuning);
+        if most == 0 {
+            return Fp::ZERO;
+        }
+        mul(most, (velocity.length() / self.tuning.boost_speed.max(Fp::ONE)).min(Fp::ONE))
+    }
+}

@@ -1,9 +1,9 @@
 //! Draws everything that an arena can show once while it loads, too small to see.
 //!
 //! A graphics card needs a step of its own prepared for each kind of paint on each kind of shape, and that
-//! is only asked for when such a thing is first drawn. On a Mac Bevy stops the game until it is done, so
-//! whatever first shows in the middle of a fight costs a freeze: light mechs that come out of a fortress,
-//! scraps, the red edge when the player is hit. `loading.rs` names what still comes late.
+//! is only asked for when such a thing is first drawn. Until it is done the thing is missing, so whatever first
+//! shows in the middle of a fight would come late: light mechs that come out of a fortress, scraps, the red
+//! edge when the player is hit. `loading.rs` names what still does.
 
 use crate::art::Root;
 use crate::loading::Loading;
@@ -136,7 +136,10 @@ mod tests {
         assert!(found.len() > 15, "{found:?}");
         let here = include_str!("rehearse.rs");
         for name in found {
-            assert!(here.contains(&format!("{name}>")), "rehearse.rs needs all::<{name}>, or a Mac freezes when it first shows");
+            assert!(
+                here.contains(&format!("{name}>")),
+                "rehearse.rs needs all::<{name}>, or it first shows with a moment's delay"
+            );
         }
     }
 }

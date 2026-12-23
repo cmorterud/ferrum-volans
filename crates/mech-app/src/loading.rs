@@ -14,8 +14,8 @@ const QUIET: u32 = 10;
 /// than no game. A slow machine that is still getting on with it is left to finish.
 const STUCK: f32 = 30.0;
 const LONGEST: f32 = 120.0;
-/// The most that one frame counts for in these. A Mac prepares things within the frame that asks for them, which can
-/// take half a minute the first time. That is headway, though the number of things left never shows it.
+/// The most that one frame counts for in these. While one takes long the machine is at work, and only the next one
+/// can say what came of it.
 const COUNTED: f32 = 0.25;
 
 #[derive(Resource, Default)]
@@ -56,7 +56,7 @@ pub fn plugin(app: &mut App) {
 fn count(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>, mut known: Local<usize>) {
     let mut loading = main.resource_mut::<Loading>();
     loading.waiting = pipelines.waiting_pipelines().count();
-    // On a Mac each of these stops the game for as long as it takes, which can be most of a second. Whatever
+    // Each of these is missing from the picture for as long as it takes, which can be most of a second. Whatever
     // is named here should be among what `rehearse.rs` draws while the game loads.
     if loading.ready && loading.played {
         for late in pipelines.pipelines().skip(*known) {

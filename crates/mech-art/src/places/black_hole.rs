@@ -143,7 +143,8 @@ pub(super) fn sky(scenery: &mut Scenery) -> HoleMaterial {
 fn bend() -> Vec<f32> {
     const STEPS: usize = 8;
     let step = TURNS / (SIZE - 1) as f32 / STEPS as f32;
-    let pull = |u: f32| 1.5 * u * u - u;
+    // Light that has left goes straight on, or the sums would bring it back.
+    let pull = |u: f32| if u < 0.0 { 0.0 } else { 1.5 * u * u - u };
     let mut table = vec![0.0; SIZE * SIZE];
     for column in 0..SIZE {
         // Closest together at the edge of the shadow, where a hair's breadth decides everything.
@@ -153,15 +154,16 @@ fn bend() -> Vec<f32> {
         for row in 0..SIZE {
             table[row * SIZE + column] = u;
             for _ in 0..STEPS {
+                if !(-0.29..1.29).contains(&u) {
+                    break;
+                }
                 let (u1, v1) = (v, pull(u));
                 let (u2, v2) = (v + step / 2.0 * v1, pull(u + step / 2.0 * u1));
                 let (u3, v3) = (v + step / 2.0 * v2, pull(u + step / 2.0 * u2));
                 let (u4, v4) = (v + step * v3, pull(u + step * u3));
                 u += step / 6.0 * (u1 + 2.0 * u2 + 2.0 * u3 + u4);
                 v += step / 6.0 * (v1 + 2.0 * v2 + 2.0 * v3 + v4);
-                if !(-0.3..=1.3).contains(&u) {
-                    (u, v) = (u.clamp(-0.3, 1.3), 0.0);
-                }
+                u = u.clamp(-0.3, 1.3);
             }
         }
     }

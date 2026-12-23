@@ -67,7 +67,8 @@ def bend(across=512, down=512):
     a = np.maximum(SHADOW + np.sign(side) * side**2 * REACH, 1e-4)
     u, v = np.full(across, 1 / EYE), np.sqrt(1 - 1 / EYE) / EYE / np.tan(a)
     table, h = np.zeros((down, across)), TURNS / (down - 1) / 16
-    pull = lambda u: 1.5 * u * u - u
+    # Light that has left goes straight on, or the sums would bring it back.
+    pull = lambda u: np.where(u < 0, 0, 1.5 * u * u - u)
     for row in range(down):
         table[row] = u
         for _ in range(16):
@@ -75,9 +76,9 @@ def bend(across=512, down=512):
             u2, v2 = v + h / 2 * v1, pull(u + h / 2 * u1)
             u3, v3 = v + h / 2 * v2, pull(u + h / 2 * u2)
             u4, v4 = v + h * v3, pull(u + h * u3)
-            u, v = u + h / 6 * (u1 + 2 * u2 + 2 * u3 + u4), v + h / 6 * (v1 + 2 * v2 + 2 * v3 + v4)
-            gone = (u > 1.3) | (u < -0.3)
-            u, v = np.clip(u, -0.3, 1.3), np.where(gone, 0, v)
+            on = (u > -0.29) & (u < 1.29)
+            u = np.where(on, np.clip(u + h / 6 * (u1 + 2 * u2 + 2 * u3 + u4), -0.3, 1.3), u)
+            v = np.where(on, v + h / 6 * (v1 + 2 * v2 + 2 * v3 + v4), v)
     return table
 
 

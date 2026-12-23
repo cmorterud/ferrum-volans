@@ -512,7 +512,7 @@ fn hold(
         * Quat::from_rotation_x(-lean_forward * 0.4);
     let chest_world = root * hips * chest;
 
-    let (exhaust, level) = exhaust(mech, velocity, pose.push, charge, facing);
+    let (exhaust, level) = exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing);
     // The engines swing round to it. A quick boost can't wait for that, so it nearly snaps.
     let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 { 45.0 } else { 11.0 };
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
@@ -558,10 +558,10 @@ fn hold(
 }
 
 /// Which way the engines should blow, in the world, and how hard.
-fn exhaust(mech: &mech_sim::Mech, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, f32) {
+fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, f32) {
     let back = facing * Vec3::Z;
     let rest = (back - Vec3::Y * 0.7).normalize();
-    let quick = Vec3::new(mech.quick_direction.x.to_num(), 0.0, mech.quick_direction.z.to_num());
+    let quick = Vec3::new(mech.quick_direction.x.to_num(), mech.quick_rise.to_num(), mech.quick_direction.z.to_num());
     let (way, level) = if mech.burn_ticks > 0 {
         (-velocity, 1.5)
     } else if mech.quick_ticks > 0 {
@@ -570,6 +570,11 @@ fn exhaust(mech: &mech_sim::Mech, velocity: Vec3, push: Vec3, charge: f32, facin
         (-quick, 0.3)
     } else if mech.charging {
         (back - Vec3::Y * 0.15, 0.15 + 0.5 * charge * charge)
+    } else if in_space && !mech.grounded {
+        // It blows against the push, up and down as well, and hardly at all while the mech drifts.
+        let thrust: f32 = mech.thrust.to_num();
+        let along = -(velocity * 0.4 + push * 0.5).normalize_or_zero() * thrust;
+        (along + (back - Vec3::Y * 0.5) * 0.25, 0.07 + thrust * 0.62)
     } else {
         let thrust: f32 = mech.thrust.to_num();
         // Along the ground it blows against the push, or behind it once it is up to speed.

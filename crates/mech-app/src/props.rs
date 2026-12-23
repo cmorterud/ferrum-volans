@@ -65,7 +65,10 @@ impl Rubble {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, build).add_systems(Update, (put_up, stand_again, react, tumble).chain().in_set(Draw::Effects));
+    app.add_systems(Startup, build).add_systems(
+        Update,
+        (put_up, stand_again, react, tumble, rock.run_if(|sim: Res<Sim>| sim.in_space())).chain().in_set(Draw::Effects),
+    );
 }
 
 fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
@@ -225,6 +228,13 @@ fn tumble(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&mut Piece, &mut Tr
         return;
     }
     let solids = &sim.world.arena.solids;
+    if sim.in_space() {
+        pieces
+            .iter_mut()
+            .filter(|(piece, _)| piece.moving)
+            .for_each(|(mut piece, mut place)| float(&mut piece, &mut place, seconds));
+        return;
+    }
     for (mut piece, mut transform) in &mut pieces {
         if !piece.moving {
             continue;
@@ -265,6 +275,31 @@ fn tumble(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&mut Piece, &mut Tr
         if piece.moving {
             transform.rotation = Quat::from_scaled_axis(piece.spin * seconds) * transform.rotation;
         }
+    }
+}
+
+/// In open space pieces fly apart and then hang there as a slow cloud, turning over.
+fn float(piece: &mut Piece, place: &mut Transform, seconds: f32) {
+    /// How fast a cloud still drifts once its burst is spent, in metres a second.
+    const SLOW: f32 = 5.0;
+    let speed = piece.velocity.length();
+    if speed > SLOW {
+        piece.velocity *= (-0.9 * seconds).exp().max(SLOW / speed);
+    }
+    piece.spin *= (-0.12 * seconds).exp();
+    place.translation += piece.velocity * seconds;
+    place.rotation = Quat::from_scaled_axis(piece.spin * seconds) * place.rotation;
+}
+
+/// What floats never hangs quite still. It keeps so near to the box that the simulation has for it that
+/// nobody can tell.
+fn rock(time: Res<Time>, sim: Res<Sim>, mut standing: Query<(&Standing, &mut Transform, &Visibility), Without<Piece>>) {
+    let clock = time.elapsed_secs();
+    for (Standing(index), mut place, visibility) in &mut standing {
+        let Some(prop) = sim.world.arena.props().get(*index).filter(|_| *visibility != Visibility::Hidden) else { continue };
+        let wave = |rate: f32, shift: f32| (clock * rate + *index as f32 * shift).sin();
+        place.translation = vec3(prop.solid.middle()) + Vec3::Y * wave(0.31, 1.7) * 0.4;
+        place.rotation = Quat::from_euler(EulerRot::YXZ, wave(0.17, 2.3) * 0.09, wave(0.23, 1.1) * 0.07, wave(0.19, 3.1) * 0.07);
     }
 }
 

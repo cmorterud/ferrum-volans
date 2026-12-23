@@ -47,6 +47,7 @@ pub fn advance(
     let support = below.0;
     if velocity.y > 0 {
         ground.break_out(at, start + size.height, next + size.height, *velocity);
+        ground.break_up(at, start + size.height, next + size.height, *velocity);
         for (solid, _) in ground.arena.standing(ground.props) {
             if solid.min.y >= start + size.height && next + size.height > solid.min.y && solid.under(at, size.radius) {
                 next = solid.min.y - size.height;

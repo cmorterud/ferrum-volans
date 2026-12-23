@@ -3,6 +3,7 @@
 //! A place lists its near side only. Everything has a twin turned half way round the middle, so
 //! neither side starts with the better ground. What a place looks like is in `mech-art`.
 
+mod drift;
 mod drum;
 mod forge;
 mod frozen_sea;
@@ -12,6 +13,7 @@ mod refinery;
 mod shipfall;
 mod tether;
 
+pub(crate) use drift::drift;
 pub(crate) use drum::drum;
 pub(crate) use forge::forge;
 pub(crate) use frozen_sea::frozen_sea;

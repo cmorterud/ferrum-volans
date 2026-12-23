@@ -264,6 +264,10 @@ impl Loadout {
                 let slowed = mul(param.get(&body), Fp::ONE + mul(lightness - Fp::ONE, share));
                 param.set(&mut body, slowed);
             }
+            for param in [&param::space_accel, &param::space_brake] {
+                let slowed = mul(param.get(&body), Fp::ONE + mul(lightness - Fp::ONE, body.space_weight));
+                param.set(&mut body, slowed);
+            }
             for param in DRAWN_OUT_BY_WEIGHT {
                 let longer = mul(param.get(&body), weight / REFERENCE_WEIGHT);
                 param.set(&mut body, longer);

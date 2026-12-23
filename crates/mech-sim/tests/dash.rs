@@ -1,0 +1,209 @@
+//! A dash that burns for as long as it is held: how it moves, what it costs, and what it does to the aim.
+#![allow(clippy::float_arithmetic)]
+
+use mech_sim::{Arena, Buttons, EventKind, Input, Place, Tuning, Vec3Fp, World, fp_int};
+
+const DASH: Buttons = Buttons::QUICK_BOOST;
+
+fn flat(mechs: usize) -> World {
+    World::new(Arena::flat(16_000), Tuning::default(), mechs)
+}
+
+/// The stick pushed to the right and ahead, with the dash held or not.
+fn steer(right: i8, forward: i8, dash: bool) -> Input {
+    let buttons = if dash { DASH } else { Buttons::default() };
+    Input { move_right: right, move_forward: forward, buttons, ..Input::default() }
+}
+
+/// Holds one input for `ticks`, and gives how fast it went to the right and ahead after each.
+fn go(world: &mut World, input: Input, ticks: u32) -> Vec<(f64, f64)> {
+    let inputs: Vec<Input> = world.mechs.iter().enumerate().map(|(i, _)| if i == 0 { input } else { Input::default() }).collect();
+    let step = |_| {
+        world.step(&inputs);
+        let going = world.mechs[0].velocity;
+        (going.x.to_num(), -going.z.to_num::<f64>())
+    };
+    (0..ticks).map(step).collect()
+}
+
+fn top(world: &World) -> f64 {
+    world.tuning.dash_speed.to_num()
+}
+
+#[test]
+fn a_tap_is_the_short_burst_it_always_was() {
+    let path = |holds: i32| {
+        let mut world = flat(1);
+        world.tuning.dash_holds = fp_int(holds);
+        let mut path = go(&mut world, steer(127, 0, true), 4);
+        path.extend(go(&mut world, steer(127, 0, false), 60));
+        (path, world.mechs[0].energy)
+    };
+    assert_eq!(path(1), path(0));
+}
+
+#[test]
+fn held_it_burns_on_far_faster_than_cruising() {
+    let mut world = flat(1);
+    let path = go(&mut world, steer(127, 0, true), 120);
+    let top = top(&world);
+    assert!(top > 1.5 * world.tuning.boost_speed.to_num::<f64>());
+    assert!(path[10..].iter().all(|(right, _)| *right > top - 0.5), "{path:?}");
+    assert!(world.mechs[0].dash_ticks > 90);
+}
+
+#[test]
+fn it_curves_without_losing_speed() {
+    let mut world = flat(1);
+    go(&mut world, steer(0, 127, true), 60);
+    let path = go(&mut world, steer(127, 0, true), 60);
+    let slowest = path.iter().map(|(right, ahead)| right.hypot(*ahead)).fold(f64::MAX, f64::min);
+    assert!(slowest > top(&world) - 1.0, "slowed to {slowest}");
+    assert!(path[10].1 > path[10].0, "it can't turn on the spot: {path:?}");
+    assert!(path[45].0 > top(&world) - 1.0 && path[45].1.abs() < 5.0, "after three quarters of a second {:?}", path[45]);
+}
+
+#[test]
+fn pushed_the_other_way_it_reverses_on_the_spot() {
+    let mut world = flat(1);
+    go(&mut world, steer(127, 0, true), 60);
+    let path = go(&mut world, steer(-127, 0, true), 40);
+    let turned = path.iter().position(|(right, _)| *right < 0.0).unwrap();
+    let whole = path.iter().position(|(right, _)| *right < 1.0 - top(&world)).unwrap();
+    assert!(turned <= 14 && whole <= 26, "stood still after {turned} ticks, was back at speed after {whole}");
+    assert!(path.iter().all(|(_, ahead)| ahead.abs() < 1.0), "it went round instead");
+}
+
+#[test]
+fn it_drains_the_tank_and_ends_when_that_is_empty() {
+    let mut world = flat(1);
+    let full = world.mechs[0].energy.to_num::<f64>();
+    let mut ticks = 0;
+    let input = steer(127, 0, true);
+    while !world.mechs[0].burnout {
+        assert!(ticks < 600, "it never ran dry");
+        go(&mut world, input, 1);
+        ticks += 1;
+    }
+    let cost = world.tuning.quick_cost.to_num::<f64>();
+    let seconds = 0.2 + (full - cost) / world.tuning.dash_drain.to_num::<f64>();
+    assert!((f64::from(ticks) / 60.0 - seconds).abs() < 0.3, "{ticks} ticks, but {seconds} s expected");
+    go(&mut world, input, 2);
+    assert!(!world.mechs[0].dashing());
+}
+
+#[test]
+fn let_go_it_carries_its_speed_on_for_a_while() {
+    let mut world = flat(1);
+    go(&mut world, steer(127, 0, true), 60);
+    let path = go(&mut world, steer(127, 0, false), 60);
+    let (top, boost) = (top(&world), world.tuning.boost_speed.to_num::<f64>());
+    assert!(path[12].0 > (top + boost) / 2.0, "it stopped short: {}", path[12].0);
+    assert!((path[59].0 - boost).abs() < 2.0, "it never came down: {}", path[59].0);
+}
+
+#[test]
+fn in_the_air_it_keeps_its_height_and_jump_climbs() {
+    let mut world = flat(1);
+    go(&mut world, Input { buttons: Buttons::JUMP, ..Input::default() }, 60);
+    let up = |world: &World| world.mechs[0].position.y.to_num::<f64>();
+    go(&mut world, steer(127, 0, true), 30);
+    let from = up(&world);
+    go(&mut world, steer(127, 0, true), 60);
+    assert!((up(&world) - from).abs() < 1.0);
+    go(&mut world, Input { buttons: DASH.with(Buttons::JUMP), ..steer(127, 0, true) }, 45);
+    assert!(up(&world) > from + 5.0);
+}
+
+#[test]
+fn pressed_too_early_and_held_it_still_comes() {
+    let mut world = flat(1);
+    let bursts = |world: &World| world.events.iter().filter(|event| matches!(event.kind, EventKind::QuickBoost { .. })).count();
+    let mut count = 0;
+    for tick in 0..90 {
+        // Taps, lets go, and then holds while it still has to wait.
+        world.step(&[steer(127, 0, !(3..=14).contains(&tick))]);
+        count += bursts(&world);
+    }
+    assert_eq!(count, 2);
+    assert!(world.mechs[0].dash_ticks > 0);
+}
+
+#[test]
+fn it_goes_up_and_down_in_space() {
+    let mut world = World::new(Place::Drift.arena(), Tuning::default(), 1);
+    let from = world.mechs[0].position.y;
+    go(&mut world, Input { buttons: DASH.with(Buttons::JUMP), ..Input::default() }, 45);
+    let mech = &world.mechs[0];
+    assert!(mech.dash_ticks > 0 && mech.velocity.y > world.tuning.dash_speed - fp_int(2), "{:?}", mech.velocity);
+    assert!(mech.position.y > from + fp_int(90));
+}
+
+/// How far a mech's aim is off after `ticks` of what `input` says.
+fn sway(input: impl Fn(u32) -> Input, ticks: u32) -> f64 {
+    let mut world = flat(1);
+    for tick in 0..ticks {
+        world.step(&[input(tick)]);
+    }
+    world.mechs[0].sway.to_num()
+}
+
+#[test]
+fn a_hard_reversal_throws_the_aim_off_the_most_and_it_settles_after() {
+    let straight = sway(|_| steer(127, 0, true), 90);
+    let reversed = sway(|tick| steer(if tick < 65 { 127 } else { -127 }, 0, true), 90);
+    assert!(sway(|_| steer(127, 0, false), 90) == 0.0, "cruising is steady");
+    assert!((0.5..0.7).contains(&straight), "{straight}");
+    assert!(reversed > 0.9, "{reversed}");
+    let after = |wait: u32| sway(|tick| steer(127, 0, tick < 60), 60 + wait);
+    assert!(after(10) > 0.3 && after(60) == 0.0, "{} and {}", after(10), after(60));
+}
+
+/// Two mechs 300 m apart, one of them looking at the other.
+fn facing() -> World {
+    let mut world = flat(2);
+    for (mech, z) in world.mechs.iter_mut().zip([150, -150]) {
+        mech.position = Vec3Fp::ints(0, 0, z);
+    }
+    world
+}
+
+#[test]
+fn a_held_dash_loses_the_lock_and_letting_go_wins_it_back() {
+    let mut world = facing();
+    // Not far enough to a side to look past it.
+    let weave = |tick: u32, dash| steer(if tick % 40 < 20 { 127 } else { -127 }, 0, dash);
+    go(&mut world, Input::default(), 90);
+    assert!(world.mechs[0].locked);
+    for tick in 0..90 {
+        go(&mut world, weave(tick, true), 1);
+    }
+    assert!(!world.mechs[0].locked && world.mechs[0].lock_target.is_some(), "it knows whom it wants, but has no hold");
+    go(&mut world, Input::default(), 120);
+    assert!(world.mechs[0].locked);
+}
+
+/// How far off its line the first shot of the cannon goes, in degrees.
+fn stray(sway: i32) -> f64 {
+    let mut world = facing();
+    go(&mut world, Input::default(), 90);
+    let mut worst = 0.0_f64;
+    for _ in 0..240 {
+        // Held where it is, as it would be in the middle of a dash.
+        world.mechs[0].sway = fp_int(sway);
+        go(&mut world, Input { buttons: Buttons::CANNON, ..Input::default() }, 1);
+        for shot in &world.projectiles {
+            let (side, on) = (shot.velocity.x.to_num::<f64>(), -shot.velocity.z.to_num::<f64>());
+            worst = worst.max(side.atan2(on).abs().to_degrees());
+        }
+        world.projectiles.clear();
+    }
+    worst
+}
+
+#[test]
+fn shots_go_wide_of_somebody_who_was_thrown_about() {
+    let (steady, thrown) = (stray(0), stray(1));
+    assert!(steady < 1.0, "{steady}");
+    assert!(thrown > 2.0 && thrown < 12.0, "{thrown}");
+}

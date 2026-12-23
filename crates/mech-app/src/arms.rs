@@ -123,8 +123,13 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let full = if ready { 1.0 } else { loaded(mech.blade.wait, wait).min(0.99) };
             (name, color, full, ready, tells)
         }
-        // There it is never put away.
-        Spot::Blade if sim.world.blades_only() => return None,
+        // There it is never put away, and all that heats it is what it catches.
+        Spot::Blade if sim.world.blades_only() => {
+            let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());
+            let color = Color::srgb(0.65, 0.85, 1.0).mix(&Color::srgb(1.0, 0.16, 0.08), heat * heat);
+            let full = if broken { 0.0 } else { 1.0 - heat };
+            return Some(Entry { name: "GUARD", key: None, color, full, ready: !broken, tells: false });
+        }
         Spot::Blade => {
             let (name, _, color) = label(Weapon::Blade);
             let (heat, near) = (mech.blade.heat.to_num::<f32>(), rig.body.lunge_reach);
@@ -530,6 +535,16 @@ mod tests {
         assert!(entry(&sim, Spot::Arm(Slot::RightHand), keys()).unwrap().ready);
         assert_eq!([keys(), None].map(|keys| entry(&sim, SPOTS[1], keys).unwrap().key), [Some("R-CLICK"), Some("X")]);
         assert!(entry(&sim, Spot::Blade, keys()).unwrap().full < 1.0, "it heats up");
+    }
+
+    #[test]
+    fn a_duel_of_blades_shows_the_guard() {
+        let fight = Fight::Mission(mech_sim::MissionKind::Flashover);
+        let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
+        let row = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, keys()).map_or("", |entry| entry.name));
+        assert_eq!(row(&sim), ["LUNGE", "SWEEP", "", "GUARD", "", "", ""]);
+        sim.world.mechs[PLAYER].blade.heat = mech_sim::Fp::lit("0.75");
+        assert_eq!(entry(&sim, Spot::Blade, keys()).unwrap().full, 0.25);
     }
 
     #[test]

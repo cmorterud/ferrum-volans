@@ -869,7 +869,9 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Arc => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Sting => combat.explode(at, 0.6 * size, colors.hot),
         Weapon::Drone => combat.explode(at, 0.4 * size, colors.hot),
-        Weapon::Ward | Weapon::Blade => combat.explode(at, 3.0 * size, colors.hot),
+        Weapon::Ward => combat.explode(at, 3.0 * size, colors.hot),
+        // It cuts and doesn't burst: firebrand.rs draws the gash.
+        Weapon::Blade => combat.explode(at, 1.2 * size, colors.hot),
         // One that fades makes no noise about it.
         Weapon::Crescent => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Harpoon => combat.explode(at, 1.0 * size, POWDER),
@@ -1176,7 +1178,7 @@ fn move_along(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>) {
 
 /// 1 for most things, down to 0 right in front of the camera: fire and smoke there would hide the
 /// whole fight, and cost the most to draw.
-fn clear_of(view: &Transform, at: Vec3, half: f32) -> f32 {
+pub(crate) fn clear_of(view: &Transform, at: Vec3, half: f32) -> f32 {
     ((view.translation.distance(at) - half.min(12.0) - 6.0) / 28.0).clamp(0.0, 1.0)
 }
 

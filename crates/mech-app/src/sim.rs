@@ -178,6 +178,15 @@ impl Sim {
         }
     }
 
+    /// The same, but if so every bot draws its blade as soon as it can and never puts it away.
+    fn fencing(mut self, so: bool) -> Self {
+        if so {
+            self.world.tuning.blade_endless = mech_sim::Fp::ONE;
+            self.bots = std::mem::take(&mut self.bots).into_iter().map(|bot| bot.with_blade(100)).collect();
+        }
+        self
+    }
+
     /// The same with bots of this level. Without it they are as good as they get.
     pub fn at(mut self, level: Level) -> Self {
         self.set_level(level);
@@ -395,7 +404,8 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
-            .against(options.ace, options.beaten),
+            .against(options.ace, options.beaten)
+            .fencing(options.blades),
     )
     .insert_resource(designs)
     .init_resource::<Shown>()

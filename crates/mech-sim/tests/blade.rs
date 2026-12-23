@@ -215,6 +215,102 @@ fn blades_that_meet_cut_nobody_and_throw_both_back() {
     assert!(world.mechs[0].velocity.z > 50 && world.mechs[1].velocity.z < -50);
 }
 
+/// Both have their blades out, `apart` metres from each other, and the second one looks this way.
+fn fence(apart: i32) -> World {
+    let mut world = duel(apart);
+    world.step(&[hold(Buttons::BLADE), other(0, Buttons::BLADE)]);
+    run(&mut world, 50, |_| [Input::default(), other(0, Buttons::default())]);
+    assert!(world.mechs.iter().all(|mech| mech.blade.lit()));
+    world
+}
+
+fn blocks(events: &[Event]) -> usize {
+    events.iter().filter(|event| matches!(event.kind, EventKind::Blocked { .. })).count()
+}
+
+fn breaks(events: &[Event]) -> usize {
+    events.iter().filter(|event| matches!(event.kind, EventKind::GuardBroken { .. })).count()
+}
+
+/// The first one strikes once, while the other only looks that way.
+fn struck(world: &mut World, strike: Buttons, yaw: u16) -> Vec<Event> {
+    run(world, 40, |tick| {
+        let buttons = if tick < 3 { strike } else { Buttons::default() };
+        [hold(buttons), Input { yaw, ..Input::default() }]
+    })
+}
+
+#[test]
+fn a_blade_catches_what_comes_from_the_front_by_itself() {
+    for (strike, apart) in [(Buttons::CANNON, 100), (Buttons::MISSILES, 24)] {
+        let mut world = fence(apart);
+        assert!(world.guards(1, 0));
+        let heat = world.mechs[1].blade.heat;
+        let events = struck(&mut world, strike, 0x8000);
+        assert_eq!((blocks(&events), cuts(&events).len()), (1, 0), "{strike:?}");
+        assert!(world.mechs[1].blade.heat > heat + Fp::lit("0.2"), "it heats up");
+        assert_eq!(world.mechs[1].armor, world.tuning.armor_max);
+    }
+    // They slide apart.
+    let mut world = fence(100);
+    struck(&mut world, Buttons::CANNON, 0x8000);
+    let gap = world.mechs[0].position.z - world.mechs[1].position.z;
+    assert!(gap > 30, "{gap} m");
+}
+
+#[test]
+fn nothing_catches_a_strike_from_the_side_or_against_guns() {
+    for yaw in [0, 0x4000, 0xC000] {
+        let mut world = fence(100);
+        run(&mut world, 20, |_| [Input::default(), Input { yaw, ..Input::default() }]);
+        assert!(!world.guards(1, 0));
+        let events = struck(&mut world, Buttons::CANNON, yaw);
+        assert_eq!((blocks(&events), cuts(&events).len()), (0, 1), "looking along {yaw:#x}");
+    }
+    let mut world = duel(100);
+    draw(&mut world);
+    let events = struck(&mut world, Buttons::CANNON, 0x8000);
+    assert_eq!((blocks(&events), cuts(&events).len()), (0, 1), "guns catch nothing");
+}
+
+#[test]
+fn a_guard_breaks_and_the_next_strike_goes_in() {
+    for endless in [false, true] {
+        let mut world = fence(60);
+        world.tuning.blade_endless = Fp::from_num(u8::from(endless));
+        // It burns away by itself too, and shouldn't go out before it breaks.
+        world.mechs[1].blade.heat = if endless { Fp::ZERO } else { Fp::lit("0.3") };
+        let mut all = Vec::new();
+        let mut strikes = 0;
+        while cuts(&all).is_empty() {
+            strikes += 1;
+            assert!(strikes < 10, "a guard doesn't hold forever");
+            // As soon as it can.
+            all.extend(run(&mut world, 50, |_| [hold(Buttons::CANNON), other(0, Buttons::default())]));
+        }
+        assert_eq!(breaks(&all), 1, "endless: {endless}");
+        assert!((2..=5).contains(&blocks(&all)), "{} blocks", blocks(&all));
+        run(&mut world, 60, |_| [Input::default(), other(0, Buttons::default())]);
+        // One that never goes out is as good as new after that, and any other one went out.
+        assert_eq!(world.mechs[1].blade.lit(), endless);
+        assert!(!endless || world.mechs[1].blade.heat < Fp::lit("0.3") && world.guards(1, 0));
+    }
+}
+
+#[test]
+fn an_endless_blade_only_heats_up_from_what_it_catches() {
+    let mut world = fence(100);
+    world.tuning.blade_endless = Fp::ONE;
+    let events = struck(&mut world, Buttons::CANNON, 0x8000);
+    assert_eq!(blocks(&events), 1);
+    let hot = world.mechs[1].blade.heat;
+    let away = run(&mut world, 60 * 20, |tick| {
+        [Input::default(), other(0, if tick == 9 { Buttons::BLADE } else { Buttons::default() })]
+    });
+    assert!(!away.iter().any(|event| matches!(event.kind, EventKind::BladeOut { .. })));
+    assert!(hot > 0 && world.mechs[1].blade.heat == 0);
+}
+
 #[test]
 fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
     let left = |weapon: Weapon| {
@@ -269,6 +365,37 @@ fn a_sweep_goes_through_a_whole_squad() {
         events.extend(world.events.iter().copied());
     }
     assert!(cuts(&events).len() >= 3, "{:?}", cuts(&events));
+}
+
+#[test]
+fn two_blades_in_a_duel_come_to_an_end() {
+    // Bots that never put them away. Nobody may be able to hold out forever, and nobody dies at once.
+    let ends = |seed: u32| {
+        let mut world = fence(120);
+        world.tuning = Tuning { blade_endless: Fp::ONE, ..tuning() };
+        let mut bots = [0, 1].map(|index| Bot::new(seed * 2 + index as u32 + 1, world.mechs[index].aim_yaw).with_blade(100));
+        let mut all = Vec::new();
+        for tick in 0..60 * 180 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            all.extend(world.events.iter().copied());
+            if world.mechs.iter().any(|mech| mech.kills > 0) {
+                return (Some(tick), all);
+            }
+        }
+        (None, all)
+    };
+    let mut times: Vec<u32> = Vec::new();
+    let (mut blocked, mut broken, mut clashes, mut landed) = (0, 0, 0, 0);
+    for seed in 0..12 {
+        let (end, all) = ends(seed);
+        times.push(end.map_or(180, |tick| tick / 60));
+        (blocked, broken, landed) = (blocked + blocks(&all), broken + breaks(&all), landed + cuts(&all).len());
+        clashes += all.iter().filter(|event| matches!(event.kind, EventKind::Clash { .. })).count();
+    }
+    times.sort();
+    println!("{times:?} s, {blocked} blocks, {broken} broken guards, {clashes} clashes, {landed} strikes that landed");
+    assert!(times[0] >= 3 && times[6] < 90 && times[11] < 180 && blocked > landed / 2 && broken > 0 && clashes > 0);
 }
 
 #[test]

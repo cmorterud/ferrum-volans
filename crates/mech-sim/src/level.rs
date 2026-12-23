@@ -33,6 +33,8 @@ pub(crate) struct Habits {
     pub blade: u16,
     /// Ticks that it lets a chance to strike with it go by, on average.
     pub hesitate: u16,
+    /// Percent of the time that it goes round a guard and doesn't just strike at it.
+    pub flank: u16,
 }
 
 impl Level {
@@ -63,6 +65,7 @@ impl Level {
                 nerve: ticks(tuning.easy_nerve),
                 blade: tuning.easy_blade.to_num(),
                 hesitate: ticks(tuning.easy_hesitate),
+                flank: tuning.easy_flank.to_num(),
             },
             Self::Normal => Habits {
                 aim: tuning.normal_aim,
@@ -75,6 +78,7 @@ impl Level {
                 nerve: ticks(tuning.normal_nerve),
                 blade: tuning.normal_blade.to_num(),
                 hesitate: ticks(tuning.normal_hesitate),
+                flank: tuning.normal_flank.to_num(),
             },
             Self::Hard => Habits {
                 aim: tuning.bot_aim,
@@ -87,6 +91,7 @@ impl Level {
                 nerve: 0,
                 blade: 100,
                 hesitate: ticks(tuning.blade_hesitate),
+                flank: tuning.blade_flank.to_num(),
             },
         }
     }

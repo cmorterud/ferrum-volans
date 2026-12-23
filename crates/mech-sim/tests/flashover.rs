@@ -51,6 +51,9 @@ struct Run {
     /// Cuts by the player and by the rival, blades that met, girders that hit the player and falls into the well.
     cuts: [usize; 2],
     clashes: usize,
+    /// Strikes of each that the other one caught, and guards that each broke.
+    blocked: [usize; 2],
+    broke: [usize; 2],
     crushed: usize,
     burned: f32,
     lunges: [usize; 2],
@@ -80,6 +83,8 @@ fn play(mut world: World, seed: u32) -> Run {
                 }
                 EventKind::Hit { by, .. } => run.cuts[by] += 1,
                 EventKind::Clash { .. } => run.clashes += 1,
+                EventKind::Blocked { by, .. } => run.blocked[by] += 1,
+                EventKind::GuardBroken { by } => run.broke[by] += 1,
                 EventKind::Crushed { .. } if event.mech == 0 => run.crushed += 1,
                 EventKind::Burned { damage } if event.mech == 0 => {
                     run.burned += damage.to_num::<f32>() * 0.55;
@@ -110,21 +115,22 @@ fn it_can_be_won_with_any_mech_and_lost() {
     assert!(won.iter().all(|won| *won >= 4) && won.iter().sum::<usize>() < 4 * 24 - 8, "won {won:?} of 24 each");
 }
 
+/// By how often the rival gets through: what the stand-in loses to is mostly the fire, which is as hot on all levels.
 #[test]
 fn an_easier_rival_is_easier() {
-    let won = |level| {
-        let one = |seed: &u32| {
+    let cuts = |level| {
+        let one = |seed: u32| {
             let mut world = flashover();
             world.set_level(1, level);
-            play(world, *seed).won
+            play(world, seed).cuts[1]
         };
-        (1..=60).filter(one).count()
+        (1..=60).map(one).sum::<usize>()
     };
     let (easy, hard) = std::thread::scope(|scope| {
-        let (easy, hard) = (scope.spawn(|| won(Level::Easy)), scope.spawn(|| won(Level::Hard)));
+        let (easy, hard) = (scope.spawn(|| cuts(Level::Easy)), scope.spawn(|| cuts(Level::Hard)));
         (easy.join().unwrap(), hard.join().unwrap())
     });
-    assert!(easy > hard + 5, "won {easy} on easy and {hard} on hard");
+    assert!(easy * 5 < hard * 4, "cut {easy} times on easy and {hard} on hard");
 }
 
 /// Everything that could be pressed is, and still there is nothing but the blade, which never goes out.
@@ -136,8 +142,34 @@ fn there_is_nothing_but_the_blade() {
         let mine = if on { Buttons(u16::MAX).without(Buttons::AFTERBURNER) } else { Buttons::default() };
         world.step(&[Input { buttons: mine, ..Input::default() }, Input::default()]);
         assert!(world.projectiles.is_empty() && world.beams.is_empty() && world.drones.is_empty());
-        assert!(world.mechs.iter().all(|mech| mech.blade.lit() && mech.blade.heat == 0));
+        assert!(
+            world.mechs.iter().all(|mech| mech.blade.lit() || !mech.alive()),
+            "put away after {tick} ticks: {:?}",
+            world.events
+        );
     }
+}
+
+/// Whoever stands there and looks at the other catches what comes, until it is too much. Then there is an opening, and
+/// the blade is back after it.
+#[test]
+fn a_guard_holds_and_breaks_and_comes_back() {
+    let mut world = flashover();
+    let mut rival = Bot::new(3, 0x8000);
+    let (mut caught, mut broke, mut back) = (0, 0, false);
+    for _ in 0..60 * 40 {
+        let way = (world.mechs[1].position - world.mechs[0].position).flat();
+        let turn = (-way.x.to_num::<f64>()).atan2(-way.z.to_num::<f64>()) / std::f64::consts::TAU;
+        let mine = Input { yaw: (turn.rem_euclid(1.0) * 65_536.0) as u16, ..Input::default() };
+        let theirs = rival.think(&world, 1);
+        world.step(&[mine, theirs]);
+        for event in world.events.iter().filter(|event| event.mech == 0) {
+            caught += usize::from(matches!(event.kind, EventKind::Blocked { .. }));
+            broke += usize::from(matches!(event.kind, EventKind::GuardBroken { .. }));
+        }
+        back |= broke > 0 && !world.mechs[0].blade.broken() && world.guards(0, 1);
+    }
+    assert!(caught >= 3 && broke >= 1 && back, "caught {caught}, broken {broke}, back {back}");
 }
 
 /// The rival can't be cut to pieces in the first hall.
@@ -278,7 +310,7 @@ fn how_it_goes() {
             .collect();
         all.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
-    for run in runs.iter().take(12) {
+    for run in runs.iter().filter(|run| !run.won).chain(runs.iter().take(4)) {
         println!("{run:?}");
     }
     let mean = |of: &dyn Fn(&Run) -> f32| runs.iter().map(of).sum::<f32>() / runs.len() as f32;
@@ -287,9 +319,13 @@ fn how_it_goes() {
     let reach = |goal: usize| runs.iter().filter(|run| run.goals.len() > goal).count();
     println!("goals reached {:?}, timeouts {:.2}", (0..7).map(reach).collect::<Vec<_>>(), mean(&|run| run.timeouts as f32));
     println!(
-        "cuts {:.1} {:.1}, lunges {:.1} {:.1}, clashes {:.1}, crushed {:.2}, burned {:.0}",
+        "cuts {:.1} {:.1}, caught {:.1} {:.1}, guards broken {:.1} {:.1}, lunges {:.1} {:.1}, clashes {:.1}, crushed {:.2}, burned {:.0}",
         mean(&|run| run.cuts[0] as f32),
         mean(&|run| run.cuts[1] as f32),
+        mean(&|run| run.blocked[0] as f32),
+        mean(&|run| run.blocked[1] as f32),
+        mean(&|run| run.broke[0] as f32),
+        mean(&|run| run.broke[1] as f32),
         mean(&|run| run.lunges[0] as f32),
         mean(&|run| run.lunges[1] as f32),
         mean(&|run| run.clashes as f32),

@@ -613,6 +613,7 @@ mod tests {
             };
             assert!(fits, "{index} is no {name}: {size}");
         }
-        assert!(super::ship(&World::new(default())).is_none());
+        let elsewhere = World::new(mech_sim::Place::Colony.arena(), default(), 2);
+        assert!(super::ship(&elsewhere).is_none());
     }
 }

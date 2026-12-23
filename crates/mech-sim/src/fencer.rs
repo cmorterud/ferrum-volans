@@ -1,8 +1,12 @@
 //! How a bot fights where there is nothing but blades: it circles just out of reach, comes in, strikes, and then has
 //! to get over it. It answers a blade that comes at it with its own or with a step to the side, if it is quick enough.
 //!
-//! What can be learned about it: it only strikes out of a dash straight in, and after its last strike it stands there
-//! for a moment. The further the ship has burned, the shorter that is.
+//! A blade that is up catches what comes from the front, so a good one goes round it, or keeps at it until the guard
+//! breaks.
+//!
+//! What can be learned about it: it strikes out of a dash straight in, and after its last strike it stands there for a
+//! moment and doesn't turn, so whoever steps round it then finds no guard. The further the ship has burned, the
+//! shorter that is.
 
 use crate::blade::Strike;
 use crate::blaze::is_open;
@@ -38,6 +42,8 @@ pub(crate) struct Fencer {
     answer: Option<Answer>,
     /// It has thought about the opening that the other one gives it.
     noticed: bool,
+    /// It has thought about the way round the guard before it.
+    thought: bool,
     /// Ticks that it holds a step to the side for, and which way.
     steps: u16,
     way: Vec2Fp,
@@ -65,6 +71,8 @@ struct Skill {
     parries: u16,
     /// Percent of openings that it sees.
     sees: u16,
+    /// Percent of guards that it goes round before it strikes.
+    rounds: u16,
 }
 
 impl Skill {
@@ -73,7 +81,7 @@ impl Skill {
         let hall = world.blaze().map_or(0, |blaze| blaze.hall) as u16;
         if me == 0 {
             // Somebody who plays: patient, and not very quick.
-            return Self { circles: (35, 70), rests: (30, 40), strikes: 2, steps: 34, parries: 12, sees: 65 };
+            return Self { circles: (35, 70), rests: (30, 40), strikes: 2, steps: 34, parries: 12, sees: 65, rounds: 60 };
         }
         // How well they are played.
         let (slower, less) = match world.level(me) {
@@ -82,12 +90,13 @@ impl Skill {
             Level::Hard => (0, 0),
         };
         Self {
-            circles: (70 - hall * 12 + slower, 80 - hall * 10),
+            circles: (46 - hall * 8 + slower, 56 - hall * 8),
             rests: (88 - hall * 9 + slower, 30),
-            strikes: 1 + hall.div_ceil(2),
+            strikes: 2 + hall.div_ceil(2),
             steps: 16 + hall * 5 - less,
             parries: 14 + hall * 6 - less,
             sees: 30 + hall * 12 - less,
+            rounds: 14 + hall * 12 - less,
         }
     }
 }
@@ -96,6 +105,8 @@ impl Skill {
 const APART: Fp = fp_int(82);
 /// A lunge from further off than this can be walked away from.
 const LUNGES: Fp = fp_int(104);
+/// From here it can be round the other one in a single dash.
+const GOES_ROUND: Fp = fp_int(64);
 /// So near that a sweep is quicker.
 const SWEEPS: Fp = fp_int(23);
 
@@ -105,7 +116,10 @@ impl Bot {
         let (mech, foe) = (&world.mechs[me], &world.unit(target));
         let own = world.tuning_of(me);
         let skill = Skill::of(world, me);
-        self.look_at(foe, mech, turn_per_tick(fp_int(260)));
+        // Over its last strike it doesn't turn after anybody, and that is the way past its guard.
+        if self.fencer.phase != Phase::Rests {
+            self.look_at(foe, mech, turn_per_tick(fp_int(260)));
+        }
         let mut input = self.at_ease();
         if !mech.alive() || !foe.alive || world.rival(me).is_some_and(|rival| rival.arrives > 0) {
             return input;
@@ -113,6 +127,7 @@ impl Bot {
         let gap = (foe.middle() - mech.middle()).flat();
         let (far, ahead) = (gap.length(), gap.normalized());
         let sight = world.in_sight(mech.middle(), foe.middle());
+        let foe_heat = world.mechs.get(target).map_or(Fp::ZERO, |other| other.blade.heat);
         let can_dash = mech.quick_cooldown == 0 && mech.energy > own.energy_max / 5 && !mech.engines_out();
         self.fencer.left = self.fencer.left.saturating_sub(1);
 
@@ -155,12 +170,17 @@ impl Bot {
                         (self.fencer.steps, self.fencer.way) = (14, side);
                     }
                 }
+                // One more would break its guard, so it lets the blade cool first.
+                if mech.blade.heat > Fp::lit("0.6") && mech.blade.heat > foe_heat && !open {
+                    self.fencer.left = self.fencer.left.max(20);
+                }
                 let sees = open && !self.fencer.noticed && {
                     self.fencer.noticed = true;
                     self.roll(100) < skill.sees
                 };
                 if sees || self.fencer.left == 0 {
                     self.fencer.phase = Phase::Closes;
+                    self.fencer.thought = false;
                     self.fencer.more = self.roll(skill.strikes);
                     self.fencer.left = 170;
                 }
@@ -168,7 +188,19 @@ impl Bot {
             Phase::Closes => {
                 go(&mut input, (ahead.scaled(fp_int(3)) + side.scaled(Fp::lit("0.6"))).normalized());
                 let ready = mech.blade.wait == 0 && !struck;
-                if ready && far < SWEEPS {
+                let breaks = foe_heat + world.strain(me, Strike::Lunge) >= 1;
+                let guarded = world.guards(target, me) && !breaks;
+                if !guarded || far > LUNGES {
+                    self.fencer.thought = false;
+                } else if can_dash && far < GOES_ROUND && !self.fencer.thought {
+                    self.fencer.thought = true;
+                    if self.roll(100) < skill.rounds {
+                        (self.fencer.steps, self.fencer.way) = (18, (side.scaled(fp_int(3)) + ahead).normalized());
+                    }
+                }
+                if self.fencer.steps > 0 && guarded {
+                    // Not before it is round it.
+                } else if ready && far < SWEEPS {
                     input.buttons = input.buttons.with(Buttons::MISSILES);
                     self.fencer.phase = Phase::Strikes;
                 } else if ready && sight && far < LUNGES {

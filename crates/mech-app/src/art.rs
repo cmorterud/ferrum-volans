@@ -31,6 +31,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::{
     ArtPlugin,
+    blade::Swing,
     extras::Extras,
     four::{Belt, Ground},
     fx::{self, Burns, Fx, FxMaterial},
@@ -501,6 +502,19 @@ struct Act {
     burned: f32,
     /// The last strike with the blade, and seconds since it was over.
     struck: Option<(Strike, f32)>,
+    /// How its blade last met another, and seconds since then.
+    met: Option<(Met, f32)>,
+}
+
+/// What becomes of the arm when two blades meet.
+#[derive(Clone, Copy, PartialEq)]
+enum Met {
+    /// It caught the other one.
+    Caught,
+    /// It was caught, and is thrown back.
+    Thrown,
+    /// Both struck, and lock before both are thrown back.
+    Locked,
 }
 
 fn toward(value: &mut f32, target: f32, up: f32, down: f32, seconds: f32) {
@@ -533,7 +547,8 @@ impl Act {
         &mut self,
         mech: &mech_sim::Mech,
         rig: &Rig,
-        in_space: bool,
+        // Whether its blade is about to catch another one.
+        (in_space, catches): (bool, bool),
         pace: Pace,
         (shown, over): (&ShownMech, Vec3),
         (engines, keeps): (&MechEngines, f32),
@@ -643,6 +658,20 @@ impl Act {
             Some(carving) => cuts::swing_of(carving),
             None => swing_of(mech, own.sweep_time.to_num(), self.struck, past),
         };
+        if let Some((met, ago)) = &mut self.met {
+            // While they are locked nothing moves.
+            if blade.still == 0 {
+                *ago += seconds;
+                *met = if *met == Met::Locked { Met::Thrown } else { *met };
+            }
+            if *ago > 0.36 || blade.strike.is_some() || !blade.lit() {
+                self.met = None;
+            } else {
+                d.swing = if *met == Met::Thrown { Swing::Thrown((*ago / 0.16).min(1.0)) } else { Swing::Guard };
+            }
+        } else if catches {
+            d.swing = Swing::Guard;
+        }
         toward(&mut d.fast, (over.length() / top).min(1.0), 5.0, 5.0, seconds);
         let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
         if blade.open() {
@@ -919,6 +948,14 @@ fn pose(
         let Drawn { mech: index, act, spray, posed, present } = &mut *drawn;
         let (everybody, mech, engines) = (&shown.0, &sim.world.mechs[*index], &engines.0[*index]);
         let shown = &everybody[*index];
+        for event in &happened {
+            match event.kind {
+                EventKind::Blocked { .. } if event.mech == *index => act.met = Some((Met::Caught, 0.0)),
+                EventKind::Blocked { by, .. } if by == *index => act.met = Some((Met::Thrown, 0.0)),
+                EventKind::Clash { with, .. } if event.mech == *index || with == *index => act.met = Some((Met::Locked, 0.0)),
+                _ => {}
+            }
+        }
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Landed { speed } => act.land(speed.to_num()),
@@ -1001,7 +1038,7 @@ fn pose(
         act.read(
             mech,
             &rig,
-            sim.in_space(),
+            (sim.in_space(), sim.world.about_to_catch(*index)),
             pace,
             (shown, over),
             (engines, view.burn_flame),

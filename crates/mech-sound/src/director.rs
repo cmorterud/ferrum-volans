@@ -310,7 +310,18 @@ impl Director {
                 vec![place(Sound::QuickBoost).level(1.15).pitch(0.8), place(Sound::Slash).pitch(0.8)]
             }
             EventKind::BladeSwung { strike: Strike::Sweep } => vec![place(Sound::Slash).level(1.2)],
-            EventKind::Clash { at, .. } => vec![there(Sound::Clash, at)],
+            EventKind::Clash { at, .. } => {
+                vec![
+                    there(Sound::Clash, at).level(1.2),
+                    there(Sound::Clash, at).level(0.6).pitch(0.5),
+                    there(Sound::Sear, at).pitch(0.8),
+                ]
+            }
+            // Shorter and brighter than two that lock, so that they can be told apart with closed eyes.
+            EventKind::Blocked { at, .. } => {
+                vec![there(Sound::Clash, at).level(0.8).pitch(1.45), there(Sound::Whip, at).level(0.7).pitch(1.3)]
+            }
+            EventKind::GuardBroken { .. } => vec![place(Sound::Rend).pitch(1.3), place(Sound::Gutter).level(1.3).pitch(0.8)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
             // From where the drone is, even one's own.
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],

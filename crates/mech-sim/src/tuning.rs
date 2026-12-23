@@ -459,6 +459,7 @@ tuning! {
         blade_rush = "50", "0" ..= "300" by "5" "% more", "BLADE: damage on top for a strike out of a dash";
         blade_stop = "0.0834", "0" ..= "0.5" by "0.0167" "s", "BLADE: how long both hang there when it goes in";
         blade_hesitate = "0.18", "0" ..= "5" by "0.05" "s", "BLADE: how long a hard bot lets a chance to strike go by, on average";
+        blade_flank = "75", "0" ..= "100" by "5" "%", "BLADE: how often a hard bot goes round a guard and doesn't just strike at it";
         blade_rest = "8", "0" ..= "60" by "0.5" "s", "BLADE: how long a bot keeps to its guns, at least, once it has put it away";
         lunge_reach = "130", "10" ..= "500" by "5" "m", "LUNGE: how near an enemy has to be for it to go after them";
         lunge_windup = "0.2", "0" ..= "2" by "0.0167" "s", "LUNGE: from the press to the mech flying at them. This is the warning";
@@ -478,6 +479,18 @@ tuning! {
         sweep_damage = "270", "0" ..= "5000" by "10" "armor", "SWEEP: damage";
         sweep_impact = "45", "0" ..= "500" by "2" "impact", "SWEEP: how far it goes toward a stagger";
         sweep_push = "60", "0" ..= "200" by "2" "m/s", "SWEEP: how hard it shoves whom it cuts";
+        guard_arc = "150", "0" ..= "360" by "5" "deg", "GUARD: how far round to the front a blade that is out catches another's strikes by itself. 0: never";
+        guard_lunge = "40", "0" ..= "200" by "1" "% of the heat", "GUARD: what catching a lunge puts on the blade";
+        guard_sweep = "30", "0" ..= "200" by "1" "% of the heat", "GUARD: what catching a sweep puts on it";
+        guard_push = "120", "0" ..= "390" by "5" "m/s", "GUARD: how hard whoever struck is thrown back";
+        guard_slide = "75", "0" ..= "390" by "5" "m/s", "GUARD: how hard whoever caught it is pushed back";
+        guard_wait = "0.55", "0" ..= "5" by "0.05" "s", "GUARD: how long until whoever struck can strike again. The other one can almost at once";
+        guard_broken = "1", "0" ..= "5" by "0.05" "s", "GUARD: how long a mech reels whose blade got too hot from catching strikes";
+        blade_endless = "0", "0" ..= "1" by "1" "", "1: the blade never goes out and only catching strikes heats it";
+        guard_cool = "6", "0.5" ..= "60" by "0.5" "s", "GUARD: how long a whole blade's heat takes to go, if it never goes out";
+        guard_rest = "1.2", "0" ..= "10" by "0.1" "s", "GUARD: and how long after a strike it caught that begins";
+        clash_heat = "12", "0" ..= "100" by "1" "% of the heat", "BLADES THAT MEET: what it puts on both, though it never breaks a guard";
+        clash_lock = "0.25", "0" ..= "1" by "0.0167" "s", "BLADES THAT MEET: how long they are locked before they are thrown back";
         clash_push = "150", "0" ..= "390" by "5" "m/s", "BLADES THAT MEET: how hard both mechs are thrown back";
         clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
     }
@@ -551,6 +564,7 @@ tuning! {
         normal_lull = "2.5", "0" ..= "30" by "0.25" "s", "NORMAL: and how long it holds it. 0 is never";
         normal_nerve = "4", "0" ..= "60" by "0.5" "s", "NORMAL: how long, on average, it takes to use the reprisal it has ready";
         normal_reprisal = "30", "0" ..= "200" by "5" "%", "NORMAL: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
+        normal_flank = "25", "0" ..= "100" by "5" "%", "NORMAL: how often it goes round a guard and doesn't just strike at it";
         normal_blade = "12", "0" ..= "100" by "1" "%", "NORMAL: how readily it draws its blade, next to a hard one";
         normal_hesitate = "4", "0" ..= "10" by "0.1" "s", "NORMAL: how long it lets a chance to strike with its blade go by, on average";
         easy_miss = "6", "0" ..= "20" by "0.25" "deg", "EASY: how far off its line a shot can go. Less at somebody who is slow, and nothing at somebody who stands";
@@ -563,6 +577,7 @@ tuning! {
         easy_lull = "3.5", "0" ..= "30" by "0.25" "s", "EASY: and how long it holds it. 0 is never";
         easy_nerve = "9", "0" ..= "60" by "0.5" "s", "EASY: how long, on average, it takes to use the reprisal it has ready";
         easy_reprisal = "10", "0" ..= "200" by "5" "%", "EASY: how much of its damage the reprisal of a bot does. Speed adds nothing to its shots";
+        easy_flank = "0", "0" ..= "100" by "5" "%", "EASY: how often it goes round a guard and doesn't just strike at it";
         easy_blade = "6", "0" ..= "100" by "1" "%", "EASY: how readily it draws its blade, next to a hard one";
         easy_hesitate = "5", "0" ..= "10" by "0.1" "s", "EASY: how long it lets a chance to strike with its blade go by, on average";
     }
@@ -613,8 +628,8 @@ tuning! {
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
     blaze {
-        duel_rival = "28", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival";
-        duel_player = "46", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player";
+        duel_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival";
+        duel_player = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player";
         duel_windup = "0.4", "0.05" ..= "2" by "0.05" "s", "DUEL OF BLADES: how long the rival winds up. That is the warning";
         hall_time = "50", "5" ..= "600" by "5" "s", "BURNING SHIP: how long a hall holds if nobody has lost enough before that";
         last_hall_time = "85", "10" ..= "600" by "5" "s", "BURNING SHIP: and the last one, which is all the time there is";

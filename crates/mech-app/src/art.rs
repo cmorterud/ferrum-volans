@@ -807,9 +807,9 @@ fn pose(
                 }
                 EventKind::QuickBoost { direction } => {
                     let way = Vec3::new(direction.x.to_num(), mech.quick_rise.to_num(), direction.z.to_num());
-                    spray.dodge(&body, fx, way);
+                    spray.dodge(&body, fx, way, 1.0);
                 }
-                EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction)),
+                EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction), 0.55),
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),

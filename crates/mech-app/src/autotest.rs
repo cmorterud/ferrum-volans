@@ -18,9 +18,8 @@ pub fn script(at: u32) -> Input {
         130..134 => (127, 0, Buttons::QUICK_BOOST),
         134..150 => (127, 0, Buttons::default()),
         150..172 => (-127, 0, Buttons::QUICK_BOOST),
-        172..186 => (-90, 90, Buttons::QUICK_BOOST),
-        186..206 => (127, 0, Buttons::QUICK_BOOST),
-        206..210 => (127, 0, Buttons::default()),
+        172..182 => (-90, 90, Buttons::QUICK_BOOST),
+        182..210 => (127, 0, Buttons::QUICK_BOOST),
         // Jump, climb, hover.
         210..290 => (0, 60, Buttons::JUMP),
         290..292 => (0, 0, Buttons::HOVER),

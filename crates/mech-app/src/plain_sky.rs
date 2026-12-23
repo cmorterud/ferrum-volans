@@ -2,7 +2,7 @@
 //!
 //! Where a card can hold many skies at once, Bevy's shader walks through a list of the ones around
 //! a point for every pixel, in case rooms have their own. This game has one sky for all of an
-//! arena, and the walk alone took a sixth of a frame on an Apple chip. So that one function of
+//! arena, and the walk alone took a twelfth of a frame on an Apple chip. So that one function of
 //! Bevy's shader is replaced as soon as it is loaded; the light that comes out is the same.
 
 use bevy::prelude::*;
@@ -12,7 +12,7 @@ const BEVYS: &str = "@if(MULTIPLE_LIGHT_PROBES_IN_ARRAY)\n\nfn compute_radiances
 const BEVYS_OTHER: &str = "@else   // MULTIPLE_LIGHT_PROBES_IN_ARRAY";
 
 const OURS: &str = "
-@if(MULTIPLE_LIGHT_PROBES_IN_ARRAY && !TEMPORAL_JITTER)
+@if(MULTIPLE_LIGHT_PROBES_IN_ARRAY)
 fn compute_radiances(
     input: LayerLightingInput,
     clusterable_object_index_ranges: ptr<function, ClusterableObjectIndexRanges>,
@@ -58,10 +58,9 @@ fn replace(mut loaded: MessageReader<AssetEvent<Shader>>, mut shaders: ResMut<As
     }
 }
 
+/// Bevy's function ends where the one for cards that hold a single sky begins.
 fn plain(source: &str) -> Option<String> {
-    (source.contains(BEVYS) && source.contains(BEVYS_OTHER)).then(|| {
-        source
-            .replace(BEVYS, &(OURS.to_owned() + "@if(MULTIPLE_LIGHT_PROBES_IN_ARRAY && TEMPORAL_JITTER)\nfn compute_radiances("))
-            .replace(BEVYS_OTHER, "@if(!MULTIPLE_LIGHT_PROBES_IN_ARRAY)")
-    })
+    let (before, rest) = source.split_once(BEVYS)?;
+    let (_, after) = rest.split_once(BEVYS_OTHER)?;
+    Some([before, OURS, BEVYS_OTHER, after].concat())
 }

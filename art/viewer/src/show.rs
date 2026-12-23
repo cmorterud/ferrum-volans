@@ -128,6 +128,7 @@ impl Stage {
             Scene::Barrage => {
                 d.hover = 1.0;
                 d.aim = 1.0;
+                d.barrels = 1.0;
                 d.thrust = 0.5;
                 d.heat = 0.75;
                 d.vanes = 0.75;
@@ -247,7 +248,7 @@ impl Stage {
 
     /// The rotary cannon and the laser.
     fn guns(&mut self, m: &mut Mech, fx: &mut Fx) {
-        let muzzle = m.point("rotary_L", Vec3::new(-4.1, 7.35, -7.6));
+        let muzzle = m.gun(true).0;
         let way = (self.target + self.spray.dice.ball() * 4.0 - muzzle).normalize();
         if (self.t * 30.0) as u32 != ((self.t - STEP) * 30.0) as u32 {
             fx.puff(Puff {
@@ -327,7 +328,7 @@ impl Stage {
         }
         self.missiles.retain(|s| t - s.start < s.time + 1.0);
         if self.scene == Scene::Barrage && (2.3..3.6).contains(&(t % 4.2)) {
-            let from = m.point("lance_R", Vec3::new(4.1, 7.28, -10.6));
+            let from = m.gun(false).0;
             let k = 1.0 - ((t % 4.2) - 2.95).abs() / 0.65;
             let k = (k * 4.0).min(1.0);
             fx.beam(from, self.target + Vec3::new(6.0, -4.0, 0.0), 2.4 * k, Vec3::new(1.2, 5.0, 8.0), t);

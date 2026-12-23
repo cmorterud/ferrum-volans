@@ -5,8 +5,10 @@
 //!     cargo run --release -p art-viewer -- shot <place> <file>   the same, of somewhere to fight: shipfall,
 //!                                                                or one of the ideas, see ideas.rs
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
+//!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck
 
 mod ideas;
+mod range;
 mod show;
 
 use bevy::{
@@ -32,7 +34,9 @@ use std::time::Duration;
 use mech_art::{
     ArtPlugin, colony,
     fx::{self, Fx, FxMaterial},
+    impacts,
     kit::Kit,
+    loose::{self, Loose},
     mech::Mech,
     models::{self, Models},
     moves::STEP,
@@ -62,6 +66,7 @@ fn main() {
     let job = match args.first().map(String::as_str) {
         Some("shot") => Some((args[1].clone(), args[2].clone())),
         Some("clip") => Some(("clip".into(), args[1].clone())),
+        Some("range") => Some((args.get(2).map_or("range".into(), |scene| format!("range {scene}")), args[1].clone())),
         _ => None,
     };
     let mut app = App::new();
@@ -84,11 +89,20 @@ fn main() {
         )
         .add_plugins((MeshPickingPlugin, DefaultPanOrbitCameraPlugins, FrameTimeDiagnosticsPlugin::default()));
     }
+    if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("range")) {
+        range::plugin(&mut app);
+    }
     app.add_plugins((ArtPlugin, MaterialPlugin::<ideas::IdeaMaterial>::default()))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
         .add_systems(Startup, setup)
-        .add_systems(Update, (build, (keys, play, record, place, sky::follow, fx::draw, readout).chain()))
+        .add_systems(
+            Update,
+            (
+                build,
+                (keys, play, record, range::run, place, loose::tumble, impacts::carry_on, sky::follow, fx::draw, readout).chain(),
+            ),
+        )
         .run();
 }
 
@@ -108,7 +122,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         ))
         .id();
     if let Some(mut job) = job {
-        let (w, h) = if job.name == "clip" { (1280, 720) } else { (1920, 1080) };
+        let (w, h) = if job.name == "clip" || job.name.starts_with("range") { (1280, 720) } else { (1920, 1080) };
         let image = images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None));
         job.image = image.clone();
         commands.entity(camera).insert(RenderTarget::Image(image.into()));
@@ -151,26 +165,34 @@ fn furnish(
     mut effects: ResMut<Assets<FxMaterial>>,
     mut skies: ResMut<Assets<ideas::IdeaMaterial>>,
     mut fx: ResMut<Fx>,
+    mut paints: ResMut<Assets<StandardMaterial>>,
+    mut debris: ResMut<Loose>,
     job: Option<Res<Job>>,
 ) {
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     let name = job.as_ref().map_or("", |j| j.name.as_str());
+    let on_range = name.starts_with("range");
     if ideas::known(name) {
         fx.sun = ideas::raise(name, &mut scenery, &mut skies, &mut commands, root);
     } else {
         let place = place_of(name);
         fx.sun = place.sun();
-        let (blocks, vents) = stand(place);
+        let (blocks, vents) = if on_range { (vec![range::wall()], Vec::new()) } else { stand(place) };
+        debris.set_solids(blocks.iter().map(|block| (block.min, block.max)));
         scenery.raise(&mut commands, root, place, 1000.0, &blocks, &vents);
-        if place == Place::Colony {
+        if place == Place::Colony && !on_range {
             scenery.workshop.colony(&mut commands, root, colony::landmarks());
         }
     }
     commands.run_system_cached(dress);
     let workshop = &mut scenery.workshop;
-    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, fx.sun);
-    workshop.mech(&mut commands, root, &LIONFISH, &Kit::default());
-    if matches!(name, "" | "duel" | "wear" | "barrage") || ideas::known(name) || name.starts_with("shipfall") {
+    fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut scenery.images, fx.sun);
+    impacts::spawn(&mut commands, root);
+    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
+    // On the range it has the guns that throw out casings.
+    let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
+    workshop.mech(&mut commands, root, &LIONFISH, &if on_range { guns } else { Kit::default() });
+    if matches!(name, "" | "duel" | "wear" | "barrage") || on_range || ideas::known(name) || name.starts_with("shipfall") {
         let other = workshop.mech(&mut commands, root, if name == "wear" { &LIONFISH } else { &RIVAL }, &Kit::default());
         commands.entity(other).insert(Extra);
     }
@@ -299,6 +321,9 @@ fn record(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (Some(mut job), Some(_)) = (job, built) else { return };
+    if job.name.starts_with("range") {
+        return;
+    }
     let Ok(mut m) = mech.single_mut() else { return };
     let mut look = |eye: Vec3, at: Vec3, lens: f32| {
         *camera.0 = Transform::from_translation(eye).looking_at(at, Vec3::Y);

@@ -9,12 +9,28 @@ use bevy::{
     shader::ShaderRef,
 };
 
+use crate::scars::Scars;
+
 pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
+pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
+
+// Both kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
+// draws everything made of them in one go. That works on a Mac only with textures, not with buffers,
+// which is why the scars come as a picture. scars.wesl has the other end of it.
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, BattleSettings, binding_array(101))]
+#[bindless(index_table(range(50..52), binding(100)))]
 pub struct Battle {
-    #[uniform(100)]
     pub settings: BattleSettings,
+    #[texture(51, visibility(fragment))]
+    wounds: Handle<Image>,
+}
+
+impl From<&Battle> for BattleSettings {
+    fn from(battle: &Battle) -> Self {
+        battle.settings.clone()
+    }
 }
 
 /// Matches `Battle` in battle.wesl.
@@ -64,6 +80,34 @@ pub struct FrostSettings {
 impl MaterialExtension for Frost {
     fn fragment_shader() -> ShaderRef {
         "embedded://mech_art/shaders/frost.wesl".into()
+    }
+}
+
+/// Shows the scars of the fight on the colony.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[data(50, Surface, binding_array(101))]
+#[bindless(index_table(range(50..52), binding(100)))]
+pub struct Scarred {
+    kind: u32,
+    #[texture(51, visibility(fragment))]
+    scars: Handle<Image>,
+}
+
+/// Matches `Surface` in colony.wesl.
+#[derive(ShaderType)]
+pub struct Surface {
+    kind: UVec4,
+}
+
+impl From<&Scarred> for Surface {
+    fn from(scarred: &Scarred) -> Self {
+        Self { kind: UVec4::new(scarred.kind, 0, 0, 0) }
+    }
+}
+
+impl MaterialExtension for Scarred {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://mech_art/shaders/colony.wesl".into()
     }
 }
 
@@ -198,7 +242,7 @@ fn marking(t: &Textures) -> StandardMaterial {
 }
 
 /// A mech's material for one of the names in the model.
-pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
+pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMaterial {
     let grey = |g: f32| Vec3::splat(g);
     let (base, kind, glow) = match name {
         "armor" => (surface(&t.armor, l.armor, 0.6, 0.35), 0, 0.0),
@@ -218,7 +262,8 @@ pub fn mech(name: &str, l: &Livery, t: &Textures) -> BattleMaterial {
     };
     let mut base = base;
     base.emissive_exposure_weight = 0.0;
-    ExtendedMaterial { base, extension: Battle { settings: BattleSettings { kind, wear: l.wear, glow, pad: 0.0 } } }
+    let settings = BattleSettings { kind, wear: l.wear, glow, pad: 0.0 };
+    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
 }
 
 /// Bare ice, for the ground and for blocks of it.
@@ -231,11 +276,25 @@ pub fn ice(t: &Textures) -> FrostMaterial {
 /// A material of the wreck for one of the names in its model, with frost settled on it.
 pub fn frosted(name: &str, t: &Textures) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62) };
-    ExtendedMaterial { base: colony(name, t), extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() } }
+    ExtendedMaterial {
+        base: plain_colony(name, t),
+        extension: Frost { settings, maps: t.ice[0].clone(), bumps: t.ice[1].clone() },
+    }
 }
 
 /// A colony material for one of the names in the model.
-pub fn colony(name: &str, t: &Textures) -> StandardMaterial {
+pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
+    // As colony.wesl has it.
+    let kind = match name {
+        "lit" | "lamp" | "sensor" => 1,
+        "decal" => 2,
+        _ => 0,
+    };
+    let extension = Scarred { kind, scars: scars.colony.clone() };
+    ExtendedMaterial { base: plain_colony(name, t), extension }
+}
+
+fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
     let grey = |g: f32| Vec3::splat(g);
     match name {
         "hull" => surface(&t.hull, Vec3::new(0.46, 0.465, 0.47), 0.8, 0.25),

@@ -144,9 +144,10 @@ fn mirrored(p: vec3<f32>, r: vec3<f32>) -> Seen {
         if t < 0.0 || t > nearest { continue; }
         let miss = abs(to.x * r.z - to.y * r.x) / sqrt(level);
         let y = r.y * t - m.y;
-        // Narrow at the legs and the head, wide at the shoulders.
-        let wide = 2.6 + 3.0 * smoothstep(4.0, 11.0, y) - 3.6 * smoothstep(13.5, 18.0, y);
-        let there = smoothstep(wide + 0.9, wide - 0.6, miss) * smoothstep(-0.6, 0.4, y) * smoothstep(18.5, 17.0, y);
+        // Two legs, wide shoulders and a small head.
+        let wide = 3.3 + 2.4 * smoothstep(8.5, 10.5, y) - 4.3 * smoothstep(13.0, 14.6, y);
+        let gap = mix(1.0, smoothstep(0.3, 1.3, miss), smoothstep(7.5, 5.5, y));
+        let there = smoothstep(wide + 0.6, wide - 0.6, miss) * gap * smoothstep(-0.6, 0.4, y) * smoothstep(17.5, 16.5, y);
         seen.color = mix(seen.color, vec3(0.03, 0.026, 0.04), there);
         seen.hides = max(seen.hides, there);
         // Its engines show brighter than it does.

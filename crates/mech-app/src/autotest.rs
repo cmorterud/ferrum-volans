@@ -4,6 +4,7 @@
 use crate::{Options, frame_stats::FrameStats, loading::Loading, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::time::TimeUpdateStrategy;
 use mech_sim::{Buttons, Input};
 
 /// The script's length in ticks.
@@ -53,12 +54,22 @@ const SHOTS: &[u32] = &[
 
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
-    let only_shots = options.only_shots;
-    if options.autotest.is_some() {
+    let (autotest, shots, only_shots) = (options.autotest.is_some(), options.shots.is_some(), options.only_shots);
+    if autotest {
         app.add_systems(PostUpdate, watch);
+        if shots {
+            app.add_systems(PreUpdate, one_tick_a_frame);
+        }
     }
     if only_shots {
         app.add_systems(Update, rest_between_shots);
+    }
+}
+
+/// Pictures of two builds can only be compared if nothing in them depends on how long frames took.
+fn one_tick_a_frame(loading: Res<Loading>, mut time: ResMut<TimeUpdateStrategy>) {
+    if loading.ready {
+        *time = TimeUpdateStrategy::FixedTimesteps(1);
     }
 }
 

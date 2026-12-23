@@ -147,7 +147,9 @@ impl Bot {
                 self.climb_ticks = 25 + self.roll(50);
             }
         }
-        let range = tuning.bot_range;
+        // A scatter cannon is no use from further off.
+        let close = Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Scatter);
+        let range = if close { tuning.bot_range.min(fp_int(75)) } else { tuning.bot_range };
         input.move_right = self.strafe * 127;
         input.move_forward = if !sight || far > range + range / 4 {
             127
@@ -248,6 +250,10 @@ impl Bot {
                 Weapon::Rotary => (far < 600, 2),
                 Weapon::Shell => (true, 1),
                 Weapon::Beam => (far < 800, 1),
+                Weapon::Scatter => (far < 120, 1),
+                Weapon::Rocket => (far < 420, 3),
+                Weapon::Mortar => (far < 700, 3),
+                Weapon::Cluster | Weapon::Bomblet => (true, 1),
             };
             // It keeps the trigger down on what has to be held.
             let state = mech.weapons[index];
@@ -316,6 +322,7 @@ fn threatened(world: &World, me: usize) -> bool {
     let mech = &world.mechs[me];
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
+        || world.about_to_fall_on(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel.
             if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {

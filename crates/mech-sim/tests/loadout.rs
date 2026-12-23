@@ -96,6 +96,10 @@ fn every_item_is_sound() {
                     Weapon::Rotary => "rotary_",
                     Weapon::Shell => "shell_",
                     Weapon::Beam => "beam_",
+                    Weapon::Scatter => "scatter_",
+                    Weapon::Rocket => "volley_",
+                    Weapon::Mortar => "mortar_",
+                    Weapon::Cluster | Weapon::Bomblet => "cluster_",
                 };
                 let fires = item.fires.into_iter().chain(item.also_fires);
                 assert!(fires.into_iter().any(|weapon| name.starts_with(its(weapon))), "{} changes {name}", item.id);
@@ -212,7 +216,7 @@ fn barrage(missiles: &str, target: Loadout, ticks_out: i32) -> f64 {
 /// What the game promises about missiles holds for every kind, and for the heaviest mech too.
 #[test]
 fn a_well_timed_quick_boost_dodges_every_kind_of_missile() {
-    for missiles in Slot::Shoulders.choices() {
+    for missiles in Slot::Shoulders.choices().filter(|item| item.fires == Some(Weapon::Missile)) {
         for (name, target) in [("default", Loadout::default()), ("heavy", heavy()), ("light", light())] {
             let hit = barrage(missiles.id, target, -1);
             assert!(hit > 0.8, "only {hit} of {} hit a {name} mech that didn't dodge", missiles.id);

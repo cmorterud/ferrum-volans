@@ -26,6 +26,16 @@ pub enum Weapon {
     /// Charges, and then burns everything along a line for as long as it is held. Nothing of it is
     /// ever in flight: see [`crate::Beam`].
     Beam,
+    /// Many heavy slugs at once, which spread. Brutal close by.
+    Scatter,
+    /// A long volley of rockets that go straight.
+    Rocket,
+    /// Shells that fall from high up on places that were marked before: see [`crate::Marked`].
+    Mortar,
+    /// A shell that opens in the air over its target and rains bomblets.
+    Cluster,
+    /// One of those, falling.
+    Bomblet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,14 +57,17 @@ pub struct Projectile {
     pub velocity: Vec3Fp,
     /// Ticks in flight.
     pub age: u16,
+    /// The age it goes off at by itself, if that was set when it was fired. 0 is none.
+    pub fuse: u16,
 }
 
 impl Weapon {
     /// Half its width, which counts toward touching a mech.
     pub fn radius(self) -> Fp {
         match self {
-            Self::Cannon | Self::Missile | Self::Rotary | Self::Shell => Fp::ONE,
-            Self::Plasma | Self::Beam => fp_int(3),
+            Self::Cannon | Self::Missile | Self::Rotary | Self::Shell | Self::Scatter | Self::Rocket | Self::Bomblet => Fp::ONE,
+            Self::Cluster => fp_int(2),
+            Self::Plasma | Self::Beam | Self::Mortar => fp_int(3),
         }
     }
 
@@ -66,6 +79,9 @@ impl Weapon {
             Self::Rotary => 120,
             Self::Shell => 180,
             Self::Beam => 0,
+            Self::Scatter => 26,
+            Self::Rocket => 150,
+            Self::Mortar | Self::Cluster | Self::Bomblet => 240,
         }
     }
 
@@ -77,6 +93,12 @@ impl Weapon {
             Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
+            Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
+            Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
+            Self::Mortar => (tuning.mortar_damage, tuning.mortar_impact, tuning.mortar_push, tuning.mortar_blast),
+            // The whole shell, on somebody who was in its way.
+            Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
+            Self::Bomblet => (tuning.cluster_damage, tuning.cluster_impact, tuning.cluster_push, tuning.cluster_blast),
         };
         Blow { damage, impact, push, blast }
     }
@@ -103,6 +125,8 @@ const EYE: Fp = fp_int(20);
 const FASTEST_THROW: Fp = fp_int(400);
 /// The cosine of how far off its line a missile may be and still commit to it: 14 degrees.
 const LINED_UP: Fp = Fp::lit("0.97");
+/// How fast a bomblet falls faster.
+const BOMBLET_FALL: Fp = fp_int(130);
 /// Nothing in flight goes higher than this.
 const TOO_HIGH: Fp = fp_int(3_000);
 
@@ -121,6 +145,7 @@ impl World {
                 }
             }
         }
+        self.drop_shells();
         self.flare_up();
         self.fly(before);
     }
@@ -299,6 +324,24 @@ impl World {
                     let reload = self.rigs[index].weapons[slot.mount()].shell_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_shell);
                 }
+                Weapon::Scatter => {
+                    let reload = self.rigs[index].weapons[slot.mount()].scatter_reload;
+                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_slugs);
+                }
+                Weapon::Rocket => {
+                    let count = self.rigs[index].weapons[slot.mount()].volley_count;
+                    let reload = self.rigs[index].weapons[slot.mount()].volley_reload;
+                    self.burst_of(index, slot, pulled, count, reload, Self::launch_rocket);
+                }
+                Weapon::Mortar => {
+                    let count = self.rigs[index].weapons[slot.mount()].mortar_count;
+                    let reload = self.rigs[index].weapons[slot.mount()].mortar_reload;
+                    self.burst_of(index, slot, pulled, count, reload, Self::mark_for_a_shell);
+                }
+                Weapon::Cluster | Weapon::Bomblet => {
+                    let reload = self.rigs[index].weapons[slot.mount()].cluster_reload;
+                    self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::launch_cluster);
+                }
             }
         }
     }
@@ -353,18 +396,22 @@ impl World {
     /// A round from a rotary cannon.
     pub(crate) fn fire_loosely(&mut self, index: usize, mount: usize, from: Vec3Fp) {
         let tuning = self.rigs[index].weapons[mount];
-        // Off its line by its number, so that it is the same every time and still looks like chance.
+        let way = self.stray(self.aim(index, from, tuning.rotary_speed), tuning.rotary_spread);
+        self.send_off(index, Weapon::Rotary, mount as u8, from, way.scaled(tuning.rotary_speed));
+        self.kick(index, way, tuning.rotary_recoil);
+    }
+
+    /// `way`, but up to `spread` degrees off it. By the number of the next shot, so that it is the same every
+    /// time and still looks like chance.
+    pub(crate) fn stray(&self, way: Vec3Fp, spread: Fp) -> Vec3Fp {
         let mut dice = self.next_id.wrapping_mul(2_654_435_769);
         let mut off = || {
             dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             // -1 to 1.
             Fp::from_bits((dice >> 15) as i32 - 65_536)
         };
-        let wide = mul(tuning.rotary_spread, Fp::lit("0.01745"));
-        let way = self.aim(index, from, tuning.rotary_speed) + Vec3Fp::new(off(), off(), off()).scaled(wide);
-        let way = way.normalized();
-        self.send_off(index, Weapon::Rotary, mount as u8, from, way.scaled(tuning.rotary_speed));
-        self.kick(index, way, tuning.rotary_recoil);
+        let wide = mul(spread, Fp::lit("0.01745"));
+        (way + Vec3Fp::new(off(), off(), off()).scaled(wide)).normalized()
     }
 
     fn launch_shell(&mut self, index: usize, slot: Slot) {
@@ -382,7 +429,7 @@ impl World {
     }
 
     /// A shot along `way` shoves its shooter the other way.
-    fn kick(&mut self, index: usize, way: Vec3Fp, recoil: Fp) {
+    pub(crate) fn kick(&mut self, index: usize, way: Vec3Fp, recoil: Fp) {
         let mech = &mut self.mechs[index];
         mech.velocity = mech.velocity.with_flat(mech.velocity.flat() - way.flat().scaled(recoil));
     }
@@ -481,6 +528,12 @@ impl World {
         if let Some(target) = mech.lock_target.filter(|_| mech.locked) {
             return (lead(from, &self.unit(usize::from(target)), speed) - from).normalized();
         }
+        (self.looked_at(index) - from).normalized()
+    }
+
+    /// What the middle of the view is on.
+    pub(crate) fn looked_at(&self, index: usize) -> Vec3Fp {
+        let mech = &self.mechs[index];
         let eye = mech.position + Vec3Fp::up(EYE);
         let ahead = look(mech.aim_yaw, mech.aim_pitch);
         let way = ahead.scaled(SIGHT);
@@ -489,8 +542,7 @@ impl World {
         let foes = foes.filter_map(|unit| touch(eye - unit.position, way, unit.size, Fp::ONE));
         let share = foes.chain(self.arena.first_touch(&self.props, eye, way).map(|(share, _)| share)).min().unwrap_or(Fp::ONE);
         // No nearer than the camera is behind, or a shot at the feet would go sideways.
-        let point = eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)));
-        (point - from).normalized()
+        eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)))
     }
 
     /// Where the shots of this mech's slowest hand weapon would meet what it is locking, if it carries a range
@@ -509,13 +561,15 @@ impl World {
                 Weapon::Plasma => Some(own.plasma_speed),
                 Weapon::Rotary => Some(own.rotary_speed),
                 Weapon::Shell => Some(own.shell_speed),
-                Weapon::Missile | Weapon::Beam => None,
+                Weapon::Scatter => Some(own.scatter_speed),
+                Weapon::Cluster => Some(own.cluster_speed),
+                Weapon::Missile | Weapon::Beam | Weapon::Rocket | Weapon::Mortar | Weapon::Bomblet => None,
             }
         });
         Some(lead(mech.middle(), &target, speeds.min()?))
     }
 
-    fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
+    pub(crate) fn launch(&mut self, index: usize, slot: Slot, position: Vec3Fp, velocity: Vec3Fp) {
         let weapon = self.mechs[index].loadout.weapon(slot);
         self.send_off(index, weapon, slot.mount() as u8, position, velocity);
     }
@@ -535,6 +589,7 @@ impl World {
             position,
             velocity,
             age: 0,
+            fuse: 0,
         });
         self.tell(owner, EventKind::Launched { id, weapon, mount, at: position, direction: velocity.normalized() });
     }
@@ -554,6 +609,13 @@ impl World {
                     self.burst(projectile, projectile.position, None);
                     return false;
                 }
+            }
+            if projectile.weapon == Weapon::Bomblet {
+                projectile.velocity.y -= per_tick(BOMBLET_FALL);
+            }
+            if projectile.fuse > 0 && projectile.age >= projectile.fuse {
+                self.burst(projectile, projectile.position, None);
+                return false;
             }
             let (from, way) = (projectile.position, projectile.velocity.per_tick());
             let mut struck = self.struck(projectile, way, before);
@@ -590,6 +652,8 @@ impl World {
             }
             true
         });
+        // What has come out of others meanwhile goes after them.
+        flying.append(&mut self.projectiles);
         self.projectiles = flying;
     }
 
@@ -699,6 +763,9 @@ impl World {
     fn burst(&mut self, projectile: &Projectile, at: Vec3Fp, struck: Option<usize>) {
         self.tell(usize::from(projectile.owner), EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at });
         let Blow { damage, impact, push, blast } = projectile.weapon.blow(self.maker(projectile));
+        if projectile.weapon == Weapon::Cluster {
+            self.rain(projectile, at);
+        }
         if blast == 0 {
             return;
         }

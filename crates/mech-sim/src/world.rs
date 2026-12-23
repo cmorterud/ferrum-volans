@@ -10,6 +10,7 @@ use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
+use crate::salvo::Marked;
 use crate::troops::Battle;
 use crate::tuning::Tuning;
 use crate::units::Size;
@@ -52,6 +53,11 @@ pub enum EventKind {
     BeamCharging,
     /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
     BeamFired,
+    /// This mech threw a shell high up, which will fall on this place: the newest of [`World::marked`].
+    Lobbed {
+        mount: u8,
+        at: Vec3Fp,
+    },
     /// This mech began to throw its flares.
     Flares,
     /// The gates in this mech's torso began to open, or to close.
@@ -137,6 +143,8 @@ pub struct World {
     pub projectiles: Vec<Projectile>,
     /// Every flare that burns, oldest first.
     pub flares: Vec<Flare>,
+    /// Where shells are about to fall, the soonest first.
+    pub marked: Vec<Marked>,
     /// Every beam that burnt in the last step. Worked out anew each time, like `events`.
     pub beams: Vec<Beam>,
     pub(crate) next_id: u32,
@@ -166,6 +174,7 @@ impl World {
             props,
             projectiles: Vec::new(),
             flares: Vec::new(),
+            marked: Vec::new(),
             beams: Vec::new(),
             next_id: 0,
             rigs: Vec::new(),
@@ -247,13 +256,17 @@ impl World {
         // The numbers of thin ice mean nothing where there is none, those of battles nothing in a duel, and
         // those of a weapon nothing if nobody carries it.
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
-        let beams = self.mechs.iter().any(|mech| mech.loadout.weapon(Slot::RightHand) == Weapon::Beam);
+        let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
         let counts = |group: &str| match group {
             "ice" => thin,
             "battle" => self.battle.is_some(),
-            "beam" => beams,
+            "beam" => carried(Weapon::Beam),
+            "scatter" => carried(Weapon::Scatter),
+            "volley" => carried(Weapon::Rocket),
+            "mortar" => carried(Weapon::Mortar),
+            "cluster" => carried(Weapon::Cluster),
             "flares" => flares,
             "gates" => gates,
             _ => true,
@@ -263,7 +276,7 @@ impl World {
         }
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
-            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age } = projectile;
+            let Projectile { id, weapon, mount, owner, target, decoy, committed, position, velocity, age, fuse } = projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
             sum.add(*weapon as i64);
@@ -273,9 +286,16 @@ impl World {
             if let Some(flare) = decoy {
                 sum.add(i64::from(*flare));
             }
+            if *fuse > 0 {
+                sum.add(i64::from(*fuse));
+            }
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.add(i64::from(*age));
+        }
+        for Marked { owner, mount, at, ticks } in &self.marked {
+            sum.add(i64::from(*owner) << 32 | i64::from(*mount) << 16 | i64::from(*ticks));
+            sum.vec3(*at);
         }
         for Flare { id, owner, position, velocity, age } in &self.flares {
             sum.add(i64::from(*id) << 32 | i64::from(*owner) << 16 | i64::from(*age));

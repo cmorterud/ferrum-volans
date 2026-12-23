@@ -42,7 +42,7 @@ const fn weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    let fits = if matches!(fires, Weapon::Missile) { Fits::Shoulders } else { Fits::Hand };
+    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar) { Fits::Shoulders } else { Fits::Hand };
     Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None }
 }
 
@@ -218,6 +218,20 @@ pub static ITEMS: &[Item] = &[
         "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
         &[],
     ),
+    weapon(
+        Weapon::Scatter,
+        ("thresher", "Thresher"),
+        9,
+        "Scatter cannon: fourteen heavy slugs at once. Brutal close by, and wasted past a hundred metres",
+        &[],
+    ),
+    weapon(
+        Weapon::Cluster,
+        ("chandelier", "Chandelier"),
+        10,
+        "Its shell opens high over the target and rains burning bomblets, behind cover too",
+        &[],
+    ),
     great_weapon(
         (Weapon::Beam, Weapon::Cannon),
         ("solstice", "Solstice"),
@@ -254,6 +268,20 @@ pub static ITEMS: &[Item] = &[
             missile_blast * "2",
             missile_speed * "0.9",
         ],
+    ),
+    weapon(
+        Weapon::Rocket,
+        ("stampede", "Stampede"),
+        10,
+        "Forty rockets in one long roll. They don't home: sweep them where the target will be",
+        &[],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("carillon", "Carillon"),
+        12,
+        "Siege mortars: eight great shells fall on places that are marked a moment before",
+        &[],
     ),
     //
     part(Fits::Fitting, (EMPTY, "Empty"), 0, "Nothing, and no weight", &[]),

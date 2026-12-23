@@ -18,8 +18,3 @@ What is changed in them has "Ferrum volans" in a comment beside it, or is descri
 When Bevy is updated, copy its new `bevy_render` here and take the two mentions of `target_os = "macos"` above
 `create_pipeline_task` out again, or drop the first change if Bevy does it by then. Put `NEW_IN_A_FRAME` and
 `left_this_frame` back in, and `held` too unless `pipelines_are_loaded` asks for all of them.
-
-`wgpu-hal` is version 30.0.2 as published, without its examples, with one change in `src/metal/mod.rs`: `watch` and
-`SHUT_OUT`. As published it says nothing when a Mac's graphics chip gives up on a piece of work, or takes no more from the
-program. The window then keeps its last picture, and the game runs on behind it. With this the log says so, as it does
-of any work that takes longer than half a second, and the game quits. It has to have the version that Bevy asks for.

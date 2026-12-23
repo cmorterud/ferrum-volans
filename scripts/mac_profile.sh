@@ -12,7 +12,7 @@ cd "$2"
 RUST_LOG=info "$program" --profile --no-window 1920x1200 --shots pictures > profile.txt 2>&1 || true
 grep -m1 -o 'AdapterInfo.*' profile.txt || true
 if ! grep -q '^==== end' profile.txt; then
-  tail -40 profile.txt
+  grep -v 'un-applied commands' profile.txt | tail -40
   echo "::error::The profile is not complete."
   exit 1
 fi

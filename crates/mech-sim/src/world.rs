@@ -5,7 +5,7 @@ use crate::combat::{Projectile, Weapon};
 use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
-use crate::props::{Ground, PropState};
+use crate::props::{Ground, PropKind, PropState};
 use crate::tuning::Tuning;
 use std::sync::Arc;
 
@@ -77,7 +77,8 @@ pub enum EventKind {
         by: usize,
     },
     Respawned,
-    /// This mech damaged a prop without breaking it.
+    /// This mech damaged a prop without breaking it. Weight on thin ice only counts at every quarter of
+    /// the way.
     PropHit {
         prop: usize,
         at: Vec3Fp,
@@ -152,20 +153,26 @@ impl World {
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.loadout.rig(&self.tuning)));
         let before: Vec<Vec3Fp> = self.mechs.iter().map(|mech| mech.position).collect();
-        let mut smashed = Vec::new();
+        let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() {
                 self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, mech));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning);
                 let tuning = &self.rigs[index].body;
-                mech.step(input, tuning, &mut ground, |kind| self.events.push(Event { mech: index, kind }));
+                mech.step(input, tuning, &mut ground, |kind| {
+                    if let EventKind::Landed { speed } = kind {
+                        landed.push((index, speed));
+                    }
+                    self.events.push(Event { mech: index, kind });
+                });
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
         }
+        self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.fight(inputs, &before);
         self.tick += 1;
@@ -180,7 +187,9 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        for param in Tuning::PARAMS {
+        // The numbers of thin ice mean nothing where there is none.
+        let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
+        for param in Tuning::PARAMS.iter().filter(|param| param.group != "ice" || thin) {
             sum.fp(param.get(&self.tuning));
         }
         sum.add(i64::from(self.next_id));

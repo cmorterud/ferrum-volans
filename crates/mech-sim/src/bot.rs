@@ -125,6 +125,10 @@ impl Bot {
             self.climb_ticks = self.climb_ticks.max(20);
         }
         let spare = mech.energy > mul(tuning.energy_max, Fp::lit("0.25"));
+        // Out of a crevasse, unless that is where the fight is.
+        if mech.position.y < 0 && target.position.y > mech.position.y + fp_int(10) && spare {
+            self.climb_ticks = self.climb_ticks.max(20);
+        }
         // A jump takes a new press, and climbing takes a held one.
         if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
             input.buttons = input.buttons.with(Buttons::JUMP);

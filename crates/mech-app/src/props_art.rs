@@ -8,7 +8,7 @@ use crate::sim::{Sim, vec3};
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use mech_art::{
-    ice,
+    glacier, ice,
     models::Workshop,
     surfaces::{self, ColonyMaterial, FrostMaterial},
 };
@@ -32,18 +32,29 @@ struct Paints {
     scorched: bool,
 }
 
+/// On a plate of thin ice: how worn it looks, by its place in [`Worn`].
+#[derive(Component)]
+struct Thin {
+    prop: usize,
+    worn: usize,
+}
+
+/// What thin ice is made of, from whole to about to go.
+#[derive(Resource)]
+struct Worn([Handle<FrostMaterial>; 6]);
+
 /// Covers one piece: which of its uses it was last dressed for.
 #[derive(Component, Default)]
 pub struct Cover(u32);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, uncover.run_if(resource_changed::<Look>))
-        .add_systems(Update, (cover, scorch).after(Draw::Effects).run_if(art_shows).run_if(resource_exists::<Scraps>));
+        .add_systems(Update, (cover, scorch, wear_out).after(Draw::Effects).run_if(art_shows).run_if(resource_exists::<Scraps>));
 }
 
 /// On a moon of ice, needles and sheets of it stand where the colony has masts and low walls.
-fn is_ice(sim: &Sim, kind: PropKind) -> bool {
-    sim.world.arena.ground == Stuff::Ice && matches!(kind, PropKind::Mast | PropKind::Barrier)
+pub fn is_ice(sim: &Sim, kind: PropKind) -> bool {
+    sim.world.arena.ground == Stuff::Ice && matches!(kind, PropKind::Mast | PropKind::Barrier | PropKind::Crust)
 }
 
 /// Containers come in three colors.
@@ -53,6 +64,8 @@ fn model(kind: PropKind, index: usize) -> &'static str {
         PropKind::Tank => "tank",
         PropKind::Mast => "mast",
         PropKind::Barrier => "barrier",
+        // It is only ever made of ice.
+        PropKind::Crust => "ice",
     }
 }
 
@@ -68,7 +81,9 @@ pub fn dress(
 ) {
     // The pieces stay when the fight goes to another place, and are covered anew there.
     old.iter().for_each(|cover| commands.entity(cover).despawn());
-    let ice = frost.add(surfaces::ice(&workshop.models.textures));
+    let ice = frost.add(surfaces::ice(&workshop.models.textures, &workshop.scars));
+    let (textures, scars) = (&workshop.models.textures, &workshop.scars);
+    let thin = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(|worn| frost.add(surfaces::thin_ice(textures, scars, worn)));
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
         let size = vec3(prop.solid.max) - vec3(prop.solid.min);
@@ -80,11 +95,19 @@ pub fn dress(
             rotation: Quat::from_rotation_y(if along { FRAC_PI_2 } else { 0.0 }),
             scale: shrink,
         };
+        if prop.kind == PropKind::Crust {
+            let mesh = workshop.meshes.add(glacier::plate(size, vec3(prop.solid.middle()).with_y(prop.solid.min.y.to_num())));
+            let place = Transform { translation: Vec3::NEG_Y * 0.5, scale: size.recip(), ..default() };
+            let paint = MeshMaterial3d(thin[0].clone());
+            commands.spawn((Detailed, Thin { prop: index, worn: 0 }, place, Mesh3d(mesh), paint, ChildOf(entity)));
+            continue;
+        }
         let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
         if is_ice(&sim, prop.kind) {
             let flat = if prop.kind == PropKind::Mast { 0.0 } else { 0.9 };
-            let mesh = workshop.meshes.add(ice::berg(shrink.recip(), 300 + index as u32, flat));
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), ChildOf(cover)));
+            let mesh = ice::berg(shrink.recip(), 300 + index as u32, flat);
+            let face = ice::Face::new(&mesh);
+            commands.spawn((Mesh3d(workshop.meshes.add(mesh)), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
             continue;
         }
         for (mesh, material) in workshop.prop(model(prop.kind, index)) {
@@ -93,6 +116,7 @@ pub fn dress(
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), paints, ChildOf(cover)));
         }
     }
+    commands.insert_resource(Worn(thin));
     let mut scraps = Vec::new();
     for name in ["cargo_a", "cargo_b", "cargo_c", "tank", "mast", "barrier"] {
         scraps.push((name, (0..SCRAPS).map(|i| workshop.prop(&format!("{name}_scrap{i}"))).collect()));
@@ -137,6 +161,36 @@ fn scorch(sim: Res<Sim>, mut parts: Query<(&mut Paints, &mut MeshMaterial3d<Colo
     }
 }
 
+/// Thin ice shows how worn it is by its cracks, and near its end it sags and trembles.
+fn wear_out(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    worn: Res<Worn>,
+    mut plates: Query<(&mut Thin, &mut Transform, &mut MeshMaterial3d<FrostMaterial>)>,
+) {
+    let most = sim.world.tuning.crust_armor.to_num::<f32>();
+    for (mut thin, mut place, mut material) in &mut plates {
+        let Some(state) = sim.world.props.get(thin.prop) else { continue };
+        let share = if state.fuse > 0 { 1.0 } else { (state.damage.to_num::<f32>() / most).min(1.0) };
+        let step = (share * (worn.0.len() - 1) as f32).ceil() as usize;
+        if thin.worn != step {
+            thin.worn = step;
+            material.0 = worn.0[step].clone();
+        }
+        let deep = sim.world.arena.props().get(thin.prop).map_or(1.0, |prop| (prop.solid.max.y - prop.solid.min.y).to_num());
+        let shiver = (time.elapsed_secs() * 71.0 + thin.prop as f32).sin() * 0.05 * smoothstep(0.55, 1.0, share);
+        let y = -0.5 - (0.35 * share * share + shiver) / deep;
+        if (place.translation.y - y).abs() > 1e-4 {
+            place.translation.y = y;
+        }
+    }
+}
+
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Gives each piece that has just come loose a scrap of what it came from.
 fn cover(
     sim: Res<Sim>,
@@ -179,6 +233,9 @@ mod tests {
         let places = mech_sim::Place::ALL.map(mech_sim::Place::arena);
         for (index, prop) in places.iter().flat_map(|arena| arena.props().iter().enumerate()) {
             let name = model(prop.kind, index);
+            if prop.kind == PropKind::Crust {
+                continue;
+            }
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/props.py has to make {name}");
             for scrap in 0..SCRAPS {
                 assert!(text.contains(&format!("\"{name}_scrap{scrap}\"")), "{name} needs scrap {scrap}");

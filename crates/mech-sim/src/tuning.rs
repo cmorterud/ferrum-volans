@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: movement, weapons, props or bot.
+    /// What it belongs to: movement, weapons, props, ice or bot.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -188,6 +188,13 @@ tuning! {
         tank_damage = "420", "0" ..= "5000" by "10" "armor", "FUEL TANK: damage at the middle of it";
         tank_impact = "70", "0" ..= "500" by "5" "impact", "FUEL TANK: how far it goes toward a stagger";
         tank_push = "90", "0" ..= "200" by "5" "m/s", "FUEL TANK: how hard it throws a mech";
+    }
+    ice {
+        crust_armor = "300", "1" ..= "5000" by "10" "armor", "THIN ICE: what breaks a plate of it";
+        crust_holds = "1.7", "0.1" ..= "30" by "0.1" "s", "THIN ICE: how long a plate bears a mech, all in all. A light one, twice as long";
+        crust_smash = "75", "5" ..= "500" by "5" "m/s", "THIN ICE: a mech that lands this fast goes straight through";
+        crust_landing = "55", "0" ..= "100" by "5" "% of armor", "THIN ICE: what landing at nearly that speed does to it";
+        crust_spreads = "30", "0" ..= "100" by "5" "% of armor", "THIN ICE: what a plate that breaks does to each one beside it";
     }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";

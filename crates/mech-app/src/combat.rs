@@ -523,7 +523,13 @@ fn burn_and_smoke(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat:
     }
 }
 
-fn move_along(time: Res<Time>, mut combat: ResMut<Combat>) {
+/// The height of the ground at a place, without anything that stands on it.
+fn ground_under(sim: &Sim, at: Vec3) -> f32 {
+    let at = mech_sim::Vec2Fp::new(mech_sim::Fp::saturating_from_num(at.x), mech_sim::Fp::saturating_from_num(at.z));
+    sim.world.arena.ground_at(at).to_num()
+}
+
+fn move_along(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>) {
     let seconds = time.delta_secs();
     let combat = &mut *combat;
     for particle in &mut combat.particles {
@@ -531,8 +537,8 @@ fn move_along(time: Res<Time>, mut combat: ResMut<Combat>) {
         particle.at += particle.velocity * seconds;
         particle.velocity *= (-particle.drag * seconds).exp();
         particle.velocity.y -= particle.fall * seconds;
-        if particle.at.y < 0.2 {
-            particle.at.y = 0.2;
+        if particle.at.y < 0.2 && particle.at.y < ground_under(&sim, particle.at) + 0.2 {
+            particle.at.y = ground_under(&sim, particle.at) + 0.2;
             particle.velocity.y = particle.velocity.y.abs() * 0.4;
         }
     }

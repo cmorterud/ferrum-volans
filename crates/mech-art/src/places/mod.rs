@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod glacier;
 pub mod shipfall;
 
 use crate::colony;
@@ -25,6 +26,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A glacier split by crevasses, in the dusk under an aurora.
+    Glacier,
 }
 
 impl Place {
@@ -33,6 +36,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Glacier => (None, &[]),
         };
         Own {
             models: models.map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))),
@@ -45,6 +49,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Glacier => glacier::sun(),
         }
     }
 }
@@ -176,6 +181,7 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    dusk: ResMut<'w, Assets<glacier::DuskMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -193,6 +199,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Glacier => glacier::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

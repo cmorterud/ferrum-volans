@@ -11,6 +11,8 @@ use mech_sim::{Place, PropKind};
 
 /// Pieces that can lie about at once. After that the oldest are picked up and used again.
 const MOST_PIECES: usize = 700;
+/// How many kinds of props there are.
+const KINDS: usize = 5;
 /// How hard pieces fall, in m/s².
 const FALL: f32 = 46.0;
 
@@ -39,9 +41,9 @@ struct Rubble {
     /// The next one to use, which is the oldest.
     next: usize,
     /// By kind: whole, and scorched.
-    paints: [[Handle<StandardMaterial>; 2]; 4],
+    paints: [[Handle<StandardMaterial>; 2]; KINDS],
     /// Of what is inside, by kind.
-    insides: [Handle<StandardMaterial>; 4],
+    insides: [Handle<StandardMaterial>; KINDS],
     dice: u32,
     last_tick: u32,
     /// Where what stands was put up.
@@ -72,8 +74,13 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         materials.add(StandardMaterial { base_color, perceptual_roughness: 0.85, ..default() })
     };
     // In the order of the simulation's kinds. Colour says at a glance what will give way.
-    let colors =
-        [Srgba::rgb(0.32, 0.2, 0.1), Srgba::rgb(0.5, 0.07, 0.04), Srgba::rgb(0.45, 0.46, 0.5), Srgba::rgb(0.42, 0.34, 0.08)];
+    let colors = [
+        Srgba::rgb(0.32, 0.2, 0.1),
+        Srgba::rgb(0.5, 0.07, 0.04),
+        Srgba::rgb(0.45, 0.46, 0.5),
+        Srgba::rgb(0.42, 0.34, 0.08),
+        Srgba::rgb(0.08, 0.3, 0.38),
+    ];
     let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
     let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
     let (cube, drum) = (meshes.add(Cuboid::default()), meshes.add(Cylinder::new(0.5, 1.0)));
@@ -174,7 +181,12 @@ fn react(
             }
             // What went through it takes the near pieces along, and a mast goes over from the top.
             let along = if kind == PropKind::Mast { 0.15 + (share.y + 0.5) * 0.9 } else { 0.7 + 0.3 * rubble.dice() };
-            let burst = if kind == PropKind::Tank { 46.0 } else { 15.0 };
+            let burst = match kind {
+                PropKind::Tank => 46.0,
+                // It drops into what is under it.
+                PropKind::Crust => 3.0,
+                _ => 15.0,
+            };
             let out = (share * Vec3::new(1.0, 0.7, 1.0)).normalize_or_zero() + rubble.scatter() * 0.5;
             let velocity = carried * along + out * burst + Vec3::Y * (9.0 + 8.0 * rubble.dice()) * (burst / 15.0).sqrt();
             let spin = rubble.scatter() * (2.0 + velocity.length() * 0.07);
@@ -201,6 +213,7 @@ fn cuts(kind: PropKind, size: Vec3) -> UVec3 {
         PropKind::Cargo | PropKind::Barrier => 4.0,
         PropKind::Tank => 4.7,
         PropKind::Mast => 6.0,
+        PropKind::Crust => 9.0,
     };
     (size / every).round().as_uvec3().max(UVec3::ONE)
 }
@@ -221,7 +234,7 @@ fn tumble(time: Res<Time>, sim: Res<Sim>, mut pieces: Query<(&mut Piece, &mut Tr
         let mut at = was + piece.velocity * seconds;
         // Lying flat, it is as high as its thinnest side.
         let low = piece.half.min_element();
-        let mut floor = 0.0_f32;
+        let mut floor = sim.world.arena.floor.to_num::<f32>();
         for solid in solids {
             let (min, max) = (vec3(solid.min), vec3(solid.max));
             let over = at.x > min.x && at.x < max.x && at.z > min.z && at.z < max.z;

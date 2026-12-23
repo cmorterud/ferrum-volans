@@ -1,4 +1,4 @@
-//! Things that fly off and lie about: empty casings, torn metal and broken deck. They tumble,
+//! Things that fly off and lie about: empty casings, torn metal, broken deck and ice. They tumble,
 //! bounce off the ground and the buildings, and come to rest.
 //!
 //! There is a fixed number of each. A new one takes the place of the oldest.
@@ -19,6 +19,13 @@ pub enum Thing {
     Shard,
     /// Broken deck.
     Chunk,
+    /// Broken ice.
+    Splinter,
+}
+
+/// Whether it lies any way up.
+fn lump(thing: Thing) -> bool {
+    matches!(thing, Thing::Chunk | Thing::Splinter)
 }
 
 struct Kindred {
@@ -32,11 +39,12 @@ struct Kindred {
     spin: f32,
 }
 
-const KINDS: [Kindred; 4] = [
+const KINDS: [Kindred; 5] = [
     Kindred { thing: Thing::Casing, most: 90, life: 11.0, bounce: 0.42, half: 0.12, spin: 17.0 },
     Kindred { thing: Thing::GreatCasing, most: 10, life: 25.0, bounce: 0.36, half: 0.36, spin: 6.0 },
     Kindred { thing: Thing::Shard, most: 130, life: 6.0, bounce: 0.3, half: 0.12, spin: 16.0 },
     Kindred { thing: Thing::Chunk, most: 150, life: 7.0, bounce: 0.24, half: 0.45, spin: 9.0 },
+    Kindred { thing: Thing::Splinter, most: 150, life: 9.0, bounce: 0.34, half: 0.4, spin: 10.0 },
 ];
 
 /// Falling as fast as it really would makes the mechs look small. The simulation has its own reasons
@@ -72,13 +80,23 @@ pub struct Loose {
     next: [usize; KINDS.len()],
     /// What things bounce off, besides the ground: the least and greatest corner of each.
     solids: Vec<(Vec3, Vec3)>,
+    /// What nothing falls past.
+    pub floor: f32,
     /// Something that things may have been lying on is gone.
     moved: bool,
 }
 
 impl Default for Loose {
     fn default() -> Self {
-        Self { dice: Dice(31), waiting: Vec::new(), pools: Vec::new(), next: [0; KINDS.len()], solids: Vec::new(), moved: false }
+        Self {
+            dice: Dice(31),
+            waiting: Vec::new(),
+            pools: Vec::new(),
+            next: [0; KINDS.len()],
+            solids: Vec::new(),
+            floor: 0.0,
+            moved: false,
+        }
     }
 }
 
@@ -98,8 +116,8 @@ impl Loose {
 
     /// The first solid that a place is inside of, as the way out and how far.
     fn way_out(&self, at: Vec3) -> Option<(Vec3, f32)> {
-        if at.y < 0.0 {
-            return Some((Vec3::Y, -at.y));
+        if at.y < self.floor {
+            return Some((Vec3::Y, self.floor - at.y));
         }
         let (min, max) = self.solids.iter().find(|(min, max)| at.cmpgt(*min).all() && at.cmplt(*max).all())?;
         let (low, high) = (at - *min, *max - at);
@@ -132,7 +150,8 @@ pub fn spawn(
         (meshes.add(casing(0.72, 0.125)), brass.clone()),
         (meshes.add(casing(2.7, 0.37)), brass),
         (meshes.add(shard()), paint(Vec3::splat(0.13), 0.85, 0.5)),
-        (meshes.add(chunk()), paint(Vec3::new(0.4, 0.38, 0.35), 0.0, 0.95)),
+        (meshes.add(chunk(Vec3::ONE)), paint(Vec3::new(0.4, 0.38, 0.35), 0.0, 0.95)),
+        (meshes.add(chunk(Vec3::new(0.6, 1.5, 0.7))), paint(Vec3::new(0.42, 0.6, 0.68), 0.0, 0.2)),
     ];
     loose.pools.clear();
     for (kind, (mesh, material)) in KINDS.iter().zip(looks) {
@@ -225,7 +244,7 @@ pub fn tumble(
         place.translation += piece.velocity * seconds;
         let spin = piece.spin * seconds;
         place.rotation = (Quat::from_scaled_axis(spin) * place.rotation).normalize();
-        let half = kind.half * if kind.thing == Thing::Chunk { piece.size } else { 1.0 };
+        let half = kind.half * if lump(kind.thing) { piece.size } else { 1.0 };
         if let Some((out, far)) = loose.way_out(place.translation - Vec3::Y * half) {
             place.translation += out * far;
             let into = piece.velocity.dot(out);
@@ -245,13 +264,13 @@ pub fn tumble(
                 } else {
                     (axis * Vec3::new(1.0, 0.0, 1.0)).normalize_or(Vec3::X)
                 };
-                if piece.thing != Thing::Chunk {
+                if !lump(piece.thing) {
                     let lying = Quat::from_rotation_arc(axis, flat) * place.rotation;
                     place.rotation = place.rotation.slerp(lying, 0.4);
                 }
                 if piece.velocity.length() < 1.6 {
                     piece.resting = true;
-                    if piece.thing != Thing::Chunk {
+                    if !lump(piece.thing) {
                         place.rotation = Quat::from_rotation_arc(axis, flat) * place.rotation;
                     }
                 }
@@ -406,8 +425,8 @@ fn shard() -> Mesh {
     mesh(points, None)
 }
 
-/// A broken lump about 1 m across.
-fn chunk() -> Mesh {
+/// A broken lump about 1 m across, or drawn out as `along` says.
+fn chunk(along: Vec3) -> Mesh {
     let mut dice = Dice(5);
     // Rings of points round an uneven ball.
     let (rows, columns) = (4, 6);
@@ -416,7 +435,7 @@ fn chunk() -> Mesh {
         for (column, point) in line.iter_mut().enumerate() {
             let (up, round) = (row as f32 / rows as f32 * PI, (column as f32 + 0.5 * (row % 2) as f32) / columns as f32 * TAU);
             let far = if row == 0 || row == rows { 0.42 } else { dice.range(0.34, 0.6) };
-            *point = Vec3::new(up.sin() * round.cos(), up.cos() * 0.75, up.sin() * round.sin()) * far;
+            *point = Vec3::new(up.sin() * round.cos(), up.cos() * 0.75, up.sin() * round.sin()) * far * along;
         }
     }
     let mut points = Vec::new();

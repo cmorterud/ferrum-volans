@@ -4,7 +4,10 @@
 //! up to three metres, and its top is level with the box's top. What stands out of the box is
 //! splinters: thin, close to it, and no higher than a mech's knee or hip.
 
-use crate::fx::Dice;
+use crate::{
+    fx::Dice,
+    shape::{Shape, Touch},
+};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -12,9 +15,30 @@ use bevy::prelude::*;
 /// The most a face is set back.
 const DEEP: f32 = 3.0;
 
+/// The surface of a block as it is drawn. The box that things collide with stands out from it.
+#[derive(Component)]
+pub struct Face(Shape);
+
+impl Face {
+    pub fn new(mesh: &Mesh) -> Self {
+        Self(Shape::new(std::iter::once(mesh)))
+    }
+
+    /// Where a line in the world from `from` along `way` first meets it, no further than `far`.
+    pub fn first_touch(&self, stand: &GlobalTransform, from: Vec3, way: Vec3, far: f32) -> Option<Touch> {
+        let back = stand.affine().inverse();
+        let (start, end) = (back.transform_point3(from), back.transform_point3(from + way * far));
+        let touch = self.0.first_touch(start, (end - start).try_normalize()?, start.distance(end), 0.0)?;
+        let at = stand.transform_point(touch.at);
+        // A stretched thing's directions out of it stretch the other way.
+        let out = back.matrix3.transpose().mul_vec3(touch.out).normalize_or(-way);
+        Some(Touch { far: from.distance(at), at, out })
+    }
+}
+
 /// Triangles with one normal each: ice breaks flat.
 #[derive(Default)]
-struct Facets {
+pub(crate) struct Facets {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     colors: Vec<[f32; 4]>,
@@ -22,7 +46,7 @@ struct Facets {
 
 impl Facets {
     /// Four corners in turn, counter-clockwise from outside, and how much light reaches each.
-    fn quad(&mut self, corners: [Vec3; 4], shade: [f32; 4]) {
+    pub(crate) fn quad(&mut self, corners: [Vec3; 4], shade: [f32; 4]) {
         for [a, b, c] in [[0, 1, 2], [0, 2, 3]] {
             let normal = (corners[b] - corners[a]).cross(corners[c] - corners[a]).normalize_or(Vec3::Y);
             for i in [a, b, c] {
@@ -33,8 +57,14 @@ impl Facets {
         }
     }
 
+    pub(crate) fn triangle(&mut self, [a, b, c]: [Vec3; 3], shade: f32) {
+        self.positions.extend([a, b, c]);
+        self.normals.extend([(b - a).cross(c - a).normalize_or(Vec3::Y); 3]);
+        self.colors.extend([[shade, shade, shade, 1.0]; 3]);
+    }
+
     /// A crystal from `foot` to a point at `tip`, `thick` across, with five sides.
-    fn splinter(&mut self, foot: Vec3, tip: Vec3, thick: f32, dice: &mut Dice) {
+    pub(crate) fn splinter(&mut self, foot: Vec3, tip: Vec3, thick: f32, dice: &mut Dice) {
         let way = (tip - foot).normalize_or(Vec3::Y);
         let across = way.any_orthonormal_vector();
         let other = way.cross(across);
@@ -53,7 +83,7 @@ impl Facets {
         }
     }
 
-    fn mesh(self) -> Mesh {
+    pub(crate) fn mesh(self) -> Mesh {
         let count = self.positions.len() as u32;
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
@@ -306,15 +336,26 @@ pub fn crater(radius: f32, seed: u32) -> Mesh {
 
 /// The ground from the middle out to where it curves away under the sky. Flat as far as `flat`.
 pub fn plain(flat: f32, far: f32) -> Mesh {
+    ground(flat, far, true)
+}
+
+/// The same without the flat part, for a place that has a ground of its own there.
+pub fn surroundings(flat: f32, far: f32) -> Mesh {
+    ground(flat, far, false)
+}
+
+fn ground(flat: f32, far: f32, whole: bool) -> Mesh {
     const ROUND: usize = 96;
     /// The moon's radius, small enough for the ground to fall away before the horizon.
     const MOON: f32 = 420_000.0;
     let mut dice = Dice(77);
     let mut out = Facets::default();
-    out.quad(
-        [Vec3::new(-flat, 0.0, flat), Vec3::new(flat, 0.0, flat), Vec3::new(flat, 0.0, -flat), Vec3::new(-flat, 0.0, -flat)],
-        [1.0; 4],
-    );
+    if whole {
+        out.quad(
+            [Vec3::new(-flat, 0.0, flat), Vec3::new(flat, 0.0, flat), Vec3::new(flat, 0.0, -flat), Vec3::new(-flat, 0.0, -flat)],
+            [1.0; 4],
+        );
+    }
     let mut rings: Vec<Vec<Vec3>> = Vec::new();
     // The first ring lies along the edge of the square, and the ones after it get rounder.
     let mut radius = flat;
@@ -349,6 +390,21 @@ mod tests {
     }
 
     /// A mech must land on the roof it sees and stop at the wall it sees.
+    #[test]
+    fn a_shot_at_a_turned_and_stretched_block_lands_on_what_is_drawn() {
+        let size = Vec3::new(30.0, 40.0, 20.0);
+        let face = Face::new(&block(size, 5, 5.0));
+        let turned = Transform::from_xyz(100.0, 0.0, -50.0).with_rotation(Quat::from_rotation_y(1.2));
+        let stand = GlobalTransform::from(turned.with_scale(Vec3::new(1.0, 1.5, 2.0)));
+        let side = turned.rotation * Vec3::Z;
+        let middle = Vec3::new(100.0, 30.0, -50.0);
+        let touch = face.first_touch(&stand, middle + side * 40.0, -side, 40.0).unwrap();
+        let far = (touch.at - middle).dot(side);
+        assert!((20.0 - DEEP * 2.0 - 0.01..=26.0).contains(&far), "{far}");
+        assert!((touch.far - (40.0 - far)).abs() < 0.01 && touch.out.dot(side) > 0.6, "{touch:?}");
+        assert!(face.first_touch(&stand, middle + side * 40.0, side, 40.0).is_none());
+    }
+
     #[test]
     fn a_block_fills_its_box_and_hardly_stands_out_of_it() {
         for (seed, size) in

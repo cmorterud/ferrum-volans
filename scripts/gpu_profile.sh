@@ -9,7 +9,8 @@
 # both, and the table can say how much one build differs from itself.
 #
 # The branch's other arenas are timed after that, once each, to compare with its first one. Then come a battle, for a
-# minute, because it takes that long to get going, and a duel with two beam cannons.
+# minute, because it takes that long to get going, a duel with two beam cannons, and one with cloaks and all else that
+# mechs can wear.
 # GPU_PROFILE_ARENAS="drum tether" times only those arenas next to the first.
 #
 # Then the branch profiles itself (`--profile`): what a frame's time goes on in a few heavy moments. It does so in its
@@ -108,6 +109,26 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
   echo "Branch, two beam cannons"
   play branch "$out/arena-beams-1" --no-vsync --autotest "$seconds" --mech lamplighter --rival lamplighter \
     || echo "::warning::The duel with beams ended with a failure; see arena-beams-1/log.txt."
+fi
+# Everything that a mech can wear, on both. It changes nothing about the fight, so what these take longer than the
+# branch's first runs is what it costs.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
+  dressed="$out/dressed.toml"
+  cat > "$dressed" << 'END'
+[extras]
+crest = "quills"
+antennas = "both"
+plates = "slabs"
+cables = "torn"
+fins = "blades"
+skirts = "both"
+cloak = "full"
+END
+  for round in 1 2; do
+    echo "Round $round: branch, two mechs with everything on"
+    play branch "$out/arena-dressed-$round" --no-vsync --autotest "$seconds" --mech "$dressed" --rival "$dressed" \
+      || echo "::warning::The dressed duel ended with a failure; see arena-dressed-$round/log.txt."
+  done
 fi
 # A mission is long enough for the way in and a good part of what comes after, and the falling ship for all of it:
 # its last blast is the largest there is.

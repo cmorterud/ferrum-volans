@@ -4,7 +4,7 @@
 use super::figures::{self, Figure};
 use super::palette::{self, Paintable};
 use super::photo::Photo;
-use super::{Choice, Editor, PAGES, Pane, Press, Row};
+use super::{Choice, Editor, PAGES, Pane, Press, Row, Worn};
 use crate::Draw;
 use crate::design::Designs;
 use crate::hud::small;
@@ -153,6 +153,8 @@ fn rows(pane: &mut ChildSpawnerCommands, editor: &Editor, designs: &Designs) {
             Row::Part(Slot::Fitting1) => drop(pane.spawn(heading("FITTINGS AND CORE"))),
             Row::Pattern => drop(pane.spawn(heading("HOW IT IS PUT ON"))),
             Row::Name => drop(pane.spawn(heading("NAME AND EMBLEM"))),
+            Row::Worn(Worn::Crest) => drop(pane.spawn(heading("BOLTED ON"))),
+            Row::Worn(Worn::Cloak) => drop(pane.spawn(heading("CLOTH"))),
             Row::Tens => drop(pane.spawn(heading("NUMBER"))),
             Row::Paint(Paintable::Flame) => drop(pane.spawn(heading("WHAT IT BURNS"))),
             Row::Paint(Paintable::Shots) if editor.part.is_some() => drop(pane.spawn(heading("WHAT IT FIRES"))),
@@ -209,19 +211,38 @@ fn described(row: Row, editor: &Editor, design: &crate::design::Design) -> (&'st
             let spot = palette::SPOTS.iter().find(|(.., spot)| *spot == design.marks.spot);
             ("Emblem on", spot.map_or("", |(name, ..)| name).into(), None)
         }
-        Row::Ink => match design.marks.ink {
-            None => ("Color", "As it comes".into(), None),
-            Some(own) => {
-                let known = palette::inks().find(|(_, ink)| *ink == own).map_or("Its own", |(name, _)| name);
-                ("Color", known.into(), Some(Color::srgb_u8(own[0], own[1], own[2])))
-            }
-        },
+        Row::Ink => inked("Color", design.marks.ink),
+        Row::Cloth => inked("Cloth", design.extras.cloth),
+        Row::Worn(place) => {
+            let worn = &design.extras;
+            let (name, value) = match place {
+                Worn::Crest => ("Crest", named(palette::CRESTS, worn.crest)),
+                Worn::Antennas => ("Antennas", named(palette::ANTENNAS, worn.antennas)),
+                Worn::Plates => ("Shoulder plates", named(palette::PLATES, worn.plates)),
+                Worn::Cables => ("Cables", named(palette::CABLES, worn.cables)),
+                Worn::Fins => ("Fins", named(palette::FINS, worn.fins)),
+                Worn::Skirts => ("Skirt plates", named(palette::SKIRTS, worn.skirts)),
+                Worn::Cloak => ("Cloak", named(palette::CLOAKS, worn.cloak)),
+            };
+            (name, value.into(), None)
+        }
         Row::Victories => ("Victory marks", if design.victories { "Painted on" } else { "Left off" }.into(), None),
         Row::Pose => ("Pose", editor.pose.name().into(), None),
         Row::Picture => ("Picture", "save it now".into(), None),
         Row::Keep => ("Save", "in the garage".into(), None),
         Row::Fight => ("Fight", "with these mechs".into(), None),
     }
+}
+
+/// A color that is as the rest of the mech has it unless one was picked.
+fn inked(what: &'static str, picked: Option<[u8; 3]>) -> (&'static str, String, Option<Color>) {
+    let Some(own) = picked else { return (what, "As it comes".into(), None) };
+    let known = palette::inks().find(|(_, ink)| *ink == own).map_or("Its own", |(name, _)| name);
+    (what, known.into(), Some(Color::srgb_u8(own[0], own[1], own[2])))
+}
+
+fn named<T: PartialEq>(all: &[(&'static str, &str, T)], picked: T) -> &'static str {
+    all.iter().find(|(.., kind)| *kind == picked).map_or("", |(name, ..)| name)
 }
 
 /// The name of what is picked from a few kinds.
@@ -256,6 +277,9 @@ fn list(pane: &mut ChildSpawnerCommands, editor: &Editor, choices: &[Choice], em
         Row::Name => "On the chest, and shown when the mech arrives",
         Row::Ink => "What the marks are painted in",
         Row::Victories => "On the right arm of your mech, however it was built",
+        Row::Worn(Worn::Cloak) => "It burns away in a fight",
+        Row::Worn(_) => "For its looks alone. It weighs nothing and stops nothing",
+        Row::Cloth => "Left as it comes, it goes with the paint",
         Row::Picture => "Turn the view as you like it first. The picture goes to garage/pictures",
         Row::Fight => "Starts the fight. It starts over if a mech was changed",
         _ => "",

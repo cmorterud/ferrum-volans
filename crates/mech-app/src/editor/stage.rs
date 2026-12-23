@@ -1,7 +1,7 @@
 //! Where the mech stands while it is worked on, and where it is looked at from.
 
 use super::photo::Photo;
-use super::{Editor, Mark, open};
+use super::{Editor, Mark, Worn, open};
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::sim::{Sim, vec3};
@@ -71,6 +71,19 @@ fn close(mark: Mark) -> [f32; 4] {
     }
 }
 
+/// And for what it wears.
+fn beside(worn: Worn) -> [f32; 4] {
+    match worn {
+        Worn::Crest => [118.0, 10.0, 20.0, 15.6],
+        Worn::Antennas => [146.0, 10.0, 34.0, 14.5],
+        Worn::Plates => [-52.0, 8.0, 27.0, 12.0],
+        Worn::Cables => [104.0, 4.0, 26.0, 10.8],
+        Worn::Fins => [132.0, 12.0, 38.0, 9.6],
+        Worn::Skirts => [40.0, 4.0, 26.0, 7.4],
+        Worn::Cloak => [-76.0, 6.0, 38.0, 9.0],
+    }
+}
+
 fn orbit(
     time: Res<Time<Real>>,
     editor: Res<Editor>,
@@ -78,7 +91,11 @@ fn orbit(
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut view: Local<View>,
 ) {
-    let [yaw, pitch, distance, height] = editor.mark().map_or_else(|| best(editor.slot()), close);
+    let [yaw, pitch, distance, height] = match (editor.mark(), editor.worn()) {
+        (Some(mark), _) => close(mark),
+        (_, Some(worn)) => beside(worn),
+        _ => best(editor.slot()),
+    };
     let goal = View {
         yaw: yaw.to_radians() + editor.orbit.x,
         pitch: (pitch.to_radians() + editor.orbit.y).clamp(-STEEPEST, STEEPEST),

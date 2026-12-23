@@ -4,8 +4,10 @@
 //! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
 //! into the program, so it runs from anywhere.
 
+pub mod cloak;
 pub mod coats;
 pub mod colony;
+pub mod extras;
 pub mod four;
 pub mod fx;
 pub mod glacier;
@@ -25,6 +27,7 @@ pub mod shadows;
 pub mod shape;
 pub mod sky;
 pub mod surfaces;
+mod swing;
 
 use bevy::{asset::io::embedded::EmbeddedAssetRegistry, prelude::*};
 use std::path::{Path, PathBuf};
@@ -47,9 +50,9 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
-            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/coats.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
+            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
             "shaders/clouds.wesl" "shaders/dusk.wesl" "shaders/star.wesl" "shaders/melt.wesl"
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
@@ -97,7 +100,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
             MaterialPlugin::<places::frozen_sea::MirrorMaterial>::default(),
         ))
-        .add_plugins(MaterialPlugin::<places::drift::OrbitMaterial>::default())
+        .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .init_resource::<fx::Fx>()

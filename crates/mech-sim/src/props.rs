@@ -1,7 +1,7 @@
 //! What breaks: containers, fuel tanks, masts and low walls standing about the arena.
 
 use crate::arena::{Arena, Solid};
-use crate::math::{Fp, mul, Vec2Fp, Vec3Fp, fp_int, wide_mul};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, wide_mul};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{EventKind, World};

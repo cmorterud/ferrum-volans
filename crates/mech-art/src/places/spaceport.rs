@@ -7,6 +7,7 @@
 use super::{
     Backdrop, Block, Picture, Scenery,
     cape::stand,
+    fireball,
     gravamen::{self, PlasmaMaterial, jet, put, tube},
 };
 use crate::{
@@ -69,12 +70,18 @@ pub struct Ascent {
     /// How hard the engines under it burn, and those that take over once its boosters are gone, from 0 to 1.
     pub engines: f32,
     pub upper: f32,
+    /// Seconds since its engines were lit.
+    pub lit: Option<f32>,
+    /// Seconds since it lifted off.
+    pub lifted: Option<f32>,
     /// Seconds since each of the sections went.
     pub gone: Vec<Option<f32>>,
     /// How many metres off the ship in its way still is. It isn't seen at all from the ground.
     pub ship: Option<f32>,
     /// Seconds since that blew up.
     pub wrecked: Option<f32>,
+    /// Seconds since the rocket did, if it was lost.
+    pub lost: Option<f32>,
 }
 
 impl Ascent {
@@ -82,6 +89,15 @@ impl Ascent {
     fn cloud(&self) -> f32 {
         let off = (self.height - CLOUDS).abs() / 0.75;
         (1.0 - off * off).max(0.0).powf(0.7)
+    }
+
+    /// How far the ship in its way is from where it will be, or how far behind its wreck is. Nothing if it isn't there.
+    pub fn ship_off(&self) -> Option<Vec3> {
+        /// Seconds after which the rocket's own engines burn again, and it leaves the wreck behind.
+        const GOES_ON: f32 = 3.4;
+        let behind = (self.wrecked.unwrap_or_default() - GOES_ON).max(0.0);
+        // It comes down out of the dark, from ahead.
+        self.ship.map(|off| Vec3::new(0.0, 0.5, -0.86) * off - Vec3::Y * 110.0 * behind * behind)
     }
 }
 
@@ -185,12 +201,63 @@ impl Of {
 #[derive(Component, Clone, Copy)]
 pub(crate) enum Fire {
     /// Of one of the first stages, and the section that it goes with.
-    First { section: usize },
+    First {
+        section: usize,
+    },
     Upper,
     /// What goes out through the trench while the rocket is on its pad.
     Trench,
     /// The air that is pushed aside as it goes up through the thick of it.
     Bow,
+}
+
+/// One of the clouds that its engines blow over the site: out of both ends of the trench at first, and then all over it.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct Billow(usize);
+
+const BILLOWS: usize = 26;
+/// The first of them come out of the trench as soon as the engines burn.
+const OF_TRENCH: usize = 10;
+
+impl Billow {
+    /// Where it is on the ground, and what its shader has to know. Nothing if there is nothing to see of it.
+    fn at(self, ascent: &Ascent) -> Option<(Transform, u32)> {
+        let mut dice = Dice(self.0 as u32 * 97 + 5);
+        let slow = |since: f32, takes: f32| 1.0 - (-since.max(0.0) / takes).exp();
+        // It is torn apart by the time that the rocket is in the clouds.
+        let torn = (ascent.height - 1.2) / 1.7;
+        let gone = ascent.lifted.map_or(-1.0, |since| since - dice.range(0.0, 1.3));
+        let (place, radius, heat) = if self.0 < OF_TRENCH {
+            let since = ascent.lit? - 0.25 - 0.45 * (self.0 / 2) as f32;
+            let side = if self.0.is_multiple_of(2) { 1.0 } else { -1.0 };
+            // Low and to both ends of the pad, so that whoever still has to get on sees the way.
+            let far = 215.0 + 42.0 * (self.0 / 2) as f32 * slow(since, 1.8) + dice.range(210.0, 330.0) * slow(gone, 2.4);
+            let radius = dice.range(24.0, 36.0) * slow(since, 1.5) + dice.range(110.0, 170.0) * slow(gone, 2.0);
+            let across = dice.spread(16.0) + dice.spread(190.0) * slow(gone, 2.4);
+            if since <= 0.0 {
+                return None;
+            }
+            (Vec3::new(across, radius * 0.3, side * far), radius, 0.2 + 0.4 * (-since * 0.5).exp())
+        } else {
+            if gone <= 0.0 {
+                return None;
+            }
+            let turn = (self.0 - OF_TRENCH) as f32 / (BILLOWS - OF_TRENCH) as f32 * TAU + dice.spread(0.2);
+            let near = 150.0 + 60.0 * (self.0 % 3) as f32;
+            let far = near + dice.range(330.0, 620.0) * slow(gone, 2.8);
+            let radius = dice.range(130.0, 215.0) * slow(gone, 1.7);
+            (Vec3::new(turn.sin() * far, radius * 0.22, turn.cos() * far), radius, 0.12)
+        };
+        if torn >= 1.0 || radius < 1.0 {
+            return None;
+        }
+        // Everything flares up as it leaves, and the clouds stay lit from above as long as the rocket is near.
+        let heat = heat + if gone > 0.0 { 0.5 * (-gone * 0.55).exp() } else { 0.0 };
+        let age = ascent.lit.unwrap_or_default();
+        let turn = Quat::from_axis_angle(dice.ball().normalize_or(Vec3::Y), self.0 as f32 * 1.7 + age * 0.07);
+        let place = Transform { translation: place, rotation: turn, scale: Vec3::splat(radius) };
+        Some((place, fireball::looks(heat, torn, self.0 + 20)))
+    }
 }
 
 /// The lights that change on the way.
@@ -212,11 +279,17 @@ struct Rising {
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<AscentMaterial>::default())
         .init_resource::<Ascent>()
-        .add_systems(Update, (rise, part, burn).run_if(resource_exists::<Rising>));
+        .add_systems(Update, (rise, part, burn, billow).run_if(resource_exists::<Rising>));
+}
+
+/// Whether it is a table of rock at the edge of the basin, which is made when it is put up. What is built has a model.
+pub fn is_rock(block: &Block) -> bool {
+    let middle = (block.min + block.max) / 2.0;
+    middle.x.abs().max(middle.z.abs()) > 1_250.0
 }
 
 /// What art/blender/spaceport.py calls the model for a block of this size.
-fn part_name(size: Vec3) -> String {
+pub fn part_name(size: Vec3) -> String {
     format!("site_{}x{}x{}", size.x.round(), size.z.round(), size.y.round())
 }
 
@@ -241,6 +314,14 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         });
     }
     fires(scenery, commands, parent, arena, &clouds);
+    let (paint, shapes) = fireball::balls(scenery, sun_at(0.0));
+    for index in 0..BILLOWS {
+        let place = (Transform::default(), Visibility::Hidden, NoFrustumCulling);
+        let looks = (Mesh3d(shapes[index % 2].clone()), MeshMaterial3d(paint.clone()), MeshTag::new(0));
+        commands.spawn((Billow(index), looks, place, NotShadowCaster, NotShadowReceiver, ChildOf(site)));
+    }
+    // The ship in its way ends as large ones do.
+    fireball::raise(scenery, commands, parent, sun());
 
     let probe = heavens::probe(|way| {
         // As it is on the ground: dusk over a desert, with the lamps of the site in it.
@@ -284,13 +365,15 @@ fn desert(half: f32) -> Mesh {
         // Square where it is level, and round far out.
         let square = 1.0 / sin.abs().max(cos.abs());
         let share = ring as f32 / (OUT - 1) as f32;
-        let far = if ring < 12 { half * 1.12 * ring as f32 / 11.0 } else { half * 1.12 * (30.0_f32).powf((share - 0.1746) / 0.8254) };
+        let far =
+            if ring < 12 { half * 1.12 * ring as f32 / 11.0 } else { half * 1.12 * (30.0_f32).powf((share - 0.1746) / 0.8254) };
         let away = far * square + (far - far * square) * smooth((far / half - 1.0) / 3.0);
         let place = Vec2::new(sin, cos) * away;
-        let outside = smooth((away - half * 1.02) / 900.0);
+        let outside = smooth((place.abs().max_element() - half * 1.02) / 900.0);
         // Tables of rock: flat on top, with steep sides.
         let table = ridges(place / 5_200.0 + 11.0);
-        let table = smooth((table - 0.42) / 0.09) * (240.0 + 420.0 * ridges(place / 14_000.0 + 3.0)) * smooth((away - 2_600.0) / 2_600.0);
+        let table =
+            smooth((table - 0.42) / 0.09) * (240.0 + 420.0 * ridges(place / 14_000.0 + 3.0)) * smooth((away - 2_600.0) / 2_600.0);
         let dunes = ridges(place / 900.0 + 5.0) * 34.0 + ridges(place / 330.0) * 9.0;
         let y = (table + dunes) * outside - (away / 1_000.0).powi(2) * 0.078 - 0.05;
         Vec3::new(place.x, y, place.y)
@@ -339,7 +422,17 @@ fn mesa(size: Vec3, seed: u32) -> Mesh {
         })
         .collect();
     // How high each layer begins, and how far it is worn back.
-    let layers = [(0.0, 0.0), (SLOPE, LEDGE), (0.42, 27.0), (0.44, 34.0), (0.6, 35.0), (0.63, 40.0), (0.8, 41.0), (0.82, 45.0), (1.0, 46.0)];
+    let layers = [
+        (0.0, 0.0),
+        (SLOPE, LEDGE),
+        (0.42, 27.0),
+        (0.44, 34.0),
+        (0.6, 35.0),
+        (0.63, 40.0),
+        (0.8, 41.0),
+        (0.82, 45.0),
+        (1.0, 46.0),
+    ];
     let rows: Vec<(f32, f32, usize)> = layers
         .windows(2)
         .enumerate()
@@ -364,7 +457,8 @@ fn mesa(size: Vec3, seed: u32) -> Mesh {
         let place = edge - out_of * back;
         // Its layers are of different colors, and it is dark in its gullies.
         let band = [0.9, 1.0, 0.62, 1.05, 0.72, 1.15, 0.6, 0.95][layer.min(7)];
-        let shade = band * (1.0 - 0.5 * gully * cliff) * (1.0 - 0.3 * crack * cliff) * (0.85 + 0.3 * ridges(along / 33.0 + high * 7.0));
+        let shade =
+            band * (1.0 - 0.5 * gully * cliff) * (1.0 - 0.3 * crack * cliff) * (0.85 + 0.3 * ridges(along / 33.0 + high * 7.0));
         let top = size.y * high - if row + 1 == rows.len() { 7.0 * bays } else { 0.0 };
         (Vec3::new(place.x, if row == 0 { -3.0 } else { top }, place.y), shade)
     };
@@ -586,12 +680,13 @@ fn adrift(piece: &Piece, seconds: f32) -> (Transform, bool) {
 fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>) {
     for (piece, mut place, mut visibility) in &mut pieces {
         let gone = ascent.gone.get(piece.section).copied().flatten();
-        let (now, seen) = match (piece.of, ascent.ship) {
+        let (now, seen) = match (piece.of, ascent.ship_off()) {
             (Of::Ship, None) => (piece.home, false),
             (Of::Ship, Some(off)) => {
                 let (at, seen) = ascent.wrecked.map_or((piece.home, true), |seconds| adrift(piece, seconds));
-                // It comes down out of the dark, from ahead.
-                (at.with_translation(at.translation + Vec3::new(0.0, 0.5, -0.86) * off), seen)
+                // The fire swallows it, as in fireball.rs.
+                let seen = seen && ascent.wrecked.is_none_or(|seconds| seconds < fireball::SWALLOWED);
+                (at.with_translation(at.translation + off), seen)
             }
             // The tower stays where it is, and the rocket goes.
             (Of::Arm, _) => {
@@ -600,10 +695,22 @@ fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Vis
                 let fallen = Transform { translation: turn * at.translation, rotation: turn * at.rotation, ..at };
                 (fallen.with_translation(fallen.translation - Vec3::Y * ascent.height * 1_000.0), ascent.height < CLOUDS)
             }
-            (_, _) => gone.map_or((piece.home, true), |seconds| adrift(piece, seconds)),
+            _ if gone.is_none() => (piece.home, ascent.lost.is_none_or(|seconds| seconds < fireball::SWALLOWED)),
+            _ => gone.map_or((piece.home, true), |seconds| adrift(piece, seconds)),
         };
         place.set_if_neq(now);
         visibility.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+fn billow(ascent: Res<Ascent>, mut clouds: Query<(&Billow, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+    for (cloud, mut place, mut tag, mut visibility) in &mut clouds {
+        let seen = cloud.at(&ascent);
+        visibility.set_if_neq(if seen.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some((to, looks)) = seen {
+            *place = to;
+            tag.set_if_neq(MeshTag::new(looks));
+        }
     }
 }
 
@@ -623,7 +730,9 @@ fn burn(time: Res<Time>, ascent: Res<Ascent>, mut fires: Query<(&Fire, &mut Tran
                 ascent.engines * flicker * (1.0 - ascent.height * 1_000.0 / 420.0)
             }
             // Fastest where there is still enough air: some kilometres up.
-            Fire::Bow => ascent.engines * smooth((ascent.height - 1.5) / 5.0) * (1.0 - smooth((ascent.height - 16.0) / 14.0)) * 0.8,
+            Fire::Bow => {
+                ascent.engines * smooth((ascent.height - 1.5) / 5.0) * (1.0 - smooth((ascent.height - 16.0) / 14.0)) * 0.8
+            }
         };
         tag.set_if_neq(MeshTag::new((strong.clamp(0.0, 1.0) * 1023.0) as u32));
         visibility.set_if_neq(if strong > 0.01 { Visibility::Inherited } else { Visibility::Hidden });
@@ -663,6 +772,16 @@ mod tests {
                 assert!(x.abs() <= size.x / 2.0 + 0.1 && z.abs() <= size.z / 2.0 + 0.1 && *y <= size.y + 0.1, "{x} {y} {z}");
             }
         }
+    }
+
+    #[test]
+    fn the_clouds_come_out_of_the_trench_and_are_gone_with_the_ground() {
+        let seen = |ascent: &Ascent| (0..BILLOWS).filter(|index| Billow(*index).at(ascent).is_some()).count();
+        assert_eq!(seen(&Ascent::default()), 0);
+        assert_eq!(seen(&Ascent { lit: Some(4.0), ..default() }), OF_TRENCH);
+        let away = Ascent { lit: Some(14.0), lifted: Some(6.0), height: 0.09, ..default() };
+        assert_eq!(seen(&away), BILLOWS);
+        assert_eq!(seen(&Ascent { height: CLOUDS, ..away }), 0);
     }
 
     #[test]

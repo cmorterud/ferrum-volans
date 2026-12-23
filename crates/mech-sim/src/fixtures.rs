@@ -213,7 +213,13 @@ impl Fixture {
 
     pub(crate) fn unit(&self) -> Unit {
         let alive = self.standing() && !self.shut;
-        Unit { position: self.position, velocity: self.velocity, side: u8::from(self.kind != FixtureKind::Rocket), size: self.kind.size(), alive }
+        Unit {
+            position: self.position,
+            velocity: self.velocity,
+            side: u8::from(self.kind != FixtureKind::Rocket),
+            size: self.kind.size(),
+            alive,
+        }
     }
 
     /// Where its beam comes from.

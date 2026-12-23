@@ -3,7 +3,6 @@
 
 use crate::arrival::Names;
 use crate::bindings::{Act, Bindings};
-use crate::candlemas;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::hands::Hands;
@@ -59,7 +58,7 @@ fn put_away(
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
     // And only how it ended, once there is no mech left to look at.
-    let outside = sim.as_ref().is_some_and(|sim| candlemas::is_outside(sim));
+    let outside = sim.as_ref().is_some_and(|sim| mission::is_outside(sim));
     let told = sim.is_some_and(|sim| mission::told(&sim));
     for (entity, mut node, put, names, verdict) in &mut others {
         let away = away || (watching && !names) || (outside && !(verdict && told));

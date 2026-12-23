@@ -144,6 +144,11 @@ impl World {
     }
 
     /// Takes something off the rocket's hull.
+    /// Whether a launch is over, one way or the other: nobody is hurt any more, as the fire has them all.
+    pub(crate) fn flight_is_over(&self) -> bool {
+        self.mission.as_ref().is_some_and(|mission| mission.launch.is_some() && mission.outcome.is_some())
+    }
+
     pub(crate) fn hurt_rocket(&mut self, damage: Fp) {
         if let Some(mission) = &mut self.mission
             && mission.outcome.is_none()

@@ -242,8 +242,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee` and
-`--mission flashover`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
+`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
+`--mission flashover` and `--mission liftoff`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some
 of your armor. Once you are destroyed you can go on from the last goal, or start over.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
@@ -266,6 +266,12 @@ of your armor. Once you are destroyed you can go on from the last goal, or start
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
+- **liftoff**: a rocket more than a kilometre tall has to get to orbit. An army comes over the desert for it, with siege guns
+  that crawl up to the pad: break them before they are in range. Once the engines light, get on. The thrust holds
+  everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
+  desert falls away. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
+  before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
+  way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 
 ## Where you fight
 

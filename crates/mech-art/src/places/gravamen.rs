@@ -453,7 +453,10 @@ pub(super) fn put(
         };
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
-        if matches!(slot.as_str(), "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit") {
+        if matches!(
+            slot.as_str(),
+            "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit"
+        ) {
             piece.insert(NotShadowCaster);
         }
         with(&mut piece);

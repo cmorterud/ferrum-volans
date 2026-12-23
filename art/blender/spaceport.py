@@ -238,7 +238,7 @@ def booster(p, blocks):
     for z, s in ((250, 13), (160, 13)):
         for turn in (0, 90, 180, 270):
             with p.at(rot=(0, 0, turn)):
-                p.mark((0, 60, z), (0, -1, 0), (0, 0, 1), 20, s, "number")
+                p.mark((0, 60, z), (0, -1, 0), (0, 0, 1), 16, 24, "deck")
     # Small engines that throw it off when it is spent.
     for turn in (45, 135, 225, 315):
         with p.at((0, 0, 0), rot=(0, 0, turn)):
@@ -292,7 +292,7 @@ def core(p, blocks):
         locker(p, x, y, w, d, low, high)
     for turn in (45, 225):
         with p.at(rot=(0, 0, turn)):
-            p.mark((0, 90, 300), (0, -1, 0), (0, 0, 1), 44, 30, "number")
+            p.mark((0, 90, 300), (0, -1, 0), (0, 0, 1), 34, 46, "deck")
 
 
 def upper(p, blocks):
@@ -321,7 +321,7 @@ def upper(p, blocks):
     for turn in (0, 180):
         with p.at(rot=(0, 0, turn)):
             p.beam((55.6, 0, 890), (55.6, 0, 1_004), 3.6, 1.8, "rocket_dark", 0.5, up=(1, 0, 0))
-            p.mark((0, 90, 950), (0, -1, 0), (0, 0, 1), 56, 56, "number")
+            p.mark((0, 90, 950), (0, -1, 0), (0, 0, 1), 54, 54, "fish")
     # Little engines that turn it.
     for turn in (45, 135, 225, 315):
         with p.at(rot=(0, 0, turn)):
@@ -493,7 +493,11 @@ def hall(p, w, d, h):
                 for s in (1, -1):
                     strakes(p, out(min(s * inner, s * g), max(s * inner, s * g), 0, h - 20, -1.4), 44, 30, "site_dark", 0.5, 0.35, "site", 0.15)
                 # Its leaves stand open, and it is bright in there.
-                p.add(out(-g, g, 0, h - 70, -5), [(0, 1, 2, 3)], "site_lit", solid=False)
+                p.add(out(-g, g, 0, h - 70, -5), [(0, 1, 2, 3)], "site", solid=False)
+                for i in range(6):
+                    for k in range(18):
+                        x, z = -g + 2 * g * (i + 0.5) / 6, (h - 70) * (k + 0.5) / 18 + 9
+                        block_box(p, x - g * 0.09, x + g * 0.09, -5, -4.3, z - 0.9, z + 0.9, "site_lit", 0.05)
                 face_out(p)
                 for i in range(9):
                     z = (h - 70) * i / 9

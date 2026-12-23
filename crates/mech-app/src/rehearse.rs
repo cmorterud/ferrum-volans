@@ -16,7 +16,8 @@ use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
-    self, black_hole, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, refinery, tether,
+    self, black_hole, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, headlong, refinery,
+    spaceport, tether,
 };
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
@@ -47,6 +48,7 @@ pub fn plugin(app: &mut App) {
                 all::<gravamen::DescentMaterial>,
                 all::<gravamen::PlasmaMaterial>,
                 all::<candlemas::BlazeMaterial>,
+                all::<spaceport::AscentMaterial>,
                 all::<fireball::FireballMaterial>,
             ),
             readouts,

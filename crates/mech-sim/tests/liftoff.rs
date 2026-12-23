@@ -1,10 +1,7 @@
 //! The rocket launch, played headless.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{
-    Bot, EventKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, Tuning, Vec3Fp, World,
-    fp_int,
-};
+use mech_sim::{Bot, EventKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, Tuning, Vec3Fp, World, fp_int};
 
 fn liftoff() -> World {
     World::for_mission(MissionKind::Liftoff, Tuning::default(), Loadout::default(), Loadout::default())
@@ -94,7 +91,12 @@ fn how_it_goes() {
                     hull.sort_unstable();
                     if let (Some(first), Some(last)) = (took.first(), took.last()) {
                         let (half, low) = (took[took.len() / 2], hull[hull.len() / 10]);
-                        lines.push(format!("  goal {goal}: {} runs, {first} to {half} to {last} s, hull {low} to {} to {}", took.len(), hull[hull.len() / 2], hull[hull.len() - 1]));
+                        lines.push(format!(
+                            "  goal {goal}: {} runs, {first} to {half} to {last} s, hull {low} to {} to {}",
+                            took.len(),
+                            hull[hull.len() / 2],
+                            hull[hull.len() - 1]
+                        ));
                     }
                 }
                 let falls: usize = runs.iter().map(|run| run.falls).sum();
@@ -185,12 +187,10 @@ fn the_ground_is_gone_once_it_lifts_off() {
     let launch = world.rocket().unwrap();
     assert!(launch.lifted.is_some() && launch.height(world.tick + 600) > launch.height(world.tick + 60));
     let goals = MissionKind::Liftoff.goals();
-    assert_eq!(goals.iter().filter_map(|goal| goal.step).collect::<Vec<_>>(), [
-        Step::Ignites,
-        Step::LiftsOff,
-        Step::DropsBoosters,
-        Step::Floats
-    ]);
+    assert_eq!(
+        goals.iter().filter_map(|goal| goal.step).collect::<Vec<_>>(),
+        [Step::Ignites, Step::LiftsOff, Step::DropsBoosters, Step::Floats]
+    );
     // Nobody who was down there comes along.
     let first = world.first_fixture();
     assert!((2..first).all(|unit| !world.unit(unit).alive || world.unit(unit).position.y > Fp::ZERO));

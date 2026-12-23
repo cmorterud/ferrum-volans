@@ -289,7 +289,7 @@ impl MissionKind {
             Self::Perigee => gravamen::BOW,
             Self::Flashover => HALLS[0].to,
             // There is no run in.
-            Self::Liftoff => i32::from(i16::MAX),
+            Self::Liftoff => 10_000,
         }
     }
 

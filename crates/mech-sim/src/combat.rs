@@ -1080,6 +1080,9 @@ impl World {
             self.feed_core(by, damage);
             return;
         }
+        if self.flight_is_over() {
+            return;
+        }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let duel = self.blades_only().then(|| self.in_a_duel(victim, by, damage));
         let mech = &mut self.mechs[victim];

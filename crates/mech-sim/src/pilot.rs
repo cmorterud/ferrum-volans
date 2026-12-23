@@ -9,8 +9,8 @@ use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
 use crate::places::gravamen;
 use crate::places::spaceport::DECKS;
-use crate::storm::steer;
 use crate::props::PropKind;
+use crate::storm::steer;
 use crate::world::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

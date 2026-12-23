@@ -5,7 +5,9 @@ use crate::Draw;
 use crate::candlemas;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::liftoff;
 use crate::menu;
+use crate::mission;
 use crate::roam;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
@@ -85,7 +87,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,
         follow.in_set(Draw::Camera).run_if(
-            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(candlemas::outside)),
+            not(menu::on_stage).and_then(not(roam::flying)).and_then(not(entrance::watching)).and_then(not(mission::outside)),
         ),
     );
 }
@@ -192,7 +194,7 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Spear, .. } => chase.trauma += 0.07,
             EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
             EventKind::Staggered => chase.trauma += 0.6,
-            EventKind::Struck { .. } | EventKind::Crushed { .. } => chase.trauma += 1.0,
+            EventKind::Struck { .. } | EventKind::Crushed { .. } | EventKind::Backwash { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } | EventKind::GreatShotFired => chase.trauma += 1.0,
             _ => {}
         }
@@ -210,6 +212,9 @@ fn follow(
         let full = shot.charge.to_num::<f32>();
         chase.trauma = chase.trauma.max(if shot.burning > 0 { 0.55 } else { 0.4 * full * full });
     }
+
+    // So do the engines of a rocket, for as long as they burn.
+    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world));
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
     // same at any frame rate and doesn't quiver when frames vary.

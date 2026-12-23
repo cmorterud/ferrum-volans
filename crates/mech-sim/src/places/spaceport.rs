@@ -31,7 +31,7 @@ const ORBIT: (i32, i32) = (2_700, 2_600);
 /// How high the pad is.
 const PAD: i32 = 34;
 /// The decks round the rocket, from below: round its boosters, over them, and round what goes on into space.
-pub(crate) const DECKS: [i32; 3] = [150, 496, 714];
+pub const DECKS: [i32; 3] = [150, 496, 714];
 /// Whoever is this near its middle, to each side, is on it.
 pub(crate) const ABOARD: i32 = 150;
 

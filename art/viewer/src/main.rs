@@ -308,7 +308,8 @@ fn stand(place: Place) -> Arena {
 fn sections() -> Vec<Section> {
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let all = mech_sim::Place::Spaceport.sections().iter();
-    all.map(|section| Section { name: section.name, at: Transform::from_translation(vec3(section.at)), blocks: Vec::new() }).collect()
+    all.map(|section| Section { name: section.name, at: Transform::from_translation(vec3(section.at)), blocks: Vec::new() })
+        .collect()
 }
 
 /// How far up a still of the launch is.
@@ -319,7 +320,8 @@ fn ascent(name: &str) -> Ascent {
     let free = |ascent: Ascent| Ascent { gone: (0..count).map(|index| (index < 3).then_some(9.0)).collect(), ..ascent };
     let alone = |ascent: Ascent| Ascent { gone: (0..count).map(|index| (index < 9).then_some(60.0)).collect(), ..ascent };
     match name {
-        "spaceport-lift" => free(rising(0.12, 1.0)),
+        "spaceport-lift" => free(Ascent { lit: Some(14.7), lifted: Some(6.7), ..rising(0.12, 1.0) }),
+        "spaceport-side" => free(Ascent { lit: Some(10.0), lifted: Some(3.5), ..rising(0.017, 1.0) }),
         "spaceport-cloud" => free(rising(2.9, 1.0)),
         "spaceport-climb" => free(rising(9.0, 1.0)),
         "spaceport-high" => free(rising(45.0, 1.0)),

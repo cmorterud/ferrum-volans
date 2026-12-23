@@ -43,7 +43,7 @@ impl Rig {
         const SLIDE: Fp = fp_int(220);
         let mut body = self.body;
         let share = self.weapons[Slot::RightHand.mount()].beam_brace / 100;
-        for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
+        for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed, &mut body.dash_speed] {
             *speed = mul(*speed, share);
         }
         body.quick_brake = body.quick_brake.min(SLIDE);

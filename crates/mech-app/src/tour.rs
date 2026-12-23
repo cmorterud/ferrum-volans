@@ -44,7 +44,7 @@ fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
     steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission")]);
     // The other missions, from the row at the top of the page.
-    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.2)]);
+    steps.extend([Press(ArrowUp), Rest(0.2)]);
     for _ in 1..MissionKind::ALL.len() {
         steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Shot("other-mission")]);
     }

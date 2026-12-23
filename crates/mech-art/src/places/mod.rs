@@ -1,6 +1,7 @@
 //! What each place to fight in looks like: its ground, its scenery, its sky and its light. Where
 //! the solid blocks stand is up to the simulation, which hands them over as [`Block`]s.
 
+pub mod refinery;
 pub mod shipfall;
 pub mod tether;
 
@@ -26,6 +27,8 @@ pub enum Place {
     Colony,
     /// A warship that broke its back on an ice moon under a ringed giant.
     Shipfall,
+    /// A refinery on stilts over the storms of a giant planet.
+    Refinery,
     /// A flooded plain at sunset, round the foot of a cable to orbit.
     Tether,
 }
@@ -36,6 +39,7 @@ impl Place {
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
+            Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
         };
         Own {
@@ -49,6 +53,7 @@ impl Place {
         match self {
             Self::Colony => sky::sun(),
             Self::Shipfall => shipfall::sun(),
+            Self::Refinery => refinery::sun(),
             Self::Tether => tether::sun(),
         }
     }
@@ -78,6 +83,8 @@ pub struct Arena {
     pub half: f32,
     pub blocks: Vec<Block>,
     pub vents: Vec<Vent>,
+    /// How high the storm clouds reach, where there are any instead of a ground.
+    pub storm: Option<f32>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -181,6 +188,7 @@ pub struct Scenery<'w> {
     heavens: ResMut<'w, Assets<HeavensMaterial>>,
     frost: ResMut<'w, Assets<FrostMaterial>>,
     steam: ResMut<'w, Assets<SteamMaterial>>,
+    clouds: ResMut<'w, Assets<refinery::CloudMaterial>>,
     tether: ResMut<'w, Assets<tether::TetherMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
@@ -188,7 +196,7 @@ pub struct Scenery<'w> {
 impl Scenery<'_> {
     /// Builds a place under `parent`. Its [`Backdrop`] is a resource from then on.
     pub fn raise(&mut self, commands: &mut Commands, parent: Entity, place: Place, arena: &Arena) {
-        let Arena { half, blocks, vents } = arena;
+        let Arena { half, blocks, vents, storm } = arena;
         let half = *half;
         let backdrop = match place {
             Place::Colony => {
@@ -199,6 +207,7 @@ impl Scenery<'_> {
                 Backdrop { stars: Some(stars), light, haze: None }
             }
             Place::Shipfall => shipfall::raise(self, commands, parent, half, blocks, vents),
+            Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Tether => tether::raise(self, commands, parent, half, blocks),
         };
         commands.insert_resource(backdrop);

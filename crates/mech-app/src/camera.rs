@@ -105,6 +105,7 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             EventKind::Staggered => chase.trauma += 0.6,
+            EventKind::Struck { .. } => chase.trauma += 1.0,
             EventKind::Destroyed { .. } => chase.trauma += 1.0,
             _ => {}
         }

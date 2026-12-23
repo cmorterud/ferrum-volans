@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall] [tether]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [shipfall] [refinery] [tether]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -134,7 +134,7 @@ def export(parts, path, reach, samples, grain, apart=False, groups=None, mech=()
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall", "tether"]
+    what = sys.argv[2:] or ["mech", "colony", "arena", "props", "parts", "shipfall", "refinery", "tether"]
     if "mech" in what:
         import mech
         reset()
@@ -164,6 +164,10 @@ if __name__ == "__main__":
         import shipfall
         reset()
         export(shipfall.build_parts(), out / "shipfall.glb", 12.0, 12, 0.12, apart=True)
+    if "refinery" in what:
+        import refinery
+        reset()
+        export(refinery.build_parts(), out / "refinery.glb", 12.0, 12, 0.12, apart=True)
     if "tether" in what:
         import tether
         reset()

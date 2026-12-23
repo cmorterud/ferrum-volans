@@ -43,16 +43,17 @@ impl Plugin for ArtPlugin {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
             "models/mech.glb" "models/parts.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "models/shipfall.glb" "models/tether.glb"
+            "models/shipfall.glb" "models/refinery.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
-            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/tether.wesl"
+            "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/clouds.wesl"
+            "models/tether.glb" "shaders/tether.wesl"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
             "textures/windows.png" "textures/decals.png" "textures/sky.png" "textures/probe.png"
             "textures/earth_day.jpg" "textures/earth_clouds.jpg"
             "textures/ice_maps.png" "textures/ice_normal.png" "textures/giant.jpg" "textures/rings.png"
-            "textures/steam.png" "textures/vent.png" "textures/vent_glow.png"
+            "textures/steam.png" "textures/vent.png" "textures/vent_glow.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
             "textures/dusk.jpg" "textures/waves.png"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
@@ -65,6 +66,7 @@ impl Plugin for ArtPlugin {
             MaterialPlugin::<surfaces::FrostMaterial>::default(),
             MaterialPlugin::<heavens::HeavensMaterial>::default(),
             MaterialPlugin::<places::SteamMaterial>::default(),
+            MaterialPlugin::<places::refinery::CloudMaterial>::default(),
             MaterialPlugin::<places::tether::TetherMaterial>::default(),
         ))
         .init_resource::<fx::Fx>()
@@ -72,7 +74,8 @@ impl Plugin for ArtPlugin {
         .init_resource::<scars::Scars>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
-        .add_systems(Update, (models::prepare, shadows::take_over, places::blow, places::tether::climb))
+        .add_systems(Update, (models::prepare, shadows::take_over, places::blow, places::tether::climb, places::refinery::burn))
+        .add_systems(PostUpdate, places::refinery::close_in)
         .add_systems(PostUpdate, (scars::upload, places::tether::flow));
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));

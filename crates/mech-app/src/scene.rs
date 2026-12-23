@@ -83,14 +83,15 @@ fn build_arena(
     let matte = |color| StandardMaterial { base_color: color, perceptual_roughness: 0.9, ..default() };
     let glow = |color: LinearRgba| StandardMaterial { base_color: color.into(), unlit: true, ..default() };
 
-    // The deck runs on well past the edge of play.
+    // The deck runs on well past the edge of play. Over a storm it is the top of the clouds.
+    let level = Transform::from_xyz(0.0, arena.storm.map_or(0.0, |storm| storm.top.to_num()), 0.0);
     let deck = meshes.add(Plane3d::default().mesh().size(half * 8.0, half * 8.0));
     let ground = match arena.ground {
         Stuff::Ice => Color::srgb(0.27, 0.32, 0.38),
         Stuff::Water => Color::srgb(0.1, 0.17, 0.24),
         _ => Color::srgb(0.19, 0.2, 0.22),
     };
-    commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), NotShadowCaster, ChildOf(root)));
+    commands.spawn((Mesh3d(deck), MeshMaterial3d(materials.add(matte(ground))), level, NotShadowCaster, ChildOf(root)));
 
     // One unit cube for every block, so that they draw together.
     let cube = meshes.add(Cuboid::default());
@@ -123,7 +124,7 @@ fn build_arena(
     }
     for (lines, color) in [(grid, Color::srgb(0.3, 0.32, 0.36)), (heavy, Color::srgb(0.42, 0.45, 0.5))] {
         let paint = materials.add(matte(color));
-        commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), NotShadowCaster, ChildOf(root)));
+        commands.spawn((Mesh3d(meshes.add(lines.mesh())), MeshMaterial3d(paint), level, NotShadowCaster, ChildOf(root)));
     }
 
     // The edge of play: a lit strip and posts.
@@ -139,7 +140,7 @@ fn build_arena(
         }
     }
     let warning = materials.add(glow(LinearRgba::rgb(1.6, 0.45, 0.08)));
-    commands.spawn((Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning.clone()), NotShadowCaster, ChildOf(root)));
+    commands.spawn((Mesh3d(meshes.add(edge.mesh())), MeshMaterial3d(warning.clone()), level, NotShadowCaster, ChildOf(root)));
 
     // Vents: a ring to find each by, and a pale column while it blows.
     let steam = materials.add(StandardMaterial {

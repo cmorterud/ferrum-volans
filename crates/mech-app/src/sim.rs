@@ -67,6 +67,11 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
+    /// Whether it can be fought there.
+    pub fn fits(self, place: Place) -> bool {
+        !matches!(self, Self::Battle { .. }) || place.holds_battles()
+    }
+
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {

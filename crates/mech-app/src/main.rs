@@ -145,6 +145,9 @@ impl Options {
                 _ => return Err(format!("unknown option {arg}")),
             }
         }
+        if !options.fight.fits(options.arena) {
+            return Err(format!("there is no room for a battle in the {}", options.arena.name()));
+        }
         if options.profile {
             if options.autotest.is_some() || options.only_shots || options.plain {
                 return Err("--profile goes with --no-window and --shots only".into());

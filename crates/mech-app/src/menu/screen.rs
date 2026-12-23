@@ -374,7 +374,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
         });
         low.spawn(line()).with_children(|plates| {
             let row = index(Row::Enemy);
-            for (choice, fight) in Fight::ALL.into_iter().enumerate() {
+            for (choice, fight) in Fight::ALL.into_iter().enumerate().filter(|(_, fight)| fight.fits(shows.place)) {
                 let (name, about) = match fight {
                     Fight::Duel => ("One enemy", format!("A bot in the {}", shows.designs[1])),
                     Fight::Battle { full, light } => ("Battle", format!("{full} mechs and {light} light ones a side")),

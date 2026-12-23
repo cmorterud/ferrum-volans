@@ -24,8 +24,8 @@ use bevy::render::render_resource::{TextureFormat, WgpuFeatures};
 use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_art::detail::Details;
 use mech_art::fx::FxMesh;
+use mech_art::scars::Scars;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial};
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::BTreeMap;
@@ -76,6 +76,7 @@ enum Cut {
     Bloom,
     Shots,
     Flames,
+    Scars,
     SkyLight,
     Lamps,
     FillLights,
@@ -84,8 +85,6 @@ enum Cut {
     SlantedTextures,
     Buildings,
     Mechs,
-    /// The one thing here that adds instead: what it costs more is what is saved now.
-    Distance,
     Words,
     HalfPixels,
     QuarterPixels,
@@ -100,10 +99,11 @@ const CUTS: [(Cut, &str); 25] = [
     (Cut::ShadowMap, "shadows half as sharp"),
     (Cut::Smoothing, "no edge smoothing (MSAA)"),
     (Cut::LessSmoothing, "half the edge smoothing"),
-    (Cut::DepthFirst, "depth drawn first"),
+    (Cut::DepthFirst, "depth drawn first, or not if it is"),
     (Cut::Bloom, "no bloom"),
     (Cut::Shots, "no shots, smoke, explosions"),
     (Cut::Flames, "no engine flames, dust, fire"),
+    (Cut::Scars, "no scars"),
     (Cut::SkyLight, "no light from the sky"),
     (Cut::Lamps, "no lamps and flashes"),
     (Cut::FillLights, "the sun as the only far light"),
@@ -112,7 +112,6 @@ const CUTS: [(Cut, &str); 25] = [
     (Cut::SlantedTextures, "textures less sharp at a slant"),
     (Cut::Buildings, "no buildings, deck, props"),
     (Cut::Mechs, "no mechs"),
-    (Cut::Distance, "every triangle, however far away"),
     (Cut::Words, "no readouts"),
     (Cut::HalfPixels, "half the pixels"),
     (Cut::QuarterPixels, "a quarter of the pixels"),
@@ -399,11 +398,23 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 println!("profile: this card has no smoothing between none and all of it");
             }
         }
-        Cut::DepthFirst => swap(world, DepthPrepass, undo),
+        Cut::DepthFirst => {
+            let first = camera(world).is_some_and(|camera| world.get::<DepthPrepass>(camera).is_some());
+            if first { take::<DepthPrepass>(world, undo) } else { swap(world, DepthPrepass, undo) }
+        }
         Cut::Bloom => take::<Bloom>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),
         Cut::Flames => hide::<With<FxMesh>>(world, undo),
+        Cut::Scars => {
+            let lists = world.resource::<Scars>().lists();
+            let empty = |image: &mut Image| {
+                if let Some(data) = &mut image.data {
+                    data.fill(0);
+                }
+            };
+            change::<Image>(world, |id, _| lists.contains(&id), empty, undo);
+        }
         Cut::Lamps => hide::<With<PointLight>>(world, undo),
         Cut::FillLights => {
             let mut all = world.query::<(Entity, &DirectionalLight)>();
@@ -434,10 +445,6 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::Buildings => hide::<With<MeshMaterial3d<ColonyMaterial>>>(world, undo),
         Cut::Mechs => hide::<With<MeshMaterial3d<BattleMaterial>>>(world, undo),
-        Cut::Distance => {
-            world.resource_mut::<Details>().full = true;
-            undo.push(Box::new(|world| world.resource_mut::<Details>().full = false));
-        }
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::HalfPixels => shrink(world, 0.5_f32.sqrt(), undo),
         Cut::QuarterPixels => shrink(world, 0.5, undo),

@@ -5,7 +5,6 @@
 //! into the program, so it runs from anywhere.
 
 pub mod colony;
-pub mod detail;
 pub mod fx;
 pub mod impacts;
 pub mod kit;
@@ -19,7 +18,7 @@ pub mod shape;
 pub mod sky;
 pub mod surfaces;
 
-use bevy::{asset::io::embedded::EmbeddedAssetRegistry, camera::visibility::VisibilitySystems, prelude::*};
+use bevy::{asset::io::embedded::EmbeddedAssetRegistry, prelude::*};
 use std::path::{Path, PathBuf};
 
 /// Where the files built into the program are loaded from.
@@ -61,10 +60,7 @@ impl Plugin for ArtPlugin {
         .init_resource::<scars::Scars>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
-        .init_resource::<detail::Details>()
-        .add_systems(Update, (models::prepare, shadows::take_over, detail::begin))
-        // Where everything is in this frame is known by then, and what can be seen isn't yet.
-        .add_systems(PostUpdate, detail::choose.after(TransformSystems::Propagate).before(VisibilitySystems::CalculateBounds))
+        .add_systems(Update, (models::prepare, shadows::take_over))
         .add_systems(PostUpdate, scars::upload);
         // Two other shaders are written with this one. It is found by name, once it is loaded.
         let shared: Handle<Shader> = app.world().resource::<AssetServer>().load(format!("{ROOT}/shaders/scars.wesl"));

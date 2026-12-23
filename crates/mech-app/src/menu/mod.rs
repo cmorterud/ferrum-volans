@@ -178,7 +178,7 @@ pub fn plugin(app: &mut App) {
         app.init_resource::<Kept>();
         return;
     }
-    let (place, fight, straight) = (options.arena, options.fight, options.straight());
+    let (place, fight, straight, as_new) = (options.arena, options.fight, options.straight(), options.as_new());
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     if straight {
@@ -187,7 +187,8 @@ pub fn plugin(app: &mut App) {
         menu.open(Page::Title);
         menu.home = Page::Title;
     }
-    app.insert_resource(Kept::in_folder(GARAGE.as_ref()))
+    let kept = if as_new { Kept::default() } else { Kept::in_folder(GARAGE.as_ref()) };
+    app.insert_resource(kept)
         .add_systems(PostStartup, (settings::load, first_place).chain())
         .add_systems(PreUpdate, systems().in_set(Working).after(InputSystems).before(editor::Working))
         .add_systems(Update, settings::keep)

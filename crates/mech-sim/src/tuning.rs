@@ -109,11 +109,11 @@ tuning! {
         heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
         landing_time = "0.3", "0" ..= "2" by "0.05" "s", "WEIGHT: how long that recovery takes (a quick boost cuts it short)";
         landing_grip = "30", "0" ..= "100" by "5" "% of normal", "WEIGHT: how well it moves off while recovering";
-        energy_max = "100", "10" ..= "500" by "10" "energy", "A full tank";
+        energy_max = "200", "10" ..= "1000" by "10" "energy", "A full tank";
         regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
-        regen_ground = "62", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
-        regen_boost = "34", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
-        regen_air = "10", "0" ..= "500" by "1" "energy/s", "Refill in the air";
+        regen_ground = "124", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
+        regen_boost = "68", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
+        regen_air = "20", "0" ..= "500" by "1" "energy/s", "Refill in the air";
         burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
         turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
         step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
@@ -338,7 +338,7 @@ tuning! {
         space_accel = "125", "10" ..= "2000" by "5" "m/s2", "IN SPACE: boost pickup, and how hard it changes direction";
         space_brake = "26", "0" ..= "2000" by "2" "m/s2", "IN SPACE: how fast it slows with the stick let go. 0 drifts for ever";
         space_weight = "1.6", "0" ..= "3" by "0.1" "x", "IN SPACE: how much more weight counts there than on the ground";
-        space_regen = "42", "0" ..= "500" by "2" "energy/s", "IN SPACE: refill while flying";
+        space_regen = "84", "0" ..= "500" by "2" "energy/s", "IN SPACE: refill while flying";
         space_drain = "0", "0" ..= "200" by "1" "energy/s", "IN SPACE: cost of flying. 0 is free";
         space_troop_speed = "46", "0" ..= "150" by "2" "m/s", "IN SPACE: how fast a light mech flies";
     }

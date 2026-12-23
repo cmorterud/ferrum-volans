@@ -69,17 +69,17 @@ fn a_press_does_nothing_until_it_is_full_and_empties_it() {
 #[test]
 fn a_floodtide_keeps_the_energy_full_for_eight_seconds() {
     let mut world = facing("floodtide", 200);
-    let climbs = Buttons::JUMP;
+    let (climbs, full) = (Buttons::JUMP, world.tuning.energy_max);
     play(&mut world, 200, climbs);
-    assert!(world.mechs[0].energy < 60, "climbing costs energy");
+    assert!(world.mechs[0].energy < full - fp_int(40), "climbing costs energy");
     fill(&mut world);
     play(&mut world, 1, climbs.with(Buttons::CORE));
     for _ in 0..478 {
         world.step(&hold(climbs));
-        assert!(world.mechs[0].energy > 99, "{}", world.mechs[0].energy);
+        assert!(world.mechs[0].energy > full - Fp::ONE, "{}", world.mechs[0].energy);
     }
     let seen = play(&mut world, 120, climbs);
-    assert!(seen.contains(&EventKind::CoreSpent) && world.mechs[0].energy < 90);
+    assert!(seen.contains(&EventKind::CoreSpent) && world.mechs[0].energy < full - fp_int(10));
 }
 
 #[test]

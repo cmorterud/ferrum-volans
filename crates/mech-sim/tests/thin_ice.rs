@@ -138,7 +138,7 @@ fn a_plate_that_breaks_weakens_the_ones_beside_it_and_enough_of_them_take_the_re
     let mut last = 0;
     for tick in 0..400 {
         // Shoots at the tank, straight ahead.
-        step(&mut world, Input { buttons: Buttons::CANNON, ..Input::default() });
+        step(&mut world, Input { buttons: Buttons::RIGHT_HAND, ..Input::default() });
         if world.events.iter().any(|event| matches!(event.kind, EventKind::PropBroken { .. })) {
             last = tick;
         }

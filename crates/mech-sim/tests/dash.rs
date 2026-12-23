@@ -191,7 +191,7 @@ fn stray(sway: i32) -> f64 {
     for _ in 0..240 {
         // Held where it is, as it would be in the middle of a dash.
         world.mechs[0].sway = fp_int(sway);
-        go(&mut world, Input { buttons: Buttons::CANNON, ..Input::default() }, 1);
+        go(&mut world, Input { buttons: Buttons::RIGHT_HAND, ..Input::default() }, 1);
         for shot in &world.projectiles {
             let (side, on) = (shot.velocity.x.to_num::<f64>(), -shot.velocity.z.to_num::<f64>());
             worst = worst.max(side.atan2(on).abs().to_degrees());

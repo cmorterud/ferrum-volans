@@ -62,7 +62,7 @@ fn a_beam_burns_every_enemy_on_its_line_and_no_friend() {
     troop(&mut world, 0).position = Vec3Fp::ints(0, 0, -100);
     let mut burnt = [0; 5];
     for _ in 0..200 {
-        world.step(&hold(Buttons::CANNON));
+        world.step(&hold(Buttons::RIGHT_HAND));
         for event in &world.events {
             if let EventKind::Hit { weapon: Weapon::Beam, .. } = event.kind {
                 burnt[event.mech] += 1;
@@ -366,10 +366,10 @@ fn fire(world: &mut World, weapon: Buttons) -> usize {
 #[test]
 fn a_full_mech_cuts_through_light_ones() {
     let crowd: Vec<(i32, i32)> = (0..8).map(|index| (index * 20 - 70, -300 - index % 2 * 30)).collect();
-    let barrage = fire(&mut range(&crowd), Buttons::MISSILES);
+    let barrage = fire(&mut range(&crowd), Buttons::SHOULDERS);
     assert!((3..=5).contains(&barrage), "a barrage brought down {barrage}");
     // One behind the other.
-    let bolt = fire(&mut range(&[(0, -200), (0, -230), (0, -260), (0, -290)]), Buttons::CANNON);
+    let bolt = fire(&mut range(&[(0, -200), (0, -230), (0, -260), (0, -290)]), Buttons::RIGHT_HAND);
     assert!(bolt >= 3, "a bolt went through {bolt}");
 }
 

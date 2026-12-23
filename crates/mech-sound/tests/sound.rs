@@ -321,7 +321,7 @@ fn a_beam_cannon_hums_louder_until_it_roars_and_then_stops() {
     let director = Director::new(0);
     let (mut charge, mut burnt) = (0.0, 0);
     for _ in 0..5 * TICKS_PER_SECOND {
-        world.step(&[Input { buttons: Buttons::CANNON, ..Input::default() }]);
+        world.step(&[Input { buttons: Buttons::RIGHT_HAND, ..Input::default() }]);
         let ray = director.levels(&world, &EARS).rays[0];
         if burnt == 0 && ray.burn == 0.0 {
             assert!(ray.charge >= charge);

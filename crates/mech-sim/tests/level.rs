@@ -44,7 +44,7 @@ fn fight(level: Level, bots_mech: Loadout, seed: u32, seconds: u32) -> Tally {
     let mut tally = Tally { minutes: f64::from(seconds) / 60.0, ..Tally::default() };
     for _ in 0..seconds * 60 {
         let mut inputs = [0, 1].map(|index| bots[index].think(&world, index));
-        inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+        inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND);
         if std::env::var_os("FORGETS").is_some() {
             inputs[0].buttons = inputs[0].buttons.without(Buttons::REPRISAL);
         }
@@ -118,7 +118,7 @@ fn an_easy_bot_misses_who_keeps_moving() {
             let way = if tick / 200 % 2 == 0 { moves } else { -moves };
             let input = mech_sim::Input { move_right: way, ..Default::default() };
             let mut aimed = bot.think(&world, 1);
-            aimed.buttons = aimed.buttons.without(Buttons::MISSILES).without(Buttons::PLASMA);
+            aimed.buttons = aimed.buttons.without(Buttons::SHOULDERS).without(Buttons::LEFT_HAND);
             world.step(&[input, aimed]);
             for event in &world.events {
                 fired += u32::from(matches!(event.kind, EventKind::Launched { .. }));

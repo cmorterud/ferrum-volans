@@ -39,7 +39,7 @@ fn run_past(aside: i32, moves: bool, change: impl Fn(&mut World)) -> (Vec<f32>, 
     let mut close = Vec::new();
     for tick in 0..60 {
         let mine = if moves { AHEAD } else { still(0) };
-        let fire = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+        let fire = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[mine, Input { buttons: fire, ..still(0x8000) }]);
         close.extend(world.events.iter().filter_map(|event| match event.kind {
             EventKind::NearMiss { close, .. } if event.mech == 0 => Some(close.to_num::<f32>()),
@@ -77,7 +77,7 @@ fn nothing_is_earned_by_standing_by_or_behind_a_wall_or_from_friends() {
     }
     let mut shots = 0;
     for tick in 0..120 {
-        let fire = if tick % 100 == 0 { Buttons::CANNON } else { Buttons::default() };
+        let fire = if tick % 100 == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[AHEAD, Input { buttons: fire, ..still(0x8000) }, still(0)]);
         shots += world.events.iter().filter(|event| matches!(event.kind, EventKind::Launched { .. })).count();
     }
@@ -137,7 +137,7 @@ fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
             }
             let mut mine = if speed > 0 { AHEAD } else { still(0) };
             if tick == 45 {
-                mine.buttons = Buttons::CANNON;
+                mine.buttons = Buttons::RIGHT_HAND;
             }
             if dodges && tick >= 40 {
                 mine.buttons = mine.buttons.with(Buttons::QUICK_BOOST);
@@ -189,7 +189,7 @@ fn the_lesser_bots_get_less_out_of_it_than_a_player() {
         let mut extra = [0.0_f32; 2];
         for tick in 0..60 {
             world.mechs[0].nerve.momentum = Fp::ONE;
-            let fire = Buttons::CANNON.with(Buttons::REPRISAL);
+            let fire = Buttons::RIGHT_HAND.with(Buttons::REPRISAL);
             let mine = Input { buttons: if tick == 0 { fire } else { Buttons::default() }, ..AHEAD };
             world.step(&[mine, still(0x8000)]);
             for shot in &world.projectiles {
@@ -219,7 +219,7 @@ fn a_near_miss_cools_a_blade_even_with_a_full_nerve_and_a_reprisal_waits_until_i
         world.mechs[0].nerve.charge = charge;
         let mut fills = 0;
         for tick in 0..60 {
-            let fire = if tick == 0 { Buttons::CANNON } else { Buttons::default() };
+            let fire = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
             world.step(&[Input { buttons: Buttons::REPRISAL, ..AHEAD }, Input { buttons: fire, ..still(0x8000) }]);
             fills += world.events.iter().filter(|event| event.kind == EventKind::NerveFull).count();
         }
@@ -239,7 +239,7 @@ fn a_lunge_is_not_a_ram_as_well() {
     let (mut cut, mut rams) = (0, 0);
     for tick in 0..240 {
         // Once it is up to speed.
-        let lunge = if tick > 60 { Buttons::CANNON } else { Buttons::default() };
+        let lunge = if tick > 60 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.mechs[0].nerve.momentum = Fp::ONE;
         world.step(&[press(lunge), still(0x8000)]);
         cut += world.events.iter().filter(|event| matches!(event.kind, EventKind::Hit { weapon: Weapon::Blade, .. })).count();
@@ -465,7 +465,7 @@ fn play(mut world: World, seed: u32, forgets: Buttons, rewards: Level) -> (f32, 
         if world.mission.is_some() {
             inputs[0] = pilot.think(&world);
         }
-        inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA).without(forgets);
+        inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND).without(forgets);
         world.step(&inputs);
         for event in &world.events {
             if let EventKind::Destroyed { by } = event.kind {

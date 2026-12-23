@@ -3,7 +3,7 @@
 
 use mech_sim::{Arena, Bot, Buttons, EventKind, Input, Loadout, Slot, Tuning, Vec3Fp, Weapon, World, fp_int};
 
-const FIRE: Buttons = Buttons::CANNON;
+const FIRE: Buttons = Buttons::RIGHT_HAND;
 
 fn gunner() -> Loadout {
     let mut made = Loadout::default();

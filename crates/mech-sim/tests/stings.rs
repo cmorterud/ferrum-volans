@@ -16,7 +16,7 @@ fn under(gap: i32, up: i32, tuning: Tuning) -> World {
 fn hold(world: &mut World, held: u32, after: u32, other: Buttons) -> Vec<(u32, usize, EventKind)> {
     let mut seen = Vec::new();
     for tick in 0..held + after {
-        let buttons = if tick < held { Buttons::CANNON } else { Buttons::default() };
+        let buttons = if tick < held { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[
             Input { yaw: 0x8000, buttons, ..Input::default() },
             Input { yaw: 0x8000, buttons: other, ..Input::default() },
@@ -73,7 +73,7 @@ fn it_strikes_missiles_and_plasma_out_of_the_air() {
         // The other one has locked it by then.
         hold(world, 0, 90, Buttons::default());
         let armor = world.mechs[0].armor;
-        let seen = hold(world, held, 150 - held, Buttons::PLASMA.with(Buttons::MISSILES));
+        let seen = hold(world, held, 150 - held, Buttons::LEFT_HAND.with(Buttons::SHOULDERS));
         let swept = seen.iter().filter(|(_, _, kind)| matches!(kind, EventKind::Stung { foe: false, .. })).count();
         (swept, (armor - world.mechs[0].armor).to_num::<f64>())
     };

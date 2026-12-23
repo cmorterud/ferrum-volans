@@ -61,8 +61,8 @@ fn drawing_takes_the_guns_away_until_it_is_put_back() {
         world.step(&[Input::default(), other(0, Buttons::default())]);
     }
     // In the middle of a barrage.
-    world.step(&[hold(Buttons::MISSILES), other(0, Buttons::default())]);
-    let guns = Buttons::MISSILES.with(Buttons::PLASMA).with(Buttons::CANNON);
+    world.step(&[hold(Buttons::SHOULDERS), other(0, Buttons::default())]);
+    let guns = Buttons::SHOULDERS.with(Buttons::LEFT_HAND).with(Buttons::RIGHT_HAND);
     world.step(&[hold(Buttons::BLADE), other(0, Buttons::default())]);
     assert_eq!(world.mechs[0].blade.stance, Stance::Drawing);
     let fired = |events: &[Event]| events.iter().any(|event| matches!(event.kind, EventKind::Launched { .. }));
@@ -100,7 +100,7 @@ fn it_is_faster_with_the_blade_out_and_easier_to_hurt() {
             draw(&mut world);
         }
         let before = world.mechs[0].armor;
-        run(&mut world, 200, |_| [Input::default(), other(0, Buttons::CANNON)]);
+        run(&mut world, 200, |_| [Input::default(), other(0, Buttons::RIGHT_HAND)]);
         (before - world.mechs[0].armor).to_num::<f64>()
     };
     let weak = Tuning::default().blade_weak.to_num::<f64>() / 100.0;
@@ -113,7 +113,7 @@ fn a_lunge_goes_after_its_enemy_whatever_way_the_mech_looks() {
         let mut world = duel(110);
         draw(&mut world);
         let events = run(&mut world, 60, |tick| {
-            let buttons = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+            let buttons = if tick < 3 { Buttons::RIGHT_HAND } else { Buttons::default() };
             [Input { yaw, ..hold(buttons) }, other(0, Buttons::default())]
         });
         let cuts = cuts(&events);
@@ -137,7 +137,7 @@ fn it_connects_however_fast_they_pass_each_other() {
             let mut all = Vec::new();
             for tick in 0..30 {
                 world.mechs[1].velocity = Vec3Fp::ints(0, 0, speed);
-                world.step(&[hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), other(0, Buttons::default())]);
+                world.step(&[hold(if tick < 2 { Buttons::SHOULDERS } else { Buttons::default() }), other(0, Buttons::default())]);
                 all.extend(world.events.iter().copied());
             }
             hits += usize::from(!cuts(&all).is_empty());
@@ -152,7 +152,7 @@ fn a_dash_to_the_side_in_time_gets_away_from_a_lunge() {
         let mut world = duel(120);
         draw(&mut world);
         let events = run(&mut world, 60, |tick| {
-            let lunge = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+            let lunge = if tick < 3 { Buttons::RIGHT_HAND } else { Buttons::default() };
             let dodge = if dash.is_some_and(|at| tick == at) { Buttons::QUICK_BOOST } else { Buttons::default() };
             [hold(lunge), other(127, dodge)]
         });
@@ -171,7 +171,7 @@ fn a_strike_out_of_a_dash_does_more() {
         draw(&mut world);
         let events = run(&mut world, 60, |tick| {
             let quick = if dash && tick == 0 { Buttons::QUICK_BOOST } else { Buttons::default() };
-            let lunge = if (10..14).contains(&tick) { Buttons::CANNON } else { Buttons::default() };
+            let lunge = if (10..14).contains(&tick) { Buttons::RIGHT_HAND } else { Buttons::default() };
             [Input { move_forward: 127, ..hold(quick.with(lunge)) }, other(0, Buttons::default())]
         });
         cuts(&events)[0].1
@@ -193,7 +193,7 @@ fn it_overheats_unless_it_cuts() {
     draw(&mut world);
     world.mechs[0].blade.heat = Fp::lit("0.8");
     let events = run(&mut world, 40, |tick| {
-        [hold(if tick < 3 { Buttons::CANNON } else { Buttons::default() }), other(0, Buttons::default())]
+        [hold(if tick < 3 { Buttons::RIGHT_HAND } else { Buttons::default() }), other(0, Buttons::default())]
     });
     assert_eq!(cuts(&events).len(), 1);
     assert!(world.mechs[0].blade.heat < Fp::lit("0.7"));
@@ -205,7 +205,7 @@ fn blades_that_meet_cut_nobody_and_throw_both_back() {
     world.step(&[hold(Buttons::BLADE), other(0, Buttons::BLADE)]);
     run(&mut world, 50, |_| [Input::default(), other(0, Buttons::default())]);
     let events = run(&mut world, 30, |tick| {
-        let lunge = if tick < 3 { Buttons::CANNON } else { Buttons::default() };
+        let lunge = if tick < 3 { Buttons::RIGHT_HAND } else { Buttons::default() };
         [hold(lunge), other(0, lunge)]
     });
     assert!(events.iter().any(|event| matches!(event.kind, EventKind::Clash { .. })));
@@ -239,7 +239,7 @@ fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
         });
         let before = world.mechs[0].armor;
         run(&mut world, 60, |tick| {
-            [hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), other(0, Buttons::default())]
+            [hold(if tick < 2 { Buttons::SHOULDERS } else { Buttons::default() }), other(0, Buttons::default())]
         });
         assert!(world.projectiles.is_empty());
         world.mechs[0].armor == before
@@ -265,7 +265,7 @@ fn a_sweep_goes_through_a_whole_squad() {
     }
     let mut events = Vec::new();
     for tick in 0..30 {
-        world.step(&[hold(if tick < 2 { Buttons::MISSILES } else { Buttons::default() }), Input::default()]);
+        world.step(&[hold(if tick < 2 { Buttons::SHOULDERS } else { Buttons::default() }), Input::default()]);
         events.extend(world.events.iter().copied());
     }
     assert!(cuts(&events).len() >= 3, "{:?}", cuts(&events));
@@ -360,7 +360,7 @@ fn a_lunge_starts_toward_the_lock() {
     // Two enemies would need a battle, so here it only has to pick the one there is, and say so.
     let mut world = duel(100);
     draw(&mut world);
-    let events = run(&mut world, 2, |_| [hold(Buttons::CANNON), other(0, Buttons::default())]);
+    let events = run(&mut world, 2, |_| [hold(Buttons::RIGHT_HAND), other(0, Buttons::default())]);
     assert!(events.iter().any(|event| event.kind == EventKind::BladeRaised { strike: Strike::Lunge }));
     assert_eq!(world.mechs[0].blade.target, Some(1));
     let gap = world.mechs[1].position - world.mechs[0].position;
@@ -398,7 +398,7 @@ fn player_against(eager: u8, set_up: &(impl Fn() -> World + Sync)) -> [f64; 2] {
             if let Some(pilot) = &mut pilot {
                 inputs[0] = pilot.think(&world);
             }
-            inputs[0].buttons = inputs[0].buttons.without(Buttons::PLASMA);
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND);
             world.step(&inputs);
             ticks += 1;
             for event in &world.events {

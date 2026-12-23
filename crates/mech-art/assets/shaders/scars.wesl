@@ -14,6 +14,10 @@ import bevy_render::bindless::bindless_textures_2d;
 struct Kept {
     settings: u32,
     scars: u32,
+    // Only ice has these.
+    maps: u32,
+    maps_sampler: u32,
+    bumps: u32,
 }
 @group(3) @binding(100) var<storage> kept: array<Kept>;
 }
@@ -47,6 +51,11 @@ fn four(slot: u32, i: u32) -> vec4<f32> {
 
 // Numbers in one scar.
 const NUMBERS: u32 = 12u;
+
+// What a surface is made of, which decides how it breaks.
+const METAL: u32 = 0u;
+const CERAMIC: u32 = 1u;
+const ICE: u32 = 2u;
 
 struct Scar {
     at: vec3<f32>,
@@ -173,19 +182,19 @@ fn hot(h: f32) -> vec3<f32> {
 // Adds one scar as seen at `p`. `n` is the surface there and `v` points to the eye. `px` is how much
 // of the surface one pixel covers, so that fine lines soften far off instead of flickering.
 // The scar is number `which` in the picture. Says whether there is one.
-fn add_scar(marks: ptr<function, Marks>, slot: u32, which: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, ground: bool) -> bool {
+fn add_scar(marks: ptr<function, Marks>, slot: u32, which: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, stuff: u32) -> bool {
     // Most are out of reach, and then the rest of it need not be read.
     let place = four(slot, which * NUMBERS);
     let d = p - place.xyz;
     if dot(d, d) < place.w * place.w {
         let out = four(slot, which * NUMBERS + 4u);
         let way = four(slot, which * NUMBERS + 8u);
-        draw_scar(marks, Scar(place.xyz, place.w, out.xyz, out.w, way.xyz, way.w), d, n, v, px, now, ground);
+        draw_scar(marks, Scar(place.xyz, place.w, out.xyz, out.w, way.xyz, way.w), d, n, v, px, now, stuff);
     }
     return place.w > 0.0;
 }
 
-fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, ground: bool) {
+fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, stuff: u32) {
     let facing = smoothstep(-0.15, 0.4, dot(n, s.out)) * smoothstep(0.8, 0.5, abs(dot(d, s.out)) / s.reach);
     if facing <= 0.0 {
         return;
@@ -230,6 +239,8 @@ fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v
     var crack = 0.0;
     var temper = 0.0;
     var light = vec3(0.0);
+    // What burns with a color of its own.
+    var burning = vec3(0.0);
     // Heat leaves the thin edges first and the middle last.
     let cool = age * (1.0 + 1.3 * smoothstep(0.1, 0.6, r) + 0.5 * n1);
     switch kind {
@@ -283,11 +294,29 @@ fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v
             let own = select(vec3(0.3, 3.6, 2.5), vec3(4.4, 0.45, 2.4), kind == PLASMA_WARM);
             let flicker = 0.75 + 0.25 * sin(now * 31.0 + seed + e.x * 9.0);
             let warm = exp(-cool / 2.6);
-            light = own * exp(-age / 1.5) * (inside(l, 0.55, 0.3) * (0.35 + grain) + veins * 2.6) * flicker
-                + hot(warm * 0.62 * inside(l, 0.4, 0.25)) * smoothstep(0.2, 1.4, age);
+            burning = own * exp(-age / 1.5) * (inside(l, 0.55, 0.3) * (0.35 + grain) + veins * 2.6) * flicker;
+            light = hot(warm * 0.62 * inside(l, 0.4, 0.25)) * smoothstep(0.2, 1.4, age);
         }
     }
-    if ground {
+    if stuff == ICE {
+        // Ice doesn't glow for long, and hardly takes soot. It is crushed white, and cracks run far.
+        light *= 0.35 * exp(-age / 0.35);
+        soot *= 0.3;
+        temper = 0.0;
+        let great = kind == SHELL || kind == BLAST;
+        let spread = select(select(0.4, 0.62, great), 0.5, kind == BEAM);
+        let piece = pieces(e * select(6.5, 4.6, great) + seed);
+        let broken = inside(l + (piece.y - 0.5) * 0.34, spread * 0.8, 0.03 + fuzz);
+        // Long cracks out from the middle, and short ones between the pieces.
+        let bend = (n1 - 0.5) * 0.35;
+        let run = abs(noise2(away * 3.1 + seed * 2.7 + bend) * 2.0 - 1.0) * r;
+        let long = smoothstep(0.045 + fuzz, 0.012, run) * inside(r + (ray - 0.5) * 0.4, 0.9, 0.1) * smoothstep(0.08, 0.2, r);
+        let short = smoothstep(0.07 + fuzz * 3.0, 0.015, piece.x) * inside(r + (piece.y - 0.5) * 0.4, spread + 0.12, 0.1);
+        crack = max(long * select(0.7, 1.0, great), short * 0.8) * clamp(1.0 - fuzz * 6.0, 0.0, 1.0);
+        tilt += (vec2(piece.y, fract(piece.y * 7.3)) - 0.5) * 0.9 * broken * (1.0 - slag);
+        bare = broken * (1.0 - slag) * (0.55 + 0.45 * grain);
+    }
+    if stuff == CERAMIC {
         // The deck is ceramic over metal. It doesn't dent, it breaks.
         let spread = select(select(0.55, 0.85, kind == SHELL || kind == BLAST), 0.35, kind == BEAM || kind >= PLASMA_COOL);
         let piece = pieces(e * select(6.0, 4.4, kind == SHELL || kind == BLAST) + seed);
@@ -305,7 +334,7 @@ fn draw_scar(marks: ptr<function, Marks>, s: Scar, d: vec3<f32>, n: vec3<f32>, v
     (*marks).slag = max((*marks).slag, slag * show);
     (*marks).hole = max((*marks).hole, hole * show);
     (*marks).crack = max((*marks).crack, crack * show);
-    (*marks).light += light * show;
+    (*marks).light += (light + burning) * show;
     (*marks).bump -= (t * tilt.x + b * tilt.y * narrow) * show;
 }
 
@@ -343,4 +372,52 @@ fn scarred(m: Marks, skin: Skin, shine: f32) -> Skin {
     s.rough = mix(s.rough, 1.0, deep);
     s.light = s.light * (1.0 - clamp(max(m.bare, m.soot) * 1.4, 0.0, 1.0)) + m.light;
     return s;
+}
+
+// The same for ice. `clear` is its color where it is deep.
+fn scarred_ice(m: Marks, skin: Skin, clear: vec3<f32>) -> Skin {
+    var s = skin;
+    // Crushed, it scatters all light. A crack is a white sheet in clear ice, and a blue gap in snow.
+    let snowy = smoothstep(0.25, 0.5, skin.color.g);
+    let crack = m.crack * (1.0 - m.hole);
+    let white = clamp(max(m.bare, crack * 0.85 * (1.0 - snowy)), 0.0, 1.0);
+    s.color = mix(s.color, vec3(0.7, 0.78, 0.86), white * 0.9);
+    s.color = mix(s.color, clear * 1.1, crack * max(snowy, m.bare) * 0.75);
+    s.rough = mix(s.rough, 0.88, white);
+    // What melted has frozen again, clear and smooth.
+    s.color = mix(s.color, clear * 1.7 + 0.02, m.slag);
+    s.rough = mix(s.rough, 0.07, m.slag);
+    s.color *= 1.0 - 0.75 * m.soot * (1.0 - m.hole);
+    // Deep in a hole it is blue, and then dark.
+    s.color = mix(s.color, clear * 0.4, m.hole * (1.0 - 0.6 * m.slag));
+    s.light = s.light * (1.0 - 0.8 * max(white, m.hole)) + clear * vec3(0.2, 0.5, 0.62) * m.slag * 0.5 + m.light;
+    return s;
+}
+
+// These match scars.rs.
+const SCARS: u32 = 1024u;
+const CELL: f32 = 8.0;
+const CELLS: u32 = 4096u;
+const WORDS: u32 = 8u;
+
+// Where the scars near a place are listed. The world is cut into cubes. After the scars comes a table
+// with eight words for each cube, and in each word are the numbers of two scars, counted from 1.
+fn cell_at(p: vec3<f32>) -> u32 {
+    let c = bitcast<vec3<u32>>(vec3<i32>(floor(p / CELL)));
+    return (((c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u)) % CELLS) * WORDS + SCARS * NUMBERS;
+}
+
+// All the scars at a place in the world. `cell` is from `cell_at`, and `first` the word there.
+fn marks_at(slot: u32, cell: u32, first: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, px: f32, now: f32, stuff: u32) -> Marks {
+    var marks = unmarked();
+    var pair = first;
+    for (var i = 1u; pair != 0u; i++) {
+        add_scar(&marks, slot, (pair & 0xffffu) - 1u, p, n, v, px, now, stuff);
+        if (pair >> 16u) == 0u || i == WORDS {
+            break;
+        }
+        add_scar(&marks, slot, (pair >> 16u) - 1u, p, n, v, px, now, stuff);
+        pair = word(slot, cell + i);
+    }
+    return marks;
 }

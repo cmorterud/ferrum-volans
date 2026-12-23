@@ -21,7 +21,7 @@ import bevy_pbr::render::{
 };
 
 @if(!PREPASS_PIPELINE)
-import mech_art::shaders::scars::{Skin, add_scar, scarred, slot_of, unmarked, word};
+import mech_art::shaders::scars::{METAL, Skin, add_scar, scarred, slot_of, unmarked, word};
 @if(!PREPASS_PIPELINE && BINDLESS)
 import mech_art::shaders::scars::settings_of;
 
@@ -173,7 +173,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var marks = unmarked();
         for (var i = 0u; i < PER_PART; i++) {
             // The list has no gaps.
-            if !add_scar(&marks, slot, part * PER_PART + i, local, n, v, px, globals.time, false) {
+            if !add_scar(&marks, slot, part * PER_PART + i, local, n, v, px, globals.time, METAL) {
                 break;
             }
         }

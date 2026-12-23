@@ -121,7 +121,7 @@ impl Pilot {
         if mission.shot.charge < Fp::ONE {
             input.buttons = input.buttons.with(Slot::RightHand.button());
         }
-        input.move_right = if world.tick / 100 % 2 == 0 { 127 } else { -127 };
+        input.move_right = if (world.tick / 100).is_multiple_of(2) { 127 } else { -127 };
         self.looks_in = self.looks_in.saturating_sub(1);
         if !self.stubborn && self.looks_in == 0 && mech.quick_cooldown == 0 && nearly_on(world, 0) {
             self.looks_in = 50;

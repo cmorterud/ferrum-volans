@@ -11,8 +11,11 @@ fn perigee() -> World {
     World::for_mission(MissionKind::Perigee, Tuning::default(), mech, mech)
 }
 
+/// The tick that each goal was reached in, and how it all ended.
+type Run = (Vec<u32>, World);
+
 /// Every tick in which a goal was reached, and the world at the end.
-fn play(seed: u32, stubborn: bool, mech: Loadout) -> (Vec<u32>, World) {
+fn play(seed: u32, stubborn: bool, mech: Loadout) -> Run {
     let mut world = World::for_mission(MissionKind::Perigee, Tuning::default(), mech, Loadout::default());
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 11 - 44);
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
@@ -272,7 +275,7 @@ fn how_it_goes() {
         });
         let mission = |world: &World| world.mission.clone().unwrap();
         let won: Vec<_> = runs.iter().filter(|(_, world)| mission(world).outcome == Some(Outcome::Won)).collect();
-        let mean = |of: &dyn Fn(&(Vec<u32>, World)) -> f32| won.iter().map(|run| of(run)).sum::<f32>() / won.len().max(1) as f32;
+        let mean = |of: &dyn Fn(&Run) -> f32| won.iter().map(|run| of(run)).sum::<f32>() / won.len().max(1) as f32;
         let lost_at: Vec<_> = (0..5).map(|goal| runs.iter().filter(|(goals, _)| goals.len() == goal).count()).collect();
         let times: Vec<_> = (0..5).map(|goal| (mean(&|(goals, _)| goals[goal] as f32 / 60.0) * 10.0).round() / 10.0).collect();
         println!(

@@ -34,6 +34,9 @@ pub enum Objective {
     Catch(i32),
 }
 
+/// A time that can be tuned.
+type Seconds = fn(&Tuning) -> Fp;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Goal {
     pub objective: Objective,
@@ -42,7 +45,7 @@ pub struct Goal {
     /// How many of what it asks for may be left.
     spare: usize,
     /// When it begins the place starts to fall toward this height, in kilometres, for as long as that takes.
-    falls: Option<(i32, fn(&Tuning) -> Fp)>,
+    falls: Option<(i32, Seconds)>,
     /// Ticks from one shot of the guns to the next. Without it they go by how far it still is.
     pub(crate) gap: Option<i32>,
     /// It begins with full tanks for a long burn, which last until it is reached.

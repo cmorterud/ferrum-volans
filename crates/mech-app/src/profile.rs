@@ -32,7 +32,6 @@ use bevy::render::renderer::{RenderAdapter, RenderDevice};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 use bevy::time::TimeUpdateStrategy;
-use mech_art::detail::Details;
 use mech_art::fx::FxMesh;
 use mech_art::places::Column;
 use mech_art::places::tether::TetherMaterial;
@@ -101,7 +100,6 @@ enum Cut {
     Bumps,
     SlantedTextures,
     Buildings,
-    Distance,
     Mechs,
     LightMechs,
     Words,
@@ -129,7 +127,7 @@ enum Part {
     All,
 }
 
-const CUTS: [(Cut, &str); 38] = [
+const CUTS: [(Cut, &str); 37] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -150,7 +148,6 @@ const CUTS: [(Cut, &str); 38] = [
     (Cut::Bumps, "no normal maps"),
     (Cut::SlantedTextures, "textures less sharp at a slant"),
     (Cut::Buildings, "no buildings, deck, props"),
-    (Cut::Distance, "everything far away in full"),
     (Cut::Mechs, "no mechs"),
     (Cut::LightMechs, "no light mechs"),
     (Cut::Words, "no readouts"),
@@ -526,10 +523,6 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             undo.push(Box::new(|world| world.insert_resource(OnePass(true))));
         }
         Cut::Bloom => take::<Bloom>(world, undo),
-        Cut::Distance => {
-            world.resource_mut::<Details>().full = true;
-            undo.push(Box::new(|world| world.resource_mut::<Details>().full = false));
-        }
         Cut::Haze => take::<DistanceFog>(world, undo),
         Cut::SkyLight => take::<EnvironmentMapLight>(world, undo),
         Cut::Shots => hide::<With<Batch>>(world, undo),

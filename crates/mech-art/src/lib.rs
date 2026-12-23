@@ -6,7 +6,6 @@
 
 pub mod coats;
 pub mod colony;
-pub mod detail;
 pub mod four;
 pub mod fx;
 pub mod glacier;
@@ -98,7 +97,6 @@ impl Plugin for ArtPlugin {
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
-        .init_resource::<detail::Details>()
         .init_resource::<impacts::Impacts>()
         .init_resource::<loose::Loose>()
         .add_systems(
@@ -106,7 +104,6 @@ impl Plugin for ArtPlugin {
             (
                 models::prepare,
                 shadows::take_over,
-                detail::begin,
                 places::blow,
                 places::tether::climb,
                 places::drift::turn,
@@ -116,13 +113,6 @@ impl Plugin for ArtPlugin {
             ),
         )
         .add_systems(PostUpdate, places::refinery::close_in)
-        // Where everything is in this frame is known by then, and what can be seen isn't yet.
-        .add_systems(
-            PostUpdate,
-            detail::choose
-                .after(TransformSystems::Propagate)
-                .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
-        )
         .add_systems(PostUpdate, (scars::upload, places::tether::flow));
         // Other shaders are written with these. They are found by name, once they are loaded.
         let assets = app.world().resource::<AssetServer>();

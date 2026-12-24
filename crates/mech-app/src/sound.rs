@@ -4,6 +4,7 @@ use crate::Draw;
 use crate::Options;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
+use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hud::small;
@@ -109,7 +110,7 @@ fn play(
     volume: Res<Volume>,
     camera: Single<&Transform, With<ChaseCamera>>,
     mut menu: ResMut<Menu>,
-    mut finish: ResMut<Finish>,
+    (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     options: Res<Options>,
 ) {
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
@@ -156,7 +157,7 @@ fn play(
         engine_volume: view.engine_volume,
         cue_volume: view.warning_volume,
         running: controls.playing,
-        slow: finish.slows(),
+        slow: finish.slows().max(plan.slows()),
         ..director.levels(&sim.world, &ears)
     });
     speakers.next_frame(sim.world.tick >= options.from);

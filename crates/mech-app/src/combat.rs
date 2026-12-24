@@ -7,6 +7,7 @@ use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
 use crate::camera::ChaseCamera;
+use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
@@ -1232,7 +1233,7 @@ impl Quads {
     }
 
     /// A flat ring in the plane of two directions.
-    fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
+    pub fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
         const SIDES: u32 = 28;
         let edge = |step: u32| {
             let (sin, cos) = (step as f32 / SIDES as f32 * TAU).sin_cos();
@@ -1298,7 +1299,7 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, tempest, lines): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>),
+    (barrage, edges, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>, Res<Plan>),
     look: Res<look::Look>,
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1560,6 +1561,7 @@ pub(crate) fn draw(
     for particle in &combat.particles {
         draw_particle(particle, view, &mut glow, &mut smoke);
     }
+    commit::draw(&plan, shown.player().position, view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));
     for (Batch(glows), mesh) in &batches {

@@ -616,6 +616,7 @@ tuning! {
     }
     commit {
         commit_on = "0", "0" ..= "1" by "1" "", "COMMIT: 1 makes holding the reprisal's button slow time down to decide on a move, 0 leaves that out. It needs nerve_on too";
+        commit_waste = "50", "0" ..= "100" by "10" "%", "COMMIT: how much of a full nerve it costs to call it off";
         commit_hold = "0.17", "0.0167" ..= "1" by "0.0167" "s", "COMMIT: held for less than this it is a reprisal";
         commit_time = "0.65", "0.1" ..= "3" by "0.05" "s", "COMMIT: how long it flies";
         commit_speed = "270", "20" ..= "600" by "10" "m/s", "COMMIT: how fast";

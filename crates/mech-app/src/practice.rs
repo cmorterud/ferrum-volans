@@ -66,8 +66,8 @@ fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
         (format!("Tap {nerve}: reprisal. Spears go for whoever is ahead."), mech.nerve_ready()),
         (
             format!(
-                "Hold {nerve}: commit. Time slows down. Push the way you want to dash, look where you want to end up, \
-                 press a weapon, and let go."
+                "Hold {nerve} until time slows: commit. Push the way you want to dash, look where you want to end up, and \
+                 fire a weapon to go. Here you have all the time you want."
             ),
             sim.world.can_commit(PLAYER) || mech.commit.poised,
         ),

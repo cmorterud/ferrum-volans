@@ -140,7 +140,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     }
     line(&of(Act::Reprisal, "L3 and R3"), "reprisal, once near misses fill NERVE");
     if commits {
-        line("", "hold it: time slows, plan a dash and an attack, let go");
+        line("", "hold it: time slows, aim a dash, then fire a weapon to go");
     }
     line(&of(Act::Jump, "LB or A"), up);
     line(&of(Act::Hover, "B"), down);
@@ -253,6 +253,9 @@ fn words(
                     ""
                 } else if !mech.alive() {
                     "DESTROYED"
+                } else if mech.commit.poised {
+                    // The words about the move are enough.
+                    ""
                 } else if mech.blade.broken() {
                     "GUARD BROKEN: DASH OUT"
                 } else if mech.blade.lit() && sim.world.open_to(PLAYER) {

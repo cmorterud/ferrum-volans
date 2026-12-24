@@ -394,7 +394,10 @@ fn place_warnings(
         let now = dodge || jump || struck;
         // A blow is told by what gets one out of its way.
         let reaped = sim.world.reaped_at(PLAYER);
-        let said = if struck {
+        let said = if sim.player().commit.poised {
+            // There is nothing to dodge with now but the move itself, and that shows what hits.
+            ""
+        } else if struck {
             "REPRISAL: DODGE"
         } else if let Some((stroke, true)) = reaped {
             if stroke.is_jumped() { "JUMP" } else { "DODGE" }

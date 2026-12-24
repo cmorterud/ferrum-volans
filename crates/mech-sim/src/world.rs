@@ -902,9 +902,9 @@ impl World {
                 sum.add(i64::from(nerve.dashed));
             }
             if self.commits() {
-                let Commit { held, poised, age, brakes, way, toward, attack, target, aim } = commit;
-                for value in [i64::from(*held), i64::from(*poised), i64::from(*age), i64::from(*brakes), i64::from(attack.0)] {
-                    sum.add(value);
+                let Commit { held, poised, loose, age, brakes, way, toward, attack, target, aim } = commit;
+                for value in [*held, u16::from(*poised), u16::from(*loose), *age, *brakes, attack.0] {
+                    sum.add(i64::from(value));
                 }
                 sum.vec3(*way);
                 sum.vec3(*toward);

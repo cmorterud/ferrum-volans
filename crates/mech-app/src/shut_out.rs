@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 const IGNORED: isize = 4;
 /// How often to ask.
 const EVERY: Duration = Duration::from_millis(500);
+/// How long it may take to quit in order. Now and then that waits for the chip, and never ends.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 static SHUT_OUT: AtomicBool = AtomicBool::new(false);
 
@@ -42,6 +44,11 @@ fn ask(queue: Res<RenderQueue>, mut last: Local<Option<Instant>>) {
             && !SHUT_OUT.swap(true, Ordering::Relaxed)
         {
             error!("The graphics chip hung, and macOS takes no more drawing from the game. Please start it again. ({error})");
+            std::thread::spawn(|| {
+                std::thread::sleep(PATIENCE);
+                error!("Quitting took too long, so the game just stops.");
+                std::process::exit(1);
+            });
         }
     });
     // SAFETY: Metal keeps a copy of the block until it has called it.

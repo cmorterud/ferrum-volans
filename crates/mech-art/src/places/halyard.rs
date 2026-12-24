@@ -70,7 +70,7 @@ impl Rending {
     pub fn station(&self) -> Transform {
         let Some(t) = self.parted else { return Transform::IDENTITY };
         // It tears loose with a jerk, and then it is only slow.
-        let way = Vec3::new(0.05, -0.1, -1.0) * (17.0 * t + 0.5 * t * t + 48.0 * (1.0 - (-t * 0.8).exp()));
+        let way = Vec3::new(0.05, -0.1, -1.0) * (17.0 * t + 0.5 * t * t + 80.0 * (1.0 - (-t * 0.8).exp()));
         let turn = Quat::from_scaled_axis(Vec3::new(-0.0042, 0.0016, 0.003) * t * (t / (t + 4.0)));
         let neck = Vec3::new(0.0, LEVEL, -300.0);
         Transform { translation: neck + way - turn * neck, rotation: turn, ..default() }

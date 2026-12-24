@@ -478,7 +478,11 @@ def web(p, blocks):
     for sx in (1, -1):
         block_box(p, *sorted((sx * w / 2, sx * (w / 2 - 6))), -d / 2, d / 2 - 2, low + 1, high - 1, "yard_pale", 1.4)
     with p.at((0, d / 2 - 0.4, 0)):
-        g.torn(p, -w / 2 + 1, w / 2 - 1, low + 1, high - 1)
+        g.torn(p, -w / 2 + 1, w / 2 - 1, low + 1, high - 1, "yard_ember", 0.7)
+        # What the blade went through first is the hottest.
+        for z0, z1 in ((low + 0.6, low + 5), (high - 5, high - 0.6)):
+            p.add(g.out(-w / 2 + 1, w / 2 - 1, z0, z1, 0.9), [(0, 1, 2, 3)], "yard_hot", solid=False)
+            g.face_out(p)
 
 
 def cheek(p, blocks):

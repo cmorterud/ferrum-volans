@@ -239,6 +239,17 @@ pub fn shakes(world: &World, event: &EventKind, at: Vec3) -> f32 {
     }
 }
 
+/// Somewhere along one of the neck's four sides, as seen from its middle, and the way out from there.
+fn round_the_neck(dice: &mut Dice) -> (Vec3, Vec3) {
+    let along = dice.spread(1.0);
+    match (dice.unit() * 4.0) as u32 {
+        0 => (Vec3::new(along * 255.0, 230.0, 0.0), Vec3::Y),
+        1 => (Vec3::new(along * 255.0, -230.0, 0.0), Vec3::NEG_Y),
+        2 => (Vec3::new(330.0, along * 185.0, 0.0), Vec3::X),
+        _ => (Vec3::new(-330.0, along * 185.0, 0.0), Vec3::NEG_X),
+    }
+}
+
 /// A line that is through goes up along its whole length, and when the last of them is, so does all of the neck.
 fn react(sim: Res<Sim>, fx: Res<Fx>, mut happened: MessageReader<Happened>, mut blasts: ResMut<Blasts>) {
     let (now, Blasts { waiting, dice, .. }) = (fx.now, &mut *blasts);
@@ -254,14 +265,12 @@ fn react(sim: Res<Sim>, fx: Res<Fx>, mut happened: MessageReader<Happened>, mut 
                 }
             }
             EventKind::ArmParts => {
-                // Round the neck, and out of the gap from the inside.
-                let middle = sim.world.seams()[1..].iter().map(|seam| vec3(seam.middle())).sum::<Vec3>()
-                    / (sim.world.seams().len() - 1).max(1) as f32;
-                for index in 0..26 {
-                    let round = Vec3::new(dice.spread(1.0), dice.spread(1.0), 0.0).normalize_or(Vec3::Y);
-                    let far = if index % 3 == 0 { dice.range(20.0, 110.0) } else { dice.range(130.0, 210.0) };
-                    let at = middle + round * far + Vec3::Z * dice.spread(26.0);
-                    waiting.push((at, dice.range(36.0, 90.0), now + index as f32 * 0.055 + dice.range(0.0, 0.1)));
+                // All round the neck, and then out of the gap from the inside.
+                for index in 0..46 {
+                    let (at, out) = round_the_neck(dice);
+                    let (at, size) = if index % 6 == 5 { (at * 0.45, 170.0) } else { (at + out * 12.0, 105.0) };
+                    let when = now + 0.15 + index as f32 * 0.045 + dice.range(0.0, 0.12);
+                    waiting.push((NECK + at + Vec3::Z * dice.spread(30.0), size * dice.range(0.55, 1.2), when));
                 }
             }
             _ => {}
@@ -315,13 +324,7 @@ fn spit(
     let (drops, scraps, bursts) = (some(90.0), some(9.0), some(2.6));
     for index in 0..drops + scraps + bursts {
         // Somewhere along one of its four sides, at the arm's end or at the station's.
-        let along = dice.spread(1.0);
-        let (at, out) = match (dice.unit() * 4.0) as u32 {
-            0 => (Vec3::new(along * 255.0, 230.0, 0.0), Vec3::Y),
-            1 => (Vec3::new(along * 255.0, -230.0, 0.0), Vec3::NEG_Y),
-            2 => (Vec3::new(330.0, along * 185.0, 0.0), Vec3::X),
-            _ => (Vec3::new(-330.0, along * 185.0, 0.0), Vec3::NEG_X),
-        };
+        let (at, out) = round_the_neck(dice);
         let ours = dice.unit() < 0.5;
         let at = NECK + at + out * dice.spread(16.0);
         let way = (dice.ball() * 0.7 + if ours { Vec3::NEG_Z } else { Vec3::Z } + out * 0.3).normalize_or(out);
@@ -382,7 +385,7 @@ fn look_back(
     let since = since + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
     let (mut transform, mut projection) = camera.into_inner();
     let (at, to, force) = if parts.is_some() {
-        let at = NECK + Vec3::new(980.0, 520.0, 420.0) + Vec3::new(22.0, 10.0, 30.0) * since;
+        let at = NECK + Vec3::new(-960.0, 470.0, 520.0) + Vec3::new(-24.0, 10.0, 26.0) * since;
         (at, NECK + Vec3::new(0.0, -30.0, -40.0), 0.012 * (-since * 0.9).exp())
     } else {
         let at = NECK + Vec3::new(1_500.0, 760.0, 2_050.0) + Vec3::new(26.0, 9.0, 34.0) * since;

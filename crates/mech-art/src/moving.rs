@@ -261,11 +261,11 @@ mod tests {
     fn a_shut_spine_is_where_it_was_modelled_and_an_open_one_stands_out() {
         for left in [false, true] {
             let side = if left { -1.0 } else { 1.0 };
-            for i in 0..SPINES {
+            for (i, long) in LONG.into_iter().enumerate() {
                 let (moved, turn) = spine(i, left, 1.0, 0.0, 20.0, 0.0);
                 assert!(moved.length() < 1e-4 && turn.angle_between(Quat::IDENTITY) < 1e-3, "{i}");
                 let end = spine_end(i, left, 1.0);
-                assert!(end.y < -0.9 * LONG[i] && end.is_finite(), "it hangs down, and ends at {end}");
+                assert!(end.y < -0.9 * long && end.is_finite(), "it hangs down, and ends at {end}");
                 let (_, turn) = spine(i, left, 1.0, 1.0, 0.0, 0.0);
                 let way = (turn * end).normalize();
                 assert!(way.x * side > 0.25, "{i} points to its own side, {way}");

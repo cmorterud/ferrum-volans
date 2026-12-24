@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::combat;
 use crate::look::{Look, Style};
+use crate::resolution::Resolution;
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
 use mech_art::impacts::Impacts;
@@ -41,9 +42,9 @@ fn build(mut commands: Commands) {
     }
 }
 
-fn clear(set: Res<ViewTuning>, mut passing: ResMut<Passing>, mut impacts: ResMut<Impacts>) {
+fn clear(set: Res<ViewTuning>, resolution: Res<Resolution>, mut passing: ResMut<Passing>, mut impacts: ResMut<Impacts>) {
     passing.0.clear();
-    impacts.bold = set.blast_light;
+    impacts.bold = set.blast_light * resolution.spare();
 }
 
 impl Passing {
@@ -68,11 +69,12 @@ impl Passing {
 
 fn shine(
     mut passing: ResMut<Passing>,
-    look: Res<Look>,
+    (look, resolution): (Res<Look>, Res<Resolution>),
     camera: Single<&Transform, (With<crate::camera::ChaseCamera>, Without<Lamp>)>,
     mut lights: Query<(&Lamp, &mut PointLight, &mut Transform, &mut Visibility)>,
 ) {
-    if look.shown != Style::Art {
+    let spare = resolution.spare();
+    if look.shown != Style::Art || spare <= 0.0 {
         passing.0.clear();
     }
     // What lights the most of what is seen comes first.
@@ -86,8 +88,8 @@ fn shine(
         };
         visibility.set_if_neq(Visibility::Inherited);
         at.translation = glow.at;
-        light.intensity = glow.strength;
-        light.range = (glow.strength / DROWNED).sqrt().clamp(4.0, 130.0);
+        light.intensity = glow.strength * spare;
+        light.range = (light.intensity / DROWNED).sqrt().clamp(4.0, 130.0);
         let color = glow.color.normalize_or_zero();
         light.color = Color::linear_rgb(color.x, color.y, color.z);
     }

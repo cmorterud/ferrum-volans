@@ -7,7 +7,7 @@
 //!   That is worked out on a sixteenth of the dots.
 //!
 //! None of it needs to know how far away a dot is, because Apple's cards would have to be made to keep that. `bent_air`,
-//! `speed_blur` and `light_rays` in the F2 panel say how much there is of each, and at 0 it isn't worked out at all.
+//! `speed_blur` and `light_rays` in the F2 panel say how much there is of each, and at 0 it isn't worked out at all. While frames run late all of it goes away (`Resolution::spare`).
 
 use crate::Options;
 use crate::art::{Exhausts, art_of, floor_under};
@@ -142,6 +142,7 @@ fn look_through(
 ) {
     let (camera, at, projection, lens) = camera.into_inner();
     let mut now = Lens::default();
+    let spare = resolution.spare();
     let size = resolution.size.as_vec2().max(Vec2::ONE);
     if let Projection::Perspective(shape) = projection
         && look.shown == Style::Art
@@ -150,8 +151,8 @@ fn look_through(
         let wide = size.x / size.y;
         let eye = Eye { from_world: at.affine().inverse().into(), half: Vec2::new(high * wide, high), at: at.translation() };
         now.view = Vec4::new(eye.half.x, eye.half.y, wide, time.elapsed_secs_wrapped() % 60.0);
-        bend(&mut now, &eye, set.bent_air, fx.now, impacts.blasts(), &exhausts);
-        stream(&mut now, &eye, set.light_rays, fx.now, impacts.blasts(), sim.place());
+        bend(&mut now, &eye, set.bent_air * spare, fx.now, impacts.blasts(), &exhausts);
+        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), sim.place());
         // The camera's own way and not the mech's: the picture shows what that one passes.
         // While time stands still, it is as fast as it was.
         let gone = before.map_or(
@@ -161,7 +162,7 @@ fn look_through(
             },
         );
         let player = shown.player();
-        rush(&mut now, &eye, set.speed_blur, gone, player.position, floor_under(&sim, eye.at));
+        rush(&mut now, &eye, set.speed_blur * spare, gone, player.position, floor_under(&sim, eye.at));
         *before = Some((eye.at, gone));
     } else {
         *before = None;

@@ -60,6 +60,7 @@ mod roam;
 mod scene;
 mod screen;
 mod sever;
+mod shots;
 mod sim;
 mod sound;
 mod strikes;

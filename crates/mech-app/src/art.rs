@@ -68,7 +68,7 @@ pub struct Drawn {
     /// It has stood in its place at least once.
     posed: bool,
     /// It has not been destroyed.
-    present: bool,
+    pub present: bool,
 }
 
 #[derive(Component)]
@@ -991,9 +991,13 @@ fn pose(
                     ..
                 } => {
                     act.aiming = 1.2;
-                    if let Some(kick) = act.drive.recoil.get_mut(usize::from(mount) / 2) {
-                        *kick = 1.0;
+                    let left = usize::from(mount) == Slot::LeftHand.mount();
+                    let kick = &mut act.drive.recoil[usize::from(left)];
+                    // All the slugs of a scatter cannon leave at once, and kick once.
+                    if *kick < 1.0 {
+                        body.recoil(left, if weapon == Weapon::Shell { 1.25 } else { 1.0 });
                     }
+                    *kick = 1.0;
                     if mech.loadout.two_handed() {
                         // As in `Mech::muzzle`: left, right, middle, and the middle one for grapeshot.
                         let left = mech.weapons[Slot::RightHand.mount()].left;
@@ -1005,6 +1009,19 @@ fn pose(
                         act.drive.bores[bore] = 1.0;
                         act.drive.kick = 0.5;
                     }
+                }
+                // It hammers away at the arm that holds it, never twice the same.
+                EventKind::Launched { weapon: Weapon::Rotary, mount, .. } => {
+                    act.aiming = 1.2;
+                    if usize::from(mount) != mech_sim::CHEST {
+                        let left = usize::from(mount) == Slot::LeftHand.mount();
+                        act.drive.recoil[usize::from(left)] = 1.0;
+                        body.recoil(left, spray.dice.range(0.05, 0.16));
+                    }
+                }
+                EventKind::Launched { weapon: Weapon::Plasma, mount, .. } => {
+                    act.aiming = 1.2;
+                    body.recoil(usize::from(mount) == Slot::LeftHand.mount(), 0.13);
                 }
                 EventKind::Hammered { .. } => (act.drive.struck, act.drive.drawn, act.holds) = (1.0, 0.0, 0.16),
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
@@ -1024,8 +1041,13 @@ fn pose(
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
                 EventKind::Shocked { .. } => body.flash = 0.5,
-                EventKind::Hit { damage, at, .. } => {
+                EventKind::Hit { damage, at, weapon, by, .. } => {
                     let damage = damage.to_num::<f32>();
+                    // A beam pushes, and everything else strikes.
+                    if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan) {
+                        let way = vec3(mech.middle()) - vec3(sim.world.unit(by).middle());
+                        body.jolt(way.normalize_or(Vec3::NEG_Y), (damage / 260.0).min(1.3));
+                    }
                     body.flash = (0.08 + damage / 500.0).min(0.4);
                     body.scorch(vec3(at) - vec3(mech.position) + shown.position, (0.8 + damage / 90.0).min(3.5));
                 }

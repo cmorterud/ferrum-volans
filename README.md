@@ -124,7 +124,8 @@ the weapon is loaded, something is locked, and that is near enough for it to tel
 seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
-  where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.
+  where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`. Each missile
+  flashes like a star as it commits, and a red ring closes on it: whoever dashes at that sight has the time right.
   Too early, or straight on and on, and they still follow.
 - The **laser cannon** glows for a moment before it fires. Dash on the flash.
 - **Plasma** comes in waves with gaps between the orbs.
@@ -505,7 +506,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -635,6 +636,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
+  What a shot looks like in flight, and what it leaves in the air, is `mech-app/src/shots.rs`. A missile that commits to where
+  it is going flashes, and a ring closes on the ones that are after you: dodge when you see that. What leaves the muzzle is
+  `Impacts::fire` in `mech-art/src/impacts.rs`, how the arm and the body take the kick is `Mech::recoil`, and how the camera
+  does is `kick_of` in `mech-app/src/camera.rs`.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

@@ -16,6 +16,7 @@ use crate::great_cannon;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::sever::Severed;
+use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
 use bevy::asset::RenderAssetUsages;
@@ -32,42 +33,12 @@ use std::f32::consts::TAU;
 /// A colour that may be far brighter than white, and how solid it is.
 pub(crate) type Paint = Vec4;
 
-/// Seconds that what a shot leaves behind takes to fade.
-fn trail_life(weapon: Weapon) -> f32 {
-    match weapon {
-        Weapon::Cannon => 0.4,
-        Weapon::Missile => 1.1,
-        Weapon::Plasma => 0.12,
-        Weapon::Rotary => 0.08,
-        Weapon::Shell | Weapon::Cluster => 0.35,
-        Weapon::Scatter => 0.1,
-        Weapon::Rocket => 0.8,
-        Weapon::Mortar => 0.6,
-        Weapon::Bomblet => 0.5,
-        Weapon::Drone => 0.09,
-        Weapon::Ward => 0.3,
-        Weapon::Spear => 0.24,
-        // Nothing of it flies.
-        Weapon::Beam
-        | Weapon::Coil
-        | Weapon::Rail
-        | Weapon::Arc
-        | Weapon::Fan
-        | Weapon::Hammer
-        | Weapon::Sting
-        | Weapon::Crescent
-        | Weapon::Harpoon
-        | Weapon::Lure
-        | Weapon::Blade => 0.0,
-    }
-}
-
 /// What color the beams, the plasma and the smoke of a shot have.
 #[derive(Clone, Copy)]
 pub struct Side {
     pub hot: Vec3,
     pub plasma: Vec3,
-    smoke: Vec3,
+    pub smoke: Vec3,
 }
 
 impl Side {
@@ -114,13 +85,17 @@ pub fn side(team: Team) -> Side {
 const FLARE: Vec3 = Vec3::new(4.6, 2.5, 1.0);
 
 /// Where one shot has been, and when.
-struct Trail {
-    id: u32,
-    weapon: Weapon,
+pub(crate) struct Trail {
+    pub id: u32,
+    pub weapon: Weapon,
     /// Whose it is, and which of their weapons it came from.
     owner: usize,
     mount: usize,
-    points: VecDeque<(Vec3, f32)>,
+    /// How much larger it is than the usual shot of its kind: see [`shots::might`].
+    pub might: f32,
+    /// When a missile committed to where it is going.
+    committed: Option<f32>,
+    pub points: VecDeque<(Vec3, f32)>,
 }
 
 /// A beam, for as long as it burns and a moment longer.
@@ -569,7 +544,16 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     for event in &world.events {
         if let EventKind::Launched { id, weapon, mount, at, .. } = event.kind {
             let points = VecDeque::from([(vec3(at), now - 1.0 / TICKS_PER_SECOND as f32)]);
-            combat.trails.push(Trail { id, weapon, owner: event.mech, mount: usize::from(mount), points });
+            let might = shots::might(world, event.mech, usize::from(mount), weapon);
+            combat.trails.push(Trail {
+                id,
+                weapon,
+                owner: event.mech,
+                mount: usize::from(mount),
+                might,
+                committed: None,
+                points,
+            });
         }
         match event.kind {
             EventKind::Pierced { from, to, .. } => {
@@ -640,14 +624,17 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         }
         if let Some(shot) = shots.next_if(|shot| shot.id == trail.id) {
             trail.points.push_back((vec3(shot.position), now));
+            if shot.committed && trail.committed.is_none() {
+                trail.committed = Some(now);
+            }
         }
-        let life = trail_life(trail.weapon);
+        let life = shots::trail_life(trail.weapon);
         // One more than shows, so that the tail fades away rather than being cut off.
         while trail.points.get(1).is_some_and(|(_, when)| now - when > life) {
             trail.points.pop_front();
         }
     }
-    combat.trails.retain(|trail| trail.points.back().is_some_and(|(_, when)| now - when <= trail_life(trail.weapon)));
+    combat.trails.retain(|trail| trail.points.back().is_some_and(|(_, when)| now - when <= shots::trail_life(trail.weapon)));
 }
 
 /// The mount of the first weapon of this kind that a mech carries.
@@ -709,7 +696,7 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
 }
 
 /// Burning powder, whoever fires it.
-const POWDER: Vec3 = Vec3::new(3.2, 1.9, 0.7);
+pub(crate) const POWDER: Vec3 = Vec3::new(3.2, 1.9, 0.7);
 
 fn react(
     mut happened: MessageReader<Happened>,
@@ -1232,7 +1219,7 @@ impl Quads {
     }
 
     /// A flat ring in the plane of two directions.
-    fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
+    pub fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
         const SIDES: u32 = 28;
         let edge = |step: u32| {
             let (sin, cos) = (step as f32 / SIDES as f32 * TAU).sin_cos();
@@ -1246,7 +1233,7 @@ impl Quads {
     }
 
     /// A line with a width and colour at each point, that bends without creasing.
-    fn ribbon(&mut self, line: &[(Vec3, f32, Paint)], view: &Transform) {
+    pub fn ribbon(&mut self, line: &[(Vec3, f32, Paint)], view: &Transform) {
         self.band(line, 0.0, view);
     }
 
@@ -1312,7 +1299,7 @@ pub(crate) fn draw(
     let now = seconds(sim.world.tick) - behind;
 
     for trail in &combat.trails {
-        draw_trail(trail, &sides.of(trail.owner, trail.mount), now, view, &mut glow, &mut smoke);
+        shots::draw_trail(trail, &sides.of(trail.owner, trail.mount), now, view, &mut glow, &mut smoke);
     }
     for shot in &sim.world.projectiles {
         let velocity = vec3(shot.velocity);
@@ -1328,86 +1315,12 @@ pub(crate) fn draw(
             glow.stripe(at - way * long, at + way * 2.0, (0.2, 1.4 + 4.0 * boost), (0.05, 0.75), view, (hot * 0.05, hot));
         }
         match shot.weapon {
-            Weapon::Cannon => {
-                let long = (velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32).min(46.0);
-                let tail = at - way * long;
-                let (hot, white) = (colors.hot.extend(1.0), Vec3::splat(5.0).extend(1.0));
-                glow.stripe(tail, at + way * 4.0, (1.2, 5.0), (0.2, 0.8), view, (hot * 0.4, hot));
-                glow.stripe(tail, at + way * 2.0, (0.5, 1.9), (0.3, 0.8), view, (white * 0.3, white));
-                glow.spot(at, 7.0, view, hot);
-            }
-            Weapon::Missile | Weapon::Rocket => {
-                // A pale dart with a flame longer than itself. It flares when it commits.
-                let flare = if shot.committed { 1.7 } else { 1.0 };
-                let flicker = 1.0 + 0.25 * ((shot.id * 37 + sim.world.tick * 5) as f32).sin();
-                let tail = at - way * 2.2;
-                smoke.stripe(tail, at + way * 2.2, (0.7, 0.5), (0.35, 0.75), view, (Vec4::splat(0.9), Vec4::splat(1.0)));
-                let fire = (colors.hot * 0.6 + Vec3::new(1.6, 0.9, 0.4)).extend(1.0) * flare;
-                glow.stripe(
-                    tail - way * 8.0 * flare * flicker,
-                    tail + way,
-                    (0.3, 1.6),
-                    (0.1, 0.75),
-                    view,
-                    (fire * 0.2, fire * 1.4),
-                );
-                glow.spot(tail, 2.6 * flare, view, fire * 0.4);
-            }
-            // A tracer, and a big one.
-            Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Cluster | Weapon::Mortar => {
-                let big = match shot.weapon {
-                    Weapon::Rotary => 1.0,
-                    Weapon::Scatter => 1.25,
-                    Weapon::Mortar => 4.6,
-                    _ => 2.2,
-                };
-                let flown = f32::from(shot.age);
-                let tail = at - way * (velocity.length() * flown / TICKS_PER_SECOND as f32).min(14.0 * big);
-                let hot = POWDER.extend(1.0);
-                glow.stripe(tail, at + way * big, (0.2 * big, 0.9 * big), (0.2, 0.8), view, (hot * 0.3, hot * 1.4));
-                glow.spot(at, 1.6 * big, view, hot);
-            }
-            // Burning, and flickering as it tumbles.
-            Weapon::Bomblet => {
-                let flicker = 1.0 + 0.3 * ((shot.id * 41 + sim.world.tick * 9) as f32).sin();
-                let hot = Vec3::new(3.4, 1.3, 0.35).extend(1.0);
-                glow.spot(at, 3.0 * flicker, view, hot * 0.7);
-                glow.spot(at, 1.3, view, Vec3::new(4.5, 3.4, 1.8).extend(1.0));
-            }
-            Weapon::Plasma => {
-                let pulse = 1.0 + 0.1 * ((shot.id * 11) as f32 + now * 26.0).sin();
-                let color = colors.plasma.extend(1.0);
-                glow.spot(at, 8.0 * pulse, view, color * 0.5);
-                glow.spot(at, 4.4, view, color * 1.3);
-                glow.spot(at, 2.6 * pulse, view, (colors.plasma * 0.5 + 3.0).extend(1.0));
-            }
-            Weapon::Drone => {
-                let tail = at - way * (velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32).min(13.0);
-                let hot = colors.hot.extend(1.0);
-                glow.stripe(tail, at + way, (0.3, 1.3), (0.2, 0.8), view, (hot * 0.3, hot));
-                glow.stripe(tail, at + way, (0.1, 0.5), (0.3, 0.8), view, (hot * 0.3, Vec4::splat(4.0)));
-            }
-            Weapon::Spear => {
-                let long = (velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32).min(34.0);
-                let (tail, hot) = (at - way * long, colors.hot.extend(1.0));
-                glow.stripe(tail, at + way * 5.0, (0.8, 3.2), (0.1, 0.9), view, (hot * 0.3, hot * 0.9));
-                glow.stripe(tail, at + way * 4.0, (0.3, 1.0), (0.2, 0.9), view, (hot * 0.5, Vec4::splat(6.0)));
-            }
             Weapon::Crescent => {
                 let (age, left) = (seconds(shot.age.into()) - behind, cuts::left(shot, behind));
                 let (edge, half) = (vec3(shot.edge()), sim.world.half_edge(shot).to_num());
                 cuts::draw(&Cut { at, way, edge, half, age: age.max(0.0), left }, colors.hot, now, view, &mut glow);
             }
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
-            Weapon::Beam
-            | Weapon::Coil
-            | Weapon::Rail
-            | Weapon::Arc
-            | Weapon::Fan
-            | Weapon::Hammer
-            | Weapon::Sting
-            | Weapon::Lure
-            | Weapon::Blade => {}
             // Its line is what shows where it is, and the spear itself is a piece of the mech.
             Weapon::Harpoon => {
                 let hot = colors.hot.extend(1.0);
@@ -1416,6 +1329,16 @@ pub(crate) fn draw(
                     let ends = (Vec4::splat(0.8), Vec4::splat(1.0));
                     smoke.stripe(at - way * 4.0, at + way * 4.0, (0.5, 0.9), (0.35, 0.75), view, ends);
                 }
+            }
+            _ => {
+                let long = velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32;
+                let known = combat.trails.binary_search_by_key(&shot.id, |trail| trail.id).ok();
+                let trail = known.map(|index| &combat.trails[index]);
+                let might = trail.map_or(1.0, |trail| trail.might);
+                let committed = trail.and_then(|trail| trail.committed).map(|when| (now - when).max(0.0));
+                let for_you = shot.target.map(usize::from) == Some(PLAYER);
+                let flying = Flying { shot, at, way, long, might, now, committed, for_you };
+                shots::draw(&flying, &colors, view, &mut glow, &mut smoke);
             }
         }
     }
@@ -1568,63 +1491,6 @@ pub(crate) fn draw(
             let _ = meshes.insert(&mesh.0, quads.into_mesh());
         }
     }
-}
-
-fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
-    let life = trail_life(trail.weapon);
-    // How old each end of a piece is, 0 new to 1 gone. Points from the tick still being drawn
-    // toward are in the future, and wait.
-    let age = |when: f32| ((now - when) / life).clamp(0.0, 1.0);
-    let look = |when: f32| {
-        let age = age(when);
-        let left = 1.0 - age;
-        match trail.weapon {
-            Weapon::Cannon => (0.3 + 1.5 * left, (colors.hot * 0.8).extend(1.0) * left * left),
-            Weapon::Missile => (0.7 + 2.6 * age.sqrt(), colors.smoke.extend(0.5 * left.powf(1.4))),
-            Weapon::Plasma => (2.6 * left, (colors.plasma * 0.35).extend(1.0) * left),
-            Weapon::Rotary => (0.35 * left, (POWDER * 0.2).extend(1.0) * left),
-            Weapon::Shell | Weapon::Cluster => (0.5 + 1.3 * age, colors.smoke.extend(0.4 * left)),
-            Weapon::Scatter => (0.4 * left, (POWDER * 0.25).extend(1.0) * left),
-            Weapon::Rocket => (0.6 + 2.2 * age.sqrt(), colors.smoke.extend(0.42 * left.powf(1.4))),
-            Weapon::Mortar => (1.4 + 3.0 * age, colors.smoke.extend(0.5 * left)),
-            Weapon::Bomblet => (0.9 * left, Vec3::new(1.6, 0.5, 0.1).extend(1.0) * left * left),
-            Weapon::Drone => (0.3 * left, (colors.hot * 0.3).extend(1.0) * left),
-            Weapon::Spear => (1.5 * left, (colors.hot * 0.5).extend(1.0) * left * left),
-            Weapon::Ward => (3.0 + 5.0 * left, (colors.hot * 0.3).extend(1.0) * left * left),
-            Weapon::Beam
-            | Weapon::Coil
-            | Weapon::Rail
-            | Weapon::Arc
-            | Weapon::Fan
-            | Weapon::Hammer
-            | Weapon::Sting
-            | Weapon::Crescent
-            | Weapon::Harpoon
-            | Weapon::Lure
-            | Weapon::Blade => (0.0, Vec4::ZERO),
-        }
-    };
-    let mut line: Vec<(Vec3, f32, Paint)> = Vec::with_capacity(trail.points.len());
-    for (index, &(at, when)) in trail.points.iter().enumerate() {
-        if when <= now {
-            let (half, color) = look(when);
-            line.push((at, half, color));
-            continue;
-        }
-        // The newest piece only reaches as far as the shot has been drawn to.
-        if index > 0 {
-            let (from, since) = trail.points[index - 1];
-            let (half, color) = look(now);
-            line.push((from.lerp(at, (now - since) / (when - since)), half, color));
-        }
-        break;
-    }
-    let into = if matches!(trail.weapon, Weapon::Missile | Weapon::Shell | Weapon::Cluster | Weapon::Rocket | Weapon::Mortar) {
-        smoke
-    } else {
-        glow
-    };
-    into.ribbon(&line, view);
 }
 
 /// A shield as it stands.
@@ -2012,6 +1878,7 @@ mod tests {
                 let trail = combat.trails.iter().find(|trail| trail.id == shot.id).expect("every shot has a trail");
                 assert_eq!(trail.points.back().unwrap().0, vec3(shot.position));
                 assert!(trail.points.len() < 80);
+                assert_eq!(trail.committed.is_some(), shot.committed);
             }
             most = most.max(combat.trails.len());
         }

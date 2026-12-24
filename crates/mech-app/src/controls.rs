@@ -70,6 +70,8 @@ pub struct Controls {
     blades: bool,
     /// It goes from building to building and shoots them down.
     wrecks: Option<autotest::Wreck>,
+    /// For a run with `--hews`.
+    hews: Option<(u32, mech_sim::Vec3Fp)>,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -131,6 +133,8 @@ impl Controls {
         if self.scripted {
             let input = if let Some(on) = &mut self.wrecks {
                 autotest::wreck(world, on)
+            } else if let Some(watches) = &mut self.hews {
+                autotest::hew(world, watches)
             } else if let Some(mission) = &world.mission {
                 // One that gets to the end.
                 let seed = if mission.kind == MissionKind::Perigee { 29 } else { 1 };
@@ -172,7 +176,7 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
     let wrecks = options.breaks.then(default);
-    let controls = Controls { wrecks, ..Controls::new(scripted, options.blades) };
+    let controls = Controls { wrecks, hews: options.hews.then(default), ..Controls::new(scripted, options.blades) };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
         (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),

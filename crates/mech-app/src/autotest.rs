@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_sim::math::yaw_of;
-use mech_sim::{Buttons, Fp, Input, Solid, Vec2Fp, Vec3Fp, World, fp_int};
+use mech_sim::{Buttons, EventKind, Fp, Input, Prop, PropKind, Solid, Vec2Fp, Vec3Fp, World, fp_int};
 
 /// The script's length in ticks.
 pub const SCRIPT: u32 = 1_200;
@@ -126,6 +126,63 @@ pub fn wreck(world: &World, wreck: &mut Wreck) -> Input {
     // While it watches, it goes round to the side of what falls away from it.
     let (sideways, forward) = if wreck.fell.is_some() { (-127, 0) } else { (part(ahead.dot(right)), part(ahead.dot(on_way))) };
     Input { move_right: sideways, move_forward: forward, yaw, pitch: pitch as i16, buttons }
+}
+
+/// For a run with `--hews`: goes from one thing that a blade cuts to the next, masts above all, and cuts it down.
+/// Until the tick in `watches` it stands and looks at the place of the last one.
+pub fn hew(world: &World, watches: &mut (u32, Vec3Fp)) -> Input {
+    let mech = &world.mechs[0];
+    for event in &world.events {
+        if let (0, EventKind::PropBroken { cut: true, at, .. }) = (event.mech, event.kind) {
+            *watches = (world.tick + 130, at);
+        }
+    }
+    if world.tick < watches.0 {
+        // First it sees its strike through.
+        if mech.blade.strike.is_some() {
+            return Input { yaw: mech.aim_yaw, ..default() };
+        }
+        // Then it looks past it, or it would stand in front of what it cut.
+        let to = watches.1 - mech.position;
+        let up = (to.y - fp_int(9)).to_num::<f32>().atan2(to.flat().length().to_num::<f32>().max(20.0)).clamp(-0.4, 0.4);
+        let pitch = (up / std::f32::consts::TAU * 65_536.0) as i16;
+        return Input { yaw: yaw_of(to.flat()).wrapping_add(0xf600), pitch, ..default() };
+    }
+    let standing = world.arena.props().iter().zip(&world.props).filter(|(prop, state)| {
+        !state.broken && prop.kind.is_cut() && prop.kind != PropKind::Tank && (prop.solid.min.y - mech.position.y).abs() < 20
+    });
+    let gap = |solid: &Solid| solid.closest(mech.middle()) - mech.middle();
+    let far = |prop: &Prop| gap(&prop.solid).flat().length() / if prop.kind == PropKind::Mast { 3 } else { 1 };
+    let Some((next, _)) = standing.min_by_key(|(prop, _)| far(prop)) else { return Input::default() };
+    let to = gap(&next.solid).flat();
+    let to = if to == Vec2Fp::ZERO { next.solid.middle().flat() - mech.position.flat() } else { to };
+    let near = to.length();
+    // A lunge from further off now and then, and sweeps from close by.
+    let lunges = world.tick % 512 < 180;
+    let strikes = mech.blade.lit() && mech.blade.strike.is_none() && world.tick.is_multiple_of(24);
+    let buttons = if !mech.blade.lit() {
+        if world.tick.is_multiple_of(40) { Buttons::BLADE } else { Buttons::default() }
+    } else if strikes && near < 45 && lunges {
+        Buttons::RIGHT_HAND
+    } else if strikes && near < 15 {
+        Buttons::SHOULDERS
+    } else if near > 50 && mech.velocity.length() < 12 && world.tick % 40 < 24 {
+        Buttons::JUMP
+    } else {
+        Buttons::default()
+    };
+    Input {
+        move_forward: if near > 50 {
+            110
+        } else if near > 13 {
+            45
+        } else {
+            0
+        },
+        yaw: yaw_of(to),
+        buttons,
+        ..default()
+    }
 }
 
 /// The ticks worth a picture.

@@ -34,10 +34,13 @@ fn allow(mut sim: ResMut<Sim>, options: Res<Options>) {
     let so = sim.place() == Place::Colony && (options.breaks || !options.as_new());
     if sim.world.ruins.breaks != so {
         sim.world.ruins.breaks = so;
-        if options.breaks {
-            // The rival only watches: see autotest::wreck.
-            let tuning = &mut sim.world.tuning;
-            (tuning.bot_fights, tuning.bot_moves) = (Fp::ZERO, Fp::ZERO);
+    }
+    if (options.breaks || options.hews) && sim.world.tuning.bot_moves > 0 {
+        // The rival only watches: see autotest::wreck and autotest::hew.
+        let tuning = &mut sim.world.tuning;
+        (tuning.bot_fights, tuning.bot_moves) = (Fp::ZERO, Fp::ZERO);
+        if options.hews {
+            tuning.blade_endless = Fp::ONE;
         }
     }
 }

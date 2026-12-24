@@ -81,7 +81,7 @@ fn rehearse(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, insides: R
     let mesh = Mesh::from(Cuboid::from_length(1.0));
     let colors = vec![[1.0f32; 4]; mesh.count_vertices()];
     let mesh = meshes.add(mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors));
-    for inside in [Inside::Machine, Inside::Skin, Inside::Rooms, Inside::Rubble] {
+    for inside in [Inside::Machine, Inside::Skin, Inside::Rooms, Inside::Rubble, Inside::Ice] {
         once(&mut commands, mesh.clone(), insides.of(inside));
     }
 }

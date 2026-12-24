@@ -11,7 +11,7 @@ use crate::{
     models::Rehearsal,
     shadows::{self, Caster, Shapes},
     slice::{self, Half, Plane},
-    surfaces::{BattleMaterial, ColonyMaterial},
+    surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial},
 };
 use bevy::{
     ecs::system::SystemParam,
@@ -32,6 +32,7 @@ pub enum Inside {
     Skin,
     Rooms,
     Rubble,
+    Ice,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -66,7 +67,7 @@ impl Material for CutMaterial {
 
 /// One material of each kind, for all cuts there are.
 #[derive(Resource)]
-pub struct Insides([Handle<CutMaterial>; 4]);
+pub struct Insides([Handle<CutMaterial>; 5]);
 
 impl Insides {
     pub fn of(&self, inside: Inside) -> Handle<CutMaterial> {
@@ -77,7 +78,7 @@ impl Insides {
 impl FromWorld for Insides {
     fn from_world(world: &mut World) -> Self {
         let mut all = world.resource_mut::<Assets<CutMaterial>>();
-        Self([0.0, 1.0, 2.0, 3.0].map(|kind| all.add(CutMaterial { kind: Vec4::new(kind, 0.0, 0.0, 0.0) })))
+        Self([0.0, 1.0, 2.0, 3.0, 4.0].map(|kind| all.add(CutMaterial { kind: Vec4::new(kind, 0.0, 0.0, 0.0) })))
     }
 }
 
@@ -94,6 +95,7 @@ pub enum Paint {
     Battle(Handle<BattleMaterial>),
     Plain(Handle<StandardMaterial>),
     Colony(Handle<ColonyMaterial>),
+    Frost(Handle<FrostMaterial>),
     Cloth(Handle<ClothMaterial>),
     /// The wall of a hole, which was hot when it was blown.
     Open(Handle<CutMaterial>, f32),
@@ -187,6 +189,12 @@ pub struct Severing {
     /// For a cut that is watched.
     slowly: Option<Slowly>,
     since: f32,
+    /// What shows where it is cut.
+    pub inside: Inside,
+    /// The lower part stands fast in the ground, until something throws it over.
+    pub rooted: bool,
+    /// How fast the upper part begins to go over, the way that the blade went, in radians a second.
+    pub topples: f32,
     pub took: Took,
 }
 
@@ -228,6 +236,9 @@ pub struct Chunk {
     points: Vec<Vec3>,
     /// Hangs where it is until then.
     free: f32,
+    rooted: bool,
+    /// Where it has just hit the ground, and how fast.
+    pub struck: Option<(Vec3, f32)>,
     /// Its cut: where, the way out of it, and how far it reaches.
     pub face: Option<(Vec3, Vec3, f32)>,
     side: usize,
@@ -240,8 +251,19 @@ impl Chunk {
         self.mass
     }
 
+    /// Whether this place in the world, `at` where the chunk is, is no further from it than that.
+    pub fn is_near(&self, at: &Transform, place: Vec3, reach: f32) -> bool {
+        let (low, high) =
+            self.points.iter().fold((Vec3::ZERO, Vec3::ZERO), |(low, high), point| (low.min(*point), high.max(*point)));
+        let own = at.rotation.inverse() * (place - at.translation);
+        own.distance_squared(own.clamp(low, high)) < reach * reach
+    }
+
     /// Something went off beside it.
     pub fn throw(&mut self, speed: Vec3, spin: Vec3) {
+        if self.rooted {
+            (self.velocity, self.spin, self.rooted) = (Vec3::ZERO, Vec3::ZERO, false);
+        }
         self.velocity += speed;
         self.spin += spin;
         self.still = 0.0;
@@ -272,6 +294,7 @@ fn put_up(commands: &mut Commands, bench: &mut Bench, parent: Entity, drawn: &[D
             Paint::Battle(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Plain(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Colony(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
+            Paint::Frost(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Cloth(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Open(paint, born) => commands.spawn((one, MeshMaterial3d(paint.clone()), Hot { born: *born, lasts: 1.5 })),
         };
@@ -351,6 +374,9 @@ pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: V
         holds: 0.0,
         slowly: None,
         since: 0.0,
+        inside: Inside::Machine,
+        rooted: false,
+        topples: 0.0,
         took: Took::default(),
     };
     (owner, severing)
@@ -602,7 +628,7 @@ fn fall_apart(
                 Work::Cut(cut) => {
                     let half = commands.spawn((place, Visibility::default(), ChildOf(chunk))).id();
                     put_up(commands, bench, half, &cut.drawn[side], cut.shadow[side].as_ref());
-                    let looks = [(&cut.face[side], Inside::Machine, 1.4), (&cut.skin[side], Inside::Skin, 1.0)];
+                    let looks = [(&cut.face[side], severing.inside, 1.4), (&cut.skin[side], Inside::Skin, 1.0)];
                     for (mesh, inside, lasts) in looks {
                         let Some(mesh) = mesh else { continue };
                         let paint = MeshMaterial3d(bench.insides.of(inside));
@@ -629,7 +655,8 @@ fn fall_apart(
         let spin = plane.out.cross(swing) * if side == 0 { 0.2 } else { -0.08 }
             + away.cross(Vec3::Y) * -topples * small
             + Vec3::Y * 0.05 * (index as f32 - 1.0);
-        let spin = spin * hard;
+        let over = if side == 0 { Vec3::Y.cross(swing.with_y(0.0).normalize_or(Vec3::X)) * severing.topples } else { Vec3::ZERO };
+        let spin = spin * hard + over;
         let face = face.map(|(low, high)| {
             let at = (low + high) / 2.0;
             (at - plane.out * plane.off(at) - middle, -away, low.distance(high) * 0.32)
@@ -642,6 +669,8 @@ fn fall_apart(
             turns: stubborn.recip() / mass,
             points,
             free,
+            rooted: severing.rooted && side == 1,
+            struck: None,
             face,
             side,
             age: 0.0,
@@ -706,7 +735,7 @@ pub fn fall(mut commands: Commands, time: Res<Time>, loose: Res<Loose>, mut chun
     let mut all: Vec<_> = chunks.iter_mut().filter(|(_, chunk, _)| chunk.free <= now).collect();
     for _ in 0..steps as u32 {
         for (_, chunk, place) in &mut all {
-            if chunk.still > 0.5 {
+            if chunk.still > 0.5 || chunk.rooted {
                 continue;
             }
             let chunk = &mut **chunk;
@@ -719,6 +748,10 @@ pub fn fall(mut commands: Commands, time: Res<Time>, loose: Res<Loose>, mut chun
             for index in 0..chunk.points.len() {
                 let arm = turn * chunk.points[index];
                 let Some((out, far)) = loose.way_out(place.translation + arm) else { continue };
+                let into = -(chunk.velocity + chunk.spin.cross(arm)).dot(out);
+                if into > 9.0 && chunk.struck.is_none_or(|(_, most)| into > most) {
+                    chunk.struck = Some((place.translation + arm, into));
+                }
                 push(chunk, turn, arm, out, 0.16, 0.55);
                 if deepest.is_none_or(|(_, most)| far > most) {
                     deepest = Some((out, far));
@@ -742,7 +775,7 @@ pub fn fall(mut commands: Commands, time: Res<Time>, loose: Res<Loose>, mut chun
             }
         }
         for (_, chunk, place) in &mut all {
-            if chunk.still > 0.5 {
+            if chunk.still > 0.5 || chunk.rooted {
                 continue;
             }
             place.translation += chunk.velocity * step;
@@ -780,7 +813,9 @@ fn rest_on((a, at): (&mut Chunk, &mut Transform), (b, on): (&mut Chunk, &mut Tra
         let before = a.velocity;
         push(a, at.rotation, arm, out, 0.0, 0.12);
         let given = (before - a.velocity) * a.mass;
-        b.velocity += given / b.mass * 0.5;
+        if !b.rooted {
+            b.velocity += given / b.mass * 0.5;
+        }
         at.translation -= out * off * 0.12;
     }
 }
@@ -1096,6 +1131,8 @@ pub fn crumble(
                 Goes::Falls(drop) => drop.way * dice.range(2.0, 14.0) + dice.ball() * 9.0 + Vec3::Y * dice.range(3.0, 13.0),
             };
             let chunk = Chunk {
+                rooted: false,
+                struck: None,
                 free: 0.0,
                 of: entity,
                 velocity: out,

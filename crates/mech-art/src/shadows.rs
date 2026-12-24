@@ -124,7 +124,8 @@ pub(crate) fn take_over(
     let paint = shapes.paint(&mut materials);
     for ((parent, _), (place, mut parts)) in things {
         let making = models.as_ref().is_some_and(|models| parts.iter().any(|(_, mesh)| models.is_making(*mesh)));
-        if making || gently && since.elapsed() > BETWEEN_FRAMES {
+        let can_wait = parts.iter().all(|(_, mesh)| meshes.get(*mesh).is_none_or(is_kept));
+        if making || gently && can_wait && since.elapsed() > BETWEEN_FRAMES {
             parts.iter().for_each(|(part, _)| _ = commands.entity(*part).insert((Unshaped, NotShadowCaster)));
             left = true;
             continue;
@@ -149,15 +150,21 @@ pub(crate) fn take_over(
     }
 }
 
+/// Whether its corners can still be read in a later frame. Those of some are then on the graphics card alone.
+fn is_kept(mesh: &Mesh) -> bool {
+    mesh.asset_usage.contains(RenderAssetUsages::MAIN_WORLD)
+}
+
 /// One mesh with the outline of several and few of their triangles: all corners that lie in one
 /// small cell become the one furthest out. Nothing if they hold no triangles that can be read.
 pub(crate) fn simple<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Option<Mesh> {
     let (mut corners, mut triangles) = (Vec::<Vec3>::new(), Vec::<[u32; 3]>::new());
     for mesh in parts {
-        let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
+        let at = mesh.try_attribute_option(Mesh::ATTRIBUTE_POSITION).ok()??;
+        let VertexAttributeValues::Float32x3(at) = at else { return None };
         let first = corners.len() as u32;
         corners.extend(at.iter().copied().map(Vec3::from));
-        let index: Vec<u32> = mesh.indices()?.iter().map(|corner| first + corner as u32).collect();
+        let index: Vec<u32> = mesh.try_indices().ok()?.iter().map(|corner| first + corner as u32).collect();
         triangles.extend(index.as_chunks::<3>().0);
     }
     let low = corners.iter().copied().reduce(Vec3::min)?;
@@ -225,5 +232,16 @@ mod tests {
             assert!(at.contains(&corner.to_array()), "{corner} is gone");
         }
         assert!(simple(std::iter::empty()).is_none());
+    }
+
+    /// This once ended the game on the way to a fight.
+    #[test]
+    fn what_only_the_graphics_card_holds_has_no_shape_and_is_not_put_off() {
+        let mut mesh = Mesh::from(Cuboid::from_length(20.0));
+        assert!(is_kept(&mesh) && simple(std::iter::once(&mesh)).is_some());
+        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        assert!(!is_kept(&mesh) && simple(std::iter::once(&mesh)).is_some());
+        mesh.take_gpu_data().unwrap();
+        assert!(simple(std::iter::once(&mesh)).is_none());
     }
 }

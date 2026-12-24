@@ -46,10 +46,18 @@ fn the_target_never_attacks_whatever_it_has_and_wherever_it_is() {
                 let input = player.think(&world, 0);
                 let input = Input { buttons: input.buttons.without(Buttons::REPRISAL), ..input };
                 step(&mut world, &mut bot, input);
-                let theirs = |kind: &EventKind| match kind {
-                    EventKind::Launched { .. } | EventKind::BladeDrawn | EventKind::Core { .. } | EventKind::Reprisal => true,
-                    EventKind::Gates { .. } | EventKind::BeamFired | EventKind::Arced { .. } | EventKind::Pierced { .. } => true,
-                    _ => false,
+                let theirs = |kind: &EventKind| {
+                    matches!(
+                        kind,
+                        EventKind::Launched { .. }
+                            | EventKind::BladeDrawn
+                            | EventKind::Core { .. }
+                            | EventKind::Reprisal
+                            | EventKind::Gates { .. }
+                            | EventKind::BeamFired
+                            | EventKind::Arced { .. }
+                            | EventKind::Pierced { .. }
+                    )
                 };
                 for event in &world.events {
                     assert!(event.mech != 1 || !theirs(&event.kind), "{place:?} {target:?}: {event:?}");

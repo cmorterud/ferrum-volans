@@ -194,10 +194,10 @@ fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static st
 /// The same for what there is to practice on.
 fn target(target: Target) -> (&'static str, &'static str, &'static str) {
     match target {
-        Target::Moves => ("It moves", "Target: moves", "It flies about and dodges. Your nerve and your core fill by themselves"),
-        Target::Stands => {
-            ("It stands still", "Target: still", "It stays where it is. Your nerve and your core fill by themselves")
+        Target::Moves => {
+            ("Target moves", "Target: moves", "It flies about and dodges. Your nerve and your core fill by themselves")
         }
+        Target::Stands => ("Target stands", "Target: still", "It stays where it is. Your nerve and your core fill by themselves"),
     }
 }
 
@@ -438,10 +438,10 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let row = index(Row::Enemy);
             for (choice, fight) in Fight::ALL.into_iter().enumerate().filter(|(_, fight)| fight.fits(shows.place)) {
                 let (name, about) = match fight {
-                    Fight::Duel => ("Duel", "One full mech".into()),
-                    Fight::Battle { full, light } => ("Battle", format!("{full} and {light} light a side")),
+                    Fight::Duel => ("Duel", "One enemy in a full mech".into()),
+                    Fight::Battle { full, light } => ("Battle", format!("{full} mechs, {light} light a side")),
                     Fight::Practice => ("Practice", "It never attacks".into()),
-                    Fight::Roam => ("No enemy", "Free roam".into()),
+                    Fight::Roam => ("No enemy", "Free roam: look around".into()),
                     Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
@@ -608,7 +608,7 @@ fn what_it_does(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sh
     let row = shows.rows().iter().position(|row| *row == Row::Target).expect("a range has one");
     let part = Part::new(On::Row(row), 0.24).fill(PLATE, PLATE_LIT);
     let (name, ..) = target(shows.target);
-    let about = format!("The {}", shows.designs[1]);
+    let about = format!("In the {}", shows.designs[1]);
     plate(plates, letters, Press::Row(row), part, [name, &about], [FAINT, BONE], FIGHT);
 }
 

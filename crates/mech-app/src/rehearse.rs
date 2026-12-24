@@ -19,6 +19,7 @@ use mech_art::places::{
     self, black_hole, bulkhead, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, halyard, headlong,
     reentry, refinery, spaceport, tether,
 };
+use mech_art::room;
 use mech_art::shadows::TakeOver;
 use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_art::{
@@ -29,6 +30,7 @@ use mech_art::{
 const TINY: f32 = 1e-4;
 
 pub fn plugin(app: &mut App) {
+    app.add_systems(Update, make_room.run_if(resource_exists::<Root>).run_if(art_shows));
     // By then it is known who casts a shadow of their own.
     app.add_systems(
         PostUpdate,
@@ -69,6 +71,21 @@ pub fn plugin(app: &mut App) {
 
 fn in_loading(loading: Res<Loading>) -> bool {
     !loading.ready
+}
+
+/// Holds room for what a fight may bring, as the last thing while the arena loads.
+fn make_room(
+    loading: Res<Loading>,
+    root: Res<Root>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut taken: Local<(Option<Entity>, Vec<Handle<Mesh>>)>,
+) {
+    if loading.ready {
+        taken.1.clear();
+    } else if loading.nearly() && taken.0 != Some(root.0) {
+        *taken = (Some(root.0), room::take(&mut meshes));
+        info!("made room for models of {} makes", taken.1.len());
+    }
 }
 
 /// Something to be drawn once that isn't in the arena yet, and its shadow, as scraps cast one.

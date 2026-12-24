@@ -262,8 +262,8 @@ impl Mech {
         self.velocity = space::toward(self.velocity, way.scaled(tuning.commit_speed), per_tick(tuning.commit_accel));
     }
 
-    /// How hot its engines are once the run is over. It costs no energy, and this is what it costs instead.
-    pub(crate) fn pay_for_it(&mut self, tuning: &Tuning) {
+    /// How hot its engines are once the run is over: a run burns as hard as they can.
+    pub(crate) fn heats_up(&mut self, tuning: &Tuning) {
         if self.commit.brakes == 1 {
             self.heat = self.heat.max(mul(tuning.commit_heat, Fp::lit("0.01")));
         }

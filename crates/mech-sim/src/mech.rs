@@ -696,7 +696,7 @@ impl Mech {
         };
         let hot = self.runs_hot(tuning);
         self.heat = (self.heat + per_tick(change / 100)).clamp(Fp::ZERO, Fp::ONE);
-        self.pay_for_it(tuning);
+        self.heats_up(tuning);
         if self.runs_hot(tuning) && !hot {
             event(EventKind::RunsHot);
         }

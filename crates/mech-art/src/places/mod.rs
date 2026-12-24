@@ -13,6 +13,7 @@ pub mod frozen_sea;
 pub mod gates;
 pub mod glacier;
 pub mod gravamen;
+pub mod halyard;
 pub mod headlong;
 pub mod outskirts;
 pub mod reentry;
@@ -72,6 +73,8 @@ pub enum Place {
     Spaceport,
     /// The outskirts of a city, and the fortress that walks through them.
     Outskirts,
+    /// One arm of a space station, and the rest of that beyond its neck.
+    Halyard,
 }
 
 impl Place {
@@ -100,6 +103,7 @@ impl Place {
             Self::Bulkhead => unreachable!("it has two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
+            Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
         };
         Own {
             models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
@@ -126,6 +130,7 @@ impl Place {
             Self::Bulkhead => drum::sun(),
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
+            Self::Halyard => halyard::sun(),
         }
     }
 }
@@ -136,6 +141,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
     // Another place may have the same names in its models, and means the paints in `surfaces.rs`.
     if textures.has(&outskirts::PICTURES) {
         outskirts::paint(name, textures)
+    } else if textures.has(&halyard::PICTURES) {
+        halyard::paint(name, textures)
     } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
@@ -194,6 +201,8 @@ pub struct Arena {
     /// The feet of what holds the machine in a wall's hole, and of what keeps the doors from closing.
     pub anchors: Vec<Vec3>,
     pub rams: Vec<Vec3>,
+    /// The lines that a blade can cut along.
+    pub seams: Vec<halyard::Seam>,
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -328,6 +337,8 @@ pub struct Scenery<'w> {
     orbit: ResMut<'w, Assets<drift::OrbitMaterial>>,
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
+    night: ResMut<'w, Assets<halyard::NightMaterial>>,
+    rend: ResMut<'w, Assets<halyard::RendMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
@@ -365,6 +376,7 @@ impl Scenery<'_> {
             Place::Bulkhead => bulkhead::raise(self, commands, parent, arena),
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
+            Place::Halyard => halyard::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

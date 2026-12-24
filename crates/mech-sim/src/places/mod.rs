@@ -12,6 +12,7 @@ mod forge;
 mod frozen_sea;
 mod glacier;
 pub(crate) mod gravamen;
+pub(crate) mod halyard;
 mod headlong;
 pub(crate) mod outskirts;
 mod refinery;

@@ -559,6 +559,23 @@ impl Director {
                 vec![Play::here(Sound::Crumple).level(1.1).pitch(0.42), Play::here(Sound::Crash).level(0.9).pitch(0.45)]
             }
             EventKind::ShakenOff => vec![place(Sound::Stagger), place(Sound::Crash).pitch(0.7)],
+            EventKind::BladeBites { .. } => {
+                vec![place(Sound::Rend).level(1.2).pitch(0.6), place(Sound::Crumple).level(0.8).pitch(0.7)]
+            }
+            EventKind::CutThrough { seam } => {
+                let at = world.seams()[seam].middle();
+                vec![huge(ears, at, Sound::FuelTank).level(1.2).pitch(0.5), huge(ears, at, Sound::Snap).level(1.3).pitch(0.4)]
+            }
+            // Heard through the hull that everybody is on.
+            EventKind::ArmParts => vec![
+                Play::here(Sound::Destroyed).level(1.4).pitch(0.38),
+                Play::here(Sound::Crumple).level(1.4).pitch(0.28),
+                Play::here(Sound::Snap).level(1.2).pitch(0.3),
+            ],
+            EventKind::PairStrains { pair } => {
+                let at = world.sections()[pair * 2].at;
+                vec![huge(ears, at, Sound::Whistle).level(0.7).pitch(0.32), huge(ears, at, Sound::Crumple).pitch(0.3)]
+            }
             EventKind::GiantBlew { .. } => vec![
                 Play::here(Sound::Destroyed).level(1.4).pitch(0.42),
                 Play::here(Sound::FuelTank).level(1.4).pitch(0.27),
@@ -677,10 +694,16 @@ impl Director {
         }
         self.needles = hung;
         self.next_sear -= seconds;
-        if self.next_sear <= 0.0 && !world.beams.is_empty() {
+        let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten());
+        if self.next_sear <= 0.0 && (!world.beams.is_empty() || drags.clone().next().is_some()) {
             self.next_sear = 0.11;
             let ends = world.beams.iter().filter(|beam| beam.lands && beam.strand % 4 == 0);
             plays.extend(ends.map(|beam| Play::at(Sound::Sear, ears.offset(beam.to))));
+            // And metal under a blade that is dragged through it.
+            let cuts = drags.map(|drag| ears.offset(world.seams()[drag.seam].at(drag.at)));
+            plays.extend(
+                cuts.flat_map(|at| [Play::at(Sound::Sear, at).level(1.3).pitch(0.8), Play::at(Sound::Crackle, at).pitch(0.6)]),
+            );
         }
         let pour = if world.arena.melts.is_empty() { Pour::Quiet } else { Pour::at(world.tick) };
         // It hangs high over the middle, and all of the forge has to hear it.
@@ -721,6 +744,19 @@ impl Director {
 
     /// The burning ship goes up in one blast after the other, nearer and nearer, and breaks with the loudest.
     fn ship_goes(&mut self, world: &World, plays: &mut Vec<Play>) {
+        if let Some(ticks) = world.arm_goes() {
+            // It opens from its crown to its neck, seen from far off, and the last of that is the loudest.
+            const FIRST: u32 = 180;
+            const EACH: u32 = 20;
+            let due = (ticks.saturating_sub(FIRST) / EACH).min(9);
+            if due > self.booms {
+                self.booms = due;
+                let (level, pitch) = if due == 9 { (1.5, 0.28) } else { (0.75, 0.4 + 0.05 * (due * 3 % 4) as f32) };
+                plays.push(Play::here(Sound::FuelTank).level(level).pitch(pitch));
+                plays.push(Play::here(Sound::Crumple).level(level * 0.7).pitch(0.3));
+            }
+            return;
+        }
         let Some(ticks) = world.ship_goes() else {
             self.booms = 0;
             return;

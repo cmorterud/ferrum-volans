@@ -525,7 +525,18 @@ pub(super) fn put(
         let mut piece = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint), at, ChildOf(parent)));
         if matches!(
             slot.as_str(),
-            "decal" | "lamp" | "warning" | "grave_lit" | "grave_hot" | "rocket_lit" | "site_lit" | "warden_lit"
+            "decal"
+                | "lamp"
+                | "warning"
+                | "grave_lit"
+                | "grave_hot"
+                | "rocket_lit"
+                | "site_lit"
+                | "warden_lit"
+                | "yard_lit"
+                | "yard_glow"
+                | "yard_hot"
+                | "yard_ember"
         ) {
             piece.insert(NotShadowCaster);
         } else {

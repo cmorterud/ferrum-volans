@@ -157,6 +157,7 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
             Vec3::new(-angle.sin(), 0.5 - done, -angle.cos())
         }
         Swing::Guard => Vec3::new(-0.7, 0.66, -0.28),
+        Swing::Drag => Vec3::new(0.1, -0.86, 0.5),
         Swing::Thrown(done) => Vec3::new(0.1 + 0.5 * done, 0.6, 0.9 * done - 0.6),
         Swing::Cleave(done) => {
             let angle = 2.6 * done - 0.6;

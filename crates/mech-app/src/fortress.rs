@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
+use crate::halyard;
 use crate::look::{Look, Plain, Style};
 use crate::ostinato::Stride;
 use crate::outrush;
@@ -16,6 +17,7 @@ use mech_art::{
     loose::{Loose, Thing},
     models::Workshop,
     places::bulkhead::Outrush,
+    places::halyard::Rending,
     places::spaceport::Ascent,
 };
 use mech_sim::{EventKind, Fixture, FixtureKind, Place};
@@ -176,7 +178,8 @@ fn is_on_the_ship(sim: &Sim, fixture: &Fixture) -> bool {
 /// Turns every gun to where it points, a little behind it, and takes away what has been destroyed.
 fn point(
     time: Res<Time>,
-    (sim, all_shown, ascent, air, stride): (Res<Sim>, Res<Shown>, Res<Ascent>, Res<Outrush>, Res<Stride>),
+    (sim, all_shown): (Res<Sim>, Res<Shown>),
+    (ascent, air, stride, rending): (Res<Ascent>, Res<Outrush>, Res<Stride>, Res<Rending>),
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
     mut fell: Local<Vec<Option<f32>>>,
 ) {
@@ -220,7 +223,10 @@ fn point(
                     ascent.engines > 0.0 && !on_the_ground && !fixture.shut && falls.is_none_or(|since| since < FALLS)
                 }
                 FixtureKind::Breaker => fixture.standing() && on_the_ground,
-                _ => (fixture.standing() || piece.stays) && outrush::has_come(&air),
+                _ => {
+                    let there = outrush::has_come(&air) && halyard::carries(&rending, &sim.world, foot);
+                    (fixture.standing() || piece.stays) && there
+                }
             }
         };
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });

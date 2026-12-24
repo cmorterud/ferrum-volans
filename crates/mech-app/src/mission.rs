@@ -6,6 +6,7 @@ use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::controls::Controls;
+use crate::halyard;
 use crate::hands::Hands;
 use crate::hud::small;
 use crate::liftoff;
@@ -197,6 +198,7 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
         Some(_) => candlemas::ENDS,
         None if sim.world.giant_goes().is_some() && sim.player().alive() => ostinato::ENDS.0,
         None if sim.world.giant_goes().is_some() => ostinato::ENDS.1,
+        None if sim.world.arm_goes().is_some() => halyard::ENDS,
         None if great => AFTER_GREAT_SHOT,
         None if outrush::is_closing(sim) => outrush::ENDS,
         None => AFTER,
@@ -206,7 +208,7 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
 
 /// Whether how it ends is seen from far off, by nobody.
 pub fn is_outside(sim: &Sim) -> bool {
-    candlemas::is_outside(sim) || liftoff::is_outside(sim)
+    candlemas::is_outside(sim) || liftoff::is_outside(sim) || halyard::is_outside(sim)
 }
 
 /// The same as a run condition.
@@ -315,6 +317,11 @@ fn tell(
             }
             Piece::Height if running && sim.world.giant.is_some() => {
                 let (said, soon) = ostinato::says(&sim.world);
+                color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
+                said
+            }
+            Piece::Height if running && sim.world.rend().is_some() => {
+                let (said, soon) = halyard::says(&sim.world).unwrap_or_default();
                 color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
                 said
             }
@@ -533,6 +540,7 @@ fn mark(
             }
             Some(Objective::Board) => goals.push(deck(DECKS[0], shown.player().position)),
             Some(Objective::Climb(height)) => goals.push(deck(height, shown.player().position)),
+            Some(Objective::Sever(..)) => goals.extend(halyard::marks(&sim.world, shown.player().position)),
             // They are locked on already.
             Some(Objective::Beat(_)) | None => {}
         }

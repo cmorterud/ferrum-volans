@@ -3,6 +3,7 @@
 use crate::aces;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
+use crate::halyard;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -155,7 +156,11 @@ pub struct Sim {
 
 /// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
 pub fn rival_of(kind: MissionKind) -> Option<Ace> {
-    (kind == MissionKind::Flashover).then_some(Ace::Marrow)
+    match kind {
+        MissionKind::Flashover => Some(Ace::Marrow),
+        MissionKind::Breakaway => Some(Ace::Anneke),
+        _ => None,
+    }
 }
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
@@ -188,7 +193,9 @@ impl Sim {
         if matches!(fight, Fight::Battle { .. }) {
             world.cover(PLAYER, Level::Hard);
         }
-        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
+        // On the station it is about blades, for both.
+        let eager = if fight == Fight::Mission(MissionKind::Breakaway) { 100 } else { EAGER };
+        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(eager);
         let bots = (1..world.mechs.len()).map(bot).collect();
         Self {
             before: world.mechs.clone(),
@@ -485,7 +492,7 @@ pub fn step(
     }
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
-    if sim.watching().is_some() {
+    if sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
     } else {

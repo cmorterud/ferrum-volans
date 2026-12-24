@@ -137,7 +137,11 @@ impl Controls {
                 autotest::hew(world, watches)
             } else if let Some(mission) = &world.mission {
                 // One that gets to the end.
-                let seed = if mission.kind == MissionKind::Perigee { 29 } else { 1 };
+                let seed = match mission.kind {
+                    MissionKind::Perigee => 29,
+                    MissionKind::Breakaway => 16,
+                    _ => 1,
+                };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
             } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades {
                 autotest::script(world.tick)

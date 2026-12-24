@@ -40,8 +40,9 @@ impl Bot {
                 if faced(world, target) {
                     self.back_off(world, me, target, far, input);
                 }
-                // An ace has a way of their own to win, and keeps to it.
-                let ace = world.rival(me).is_some();
+                // An ace has a way of their own to win, and keeps to it. Only on the station do they answer
+                // a blade with their own.
+                let ace = world.rival(me).is_some() && world.rend().is_none();
                 if ace
                     || self.blade == 0
                     || self.lull > 0

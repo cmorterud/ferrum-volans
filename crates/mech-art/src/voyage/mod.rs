@@ -175,6 +175,9 @@ impl Goal {
             Place::Gravamen => {
                 near(below(Kind::Land, 0.45, BLUE, 0.62), Thing::Fortress, turn(0.2, -0.45, 0.0), [26_000.0, 8_400.0, 2_300.0])
             }
+            Place::Halyard => {
+                near(below(Kind::Land, 0.72, BLUE, 0.56), Thing::Halyard, turn(0.24, 0.5, 0.0), [30_000.0, 10_500.0, 3_300.0])
+            }
             Place::Glacier => {
                 let giant = World {
                     toward: Vec3::new(-0.62, 0.2, -1.0).normalize(),

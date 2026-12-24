@@ -38,6 +38,8 @@ pub enum Thing {
     Fortress,
     /// What is left of a fleet.
     Wrecks,
+    /// A ring with a hub, and a long arm out of that.
+    Halyard,
 }
 
 impl Thing {
@@ -54,6 +56,7 @@ impl Thing {
             Self::Pyre => works.liner(true),
             Self::Fortress => works.fortress(),
             Self::Wrecks => works.wrecks(),
+            Self::Halyard => works.halyard(),
         }
         works.finish()
     }
@@ -504,13 +507,84 @@ impl Works {
             }
         }
     }
+
+    /// The arm comes toward whoever flies there, with its crown in front. The line along its back is what will be cut.
+    fn halyard(&mut self) {
+        let (whole, v) = ((0.0, 1.0), Vec2::new);
+        const RIM: f32 = 1_350.0;
+        /// Where the arm is held, and where the ring is.
+        const NECK: f32 = -1_600.0;
+        const HUB: f32 = -2_300.0;
+        for part in 0..8 {
+            let z = 1_950.0 - part as f32 * 480.0;
+            let place = Transform::from_xyz(0.0, 0.0, z);
+            // Every third part is thinner, with docks at its sides, and the others carry panels or tanks.
+            let wide = if part % 3 == 2 { 340.0 } else { 440.0 };
+            self.hulk("hull", place, Vec3::new(wide, 300.0, 470.0), 90, 70.0);
+            self.block("hull_dark", Transform::from_xyz(0.0, 0.0, z - 238.0), Vec3::new(470.0, 330.0, 26.0));
+            for side in [-1.0, 1.0] {
+                match part % 3 {
+                    0 => self.pipe(
+                        "bone",
+                        Vec3::new(side * 250.0, -15.0, z + 190.0),
+                        Vec3::new(side * 250.0, -15.0, z - 190.0),
+                        58.0,
+                        12,
+                    ),
+                    1 => {
+                        self.block("hull_dark", Transform::from_xyz(side * 290.0, 0.0, z), Vec3::new(160.0, 40.0, 60.0));
+                        self.block("steel", Transform::from_xyz(side * 640.0, 0.0, z), Vec3::new(560.0, 10.0, 280.0));
+                    }
+                    _ => self.block("lit", Transform::from_xyz(side * 172.0, 0.0, z), Vec3::new(10.0, 130.0, 400.0)),
+                }
+                self.block("lamp", Transform::from_xyz(side * 40.0, 153.0, z), Vec3::new(9.0, 8.0, 440.0));
+            }
+            let hoop = Transform::from_xyz(0.0, 215.0, z - 120.0);
+            self.block("trim", hoop * Transform::from_xyz(0.0, 52.0, 0.0), Vec3::new(140.0, 24.0, 26.0));
+            for side in [-1.0, 1.0] {
+                self.block("trim", hoop * Transform::from_xyz(side * 60.0, 0.0, 0.0), Vec3::new(20.0, 130.0, 26.0));
+            }
+        }
+        for (up, wide) in [(230.0, 300.0), (330.0, 200.0), (410.0, 110.0)] {
+            let place = Transform::from_xyz(0.0, up, 1_980.0);
+            self.block("lit", place, Vec3::new(wide, 90.0, wide));
+            self.block("bone", place * Transform::from_xyz(0.0, 50.0, 0.0), Vec3::new(wide + 24.0, 12.0, wide + 24.0));
+        }
+        self.block("lamp", Transform::from_xyz(0.0, 0.0, 2_190.0), Vec3::new(300.0, 18.0, 12.0));
+
+        // Four webs hold it, round a core.
+        for side in 0..4 {
+            let turn = Quat::from_rotation_z(side as f32 * PI / 2.0);
+            let place = Transform::from_rotation(turn) * Transform::from_xyz(260.0, 0.0, NECK - 190.0);
+            self.block("bone", place, Vec3::new(50.0, 420.0, 420.0));
+        }
+        self.pipe("heat", Vec3::Z * (NECK + 40.0), Vec3::Z * (NECK - 400.0), 90.0, 12);
+        self.hulk("hull", Transform::from_xyz(0.0, 0.0, HUB), Vec3::new(760.0, 640.0, 620.0), 190, 120.0);
+        self.block("lamp", Transform::from_xyz(0.0, 0.0, HUB + 316.0), Vec3::new(700.0, 16.0, 8.0));
+
+        let ring = Transform::from_xyz(0.0, 0.0, HUB);
+        self.round("hull", ring, &[v(RIM - 90.0, 130.0), v(RIM + 90.0, 130.0)], 72, whole);
+        self.round("hull_dark", ring, &[v(RIM + 90.0, 130.0), v(RIM + 90.0, -130.0)], 72, whole);
+        self.round("hull", ring, &[v(RIM + 90.0, -130.0), v(RIM - 90.0, -130.0)], 72, whole);
+        self.round("lit", ring, &[v(RIM - 90.0, -130.0), v(RIM - 90.0, 130.0)], 72, whole);
+        self.round("lamp", ring, &[v(RIM - 30.0, 134.0), v(RIM + 10.0, 134.0)], 72, whole);
+        for spoke in 0..6 {
+            let turn = Quat::from_rotation_z(spoke as f32 / 6.0 * TAU);
+            let at = |out: f32| turn * Vec3::X * out + Vec3::Z * HUB;
+            self.pipe("hull_dark", at(300.0), at(RIM - 80.0), 34.0, 8);
+            let place = Transform::from_translation(at(RIM)).with_rotation(turn);
+            self.hulk("bone", place, Vec3::new(250.0, 190.0, 320.0), 24, 60.0);
+        }
+        // The other arms, on the far side.
+        self.hulk("hull", Transform::from_xyz(0.0, 0.0, HUB - 1_500.0), Vec3::new(420.0, 300.0, 2_300.0), 160, 90.0);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [Thing; 9] = [
+    const ALL: [Thing; 10] = [
         Thing::Wheel,
         Thing::Drum,
         Thing::Rig,
@@ -520,6 +594,7 @@ mod tests {
         Thing::Pyre,
         Thing::Fortress,
         Thing::Wrecks,
+        Thing::Halyard,
     ];
 
     #[test]

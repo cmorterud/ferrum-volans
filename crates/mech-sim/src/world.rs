@@ -25,6 +25,7 @@ use crate::mission::Mission;
 use crate::moving::Moving;
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
+use crate::rend;
 use crate::salvo::Marked;
 use crate::troops::Battle;
 use crate::tuning::Tuning;
@@ -362,6 +363,20 @@ pub enum EventKind {
     Heaves,
     /// That threw this mech off it.
     ShakenOff,
+    /// This mech's blade went into the metal of the station, along this line.
+    BladeBites {
+        seam: usize,
+    },
+    /// It is through all of it.
+    CutThrough {
+        seam: usize,
+    },
+    /// Nothing holds the station's arm any more.
+    ArmParts,
+    /// A piece of that is about to go.
+    PairStrains {
+        pair: usize,
+    },
     /// All of it went up.
     GiantBlew {
         at: Vec3Fp,
@@ -523,6 +538,7 @@ impl World {
         };
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         self.walk_on();
+        let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let nearer = self.comes_nearer().zip(self.heart());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
@@ -581,6 +597,7 @@ impl World {
         }
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
+        self.drag_blades(&kept);
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
         }
@@ -599,6 +616,7 @@ impl World {
         self.burn_down();
         self.blow_out();
         self.go_up();
+        self.go_to_pieces();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
@@ -638,6 +656,7 @@ impl World {
             "blaze" => self.blaze().is_some(),
             "gale" => self.gale().is_some(),
             "launch" => self.rocket().is_some(),
+            "rend" => self.rend().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

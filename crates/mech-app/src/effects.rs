@@ -349,7 +349,8 @@ fn specks(
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
     // The camera out there doesn't fly along with anybody.
-    let velocity = if mission::is_outside(&sim) || outrush::is_closing(&sim) { Vec3::ZERO } else { shown.player().velocity };
+    let apart = mission::is_outside(&sim) || outrush::is_closing(&sim);
+    let velocity = if apart { Vec3::ZERO } else { shown.player().velocity };
     let speed = velocity.length();
     let along = velocity.normalize_or(Vec3::Z);
     let turn = Quat::from_rotation_arc(Vec3::Z, along);
@@ -362,7 +363,9 @@ fn specks(
         if round.y < 0.5 {
             round.y += REACH * 2.0;
         }
-        *speck = Transform { translation: round, rotation: turn, scale };
+        // It drifts by slowly, so one right in front of it would be a pale box in the middle of the picture.
+        let near = if apart { (round.distance(camera.translation) / 20.0).min(1.0) } else { 1.0 };
+        *speck = Transform { translation: round, rotation: turn, scale: scale * near };
     }
 }
 

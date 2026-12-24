@@ -151,7 +151,7 @@ pub(crate) fn push(input: Input, tuning: &Tuning) -> Vec3Fp {
 }
 
 /// The sticks and buttons that push a mech `way`, however it looks.
-fn steer(mut input: Input, way: Vec3Fp) -> Input {
+pub(crate) fn steer(mut input: Input, way: Vec3Fp) -> Input {
     let ahead = look(input.yaw, input.pitch);
     let flat = mech::forward(input.yaw);
     let right = Vec2Fp::new(-flat.z, flat.x);

@@ -284,6 +284,8 @@ impl World {
         for blocks in stays {
             self.props[blocks].iter_mut().for_each(|block| block.broken = true);
         }
+        // Everybody stops and stares, so nothing that is on its way may hit them.
+        self.projectiles.clear();
         self.tell(0, EventKind::ArmParts);
     }
 

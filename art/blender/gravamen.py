@@ -161,9 +161,9 @@ def works(p, x0, x1, z0, z1, hot=0.12, every=30.0):
             p.cyl(((a + b) / 2, -2.0, z0 + 1), ((a + b) / 2, -2.0, z1 - 1), min(3.2, (b - a) * 0.35), "steel", 10)
 
 
-def torn(p, x0, x1, z0, z1):
+def torn(p, x0, x1, z0, z1, fire="grave_hot", closed=0.62):
     """The end of a section, where the next one is torn off it: decks and frames with fire behind them."""
-    p.add(out(x0, x1, z0, z1, -2.4), [(0, 1, 2, 3)], "grave_hot", solid=False)
+    p.add(out(x0, x1, z0, z1, -2.4), [(0, 1, 2, 3)], fire, solid=False)
     face_out(p)
     levels = max(2, round((z1 - z0) / 34))
     for i in range(levels + 1):
@@ -175,7 +175,7 @@ def torn(p, x0, x1, z0, z1):
         slabby(p, x - 1.8, x + 1.8, -2.4, 0.6, z0, z1, "grave_dark")
     for i in range(n):
         for j in range(levels):
-            if p.rng.random() < 0.62:
+            if p.rng.random() < closed:
                 a, b = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
                 c, d = z0 + (z1 - z0) * j / levels, z0 + (z1 - z0) * (j + 1) / levels
                 slabby(p, a + 1, b - 1, -2.2, p.rng.uniform(-1.6, -0.2), c + 1, d - 1, p.rng.choice(["recess", "grave_dark", "steel"]))

@@ -55,9 +55,10 @@ def shell(p, x0, x1, low, high, y0, y1, outside=None, roof=None, paint="yard", r
     top_ = [V(x1 - r + r * math.sin(a), 0, high - r + r * math.cos(a)) for a in arc]
     foot = [V(x1 - r + r * math.cos(a), 0, low + r - r * math.sin(a)) for a in arc]
     # What is under the plates.
-    inner = [V(x0, 0, high - 3), V(x1 - r, 0, high - 3), V(x1 - 13, 0, high - 13), V(x1 - 3, 0, high - r),
-             V(x1 - 3, 0, low + r), V(x1 - 13, 0, low + 13), V(x1 - r, 0, low + 3), V(x0, 0, low + 3)]
+    inner = [V(x0 + 3.6, 0, high - 3), V(x1 - r, 0, high - 3), V(x1 - 13, 0, high - 13), V(x1 - 3, 0, high - r),
+             V(x1 - 3, 0, low + r), V(x1 - 13, 0, low + 13), V(x1 - r, 0, low + 3), V(x0 + 3.6, 0, low + 3)]
     p.loft([[q + V(0, y, 0) for q in inner] for y in (y0 + 0.6, y1 - 0.6)], "yard_dark")
+    parting(p, y0, y1, low, high)
     long = (y1 - y0) / ribs
     for i in range(ribs):
         a, b = y0 + long * i + 1.6, y0 + long * (i + 1) - 1.6
@@ -84,6 +85,22 @@ def shell(p, x0, x1, low, high, y0, y1, outside=None, roof=None, paint="yard", r
 def joint(p, half, low, high):
     """The end of a piece of the arm. It is torn open there once it goes."""
     g.torn(p, -half, half, low, high)
+
+
+def parting(p, y0, y1, low, high):
+    """The side where a piece lies against its other half, which nobody sees until they part: its decks, and along the
+    top what the blade has left, still molten and run down in tongues."""
+    middle, half = (y0 + y1) / 2, (y1 - y0) / 2 - 1
+    with p.at((1.2, middle, 0), rot=(0, 0, 90)):
+        g.torn(p, -half, half, low + 4, high - 26, "yard_ember", 0.86)
+        n = round(half * 2 / 7)
+        for i in range(n):
+            a, b = -half + half * 2 * i / n, -half + half * 2 * (i + 1) / n
+            deep = 22 + 9 * math.sin(i * 0.7) + p.rng.uniform(-10, 18)
+            bright = high + 12 + 3 * math.sin(i * 1.1) + p.rng.uniform(-6, 3)
+            for z0, z1, paint in ((high - deep, bright, "yard_ember"), (bright, high + 22, "yard_hot")):
+                p.add(g.out(a, b, z0, z1, 0.4), [(0, 1, 2, 3)], paint, solid=False)
+                g.face_out(p)
 
 
 def tank(p, a, b, r, paint="yard_pale"):
@@ -123,7 +140,7 @@ def truss(p, a, b, wide, thick=3.0, every=None, paint="yard_trim"):
 def ridge(p, half, high):
     """The spine along the arm's back, half of it: a low wall with the line of light on top, and what crosses it."""
     y0, y1 = -half, half
-    p.loft([[V(0, y, high - 2), V(30, y, high - 2), V(27, y, high + 14), V(17, y, high + 23.4), V(0, y, high + 23.4)] for y in (y0, y1)], "yard_dark")
+    p.loft([[V(2, y, high - 2), V(30, y, high - 2), V(27, y, high + 14), V(17, y, high + 23.4), V(2, y, high + 23.4)] for y in (y0, y1)], "yard_dark")
     n = round((y1 - y0) / 30)
     for i in range(n):
         a, b = y0 + (y1 - y0) * i / n + 0.8, y0 + (y1 - y0) * (i + 1) / n - 0.8
@@ -288,7 +305,8 @@ def yard(p, blocks):
     x, y, w, d, low, high = main
     inner = w + over[2]
     # Behind the dock is a flat wall, over and under it the shell goes on.
-    p.loft([[V(0, q, high - 3), V(w, q, high - 3), V(w, q, low + 3), V(0, q, low + 3)] for q in (-d / 2 + 0.6, d / 2 - 0.6)], "yard_dark")
+    p.loft([[V(3.6, q, high - 3), V(w, q, high - 3), V(w, q, low + 3), V(3.6, q, low + 3)] for q in (-d / 2 + 0.6, d / 2 - 0.6)], "yard_dark")
+    parting(p, -d / 2, d / 2, low, high)
     r = ROUND
     for i in range(5):
         a, b = -d / 2 + d * i / 5 + 1.6, -d / 2 + d * (i + 1) / 5 - 1.6

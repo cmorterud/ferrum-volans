@@ -536,6 +536,7 @@ pub(super) fn put(
                 | "yard_lit"
                 | "yard_glow"
                 | "yard_hot"
+                | "yard_ember"
         ) {
             piece.insert(NotShadowCaster);
         } else {

@@ -111,6 +111,7 @@ SLOTS = [
     "yard_lit",   # its windows
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
+    "yard_ember", # and where that has cooled a little
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

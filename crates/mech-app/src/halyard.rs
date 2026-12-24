@@ -29,6 +29,8 @@ const SPLITS: f32 = 1.1;
 const EACH: f32 = 0.34;
 /// Seconds after the duel until the words about how it ended.
 pub const ENDS: f32 = 9.5;
+/// From when to when, in seconds after the arm came free, that is seen from beside its neck. Nobody does anything meanwhile.
+const BEHOLDS: std::ops::Range<f32> = 0.3..3.7;
 /// For so many seconds the ends of the neck spit fire once it is through.
 const SPITS: f32 = 26.0;
 /// What was cut before anybody looked was cut this long ago, in ticks.
@@ -68,8 +70,15 @@ fn since_outside(world: &World) -> Option<f32> {
     world.arm_goes().map(|ticks| ticks as f32 / TICKS_PER_SECOND as f32 - CUTS).filter(|since| *since >= 0.0)
 }
 
+/// Seconds since the arm came free, while everybody only watches that.
+pub fn beholds(world: &World) -> Option<f32> {
+    let since = world.tick - world.rend()?.parted?;
+    let running = world.mission.as_ref()?.outcome.is_none();
+    Some(since as f32 / TICKS_PER_SECOND as f32).filter(|since| running && BEHOLDS.contains(since))
+}
+
 pub fn is_outside(sim: &Sim) -> bool {
-    since_outside(&sim.world).is_some()
+    since_outside(&sim.world).or(beholds(&sim.world)).is_some()
 }
 
 fn outside(sim: Res<Sim>) -> bool {
@@ -361,20 +370,27 @@ fn split(sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts>, mut went: Local
     *went = due;
 }
 
-/// The camera is a few kilometres off then, and has all of it in view.
+/// The camera is a few kilometres off at the end, and has all of it in view. It is close by when the arm comes free.
 fn look_back(
     sim: Res<Sim>,
     fixed: Res<Time<Fixed>>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
-    let Some(since) = since_outside(&sim.world) else { return };
+    let (parts, ends) = (beholds(&sim.world), since_outside(&sim.world));
+    let Some(since) = parts.or(ends) else { return };
     let since = since + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
     let (mut transform, mut projection) = camera.into_inner();
-    let at = NECK + Vec3::new(1_500.0, 760.0, 2_050.0) + Vec3::new(26.0, 9.0, 34.0) * since;
-    let force = 0.006 * (since - SPLITS).clamp(0.0, 1.0) * (-(since - SPLITS).max(0.0) * 0.5).exp();
+    let (at, to, force) = if parts.is_some() {
+        let at = NECK + Vec3::new(980.0, 520.0, 420.0) + Vec3::new(22.0, 10.0, 30.0) * since;
+        (at, NECK + Vec3::new(0.0, -30.0, -40.0), 0.012 * (-since * 0.9).exp())
+    } else {
+        let at = NECK + Vec3::new(1_500.0, 760.0, 2_050.0) + Vec3::new(26.0, 9.0, 34.0) * since;
+        let force = 0.006 * (since - SPLITS).clamp(0.0, 1.0) * (-(since - SPLITS).max(0.0) * 0.5).exp();
+        (at, NECK + Vec3::new(0.0, -40.0, 560.0), force)
+    };
     let shake = Quat::from_euler(EulerRot::YXZ, (since * 61.0).sin() * force, (since * 73.0).sin() * force, 0.0);
-    *transform = Transform::from_translation(at).looking_at(NECK + Vec3::new(0.0, -40.0, 560.0), Vec3::Y);
+    *transform = Transform::from_translation(at).looking_at(to, Vec3::Y);
     transform.rotation *= shake;
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = 50_f32.to_radians();
@@ -549,7 +565,7 @@ mod tests {
         let (mut pilot, mut goals) = (mech_sim::Pilot::new(seed), Vec::new());
         while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
             let mut inputs = vec![pilot.think(&sim.world)];
-            if sim.watching().is_some() {
+            if sim.watching().is_some() || beholds(&sim.world).is_some() {
                 let still = |mech: &mech_sim::Mech| mech_sim::Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
                 inputs = sim.world.mechs.iter().map(still).collect();
             } else {

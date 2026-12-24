@@ -3,6 +3,7 @@
 use crate::aces;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
+use crate::halyard;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -467,7 +468,7 @@ pub fn step(
     }
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
-    if sim.watching().is_some() {
+    if sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
     } else {

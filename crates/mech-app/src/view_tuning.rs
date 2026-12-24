@@ -60,6 +60,8 @@ view_tuning! {
     track_rate = 7.0, 0.5 ..= 30.0 by 0.5 "/s", "How hard the view follows a locked target, with tracking on";
     rumble = 1.0, 0.0 ..= 1.0 by 0.1 "x", "Controller rumble";
     slow_cuts = 1.0, 0.0 ..= 1.0 by 1.0 "", "1 slows time down when a blade ends a mech, if it is yours or you are the one it ends";
+    commit_slow = 0.04, 0.0 ..= 1.0 by 0.01 "x", "COMMIT: how fast the fight goes on while you decide";
+    commit_decides = 2.0, 0.5 ..= 10.0 by 0.5 "s", "COMMIT: how long you have for that";
     weapon_hints = 8.0, 0.0 ..= 60.0 by 1.0 "s", "A weapon that could have been fired for this long gets a word. 0 is never";
     fov = 58.0, 30.0 ..= 100.0 by 1.0 "deg", "Vertical field of view, standing still";
     fov_boost = 7.0, 0.0 ..= 40.0 by 1.0 "deg", "Extra at boost speed";

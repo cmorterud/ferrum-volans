@@ -400,6 +400,13 @@ impl World {
         /// A light mech is locked this many times sooner.
         const SOONER: i32 = 3;
         let tuning = self.rigs[index].body;
+        // Whom a move that was decided on goes for is held through all of it.
+        let commit = self.mechs[index].commit;
+        if let Some(target) = commit.target.filter(|target| commit.under_way() && self.unit(usize::from(*target)).alive) {
+            let mech = &mut self.mechs[index];
+            (mech.lock_target, mech.lock, mech.locked) = (Some(target), Fp::ONE, true);
+            return;
+        }
         let step = Fp::ONE / i32::from(ticks(tuning.lock_time).max(1));
         let current = self.mechs[index].lock_target;
         let nearest = || {
@@ -975,8 +982,11 @@ impl World {
                 let want = (lead(missile.position, target, speed) - missile.position).normalized();
                 // Only once it is lined up: from close by, it first has to come round out of the fan.
                 missile.committed |= gap.length() < tuning.missile_last && way.dot(want) > LINED_UP;
-                let turn =
-                    if missile.committed { tuning.missile_last_turn.min(tuning.missile_turn) } else { tuning.missile_turn };
+                let turn = if missile.committed {
+                    mul(tuning.missile_last_turn.min(tuning.missile_turn), self.keeps_up(missile, target))
+                } else {
+                    tuning.missile_turn
+                };
                 way = way.turned_toward(want, radians_per_tick(turn));
             }
         }

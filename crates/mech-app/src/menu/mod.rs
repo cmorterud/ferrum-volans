@@ -66,7 +66,7 @@ pub enum Row {
     Enemy,
     /// Who it is, for a duel: the bot, or one of the aces.
     Rival,
-    /// How well the bot plays, for a duel.
+    /// How well the bots play, for a duel and a battle.
     Level,
     Go,
     Resume,
@@ -114,13 +114,12 @@ impl Page {
         match self {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
+            Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
-            Self::Pause if fight == Fight::Duel => {
-                &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
-            }
+            Self::Pause if fight.has_levels() => &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Starting => &[],
         }
@@ -467,10 +466,11 @@ impl Menu {
                     0
                 }
             }
-            // Three lines: the places, then the fight and the way into it, and for a duel who it is against.
+            // Three lines: the places, then the fight and the way into it, and then who it is against and how well they
+            // play.
             Some(Page::Deploy) => {
                 let on = |row: Row| rows.iter().position(|other| *other == row);
-                let lines = [Some(0), Some(1), on(Row::Rival)];
+                let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Level))];
                 let line = match rows[self.row] {
                     Row::Place => 0,
                     Row::Rival | Row::Level => 2,
@@ -523,6 +523,8 @@ impl Menu {
                     None => {}
                 }
             }
+            // By itself, in a battle, it is what a step to the side changes.
+            Some(Row::Level) if !self.rows().contains(&Row::Rival) => self.next_level(steps),
             Some(Row::Level) if steps < 0 => self.go_to(row - 1),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
@@ -1101,7 +1103,6 @@ mod tests {
         let mut play = Play::new();
         play.taps([South, DPadDown]);
         assert_eq!((play.row(), play.menu().level), (Row::Enemy, Level::Normal));
-        // Past the battle there is no level to pick.
         play.taps([DPadRight, DPadRight, DPadRight]);
         assert_eq!(play.row(), Row::Hangar);
         play.taps([DPadLeft, DPadLeft, DPadLeft]);
@@ -1125,6 +1126,25 @@ mod tests {
         assert!(play.is_on() && play.sim().world.level(1) == Level::Hard);
         assert_eq!(play.sim().world.mechs[1].kills, 3, "the same fight goes on");
         assert_eq!(play.sim().world.level(0), Level::Hard);
+    }
+
+    #[test]
+    fn a_battle_has_a_level_too() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
+        play.tap(DPadDown);
+        assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Normal));
+        play.tap(DPadLeft);
+        assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy));
+        play.tap(Start);
+        let foe = play.sim().fight().lead(1);
+        assert!(play.is_on() && play.sim().world.level(foe) == Level::Easy);
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadDown, DPadRight, East]);
+        assert!(play.is_on() && play.sim().world.level(foe) == Level::Normal);
+        assert!(!Page::Deploy.rows(Fight::Roam).contains(&Row::Level), "with nobody there it means nothing");
     }
 
     #[test]

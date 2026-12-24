@@ -216,6 +216,8 @@ impl Bot {
         const TAKEN: Fp = fp_int(140);
         /// Metres that being a full mech is worth.
         const WORTHY: Fp = fp_int(90);
+        /// And that it isn't its turn to go for somebody: only if there is nobody else.
+        const SPARED: Fp = fp_int(5_000);
         const STAYS: u16 = 240;
         let mech = &world.mechs[me];
         let side = world.side(me);
@@ -225,6 +227,8 @@ impl Bot {
         }
         self.target_ticks = self.target_ticks.saturating_sub(1);
         let current = self.target.map(usize::from).filter(|&target| world.unit(target).alive);
+        // Unless others go for that one now.
+        let current = current.filter(|target| world.may_go_for(me, *target));
         if current.is_some() && self.target_ticks > 0 {
             return current;
         }
@@ -233,7 +237,8 @@ impl Bot {
         let cost = |(index, other): &(usize, Unit)| {
             let after = taken.iter().filter(|target| usize::from(**target) == *index).count() as i32;
             let worthy = if world.is_mech(*index) { WORTHY } else { Fp::ZERO };
-            (other.position - mech.position).length() + TAKEN * after - worthy
+            let spared = if world.may_go_for(me, *index) { Fp::ZERO } else { SPARED };
+            (other.position - mech.position).length() + TAKEN * after - worthy + spared
         };
         let best = foes.min_by_key(cost).map(|(index, _)| index);
         self.target = best.map(|index| index as u8);

@@ -214,7 +214,8 @@ fn a_full_tank_only_goes_so_high() {
         }
         (top.to_num(), 30.0)
     };
-    let ways: [(&str, fn(u32) -> Input); 4] = [
+    type Way = (&'static str, fn(u32) -> Input);
+    let ways: [Way; 4] = [
         ("climb", |_| asks(0, 0, 0, UP)),
         ("bursts", |tick| asks(0, 0, 0, if tick % 32 < 4 { UP } else { Buttons::default() })),
         ("dash", |_| asks(0, 127, 80, DASH)),

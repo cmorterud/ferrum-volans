@@ -73,7 +73,7 @@ fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
             sim.world.can_commit(PLAYER) || mech.commit.poised,
         ),
         (core, mech.core_ready()),
-        (format!("{dash}: dash. Forward goes where you look, up or down too. Tap {up} to burst up, hold it to climb."), false),
+        (format!("{dash}: dash where you look. {up}: burst up, hold to climb."), false),
         ("The target never attacks. Pause to have it move or stand still.".into(), false),
     ]
 }

@@ -214,5 +214,5 @@ fn a_fight_with_beams_reaches_the_known_checksum() {
         fired += world.events.iter().filter(|event| event.kind == EventKind::BeamFired).count();
     }
     assert!(fired > 6, "{fired}");
-    assert_eq!(format!("{:016x}", world.checksum()), "b43cfaaaab00d1b1");
+    assert_eq!(format!("{:016x}", world.checksum()), "34ccaab64241850e");
 }

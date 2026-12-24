@@ -334,7 +334,9 @@ impl Bot {
         self.stuck_ticks = if pushed { self.stuck_ticks + 1 } else { 0 };
         if self.stuck_ticks > 25 {
             self.strafe = -self.strafe;
-            (self.stuck_ticks, self.climb_ticks) = (0, rises(tuning, 70));
+            // Bursts would keep the tank empty where the top is too far for them: it fills up first.
+            let filled = tuning.dash_holds == 0 || mech.energy > tuning.energy_max / 2;
+            (self.stuck_ticks, self.climb_ticks) = (0, if filled { rises(tuning, 70) } else { 0 });
         }
         // Where a tap of the thrusters is enough for that, one that only hops isn't followed.
         let higher = if tuning.dash_holds > 0 { 50 } else { 25 };

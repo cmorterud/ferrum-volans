@@ -281,13 +281,13 @@ impl Volley {
                 Fp::ZERO,
             ),
             Weapon::Plasma => (
-                whole(own.plasma_waves) * whole(own.plasma_orbs),
+                1.0,
                 own.plasma_damage,
                 own.plasma_impact,
                 own.plasma_reload,
                 own.plasma_speed,
-                Fp::ZERO,
-                Fp::ZERO,
+                own.plasma_windup,
+                own.plasma_recoil,
             ),
             Weapon::Rotary => (
                 whole(own.rotary_rounds),
@@ -363,14 +363,14 @@ impl Volley {
             }
             // What one drone does if it lives as long as it can and never misses.
             Weapon::Drone => {
-                let damage = own.drone_life / own.drone_fire / own.drone_count.max(Fp::ONE);
+                let damage = own.drone_life / own.drone_fire;
                 (
                     whole(own.drone_count),
                     own.drone_damage * damage,
                     own.drone_impact * damage,
                     own.drone_reload,
                     own.drone_bolt,
-                    Fp::ZERO,
+                    own.drone_row,
                     Fp::ZERO,
                 )
             }

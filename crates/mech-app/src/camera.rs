@@ -456,7 +456,7 @@ fn kick_of(weapon: Weapon) -> (f32, f32) {
         // Fourteen at once.
         Weapon::Scatter => (4.6, 4.0),
         Weapon::Rotary => (9.0, 0.5),
-        Weapon::Plasma => (6.0, 0.8),
+        Weapon::Plasma => (52.0, 3.5),
         Weapon::Rocket => (4.0, 0.4),
         Weapon::Missile => (2.5, 0.3),
         _ => (0.0, 0.0),
@@ -469,7 +469,7 @@ fn blast_felt(weapon: Weapon) -> (f32, f32) {
         Weapon::Mortar => (130.0, 0.75),
         Weapon::Shell | Weapon::Cluster | Weapon::Rail => (90.0, 0.6),
         Weapon::Missile | Weapon::Rocket | Weapon::Bomblet => (48.0, 0.38),
-        Weapon::Plasma => (40.0, 0.35),
+        Weapon::Plasma => (80.0, 0.5),
         Weapon::Rotary | Weapon::Scatter => (20.0, 0.25),
         _ => (1.0, 0.0),
     }

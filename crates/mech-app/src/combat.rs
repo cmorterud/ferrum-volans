@@ -22,6 +22,7 @@ use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
 use crate::view_tuning::ViewTuning;
+use crate::{pack, plasma};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
@@ -670,6 +671,13 @@ struct Glow {
     full: f32,
     /// Next to a laser cannon's.
     size: f32,
+    plasma: bool,
+}
+
+impl Glow {
+    fn color(&self, colors: &Side) -> Vec3 {
+        if self.plasma { colors.plasma } else { colors.hot }
+    }
 }
 
 fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
@@ -683,7 +691,7 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
         if mech.loadout.weapon(slot) == Weapon::Coil {
             // It gathers in the muzzle once it is let go, and before that there is only a glimmer.
             let full = world.charge(index)?.to_num::<f32>();
-            return Some(Glow { slot, full: full * if mech.burns_soon() { 1.0 } else { 0.35 }, size: 2.6 });
+            return Some(Glow { slot, full: full * if mech.burns_soon() { 1.0 } else { 0.35 }, size: 2.6, plasma: false });
         }
         let (whole, size) = match mech.loadout.weapon(slot) {
             Weapon::Cannon => (own.cannon_windup, 1.0),
@@ -691,10 +699,16 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
             Weapon::Rail => (own.rail_charge, 1.5),
             Weapon::Arc => (own.arc_windup, 1.1),
             Weapon::Fan => (own.fan_windup, 1.0),
+            Weapon::Plasma => (own.plasma_windup, 1.3 * plasma::size(world, index, slot.mount()).sqrt()),
             _ => return None,
         };
         let whole = (whole.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
-        Some(Glow { slot, full: 1.0 - (f32::from(windup) / whole).min(1.0), size })
+        Some(Glow {
+            slot,
+            full: 1.0 - (f32::from(windup) / whole).min(1.0),
+            size,
+            plasma: mech.loadout.weapon(slot) == Weapon::Plasma,
+        })
     })
 }
 
@@ -751,13 +765,15 @@ fn react(
             }
             EventKind::Hit { .. } if finish.takes(event.mech) => {}
             EventKind::Hit { id, weapon, at, by, .. } => {
-                let colors = sides.of(by, combat.mount_of(id));
-                blast(&mut combat, weapon, vec3(at), &colors, 1.0);
+                let mount = combat.mount_of(id);
+                let colors = sides.of(by, mount);
+                blast(&mut combat, weapon, vec3(at), &colors, plain(&sim.world, weapon, by, mount, 1.0));
             }
             EventKind::Burst { weapon: Weapon::Crescent, .. } => {}
             EventKind::Burst { id, weapon, at } => {
-                let colors = sides.of(event.mech, combat.mount_of(id));
-                blast(&mut combat, weapon, vec3(at), &colors, 0.75);
+                let mount = combat.mount_of(id);
+                let colors = sides.of(event.mech, mount);
+                blast(&mut combat, weapon, vec3(at), &colors, plain(&sim.world, weapon, event.mech, mount, 0.75));
             }
             EventKind::BeamFired if !detailed && sim.world.is_mech(event.mech) => {
                 let mech = &sim.world.mechs[event.mech];
@@ -849,6 +865,11 @@ fn react(
             _ => {}
         }
     }
+}
+
+/// How large to draw a blast that is usually this large. Plasma's is as large as what it does.
+fn plain(world: &World, weapon: Weapon, by: usize, mount: usize, usual: f32) -> f32 {
+    if weapon == Weapon::Plasma { plasma::size(world, by, mount) } else { usual }
 }
 
 fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32) {
@@ -1052,9 +1073,10 @@ fn burn_and_smoke(
                 });
             }
             // Drawn in to the muzzle as it charges.
-            for Glow { slot, full, size } in glowing(&sim.world, index) {
+            for gun in glowing(&sim.world, index) {
+                let Glow { slot, full, size, .. } = gun;
                 let muzzle = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
-                let hot = sides.of(index, slot.mount()).hot;
+                let hot = gun.color(&sides.of(index, slot.mount()));
                 if size > 1.0 {
                     combat.flash(muzzle, hot, 5.0e7 * full, 0.05);
                 }
@@ -1375,6 +1397,7 @@ pub(crate) fn draw(
         let tail = at - velocity * 0.11 * flicker;
         glow.stripe(tail, at, (0.2, 1.5), (0.1, 0.7), view, ((hot * 0.2).extend(1.0), (hot * 0.9 + 0.4).extend(1.0)));
         glow.spot(at - way * 1.5, 2.6, view, (hot * 0.8 + 0.3).extend(1.0));
+        pack::draw_sight(&sim.world, drone, at, behind, hot, view, &mut glow);
         if look.shown == Style::Plain {
             let ends = (Vec4::splat(0.8), Vec4::splat(1.0));
             smoke.stripe(at - way * 3.0, at + way * 3.0, (1.6, 0.6), (0.35, 0.75), view, ends);
@@ -1413,9 +1436,15 @@ pub(crate) fn draw(
         draw_flare(burning, (left / DIMS).clamp(0.0, 1.0), now, view, &mut glow, &mut smoke);
     }
     for (index, shown) in shown.0.iter().enumerate().take(sim.world.mechs.len()) {
-        for Glow { slot, full, size } in glowing(&sim.world, index) {
+        for gun in glowing(&sim.world, index) {
+            let Glow { slot, full, size, .. } = gun;
             let at = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
-            let hot = sides.of(index, slot.mount()).hot;
+            let hot = gun.color(&sides.of(index, slot.mount()));
+            if gun.plasma {
+                let size = plasma::size(&sim.world, index, slot.mount());
+                plasma::gathers(at, full, size, hot, now, view, &mut glow);
+                continue;
+            }
             glow.spot(at, (2.0 + 7.0 * full) * size, view, hot.extend(1.0) * (0.4 + 0.9 * full));
             glow.spot(at, (1.0 + 2.6 * full) * size, view, Vec4::splat(4.0));
             match sim.world.mechs[index].loadout.weapon(slot) {

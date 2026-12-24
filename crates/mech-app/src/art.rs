@@ -1021,7 +1021,7 @@ fn pose(
                 }
                 EventKind::Launched { weapon: Weapon::Plasma, mount, .. } => {
                     act.aiming = 1.2;
-                    body.recoil(usize::from(mount) == Slot::LeftHand.mount(), 0.13);
+                    body.recoil(usize::from(mount) == Slot::LeftHand.mount(), 0.85);
                 }
                 EventKind::Hammered { .. } => (act.drive.struck, act.drive.drawn, act.holds) = (1.0, 0.0, 0.16),
                 EventKind::Lobbed { .. } => act.drive.tubes = 1.0,
@@ -1031,7 +1031,11 @@ fn pose(
                 // Nobody aims a storm. Only the left arm throws.
                 EventKind::Primed { .. }
                     if mech.loadout.weapon(Slot::RightHand) == Weapon::Sting && mech.storm(&sim.world.rig(*index)).is_some() => {}
-                EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging | EventKind::Primed { .. } => {
+                EventKind::CannonWindup
+                | EventKind::PlasmaWindup
+                | EventKind::Launched { .. }
+                | EventKind::BeamCharging
+                | EventKind::Primed { .. } => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
                         && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind

@@ -1,12 +1,12 @@
-//! How a shot looks in flight: the slug or the orb or the missile itself, and what it leaves in the air behind it.
+//! How a shot looks in flight: the slug or the bolt or the missile itself, and what it leaves in the air behind it.
 //!
 //! All of it goes into the two meshes of `combat.rs`. A shot is seen from behind by whoever fired it and from ahead
 //! by whoever it comes for, so whatever says how heavy it is has to show from both.
 
 use crate::combat::{POWDER, Paint, Quads, Side, Trail};
+use crate::plasma;
 use bevy::prelude::*;
 use mech_sim::{Projectile, Weapon, World};
-use std::f32::consts::TAU;
 
 /// Iron that has just left a barrel.
 const WHITE_HOT: Vec3 = Vec3::new(9.0, 6.8, 4.2);
@@ -34,7 +34,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
     match weapon {
         Weapon::Cannon => 0.4,
         Weapon::Missile => 1.1,
-        Weapon::Plasma => 0.3,
+        Weapon::Plasma => plasma::WAKE,
         Weapon::Rotary | Weapon::Scatter => 0.32,
         Weapon::Shell | Weapon::Cluster => 1.0,
         Weapon::Rocket => 0.8,
@@ -69,7 +69,7 @@ pub fn might(world: &World, owner: usize, mount: usize, weapon: Weapon) -> f32 {
     let (own, usual) = match weapon {
         Weapon::Missile => (own.missile_damage, usual.missile_damage),
         Weapon::Rocket => (own.volley_damage, usual.volley_damage),
-        Weapon::Plasma => (own.plasma_damage, usual.plasma_damage),
+        Weapon::Plasma => return plasma::size(world, owner, mount),
         Weapon::Rotary => (own.rotary_damage, usual.rotary_damage),
         Weapon::Scatter => (own.scatter_damage, usual.scatter_damage),
         Weapon::Shell => (own.shell_damage, usual.shell_damage),
@@ -171,30 +171,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
             glow.spot(at, 3.4 * flicker, view, paint(hot, 0.7));
             glow.spot(at, 1.4, view, paint(Vec3::new(4.5, 3.4, 1.8), 1.0));
         }
-        // A small sun that hardly holds together: it boils, and lashes out all round.
-        Weapon::Plasma => {
-            let beat = shot.id as f32 * 1.7 + now * 26.0;
-            let pulse = 1.0 + 0.12 * beat.sin();
-            let color = colors.plasma;
-            let white = color * 0.5 + 3.0;
-            glow.stripe(tail(20.0 * might), at, (0.8, 4.4 * might), (0.05, 0.6), view, (paint(color, 0.05), paint(color, 0.6)));
-            glow.spot(at, 10.0 * might * pulse, view, paint(color, 0.42));
-            glow.spot(at, 4.8 * might, view, paint(color, 1.3));
-            glow.spot(at, 2.7 * might * pulse, view, paint(white, 1.0));
-            let (right, up) = way.any_orthonormal_pair();
-            for lobe in 0..3 {
-                let (sin, cos) = (lobe as f32 / 3.0 * TAU + beat * 0.55).sin_cos();
-                let off = (right * cos + up * sin) * 2.7 * might - way * 1.6 * (beat * 0.7 + lobe as f32).sin();
-                glow.spot(at + off, 2.6 * might, view, paint(color * 0.8 + 0.5, 0.9));
-            }
-            for lash in 0..2_u32 {
-                // Somewhere else every few hundredths of a second.
-                let turn = (now * 32.0 + lash as f32 * 0.5).floor() * 2.399 + (shot.id * 7 + lash * 3) as f32;
-                let out = (right * turn.cos() + up * turn.sin() + way * (turn * 1.9).sin() * 0.8).normalize_or(right);
-                let (from, to) = (at + out * 2.0 * might, at + out * (6.5 + 2.5 * (turn * 3.3).sin()) * might);
-                glow.stripe(from, to, (0.55 * might, 0.12), (0.4, 0.95), view, (paint(white, 1.0), paint(color, 0.7)));
-            }
-        }
+        Weapon::Plasma => plasma::bolt(at, way, long, might, colors.plasma, now, view, glow),
         Weapon::Drone => {
             let hot = colors.hot.extend(1.0);
             glow.stripe(tail(13.0), at + way, (0.3, 1.3), (0.2, 0.8), view, (hot * 0.3, hot));
@@ -269,7 +246,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
             ((0.8 + 2.7 * age.sqrt()) * might * (1.0 + 0.28 * rough * age.sqrt()), lit(26.0).extend(0.52 * left.powf(1.4)))
         }
         Weapon::Rocket => (0.7 + 2.3 * age.sqrt() * (1.0 + 0.28 * rough), lit(20.0).extend(0.44 * left.powf(1.4))),
-        Weapon::Plasma => (3.2 * left * might, (colors.plasma * 0.35).extend(1.0) * left),
+        Weapon::Plasma => ((0.8 + 1.8 * left) * might.sqrt(), (colors.plasma * 0.45).extend(1.0) * left * left),
         // The slug is gone in a moment, but the line that it tore stays for one.
         Weapon::Rotary | Weapon::Scatter => (0.22 + 0.75 * age, lit(9.0).extend(0.17 * left * left)),
         Weapon::Shell | Weapon::Cluster => {

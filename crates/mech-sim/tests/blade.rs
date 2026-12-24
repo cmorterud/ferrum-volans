@@ -414,7 +414,8 @@ fn two_blades_in_a_duel_come_to_an_end() {
     let mut times: Vec<u32> = Vec::new();
     let (mut blocked, mut broken, mut clashes, mut landed) = (0, 0, 0, 0);
     let mut held_out = 0;
-    for seed in 0..40 {
+    // A few long ones are down to luck, so it takes many to say anything.
+    for seed in 0..80 {
         let (end, all) = ends(seed);
         held_out += usize::from(end.is_none());
         times.push(end.map_or(480, |tick| tick / 60));
@@ -424,7 +425,7 @@ fn two_blades_in_a_duel_come_to_an_end() {
     times.sort();
     println!("{times:?} s, {blocked} blocks, {broken} broken guards, {clashes} clashes, {landed} strikes that landed");
     assert_eq!(held_out, 0, "fights without an end");
-    assert!(times[0] >= 3 && times[20] < 90 && times[35] < 180 && blocked > landed / 2 && broken > 0 && clashes > 0);
+    assert!(times[0] >= 3 && times[40] < 90 && times[70] < 180 && blocked > landed / 2 && broken > 0 && clashes > 0);
 }
 
 #[test]

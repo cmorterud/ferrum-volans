@@ -11,6 +11,7 @@ use crate::combat::{Side, Sides};
 use crate::finish::Finish;
 use crate::look::art_shows;
 use crate::mission;
+use crate::plasma;
 use crate::props_art::is_ice;
 use crate::sever::Severed;
 use crate::shots;
@@ -207,6 +208,9 @@ fn leaves(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     }
 }
 
+/// No shot blasts or strikes more than this much larger than the usual one: a great plasma bolt has bursts of its own.
+const MOST: f32 = 1.7;
+
 /// How heavy a shot is next to the art's usual one of that kind, when it strikes.
 fn heavy(of: mech_sim::Weapon) -> f32 {
     match of {
@@ -377,8 +381,9 @@ fn strike(
     let born = time.elapsed_secs_wrapped();
     let Flights { ways, mounts, barrels, dice, burns, trench, .. } = &mut *flights;
     // A beam's bites were never launched, and it takes both hands.
-    let colors_of = |unit: usize, id: u32| sides.of(unit, mounts.get(&id).map_or(Slot::RightHand.mount(), |(mount, _)| *mount));
-    let might_of = |id: u32| mounts.get(&id).map_or(1.0, |(_, might)| *might);
+    let mount_of = |id: u32| mounts.get(&id).map_or(Slot::RightHand.mount(), |(mount, _)| *mount);
+    let colors_of = |unit: usize, id: u32| sides.of(unit, mount_of(id));
+    let might_of = |id: u32| mounts.get(&id).map_or(1.0, |(_, might)| might.min(MOST));
     let way_of = |id: u32| ways.get(&id).copied().unwrap_or(Vec3::NEG_Y);
     // Different for every shot, and the same in every run.
     let seed = |id: u32| (id.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0;
@@ -463,7 +468,7 @@ fn strike(
                 let tint = tint(weapon, &colors);
                 // In a crowd, what the others fire must not hide what comes for you.
                 let crowd = if event.mech != PLAYER && sim.world.battle.is_some() { 0.75 } else { 1.0 };
-                let power = blasts(fired) * shots::might(&sim.world, event.mech, usize::from(mount), fired) * crowd;
+                let power = blasts(fired) * shots::might(&sim.world, event.mech, usize::from(mount), fired).min(MOST) * crowd;
                 let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, icy, tint, power };
                 if let (Some(hand), Weapon::Rotary | Weapon::Shell) = (hand.filter(|_| body.is_some()), weapon) {
                     let heat = barrels.entry((event.mech, hand == Slot::LeftHand)).or_default();
@@ -512,6 +517,9 @@ fn strike(
                 let power = heavy(fired) * might_of(id);
                 let impact = Impact { weapon, surface, at, out: -way, way, carried, part: None, tint, power };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
+                }
             }
             EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
@@ -553,6 +561,9 @@ fn strike(
                 let power = heavy(fired) * might_of(id);
                 let impact = Impact { weapon, surface: Surface::Armor, at, out, way, carried: shown.velocity, part, tint, power };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
+                }
                 if fired == mech_sim::Weapon::Blade {
                     // One long cut across the whole of it, from the shoulder down.
                     let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -585,6 +596,9 @@ fn strike(
                 let power = heavy(fired) * might_of(id);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint, power };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, event.mech, mount_of(id)), tint, dice);
+                }
                 if there
                     && !matches!(surface, Surface::Air | Surface::Water)
                     && !broken.iter().any(|(min, max)| inside(at, *min, *max))

@@ -568,10 +568,12 @@ impl Added {
             "pugilist/forearm_R" if marks.wins > 0 => added(TALLY, [0.0, -1.5, 0.0], side, Vec3::NEG_Z, 1.7),
             // From the elbow to the hand, so that it is upright when the arm is raised.
             _ if model.ends_with("forearm_R") && marks.wins > 0 => added(TALLY, [0.0, -1.32, 0.0], side, Vec3::NEG_Z, 2.3),
-            "stonemason/shoulder_R" | "stonemason/shoulder_L" if on_shoulders => {
-                added(BADGE, [0.0, 0.0, 0.0], side, Vec3::Y, 1.6)
+            // Its shield would hide what is on the shoulder, and looks a little to the side itself.
+            "stonemason/shield_R" | "stonemason/shield_L" if on_shoulders => {
+                added(BADGE, [1.95 * side.x, -2.7, 0.0], Vec3::new(0.39 * side.x, 0.0, -0.92).normalize(), Vec3::Y, 1.7)
             }
-            "crucible/torso" if named => added(NAME, [1.0, 3.12, 0.0], Vec3::NEG_Z, Vec3::Y, 1.05),
+            // On the collar, because its scales move.
+            "crucible/torso" if named => added(NAME, [0.5, 4.75, 0.0], Vec3::NEG_Z, Vec3::Y, 0.85),
             _ => None,
         }
     }

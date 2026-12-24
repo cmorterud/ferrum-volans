@@ -134,7 +134,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
 /// A war machine six hundred metres tall that the ice closed on long ago. It stands in the cliffs behind the
 /// enemy's side, against the sunset, and out of reach.
 fn giant(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
-    let kit = Kit { head: "lookout", torso: "rampart", legs: "buttress", arms: "stonemason", ..default() };
+    let kit = Kit { torso: "rampart", ..default() };
     let stance = Drive { lean: Vec2::new(13.0, 5.0), look: -24.0, aim: 1.0, ..default() };
     let stand = Transform::from_xyz(-850.0, -75.0, -1400.0)
         .with_rotation(Quat::from_rotation_y(PI + 0.42) * Quat::from_rotation_z(-0.07))

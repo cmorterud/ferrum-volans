@@ -182,8 +182,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(patience.distance() < bot.distance() * 0.9, "{told}");
     // Whoever it is has their back to the edge.
     assert!(volans.between() > 0.72 && bot.between() < 0.6 && volans.grounded() > bot.grounded() * 1.25, "{told}");
-    // Straight at them, and hardly ever off the ground.
-    assert!(penitent.distance() < bot.distance() * 0.95 && penitent.grounded() > patience.grounded() * 1.1, "{told}");
+    // Straight at them, on its feet unless they are up in the air.
+    assert!(penitent.distance() < bot.distance() * 0.95 && penitent.grounded() > bot.grounded() * 1.15, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.

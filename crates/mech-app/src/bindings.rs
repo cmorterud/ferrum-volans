@@ -66,7 +66,7 @@ const ALL: [About; 23] = [
     one(Act::Left, "left", "Left", Board(KeyCode::KeyA)),
     one(Act::Back, "back", "Back", Board(KeyCode::KeyS)),
     one(Act::Right, "right", "Right", Board(KeyCode::KeyD)),
-    one(Act::Jump, "jump", "Jump, climb", Board(KeyCode::Space)),
+    one(Act::Jump, "jump", "Burst up, climb", Board(KeyCode::Space)),
     one(Act::Dash, "dash", "Dash", Board(KeyCode::ShiftLeft)),
     one(Act::Afterburner, "afterburner", "Afterburner", Board(KeyCode::KeyE)),
     one(Act::Hover, "hover", "Hover", Board(KeyCode::KeyC)),

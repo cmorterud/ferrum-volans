@@ -22,7 +22,7 @@ struct Card;
 struct Line(usize);
 
 /// How many there are.
-const LINES: usize = 4;
+const LINES: usize = 5;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, show.in_set(Draw::Hud));
@@ -62,6 +62,7 @@ fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
         Some(does) => format!("{core}: core, {does}."),
         None => "This mech has no core. The hangar has three to pick from.".into(),
     };
+    let (dash, up) = (key(Act::Dash, "LT"), key(Act::Jump, "LB"));
     [
         (format!("Tap {nerve}: reprisal. Spears go for whoever is ahead."), mech.nerve_ready()),
         (
@@ -72,6 +73,7 @@ fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
             sim.world.can_commit(PLAYER) || mech.commit.poised,
         ),
         (core, mech.core_ready()),
+        (format!("{dash}: dash. Forward goes where you look, up or down too. Tap {up} to burst up, hold it to climb."), false),
         ("The target never attacks. Pause to have it move or stand still.".into(), false),
     ]
 }

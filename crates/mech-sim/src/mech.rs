@@ -893,8 +893,7 @@ impl Mech {
     fn build_thrust(&mut self, pushed: bool, free: bool, tuning: &Tuning) {
         /// How long thrust takes to die away.
         const FADE: Fp = Fp::lit("0.25");
-        let pushing =
-            self.boosting && !self.gliding && (free || !self.burnout) && self.stagger_ticks == 0 && pushed;
+        let pushing = self.boosting && !self.gliding && (free || !self.burnout) && self.stagger_ticks == 0 && pushed;
         let (target, seconds) = if pushing { (Fp::ONE, tuning.boost_spool) } else { (Fp::ZERO, FADE) };
         self.thrust = approach(self.thrust, target, Fp::ONE / i32::from(ticks(seconds).max(1)));
     }

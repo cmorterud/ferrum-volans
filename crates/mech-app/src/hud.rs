@@ -118,7 +118,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     let (ahead, up, down) = if in_space {
         ("fly, and forward is where you look", "straight up", "straight down")
     } else {
-        ("move", "jump, hold to climb", "hover on and off, in the air")
+        ("move", "burst up, hold to climb", "hover on and off, in the air")
     };
     let mut lines: Vec<String> = Vec::new();
     let mut line = |keys: &str, does: &str| lines.push(format!("{keys:<24} {does}"));
@@ -144,7 +144,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     }
     line(&of(Act::Jump, "LB or A"), up);
     line(&of(Act::Hover, "B"), down);
-    line(&of(Act::Dash, "LT"), "dash, hold to keep burning and steer it");
+    line(&of(Act::Dash, "LT"), "dash where you look, hold to keep burning");
     line("", "it throws your aim off");
     line(&of(Act::Afterburner, "RB"), "hold to charge the afterburner, let go to launch");
     line("", "just as it is full: a burst. Also in a dash");

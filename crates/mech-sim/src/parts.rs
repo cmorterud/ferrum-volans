@@ -545,13 +545,7 @@ pub static ITEMS: &[Item] = &[
         ("thunderhead", "Thunderhead"),
         25,
         "Fins that burst open with the afterburner: it steers in it as others do in a dash, but it is slow off the mark",
-        changes![
-            burn_turn * "2.2",
-            burn_speed * "1.1",
-            burn_accel * "1.2",
-            boost_spool * "1.5",
-            boost_accel * "0.9",
-        ],
+        changes![burn_turn * "2.2", burn_speed * "1.1", burn_accel * "1.2", boost_spool * "1.5", boost_accel * "0.9",],
     ),
     part(
         Fits::Engines,
@@ -644,12 +638,7 @@ pub static ITEMS: &[Item] = &[
         ("regalia", "Regalia"),
         21,
         "Two slim engines between tall plates. They fill the tank quickly on the move, but they never hurry a dash or a launch",
-        changes![
-            regen_boost * "1.2",
-            boost_accel * "1.1",
-            quick_speed * "0.95",
-            burn_charge_time * "1.15"
-        ],
+        changes![regen_boost * "1.2", boost_accel * "1.1", quick_speed * "0.95", burn_charge_time * "1.15"],
     ),
     part(
         Fits::Engines,

@@ -89,6 +89,16 @@ fn dodging_at(ticks_out: f64) -> impl FnMut(&World, u32) -> Input {
     }
 }
 
+/// The same with a burst straight up.
+fn rising_at(ticks_out: f64) -> impl FnMut(&World, u32) -> Input {
+    let mut dodge = dodging_at(ticks_out);
+    move |world, since| {
+        let input = dodge(world, since);
+        let up = input.buttons.has(Buttons::QUICK_BOOST);
+        Input { buttons: if up { Buttons::JUMP } else { Buttons::default() }, ..input }
+    }
+}
+
 /// Dashes when the first missile is this many ticks away and holds it: straight on, or pushed another way after
 /// `turns` more ticks.
 fn dash_from(ticks_out: f64, turns: u32, then: (i8, i8)) -> impl FnMut(&World, u32) -> Input {
@@ -487,6 +497,10 @@ fn dodge_table() {
                     print!("turn {turn} speed {speed} gap {gap} {apart} m: standing {stood:.2}, strafing {run:.2}, dodge at");
                     for out in [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50, 70] {
                         print!(" {out}:{:.2}", volley_with(apart, Buttons::SHOULDERS, set, dodging_at(f64::from(out))));
+                    }
+                    print!("\n{:>60}", "burst up at");
+                    for out in [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50, 70] {
+                        print!(" {out}:{:.2}", volley_with(apart, Buttons::SHOULDERS, set, rising_at(f64::from(out))));
                     }
                     println!();
                 }

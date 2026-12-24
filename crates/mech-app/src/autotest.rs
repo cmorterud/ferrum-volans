@@ -39,7 +39,7 @@ pub fn script(at: u32) -> Input {
         800..830 => (127, 0, Buttons::QUICK_BOOST),
         // And one launched into the air.
         830..886 => (0, 0, Buttons::AFTERBURNER),
-        // Hot by now, one more dash and launch, until the engines go out.
+        // Hot by now, one more dash and launch.
         960..985 => (127, 0, Buttons::QUICK_BOOST),
         985..1021 => (127, 0, Buttons::QUICK_BOOST.with(Buttons::AFTERBURNER)),
         _ => (0, 0, Buttons::default()),

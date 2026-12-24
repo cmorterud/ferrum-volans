@@ -2,7 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Mech, Mount, Place, Projectile, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Mech, Mount, Place, Projectile, Slot, Solid, Tuning, Vec3Fp, Weapon,
+    World, fp_int,
 };
 
 /// Two mechs facing each other over open ground, `apart` metres.
@@ -147,10 +148,80 @@ fn the_cannon_leads_a_runner_and_a_quick_boost_throws_it_off() {
     }
 }
 
+/// Dashes so many ticks after the plasma has left, or before it does.
+fn dash_after_release(late: i32) -> impl FnMut(&World, u32) -> Input {
+    move |world, since| {
+        let release = mech_sim::math::ticks(world.tuning.plasma_windup) as i32;
+        let press = (release + late..release + late + 4).contains(&(since as i32));
+        facing_back(127, if press { Buttons::QUICK_BOOST } else { Buttons::default() })
+    }
+}
+
 #[test]
-fn a_plasma_volley_is_a_wall_with_gaps_in_it() {
-    let hit = volley(150, Buttons::LEFT_HAND, stand);
-    assert!((0.05..0.5).contains(&hit), "{hit} of it hit");
+fn plasma_gathers_and_a_dash_on_the_release_beats_it() {
+    for (apart, times) in [(150, 0..4), (250, 0..10), (400, 0..19)] {
+        assert_eq!(volley(apart, Buttons::LEFT_HAND, stand), 1.0, "standing at {apart} m");
+        assert_eq!(volley(apart, Buttons::LEFT_HAND, strafe), 1.0, "it leads a runner at {apart} m");
+        for late in times {
+            assert_eq!(volley(apart, Buttons::LEFT_HAND, dash_after_release(late)), 0.0, "{late} ticks after, at {apart} m");
+        }
+        // On the first glow is too early: it takes aim when it leaves.
+        assert_eq!(volley(apart, Buttons::LEFT_HAND, dash_after_release(-30)), 1.0, "a dash on the glow at {apart} m");
+    }
+}
+
+#[test]
+fn plasma_bursts_where_it_lands_and_the_great_one_reaches_further() {
+    let hurt = |item: &str, beside: i32| {
+        let mut own = Loadout::default();
+        own.set(Slot::LeftHand, item).unwrap();
+        let mut world = World::with_loadouts(Arena::flat(2_000), Tuning::default(), &[own, Loadout::default()]);
+        let (target, armor) = (world.mechs[1].position, world.mechs[1].armor);
+        world.projectiles.push(Projectile {
+            id: 9_000,
+            weapon: Weapon::Plasma,
+            mount: Slot::LeftHand.mount() as u8,
+            owner: 0,
+            target: None,
+            decoy: None,
+            committed: false,
+            position: target + Vec3Fp::ints(beside, 60, 0),
+            velocity: Vec3Fp::ints(0, -700, 0),
+            age: 5,
+            fuse: 0,
+            passed: 0,
+            upright: false,
+            power: Fp::ZERO,
+        });
+        for _ in 0..20 {
+            world.step(&[Input::default(); 2]);
+        }
+        assert!(world.projectiles.is_empty());
+        (armor - world.mechs[1].armor).to_num::<f64>()
+    };
+    let (near, far) = (hurt("breakwater", 12), hurt("breakwater", 30));
+    assert!((20.0..230.0).contains(&near) && far == 0.0, "{near} and {far}");
+    assert!((20.0..600.0).contains(&hurt("landslide", 30)));
+}
+
+#[test]
+fn somebody_whom_plasma_is_meant_for_is_warned_and_told_when_to_dodge() {
+    let mut world = duel(300);
+    let (mut gathers, mut now) = (0, 0);
+    for tick in 0..180 {
+        let trigger = if tick == 60 { Buttons::LEFT_HAND } else { Buttons::default() };
+        world.step(&[tracking(&world, trigger), facing_back(0, Buttons::default())]);
+        match world.alarm(1) {
+            Some(alarm) if alarm.now => now += 1,
+            Some(alarm) => {
+                assert!(alarm.weapon == Weapon::Plasma && now == 0);
+                gathers += 1;
+            }
+            None => {}
+        }
+        assert_eq!(world.alarm(0), None);
+    }
+    assert!((30..36).contains(&gathers) && (15..30).contains(&now), "{gathers} ticks of glow, {now} to dodge in");
 }
 
 #[test]

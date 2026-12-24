@@ -241,7 +241,7 @@ impl World {
                 continue;
             }
             let at = from + going.scaled(Fp::from_num(when.min(last)));
-            let missed = gap(&body, at) - shot.weapon.radius() - burst;
+            let missed = gap(&body, at) - self.half_width(shot) - burst;
             if missed < 0 || missed >= reach || !self.in_sight(body.middle(), body.position + at) {
                 continue;
             }

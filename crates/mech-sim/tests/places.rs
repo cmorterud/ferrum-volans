@@ -206,17 +206,17 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Shipfall), "a6c4957c2e486f35");
+    assert_eq!(after_two_minutes(Place::Shipfall), "2117727469bb584e");
 }
 
 #[test]
 fn a_fight_on_the_starship_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Headlong), "eaf9d8c421ed066b");
+    assert_eq!(after_two_minutes(Place::Headlong), "ebb525107530392d");
 }
 
 #[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Forge), "e915eb13ba01c943");
+    assert_eq!(after_two_minutes(Place::Forge), "c56e33576c170763");
 }
 
 fn after_two_minutes(place: Place) -> String {
@@ -237,7 +237,7 @@ fn a_fight_in_the_drum_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "ae257ef12a043628");
+    assert_eq!(format!("{:016x}", world.checksum()), "40735356229b4f65");
 }
 
 /// The place is part of the arena, so two worlds in different places are different.
@@ -397,7 +397,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Refinery), "d0bfe2f63f628650");
+    assert_eq!(after_two_minutes(Place::Refinery), "ad0779571fee23a8");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.
@@ -458,7 +458,7 @@ fn the_wave_burns_who_is_low_over_a_channel() {
 #[test]
 fn bots_keep_out_of_the_fire() {
     let (mut burnt, mut lost) = (Fp::ZERO, 0);
-    for seed in 0..3_u32 {
+    for seed in 0..8_u32 {
         let mut world = world(Place::Forge);
         let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
         for _ in 0..7_200 {
@@ -473,8 +473,8 @@ fn bots_keep_out_of_the_fire() {
             }
         }
     }
-    println!("{burnt} armor burnt off in six minutes, and {lost} destroyed by it");
-    assert!(burnt > 0 && burnt < 12_000 && lost < 5);
+    println!("{burnt} armor burnt off in sixteen minutes, and {lost} destroyed by it");
+    assert!(burnt > 0 && burnt < 24_000 && lost < 12);
 }
 
 /// Whoever stands in the water is struck when the ring gets there, and whoever jumps or stands on something is not.
@@ -526,5 +526,5 @@ fn a_fight_at_the_tether_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "fcf6c880ffeb09c5");
+    assert_eq!(format!("{:016x}", world.checksum()), "1bb02d472a1620cd");
 }

@@ -185,16 +185,16 @@ tuning! {
         missile_last_turn = "50", "0" ..= "720" by "5" "deg/s", "MISSILES: how fast they turn at the end. Lower is easier to dodge";
         missile_life = "6", "0.5" ..= "20" by "0.5" "s", "MISSILES: how long they fly";
         missile_blast = "10", "0" ..= "60" by "1" "m", "MISSILES: reach of a blast on a wall or the ground";
-        plasma_waves = "3", "1" ..= "12" by "1" "", "PLASMA: waves in a volley";
-        plasma_orbs = "7", "1" ..= "24" by "1" "", "PLASMA: orbs side by side in a wave";
-        plasma_spread = "3", "0" ..= "30" by "0.5" "deg", "PLASMA: from one orb to the next";
-        plasma_gap = "0.16", "0" ..= "2" by "0.02" "s", "PLASMA: from one wave to the next";
-        plasma_reload = "2.8", "0.1" ..= "30" by "0.1" "s", "PLASMA: from one volley to the next";
-        plasma_speed = "220", "10" ..= "1000" by "10" "m/s", "PLASMA: speed of the orbs";
-        plasma_damage = "70", "0" ..= "1000" by "2" "armor", "PLASMA: damage of each";
-        plasma_impact = "20", "0" ..= "500" by "1" "impact", "PLASMA: how far each goes toward a stagger";
-        plasma_push = "9", "0" ..= "200" by "1" "m/s", "PLASMA: how hard each shoves the target";
-        plasma_blast = "9", "0" ..= "60" by "1" "m", "PLASMA: reach of a blast on a wall or the ground";
+        plasma_windup = "0.5", "0" ..= "3" by "0.05" "s", "PLASMA: it gathers this long before it leaves, which is the warning";
+        plasma_reload = "2.8", "0.1" ..= "30" by "0.1" "s", "PLASMA: from one shot to the next";
+        plasma_speed = "700", "10" ..= "3000" by "20" "m/s", "PLASMA: how fast it leaves. Lower is easier to dodge";
+        plasma_size = "3", "0.5" ..= "12" by "0.5" "m", "PLASMA: half its width";
+        plasma_damage = "260", "0" ..= "2000" by "10" "armor", "PLASMA: damage";
+        plasma_melts = "400", "100" ..= "600" by "10" "% of that", "PLASMA: damage to guns, generators and whatever else is built into a place";
+        plasma_impact = "50", "0" ..= "500" by "2" "impact", "PLASMA: how far it goes toward a stagger";
+        plasma_push = "40", "0" ..= "200" by "2" "m/s", "PLASMA: how hard it shoves the target";
+        plasma_recoil = "8", "0" ..= "200" by "2" "m/s", "PLASMA: how hard a shot shoves the shooter";
+        plasma_blast = "16", "0" ..= "80" by "1" "m", "PLASMA: how far it reaches where it bursts";
         rotary_rounds = "26", "1" ..= "200" by "1" "", "ROTARY CANNON: rounds in a drum";
         rotary_gap = "0.0834", "0.0167" ..= "1" by "0.0167" "s", "ROTARY CANNON: from one round to the next";
         rotary_windup = "0.3", "0" ..= "3" by "0.05" "s", "ROTARY CANNON: how long it spins up before the first round";
@@ -321,11 +321,13 @@ tuning! {
         drone_speed = "105", "10" ..= "500" by "5" "m/s", "DRONES: top speed. A mech that is faster gets away from them";
         drone_thrust = "150", "5" ..= "1000" by "5" "m/s2", "DRONES: how hard they turn and speed up";
         drone_circle = "50", "5" ..= "200" by "1" "m", "DRONES: how far from the target they circle";
-        drone_fire = "0.25", "0.02" ..= "5" by "0.01" "s", "DRONES: from one shot of the pack to the next. They take turns";
-        drone_bolt = "420", "20" ..= "3000" by "20" "m/s", "DRONES: speed of a shot";
-        drone_spread = "2", "0" ..= "20" by "0.25" "deg", "DRONES: how far a shot strays";
-        drone_damage = "26", "0" ..= "1000" by "1" "armor", "DRONES: damage of a shot";
-        drone_impact = "3", "0" ..= "500" by "1" "impact", "DRONES: how far that goes toward a stagger";
+        drone_fire = "2.7", "0.5" ..= "20" by "0.1" "s", "DRONES: from one volley of the pack to the next";
+        drone_row = "1.1", "0" ..= "5" by "0.05" "s", "DRONES: how long before that they fly into a row and light their sights. This is the warning";
+        drone_flash = "0.3", "0" ..= "3" by "0.0167" "s", "DRONES: how long before that they flash and hold their aim. This is the time to dodge";
+        drone_bolt = "600", "20" ..= "3000" by "20" "m/s", "DRONES: speed of a shot";
+        drone_spread = "1", "0" ..= "20" by "0.25" "deg", "DRONES: how far a shot strays";
+        drone_damage = "62", "0" ..= "1000" by "1" "armor", "DRONES: damage of a shot";
+        drone_impact = "8", "0" ..= "500" by "1" "impact", "DRONES: how far that goes toward a stagger";
     }
     ward {
         ward_time = "3", "0.1" ..= "20" by "0.1" "s", "SHIELD: the longest it stays up";
@@ -678,7 +680,7 @@ tuning! {
         air_out = "7", "0.5" ..= "60" by "0.5" "s", "OUTSIDE: how long the player has to get back in";
         wreck_gap = "0.55", "0.05" ..= "20" by "0.05" "s", "WRECKAGE: from one piece to the next, at least. Up to twice that, and half of it in a gust";
         wreck_damage = "100", "0" ..= "500" by "5" "% of normal", "WRECKAGE: what being struck by it costs";
-        anchor_armor = "1400", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
+        anchor_armor = "1200", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
         ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }
     launch {

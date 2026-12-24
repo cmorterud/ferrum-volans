@@ -232,6 +232,17 @@ impl Director {
                     .fold(0.05, f32::max);
                 vec![place(Sound::CannonCharge).pitch((0.27 / cannon).clamp(0.3, 2.0))]
             }
+            // Longer and deeper than a cannon's, and it breaks off as the shot leaves.
+            EventKind::PlasmaWindup => {
+                let whole = (world.mechs[event.mech].weapons.iter().enumerate())
+                    .filter(|(mount, _)| world.mechs[event.mech].loadout.weapon(Slot::MOUNTS[*mount]) == Weapon::Plasma)
+                    .map(|(_, mount)| f32::from(mount.windup) / TICKS_PER_SECOND as f32)
+                    .fold(0.05, f32::max);
+                vec![
+                    place(Sound::CannonCharge).pitch((0.27 / whole).clamp(0.2, 2.0)).level(1.3),
+                    place(Sound::Crackle).level(0.7),
+                ]
+            }
             // The wall of a colony is as large as a hill, so it is heard all over the place.
             EventKind::WallBroke => {
                 let sounds = [(Sound::FuelTank, 0.42), (Sound::Rubble, 0.5), (Sound::Crumple, 0.36)];
@@ -629,7 +640,9 @@ impl Director {
         let threats = world.threats(self.me);
         self.dodge_wait -= seconds;
         self.next_warning -= seconds;
-        if threats.iter().any(|threat| threat.dodge_now()) || world.blade_after(self.me).is_some() {
+        let alarm = world.alarm(self.me);
+        let now = threats.iter().any(|threat| threat.dodge_now()) || alarm.is_some_and(|alarm| alarm.now);
+        if now || world.blade_after(self.me).is_some() {
             if self.dodge_wait <= 0.0 {
                 plays.push(Play::here(Sound::Dodge));
             }
@@ -641,6 +654,10 @@ impl Director {
                 plays.push(Play::here(Sound::Incoming).pitch(1.0 + 0.25 * (1.0 - soon / 2.0).max(0.0)));
                 self.next_warning = (soon * 0.24).clamp(0.07, 0.42);
             }
+        } else if alarm.is_some() && self.next_warning <= 0.0 && self.dodge_wait <= 0.0 {
+            // Even beats, until it is time.
+            plays.push(Play::here(Sound::Incoming).pitch(0.8));
+            self.next_warning = 0.16;
         }
         plays
     }

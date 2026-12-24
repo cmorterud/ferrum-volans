@@ -71,8 +71,8 @@ fn fight(mut world: World) -> String {
 fn the_old_dash_is_still_there_to_the_last_bit() {
     let mut world = colony_with_the_old_dash();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "0555bbc774bb632c");
-    assert_eq!(fight(colony_with_the_old_dash()), "78358a94f698fceb");
+    assert_eq!(format!("{:016x}", world.checksum()), "e3f297cd95fa1374");
+    assert_eq!(fight(colony_with_the_old_dash()), "f062918a70f14115");
 }
 
 /// Pins the result, so that CI on Linux, macOS and Windows proves they all agree. A change to
@@ -81,13 +81,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "18ad3ee6c8e8beb3");
+    assert_eq!(format!("{:016x}", world.checksum()), "cc1de0dbc8e87547");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "ad41bd6786a7e442");
+    assert_eq!(fight(colony()), "dc6a345143138b5a");
 }
 
 #[test]
@@ -211,6 +211,7 @@ fn moving_is_still_what_it_was_when_it_was_approved() {
 
 /// The same for a fight between two bots: where everybody is and what armor they have left.
 /// Whatever is added to the arena must leave the approved weapons and bot alone.
+/// Changed once: Cody asked for a plasma shot that charges and flies fast, in place of the slow orbs.
 #[test]
 fn fighting_is_still_what_it_was_when_it_was_approved() {
     let mut world = bare_colony();
@@ -225,5 +226,5 @@ fn fighting_is_still_what_it_was_when_it_was_approved() {
             }
         }
     }
-    assert_eq!(format!("{fight:016x}"), "007e8ce58aca9f0b");
+    assert_eq!(format!("{fight:016x}"), "7696ac8d6cbdda3f");
 }

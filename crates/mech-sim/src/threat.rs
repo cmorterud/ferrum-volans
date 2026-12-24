@@ -5,6 +5,9 @@ use crate::math::{Fp, Vec3Fp};
 use crate::units::Size;
 use crate::{Projectile, Slot, Weapon, World, fp_int};
 
+/// A bolt is no reason to tell anybody to dash before it is this near, in seconds.
+const SOON: Fp = Fp::lit("0.6");
+
 /// A quick boost shakes off missiles that have committed and are this near, in seconds.
 const DODGE: Fp = Fp::lit("0.42");
 
@@ -23,6 +26,45 @@ impl Threat {
     /// Whether now is the moment to dodge it.
     pub fn dodge_now(&self) -> bool {
         self.committed && self.seconds < DODGE
+    }
+}
+
+/// Something heavy that is about to come for a mech, or is on its way to it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Alarm {
+    pub weapon: Weapon,
+    /// It has let go, or its aim stands still: a dash gets out of the way of it now. Before that it would still follow.
+    pub now: bool,
+}
+
+impl World {
+    /// What a mech has to be warned of besides missiles: plasma that gathers for it and drones that fall into a row,
+    /// and then the moment to dodge them.
+    pub fn alarm(&self, mech: usize) -> Option<Alarm> {
+        let me = &self.mechs[mech];
+        if !me.alive() {
+            return None;
+        }
+        let (side, target) = (self.side(mech), Some(mech as u8));
+        let coming = |shot: &&Projectile| {
+            matches!(shot.weapon, Weapon::Plasma | Weapon::Drone) && self.on_course(shot, mech).is_some_and(|left| left < SOON)
+        };
+        if let Some(shot) = self.projectiles.iter().find(coming) {
+            return Some(Alarm { weapon: shot.weapon, now: true });
+        }
+        let pack = self.drones.iter().filter(|drone| drone.target == target && self.side(usize::from(drone.owner)) != side);
+        let volley = pack.filter_map(|drone| self.volley(drone)).max_by_key(|volley| *volley == crate::Volley::Flash);
+        if volley == Some(crate::Volley::Flash) {
+            return Some(Alarm { weapon: Weapon::Drone, now: true });
+        }
+        let gathers = self.mechs.iter().enumerate().any(|(index, other)| {
+            let winds = |slot: Slot| other.loadout.weapon(slot) == Weapon::Plasma && other.weapons[slot.mount()].windup > 0;
+            self.side(index) != side && other.alive() && other.lock_target == target && Slot::MOUNTS.into_iter().any(winds)
+        });
+        if gathers {
+            return Some(Alarm { weapon: Weapon::Plasma, now: false });
+        }
+        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false })
     }
 }
 

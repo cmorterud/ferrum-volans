@@ -27,6 +27,8 @@ pub struct Drive {
     pub launch: f32,
     pub hover: f32,
     pub brake: f32,
+    /// Lying on its back in the air, or leaning far back on its feet, so that the engines blow ahead under it.
+    pub recline: f32,
     pub land: f32,
     pub aim: f32,
     /// At what, and with what.
@@ -270,6 +272,44 @@ const BRAKE: &[Joint] = &[
     ("skirt_side", [0.0, 0.0, 24.0]),
     ("skirt_rear", [-20.0, 0.0, 0.0]),
     ("engine", [22.0, 0.0, 14.0]),
+];
+/// Thrown on its back, the legs up ahead out of the way of the jets.
+const RECLINE: &[Joint] = &[
+    ("pelvis", [44.0, 0.0, 0.0]),
+    ("torso", [4.0, 0.0, 0.0]),
+    ("head", [-36.0, 0.0, 0.0]),
+    ("thigh_R", [20.0, -8.0, 9.0]),
+    ("shin_R", [-34.0, 0.0, 0.0]),
+    ("foot_R", [-16.0, 0.0, 0.0]),
+    ("thigh_L", [6.0, 8.0, -10.0]),
+    ("shin_L", [-20.0, 0.0, 0.0]),
+    ("foot_L", [-22.0, 0.0, 0.0]),
+    ("upper_arm", [-26.0, 0.0, 26.0]),
+    ("forearm", [46.0, 8.0, 0.0]),
+    ("hand", [-62.0, 0.0, -14.0]),
+    ("skirt_front", [40.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 20.0]),
+    ("skirt_rear", [-4.0, 0.0, 0.0]),
+    ("engine", [6.0, 0.0, 16.0]),
+];
+/// The same on its feet, which skid along ahead of it.
+const DIG: &[Joint] = &[
+    ("pelvis", [30.0, 0.0, 0.0]),
+    ("torso", [6.0, 0.0, 0.0]),
+    ("head", [-26.0, 0.0, 0.0]),
+    ("thigh_R", [30.0, -12.0, 13.0]),
+    ("shin_R", [-56.0, 0.0, 0.0]),
+    ("foot_R", [4.0, 0.0, -10.0]),
+    ("thigh_L", [8.0, 12.0, -14.0]),
+    ("shin_L", [-46.0, 0.0, 0.0]),
+    ("foot_L", [14.0, 0.0, 12.0]),
+    ("upper_arm", [-24.0, 0.0, 28.0]),
+    ("forearm", [48.0, 8.0, 0.0]),
+    ("hand", [-54.0, 0.0, -14.0]),
+    ("skirt_front", [44.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 22.0]),
+    ("skirt_rear", [-10.0, 0.0, 0.0]),
+    ("engine", [10.0, 0.0, 16.0]),
 ];
 const LAND: &[Joint] = &[
     ("pelvis", [-10.0, 0.0, 0.0]),
@@ -892,6 +932,7 @@ impl Mech {
             (BOOST, d.boost),
             (LAUNCH, d.launch),
             (BRAKE, d.brake),
+            (if self.planted > 0.5 { DIG } else { RECLINE }, d.recline),
             (CHARGE, d.charge),
             (LAND, d.land * feet),
         ] {
@@ -1032,7 +1073,7 @@ impl Mech {
         } else {
             Footing::Ground
         };
-        Bow::toward(way, footing, d.launch.max(d.charge).clamp(0.0, 1.0)).scaled(d.aims.bends)
+        Bow::toward(way, footing, d.launch.max(d.charge).max(d.recline).clamp(0.0, 1.0)).scaled(d.aims.bends)
     }
 
     /// Its head is bowed as long as it keeps its vow, and every blow comes from the hips.
@@ -1247,6 +1288,8 @@ impl Mech {
                 // A blow with the blade comes out of the chest.
                 "torso" if (self.drive.bare > 0.5 || self.sworded) && self.drive.swing != blade::Swing::Low => (420.0, 0.8),
                 "pelvis" | "torso" | "thigh" | "shin" | "foot" if self.swears && self.drive.bout.is_struck() => (420.0, 0.85),
+                // It throws itself back: a dash is over before it would get there otherwise.
+                "pelvis" | "torso" if self.drive.recline > 0.6 => (330.0, 0.74),
                 "pelvis" | "torso" => (62.0, 0.72),
                 // Legs that walk have to keep up with the ground.
                 "thigh" | "shin" | "foot" if self.drive.walk > 0.5 => (900.0, 0.9),
@@ -1422,7 +1465,8 @@ impl Mech {
         let want = self.drive.exhaust.map_or(Vec3::ZERO, |to| {
             let side = if left { -1.0 } else { 1.0 };
             // Past the hips on either side, so that what they blow goes by the mech and not over its sights.
-            let to = (to + self.turn * Vec3::X * side * 0.6 * self.drive.astern).normalize_or(way);
+            let past = 0.6 * self.drive.astern + 0.22 * self.drive.recline;
+            let to = (to + self.turn * Vec3::X * side * past).normalize_or(way);
             let chest = self.nodes[i].parent.map_or(self.turn, |p| self.nodes[p].world.to_scale_rotation_translation().1);
             // The way its end goes, as the chest sees it.
             let goes = chest.inverse() * (to - way * way.dot(to)).normalize_or_zero();
@@ -2504,5 +2548,23 @@ mod tests {
         }
         let [right, left] = [0, 1].map(|i| m.exhausts()[i].1.angle_between(at_rest[i]));
         assert!((right - OUT).abs() < 0.1 && (left - IN).abs() < 0.1, "{right} {left}");
+    }
+
+    #[test]
+    fn lying_back_it_blows_ahead_of_itself() {
+        let ahead = |recline: f32, grounded: bool| {
+            let mut m = figure();
+            m.grounded = grounded;
+            m.drive = Drive { recline, exhaust: Some(Vec3::new(0.0, -0.5, -0.9).normalize()), ..default() };
+            for _ in 0..120 {
+                m.step(1.0 / 60.0);
+            }
+            m.exhausts().map(|(_, way, _)| -way.z)
+        };
+        for grounded in [true, false] {
+            for (stands, lies) in ahead(0.0, grounded).into_iter().zip(ahead(1.0, grounded)) {
+                assert!(lies > 0.7 && lies > stands + 0.2, "{stands} {lies}, grounded: {grounded}");
+            }
+        }
     }
 }

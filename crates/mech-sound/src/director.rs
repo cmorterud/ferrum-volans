@@ -390,6 +390,9 @@ impl Director {
             EventKind::NearMiss { .. } => Vec::new(),
             EventKind::NerveFull => only_mine(Sound::Nerve),
             EventKind::Reprisal => vec![place(Sound::Reprisal)],
+            // Time holds its breath, and then the engines catch all at once.
+            EventKind::Poised => only_mine(Sound::Hush),
+            EventKind::Committed { .. } => vec![place(Sound::Launch).pitch(1.25), place(Sound::QuickBoost).pitch(0.75)],
             EventKind::Rammed { other, at, .. } => {
                 // A light one gives way.
                 let whole = world.is_mech(other);
@@ -903,6 +906,8 @@ fn engine(world: &World, index: usize) -> EngineLevel {
         (0.6 + 0.4 * float(mech.charge)) * (left / 0.25).min(1.0)
     } else if mech.dash_ticks > 0 {
         HELD_DASH.max(0.95 * float(world.burns_astern(index)))
+    } else if mech.commit.runs() {
+        1.0
     } else {
         0.0
     };

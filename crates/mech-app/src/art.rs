@@ -587,7 +587,7 @@ impl Act {
         let thrust: f32 = mech.thrust.to_num();
         let charge: f32 = if mech.charging { mech.charge.to_num() } else { 0.0 };
         let burning = mech.burn_ticks > 0;
-        let quick = mech.dashing();
+        let quick = mech.dashing() || mech.commit.runs();
         let free = !burning && !mech.braced();
         let on_deck = mech.grounded && free;
         let stroll = pace.walk;

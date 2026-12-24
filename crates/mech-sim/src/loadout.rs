@@ -126,7 +126,7 @@ impl Slot {
     }
 
     /// The button that fires it.
-    pub(crate) fn button(self) -> Buttons {
+    pub fn button(self) -> Buttons {
         [Buttons::RIGHT_HAND, Buttons::SHOULDERS, Buttons::LEFT_HAND][self.mount()]
     }
 }

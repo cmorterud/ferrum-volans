@@ -2,6 +2,7 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
+use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::entrance;
 use crate::halyard;
@@ -53,6 +54,8 @@ const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// `CLOSE_UP` in a duel of blades between walls and where the wind makes everybody take cover: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
+/// Meters that it goes back and up while a move is being decided on.
+const LIFTS: Vec2 = Vec2::new(30.0, 20.0);
 
 #[derive(Component)]
 pub struct ChaseCamera;
@@ -119,7 +122,7 @@ fn follow(
     controls: Res<Controls>,
     sim: Res<Sim>,
     all_shown: Res<Shown>,
-    descent: Res<Descent>,
+    (descent, plan): (Res<Descent>, Res<Plan>),
     mut happened: MessageReader<Happened>,
     mut chase: ResMut<Chase>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
@@ -214,6 +217,7 @@ fn follow(
             // A shot that goes by is felt, the nearer the more.
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
             EventKind::Reprisal => chase.trauma += 0.5,
+            EventKind::Committed { .. } => chase.trauma += 0.7,
             EventKind::Launched { weapon: Weapon::Spear, .. } => chase.trauma += 0.07,
             EventKind::Slammed { .. } => chase.trauma += 1.0,
             EventKind::Rammed { other, .. } => chase.trauma += if sim.world.is_mech(other) { 1.0 } else { 0.4 },
@@ -374,6 +378,8 @@ fn follow(
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
             + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back) * share;
+        // Up and back, to look down on a move that is being decided on.
+        at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;
         at.y = at.y.max(floor + CLEAR);
         at
     };

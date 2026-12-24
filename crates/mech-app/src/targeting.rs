@@ -189,6 +189,10 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
             EventKind::Hit { by: PLAYER, .. } | EventKind::Singed { by: PLAYER, .. } | EventKind::Blasted { by: PLAYER, .. } => {
                 feedback.hit = 0.16
             }
+            // Whoever cuts what feeds the guns puts out one after another, and has no need of a mark over the cut.
+            EventKind::Destroyed { by: PLAYER }
+                if event.mech >= sim.world.first_fixture()
+                    && sim.world.rend().is_some_and(|rend| rend.drags[PLAYER].is_some()) => {}
             EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER } => feedback.killed = 0.9,
             _ => {}
         }

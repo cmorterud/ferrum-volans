@@ -1,14 +1,15 @@
-//! Holes that heavy weapons blast into buildings. An experiment: nothing breaks unless [`World::walls_break`] is set.
+//! Holes that weapons blast into buildings, where [`Ruins::breaks`] says so.
 //!
 //! A building is a box, and a hole is a smaller box taken out of it. What is left is again boxes, at most six, so
 //! everything else goes on as before: what flies, walks or looks for a way asks the same list of solids. The
-//! ground never breaks, and neither do low steps, nor ice.
+//! ground never breaks, and neither do low steps, nor ice. What nothing holds up any more comes down: see collapse.rs.
 
 use crate::arena::{Arena, Solid, Stuff};
+use crate::collapse::Falling;
 use crate::combat::Weapon;
-use crate::math::{Fp, Vec3Fp, fp_int};
+use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
 use crate::mech::HEIGHT;
-use crate::world::{EventKind, World};
+use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
 
 /// Blocks no higher than this are part of the ground.
@@ -18,15 +19,51 @@ const SLIVER: Fp = fp_int(3);
 /// After so many the rest of the buildings hold. It bounds how many boxes there can ever be.
 const MOST: usize = 60;
 
+/// Shots that land no further apart than this wear out the same place.
+const SAME: Fp = fp_int(9);
+/// So many worn places are kept, and the oldest are forgotten.
+const WORN: usize = 24;
+
+/// What has become of an arena's buildings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ruins {
+    /// Whether they break at all.
+    pub breaks: bool,
+    /// Every hole so far. Once there is one, the world's arena is no longer the one that it began with.
+    pub holes: Vec<Solid>,
+    /// What came loose and has not landed yet.
+    pub falling: Vec<Falling>,
+    /// Places that have been hit, but not enough yet, and the damage there.
+    worn: Vec<(Vec3Fp, Fp)>,
+    /// The solids as they were when all was whole. Empty until something breaks.
+    pub(crate) buildings: Arc<[Solid]>,
+}
+
+impl Ruins {
+    pub(crate) fn add_to(&self, sum: &mut Checksum) {
+        for Solid { min, max } in &self.holes {
+            sum.vec3(*min);
+            sum.vec3(*max);
+        }
+        for (at, damage) in &self.worn {
+            sum.vec3(*at);
+            sum.fp(*damage);
+        }
+        self.falling.iter().for_each(|falling| falling.add_to(sum));
+    }
+}
+
 impl Weapon {
-    /// Half the size of the hole that it blasts, across and along the way it goes.
-    fn breaks(self) -> Option<(i32, i32)> {
+    /// Half the size of the hole that it blasts, across and along the way it goes, and how much more than its damage
+    /// it does to a wall.
+    fn breaks(self) -> (i32, i32, i32) {
         match self {
-            Self::Shell => Some((7, 9)),
-            Self::Mortar => Some((8, 8)),
-            // Large enough for a mech to go through.
-            Self::Beam => Some((11, 11)),
-            _ => None,
+            // Each of these is a hole by itself.
+            Self::Shell => (7, 9, 4),
+            Self::Mortar => (8, 8, 4),
+            // Large enough for a mech to go through, after half a second or so.
+            Self::Beam | Self::Coil => (11, 11, 4),
+            _ => (6, 7, 1),
         }
     }
 }
@@ -74,7 +111,12 @@ fn meet(a: &Solid, b: &Solid) -> bool {
 impl Arena {
     /// Whether a blast can take something out of this block.
     fn gives_way(&self, index: usize) -> bool {
-        self.stuff(index) == Stuff::Metal && self.solids[index].max.y > LOW
+        self.stuff(index) == Stuff::Metal && self.breaks(&self.solids[index])
+    }
+
+    /// Whether this is a building, and not a part of the ground.
+    pub(crate) fn breaks(&self, solid: &Solid) -> bool {
+        solid.max.y > LOW
     }
 
     /// The same arena with a hole in whatever it goes through.
@@ -88,9 +130,14 @@ impl Arena {
 }
 
 impl World {
-    /// Blasts a hole where something heavy went into a wall, and says so.
-    pub(crate) fn break_wall(&mut self, by: usize, weapon: Weapon, at: Vec3Fp, way: Vec3Fp) {
-        let Some((wide, deep)) = weapon.breaks().filter(|_| self.walls_break && self.holes.len() < MOST) else { return };
+    /// Something struck a wall with so much damage. One heavy shot blasts a hole there, and lighter ones do once enough of them
+    /// have landed in the same place.
+    pub(crate) fn break_wall(&mut self, by: usize, weapon: Weapon, damage: Fp, at: Vec3Fp, way: Vec3Fp) {
+        // Those of light mechs are far too many, and too light.
+        if !self.ruins.breaks || self.ruins.holes.len() >= MOST || !self.is_mech(by) || damage <= 0 {
+            return;
+        }
+        let (wide, deep, more) = weapon.breaks();
         let way = way.normalized();
         // A step into the wall, to know which one it is.
         let inside = at + way.scaled(Fp::ONE / 2);
@@ -100,6 +147,28 @@ impl World {
         else {
             return;
         };
+        // In quarters, or a large enough hit would not fit.
+        let (hit, armor) = (damage / 4 * more, self.tuning.wall_armor / 4);
+        let near = |(place, _): &(Vec3Fp, Fp)| {
+            let away = *place - at;
+            away.x.abs().max(away.y.abs()).max(away.z.abs()) < SAME && away.length_squared() < wide_mul(SAME, SAME)
+        };
+        let worn = &mut self.ruins.worn;
+        let known = worn.iter().position(near);
+        let so_far = hit + known.map_or(Fp::ZERO, |known| worn[known].1);
+        if so_far < armor {
+            match known {
+                Some(known) => worn[known].1 = so_far,
+                None => {
+                    if worn.len() == WORN {
+                        worn.remove(0);
+                    }
+                    worn.push((at, so_far));
+                }
+            }
+            return;
+        }
+        worn.retain(|one| !near(one));
         let block = self.arena.solids[struck];
         // Along the axis that it went in by, more or less.
         let along = way.x.abs() > way.z.abs();
@@ -129,9 +198,17 @@ impl World {
             }
         }
         let hole = Solid { min, max };
-        self.arena = Arc::new(Arena::clone(&self.arena).with_hole(&hole));
-        self.holes.push(hole);
+        if self.ruins.buildings.is_empty() {
+            self.ruins.buildings = self.arena.solids.iter().copied().collect();
+        }
+        self.take_out(&hole);
+        self.ruins.holes.push(hole);
         self.tell(by, EventKind::WallBroken { hole, way });
+        self.undermine(by, way);
+    }
+
+    pub(crate) fn take_out(&mut self, hole: &Solid) {
+        self.arena = Arc::new(Arena::clone(&self.arena).with_hole(hole));
     }
 }
 
@@ -182,13 +259,13 @@ mod tests {
         let before = far(&world);
         assert!((758..=760).contains(&before), "{before}");
         let at = Vec3Fp::ints(700, 10, 760);
-        world.break_wall(0, Weapon::Shell, at, way);
+        world.break_wall(0, Weapon::Shell, fp_int(300), at, way);
         assert_eq!(far(&world), before, "nothing breaks unless it is asked for");
-        world.walls_break = true;
+        world.ruins.breaks = true;
         let sum = world.checksum();
-        world.break_wall(0, Weapon::Rotary, at, way);
-        assert_eq!((far(&world), world.checksum()), (before, sum), "nor by a light weapon");
-        world.break_wall(0, Weapon::Shell, at, way);
+        world.break_wall(0, Weapon::Rotary, fp_int(44), at, way);
+        assert_eq!(far(&world), before, "nor by a light round");
+        world.break_wall(0, Weapon::Shell, fp_int(300), at, way);
         assert!(far(&world) < before - 14, "{}", far(&world));
         assert_ne!(world.checksum(), sum);
         // Down to the ground and no further.
@@ -196,7 +273,7 @@ mod tests {
         assert_eq!(below, (Fp::ONE / 2, None));
         let ground = Vec3Fp::ints(0, 0, 0);
         let solids = world.arena.solids.len();
-        world.break_wall(0, Weapon::Shell, ground, Vec3Fp::ints(0, -1, 0));
+        world.break_wall(0, Weapon::Shell, fp_int(300), ground, Vec3Fp::ints(0, -1, 0));
         assert_eq!(world.arena.solids.len(), solids, "the ground holds");
     }
 
@@ -205,7 +282,7 @@ mod tests {
     #[ignore = "it measures"]
     fn what_a_hole_costs() {
         let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
-        world.walls_break = true;
+        world.ruins.breaks = true;
         let blocks: Vec<Solid> =
             world.arena.solids.iter().copied().filter(|solid| solid.max.y > fp_int(40) && solid.min.y == 0).collect();
         #[allow(clippy::disallowed_types, clippy::disallowed_methods)]
@@ -213,11 +290,11 @@ mod tests {
         let (before, from) = (world.arena.solids.len(), now());
         for block in blocks.iter().cycle().take(MOST) {
             let at = block.middle()
-                + Vec3Fp::new(Fp::ZERO, Fp::from_num(world.holes.len() as i32 % 20), (block.max.z - block.min.z) / 2);
-            world.break_wall(0, Weapon::Shell, at, Vec3Fp::ints(0, 0, -1));
+                + Vec3Fp::new(Fp::ZERO, Fp::from_num(world.ruins.holes.len() as i32 % 20), (block.max.z - block.min.z) / 2);
+            world.break_wall(0, Weapon::Shell, fp_int(300), at, Vec3Fp::ints(0, 0, -1));
         }
         let took = from.elapsed();
-        println!("{} holes: {took:?} in all, {before} boxes became {}", world.holes.len(), world.arena.solids.len());
+        println!("{} holes: {took:?} in all, {before} boxes became {}", world.ruins.holes.len(), world.arena.solids.len());
         for (name, world) in [("whole", World::new(Place::Colony.arena(), Tuning::default(), 2)), ("holed", world)] {
             let mut world = world;
             let mut bots: Vec<_> = [1, 2].map(|seed| crate::Bot::new(seed, 0)).into();

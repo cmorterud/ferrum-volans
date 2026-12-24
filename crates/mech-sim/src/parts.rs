@@ -129,6 +129,13 @@ pub static ITEMS: &[Item] = &[
         "A pale mask under an iron crown, and one level slit to look through. It doesn't flinch, and has you sooner than you would like",
         changes![lock_time * "0.8", lock_range * "1.15", stagger_limit * "1.05", lock_cone * "0.85"],
     ),
+    part(
+        Fits::Head,
+        ("cowl", "Cowl"),
+        6,
+        "A bowed head under an iron hood. It sees what is right before it and nothing else, and no blow makes it look up",
+        changes![stagger_limit * "1.15", lock_cone * "0.75", lock_time * "0.95"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -236,6 +243,13 @@ pub static ITEMS: &[Item] = &[
         "A breastplate like the bow of a ship over a narrow frame: hits slide off it to both sides, and it stands back up at once",
         changes![armor_max * "1.05", stagger_limit * "1.08", stagger_time * "0.7", energy_max * "0.95"],
     ),
+    part(
+        Fits::Torso,
+        ("sackcloth", "Sackcloth"),
+        34,
+        "Plain plates laid over one another like a coat that is never taken off. It has been hit before",
+        changes![armor_max * "1.18", stagger_limit * "1.15", regen_ground * "0.9", energy_max * "0.95"],
+    ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
     part(
@@ -342,6 +356,20 @@ pub static ITEMS: &[Item] = &[
             quill_few_reload * "0.92",
             missile_reload * "0.92",
             turn_speed * "1.1"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("penance", "Penance"),
+        17,
+        "Arms that have carried something heavy for a long time. A greatsword is up sooner in them, and a blade reaches further",
+        changes![
+            sword_windup * "0.85",
+            sword_reload * "0.88",
+            lunge_reach * "1.1",
+            hammer_draw * "0.9",
+            armor_max * "1.03",
+            turn_speed * "0.9"
         ],
     ),
     //
@@ -495,6 +523,20 @@ pub static ITEMS: &[Item] = &[
         "The legs of somebody who has never had to hurry: long, level strides that cover ground, and a poor jump",
         changes![walk_speed * "2.2", walk_accel * "1.3", boost_speed * "1.04", heavy_landing * "1.3", jump_speed * "0.85"],
     ),
+    part(
+        Fits::Legs,
+        ("pilgrim", "Pilgrim"),
+        33,
+        "Heavy feet under the skirts of a coat. They have come a long way on the ground, and nothing stops them on it",
+        changes![
+            walk_speed * "1.6",
+            walk_accel * "1.4",
+            armor_max * "1.05",
+            stagger_limit * "1.15",
+            boost_speed * "0.96",
+            climb_speed * "0.88"
+        ],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -610,6 +652,20 @@ pub static ITEMS: &[Item] = &[
             boost_accel * "1.1",
             quick_speed * "0.95",
             burn_charge_time * "1.15"
+        ],
+    ),
+    part(
+        Fits::Engines,
+        ("censer", "Censer"),
+        20,
+        "Two slow fires behind iron lattice. They smoulder, and give all they have straight ahead: a dash that goes on and on",
+        changes![
+            dash_speed * "1.1",
+            dash_drain * "0.8",
+            dash_turn * "0.75",
+            boost_accel * "1.1",
+            quick_cooldown * "1.15",
+            climb_drain * "1.15"
         ],
     ),
     //
@@ -743,6 +799,14 @@ pub static ITEMS: &[Item] = &[
          trigger sends four, two from each side, and sooner. The way out is toward you or away",
         &[],
     ),
+    great_weapon(
+        (Weapon::Greatsword, Weapon::Greatsword),
+        ("vow", "Vow"),
+        22,
+        "A slab of a sword as long as its mech. You go along with every blow. One trigger sweeps it level, through everybody before you and \
+         beside you: they have to jump. The other brings it down, and the ground splits and runs on ahead: they have to step aside",
+        &[],
+    ),
     weapon(
         Weapon::Ward,
         ("floodgate", "Floodgate"),
@@ -814,6 +878,20 @@ pub static ITEMS: &[Item] = &[
         12,
         "Siege mortars: eight great shells fall on places that are marked a moment before",
         &[],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("litany", "Litany"),
+        11,
+        "Three bells on each shoulder. They toll one after another, slowly, and what falls after each is heavy",
+        changes![
+            mortar_count + "-2",
+            mortar_gap * "2.6",
+            mortar_damage * "1.5",
+            mortar_impact * "1.2",
+            mortar_blast * "1.15",
+            mortar_scatter * "0.5"
+        ],
     ),
     weapon(
         Weapon::Drone,

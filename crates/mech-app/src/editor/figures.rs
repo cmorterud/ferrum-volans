@@ -457,6 +457,16 @@ impl Volley {
                 own.harpoon_windup,
                 own.harpoon_recoil,
             ),
+            // The left trigger is the blow from overhead, without the split that runs on from there.
+            Weapon::Greatsword => (
+                1.0,
+                if few { own.sword_cleave } else { own.sword_damage },
+                own.sword_impact,
+                own.sword_windup + own.sword_reload,
+                Fp::ZERO,
+                own.sword_windup,
+                Fp::ZERO,
+            ),
             // The left trigger sends only a few, and sooner.
             Weapon::Quill if few => (
                 whole(own.quill_few),
@@ -678,9 +688,12 @@ mod tests {
                     let shell = |kind| {
                         matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
                     };
+                    // The split in the ground belongs to the blow.
+                    let split = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Greatsword, .. });
                     // What was thrown up comes down later, a shell is counted by what is in it, and a pack by its drones.
                     let counts = |kind| {
                         !shell(kind)
+                            && !split(kind)
                             && matches!(
                                 kind,
                                 EventKind::Launched { .. }
@@ -690,6 +703,7 @@ mod tests {
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }
                                     | EventKind::Hammered { .. }
+                                    | EventKind::Reaped { .. }
                                     | EventKind::Stung { .. }
                                     | EventKind::LampSent { .. }
                             )

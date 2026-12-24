@@ -80,10 +80,20 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Sting => ("STORM", "storm, hold", Color::srgb(0.75, 0.65, 1.0)),
         Weapon::Crescent => ("SWORD", "flying cuts, hold", Color::srgb(1.0, 0.72, 0.4)),
         Weapon::Harpoon => ("HARPOON", "harpoon, hold", Color::srgb(1.0, 0.82, 0.45)),
+        Weapon::Greatsword => ("GREATSWORD", "greatsword", Color::srgb(1.0, 0.5, 0.25)),
         Weapon::Quill => ("NEEDLES", "fan of needles", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
+    }
+}
+
+/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways.
+fn named(weapon: Weapon, slot: Slot) -> &'static str {
+    match (weapon, slot) {
+        (Weapon::Greatsword, Slot::RightHand) => "SWEEP",
+        (Weapon::Greatsword, _) => "CLEAVE",
+        _ => label(weapon).0,
     }
 }
 
@@ -157,7 +167,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
-            let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));
+            let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
             let (full, color) = match weapon {
@@ -218,6 +228,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 }
                 Weapon::Quill if slot == Slot::LeftHand => (loaded(state.wait, own.quill_few_reload), color),
                 Weapon::Quill => (loaded(state.wait, own.quill_reload), color),
+                // White from when it is raised until it has struck.
+                Weapon::Greatsword if state.windup > 0 || state.left > 0 => {
+                    (share(seconds(state.windup), own.sword_windup), Color::WHITE)
+                }
+                Weapon::Greatsword => (loaded(state.wait, own.sword_reload), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
@@ -545,13 +560,13 @@ mod tests {
                 own.set(slot, item.id).unwrap();
                 let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
                 for slot in Slot::MOUNTS {
-                    let name = label(sim.player().loadout.weapon(slot)).0;
+                    let name = named(sim.player().loadout.weapon(slot), slot);
                     assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
                 }
                 // A weapon for both hands is another one in each.
                 if let (Some(right), Some(left)) = (item.fires, item.also_fires) {
                     let names = [Slot::RightHand, Slot::LeftHand].map(|slot| entry(&sim, Spot::Arm(slot), keys()).unwrap().name);
-                    assert_eq!(names, [label(right).0, label(left).0], "{}", item.id);
+                    assert_eq!(names, [named(right, Slot::RightHand), named(left, Slot::LeftHand)], "{}", item.id);
                 }
             }
         }

@@ -68,6 +68,8 @@ pub enum Weapon {
     Lure,
     /// Needles that open as a fan round their target and close in: see [`World::bristle`].
     Quill,
+    /// A sword in both hands, and the split in the ground that runs on from one of its blows: see [`World::wield`].
+    Greatsword,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +119,7 @@ impl Weapon {
             | Self::Sting
             | Self::Lure => Fp::ONE,
             Self::Coil => fp_int(6),
+            Self::Greatsword => fp_int(7),
             Self::Ward => fp_int(10),
             Self::Cluster
             | Self::Rail
@@ -142,6 +145,7 @@ impl Weapon {
             Self::Harpoon => fp_int(240),
             Self::Lure => fp_int(350),
             Self::Quill => fp_int(330),
+            Self::Greatsword => fp_int(180),
             Self::Fan => fp_int(300),
             Self::Rocket | Self::Spear => fp_int(420),
             Self::Plasma => fp_int(600),
@@ -186,7 +190,7 @@ impl Weapon {
             | Self::Lure => 0,
             Self::Drone => 60,
             // That is up to its fuse.
-            Self::Crescent | Self::Harpoon | Self::Quill => u16::MAX,
+            Self::Crescent | Self::Harpoon | Self::Quill | Self::Greatsword => u16::MAX,
             Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
             Self::Rocket => 150,
@@ -223,6 +227,7 @@ impl Weapon {
             Self::Harpoon => (tuning.harpoon_damage, tuning.harpoon_impact, Fp::ZERO, Fp::ZERO),
             Self::Lure => (tuning.lure_damage, tuning.lure_impact, tuning.lure_push, tuning.lure_blast),
             Self::Quill => (tuning.quill_damage, tuning.quill_impact, tuning.quill_push, Fp::ZERO),
+            Self::Greatsword => (tuning.sword_rift, tuning.sword_impact / 2, tuning.sword_push / 2, Fp::ZERO),
             Self::Hammer => (tuning.hammer_damage, tuning.hammer_impact, tuning.hammer_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
@@ -287,6 +292,7 @@ impl World {
         for (index, input) in inputs.iter().enumerate() {
             self.wear_off(index);
             if self.mechs[index].alive() {
+                self.keep_the_vow(index);
                 self.work_visor(index);
                 self.lock_on(index, presses.switches[index]);
                 self.run_core(index, presses.cores[index]);
@@ -513,9 +519,13 @@ impl World {
     fn shoot(&mut self, index: usize, input: Input) {
         let input = if index == 0 { self.great_shot(input) } else { input };
         if self.mechs[index].stagger_ticks > 0 {
+            self.drop_blows(index);
             return;
         }
         self.lower_sights(index);
+        if self.draws(index) {
+            return;
+        }
         for slot in Slot::MOUNTS {
             let pulled = input.buttons.has(slot.button());
             match self.mechs[index].loadout.weapon(slot) {
@@ -528,6 +538,7 @@ impl World {
                 Weapon::Crescent => self.carve(index, slot, pulled),
                 Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
                 Weapon::Quill => self.bristle(index, slot, pulled),
+                Weapon::Greatsword => self.wield(index, slot, pulled),
                 Weapon::Lure => {
                     let reload = self.rigs[index].weapons[slot.mount()].lure_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::send_lamp);
@@ -825,6 +836,7 @@ impl World {
                 | Weapon::Drone
                 | Weapon::Lure
                 | Weapon::Quill
+                | Weapon::Greatsword
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
                 Weapon::Crescent => Some(own.crescent_speed),
@@ -891,6 +903,9 @@ impl World {
             }
             if projectile.weapon == Weapon::Quill {
                 self.guide_quill(projectile);
+            }
+            if projectile.weapon == Weapon::Greatsword {
+                self.guide_rift(projectile);
             }
             if projectile.weapon == Weapon::Bomblet && self.arena.space.is_none() {
                 projectile.velocity.y -= per_tick(BOMBLET_FALL);
@@ -1174,6 +1189,7 @@ impl World {
         let duel =
             if self.blades_only() { Some(self.in_a_duel(victim, by, damage)) } else { self.on_the_station(victim, damage) };
         let only_blades = self.blades_only();
+        let through = self.past_the_sword(victim, push);
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
             return;
@@ -1182,7 +1198,7 @@ impl World {
         let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
         let damage = if mech.blade.open() && !only_blades { mul(damage, tuning.blade_weak / 100) } else { damage };
         let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
-        let damage = mech.softened(damage, push, &tuning);
+        let damage = mul(mech.softened(damage, push, &tuning), through);
         let taken = damage.min(mech.armor - kept);
         mech.armor -= taken;
         if victim == 0 && impact > 0 {

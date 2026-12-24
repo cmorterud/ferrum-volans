@@ -3,7 +3,7 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -82,6 +82,8 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Lure => (Sound::Release, Sound::BigBlast),
         // Fourteen of them in a tenth of a second, up a scale.
         Weapon::Quill => (Sound::Sting, Sound::Round),
+        // What leaves it is the split in the ground.
+        Weapon::Greatsword => (Sound::Rubble, Sound::Crumple),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -116,6 +118,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Harpoon => tuning.harpoon_damage,
             Weapon::Lure => tuning.lure_damage,
             Weapon::Quill => tuning.quill_damage,
+            Weapon::Greatsword => tuning.sword_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
@@ -324,6 +327,10 @@ impl Director {
                         let rustle = [(Sound::Whip, 1.0, 0.5), (Sound::GatesOpen, 0.6, 1.8), (Sound::Crackle, 0.6, 0.7)];
                         return rustle.map(|(sound, level, pitch)| place(sound).level(level).pitch(pitch)).into();
                     }
+                    // A great weight is lifted, slowly, and something like a bell is struck far off.
+                    Weapon::Greatsword => {
+                        return vec![place(Sound::GatesOpen).level(0.8).pitch(0.6), place(Sound::Clash).level(0.55).pitch(0.36)];
+                    }
                     // The slug rams home, the shutters snap open, the tubes are uncovered, and all of them hum before they go off.
                     Weapon::Shell => return vec![place(Sound::GatesOpen).pitch(0.75), place(Sound::CannonCharge).pitch(0.55)],
                     Weapon::Scatter => return vec![place(Sound::GatesOpen).pitch(1.5), place(Sound::CannonCharge).pitch(0.9)],
@@ -350,6 +357,27 @@ impl Director {
                     place(Sound::Rail).level(0.5 * hard).pitch(0.5),
                 ]
             }
+            // The engines throw it there. A slam goes nowhere first.
+            EventKind::Lunges { stroke: Stroke::Slam, .. } => Vec::new(),
+            EventKind::Lunges { .. } => vec![place(Sound::QuickBoost).level(1.15).pitch(0.7)],
+            // Sixteen metres of iron through the air, or into the ground.
+            EventKind::Reaped { stroke, .. } => match stroke {
+                Stroke::Sweep => vec![place(Sound::Slash).level(1.3).pitch(0.6), place(Sound::Whip).level(1.1).pitch(0.45)],
+                Stroke::Cleave => vec![
+                    place(Sound::Slash).level(1.1).pitch(0.55),
+                    place(Sound::BigBlast).pitch(0.6),
+                    place(Sound::Clash).level(0.6).pitch(0.4),
+                ],
+                Stroke::Hook => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Crash).level(0.5).pitch(0.8)],
+                Stroke::Slam => vec![place(Sound::Crash).level(1.2).pitch(0.5), place(Sound::Rubble).pitch(0.7)],
+            },
+            // Four locks, one iron case, and then a bell.
+            EventKind::SealsBroke => vec![
+                place(Sound::Snap).level(1.3).pitch(0.7),
+                place(Sound::BigBlast).level(1.2).pitch(0.6),
+                place(Sound::Clash).level(1.2).pitch(0.3),
+            ],
+            EventKind::SwordDrawn => vec![place(Sound::Rend).pitch(0.6), place(Sound::Clash).level(1.1).pitch(0.45)],
             // Five times a second for as long as it is held, and never quite the same twice.
             EventKind::Stung { foe, .. } => {
                 let pitch = 1.25 + 0.07 * (world.tick % 7) as f32;

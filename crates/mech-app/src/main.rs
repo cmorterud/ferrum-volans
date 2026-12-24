@@ -33,6 +33,7 @@ mod fortress;
 mod frame_stats;
 mod gpu_times;
 mod great_cannon;
+mod greatsword;
 mod halyard;
 mod hands;
 mod heed;
@@ -359,6 +360,7 @@ fn main() {
             (
                 combat::plugin,
                 firebrand::plugin,
+                greatsword::plugin,
                 tempest::plugin,
                 cuts::plugin,
                 lines::plugin,

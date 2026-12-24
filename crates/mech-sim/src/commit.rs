@@ -87,6 +87,7 @@ impl Tuning {
             Weapon::Crescent => (self.crescent_windup, false),
             Weapon::Harpoon => (self.harpoon_windup, false),
             Weapon::Hammer => (self.hammer_draw, true),
+            Weapon::Greatsword => (self.sword_windup, false),
             // For the whole way.
             Weapon::Coil | Weapon::Ward => (self.commit_time, true),
             weapon => (tell_of(weapon, self).map_or(Fp::ZERO, |tell| tell.windup), false),

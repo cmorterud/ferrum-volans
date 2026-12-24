@@ -455,6 +455,23 @@ tuning! {
         quill_few_reload = "1.9", "0.1" ..= "30" by "0.1" "s", "NEEDLES: from one of those to the next";
         quill_hurry = "65", "10" ..= "200" by "5" "% of the time", "NEEDLES: how much sooner those are there and close in";
     }
+    sword {
+        sword_windup = "0.6", "0.05" ..= "5" by "0.05" "s", "GREATSWORD: it is raised this long before a blow, which is the warning";
+        sword_flash = "0.2", "0" ..= "2" by "0.0167" "s", "GREATSWORD: how long before that it flashes and goes the way it is meant to. This is the time to dodge";
+        sword_speed = "250", "20" ..= "800" by "10" "m/s", "GREATSWORD: how fast its mech goes along with a blow";
+        sword_lunge = "0.4", "0.05" ..= "3" by "0.0167" "s", "GREATSWORD: for how long at most. Half of that for a cleave";
+        sword_reach = "34", "5" ..= "200" by "1" "m", "GREATSWORD: how far the blade reaches from the middle of its mech";
+        sword_high = "10", "1" ..= "60" by "1" "m", "SWEEP: it goes through under whoever is this far off the ground";
+        sword_damage = "780", "0" ..= "5000" by "10" "armor", "SWEEP: damage";
+        sword_cleave = "880", "0" ..= "5000" by "10" "armor", "CLEAVE: damage of the blade itself";
+        sword_impact = "76", "0" ..= "500" by "2" "impact", "GREATSWORD: how far a blow goes toward a stagger. Half of that for the split in the ground";
+        sword_push = "110", "0" ..= "400" by "5" "m/s", "GREATSWORD: how hard a blow throws its target. Half of that for the split in the ground";
+        sword_rift = "520", "0" ..= "5000" by "10" "armor", "CLEAVE: damage of the split that runs ahead along the ground";
+        sword_rift_speed = "300", "20" ..= "1000" by "10" "m/s", "CLEAVE: how fast that runs";
+        sword_rift_reach = "240", "10" ..= "1000" by "10" "m", "CLEAVE: how far it runs";
+        sword_guard = "40", "0" ..= "100" by "5" "%", "GREATSWORD: what gets past the blade of a hit from ahead, from when it is raised until it has struck";
+        sword_reload = "1.2", "0.1" ..= "30" by "0.1" "s", "GREATSWORD: from one blow until it can be raised again";
+    }
     fan {
         fan_windup = "0.6", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns, which is the warning";
         fan_burn = "1.1", "0.1" ..= "10" by "0.1" "s", "FAN: how long it takes to sweep from one side to the other";

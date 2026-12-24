@@ -18,6 +18,7 @@ use crate::finish::Finish;
 use crate::firebrand::swing_of;
 use crate::fortress;
 use crate::great_cannon;
+use crate::greatsword;
 use crate::halyard;
 use crate::light;
 use crate::loading::Loading;
@@ -55,7 +56,8 @@ use mech_art::{
     surfaces::Livery,
 };
 use mech_sim::{
-    Ace, Blow, CoreKind, EventKind, FixtureKind, Loadout, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Weapon,
+    Ace, Blow, CoreKind, EventKind, FixtureKind, Loadout, Reaping, Rig, Slot, Stance, Strike, Stuff, TICKS_PER_SECOND, Vow,
+    Weapon,
 };
 
 /// The one parent of everything the art shows, so that one switch hides it all.
@@ -852,6 +854,21 @@ impl Act {
 }
 
 impl Act {
+    /// What the arms do with a sword that takes both, and how far that is drawn.
+    fn swing_sword(&mut self, reaping: Option<Reaping>, vow: Option<Vow>, seconds: f32) {
+        let d = &mut self.drive;
+        d.bout = greatsword::bout_of(reaping);
+        d.vow = vow.map_or(0.0, |vow| 1.0 - vow.drawn().to_num::<f32>());
+        toward(&mut d.glow, greatsword::glow_of(reaping), 30.0, 5.0, seconds);
+        if greatsword::lunges(reaping) {
+            d.thrust = d.thrust.max(1.5);
+            toward(&mut d.launch, 0.3, 40.0, 40.0, seconds);
+        }
+        if let Some(Vow::Breaks(_)) = vow {
+            d.shake += 0.5 * smooth(0.6, 1.0, d.vow);
+        }
+    }
+
     /// Spines, shield, visor, air brakes and scales, for those that have them. `going` is how it moves in its own
     /// directions, 1 for its top speed, and `hot` how hot its engines are.
     fn move_parts(&mut self, mech: &mech_sim::Mech, rig: &Rig, engines: &MechEngines, going: Vec3, (hot, seconds): (f32, f32)) {
@@ -1184,6 +1201,9 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
+        if greatsword::has_one(mech) {
+            act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
+        }
         let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
         let stands = halyard::stands(&sim.world, *index);
         if let Some(stands) = stands {

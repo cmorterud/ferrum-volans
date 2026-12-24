@@ -14,6 +14,7 @@ use crate::effects::soft_spot;
 use crate::finish::Finish;
 use crate::firebrand::{self, Edges};
 use crate::great_cannon;
+use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
@@ -777,6 +778,7 @@ fn react(
                     | Weapon::Arc
                     | Weapon::Fan
                     | Weapon::Hammer
+                    | Weapon::Greatsword
                     | Weapon::Sting
                     | Weapon::Crescent
                     | Weapon::Lure
@@ -922,6 +924,7 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
         Weapon::Hammer => combat.explode(at, 2.4 * size, POWDER),
+        Weapon::Greatsword => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
     }
 }
@@ -1335,7 +1338,7 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>, Res<Plan>),
+    (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1380,6 +1383,8 @@ pub(crate) fn draw(
                 let (edge, half) = (vec3(shot.edge()), sim.world.half_edge(shot).to_num());
                 cuts::draw(&Cut { at, way, edge, half, age: age.max(0.0), left }, colors.hot, now, view, &mut glow);
             }
+            // It runs along the ground, which is what shows it.
+            Weapon::Greatsword => {}
             Weapon::Ward => draw_wave(at, way, shot.power.to_num::<f32>() / 900.0, colors.hot, now, view, &mut glow),
             // Its line is what shows where it is, and the spear itself is a piece of the mech.
             Weapon::Harpoon => {
@@ -1528,6 +1533,11 @@ pub(crate) fn draw(
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    let swords = guns.iter().filter(|(drawn, _)| look.shown == Style::Art && drawn.present);
+    let swords =
+        swords.filter(|(drawn, _)| sim.world.mechs.get(drawn.mech).is_some_and(|mech| mech.alive() && greatsword::has_one(mech)));
+    let swords = swords.map(|(drawn, body)| (drawn.mech, body.at, body.fists(), body.greatsword()));
+    greatsword::draw((&wakes, &sim), swords, |unit| sides.right_hand(unit).hot, view, &mut glow);
     firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     lines::draw(&lines, |unit| sides.right_hand(unit).hot, now, view, &mut glow, &mut smoke);
     tempest::draw(&tempest, |unit| sides.right_hand(unit).hot, now, view, &mut glow);

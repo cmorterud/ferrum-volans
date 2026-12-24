@@ -381,6 +381,10 @@ impl Mech {
             // Between the two fans. Each needle leaves from a spine of its own.
             return self.place(Fp::ZERO, fp_int(15), fp_int(2));
         }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Greatsword {
+            // The middle of the blade, held out before the chest.
+            return self.place(Fp::ZERO, fp_int(10), fp_int(-12));
+        }
         if self.loadout.weapon(Slot::RightHand) == Weapon::Hammer {
             // The stub guns over the fists. They go off together, and this is between them.
             return self.place(Fp::ZERO, fp_int(10), fp_int(-9));

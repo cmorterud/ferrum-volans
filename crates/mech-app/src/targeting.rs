@@ -7,7 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Surge, Threat, Weapon};
+use mech_sim::{EventKind, Stroke, Surge, Threat, Weapon};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -392,14 +392,25 @@ fn place_warnings(
         let jump = sweeps || surge.is_some_and(|ticks| ticks < 40);
         let struck = sim.world.reprisal_at(PLAYER);
         let now = dodge || jump || struck;
+        // A blow is told by what gets one out of its way.
+        let reaped = sim.world.reaped_at(PLAYER);
         let said = if struck {
             "REPRISAL: DODGE"
+        } else if let Some((stroke, true)) = reaped {
+            if stroke.is_jumped() { "JUMP" } else { "DODGE" }
         } else if dodge {
             "DODGE"
         } else if jump {
             "JUMP"
         } else if surge.is_some() {
             "SURGE: GET OFF THE WATER"
+        } else if let Some((stroke, _)) = reaped {
+            match stroke {
+                Stroke::Sweep => "SWEEP: JUMP",
+                Stroke::Cleave => "CLEAVE: GO SIDEWAYS",
+                Stroke::Hook => "FIST: GO SIDEWAYS",
+                Stroke::Slam => "SLAM: JUMP",
+            }
         } else if let Some(alarm) = alarm {
             // It still follows, so there is no use in dodging yet.
             match alarm.weapon {

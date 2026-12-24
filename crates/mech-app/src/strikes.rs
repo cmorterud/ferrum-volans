@@ -27,7 +27,7 @@ use mech_art::{
     mech::Mech as Body,
     scars::{Mark, Scar, Scars},
 };
-use mech_sim::{CHEST, CoreKind, EventKind, Place, Slot, Stuff, TICKS_PER_SECOND};
+use mech_sim::{CHEST, CoreKind, EventKind, Place, Slot, Stroke, Stuff, TICKS_PER_SECOND};
 
 /// Which way everything in flight is going. An event for a shot that ended comes after the shot is
 /// gone, so this is kept from the tick before.
@@ -147,12 +147,17 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 flights.last.insert(event.mech, (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
             }
             // So is this.
-            EventKind::Hammered { direction, .. } => {
+            EventKind::Hammered { direction, .. } | EventKind::Reaped { direction, .. } => {
                 flights.last.insert(event.mech, vec3(direction).normalize_or(Vec3::NEG_Z));
             }
             EventKind::Hit {
                 id,
-                weapon: mech_sim::Weapon::Rail | mech_sim::Weapon::Arc | mech_sim::Weapon::Hammer | mech_sim::Weapon::Sting,
+                weapon:
+                    mech_sim::Weapon::Rail
+                    | mech_sim::Weapon::Arc
+                    | mech_sim::Weapon::Hammer
+                    | mech_sim::Weapon::Greatsword
+                    | mech_sim::Weapon::Sting,
                 by,
                 ..
             } => {
@@ -195,6 +200,8 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
             Weapon::Missile
         }
         mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster | mech_sim::Weapon::Hammer => Weapon::Shell,
+        // Steel on steel: sparks and splinters, and no fire. greatsword.rs adds the rest.
+        mech_sim::Weapon::Greatsword => Weapon::Rotary,
     }
 }
 
@@ -221,6 +228,7 @@ fn heavy(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.8,
         mech_sim::Weapon::Scatter | mech_sim::Weapon::Harpoon => 1.25,
         mech_sim::Weapon::Drone => 0.65,
+        mech_sim::Weapon::Greatsword => MOST,
         _ => 1.0,
     }
 }
@@ -431,7 +439,8 @@ fn strike(
                     | mech_sim::Weapon::Bomblet
                     | mech_sim::Weapon::Spear
                     | mech_sim::Weapon::Crescent
-                    | mech_sim::Weapon::Quill,
+                    | mech_sim::Weapon::Quill
+                    | mech_sim::Weapon::Greatsword,
                 ..
             } => {}
             EventKind::Launched { weapon: mech_sim::Weapon::Scatter, mount, .. } if flashed.contains(&(event.mech, mount)) => {}
@@ -568,7 +577,7 @@ fn strike(
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
                 }
-                if fired == mech_sim::Weapon::Blade {
+                if matches!(fired, mech_sim::Weapon::Blade | mech_sim::Weapon::Greatsword) {
                     // One long cut across the whole of it, from the shoulder down.
                     let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
                     let lean = if seed(id) > 0.5 { 0.55 } else { -0.55 };
@@ -612,7 +621,8 @@ fn strike(
                     scars.add(Scar { at, out, way, reach, mark, seed: seed(id), born });
                 }
             }
-            EventKind::Hammered { at, direction, reach } => {
+            EventKind::Hammered { at, direction, reach }
+            | EventKind::Reaped { at, direction, reach, stroke: Stroke::Sweep | Stroke::Hook } => {
                 let near = |(_, drawn, _): &(_, &art::Drawn, _)| drawn.mech == event.mech;
                 let Some((_, _, body)) = bodies.iter().find(near) else { continue };
                 let (from, way) = (body.at + vec3(at) - vec3(sim.world.mechs[event.mech].position), vec3(direction));

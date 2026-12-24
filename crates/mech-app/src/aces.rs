@@ -27,6 +27,7 @@ pub fn billing(ace: Ace) -> Billing {
         Ace::Merrin => Billing { name: "Merrin Gale", fights: "Hardly lands", line: "Look up" },
         Ace::Patience => Billing { name: "Old Patience", fights: "Never shoots first", line: "Whenever you are ready" },
         Ace::Volans => Billing { name: "Volans", fights: "Holds court", line: "You may approach" },
+        Ace::Penitent => Billing { name: "Penitent", fights: "Keeps a vow", line: "Do not make me draw it" },
     }
 }
 
@@ -46,6 +47,7 @@ pub fn mechs(ace: Ace) -> &'static [Design] {
             Ace::Merrin => read!("merrin-1" "merrin-2" "merrin-3"),
             Ace::Patience => read!("patience-1" "patience-2" "patience-3"),
             Ace::Volans => read!("volans-1" "volans-2" "volans-3"),
+            Ace::Penitent => read!("penitent-1" "penitent-2" "penitent-3"),
         })
     });
     &ALL[Ace::ALL.iter().position(|other| *other == ace).expect("all of them are in there")]
@@ -55,6 +57,7 @@ pub fn mechs(ace: Ace) -> &'static [Design] {
 pub const fn spoils(ace: Ace) -> &'static [&'static str] {
     match ace {
         Ace::Volans => &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"],
+        Ace::Penitent => &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"],
         // They wear what is in every hangar.
         Ace::Marrow | Ace::Odile | Ace::Hush | Ace::Anneke | Ace::Merrin | Ace::Patience => &[],
     }

@@ -51,6 +51,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         | Weapon::Arc
         | Weapon::Fan
         | Weapon::Hammer
+        | Weapon::Greatsword
         | Weapon::Sting
         | Weapon::Crescent
         | Weapon::Harpoon
@@ -194,6 +195,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         | Weapon::Arc
         | Weapon::Fan
         | Weapon::Hammer
+        | Weapon::Greatsword
         | Weapon::Sting
         | Weapon::Lure
         | Weapon::Blade => {}
@@ -266,6 +268,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         | Weapon::Arc
         | Weapon::Fan
         | Weapon::Hammer
+        | Weapon::Greatsword
         | Weapon::Sting
         | Weapon::Crescent
         | Weapon::Harpoon

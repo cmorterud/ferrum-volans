@@ -3,6 +3,7 @@
 //!
 //! How each of them fights is in `style`. What their mechs are made of is up to whoever puts them in a fight.
 
+use crate::greatsword::Vow;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
 use crate::mech::Mech;
@@ -25,10 +26,13 @@ pub enum Ace {
     Patience,
     /// Never hurries and never hides. Stands between whoever it is and the open, and stops dead to fire.
     Volans,
+    /// Walks at whoever it is with folded arms and has only its fists, until half of its armor is gone. Then it draws.
+    Penitent,
 }
 
 impl Ace {
-    pub const ALL: [Self; 7] = [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans];
+    pub const ALL: [Self; 8] =
+        [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans, Self::Penitent];
 
     /// What picks it, in a file or on the command line. What it is called on the screen is on its mech.
     pub const fn id(self) -> &'static str {
@@ -40,6 +44,7 @@ impl Ace {
             Self::Merrin => "merrin",
             Self::Patience => "patience",
             Self::Volans => "volans",
+            Self::Penitent => "penitent",
         }
     }
 
@@ -66,6 +71,8 @@ pub struct Rival {
     due: Option<(u32, Range<usize>)>,
     /// They come once, and whoever had the mech before has it again after them.
     before: Option<Loadout>,
+    /// What only Penitent has: see [`World::vow`].
+    pub(crate) vow: Vow,
 }
 
 impl Rival {
@@ -78,6 +85,10 @@ impl Rival {
         self.forms[self.form()]
     }
 
+    pub(crate) fn is_here(&self) -> bool {
+        self.due.is_none()
+    }
+
     /// Everything they may come in here from now on.
     pub fn to_come(&self) -> impl Iterator<Item = usize> {
         let all = if self.due.is_some() || self.before.is_some() { 1 } else { self.forms.len() };
@@ -85,7 +96,7 @@ impl Rival {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { ace, mech, forms, beaten, arrives, leaves, due, before } = self;
+        let Self { ace, mech, forms, beaten, arrives, leaves, due, before, vow } = self;
         for value in [*ace as i64, *mech as i64, i64::from(*beaten), i64::from(*arrives)] {
             sum.add(value);
         }
@@ -93,6 +104,9 @@ impl Rival {
         sum.add(i64::from(*leaves));
         if let Some((after, among)) = due {
             [i64::from(*after), among.start as i64, among.end as i64].into_iter().for_each(|value| sum.add(value));
+        }
+        if *ace == Ace::Penitent {
+            sum.fp(vow.drawn());
         }
     }
 }
@@ -114,7 +128,7 @@ impl World {
     pub fn cast(&mut self, mech: usize, ace: Ace, forms: &[Loadout], beaten: u32) {
         assert!(!forms.is_empty(), "an ace needs a mech");
         let forms = forms.to_vec();
-        let rival = Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due: None, before: None };
+        let rival = Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due: None, before: None, vow: Vow::Sealed };
         let Mech { position, aim_yaw, .. } = self.mechs[mech];
         self.mechs[mech] = Mech::with_loadout(position, aim_yaw, &self.tuning, rival.loadout());
         self.rivals.retain(|other| other.mech != mech);
@@ -131,7 +145,7 @@ impl World {
         assert!(!forms.is_empty(), "an ace needs a mech");
         let (mech, forms) = (among.start, forms.to_vec());
         let due = Some((self.tick + after, among));
-        self.rivals.push(Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due, before: None });
+        self.rivals.push(Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due, before: None, vow: Vow::Sealed });
     }
 
     /// The ace who flies this mech, if one does.
@@ -154,6 +168,7 @@ impl World {
     pub(crate) fn replacement(&mut self, mech: usize) -> Option<(Loadout, bool)> {
         let now = self.tick;
         if let Some(at) = self.rivals.iter().position(|rival| rival.mech == mech && rival.due.is_none()) {
+            self.rivals[at].vow = Vow::Sealed;
             let Some(before) = self.rivals[at].before else { return Some((self.rivals[at].loadout(), true)) };
             self.rivals.remove(at);
             return Some((before, false));

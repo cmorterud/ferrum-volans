@@ -7,6 +7,7 @@
 use crate::aces::Ace;
 use crate::bot::{Bot, threatened};
 use crate::combat::Weapon;
+use crate::greatsword::{Stage, Vow};
 use crate::level::{Habits, Level};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
@@ -86,6 +87,16 @@ impl Manner {
             Some(Ace::Volans) => {
                 Self { range: COURT, comes_in: fp_int(230), breaks_off: false, climbs: 0, slides: 0, gap: 40, ..plain }
             }
+            Some(Ace::Penitent) => Self {
+                range: fp_int(30),
+                comes_in: fp_int(260),
+                breaks_off: false,
+                climbs: 0,
+                slides: 0,
+                dodges: 0,
+                waits: 0,
+                ..plain
+            },
         }
     }
 
@@ -119,6 +130,9 @@ pub(crate) struct Mind {
     dry: bool,
     /// How much was left of its armor.
     armor: Fp,
+    /// Was about to strike somebody in the last tick, and how many times it has since it last stood still.
+    raised: bool,
+    blows: u16,
 }
 
 /// What somebody did in one tick, as far as it can be seen from outside.
@@ -144,6 +158,7 @@ impl Bot {
             Ace::Merrin => self.stay_up(world, me, target, input),
             Ace::Patience => self.wait_and_see(world, me, far, input),
             Ace::Volans => self.hold_court(world, me, target, input),
+            Ace::Penitent => self.keep_faith(world, me, far, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
@@ -450,6 +465,61 @@ impl Bot {
         let way = from + inward.normalized().scaled(COURT) - mech.position.flat();
         go(input, if way.length() < THERE { Vec2Fp::ZERO } else { way.normalized() });
         input.buttons = input.buttons.without(Buttons::JUMP);
+    }
+
+    /// Penitent. It never gets out of anything's way. Sealed, it walks straight at whoever it is. Once it has drawn it
+    /// comes at them three times, one blow after another, and then it stands there with the point of the sword on the
+    /// ground, and that is the time to hurt it.
+    fn keep_faith(&mut self, world: &World, me: usize, far: Fp, input: &mut Input) {
+        /// Blows in a row, and ticks that it takes to get over them.
+        const BLOWS: u16 = 3;
+        const STANDS: u16 = 135;
+        let mech = &world.mechs[me];
+        let vow = world.vow(me);
+        let raised = world.reaping(me).is_some_and(|reaping| !matches!(reaping.stage, Stage::Rests(_)));
+        if self.mind.raised && !raised {
+            self.mind.blows += 1;
+        }
+        self.mind.raised = raised;
+        if matches!(vow, Some(Vow::Breaks(_))) {
+            (self.mind.spent, self.mind.blows) = (2, 0);
+        } else if vow == Some(Vow::Broken) && self.mind.blows >= BLOWS {
+            (self.mind.spent, self.mind.blows) = (STANDS, 0);
+        }
+        if self.mind.spent > 0 {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        // It comes straight down with its arms folded, and walks from there.
+        if world.rival(me).is_some_and(|rival| rival.arrives > 0) {
+            (input.move_right, input.move_forward) = (0, 95);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+            return;
+        }
+        // At a walk with its arms folded, and as fast as it can with the sword in its hands.
+        let drawn = vow == Some(Vow::Broken);
+        input.move_right = 0;
+        input.move_forward = if far < 16 {
+            0
+        } else if drawn {
+            127
+        } else {
+            95
+        };
+        input.buttons = input.buttons.without(Buttons::JUMP);
+        // Whoever keeps away has it upon them in one dash, more often once it has drawn.
+        let whole = world.tuning_of(me).energy_max;
+        let rested = self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.35"));
+        if !raised && rested && far > 105 && far < 330 {
+            self.burst(&world.tuning, (0, 127), 45, input);
+            self.mind.rest = if drawn { 50 } else { 110 } + self.roll(40);
+        }
     }
 }
 

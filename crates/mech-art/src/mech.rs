@@ -3,6 +3,7 @@
 use crate::blade::{self, Held};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
+use crate::greatsword::{self, APRON, BAND, Bout, CASE, Grasp, LEFT_GRIP, SADDLE, TRAIN};
 use crate::kit::{GREAT, HOOP, YOKE};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::scars::{Scar, Scars};
@@ -108,6 +109,11 @@ pub struct Drive {
     pub visor: f32,
     pub flaps: f32,
     pub scales: f32,
+    /// How firmly a vow is kept not to draw a sword, from 1 to 0 as it is drawn, what it does with that or its fists, and how
+    /// brightly the blade glows, 0 to 1.
+    pub vow: f32,
+    pub bout: Bout,
+    pub glow: f32,
     /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
     pub lamp: Jet,
     pub spear: Jet,
@@ -481,6 +487,10 @@ pub struct Mech {
     coiled: bool,
     /// Its great weapon is fixed to the chest.
     chested: bool,
+    /// Its great weapon is a sword, how it is held, and how much further from the back it hangs than usual.
+    swears: bool,
+    grasp: Grasp,
+    clear: f32,
     /// It has a hammer on each arm.
     hammers: bool,
     /// Its right arm is a sword, blade or no blade.
@@ -668,12 +678,17 @@ impl Mech {
             assert!(pieces.len() < before, "a part names a parent that is not there");
         }
         let coiled = nodes.iter().any(|n| n.base == COIL);
-        if coiled && nodes.iter().any(|n| n.base == "engine" && n.rest.y > CLEAR.1) {
+        let high_engines = nodes.iter().any(|n| n.base == "engine" && n.rest.y > CLEAR.1);
+        let swears = nodes.iter().any(|n| n.base.starts_with(CASE));
+        if coiled && high_engines {
             nodes.iter_mut().filter(|n| n.base == COIL || n.base == GREAT).for_each(|n| n.rest.z += CLEAR.0);
         }
         let mut m = Self {
             coiled,
             chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
+            swears,
+            grasp: Grasp::default(),
+            clear: if swears && high_engines { 1.6 } else { 0.0 },
             hammers: nodes.iter().any(|n| n.base == MAUL),
             sworded: nodes.iter().any(|n| n.base == CUP),
             cabled: nodes.iter().any(|n| n.base == HOOP),
@@ -760,6 +775,7 @@ impl Mech {
             _ => {}
         }
         (self.planted, self.swing, self.held) = (other.planted, other.swing, other.held);
+        self.grasp = other.grasp;
         (self.turned, self.chest_turned, self.drums_turned) = (other.turned, other.chest_turned, other.drums_turned);
         self.rotors_turned = other.rotors_turned;
     }
@@ -860,6 +876,9 @@ impl Mech {
             a = pose(EMPTY).map_or(a, |down| a.lerp(down, 0.8 * (1.0 - d.bare)));
             a = pose(PRESIDE).map_or(a, |open| a.lerp(open, d.primed));
         }
+        if self.swears {
+            a = self.under_a_vow(n, a);
+        }
         if self.four.is_some() {
             a = self.on_four_legs(n, a);
         }
@@ -874,6 +893,7 @@ impl Mech {
         }
         // Empty hands have nothing to aim.
         if d.aim > 0.0
+            && !self.swears
             && !self.hammers
             && !self.cabled
             && !self.yoked
@@ -882,7 +902,7 @@ impl Mech {
         {
             a = a.lerp(b, d.aim);
         }
-        let both = if self.great.is_some() && !self.coiled && !self.chested { 1.0 } else { self.armed };
+        let both = if self.great.is_some() && !self.coiled && !self.chested && !self.swears { 1.0 } else { self.armed };
         match n.base.as_str() {
             "torso" => a.y += TWIST * both,
             "head" => a.y -= TWIST * both,
@@ -915,6 +935,44 @@ impl Mech {
         };
         a + idle * (1.0 - d.boost)
             + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// Its head is bowed as long as it keeps its vow, and every blow comes from the hips.
+    fn under_a_vow(&self, n: &Node, a: Vec3) -> Vec3 {
+        let d = &self.drive;
+        let (twist, back, gives) = d.bout.body(1.0 - d.vow);
+        let gives = gives * self.planted * (1.0 - d.launch) * (1.0 - d.bare);
+        let (twist, back) = (twist * (1.0 - d.bare), back * (1.0 - d.bare));
+        match n.base.as_str() {
+            "pelvis" => a + Vec3::X * 0.35 * back,
+            "torso" => a + Vec3::new(0.65 * back, twist, 0.0),
+            // It looks at whoever this is for.
+            "head" => a - Vec3::new(0.8 * back + 17.0 * d.vow, 0.85 * twist, 0.0),
+            "thigh" | "shin" | "foot" | "toe" => {
+                let a = if n.base == "thigh" { a - Vec3::X * 0.35 * back * self.planted } else { a };
+                a.lerp(look_up(LAND, &n.name, &n.base, n.left).unwrap_or_default(), gives)
+            }
+            _ => a,
+        }
+    }
+
+    /// The long plates of a coat lie on the legs under them, whatever those do.
+    fn lie_on_the_legs(&mut self) {
+        let leg = |left: bool| self.nodes.iter().find(|n| n.base == "thigh" && n.left == left).map_or(0.0, |n| n.angle.x);
+        let legs = [leg(false), leg(true)];
+        if !self.nodes.iter().any(|n| n.base == APRON) {
+            return;
+        }
+        for n in &mut self.nodes {
+            let own = legs[usize::from(n.left)];
+            n.angle.x = match n.base.as_str() {
+                "skirt_front" => n.angle.x.max(own - 7.0),
+                "skirt_rear" => n.angle.x.min(own + 9.0),
+                APRON => n.angle.x.max(legs[0].max(legs[1]) - 12.0),
+                TRAIN => n.angle.x.min(legs[0].min(legs[1]) + 12.0),
+                _ => continue,
+            };
+        }
     }
 
     /// The arms of a mech with hammers on them are never at its sides, and it goes at things with all of its body.
@@ -1088,6 +1146,7 @@ impl Mech {
             let (stiff, damp) = match n.base.as_str() {
                 // A blow with the blade comes out of the chest.
                 "torso" if (self.drive.bare > 0.5 || self.sworded) && self.drive.swing != blade::Swing::Low => (420.0, 0.8),
+                "pelvis" | "torso" | "thigh" | "shin" | "foot" if self.swears && self.drive.bout.is_struck() => (420.0, 0.85),
                 "pelvis" | "torso" => (62.0, 0.72),
                 // Legs that walk have to keep up with the ground.
                 "thigh" | "shin" | "foot" if self.drive.walk > 0.5 => (900.0, 0.9),
@@ -1095,6 +1154,7 @@ impl Mech {
                 "foot" | "toe" => (170.0, 0.8),
                 "engine" => (150.0, 0.6),
                 "skirt_front" | "skirt_side" | "skirt_rear" => (60.0, 0.34),
+                APRON | TRAIN => (30.0, 0.24),
                 // A hammer goes off all at once.
                 "upper_arm" | "forearm" if self.drive.struck > 0.3 => (620.0, 0.8),
                 "shoulder" | "upper_arm" => (70.0, 0.6),
@@ -1123,6 +1183,7 @@ impl Mech {
             n.speed += a * dt;
             n.angle += n.speed * dt;
         }
+        self.lie_on_the_legs();
         if let Some(scales) = &mut self.scales {
             // Behind a shut shield there is only so much room.
             let shut = self.nodes.iter().find(|n| n.base == SHIELD).map_or(0.0, |n| n.angle.x / 100.0);
@@ -1298,8 +1359,10 @@ impl Mech {
                 self.hang_up(i);
             }
         }
-        if let Some(great) = self.great {
-            self.hold(great, dt);
+        match self.great {
+            Some(sword) if self.swears => self.bear(sword, dt),
+            Some(great) => self.hold(great, dt),
+            None => {}
         }
         if self.drive.bare > 0.0 || self.sworded {
             self.wield(dt);
@@ -1438,6 +1501,28 @@ impl Mech {
         Some((torch.transform_point3(blade::root()), way(Vec3::NEG_Z), way(Vec3::Y)))
     }
 
+    /// Where a sword in both hands begins and ends, and which way its edge looks. Nothing while it is sealed.
+    pub fn greatsword(&self) -> Option<(Vec3, Vec3, Vec3)> {
+        let sword = self.nodes[self.great.filter(|_| self.swears && self.drive.vow < 0.5)?].world;
+        Some((
+            sword.transform_point3(greatsword::ROOT),
+            sword.transform_point3(greatsword::TIP),
+            sword.transform_vector3(Vec3::Y),
+        ))
+    }
+
+    /// The middles of the seals on its case, or of that where they were.
+    pub fn seals(&self) -> [Vec3; 4] {
+        let sword = self.great.map_or(Affine3A::IDENTITY, |great| self.nodes[great].world);
+        [3.1, 6.6, 10.1, 13.3].map(|at| sword.transform_point3(Vec3::NEG_Z * at))
+    }
+
+    /// Both fists.
+    pub fn fists(&self) -> [Vec3; 2] {
+        ["hand_R", "hand_L"]
+            .map(|hand| self.nodes.iter().find(|n| n.name == hand).map_or(self.at, |n| n.world.transform_point3(FIST)))
+    }
+
     /// Where heat leaves the open armor, and which way.
     pub fn gills(&self) -> impl Iterator<Item = (Vec3, Vec3)> {
         self.nodes.iter().filter(|n| n.base.starts_with("gill")).map(|n| {
@@ -1507,6 +1592,51 @@ impl Mech {
         }
     }
 
+    /// Puts a sword where it swings that or on its back, and the hands on it that belong there.
+    fn bear(&mut self, sword: usize, dt: f32) {
+        let Some(chest) = self.nodes[sword].parent else { return };
+        let (vow, bout) = (self.drive.vow.clamp(0.0, 1.0), self.drive.bout);
+        let (chest, drawn, flies) = (self.nodes[chest].world, 1.0 - vow, self.drive.launch.max(self.drive.boost * 0.7));
+        self.grasp.follow(bout, drawn, flies.max(self.drive.fast), dt);
+        let grasp = self.grasp;
+        let middle = chest.transform_point3(self.nodes[sword].rest);
+        // Whatever else it takes into its hands, this goes on its back for that.
+        let away = self.away();
+        let (reaches, off, both) = greatsword::hands_on(drawn);
+        let there =
+            |held: greatsword::Held| Affine3A::from_rotation_translation(self.turn * held.turn, middle + self.turn * held.at);
+        let slung = Affine3A::from_mat3_translation(chest.matrix3.into(), middle) * greatsword::on_the_back(self.clear);
+        let place = mix(slung, there(grasp.sword), off * (1.0 - away));
+        self.nodes[sword].world = place;
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            if n.base == SADDLE {
+                self.nodes[i].world.translation += chest.matrix3 * bevy::math::Vec3A::Z * self.clear;
+            } else if n.base.starts_with(CASE) {
+                let (at, turn, there) = greatsword::opened(n.base == "case0", drawn);
+                let size = Vec3::splat(if there { 1.0 } else { TUCKED });
+                self.nodes[i].world = place * Affine3A::from_scale_rotation_translation(size, turn, n.rest + at);
+            }
+        }
+        let turn = place.to_scale_rotation_translation().1;
+        for (left, on, out) in [(false, reaches, 1.0), (true, both * (1.0 - flies.min(1.0)), -1.0)] {
+            let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
+            let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { continue };
+            let shoulder = Vec3::from(self.nodes[upper].world.translation);
+            let grip = place.transform_point3(if left { LEFT_GRIP } else { Vec3::ZERO });
+            let round = greatsword::round_the_hilt(turn, grip, shoulder);
+            let free = there(grasp.fists[usize::from(left)]);
+            let (_, loose, wrist) = free.to_scale_rotation_translation();
+            let (fist, wrist) = (loose.slerp(round, on), wrist.lerp(grip - round * FIST, on));
+            // With the afterburner, and for the blade, they do as the arms of others do.
+            let own = (1.0 - away) * if on > 0.0 { 1.0 } else { 1.0 - self.drive.launch.min(1.0) * drawn };
+            let places = self.arm([upper, fore, hand], wrist, fist, out, self.turn);
+            for (part, place) in [upper, fore, hand].into_iter().zip(places) {
+                self.nodes[part].world = mix(self.nodes[part].world, place, own);
+            }
+        }
+    }
+
     /// Puts both hands on what was handed to it, and that in front of its right hip.
     fn take_up(&mut self, dt: f32) {
         let Some(chest) = self.nodes.iter().position(|n| n.base == "torso") else { return };
@@ -1568,6 +1698,10 @@ impl Mech {
         }
         match n.base.as_str() {
             SHIELD => moving::shield(n.left, n.angle.x / 100.0).1,
+            BAND => {
+                let side = if n.left { 1.0 } else { -1.0 };
+                Quat::from_rotation_y(side * greatsword::PARTS * smooth(0.75, 0.55, self.drive.vow))
+            }
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
             "barrels" => Quat::from_rotation_z(self.turned),
             "drum" => Quat::from_rotation_z(if n.left { -self.drums_turned } else { self.drums_turned }),
@@ -1918,6 +2052,8 @@ impl Mech {
             (d.wound * LIGHTS - light).clamp(0.0, 1.0) * 0.7
         } else if part == COIL {
             0.0
+        } else if great && self.swears {
+            d.glow
         } else if great {
             d.open * 0.6
         } else if blade::HIDDEN.iter().any(|hidden| part.starts_with(hidden)) {

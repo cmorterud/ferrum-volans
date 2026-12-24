@@ -167,9 +167,9 @@ fn fights(ace: Option<Ace>, made: Loadout, level: Level, count: u32, seconds: u3
 fn each_ace_fights_in_a_way_of_their_own() {
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 12, 90);
     let bot = of(None, Loadout::default());
-    let [marrow, odile, hush, _, merrin, patience, volans] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
+    let [marrow, odile, hush, _, merrin, patience, volans, penitent] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
     let told = format!(
-        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}"
+        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}"
     );
     // Made of the same parts, so that it is all in how they fight.
     assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
@@ -182,6 +182,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(patience.distance() < bot.distance() * 0.9, "{told}");
     // Whoever it is has their back to the edge.
     assert!(volans.between() > 0.72 && bot.between() < 0.6 && volans.grounded() > bot.grounded() * 1.25, "{told}");
+    // Straight at them, and hardly ever off the ground.
+    assert!(penitent.distance() < bot.distance() * 0.95 && penitent.grounded() > patience.grounded() * 1.1, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -392,6 +394,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "ad2dd9ac00948fd2",
         "d82f354eca9340e4",
         "a855cdc47d7d2ee2",
+        "06daf34244d098f5",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

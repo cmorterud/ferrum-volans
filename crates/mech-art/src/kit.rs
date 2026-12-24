@@ -57,7 +57,7 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 8] = [
+pub(crate) const APART: [(&str, &[&str]); 9] = [
     ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
     ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
     ("thumbsplitter", &["gimlet", "hogback", "pugilist", "hobnail", "catapult", "haymaker"]),
@@ -65,6 +65,7 @@ pub(crate) const APART: [(&str, &[&str]); 8] = [
     ("fiddler", &["lorgnette", "doublet", "braggart", "fleche", "coattails", "quiver", "estoc"]),
     ("wrecklight", &["souwester", "keelson", "longshore", "wader", "snuffer", "falselight", "gaffer"]),
     ("volans", &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"]),
+    ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
     ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
 ];
 

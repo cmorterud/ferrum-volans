@@ -160,7 +160,7 @@ impl World {
     }
 
     /// Blows metal out of the air.
-    fn sweep_away(&mut self, middle: Vec3Fp, reach: Fp, side: u8, ahead: impl Fn(Vec3Fp) -> bool) {
+    pub(crate) fn sweep_away(&mut self, middle: Vec3Fp, reach: Fp, side: u8, ahead: impl Fn(Vec3Fp) -> bool) {
         let mut swept = Vec::new();
         for (place, shot) in self.projectiles.iter().enumerate() {
             let to = shot.position - middle;

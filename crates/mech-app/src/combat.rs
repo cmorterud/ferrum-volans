@@ -14,6 +14,7 @@ use crate::effects::soft_spot;
 use crate::finish::Finish;
 use crate::firebrand::{self, Edges};
 use crate::great_cannon;
+use crate::heed::Heed;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::sever::Severed;
@@ -1197,6 +1198,8 @@ pub struct Quads {
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
+    /// What is drawn from here on is so many times as bright, less 1. For smoke only how solid it is goes down.
+    pub brighter: f32,
 }
 
 impl Quads {
@@ -1205,7 +1208,8 @@ impl Quads {
     pub fn quad(&mut self, corners: [Vec3; 4], ends: (f32, f32), colors: (Paint, Paint)) {
         self.positions.extend(corners.map(|corner| corner.to_array()));
         self.uvs.extend([[ends.0, 0.0], [ends.0, 1.0], [ends.1, 1.0], [ends.1, 0.0]]);
-        self.colors.extend([colors.0, colors.0, colors.1, colors.1].map(|color| color.to_array()));
+        let bright = 1.0 + self.brighter;
+        self.colors.extend([colors.0, colors.0, colors.1, colors.1].map(|color| (color * bright).to_array()));
     }
 
     /// A round spot facing the camera.
@@ -1300,7 +1304,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>, Res<Plan>),
-    look: Res<look::Look>,
+    (look, heed): (Res<look::Look>, Res<Heed>),
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -1313,9 +1317,14 @@ pub(crate) fn draw(
     let now = seconds(sim.world.tick) - behind;
 
     for trail in &combat.trails {
+        // Smoke is no light, so it only ever gets thinner.
+        glow.brighter = heed.of(trail.id) - 1.0;
+        smoke.brighter = glow.brighter.min(0.0);
         draw_trail(trail, &sides.of(trail.owner, trail.mount), now, view, &mut glow, &mut smoke);
     }
+    smoke.brighter = 0.0;
     for shot in &sim.world.projectiles {
+        glow.brighter = heed.of(shot.id) - 1.0;
         let velocity = vec3(shot.velocity);
         // Not from before it left the barrel.
         let at = vec3(shot.position) - velocity * behind.min((f32::from(shot.age)) / TICKS_PER_SECOND as f32);
@@ -1420,6 +1429,7 @@ pub(crate) fn draw(
             }
         }
     }
+    glow.brighter = 0.0;
     for drone in &sim.world.drones {
         let velocity = vec3(drone.velocity);
         let (at, way) = (vec3(drone.position) - velocity * behind, velocity.normalize_or(Vec3::Y));

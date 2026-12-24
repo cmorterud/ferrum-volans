@@ -982,8 +982,11 @@ impl World {
                 let want = (lead(missile.position, target, speed) - missile.position).normalized();
                 // Only once it is lined up: from close by, it first has to come round out of the fan.
                 missile.committed |= gap.length() < tuning.missile_last && way.dot(want) > LINED_UP;
-                let turn =
-                    if missile.committed { tuning.missile_last_turn.min(tuning.missile_turn) } else { tuning.missile_turn };
+                let turn = if missile.committed {
+                    mul(tuning.missile_last_turn.min(tuning.missile_turn), self.keeps_up(missile, target))
+                } else {
+                    tuning.missile_turn
+                };
                 way = way.turned_toward(want, radians_per_tick(turn));
             }
         }

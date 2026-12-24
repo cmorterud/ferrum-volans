@@ -79,6 +79,11 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
+    /// Whether there is a level to pick for it.
+    pub fn has_levels(self) -> bool {
+        matches!(self, Self::Duel | Self::Battle { .. })
+    }
+
     /// Whether it can be fought there.
     pub fn fits(self, place: Place) -> bool {
         match self {
@@ -120,7 +125,7 @@ impl Fight {
 pub struct Sim {
     pub world: SimWorld,
     fight: Fight,
-    /// How well the bot plays in a duel.
+    /// How well the bots play.
     level: Level,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
@@ -167,9 +172,12 @@ impl Sim {
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
-        // Everybody plays as well as they can there, and near misses and speed are to make it no harder.
+        // Whatever the level, near misses and speed are to make it no harder there.
         if matches!(fight, Fight::Battle { .. } | Fight::Mission(_)) {
             (0..world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| world.set_rewards(mech, Level::Normal));
+        }
+        if matches!(fight, Fight::Battle { .. }) {
+            world.cover(PLAYER, Level::Hard);
         }
         let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
         let bots = (1..world.mechs.len()).map(bot).collect();
@@ -260,13 +268,21 @@ impl Sim {
         (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
     }
 
-    /// Takes effect at once, in the middle of a fight too. Only a duel has levels, and a mission that is one: in a
-    /// battle and in the other missions everybody plays as well as they can.
+    /// Takes effect at once, in the middle of a fight too. In a battle it goes for both sides, or friends would win it by
+    /// themselves, but every other friend is a level better. It also decides how much of the enemy's fire the player gets. Of the missions only one that is a duel has
+    /// levels: in the others everybody plays as well as they can.
     pub fn set_level(&mut self, level: Level) {
         self.level = level;
         let duel = matches!(self.fight, Fight::Mission(kind) if rival_of(kind).is_some());
-        if duel || self.fight == Fight::Duel {
-            (0..self.world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| self.world.set_level(mech, level));
+        if matches!(self.fight, Fight::Battle { .. }) {
+            self.world.cover(PLAYER, level);
+        }
+        if duel || self.fight.has_levels() {
+            for mech in (0..self.world.mechs.len()).filter(|mech| *mech != PLAYER) {
+                let Role { side, place } = self.fight.role(mech);
+                let better = side == 0 && place % 2 == 1;
+                self.world.set_level(mech, if better { level.next() } else { level });
+            }
         }
     }
 
@@ -564,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn a_duel_keeps_its_level_and_nothing_else_has_one() {
+    fn a_duel_and_a_battle_keep_their_level_and_nothing_else_has_one() {
         let mut sim = Sim::new(default(), Fight::Duel, default(), &[default(); 2]).at(Level::Easy);
         let levels = |sim: &Sim| [0, 1].map(|mech| sim.world.level(mech));
         assert_eq!(levels(&sim), [Level::Hard, Level::Easy], "the player's own is left alone");
@@ -574,8 +590,16 @@ mod tests {
         assert!(sim.refit(&[kestrel, kestrel]) && levels(&sim) == [Level::Hard, Level::Easy]);
         sim.set_level(Level::Normal);
         assert_eq!(levels(&sim), [Level::Hard, Level::Normal]);
-        let battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
-        assert!((0..battle.world.mechs.len()).all(|mech| battle.world.level(mech) == Level::Hard));
+        let mut battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
+        battle.restart();
+        assert_eq!(battle.world.level(PLAYER), Level::Hard);
+        let levels: Vec<Level> = (1..6).map(|mech| battle.world.level(mech)).collect();
+        assert_eq!(levels, [Level::Normal, Level::Easy, Level::Easy, Level::Easy, Level::Easy], "one friend is better");
+        assert!(battle.world.depth(PLAYER).is_some(), "the player is spared some of the fire");
+        let kind = MissionKind::Landfall;
+        let mission = Sim::new(kind.place(), Fight::Mission(kind), default(), &[default(); 2]).at(Level::Easy);
+        assert!((0..mission.world.mechs.len()).all(|mech| mission.world.level(mech) == Level::Hard));
+        assert!(sim.world.depth(PLAYER).is_none() && mission.world.depth(PLAYER).is_none());
     }
 
     /// What the others get out of near misses and speed doesn't make a battle or the mission harder.

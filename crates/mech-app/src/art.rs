@@ -845,6 +845,8 @@ impl Act {
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
         d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
         d.push = engines.push;
+        // Thrown back at once, and up again in its own time.
+        toward(&mut d.recline, engines.recline, 34.0, 5.0, seconds);
         d.astern = engines.astern;
         let rise = shown.velocity.y.atan2(speed.max(1.0));
         // In space it turns its nose some of the way to where it flies, too.

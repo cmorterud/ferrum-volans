@@ -64,6 +64,8 @@ pub struct MechEngines {
     pub nozzles: [Vec3; 2],
     /// How far the body leans forward and to its right, in radians.
     pub lean: Vec2,
+    /// How far it lies back so that they can blow ahead under it, 0 to 1.
+    pub recline: f32,
 }
 
 /// A value that is pulled to its target and carries on past it, as something heavy does.
@@ -557,9 +559,9 @@ fn hold(
 
     engines.astern = sim.world.burns_astern(index).to_num();
     let astern = engines.astern > 0.0;
-    let (push, exhaust, level) = if astern {
+    let Blow { push, exhaust, level, recline } = if astern {
         let ahead = (facing * Vec3::new(0.0, -0.3, -1.0)).normalize();
-        (ahead, ahead, 0.4 + 1.1 * engines.astern)
+        Blow { push: ahead, exhaust: ahead, level: 0.4 + 1.1 * engines.astern, recline: 0.0 }
     } else {
         exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing)
     };
@@ -573,6 +575,7 @@ fn hold(
     };
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
     engines.push = engines.push.lerp(push, ease(rate)).normalize_or(push);
+    engines.recline = recline;
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
     let burns = burning || astern;
@@ -615,8 +618,31 @@ fn hold(
     }
 }
 
-/// Which way all that it has should blow, in the world, which way the engines on its back should for that, and how hard.
-fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, Vec3, f32) {
+/// What a mech's thrusters are to do.
+struct Blow {
+    /// The way that all it has should blow, in the world, and the way that the engines on its back should for that.
+    push: Vec3,
+    exhaust: Vec3,
+    level: f32,
+    /// How far it lies back for it, 0 to 1.
+    recline: f32,
+}
+
+/// How far a mech has to lie back so that the engines on its back can blow this way, as its body sees it: 0 to 1. Not at all for
+/// a way that they reach as it stands.
+fn reclines(way: Vec3) -> f32 {
+    /// From straight down, in degrees: where it begins to lie back, and where it goes no further.
+    const FROM: f32 = 12.0;
+    const MOST: f32 = 65.0;
+    if way.z >= 0.0 {
+        return 0.0;
+    }
+    let ahead = (-way.z).atan2((-way.y).max(0.0)).to_degrees();
+    // Mostly to the side, the engine on that side does it alone.
+    ((ahead - FROM) / (MOST - FROM)).clamp(0.0, 1.0) * ((way.yz().length() - 0.25) / 0.55).clamp(0.0, 1.0)
+}
+
+fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> Blow {
     let back = facing * Vec3::Z;
     let rest = (back - Vec3::Y * 0.7).normalize();
     let quick = crate::sim::vec3(mech.dash_way());
@@ -665,12 +691,20 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
     };
     let whole = way.normalize_or(rest);
     let mut way = facing.inverse() * whole;
-    // Not through its own chest: a push backward blows down past the hips instead.
+    // It throws itself back for a dash. Otherwise it only leans.
+    let recline = if mech.burn_ticks > 0 || mech.gliding || mech.braced() {
+        0.0
+    } else if mech.dashing() || mech.quick_windup > 0 || mech.commit.runs() {
+        reclines(way)
+    } else {
+        0.3 * mech.thrust.to_num::<f32>() * reclines(way)
+    };
+    // Not through its own chest: a push backward blows down past the hips instead, or ahead under it as far as it lies back.
     if way.z < 0.0 {
-        way.y -= -way.z * 1.4;
-        way.z *= 0.35;
+        way.y -= -way.z * 1.4_f32.lerp(0.5, recline);
+        way.z *= 0.35_f32.lerp(0.9, recline);
     }
-    (whole, facing * way.normalize_or(Vec3::Z), level)
+    Blow { push: whole, exhaust: facing * way.normalize_or(Vec3::Z), level, recline }
 }
 
 #[cfg(test)]
@@ -685,6 +719,16 @@ mod tests {
             let reached = along(swing) * THIGH + along(swing + bend) * SHIN;
             assert!((reached - foot).length() < 0.01, "asked for {foot}, reached {reached}");
         }
+    }
+
+    #[test]
+    fn it_lies_back_only_to_blow_ahead() {
+        let lies = |x: f32, y: f32, z: f32| reclines(Vec3::new(x, y, z).normalize());
+        assert_eq!([lies(0.0, 0.0, 1.0), lies(1.0, 0.0, 0.0), lies(0.0, -1.0, 0.0), lies(0.3, -0.5, 0.8)], [0.0; 4]);
+        assert_eq!(lies(0.0, 0.0, -1.0), 1.0);
+        // Up and back at once it takes less, and sideways and back too.
+        assert!((0.3..0.8).contains(&lies(0.0, -1.0, -1.0)));
+        assert!((0.3..0.95).contains(&lies(1.0, 0.0, -1.0)));
     }
 
     #[test]

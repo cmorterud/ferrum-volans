@@ -43,6 +43,11 @@ impl Loading {
         self.prepared = [false; 2];
     }
 
+    /// Nothing has been left to prepare for a few frames, so all models are there.
+    pub fn nearly(&self) -> bool {
+        !self.ready && self.quiet > 2
+    }
+
     /// How many things the graphics card still has to prepare.
     pub fn waiting(&self) -> usize {
         self.waiting

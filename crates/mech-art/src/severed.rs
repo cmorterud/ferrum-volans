@@ -179,6 +179,7 @@ struct Cut {
 #[derive(Component)]
 pub struct Severing {
     pieces: Vec<(Piece, Entity, Work)>,
+    post: Post,
     plane: Option<Plane>,
     velocity: Vec3,
     /// Which way the blade went.
@@ -367,6 +368,7 @@ pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: V
     let pieces = pieces.collect();
     let severing = Severing {
         pieces,
+        post: Post::default(),
         plane: None,
         velocity,
         swing: Vec3::X,
@@ -439,6 +441,7 @@ impl Copied {
 /// Cuts what is to be cut, a little in each frame, and lets it fall apart once it is.
 pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all: Query<(Entity, &mut Severing, &ChildOf)>) {
     let (now, seconds) = (time.elapsed_secs(), time.delta_secs());
+    let mut sent = 0;
     for (owner, mut severing, parent) in &mut all {
         let from = stopwatch();
         let severing = &mut *severing;
@@ -486,7 +489,7 @@ pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all:
                     };
                     severing.took.beside += took;
                     severing.took.longest = severing.took.longest.max(took);
-                    let mut add = |mesh: Option<Mesh>| mesh.map(|mesh| bench.meshes.add(mesh));
+                    let mut add = |mesh: Option<Mesh>| mesh.map(|mesh| severing.post.add(&bench.meshes, mesh));
                     let cut = halves[0].cut;
                     let bounds = halves.each_ref().map(|half| half.bounds);
                     let shadow = shadows.map(&mut add);
@@ -508,6 +511,7 @@ pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all:
                 _ => {}
             }
         }
+        busy |= !severing.post.send(&mut bench.meshes, &mut sent);
         if !busy && severing.since >= severing.holds {
             fall_apart(&mut commands, &mut bench, now, owner, severing, plane, parent.0);
         }

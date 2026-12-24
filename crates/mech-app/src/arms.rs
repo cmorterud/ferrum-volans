@@ -62,7 +62,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     match weapon {
         Weapon::Cannon => ("CANNON", "laser cannon", Color::srgb(0.45, 0.8, 1.0)),
         Weapon::Missile => ("MISSILES", "missile barrage", Color::srgb(1.0, 0.75, 0.35)),
-        Weapon::Plasma => ("PLASMA", "plasma volley", Color::srgb(0.35, 1.0, 0.75)),
+        Weapon::Plasma => ("PLASMA", "plasma, charged", Color::srgb(0.35, 1.0, 0.75)),
         Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
         Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
         Weapon::Scatter => ("SCATTER", "scatter cannon", Color::srgb(1.0, 0.65, 0.4)),
@@ -162,6 +162,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (full, color) = match weapon {
                 Weapon::Cannon => (loaded(state.wait, own.cannon_reload), color),
                 Weapon::Missile => (loaded(state.wait, own.missile_reload), color),
+                // White as it gathers.
+                Weapon::Plasma if state.windup > 0 => (1.0 - share(seconds(state.windup), own.plasma_windup), Color::WHITE),
                 Weapon::Plasma => (loaded(state.wait, own.plasma_reload), color),
                 Weapon::Shell => (loaded(state.wait, own.shell_reload), color),
                 Weapon::Scatter => (loaded(state.wait, own.scatter_reload), color),

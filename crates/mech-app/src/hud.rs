@@ -338,7 +338,7 @@ mod tests {
         let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, &keys));
         assert!(ground.contains("C / B                    hover on and off") && ground.contains("laser cannon"));
         assert!(space.contains("C / B                    straight down") && !space.contains("hover"));
-        assert!(ground.contains("R-CLICK / Y              plasma volley"), "{ground}");
+        assert!(ground.contains("R-CLICK / Y              plasma, charged"), "{ground}");
         let mut own = Loadout::default();
         own.set(Slot::RightHand, "estoc").unwrap();
         own.set(Slot::Shoulders, "wolfpack").unwrap();
@@ -346,6 +346,6 @@ mod tests {
         assert!(other.contains("L-CLICK / RT             flying cuts, hold"), "{other}");
         assert!(other.contains("Q / SIDE 1 / X           pack of drones") && !other.contains("missile"));
         keys.put(Act::LeftHand, 0, Key::Board(KeyCode::KeyJ));
-        assert!(help(&Loadout::default(), false, false, &keys).contains("J / Y                    plasma volley"));
+        assert!(help(&Loadout::default(), false, false, &keys).contains("J / Y                    plasma, charged"));
     }
 }

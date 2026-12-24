@@ -1,7 +1,7 @@
-//! Whatever a blade finishes comes apart along the way the blade went. With `--breaks`, which is an experiment, heavy weapons
-//! also blast holes into the colony's buildings. Who is destroyed and where a hole is, the simulation says; mech-art cuts the
-//! models, and this is what goes between the two. A cut that the player makes or takes is shown slowly: see finish.rs.
+//! Whatever a blade finishes comes apart along the way the blade went. Who is destroyed, the simulation says; mech-art cuts
+//! the models, and this is what goes between the two. A cut that the player makes or takes is shown slowly: see finish.rs.
 
+use crate::Draw;
 use crate::art::{Drawn as DrawnMech, Root};
 use crate::combat::Combat;
 use crate::finish::{self, Finish};
@@ -10,16 +10,14 @@ use crate::foresee::{Foresees, cut_down};
 use crate::light;
 use crate::look::art_shows;
 use crate::rehearse::once;
-use crate::sim::{Happened, Shown, Sim, vec3};
-use crate::{Draw, Options};
+use crate::sim::{Happened, Shown, Sim};
 use bevy::camera::primitives::Aabb;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::mech::Mech as Body;
-use mech_art::severed::{self, Bench, Breakable, Chunk, Drawn, Inside, Insides, Made, Paint, Piece, Severing, Standing, lump};
+use mech_art::severed::{self, Bench, Chunk, Drawn, Inside, Insides, Made, Paint, Piece, Severing};
 use mech_art::slice::Plane;
-use mech_sim::{EventKind, Place, PropKind};
 
 /// Seconds for which the blade's way is followed before the cut is made along it, and that whatever was cut holds
 /// together after that: for a full mech, and for a light one.
@@ -58,10 +56,6 @@ struct Fuse {
     size: f32,
 }
 
-/// Which of the arena's blocks this is, by its place in the list that the arena began with.
-#[derive(Component)]
-struct Struck(usize);
-
 pub fn plugin(app: &mut App) {
     app.init_resource::<Severed>()
         .add_plugins(finish::plugin)
@@ -80,20 +74,6 @@ pub fn plugin(app: &mut App) {
                 .run_if(art_shows),
         )
         .add_systems(Update, finish::watch.after(Draw::Camera).before(Draw::Effects).run_if(finish::shown));
-    if app.world().resource::<Options>().breaks {
-        app.add_systems(PreUpdate, allow).add_systems(
-            Update,
-            blow_open.after(Draw::Camera).before(Draw::Effects).run_if(resource_exists::<Root>).run_if(art_shows),
-        );
-    }
-}
-
-/// Only the colony's blocks can be drawn with holes in them so far.
-fn allow(mut sim: ResMut<Sim>) {
-    let so = sim.place() == Place::Colony;
-    if sim.world.walls_break != so {
-        sim.world.walls_break = so;
-    }
 }
 
 /// Has every kind of cut made ready to be drawn while the arena loads.
@@ -310,66 +290,5 @@ fn go_up(
                 chunk.throw((away.normalize_or(Vec3::Y) + Vec3::Y * 0.7) * 15.0 * size, dice.ball() * 1.6);
             }
         }
-    }
-}
-
-/// Tears what the simulation took out of a building out of its model too.
-fn blow_open(
-    mut commands: Commands,
-    mut happened: MessageReader<Happened>,
-    root: Res<Root>,
-    sim: Res<Sim>,
-    mut struck: Query<(Entity, &Struck, &mut Breakable)>,
-    standing: Standing,
-    mut combat: ResMut<Combat>,
-    mut fx: ResMut<Fx>,
-) {
-    // Everything is whole again when a fight starts over.
-    if sim.world.holes.is_empty() {
-        for (owner, _, breakable) in &struck {
-            for old in &breakable.whole {
-                commands.entity(*old).try_insert(Visibility::Inherited);
-            }
-            commands.entity(owner).despawn();
-        }
-    }
-    let mut new: Vec<(Struck, Breakable)> = Vec::new();
-    for Happened(event) in happened.read() {
-        let EventKind::WallBroken { hole, way } = event.kind else { continue };
-        let (min, max, way) = (vec3(hole.min), vec3(hole.max), vec3(way).normalize_or(Vec3::X));
-        let middle = (min + max) / 2.0;
-        info!("a hole at {middle:.0}, {:.0} in size, at tick {}", max - min, sim.world.tick);
-        let mut dice = Dice(sim.world.tick.wrapping_mul(7919) | 1);
-        fx.explosion(middle - way * 5.0, 13.0, &mut dice);
-        combat.crumble(middle - way * 7.0, (max - min) / 2.0, way * -70.0, PropKind::Barrier);
-        for (index, block) in sim.place().arena().solids.iter().enumerate() {
-            let (low, high) = (vec3(block.min), vec3(block.max));
-            if high.y <= 5.0 || !(min.cmplt(high).all() && max.cmpgt(low).all()) {
-                continue;
-            }
-            // Where the hole goes all the way to a side, the lump goes past it, or a skin would be left there.
-            let past = |inside: Vec3, side: Vec3, more: f32| {
-                Vec3::select((inside - side).abs().cmplt(Vec3::splat(0.6)), Vec3::splat(more), Vec3::ZERO)
-            };
-            let (min, max) = (min + past(min, low, -6.0), max + past(max, high, 6.0));
-            let one = (lump((min + max) / 2.0, (max - min) / 2.0, &mut dice), way);
-            if let Some((.., mut breakable)) = struck.iter_mut().find(|(_, struck, _)| struck.0 == index) {
-                breakable.waiting.push(one);
-                continue;
-            }
-            if let Some((_, breakable)) = new.iter_mut().find(|(struck, _)| struck.0 == index) {
-                breakable.waiting.push(one);
-                continue;
-            }
-            // Its models all stand at the middle of its foot.
-            let foot = ((low + high) / 2.0).with_y(low.y);
-            if let Some(mut breakable) = standing.at(foot) {
-                breakable.waiting.push(one);
-                new.push((Struck(index), breakable));
-            }
-        }
-    }
-    for (struck, breakable) in new {
-        commands.spawn((struck, breakable, Transform::default(), Visibility::default(), ChildOf(root.0)));
     }
 }

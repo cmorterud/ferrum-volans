@@ -68,6 +68,8 @@ pub struct Controls {
     pub scripted: bool,
     /// It goes straight to the fight, and for its blade.
     blades: bool,
+    /// It goes from building to building and shoots them down.
+    wrecks: Option<autotest::Wreck>,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -127,7 +129,9 @@ impl Controls {
             return if self.decides() { self.input(Buttons::REPRISAL) } else { let_go(self.order) };
         }
         if self.scripted {
-            let input = if let Some(mission) = &world.mission {
+            let input = if let Some(on) = &mut self.wrecks {
+                autotest::wreck(world, on)
+            } else if let Some(mission) = &world.mission {
                 // One that gets to the end.
                 let seed = match mission.kind {
                     MissionKind::Perigee => 29,
@@ -171,7 +175,8 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    let controls = Controls::new(scripted, options.blades);
+    let wrecks = options.breaks.then(default);
+    let controls = Controls { wrecks, ..Controls::new(scripted, options.blades) };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
         (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
@@ -446,6 +451,33 @@ mod tests {
     }
 
     /// Only what reads the hands, in the middle of a fight.
+    /// `cargo test -p mech-app when_the_wrecker -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a tool: it lists when a run with --breaks brings something down, to have pictures of it"]
+    fn when_the_wrecker_brings_things_down() {
+        for id in ["standard", "gatekeeper", "gunsmith", "portcrane", "hermit"] {
+            let design = std::fs::read_to_string(format!("{}/../../designs/{id}.toml", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let design = crate::design::Design::read(&design).unwrap();
+            let tuning = mech_sim::Tuning { bot_fights: mech_sim::Fp::ZERO, bot_moves: mech_sim::Fp::ZERO, ..default() };
+            let mut sim = Sim::new(mech_sim::Place::Colony, default(), tuning, &[design.loadout, default()]);
+            sim.world.ruins.breaks = true;
+            let mut controls = Controls { wrecks: Some(default()), ..Controls::new(true, false) };
+            print!("{id}:");
+            for tick in 0..5400 {
+                let inputs = [controls.take(&sim.world), sim.bots[0].think(&sim.world, 1)];
+                sim.world.step(&inputs);
+                for event in &sim.world.events {
+                    match event.kind {
+                        mech_sim::EventKind::WallFalls { .. } => print!(" FALLS {tick}"),
+                        mech_sim::EventKind::WallBroken { .. } => print!(" {tick}"),
+                        _ => {}
+                    }
+                }
+            }
+            println!(", on {:?}", controls.wrecks);
+        }
+    }
+
     fn playing(nerve: bool) -> App {
         let mut app = App::new();
         app.insert_resource(Controls { playing: true, ..default() })

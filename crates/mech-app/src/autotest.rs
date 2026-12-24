@@ -5,7 +5,8 @@ use crate::{Options, frame_stats::FrameStats, loading::Loading, offscreen::Offsc
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{Buttons, Input};
+use mech_sim::math::yaw_of;
+use mech_sim::{Buttons, Fp, Input, Solid, Vec2Fp, Vec3Fp, World, fp_int};
 
 /// The script's length in ticks.
 pub const SCRIPT: u32 = 1_200;
@@ -60,6 +61,71 @@ pub fn script(at: u32) -> Input {
         _ => -0x0200,
     };
     Input { move_right: right, move_forward: forward, yaw: turned as u16, pitch, buttons: buttons.with(fire) }
+}
+
+/// For a run with `--breaks`: goes from one building to the next, and shoots at the foot of each until it is gone. Each is where
+/// it stands to do that, and the place that it aims at.
+const WRECKS: [([i32; 2], [i32; 3]); 6] = [
+    ([125, 170], [110, 9, 48]),
+    ([-60, 470], [-90, 9, 556]),
+    ([-150, 230], [-150, 9, 160]),
+    ([-60, -70], [-110, 9, -40]),
+    ([196, 262], [240, 9, 212]),
+    ([60, -470], [90, 9, -556]),
+];
+
+/// Ticks for which it stands and watches one come down.
+const WATCHES: u32 = 280;
+
+/// How far a run with `--breaks` has got: which of the buildings it is at, and when that began to fall.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Wreck {
+    on: usize,
+    fell: Option<u32>,
+}
+
+/// What the player does then.
+pub fn wreck(world: &World, wreck: &mut Wreck) -> Input {
+    let mech = &world.mechs[0];
+    let foot = |[x, y, z]: [i32; 3]| Vec3Fp::ints(x, y, z);
+    let stands = |at: Vec3Fp| {
+        let over = |solid: &&Solid| solid.nearest(at.flat()) == at.flat() && solid.max.y > fp_int(38);
+        world.arena.solids.iter().find(over).is_some()
+    };
+    let inward = |at: Vec3Fp, from: [i32; 2]| at + (at - foot([from[0], 9, from[1]])).normalized().scaled(fp_int(6));
+    if let Some(fell) = wreck.fell {
+        if world.tick > fell + WATCHES && wreck.on + 1 < WRECKS.len() {
+            *wreck = Wreck { on: wreck.on + 1, fell: None };
+        }
+    } else if !stands(inward(foot(WRECKS[wreck.on].1), WRECKS[wreck.on].0)) {
+        wreck.fell = Some(world.tick);
+    }
+    let ([x, z], [aim_x, aim_y, aim_z]) = WRECKS[wreck.on];
+    // Looking up at what falls.
+    let aim = [aim_x, if wreck.fell.is_some() { 26 } else { aim_y }, aim_z];
+    let to = foot([x, 0, z]) - mech.position;
+    let far = to.flat().length();
+    let look = foot(aim) - mech.middle();
+    let yaw = yaw_of(look.flat());
+    let ahead = to.flat().normalized();
+    // As it sees it, with the way that it looks ahead.
+    let on_way = look.flat().normalized();
+    let part = |share: Fp| if far < 6 { 0 } else { (share.to_num::<f32>() * 127.0).clamp(-127.0, 127.0) as i8 };
+    let right = Vec2Fp::new(-on_way.z, on_way.x);
+    let pitch = (look.y.to_num::<f32>().atan2(look.flat().length().to_num())) / std::f32::consts::TAU * 65_536.0;
+    let guns = Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+    let buttons = if wreck.fell.is_some() {
+        Buttons::default()
+    } else if far < 14 {
+        guns
+    } else if mech.velocity.length() < 12 && world.tick % 40 < 24 {
+        Buttons::JUMP
+    } else {
+        Buttons::default()
+    };
+    // While it watches, it goes round to the side of what falls away from it.
+    let (sideways, forward) = if wreck.fell.is_some() { (-127, 0) } else { (part(ahead.dot(right)), part(ahead.dot(on_way))) };
+    Input { move_right: sideways, move_forward: forward, yaw, pitch: pitch as i16, buttons }
 }
 
 /// The ticks worth a picture.

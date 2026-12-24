@@ -1059,10 +1059,10 @@ impl World {
     /// Ends a projectile somewhere other than on a mech. `struck` is the prop it ended on.
     fn burst(&mut self, projectile: &Projectile, at: Vec3Fp, struck: Option<usize>) {
         self.tell(usize::from(projectile.owner), EventKind::Burst { id: projectile.id, weapon: projectile.weapon, at });
-        if struck.is_none() {
-            self.break_wall(usize::from(projectile.owner), projectile.weapon, at, projectile.velocity);
-        }
         let Blow { damage, impact, push, blast } = self.blow_of(projectile);
+        if struck.is_none() {
+            self.break_wall(usize::from(projectile.owner), projectile.weapon, damage, at, projectile.velocity);
+        }
         if projectile.weapon == Weapon::Cluster {
             self.rain(projectile, at);
         }

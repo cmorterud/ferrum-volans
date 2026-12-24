@@ -78,6 +78,8 @@ pub struct Flight {
     /// How much of the screen the brightness covers, from 0 to 1, and what color it has.
     glare: f32,
     bright: Color,
+    /// When this frame began.
+    began: Option<Instant>,
 }
 
 struct Now {
@@ -91,25 +93,30 @@ struct Now {
     ready: u32,
     /// Seconds since somebody cut it short.
     cut: Option<f32>,
-    /// How many frames it has been seen for, how long those took, and the slowest and how many were slow, in seconds.
     seen: Seconds,
 }
 
-/// For the log, which is where a flight that stutters is noticed.
+/// How many frames it was seen for and how long they took, in seconds. It is for the log, which is where a flight that
+/// stutters is noticed.
 #[derive(Default)]
 struct Seconds {
     last: Option<Instant>,
     frames: u32,
     all: f32,
-    slowest: f32,
     slow: u32,
+    slowest: f32,
+    /// How much of the slowest was the game's own work, as the rest is spent waiting for the picture before it, and how
+    /// many pipelines were still being prepared then.
+    own: f32,
+    waiting: usize,
 }
 
 impl Seconds {
     /// Longer than two frames of a usual screen.
     const SLOW: f32 = 0.034;
 
-    fn count(&mut self) {
+    /// Counts the frame that ends now.
+    fn count(&mut self, began: Option<Instant>, waiting: usize) {
         // By a clock of its own, as a tour has the game's go by frames.
         let now = Instant::now();
         let Some(last) = self.last.replace(now) else { return };
@@ -120,7 +127,10 @@ impl Seconds {
         if self.frames < 4 {
             return;
         }
-        self.slowest = self.slowest.max(frame);
+        if frame > self.slowest {
+            let own = began.map_or(0.0, |began| (now - began).as_secs_f32());
+            (self.slowest, self.own, self.waiting) = (frame, own, waiting);
+        }
         self.slow += u32::from(frame > Self::SLOW);
     }
 }
@@ -167,7 +177,16 @@ pub fn plugin(app: &mut App) {
             Update,
             (light, board, fly).chain().run_if(resource_exists::<Models>).run_if(resource_exists::<SkyImages>).before(Draw::Mech),
         )
-        .add_systems(Update, (fit, cover).chain().after(fly));
+        .add_systems(Update, (fit, cover).chain().after(fly))
+        .add_systems(First, |mut flight: ResMut<Flight>| flight.began = Some(Instant::now()))
+        .add_systems(Last, count);
+}
+
+fn count(menu: Res<Menu>, loading: Res<Loading>, mut flight: ResMut<Flight>) {
+    let began = flight.began;
+    if let Some(now) = flight.now.as_mut().filter(|now| menu.flying && !now.rehearsal) {
+        now.seen.count(began, loading.waiting());
+    }
 }
 
 fn build(mut commands: Commands, mut images: ResMut<Assets<Image>>, card: Res<RenderAdapterInfo>) {
@@ -351,9 +370,6 @@ fn fly(
     if now.rehearsal {
         return;
     }
-    if menu.flying {
-        now.seen.count();
-    }
     let cut = now.cut.as_mut().map_or(0.0, |cut| {
         *cut += seconds;
         (*cut / CUT).min(1.0)
@@ -361,8 +377,13 @@ fn fly(
     flight.glare = now.voyage.covered().max(cut);
     if now.voyage.is_over() || cut >= 1.0 {
         flight.glare = 1.0;
-        let Seconds { frames, all, slowest, slow, .. } = now.seen;
-        info!("a flight of {all:.1} s in {frames} frames, {slow} of them slow, the slowest {:.0} ms", slowest * 1000.0);
+        let Seconds { frames, all, slow, slowest, own, waiting, .. } = now.seen;
+        info!(
+            "a flight of {all:.1} s in {frames} frames, {slow} of them slow, the slowest {:.0} ms, {:.0} of them the \
+             game's own and with {waiting} pipelines to prepare",
+            slowest * 1000.0,
+            own * 1000.0
+        );
         commands.entity(now.root).despawn();
         flight.now = None;
         menu.landed = true;

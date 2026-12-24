@@ -718,6 +718,11 @@ impl Battle {
             troop.gun.wait = 20;
             return;
         }
+        // A lance has to point at them.
+        if troop.kind == TroopKind::Lancer && !world.arena.space.is_some() && world.too_steep_for_light_ones(to - from) {
+            troop.gun.wait = 20;
+            return;
+        }
         // Rockets home, so one that is not to aim at its target needs somebody else to send them to.
         let spares = !world.may_aim(target);
         if spares && troop.kind == TroopKind::Rocketeer && somebody_near(units, target).is_none() {

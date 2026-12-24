@@ -16,6 +16,7 @@ use crate::firebrand::{self, Edges};
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::passing::Passing;
@@ -1560,7 +1561,7 @@ pub(crate) fn draw(
             // Its lance fills for as long as there is to get out of the way.
             let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = vec3(troop.muzzle()) - vec3(troop.position) + at;
+            let end = light::lance_end(&sim, troop, at);
             glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
             glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
         }

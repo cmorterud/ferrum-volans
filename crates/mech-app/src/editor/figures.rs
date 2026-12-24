@@ -18,6 +18,7 @@ pub struct Figure {
     /// Digits after the point.
     pub digits: usize,
     pub better: Better,
+    pub felt: Felt,
     pub now: f32,
     pub then: f32,
     /// The most that any choice makes of it, for the length of a full bar.
@@ -40,6 +41,35 @@ impl Figure {
         number(value, self.digits)
     }
 
+    /// How far beyond the least that anybody would notice it goes: 1 is just that much. 0 if nobody would.
+    pub fn weight(&self) -> f32 {
+        /// Beyond this, more makes no difference.
+        const MOST: f32 = 12.0;
+        /// What counts for something that wasn't there at all before, or is gone.
+        const APPEARS: f32 = 3.0;
+        if self.felt.from == 0.0 || self.change().is_none() {
+            return 0.0;
+        }
+        let [less, more] = [self.now.min(self.then), self.now.max(self.then)];
+        if less <= 0.0 {
+            return APPEARS;
+        }
+        // The same up as down again: a tenth more is as much as what takes that tenth off.
+        let steps = (more / less).ln() / self.felt.from.ln_1p();
+        // Rounding must not hide what is a tenth on paper.
+        if steps < 0.97 { 0.0 } else { steps.min(MOST) }
+    }
+
+    /// How far it moves as a share of what it was: `+22%`, or `x2.4` once it is more than twice that.
+    pub fn share(&self) -> String {
+        if self.now <= 0.0 {
+            let value = format!("{} {}", self.words(self.then), self.unit);
+            return value.trim_end().into();
+        }
+        let times = self.then / self.now;
+        if times >= 2.0 { format!("x{times:.1}") } else { format!("{:+.0}%", (times - 1.0) * 100.0) }
+    }
+
     /// Whether the change is a gain. Nothing if it is neither.
     pub fn gain(&self) -> Option<bool> {
         match self.better {
@@ -57,57 +87,127 @@ fn number(value: f32, digits: usize) -> String {
     if whole > 3 { format!("{},{}", &text[..whole - 3], &text[whole - 3..]) } else { text }
 }
 
+/// What a figure means to somebody who doesn't read numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Felt {
+    /// What it is about. A few words about a part only touch on each of these once.
+    pub about: &'static str,
+    /// The share it has to change by for anybody to notice it in a fight. At 0 it is never pointed out.
+    pub from: f32,
+    /// What a part is that has more of it, and less.
+    pub more: &'static str,
+    pub less: &'static str,
+}
+
+const fn felt(about: &'static str, from: f32, more: &'static str, less: &'static str) -> Felt {
+    Felt { about, from, more, less }
+}
+
 type Kind = (&'static str, &'static str, usize, Better);
 
-const BODY: &[(Kind, fn(&Rig, &Loadout) -> f32)] = &[
-    (("Weight", "t", 0, Better::Depends), |rig, _| rig.weight.to_num()),
-    (("Armor", "AP", 0, Better::More), |rig, _| rig.body.armor_max.to_num()),
-    (("Staggers after", "", 0, Better::More), |rig, _| rig.body.stagger_limit.to_num()),
-    (("Firepower, all weapons", "/s", 0, Better::More), |rig, loadout| {
-        let held: f32 = Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot).each_second()).sum();
-        held + Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.each_second())
+const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
+    (("Weight", "t", 0, Better::Depends), felt("Size", 0.0, "heavy", "light"), |rig, _| rig.weight.to_num()),
+    (("Armor", "AP", 0, Better::More), felt("Armor", 0.06, "heavy armor", "thin armor"), |rig, _| rig.body.armor_max.to_num()),
+    (("Staggers after", "", 0, Better::More), felt("Stagger", 0.08, "hard to stagger", "easy to stagger"), |rig, _| {
+        rig.body.stagger_limit.to_num()
     }),
-    (("Chest guns, all hits", "AP", 0, Better::More), |rig, loadout| {
-        Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.shots * volley.damage)
+    ((ALL_WEAPONS, "/s", 0, Better::More), felt("Fire", 0.08, "hits harder", "hits less"), |rig, loadout| {
+        firepower(rig, loadout)[0]
     }),
-    (("Boost speed", "m/s", 0, Better::More), |rig, _| rig.body.boost_speed.to_num()),
-    (("Boost push", "m/s2", 0, Better::More), |rig, _| rig.body.boost_accel.to_num()),
-    (("Dash, first burst", "m/s", 0, Better::More), |rig, _| rig.body.quick_speed.to_num()),
-    (("Dash again in", "s", 2, Better::Less), |rig, _| rig.body.quick_cooldown.to_num()),
-    (("Dash energy", "", 0, Better::Less), |rig, _| rig.body.quick_cost.to_num()),
-    (("Dash held, speed", "m/s", 0, Better::More), |rig, _| rig.body.dash_speed.to_num()),
-    (("Dash held, turns", "deg/s", 0, Better::More), |rig, _| rig.body.dash_turn.to_num()),
-    (("Dash held, energy", "/s", 0, Better::Less), |rig, _| rig.body.dash_drain.to_num()),
-    (("Afterburner speed", "m/s", 0, Better::More), |rig, _| rig.body.burn_speed.to_num()),
-    (("Afterburner lasts", "s", 2, Better::More), |rig, _| rig.body.burn_time.to_num()),
-    (("Afterburner charges in", "s", 2, Better::Less), |rig, _| rig.body.burn_charge_time.to_num()),
-    (("Walk speed", "m/s", 0, Better::More), |rig, _| rig.body.walk_speed.to_num()),
-    (("Jump", "m/s", 0, Better::More), |rig, _| rig.body.jump_speed.to_num()),
-    (("Climb speed", "m/s", 0, Better::More), |rig, _| rig.body.climb_speed.to_num()),
-    (("Turn", "deg/s", 0, Better::More), |rig, _| rig.body.turn_speed.to_num()),
-    (("Energy", "", 0, Better::More), |rig, _| rig.body.energy_max.to_num()),
-    (("Energy back, standing", "/s", 0, Better::More), |rig, _| rig.body.regen_ground.to_num()),
-    (("Energy back, airborne", "/s", 0, Better::More), |rig, _| rig.body.regen_air.to_num()),
-    (("Lock range", "m", 0, Better::More), |rig, _| rig.body.lock_range.to_num()),
-    (("Locks in", "s", 2, Better::Less), |rig, _| rig.body.lock_time.to_num()),
-    (("Lock cone", "deg", 0, Better::More), |rig, _| rig.body.lock_cone.to_num()),
-    (("Back up from a landing", "s", 2, Better::Less), |rig, _| rig.body.landing_time.to_num()),
+    (
+        ("Chest guns, all hits", "AP", 0, Better::More),
+        felt("Chest", 0.08, "guns in the chest", "weak chest guns"),
+        |rig, loadout| Volley::of_chest(rig, loadout).map_or(0.0, |volley| volley.shots * volley.damage),
+    ),
+    (("Boost speed", "m/s", 0, Better::More), felt("Speed", 0.045, "fast", "slow"), |rig, _| rig.body.boost_speed.to_num()),
+    (("Boost push", "m/s2", 0, Better::More), felt("Push", 0.12, "quick off the mark", "slow to get going"), |rig, _| {
+        rig.body.boost_accel.to_num()
+    }),
+    (("Dash, first burst", "m/s", 0, Better::More), felt("Dash", 0.06, "hard dashes", "soft dashes"), |rig, _| {
+        rig.body.quick_speed.to_num()
+    }),
+    (("Dash again in", "s", 2, Better::Less), felt("Dash", 0.1, "dashes rarely", "dashes often"), |rig, _| {
+        rig.body.quick_cooldown.to_num()
+    }),
+    (("Dash energy", "", 0, Better::Less), felt("Dash", 0.12, "costly dashes", "cheap dashes"), |rig, _| {
+        rig.body.quick_cost.to_num()
+    }),
+    (("Dash held, speed", "m/s", 0, Better::More), felt("Dash", 0.06, "fast dashes", "slow dashes"), |rig, _| {
+        rig.body.dash_speed.to_num()
+    }),
+    (("Dash held, turns", "deg/s", 0, Better::More), felt("Dash", 0.12, "dashes that turn", "stiff dashes"), |rig, _| {
+        rig.body.dash_turn.to_num()
+    }),
+    (("Dash held, energy", "/s", 0, Better::Less), felt("Dash", 0.12, "costly dashes", "cheap dashes"), |rig, _| {
+        rig.body.dash_drain.to_num()
+    }),
+    (("Afterburner speed", "m/s", 0, Better::More), felt("Burn", 0.08, "fast afterburner", "weak afterburner"), |rig, _| {
+        rig.body.burn_speed.to_num()
+    }),
+    (("Afterburner lasts", "s", 2, Better::More), felt("Burn", 0.1, "long afterburner", "short afterburner"), |rig, _| {
+        rig.body.burn_time.to_num()
+    }),
+    (("Afterburner charges in", "s", 2, Better::Less), felt("Burn", 0.12, "slow to charge", "quick to charge"), |rig, _| {
+        rig.body.burn_charge_time.to_num()
+    }),
+    (("Walk speed", "m/s", 0, Better::More), felt("Feet", 0.15, "walks fast", "walks slowly"), |rig, _| {
+        rig.body.walk_speed.to_num()
+    }),
+    (("Jump", "m/s", 0, Better::More), felt("Jump", 0.12, "jumps high", "jumps low"), |rig, _| rig.body.jump_speed.to_num()),
+    (("Climb speed", "m/s", 0, Better::More), felt("Climb", 0.12, "climbs well", "climbs badly"), |rig, _| {
+        rig.body.climb_speed.to_num()
+    }),
+    (("Turn", "deg/s", 0, Better::More), felt("Turn", 0.09, "turns fast", "turns slowly"), |rig, _| rig.body.turn_speed.to_num()),
+    (("Energy", "", 0, Better::More), felt("Energy", 0.08, "big tank", "small tank"), |rig, _| rig.body.energy_max.to_num()),
+    (("Energy back, standing", "/s", 0, Better::More), felt("Refill", 0.1, "refills fast", "refills slowly"), |rig, _| {
+        rig.body.regen_ground.to_num()
+    }),
+    (
+        ("Energy back, airborne", "/s", 0, Better::More),
+        felt("Refill", 0.25, "refills in the air", "thirsty in the air"),
+        |rig, _| rig.body.regen_air.to_num(),
+    ),
+    (("Lock range", "m", 0, Better::More), felt("Range", 0.12, "sees far", "short-sighted"), |rig, _| {
+        rig.body.lock_range.to_num()
+    }),
+    (("Locks in", "s", 2, Better::Less), felt("Lock", 0.12, "slow to lock", "quick to lock"), |rig, _| {
+        rig.body.lock_time.to_num()
+    }),
+    (("Lock cone", "deg", 0, Better::More), felt("Cone", 0.2, "wide view", "narrow view"), |rig, _| rig.body.lock_cone.to_num()),
+    (("Back up from a landing", "s", 2, Better::Less), felt("Landing", 0.5, "heavy landings", "light landings"), |rig, _| {
+        rig.body.landing_time.to_num()
+    }),
     (
         ("Missiles drawn off", "%", 0, Better::More),
+        felt("Extra", 0.1, "draws missiles off", "draws off fewer missiles"),
         |rig, loadout| {
             if loadout.has_flares() { rig.body.flare_fools.to_num() } else { 0.0 }
         },
     ),
-    (("Decoy lamp burns for", "s", 1, Better::More), |rig, loadout| {
+    (("Decoy lamp burns for", "s", 1, Better::More), felt("Extra", 0.1, "a decoy", "a short decoy"), |rig, loadout| {
         let lamp = Slot::MOUNTS.into_iter().find(|slot| loadout.weapon(*slot) == Weapon::Lure);
         lamp.map_or(0.0, |slot| rig.weapons[slot.mount()].lure_burn.to_num())
     }),
-    (("Core: full energy for", "s", 1, Better::More), |rig, loadout| core(loadout, CoreKind::Floodtide, rig.body.flood_time)),
-    (("Core: every weapon at once for", "s", 2, Better::More), |rig, loadout| {
-        core(loadout, CoreKind::Broadside, rig.body.broadside_time)
-    }),
-    (("Core: blast of armor", "AP", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_damage)),
-    (("Core: weight thrown off", "t", 0, Better::More), |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_weight)),
+    (
+        ("Core: full energy for", "s", 1, Better::More),
+        felt("Extra", 0.1, "endless energy", "less endless energy"),
+        |rig, loadout| core(loadout, CoreKind::Floodtide, rig.body.flood_time),
+    ),
+    (
+        ("Core: every weapon at once for", "s", 2, Better::More),
+        felt("Extra", 0.1, "every weapon at once", "fewer weapons at once"),
+        |rig, loadout| core(loadout, CoreKind::Broadside, rig.body.broadside_time),
+    ),
+    (
+        ("Core: blast of armor", "AP", 0, Better::More),
+        felt("Extra", 0.1, "a blast of armor", "a weaker blast"),
+        |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_damage),
+    ),
+    (
+        ("Core: weight thrown off", "t", 0, Better::More),
+        felt("Extra2", 0.1, "throws weight off", "keeps its weight"),
+        |rig, loadout| core(loadout, CoreKind::Molt, rig.body.molt_weight),
+    ),
 ];
 
 /// A number that only means something with one of the cores.
@@ -115,17 +215,22 @@ fn core(loadout: &Loadout, kind: CoreKind, value: Fp) -> f32 {
     if loadout.core() == Some(kind) { value.to_num() } else { 0.0 }
 }
 
-const WEAPON: &[(Kind, fn(&Volley) -> f32)] = &[
-    (("Damage, all hits", "AP", 0, Better::More), |volley| volley.shots * volley.damage),
-    (("Shots", "", 0, Better::Depends), |volley| volley.shots),
-    (("Damage over time", "/s", 0, Better::More), Volley::each_second),
-    (("Toward a stagger", "", 0, Better::More), |volley| volley.shots * volley.impact),
-    (("Loads in", "s", 2, Better::Less), |volley| volley.reload),
-    ((SPEED, "m/s", 0, Better::More), |volley| volley.speed),
-    (("Fires after", "s", 2, Better::Less), |volley| volley.windup),
-    (("Kick", "m/s", 1, Better::Less), |volley| volley.recoil),
+const WEAPON: &[(Kind, Felt, fn(&Volley) -> f32)] = &[
+    (("Damage, all hits", "AP", 0, Better::More), felt("Hit", 0.12, "big hits", "small hits"), |volley| {
+        volley.shots * volley.damage
+    }),
+    (("Shots", "", 0, Better::Depends), felt("Shots", 0.0, "more shots", "fewer shots"), |volley| volley.shots),
+    (("Damage over time", "/s", 0, Better::More), felt("Fire", 0.1, "hits harder", "hits less"), Volley::each_second),
+    (("Toward a stagger", "", 0, Better::More), felt("Stagger", 0.2, "staggers", "hardly staggers"), |volley| {
+        volley.shots * volley.impact
+    }),
+    (("Loads in", "s", 2, Better::Less), felt("Load", 0.12, "slow to load", "quick to load"), |volley| volley.reload),
+    ((SPEED, "m/s", 0, Better::More), felt("Shot", 0.25, "fast shots", "slow shots"), |volley| volley.speed),
+    (("Fires after", "s", 2, Better::Less), felt("Windup", 0.2, "fires late", "fires at once"), |volley| volley.windup),
+    (("Kick", "m/s", 1, Better::Less), felt("Kick", 0.35, "kicks", "no kick"), |volley| volley.recoil),
 ];
 
+const ALL_WEAPONS: &str = "Firepower, all weapons";
 /// A beam has none: it is there at once.
 const SPEED: &str = "Speed of a shot";
 
@@ -370,6 +475,14 @@ impl Volley {
     }
 }
 
+/// All the damage that a mech's weapons do in a second if every shot hits, and all that one pull of each trigger does.
+pub fn firepower(rig: &Rig, loadout: &Loadout) -> [f32; 2] {
+    let held = Slot::MOUNTS.iter().map(|slot| Volley::of(rig, loadout, *slot));
+    held.chain(Volley::of_chest(rig, loadout)).fold([0.0, 0.0], |[each_second, at_once], volley| {
+        [each_second + volley.each_second(), at_once + volley.shots * volley.damage]
+    })
+}
+
 /// The mech with each of the items that fit in a slot.
 fn alternatives(slot: Slot, loadout: &Loadout) -> impl Iterator<Item = Loadout> {
     slot.choices().map(move |item| {
@@ -386,10 +499,10 @@ pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) ->
     let here = slot.map(every);
     let others: Vec<_> = Slot::ALL.into_iter().flat_map(every).chain([made(*then)]).collect();
     let (now, then) = (made(*now), made(*then));
-    let figure = |&((name, unit, digits, better), read): &(Kind, fn(&Rig, &Loadout) -> f32)| {
+    let figure = |&((name, unit, digits, better), felt, read): &(Kind, Felt, fn(&Rig, &Loadout) -> f32)| {
         let read = |(rig, loadout): &(Rig, Loadout)| read(rig, loadout);
         let top = others.iter().map(read).fold(read(&now), f32::max);
-        let figure = Figure { name, unit, digits, better, now: read(&now), then: read(&then), top };
+        let figure = Figure { name, unit, digits, better, felt, now: read(&now), then: read(&then), top };
         let moves = |here: &Vec<_>| here.iter().map(read).any(|then| Figure { then, ..figure }.change().is_some());
         // Of a whole mech, nothing about what it doesn't have.
         let has = figure.now != 0.0 || figure.then != 0.0;
@@ -398,17 +511,42 @@ pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) ->
     BODY.iter().filter_map(figure).collect()
 }
 
+/// All there is to say about the change from one mech to another, and the weapon in one slot of theirs, without the bars.
+pub fn between(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) -> Vec<Figure> {
+    let [now, then] = [now, then].map(|loadout| (loadout.rig(game), loadout));
+    let body = BODY.iter().map(|&((name, unit, digits, better), felt, read)| {
+        let [now, then] = [&now, &then].map(|(rig, loadout)| read(rig, loadout));
+        Figure { name, unit, digits, better, felt, now, then, top: 0.0 }
+    });
+    let Some(slot) = slot.filter(|slot| Slot::MOUNTS.contains(slot)) else { return body.collect() };
+    let [now, then] = [&now, &then].map(|(rig, loadout)| Volley::of(rig, loadout, slot));
+    let beam = now.speed == 0.0 || then.speed == 0.0;
+    let weapon = WEAPON.iter().filter(|((name, ..), ..)| !(beam && *name == SPEED));
+    let weapon = weapon.map(|&((name, unit, digits, better), felt, read)| Figure {
+        name,
+        unit,
+        digits,
+        better,
+        felt,
+        now: read(&now),
+        then: read(&then),
+        top: 0.0,
+    });
+    // What all weapons do together says the same as this one's own.
+    weapon.chain(body.filter(|figure| figure.name != ALL_WEAPONS)).collect()
+}
+
 /// The numbers of the weapon in one slot, as `now` and as `then`.
 pub fn weapon(slot: Slot, now: &Loadout, then: &Loadout, game: &Tuning) -> Vec<Figure> {
     let made = |loadout: &Loadout| Volley::of(&loadout.rig(game), loadout, slot);
     let others: Vec<_> = alternatives(slot, now).map(|other| made(&other)).collect();
     let (now, then) = (made(now), made(then));
-    let figure = |&((name, unit, digits, better), read): &(Kind, fn(&Volley) -> f32)| {
+    let figure = |&((name, unit, digits, better), felt, read): &(Kind, Felt, fn(&Volley) -> f32)| {
         let top = others.iter().map(read).fold(read(&now), f32::max);
-        Figure { name, unit, digits, better, now: read(&now), then: read(&then), top }
+        Figure { name, unit, digits, better, felt, now: read(&now), then: read(&then), top }
     };
     let beam = now.speed == 0.0 || then.speed == 0.0;
-    WEAPON.iter().filter(|((name, ..), _)| !(beam && *name == SPEED)).map(figure).collect()
+    WEAPON.iter().filter(|((name, ..), ..)| !(beam && *name == SPEED)).map(figure).collect()
 }
 
 #[cfg(test)]

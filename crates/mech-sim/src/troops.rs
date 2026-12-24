@@ -15,6 +15,7 @@
 use crate::arena::{Arena, Solid};
 use crate::body;
 use crate::combat::{Weapon, degrees, lead};
+use crate::cover::{somebody_near, wide_of};
 use crate::gale;
 use crate::lanes::Ride;
 use crate::loadout::Loadout;
@@ -54,6 +55,8 @@ pub struct Troop {
     pub gun: Mount,
     /// Whom it is after, by [`World::unit`].
     pub target: Option<u8>,
+    /// Whether the shot it is about to fire is to miss: see [`World::cover`].
+    pub misses: bool,
     /// Where it wants to stand.
     post: Vec3Fp,
     /// The way it goes to get there, round what is in between. Zero is standing still, and on the ground
@@ -157,6 +160,12 @@ impl Troop {
 
     pub(crate) fn unit(&self) -> Unit {
         Unit { position: self.position, velocity: self.velocity, side: self.side, size: Size::TROOP, alive: self.alive() }
+    }
+
+    /// Whether its lance glows for this unit, and isn't meant to miss.
+    pub(crate) fn aims_lance_at(&self, unit: usize) -> bool {
+        let glows = self.alive() && self.kind == TroopKind::Lancer && self.gun.windup > 0;
+        glows && !self.misses && self.target.map(usize::from) == Some(unit)
     }
 
     /// Where its shots leave it: the lance's end, or the rack on its back.
@@ -293,6 +302,7 @@ impl World {
                 down_ticks: 0,
                 gun: Mount::default(),
                 target: None,
+                misses: false,
                 post: at,
                 heading: Vec3Fp::ZERO,
             }));
@@ -690,7 +700,7 @@ impl Battle {
         }
         if troop.gun.left > 0 {
             if troop.gun.next == 0 {
-                self.fire(index, world, target, &units[target]);
+                self.fire(index, world, target, units);
             }
             return;
         }
@@ -708,19 +718,28 @@ impl Battle {
             troop.gun.wait = 20;
             return;
         }
+        // Rockets home, so one that is not to aim at its target needs somebody else to send them to.
+        let spares = !world.may_aim(target);
+        if spares && troop.kind == TroopKind::Rocketeer && somebody_near(units, target).is_none() {
+            troop.gun.wait = 20;
+            return;
+        }
         // Up to a third more, so that they don't fall into step.
         let reload = tuning.troop_reload + mul(tuning.troop_reload, Fp::from_bits(i32::from(roll(&mut self.dice)))) / 3;
         troop.gun.wait = ticks(reload).max(1);
         troop.gun.windup = ticks(self.arms.cannon_windup).max(1);
+        troop.misses = spares;
+        if !spares {
+            world.take_aim(target);
+        }
         // They take turns at a full mech, and care less among themselves.
-        let turn = if world.is_mech(target) { tuning.troop_gap } else { tuning.troop_gap / 3 };
-        self.hush[target] = ticks(turn);
+        self.hush[target] = if world.is_mech(target) { world.turn_of_light_ones(target) } else { ticks(tuning.troop_gap / 3) };
         if troop.kind == TroopKind::Lancer {
             world.events.push(Event { mech: me, kind: EventKind::CannonWindup });
         }
     }
 
-    fn fire(&mut self, index: usize, world: &mut World, target: usize, unit: &Unit) {
+    fn fire(&mut self, index: usize, world: &mut World, target: usize, units: &[Unit]) {
         let me = world.mechs.len() + index;
         let troop = &mut self.troops[index];
         troop.gun.left -= 1;
@@ -734,7 +753,13 @@ impl Battle {
         match troop.kind {
             TroopKind::Lancer => {
                 let speed = self.arms.cannon_speed;
-                let way = ((lead(from, unit, speed) - from).normalized() + miss).normalized();
+                let point = lead(from, &units[target], speed);
+                let point = if troop.misses {
+                    wide_of(&units[target], point, from, &mut self.dice)
+                } else {
+                    world.lags_behind(target, &units[target], point, &mut self.dice)
+                };
+                let way = ((point - from).normalized() + miss).normalized();
                 world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(speed));
             }
             TroopKind::Rocketeer => {
@@ -747,6 +772,7 @@ impl Battle {
                 });
                 let way = (Vec3Fp::up(Fp::lit("0.8")).with_flat(ahead + side) + miss).normalized();
                 world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(fp_int(70)));
+                let target = if troop.misses { somebody_near(units, target).unwrap_or(target) } else { target };
                 world.projectiles.last_mut().expect("just launched").target = Some(target as u8);
             }
         }
@@ -758,13 +784,17 @@ impl Battle {
         // The arms follow from the tuning, and the sides and starts never change.
         let Self { troops, strength, full_strength, winner, first_side: _, starts: _, arms: _, squads, hush, dice } = self;
         for troop in troops {
-            let Troop { side, kind, position, velocity, yaw, grounded, armor, down_ticks, gun, target, post, heading } = troop;
+            let Troop { side, kind, position, velocity, yaw, grounded, armor, down_ticks, gun, target, misses, post, heading } =
+                troop;
             let Mount { wait, windup, left, next } = gun;
             for value in [yaw, down_ticks, wait, windup, left, next] {
                 sum.add(i64::from(*value));
             }
             sum.add(i64::from(*side) << 16 | (*kind as i64) << 8 | i64::from(*grounded));
             sum.add(target.map_or(-1, i64::from));
+            if *misses {
+                sum.add(1);
+            }
             sum.fp(*armor);
             for place in [position, velocity, post, heading] {
                 sum.vec3(*place);

@@ -7,6 +7,7 @@ use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
 use crate::cores::CoreKind;
+use crate::cover::Cover;
 use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::gale::{self, WreckKind};
@@ -406,6 +407,8 @@ pub struct World {
     pub(crate) levels: Vec<Level>,
     /// The levels that speed and reprisals pay some of them by, where that isn't how well they are played.
     pub(crate) rewards: Vec<Option<Level>>,
+    /// Those of them with a person inside, whom a battle spares some of its fire: see [`World::cover`].
+    pub(crate) covers: Vec<Cover>,
     /// The aces among them, if there are any. See [`World::cast`].
     pub(crate) rivals: Vec<Rival>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
@@ -452,6 +455,7 @@ impl World {
             mechs,
             levels: Vec::new(),
             rewards: Vec::new(),
+            covers: Vec::new(),
             rivals: Vec::new(),
             battle: None,
             mission: None,
@@ -562,6 +566,7 @@ impl World {
         self.land_buildings();
         self.strike_the_fallen();
         self.burn();
+        self.spread_the_fire();
         self.march();
         self.earth(&before);
         self.fall();
@@ -602,6 +607,7 @@ impl World {
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
+            "cover" => !self.covers.is_empty(),
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),
             "gale" => self.gale().is_some(),
@@ -640,6 +646,7 @@ impl World {
             self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
+        self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {
             let Projectile {

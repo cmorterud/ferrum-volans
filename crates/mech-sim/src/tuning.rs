@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, battle, mission, blaze or gale.
+    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, battle, cover, mission, blaze or gale.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -609,6 +609,15 @@ tuning! {
         rocket_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
         rocket_speed = "190", "20" ..= "1000" by "10" "m/s", "ROCKETS: top speed";
         rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
+    }
+    cover {
+        cover_near = "200", "20" ..= "900" by "10" "m", "DEPTH: whoever is this near counts for how deep in it you are";
+        cover_foes = "7", "1" ..= "60" by "1" "", "DEPTH: so many more enemies than friends near you is as deep as it gets. A full mech counts for 3";
+        cover_gap = "1.6", "0" ..= "10" by "0.1" "s", "LIGHT MECH: from one that aims at you to the next, at the edge. The others miss on purpose";
+        cover_deep_gap = "0.4", "0" ..= "10" by "0.05" "s", "LIGHT MECH: the same in the thick of it";
+        cover_easy = "30", "0" ..= "100" by "5" "%", "EASY: how much less deep in it you count as";
+        cover_hard = "35", "0" ..= "100" by "5" "%", "HARD: how much deeper in it you count as";
+        troop_lag = "80", "0" ..= "300" by "5" "%", "LIGHT MECH: how far its shots can fall behind a full mech at boost speed, of the way it goes until they arrive. Twice as fast, twice that";
     }
     mission {
         tank_burn = "42", "0" ..= "300" by "2" "s", "How long the tanks for the way in feed the afterburner. From the next restart";

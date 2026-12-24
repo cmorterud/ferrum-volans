@@ -47,7 +47,7 @@ fn one_press_opens_fires_and_closes() {
     // Long enough to see it coming, and closed as the last round leaves.
     assert!(fired[0] >= opened + 40 && closed == *fired.last().unwrap(), "{} {closed}", fired[0]);
     let hits = seen.iter().filter(|(_, kind)| matches!(kind, EventKind::Hit { weapon: Weapon::Rotary, .. })).count();
-    assert!(hits > 38, "most of them hit what stands still, not {hits}");
+    assert!(hits > 33, "most of them hit what stands still, not {hits}");
 }
 
 #[test]

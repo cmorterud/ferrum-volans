@@ -712,7 +712,7 @@ fn fall(
     mut skies: ResMut<Assets<DescentMaterial>>,
     mut streaks: ResMut<Assets<StreakMaterial>>,
     mut ahead: Query<&mut DirectionalLight, With<Ahead>>,
-    mut views: Query<(&Transform, &mut DistanceFog), With<Camera3d>>,
+    mut views: Query<(&Transform, &mut DistanceFog), crate::voyage::Main>,
     mut before: Query<&mut Visibility, With<Before>>,
 ) {
     if ahead.is_empty() {

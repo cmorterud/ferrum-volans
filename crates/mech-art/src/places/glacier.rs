@@ -76,21 +76,20 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         }
         let (size, stand) = (block.size(), block.stand());
         let seed = (size.x * 7.0 + size.z * 131.0 + size.y * 1_709.0) as u32;
-        let mesh = ice::tower(size, seed, 5.0);
-        let face = ice::Face::new(&mesh);
-        let mesh = scenery.workshop.meshes.add(mesh);
+        let (mesh, face) = ice::Face::carve(&mut scenery.workshop, move || ice::tower(size, seed, 5.0));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, stand, ChildOf(parent)));
-        let foot = if block.min.y == 0.0 { ice::drift(size, seed) } else { shapes::vault(size, seed) };
-        let foot = scenery.workshop.meshes.add(foot);
+        let foot = if block.min.y == 0.0 { ice::drift } else { shapes::vault };
+        let foot = scenery.workshop.later(move || foot(size, seed));
         commands.spawn((Mesh3d(foot), MeshMaterial3d(ice.clone()), stand, NotShadowCaster, ChildOf(parent)));
     }
-    let ground = scenery.workshop.meshes.add(shapes::surface(arena.half, floor, &firm));
+    let half = arena.half;
+    let ground = scenery.workshop.later(move || shapes::surface(half, floor, &firm));
     commands.spawn((Mesh3d(ground), MeshMaterial3d(ice.clone()), Transform::default(), ChildOf(parent)));
-    let around = scenery.workshop.meshes.add(ice::surroundings(arena.half, 30_000.0));
+    let around = scenery.workshop.later(move || ice::surroundings(half, 30_000.0));
     commands.spawn((Mesh3d(around), MeshMaterial3d(ice.clone()), NotShadowCaster, ChildOf(parent)));
-    let mountains = scenery.workshop.meshes.add(shapes::mountains(2_300.0, 17_000.0));
+    let mountains = scenery.workshop.later(|| shapes::mountains(2_300.0, 17_000.0));
     commands.spawn((Mesh3d(mountains), MeshMaterial3d(rock), NotShadowCaster, NotShadowReceiver, ChildOf(parent)));
-    front(scenery, commands, parent, &ice, arena.half);
+    front(scenery, commands, parent, &ice, half);
     giant(scenery, commands, parent);
 
     let probe = heavens::probe(|way| {
@@ -165,9 +164,9 @@ fn front(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ice: &H
         (Vec3::new(170.0, 145.0, 120.0), 0.7),
     ];
     let kinds: Vec<_> = sizes
-        .iter()
+        .into_iter()
         .enumerate()
-        .map(|(index, (size, flat))| (scenery.workshop.meshes.add(ice::berg(*size, 1_300 + index as u32, *flat)), *size))
+        .map(|(index, (size, flat))| (scenery.workshop.later(move || ice::berg(size, 1_300 + index as u32, flat)), size))
         .collect();
     for (row, (off, larger)) in [(0.0, 1.0), (170.0, 1.55), (430.0, 2.2)].into_iter().enumerate() {
         for side in 0..4 {

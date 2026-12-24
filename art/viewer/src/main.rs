@@ -8,8 +8,10 @@
 //!     cargo run --release -p art-viewer -- clip <folder>         draw the charged launch, frame by frame
 //!     cargo run --release -p art-viewer -- range <folder>        draw every weapon striking a mech, a wall and the deck,
 //!                                                                or with `ice` or `ice-wall` after it, ice
+//!     cargo run --release -p art-viewer -- flight <folder> <place>  draw the flight to a place, see flight.rs
 
 mod cast;
+mod flight;
 mod ideas;
 mod paints;
 mod range;
@@ -74,6 +76,7 @@ fn main() {
         Some("shot") => Some((args[1].clone(), args[2].clone())),
         Some("clip") => Some(("clip".into(), args[1].clone())),
         Some("range") => Some((args.get(2).map_or("range".into(), |scene| format!("range {scene}")), args[1].clone())),
+        Some("flight") => Some(("flight".into(), args[1].clone())),
         Some("sliced") => Some((args.get(2).map_or("sliced".into(), |scene| format!("sliced {scene}")), args[1].clone())),
         _ => None,
     };
@@ -99,6 +102,12 @@ fn main() {
     }
     if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("range")) {
         range::plugin(&mut app);
+    }
+    if app.world().get_resource::<Job>().is_some_and(|job| job.name == "flight") {
+        let moments = args.iter().skip(3).map(|at| at.parse().expect("a number of seconds")).collect();
+        let place = flight::place(args.get(2).map_or("", String::as_str));
+        app.insert_resource(flight::Flight { place, moments, time: 0.0 });
+        flight::plugin(&mut app);
     }
     if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("sliced")) {
         sliced::plugin(&mut app);
@@ -150,7 +159,10 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         ))
         .id();
     if let Some(mut job) = job {
-        let (w, h) = if job.name == "clip" || job.name.starts_with("range") || job.name.starts_with("sliced") {
+        let (w, h) = if matches!(job.name.as_str(), "clip" | "flight")
+            || job.name.starts_with("range")
+            || job.name.starts_with("sliced")
+        {
             (1280, 720)
         } else {
             (1920, 1080)
@@ -174,10 +186,14 @@ fn build(
     assets: Res<AssetServer>,
     models: Option<ResMut<Models>>,
     built: Option<Res<Built>>,
+    mut furnished: Local<bool>,
     mut stage: ResMut<Stage>,
     job: Option<Res<Job>>,
 ) {
     let Some(mut models) = models.filter(|_| built.is_none()) else { return };
+    if job.as_ref().is_some_and(|job| job.name == "flight") {
+        return;
+    }
     let name = job.as_ref().map_or("", |job| job.name.as_str());
     let looks = paints::row(name).into_iter().chain(cast::look(name));
     // All of them at once, and not one after another.
@@ -185,14 +201,21 @@ fn build(
     if late > 0 || !models.is_ready() {
         return;
     }
-    commands.insert_resource(Built);
+    if *furnished {
+        // Some of it is still being worked out.
+        if models.is_made() {
+            commands.insert_resource(Built);
+        }
+        return;
+    }
+    *furnished = true;
     commands.run_system_cached(furnish);
     if name == "clip" || name.starts_with("launch") {
         *stage = Stage::new(Scene::Launch, Vec3::new(0.0, 0.0, 330.0));
     }
 }
 
-/// The scene stands.
+/// The scene stands, and all of it is there.
 #[derive(Resource)]
 struct Built;
 

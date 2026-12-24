@@ -420,7 +420,7 @@ fn turn(
     turning: Res<Turning>,
     mut skies: ResMut<Assets<NightMaterial>>,
     mut lights: Query<(&Shines, &mut Transform)>,
-    mut around: Query<&mut GeneratedEnvironmentMapLight, With<Camera3d>>,
+    mut around: Query<&mut GeneratedEnvironmentMapLight, crate::voyage::Main>,
 ) {
     if lights.is_empty() {
         return;

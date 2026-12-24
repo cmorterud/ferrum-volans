@@ -3,7 +3,6 @@
 
 use crate::blade::Stance;
 use crate::bot::Bot;
-use crate::combat::Weapon;
 use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
@@ -13,6 +12,7 @@ use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
 use crate::props::PropKind;
 use crate::storm::steer;
+use crate::tell::tell_of;
 use crate::world::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,10 +346,10 @@ impl Pilot {
         if mission.goal != 2 && mission.goal != 4 && world.in_sight(mech.middle(), look_at) && way.length() < 420 {
             buttons = buttons.with(Buttons::RIGHT_HAND).with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
         }
-        // Plasma gathers first, so what counts is whether the plates have left a gap by the time it goes off.
-        let plasma = [Slot::RightHand, Slot::LeftHand].into_iter().filter(|hand| mech.loadout.weapon(*hand) == Weapon::Plasma);
-        for hand in plasma.filter(|_| mission.goal == 3) {
-            let gathers = world.rig(0).weapons[hand.mount()].plasma_windup;
+        // Most guns glow first, so what counts is whether the plates have left a gap by the time they go off.
+        let rig = world.rig(0);
+        let tells = |hand: Slot| Some((hand, tell_of(mech.loadout.weapon(hand), &rig.weapons[hand.mount()])?.windup));
+        for (hand, gathers) in [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(tells).filter(|_| mission.goal == 3) {
             let (from, turned) = (mech.middle() + mech.velocity.scaled(gathers), giant.spins * i32::from(ticks(gathers)));
             buttons = buttons.without(hand.button());
             if giant.turned_on(turned).first_touch(from, look_at - from).is_none() {

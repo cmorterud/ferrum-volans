@@ -387,8 +387,9 @@ fn place_warnings(
         }
         let first = coming.first();
         let alarm = sim.world.alarm(PLAYER);
-        let dodge = first.is_some_and(Threat::dodge_now) || alarm.is_some_and(|alarm| alarm.now);
-        let jump = surge.is_some_and(|ticks| ticks < 40);
+        let sweeps = alarm.is_some_and(|alarm| alarm.now && alarm.weapon == Weapon::Fan);
+        let dodge = first.is_some_and(Threat::dodge_now) || alarm.is_some_and(|alarm| alarm.now && !sweeps);
+        let jump = sweeps || surge.is_some_and(|ticks| ticks < 40);
         let struck = sim.world.reprisal_at(PLAYER);
         let now = dodge || jump || struck;
         let said = if struck {
@@ -401,7 +402,13 @@ fn place_warnings(
             "SURGE: GET OFF THE WATER"
         } else if let Some(alarm) = alarm {
             // It still follows, so there is no use in dodging yet.
-            if alarm.weapon == Weapon::Plasma { "PLASMA" } else { "DRONES" }
+            match alarm.weapon {
+                Weapon::Plasma => "PLASMA",
+                Weapon::Shell => "SHELL",
+                Weapon::Rocket => "ROCKETS",
+                Weapon::Fan => "BEAMS",
+                _ => "DRONES",
+            }
         } else if first.is_some() {
             "MISSILES"
         } else {

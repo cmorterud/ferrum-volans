@@ -165,8 +165,12 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 // White as it gathers.
                 Weapon::Plasma if state.windup > 0 => (1.0 - share(seconds(state.windup), own.plasma_windup), Color::WHITE),
                 Weapon::Plasma => (loaded(state.wait, own.plasma_reload), color),
+                Weapon::Shell if state.windup > 0 => (1.0 - share(seconds(state.windup), own.shell_windup), Color::WHITE),
                 Weapon::Shell => (loaded(state.wait, own.shell_reload), color),
+                Weapon::Scatter if state.windup > 0 => (1.0 - share(seconds(state.windup), own.scatter_windup), Color::WHITE),
                 Weapon::Scatter => (loaded(state.wait, own.scatter_reload), color),
+                // What is left in the tubes.
+                Weapon::Rocket if state.left > 0 => (share(f32::from(state.left), own.volley_count), Color::WHITE),
                 Weapon::Rocket => (loaded(state.wait, own.volley_reload), color),
                 Weapon::Mortar => (loaded(state.wait, own.mortar_reload), color),
                 Weapon::Cluster | Weapon::Bomblet => (loaded(state.wait, own.cluster_reload), color),

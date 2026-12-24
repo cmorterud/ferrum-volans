@@ -210,7 +210,17 @@ pub fn run(
             impacts.fire(
                 &mut fx,
                 &mut loose,
-                &Shot { weapon, at, way, carried: Vec3::ZERO, breech: Some(breech), floor: 0.0, icy: false, tint: COOL },
+                &Shot {
+                    weapon,
+                    at,
+                    way,
+                    carried: Vec3::ZERO,
+                    breech: Some(breech),
+                    floor: 0.0,
+                    icy: false,
+                    tint: COOL,
+                    power: 1.0,
+                },
             );
         }
     }
@@ -226,8 +236,17 @@ pub fn run(
     for &(_, weapon, from, to) in show.shots.iter().filter(|shot| passed(shot.0)) {
         let way = (to - from).normalize();
         let tint = if weapon == PLASMA { Vec3::new(0.25, 3.0, 2.2) } else { COOL };
-        let mut impact =
-            Impact { weapon, surface: Surface::Deck, at: to, out: Vec3::Y, way, carried: Vec3::ZERO, part: None, tint };
+        let mut impact = Impact {
+            weapon,
+            surface: Surface::Deck,
+            at: to,
+            out: Vec3::Y,
+            way,
+            carried: Vec3::ZERO,
+            part: None,
+            tint,
+            power: 1.0,
+        };
         let scar = |at, out, reach| Scar {
             at,
             out,

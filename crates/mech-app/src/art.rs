@@ -1572,6 +1572,17 @@ mod tests {
             let name = places::headlong::part_name(block.size());
             assert!(headlong.contains(&format!("\"{name}\"")), "art/blender/headlong.py has to make {name}");
         }
+        // What a blade cuts of the places themselves.
+        for (place, file) in [
+            (mech_sim::Place::Shipfall, &shipfall),
+            (mech_sim::Place::Headlong, &headlong),
+            (mech_sim::Place::Refinery, &refinery),
+        ] {
+            for spar in place.arena().props().iter().filter(|prop| prop.kind == mech_sim::PropKind::Spar) {
+                let name = crate::props_art::spar_name(place, vec3(spar.solid.max) - vec3(spar.solid.min));
+                assert!(file.contains(&format!("\"{name}\"")), "{name} is missing in the models of the {}", place.name());
+            }
+        }
         let drift = names("drift.glb");
         for hulk in &mech_sim::Place::Drift.arena().hulks {
             assert!(drift.contains(&format!("\"{}\"", hulk.name)), "art/blender/drift.py has to make {}", hulk.name);

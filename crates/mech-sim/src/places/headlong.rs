@@ -63,12 +63,8 @@ const HULL: &[Solid] = &[
     // Batteries beyond it.
     block(800, 230, 120, 140, 0, 36),
     block(800, 230, 80, 80, 36, 66),
-    block(784, 140, 8, 100, 46, 54),
-    block(816, 140, 8, 100, 46, 54),
     block(-800, 480, 120, 140, 0, 36),
     block(-800, 480, 80, 80, 36, 66),
-    block(-816, 390, 8, 100, 46, 54),
-    block(-784, 390, 8, 100, 46, 54),
     // Further out, with room to launch between.
     block(300, 470, 110, 130, 0, 78),
     block(304, 480, 60, 70, 78, 126),
@@ -186,6 +182,11 @@ const LOOSE: &[Prop] = &[
     boxed(PropKind::Barrier, -690, 380, 4, 24, 0, 9),
     boxed(PropKind::Barrier, 700, 420, 24, 4, 0, 9),
     boxed(PropKind::Barrier, 400, 500, 24, 4, 0, 9),
+    // The barrels of the great turrets.
+    boxed(PropKind::Spar, 784, 140, 8, 100, 46, 8),
+    boxed(PropKind::Spar, 816, 140, 8, 100, 46, 8),
+    boxed(PropKind::Spar, -816, 390, 8, 100, 46, 8),
+    boxed(PropKind::Spar, -784, 390, 8, 100, 46, 8),
 ];
 
 pub(crate) fn headlong() -> Arena {

@@ -48,6 +48,8 @@ pub struct Hewing {
     prop: usize,
     min: Vec3,
     max: Vec3,
+    /// For what is held at one end and sticks out: the way it does.
+    sticks: Option<Vec3>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -106,10 +108,13 @@ pub fn hew(
             PropKind::Barrier => Inside::Rubble,
             _ => Inside::Machine,
         };
-        severing.rooted = !sim.in_space();
+        let sticks = sticks_out(&sim, what.kind, min, max);
+        // A beam that lies on something at both ends comes down whole.
+        let lies = what.kind == PropKind::Spar && size.y < size.xz().max_element();
+        severing.rooted = !sim.in_space() && (sticks.is_some() || !lies);
         // What is tall goes over like a tree.
         severing.topples = if sim.in_space() { 0.0 } else { ((size.y - 12.0) / 28.0).clamp(0.0, 1.0) * 0.5 };
-        commands.entity(owner).insert((severing, Hewing { by: event.mech, prop, min, max }));
+        commands.entity(owner).insert((severing, Hewing { by: event.mech, prop, min, max, sticks }));
         hewn.props.push(prop);
         debug!("a blade cut a {:?} at tick {}", what.kind, sim.world.tick);
         room -= 1;
@@ -134,6 +139,36 @@ fn clear(
     }
 }
 
+/// The way that a long thing sticks out of what holds it at only one end.
+fn sticks_out(sim: &Sim, kind: PropKind, min: Vec3, max: Vec3) -> Option<Vec3> {
+    let size = max - min;
+    let way = if size.x > size.z { Vec3::X } else { Vec3::Z };
+    if kind != PropKind::Spar || size.y > size.dot(way) {
+        return None;
+    }
+    let middle = (min + max) / 2.0;
+    let held = |out: Vec3| {
+        let end = middle + out * (size.dot(way) / 2.0 + 0.5);
+        sim.world.arena.solids.iter().any(|solid| end.cmpge(vec3(solid.min)).all() && end.cmple(vec3(solid.max)).all())
+    };
+    match (held(way), held(-way)) {
+        (true, false) => Some(-way),
+        (false, true) => Some(way),
+        _ => None,
+    }
+}
+
+/// The way out of a cut, turned until it goes across something this long, and up or away along it.
+fn across(out: Vec3, long: Vec3) -> Vec3 {
+    const STEEP: f32 = 0.77;
+    let out = if out.dot(long) < 0.0 { -out } else { out };
+    if out.dot(long) >= STEEP {
+        return out;
+    }
+    let aside = (out - long * out.dot(long)).normalize_or(long.any_orthonormal_vector());
+    aside * f32::sqrt(1.0 - STEEP * STEEP) + long * STEEP
+}
+
 /// Follows the blade for a moment, and cuts along the way it went.
 fn aim(
     mut severing: Query<(&mut Severing, &Hewing)>,
@@ -142,7 +177,7 @@ fn aim(
     shown: Res<Shown>,
     mut combat: ResMut<Combat>,
 ) {
-    for (mut severing, &Hewing { by, min, max, .. }) in &mut severing {
+    for (mut severing, &Hewing { by, min, max, sticks, .. }) in &mut severing {
         if severing.is_cut() || severing.age() < FOLLOWS {
             continue;
         }
@@ -155,20 +190,26 @@ fn aim(
         });
         let out = if out.y < 0.0 { -out } else { out };
         let size = max - min;
-        // Never lengthwise through a mast.
-        let steep = if size.y > 2.0 * size.xz().max_element() { 0.77 } else { 0.0 };
-        let level = out.with_y(0.0).normalize_or(Vec3::X);
-        let out = if out.y < steep { level * f32::sqrt(1.0 - steep * steep) + Vec3::Y * steep } else { out };
+        // Never lengthwise through a mast or a beam.
+        let long = [Vec3::Y, Vec3::X, Vec3::Z].into_iter().find(|way| size.dot(*way) > 2.0 * (size - size * *way).max_element());
+        let out = long.map_or(out, |way| across(out, sticks.unwrap_or(way)));
+        let lies = long.is_some_and(|way| way.y == 0.0);
         // In space nothing stands on anything, and the blade gets to all that is cut.
         let highest = if sim.in_space() { f32::MAX } else { HIGH };
-        let (low, high) = (min.y + size.y * 0.2, (max.y - size.y * 0.15).min(from.y + highest));
+        let (low, high) = (min.y + (size.y * 0.2).min(6.0), (max.y - size.y * 0.15).min(from.y + highest));
         let plane = if low > high {
             // It stood on what was cut, and comes down whole.
             Plane::new(min - Vec3::Y, Vec3::Y)
         } else {
             // It always goes through, at a height that the blade gets to.
             let through = middle.with_y((from.y + 9.0).clamp(low, high));
-            let up = (high - through.y).min(through.y - low) * out.y;
+            let through = if lies {
+                let edge = size * 0.15;
+                (from + Vec3::Y * 9.0).clamp(min + edge, max - edge)
+            } else {
+                through
+            };
+            let up = if lies { 0.0 } else { (high - through.y).min(through.y - low) * out.y };
             let reach = up + (out.x.abs() * size.x + out.z.abs() * size.z) * 0.3;
             Plane::new(through + out * out.dot(at - through).clamp(-reach, reach), out)
         };

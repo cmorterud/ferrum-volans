@@ -100,6 +100,12 @@ pub struct Flare {
     next: f32,
 }
 
+impl Flare {
+    pub fn new(seed: u32) -> Self {
+        Self { dice: Dice(seed), next: 0.0 }
+    }
+}
+
 /// How far one sees through clear air there, and what the distance looks like.
 fn haze() -> DistanceFog {
     DistanceFog {
@@ -144,10 +150,6 @@ pub(super) fn raise(
         }
         if !part(workshop, commands, parent, &name, stand, false) {
             warn!("block {index} has no model, {name}. art/blender/refinery.py makes them.");
-        }
-        if block.size().x == 14.0 {
-            let mouth = Transform::from_translation(stand.translation.with_y(block.max.y - 1.0));
-            commands.spawn((Flare { dice: Dice(31 + index as u32), next: 0.0 }, mouth, ChildOf(parent)));
         }
     }
     balloons(workshop, commands, parent, half);
@@ -353,10 +355,13 @@ pub fn close_in(sea: Query<&Sea>, mut cameras: Query<(&Transform, &mut DistanceF
     }
 }
 
-/// Keeps the flares burning.
-pub fn burn(mut flares: Query<(&mut Flare, &Transform)>, mut fx: ResMut<Fx>) {
+/// Keeps the flares burning, on the stacks that still stand.
+pub fn burn(mut flares: Query<(&mut Flare, &GlobalTransform, &InheritedVisibility)>, mut fx: ResMut<Fx>) {
     let now = fx.now;
-    for (mut flare, mouth) in &mut flares {
+    for (mut flare, mouth, stands) in &mut flares {
+        if !stands.get() {
+            continue;
+        }
         // Once the clock has started anew, or stood still for long.
         if (flare.next - now).abs() > 1.0 {
             flare.next = now;
@@ -368,7 +373,7 @@ pub fn burn(mut flares: Query<(&mut Flare, &Transform)>, mut fx: ResMut<Fx>) {
                 kind: Kind::Fire,
                 born: now,
                 life: dice.range(0.7, 1.1),
-                at: mouth.translation + Vec3::new(dice.spread(1.6), 0.0, dice.spread(1.6)),
+                at: mouth.translation() + Vec3::new(dice.spread(1.6), 0.0, dice.spread(1.6)),
                 velocity: up,
                 drag: 0.5,
                 size: Vec2::new(7.0, 19.0),

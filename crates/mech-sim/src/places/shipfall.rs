@@ -19,18 +19,6 @@ const SHIP: &[Solid] = &[
     block(-220, 58, 140, 14, 0, 78),
     block(-455, 58, 210, 14, 0, 78),
     block(-670, 58, 60, 14, 0, 78),
-    // Bare ribs in the break, and across the holes in the back and the side.
-    block(100, 58, 6, 14, 0, 78),
-    block(125, 58, 6, 14, 0, 78),
-    block(150, 58, 6, 14, 0, 78),
-    block(-100, 58, 6, 14, 0, 78),
-    block(-125, 58, 6, 14, 0, 78),
-    block(-600, 58, 6, 14, 0, 78),
-    block(100, 0, 6, 130, 78, 90),
-    block(125, 0, 6, 130, 78, 90),
-    block(150, 0, 6, 130, 78, 90),
-    block(315, 0, 6, 130, 78, 90),
-    block(338, 0, 6, 130, 78, 90),
     // The deck overhead, from which the light comes in through one long hole.
     block(235, 0, 130, 130, 78, 90),
     block(550, 0, 300, 130, 78, 90),
@@ -40,10 +28,8 @@ const SHIP: &[Solid] = &[
     block(500, 0, 110, 64, 110, 158),
     block(510, 0, 70, 44, 158, 232),
     block(516, 0, 36, 28, 232, 330),
-    // A gun turret, with both barrels.
+    // A gun turret.
     block(622, 0, 56, 44, 110, 128),
-    block(680, -10, 60, 6, 116, 122),
-    block(680, 10, 60, 6, 116, 122),
     // Armor belts along the side: a ledge half way up.
     block(235, 72, 130, 14, 0, 40),
     block(-455, 72, 210, 14, 0, 40),
@@ -166,6 +152,21 @@ const LOOSE: &[Prop] = &[
     boxed(PropKind::Barrier, -470, 110, 24, 4, 0, 9),
     boxed(PropKind::Barrier, -340, 330, 4, 24, 0, 9),
     boxed(PropKind::Barrier, 520, 150, 24, 4, 0, 9),
+    // Bare ribs of the ship in the break, and across the holes in the back and the side.
+    boxed(PropKind::Spar, 100, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, 125, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, 150, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, -100, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, -125, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, -600, 58, 6, 14, 0, 78),
+    boxed(PropKind::Spar, 100, 0, 6, 130, 78, 12),
+    boxed(PropKind::Spar, 125, 0, 6, 130, 78, 12),
+    boxed(PropKind::Spar, 150, 0, 6, 130, 78, 12),
+    boxed(PropKind::Spar, 315, 0, 6, 130, 78, 12),
+    boxed(PropKind::Spar, 338, 0, 6, 130, 78, 12),
+    // The barrels of its turret.
+    boxed(PropKind::Spar, 680, -10, 60, 6, 116, 6),
+    boxed(PropKind::Spar, 680, 10, 60, 6, 116, 6),
 ];
 
 const fn vent(x: i32, z: i32, radius: i32, height: i32, first: u32) -> Vent {

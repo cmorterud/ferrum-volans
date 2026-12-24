@@ -146,7 +146,8 @@ breathe, and half a second later the blade catches fire.
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
   way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
-  float apart. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
+  float apart. It also goes through parts of the place that hold against everything else: the bare ribs of the wreck, which
+  bring the beam on top of them down as well, the barrels of great turrets and the refinery's burning chimneys. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.

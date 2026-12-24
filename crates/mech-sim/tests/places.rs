@@ -206,12 +206,12 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Shipfall), "26d6521da9a42cfe");
+    assert_eq!(after_two_minutes(Place::Shipfall), "6c6001848a77917e");
 }
 
 #[test]
 fn a_fight_on_the_starship_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Headlong), "55905bac5ae20692");
+    assert_eq!(after_two_minutes(Place::Headlong), "e3fb95b0c7313192");
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Refinery), "edc004242863cb15");
+    assert_eq!(after_two_minutes(Place::Refinery), "7746da0f7ebae315");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.

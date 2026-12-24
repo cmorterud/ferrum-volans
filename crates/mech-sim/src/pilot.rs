@@ -10,7 +10,6 @@ use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
 use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
-use crate::props::PropKind;
 use crate::storm::steer;
 use crate::tell::tell_of;
 use crate::world::World;
@@ -586,7 +585,7 @@ impl Pilot {
         let mut cost = Fp::from_num((course.0 - self.course.0).abs() + course.0.abs() + course.1.abs()) / 8;
         let line = ahead.scaled(speed * 3 / 2);
         if let Some((share, prop)) = world.first_touch(mech.middle(), line)
-            && prop.is_none_or(|prop| world.arena.props()[prop].kind == PropKind::Section)
+            && prop.is_none_or(|prop| world.arena.props()[prop].kind.holds())
         {
             cost += fp_int(300) - share * 100;
         }

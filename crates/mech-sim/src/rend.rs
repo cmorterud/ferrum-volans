@@ -326,7 +326,7 @@ impl World {
                 let solid = self.arena.props()[block].solid;
                 for (prop, state) in self.arena.props().iter().zip(&mut self.props) {
                     let on_it = prop.solid.min.y == solid.max.y && solid.under(prop.solid.middle().flat(), Fp::ONE);
-                    state.broken |= prop.kind != crate::PropKind::Section && on_it;
+                    state.broken |= !prop.kind.holds() && on_it;
                 }
             }
             self.tell(0, EventKind::BrokeAway { section });

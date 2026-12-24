@@ -101,6 +101,9 @@ fn steps() -> Vec<Step> {
         Shot("battle-chosen"),
         Press(ArrowRight),
         Rest(0.4),
+        Shot("practice-chosen"),
+        Press(ArrowRight),
+        Rest(0.4),
     ]);
     steps.extend([Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
     // A short run and a launch, and then the camera leaves the mech and backs away over the rooftops.

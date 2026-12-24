@@ -21,7 +21,8 @@ The first build takes several minutes, because it builds the engine too.
 
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
-- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
+- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles), a target to
+  [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
@@ -201,7 +202,8 @@ in the section `nerve` of the tuning panel.
 
 ### Commit
 
-An experiment, only in duels and only with `cargo run --release -- --commit`. A tap of the reprisal's key does what it always
+An experiment, only in duels and only with `cargo run --release -- --commit`, or on the [practice range](#practice-range) without
+that. A tap of the reprisal's key does what it always
 did. **Hold** it with a full nerve, and:
 
 - The fight nearly stops for up to two seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
@@ -220,6 +222,20 @@ A shot that only strikes after that isn't red.
 
 The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
 `--autotest 60 --commit --shots DIR --every 1` shows it in a scripted run.
+
+### Practice range
+
+**Practice** under Deploy, in any arena, or `cargo run --release -- --practice moves --arena colony`. The other mech never attacks:
+it flies about and dodges, or stands still, which the row under the fights and the pause both change (`--practice stands`). Destroy
+it and it comes back.
+
+- Your nerve is full again a second after you spent it, and your core two seconds after it is done. The armor that `molt` throws off
+  comes back with it.
+- Reprisals, speed and [Commit](#commit) always work here, whatever the settings and the command line say.
+- Nothing hurts you for longer than a moment, and nothing here counts as a win.
+- A card in the corner says which key does what, and each line lights up once it could be done.
+
+The two times are in the section `practice` of the tuning panel.
 
 ### Rival aces
 

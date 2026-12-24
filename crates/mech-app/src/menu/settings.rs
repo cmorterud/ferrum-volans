@@ -14,7 +14,7 @@ use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use mech_sim::{Ace, Level, Place};
+use mech_sim::{Ace, Level, Place, Target};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -192,7 +192,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level" | "rival", ..) => {}
+                ("arena" | "enemy" | "fight" | "level" | "rival" | "target", ..) => {}
                 ("keys", ..) if value.is_table() => {
                     let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
                     *self.bindings = bindings;
@@ -285,6 +285,8 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
             let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
             menu.level = options.level.or(level).unwrap_or(menu.level);
             if !options.straight() {
+                let target = table.get("target").and_then(|name| name.as_str()).and_then(Target::named);
+                menu.target = target.unwrap_or(menu.target);
                 menu.rival = table.get("rival").and_then(|name| name.as_str()).and_then(Ace::named);
             }
             if !options.straight() {
@@ -306,6 +308,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("arena".into(), place.name().into());
     table.insert("fight".into(), fight.name().into());
     table.insert("level".into(), menu.level.name().into());
+    table.insert("target".into(), menu.target.name().into());
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
     }
@@ -363,6 +366,7 @@ mod tests {
         first.resource_mut::<Menu>().place = Place::Shipfall;
         first.resource_mut::<Menu>().fight = Fight::Roam;
         first.resource_mut::<Menu>().level = Level::Easy;
+        first.resource_mut::<Menu>().target = Target::Stands;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
@@ -382,7 +386,7 @@ mod tests {
         }
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
-        assert_eq!(menu.rival, Some(Ace::Odile));
+        assert_eq!((menu.rival, menu.target), (Some(Ace::Odile), Target::Stands));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }

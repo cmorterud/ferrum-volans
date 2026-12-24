@@ -25,6 +25,7 @@ use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::mission::Mission;
 use crate::moving::Moving;
 use crate::parts::EMPTY;
+use crate::practice::Target;
 use crate::props::{Ground, PropKind, PropState};
 use crate::rend;
 use crate::salvo::Marked;
@@ -465,6 +466,8 @@ pub struct World {
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
     pub mission: Option<Mission>,
+    /// What there is to practice on, if this is a range.
+    pub practice: Option<Target>,
     /// The fortress that walks, where there is one.
     pub giant: Option<Giant>,
     /// How each of the arena's props is doing, in the arena's order.
@@ -509,6 +512,7 @@ impl World {
             rivals: Vec::new(),
             battle: None,
             mission: None,
+            practice: None,
             giant: None,
             props,
             ruins: Ruins::default(),
@@ -637,6 +641,7 @@ impl World {
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
         self.judge();
+        self.restock();
         self.tick += 1;
     }
 
@@ -659,7 +664,7 @@ impl World {
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
-        let paid = self.tuning.rewards_nerve() && self.rewards.iter().any(Option::is_some);
+        let paid = self.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "blade" => blades,
             "dash" => self.tuning.dash_holds > 0,
@@ -696,9 +701,10 @@ impl World {
             "gates" => gates,
             "moving" => moves,
             "cores" => cores,
-            "nerve" => self.tuning.rewards_nerve(),
+            "nerve" => self.rewards_nerve(),
             "walls" => self.ruins.breaks,
-            "commit" => self.tuning.commits(),
+            "commit" => self.commits(),
+            "practice" => self.practice.is_some(),
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
@@ -793,6 +799,9 @@ impl World {
         if let Some(giant) = &self.giant {
             giant.add_to(&mut sum);
         }
+        if let Some(target) = self.practice {
+            sum.add(target as i64);
+        }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.
             let Mech {
@@ -885,14 +894,14 @@ impl World {
                 sum.add(to.map_or(-1, i64::from));
                 sum.add(i64::from(*age));
             }
-            if self.tuning.rewards_nerve() {
+            if self.rewards_nerve() {
                 sum.fp(nerve.charge);
                 sum.fp(nerve.momentum);
                 sum.add(i64::from(nerve.windup));
                 sum.add(i64::from(nerve.left));
                 sum.add(i64::from(nerve.dashed));
             }
-            if self.tuning.commits() {
+            if self.commits() {
                 let Commit { held, poised, age, brakes, way, toward, attack, target, aim } = commit;
                 for value in [i64::from(*held), i64::from(*poised), i64::from(*age), i64::from(*brakes), i64::from(attack.0)] {
                     sum.add(value);

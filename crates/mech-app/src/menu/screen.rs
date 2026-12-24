@@ -14,7 +14,7 @@ use crate::sim::Fight;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
-use mech_sim::{Ace, Level, MissionKind, Place};
+use mech_sim::{Ace, Level, MissionKind, Place, Target};
 use settings::{Knobs, Reading};
 
 const NOTHING: Color = Color::srgba(0.0, 0.0, 0.0, 0.0);
@@ -38,6 +38,8 @@ const LINE: f32 = 39.0;
 /// more.
 const ACE: f32 = 157.0;
 const NARROW: f32 = 10.0;
+/// The plate of a kind of fight.
+const FIGHT: f32 = 200.0;
 /// How quickly a row comes round to the chosen one, per second.
 const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
@@ -158,6 +160,7 @@ struct Shows {
     place: Place,
     fight: Fight,
     level: Level,
+    target: Target,
     rival: Option<Ace>,
     /// Who is being fought, under a pause, and which of their mechs they have.
     against: Option<(Ace, u32)>,
@@ -188,6 +191,16 @@ fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static st
     }
 }
 
+/// The same for what there is to practice on.
+fn target(target: Target) -> (&'static str, &'static str, &'static str) {
+    match target {
+        Target::Moves => ("It moves", "Target: moves", "It flies about and dodges. Your nerve and your core fill by themselves"),
+        Target::Stands => {
+            ("It stands still", "Target: still", "It stays where it is. Your nerve and your core fill by themselves")
+        }
+    }
+}
+
 fn draw(
     mut commands: Commands,
     menu: Res<Menu>,
@@ -207,6 +220,7 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
+        target: menu.target,
         rival: menu.rival,
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
         now: knobs.sim.fight(),
@@ -310,6 +324,7 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
             None => format!("Against the {}", shows.designs[1]),
         },
         Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
+        Fight::Practice => format!("Practice range, with the {} as the target", shows.designs[1]),
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
     };
@@ -341,6 +356,10 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Back => ("Back", "Your settings are kept".into()),
         Row::Level => {
             let (_, name, about) = level(shows.level, if shows.page == Page::Pause { shows.now } else { shows.fight });
+            (name, format!("{about}. Enter or A changes it"))
+        }
+        Row::Target => {
+            let (_, name, about) = target(shows.target);
             (name, format!("{about}. Enter or A changes it"))
         }
         Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) | Row::Key(_) => ("", String::new()),
@@ -419,29 +438,36 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let row = index(Row::Enemy);
             for (choice, fight) in Fight::ALL.into_iter().enumerate().filter(|(_, fight)| fight.fits(shows.place)) {
                 let (name, about) = match fight {
-                    Fight::Duel => ("Duel", "One enemy in a full mech".into()),
-                    Fight::Battle { full, light } => ("Battle", format!("{full} mechs and {light} light ones a side")),
-                    Fight::Roam => ("No enemy", "Free roam: look around".into()),
+                    Fight::Duel => ("Duel", "One full mech".into()),
+                    Fight::Battle { full, light } => ("Battle", format!("{full} and {light} light a side")),
+                    Fight::Practice => ("Practice", "It never attacks".into()),
+                    Fight::Roam => ("No enemy", "Free roam".into()),
                     Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
                 let part = Part::new(on, 0.16 + choice as f32 * NEXT);
-                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], 244.0);
+                plate(plates, letters, press, part.fill(PLATE, PLATE_LIT), [name, &about], [FAINT, BONE], FIGHT);
             }
             plates.spawn(Node { width: px(8), ..default() });
             let row = index(Row::Hangar);
             let part = Part::new(On::Row(row), 0.23).fill(PLATE, PLATE_LIT);
-            plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 190.0);
+            plate(plates, letters, Press::Row(row), part, ["Your mech", &shows.designs[0]], [FAINT, BONE], 176.0);
             let row = index(Row::Go);
             let part = Part::new(On::Row(row), 0.27).fill(ORANGE.with_alpha(0.62), ORANGE);
-            let where_to = if shows.fight == Fight::Roam { "Look around" } else { "Fight" };
-            plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 190.0);
+            let where_to = match shows.fight {
+                Fight::Roam => "Look around",
+                Fight::Practice => "Try things out",
+                _ => "Fight",
+            };
+            plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 176.0);
         });
         if shows.fight == Fight::Duel {
             let line = Node { width: percent(100), ..line() };
             low.spawn(line).with_children(|plates| against(plates, letters, shows));
         } else if shows.fight.has_levels() {
             low.spawn(line()).with_children(|plates| how_well(plates, letters, shows));
+        } else if shows.fight == Fight::Practice {
+            low.spawn(line()).with_children(|plates| what_it_does(plates, letters, shows));
         }
         foot(low, letters, shows);
     });
@@ -576,6 +602,14 @@ fn how_well(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows)
     let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
     let name = level(shows.level, shows.fight).0;
     plate(plates, letters, Press::Row(row), part, [name, "How well they play"], [FAINT, BONE], 176.0);
+}
+
+fn what_it_does(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let row = shows.rows().iter().position(|row| *row == Row::Target).expect("a range has one");
+    let part = Part::new(On::Row(row), 0.24).fill(PLATE, PLATE_LIT);
+    let (name, ..) = target(shows.target);
+    let about = format!("The {}", shows.designs[1]);
+    plate(plates, letters, Press::Row(row), part, [name, &about], [FAINT, BONE], FIGHT);
 }
 
 fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
@@ -999,6 +1033,7 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
+            target: Target::Moves,
             rival: None,
             against: None,
             now: Fight::Duel,
@@ -1006,8 +1041,8 @@ mod tests {
             settings: Vec::new(),
             keys: None,
         };
-        for page in [Page::Title, Page::Pause] {
-            for row in page.rows(Fight::Duel) {
+        for (page, fight) in [(Page::Title, Fight::Duel), (Page::Pause, Fight::Duel), (Page::Pause, Fight::Practice)] {
+            for row in page.rows(fight) {
                 let (name, about) = called(*row, &shows(page));
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }

@@ -856,7 +856,7 @@ impl World {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         // A drone has a speed of its own.
-        let faster = self.is_mech(owner) && self.tuning.rewards_nerve() && weapon != Weapon::Drone;
+        let faster = self.is_mech(owner) && self.rewards_nerve() && weapon != Weapon::Drone;
         let power = if faster {
             self.speed_adds(owner, weapon.blow(&self.rigs[owner].weapons[usize::from(mount)]).damage)
         } else {

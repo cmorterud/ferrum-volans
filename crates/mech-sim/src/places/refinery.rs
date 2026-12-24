@@ -83,10 +83,6 @@ const NEAR_SIDE: &[Solid] = &[
     block(-746, 814, 100, 90, 210, 370),
     block(434, 856, 60, 60, 140, 236),
     block(812, 846, 60, 60, 240, 306),
-    // Flare stacks.
-    block(684, 636, 14, 14, 110, 300),
-    block(-752, 74, 14, 14, 134, 324),
-    block(120, 832, 14, 14, 180, 370),
     // What it all stands on, down into the clouds.
     block(-120, 360, 36, 36, 0, 136),
     block(120, 360, 36, 36, 0, 136),
@@ -206,6 +202,10 @@ const LOOSE: &[Prop] = &[
     boxed(PropKind::Barrier, -540, 390, 24, 4, 150, 9),
     boxed(PropKind::Barrier, 740, 160, 4, 24, 150, 9),
     boxed(PropKind::Barrier, 740, 190, 4, 24, 150, 9),
+    // Flare stacks.
+    boxed(PropKind::Spar, 684, 636, 14, 14, 110, 190),
+    boxed(PropKind::Spar, -752, 74, 14, 14, 134, 190),
+    boxed(PropKind::Spar, 120, 832, 14, 14, 180, 190),
 ];
 
 pub(crate) fn refinery() -> Arena {

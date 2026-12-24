@@ -21,7 +21,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{Event, EventKind, MissionKind, Place, PropKind, Vec3Fp};
+use mech_sim::{Event, EventKind, MissionKind, Place, Vec3Fp};
 use std::time::Duration;
 
 enum Step {
@@ -316,7 +316,7 @@ fn walk(
         Some(Wreck) => {
             let world = &mut sim.world;
             for (prop, (state, what)) in world.props.iter_mut().zip(world.arena.props()).enumerate() {
-                if !state.broken && what.kind != PropKind::Section {
+                if !state.broken && !what.kind.holds() {
                     state.broken = true;
                     let kind = EventKind::PropBroken { prop, at: what.solid.middle(), way: Vec3Fp::ZERO, cut: false };
                     happened.write(Happened(Event { mech: 0, kind }));

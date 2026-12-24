@@ -14,7 +14,7 @@ use mech_sim::{Place, PropKind};
 /// Pieces that can lie about at once. After that the oldest are picked up and used again.
 const MOST_PIECES: usize = 700;
 /// How many kinds of props there are.
-const KINDS: usize = 10;
+const KINDS: usize = 11;
 /// How hard pieces fall, in m/s².
 const FALL: f32 = 46.0;
 
@@ -97,6 +97,8 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         // The houses that a fortress walks over, and the towers beside them.
         Srgba::rgb(0.36, 0.28, 0.23),
         Srgba::rgb(0.33, 0.33, 0.34),
+        // What only a blade goes through looks like the place that it is a part of.
+        Srgba::rgb(0.2, 0.2, 0.22),
     ];
     let paints = colors.map(|color| [matte(color, 1.0), matte(color, 0.35)]);
     let insides = colors.map(|color| matte(color.mix(&Srgba::rgb(0.2, 0.2, 0.2), 0.7), 0.4));
@@ -261,6 +263,7 @@ fn cuts(kind: PropKind, size: Vec3) -> UVec3 {
         PropKind::Tower => (size.max_element() / 7.0).max(14.0),
         // It is never broken by what is carried, and drifts off whole.
         PropKind::Section => 200.0,
+        PropKind::Spar => 13.0,
     };
     (size / every).round().as_uvec3().max(UVec3::ONE)
 }

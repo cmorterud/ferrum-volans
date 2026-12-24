@@ -32,6 +32,8 @@ pub enum PropKind {
     /// A girder that hangs in a roof and may come down. Until it has it counts as broken, and nothing touches it.
     /// Once it lies there it can be cut in two, or gone through.
     Girder,
+    /// A rib of a ship, the barrel of a great gun or a chimney. To everything but a blade it is a part of the place.
+    Spar,
 }
 
 /// Something that breaks, as it stands when a game starts.
@@ -66,14 +68,19 @@ impl PropKind {
             Self::Gate => tuning.gate_armor,
             Self::House => tuning.house_armor,
             Self::Tower => tuning.house_armor * 6,
-            Self::Section => Fp::MAX,
+            Self::Section | Self::Spar => Fp::MAX,
             Self::Girder => tuning.girder_armor,
         }
     }
 
     /// Whether one stroke of a blade goes all the way through it.
     pub fn is_cut(self) -> bool {
-        matches!(self, Self::Cargo | Self::Tank | Self::Mast | Self::Barrier | Self::Girder)
+        matches!(self, Self::Cargo | Self::Tank | Self::Mast | Self::Barrier | Self::Girder | Self::Spar)
+    }
+
+    /// Whether no gun and no mech that runs into it does anything to it.
+    pub fn holds(self) -> bool {
+        matches!(self, Self::Section | Self::Spar)
     }
 
     /// How fast a mech has to run into it to go through it.
@@ -82,7 +89,7 @@ impl PropKind {
             Self::Cargo | Self::Tank | Self::Mast => tuning.smash_speed,
             Self::Barrier | Self::Gate | Self::Girder | Self::House => tuning.smash_wall_speed,
             Self::Crust => tuning.crust_smash,
-            Self::Section | Self::Tower => Fp::MAX,
+            Self::Section | Self::Tower | Self::Spar => Fp::MAX,
         }
     }
 }
@@ -166,7 +173,7 @@ impl World {
             self.hurt_rocket(mul(damage, self.tuning.rocket_share / 100));
         }
         let state = &mut self.props[prop];
-        if state.broken || damage <= 0 || self.arena.props()[prop].kind == PropKind::Section {
+        if state.broken || damage <= 0 || self.arena.props()[prop].kind.holds() {
             return false;
         }
         let armor = self.arena.props()[prop].kind.armor(&self.tuning);
@@ -223,7 +230,7 @@ impl World {
         for index in 0..self.props.len() {
             let Prop { kind, solid } = self.arena.props()[index];
             let state = self.props[index];
-            if state.broken || state.fuse > 0 || Some(index) == spared || kind == PropKind::Section {
+            if state.broken || state.fuse > 0 || Some(index) == spared || kind.holds() {
                 continue;
             }
             let away = solid.closest(at) - at;
@@ -399,6 +406,13 @@ mod tests {
         let props = if arena.space.is_some() { arena.props() } else { &arena.props()[sections..] };
         println!("{} props in the {}", props.len(), arena.place.name());
         let meet = |a: &Solid, b: &Solid| a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y;
+        let touch = |a: &Solid, b: &Solid| {
+            let along = |a: [Fp; 2], b: [Fp; 2]| a[0] <= b[1] && b[0] <= a[1];
+            along([a.min.x, a.max.x], [b.min.x, b.max.x])
+                && along([a.min.y, a.max.y], [b.min.y, b.max.y])
+                && along([a.min.z, a.max.z], [b.min.z, b.max.z])
+        };
+        let adrift = |rib: &Solid| arena.place == Place::Shipfall && [315, 338].contains(&rib.middle().x.abs().to_num::<i32>());
         let mut wrong = Vec::new();
         for (index, prop) in props.iter().enumerate() {
             for solid in arena.solids.iter().filter(|solid| meet(&prop.solid, solid)) {
@@ -415,6 +429,8 @@ mod tests {
             let stands = arena.space.is_some()
                 || prop.solid.min.y == 0
                 || prop.kind == PropKind::Section
+                // A barrel is held by its turret, and two ribs across the hole in the wreck's deck by nothing that can be seen.
+                || prop.kind == PropKind::Spar && (arena.solids.iter().any(|solid| touch(&prop.solid, solid)) || adrift(&prop.solid))
                 || prop.kind == PropKind::Crust && prop.solid.max.y == 0
                 || under.into_iter().any(|under| under.max.y == prop.solid.min.y && prop.solid.overlaps_from_above(under));
             if !stands {

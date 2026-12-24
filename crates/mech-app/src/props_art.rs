@@ -7,15 +7,17 @@ use crate::props::{Piece, Standing, lying};
 use crate::rehearse;
 use crate::sim::{Sim, vec3};
 use bevy::camera::visibility::RenderLayers;
+use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use mech_art::{
     glacier, ice,
     models::Workshop,
-    places::drum::building_name,
+    places::{self, Block, drum::building_name},
     surfaces::{self, ColonyMaterial, FrostMaterial},
 };
-use mech_sim::{PropKind, Stuff};
-use std::f32::consts::FRAC_PI_2;
+use mech_sim::{Place, PropKind, Solid, Stuff};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Models of scraps for each kind of thing.
 const SCRAPS: usize = 3;
@@ -64,8 +66,8 @@ fn model(kind: PropKind, index: usize) -> Option<&'static str> {
     Some(match kind {
         PropKind::Cargo => ["cargo_a", "cargo_b", "cargo_c", "cargo_b", "cargo_a"][index % 5],
         PropKind::Tank => "tank",
-        // A girder is only ever seen in pieces here.
-        PropKind::Mast | PropKind::Girder => "mast",
+        // Only the pieces of a girder or a spar are ever seen here.
+        PropKind::Mast | PropKind::Girder | PropKind::Spar => "mast",
         PropKind::Barrier => "barrier",
         PropKind::Gate => "gate",
         // It is only ever made of ice.
@@ -91,6 +93,7 @@ pub fn dress(
     let ice = frost.add(surfaces::ice(&workshop.models.textures, &workshop.scars));
     let (textures, scars) = (&workshop.models.textures, &workshop.scars);
     let thin = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(|worn| frost.add(surfaces::thin_ice(textures, scars, worn)));
+    let mut frosted = HashMap::default();
     for (entity, &Standing(index)) in &standing {
         let prop = &sim.world.arena.props()[index];
         let Some(name) = model(prop.kind, index).filter(|_| prop.kind != PropKind::Girder) else { continue };
@@ -98,7 +101,7 @@ pub fn dress(
         let building = matches!(prop.kind, PropKind::House | PropKind::Tower);
         let along = match prop.kind {
             // Those are made as they stand.
-            _ if building => false,
+            _ if building || prop.kind == PropKind::Spar => false,
             PropKind::Barrier => size.z > size.x,
             _ => size.x > size.z,
         };
@@ -106,7 +109,10 @@ pub fn dress(
         let shrink = if along { Vec3::new(size.z, size.y, size.x) } else { size }.recip();
         let place = Transform {
             translation: Vec3::NEG_Y * 0.5,
-            rotation: Quat::from_rotation_y(if along { FRAC_PI_2 } else { 0.0 }),
+            rotation: match prop.kind {
+                PropKind::Spar => spar_turn(prop.solid),
+                _ => Quat::from_rotation_y(if along { FRAC_PI_2 } else { 0.0 }),
+            },
             scale: shrink,
         };
         if prop.kind == PropKind::Crust {
@@ -118,6 +124,10 @@ pub fn dress(
             continue;
         }
         let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
+        if prop.kind == PropKind::Spar {
+            raise_spar(&mut commands, &mut workshop, &mut frost, &mut frosted, &sim, prop.solid, cover);
+            continue;
+        }
         if is_ice(&sim, prop.kind) {
             let flat = if prop.kind == PropKind::Mast { 0.0 } else { 0.9 };
             let make = move || ice::berg(shrink.recip(), 300 + index as u32, flat);
@@ -165,6 +175,60 @@ pub fn dress(
         }
     }
     commands.insert_resource(Scraps(scraps));
+}
+
+/// The barrels of the wreck's turrets point away from its middle. Every other spar is turned like the blocks around it.
+fn spar_turn(solid: Solid) -> Quat {
+    let block = Block { min: vec3(solid.min), max: vec3(solid.max), ice: false };
+    if block.size().x > block.size().z {
+        Quat::from_rotation_y(if solid.min.x < 0 { PI } else { 0.0 })
+    } else {
+        block.stand().rotation
+    }
+}
+
+/// The model that a spar has in the file of its place, where most of what is around it is from too.
+pub fn spar_name(place: Place, size: Vec3) -> String {
+    match place {
+        Place::Shipfall => places::shipfall::part_name(size),
+        Place::Headlong => places::headlong::part_name(size),
+        _ => places::refinery::part_name(&Block { min: Vec3::Y, max: Vec3::Y + size, ice: false }),
+    }
+}
+
+fn raise_spar(
+    commands: &mut Commands,
+    workshop: &mut Workshop,
+    frost: &mut Assets<FrostMaterial>,
+    frosted: &mut HashMap<String, Handle<FrostMaterial>>,
+    sim: &Sim,
+    solid: Solid,
+    cover: Entity,
+) {
+    let size = vec3(solid.max) - vec3(solid.min);
+    let name = spar_name(sim.place(), size);
+    let Some(parts) = workshop.pieces(&name) else {
+        warn!("no model for {name}, which a blade cuts");
+        return;
+    };
+    for (mesh, slot) in parts {
+        let lit = matches!(slot.as_str(), "decal" | "lamp" | "heat" | "liner_lit" | "liner_glow" | "liner_heat");
+        let mut part = commands.spawn((Mesh3d(mesh), ChildOf(cover)));
+        if sim.place() == Place::Shipfall && !lit {
+            let (textures, scars) = (&workshop.models.textures, &workshop.scars);
+            let paint = frosted.entry(slot).or_insert_with_key(|slot| frost.add(surfaces::frosted(slot, textures, scars)));
+            part.insert(MeshMaterial3d(paint.clone()));
+        } else {
+            part.insert(MeshMaterial3d(workshop.paint(&slot)));
+        }
+        if lit {
+            part.insert(NotShadowCaster);
+        }
+    }
+    if sim.place() == Place::Refinery {
+        let mouth = Transform::from_xyz(0.0, size.y - 1.0, 0.0);
+        commands.spawn((places::refinery::Flare::new(solid.max.x.abs().to_num()), mouth, ChildOf(cover)));
+    }
 }
 
 /// A box with a model over it is drawn on no layer. Hiding it would hide the model too.

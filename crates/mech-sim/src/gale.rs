@@ -558,7 +558,7 @@ impl World {
             let way = wreck.velocity.per_tick();
             if inside && !matches!(wreck.kind, WreckKind::Top(_)) {
                 match self.arena.first_touch_nearby(&self.props, wreck.at, way) {
-                    Some((_, prop)) if prop.is_none_or(|prop| self.arena.props()[prop].kind == PropKind::Section) => {
+                    Some((_, prop)) if prop.is_none_or(|prop| self.arena.props()[prop].kind.holds()) => {
                         self.tell(0, EventKind::WreckBroke { id: wreck.id, kind: wreck.kind, at: wreck.at, way: wreck.velocity });
                         return false;
                     }

@@ -128,7 +128,7 @@ pub fn wreck(world: &World, wreck: &mut Wreck) -> Input {
     Input { move_right: sideways, move_forward: forward, yaw, pitch: pitch as i16, buttons }
 }
 
-/// For a run with `--hews`: goes from one thing that a blade cuts to the next, masts above all, and cuts it down.
+/// For a run with `--hews`: goes from one thing that a blade cuts to the next, the largest and masts above all, and cuts it down.
 /// Until the tick in `watches` it stands and looks at the place of the last one.
 pub fn hew(world: &World, watches: &mut (u32, Vec3Fp)) -> Input {
     let mech = &world.mechs[0];
@@ -152,7 +152,14 @@ pub fn hew(world: &World, watches: &mut (u32, Vec3Fp)) -> Input {
         !state.broken && prop.kind.is_cut() && prop.kind != PropKind::Tank && (prop.solid.min.y - mech.position.y).abs() < 20
     });
     let gap = |solid: &Solid| solid.closest(mech.middle()) - mech.middle();
-    let far = |prop: &Prop| gap(&prop.solid).flat().length() / if prop.kind == PropKind::Mast { 3 } else { 1 };
+    let far = |prop: &Prop| {
+        gap(&prop.solid).flat().length()
+            / match prop.kind {
+                PropKind::Spar => 100,
+                PropKind::Mast => 3,
+                _ => 1,
+            }
+    };
     let Some((next, _)) = standing.min_by_key(|(prop, _)| far(prop)) else { return Input::default() };
     let to = gap(&next.solid).flat();
     let to = if to == Vec2Fp::ZERO { next.solid.middle().flat() - mech.position.flat() } else { to };

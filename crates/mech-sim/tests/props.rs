@@ -184,6 +184,20 @@ fn a_lunge_cuts_its_way_through_and_fuel_blows_up_instead() {
 }
 
 #[test]
+fn only_a_blade_brings_down_a_spar_and_what_lies_on_it() {
+    let spars = || vec![prop(PropKind::Spar, (0, -24), (6, 78, 14), 0), prop(PropKind::Spar, (0, -50), (6, 12, 80), 78)];
+    let mut world = yard(spars());
+    // Neither a mech at full speed nor everything that it shoots.
+    assert!(run(&mut world, 60, |tick| forward(if tick < 40 { Buttons::BOOST } else { Buttons::QUICK_BOOST })).is_empty());
+    let guns = Input { buttons: Buttons::LEFT_HAND.with(Buttons::RIGHT_HAND).with(Buttons::SHOULDERS), ..Input::default() };
+    assert!(run(&mut world, 900, |_| guns).is_empty());
+    assert!(world.mechs[0].position.z > -17, "went through to {}", world.mechs[0].position.z);
+
+    assert_eq!(strike(&mut yard(spars()), Buttons::SHOULDERS), [(0, true), (1, true)]);
+    assert_eq!(strike(&mut yard(spars()), Buttons::RIGHT_HAND), [(0, true), (1, true)]);
+}
+
+#[test]
 fn one_tank_sets_off_the_next_and_burns_whoever_did_it() {
     let tank = |z| prop(PropKind::Tank, (0, z), (10, 14, 10), 0);
     let mut world = yard(vec![tank(-60), tank(-85), tank(-110), cargo(-130, 0), tank(-250)]);

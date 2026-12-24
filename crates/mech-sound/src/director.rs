@@ -619,7 +619,7 @@ impl Director {
                     return vec![there(Sound::IceBreak, at)];
                 }
                 let breaks = match world.arena.props()[prop].kind {
-                    PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder => Sound::Crumple,
+                    PropKind::Cargo | PropKind::Gate | PropKind::Section | PropKind::Girder | PropKind::Spar => Sound::Crumple,
                     PropKind::Tank => Sound::FuelTank,
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::House | PropKind::Tower | PropKind::Crust => Sound::Rubble,

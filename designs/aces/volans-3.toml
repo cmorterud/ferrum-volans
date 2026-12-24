@@ -1,0 +1,32 @@
+# Burned black, and in no more of a hurry than before. Once in a fight everything it has goes off together.
+name = "Last Audience"
+
+[parts]
+head = "diadem"
+torso = "corselet"
+arms = "openhand"
+legs = "procession"
+engines = "regalia"
+right_hand = "entourage"
+shoulders = "vestment"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
+core = "broadside"
+
+[paint]
+armor = "#23272c"
+accent = "#7d1710"
+bone = "#cfc6b2"
+sensor = "#ffb060"
+flame = "#ff6a24"
+shots = "#ffae5e"
+wear = 0.28
+weather = "dry"
+finish = "satin"
+
+[marks]
+name = "Volans"
+number = 1
+emblem = "lionfish"
+emblem_on = "both"
+color = "#cfc6b2"

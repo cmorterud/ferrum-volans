@@ -218,7 +218,7 @@ The numbers are in the section `commit` of the tuning panel, and `commit_slow` a
 
 ### Rival aces
 
-There are six rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
+There are seven rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
 
 | | How they fight | Colors |
 |---|---|---|
@@ -228,6 +228,7 @@ There are six rivals with a name. For a duel, pick one in the row under the figh
 | **Anneke Twice** | Does what you did about half a second ago, shots included. Do something that you can answer. If you do nothing for five seconds, they start by themselves | Black and white, an eclipse |
 | **Merrin Gale** | Hardly ever lands. When the tank is empty they have to, and stand there without a shot until it is nearly full | Violet and silver, a moth |
 | **Old Patience** | Walks up to you behind a shield and never shoots first. Every shot of yours has an answer, so make it one that counts | Deep green and brass, an hourglass |
+| **Volans** | Never hurries. It walks to a place between you and the middle, so that you end up with your back to the edge, and stands still while the spines on its back open. Their needles ring you from both sides and above, flash, and close: dash at it or straight away from it, never sideways. While it stands there it gets out of nothing's way | Bone and black iron, a lionfish |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
@@ -236,9 +237,14 @@ of yours. `--beaten 2` with `--ace` shows the third.
 
 The third is a signature mech in their own colors, mostly with other weapons on its shoulders: Marrow comes in the Thumbsplitter,
 Odile in the Hermit, Hush in the Wrecklight, Anneke in the Fiddler, Merrin in the Man-o'-War and Old Patience in the Ammonite.
+Volans is one from the start, and its three mechs differ in what is in them.
 Three of them play it their own way. Hush sends the lamp out and strikes from the other side. Anneke answers one shot of yours with all
 three cuts, and comes near enough for them. Old Patience has no shield then: the coil is wound from the start, you can see it glow, and
 it waits for your first shot.
+
+**What an ace alone wears can be won.** Volans' parts and its finished mech are in the hangar from the start, where you can look at
+them, but they stay locked until you have beaten it once. The others wear what is in every hangar. `--mech volans` flies it
+without that.
 
 One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
 minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
@@ -412,21 +418,21 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler` and `wrecklight`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight` and `volans`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
-`ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler` and `wrecklight` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
+`ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight` and `volans` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
 and their pieces go on any other mech too.
 
 | Slot | Choices, the default first |
 | --- | --- |
-| `head` | `watchman`; `lookout` has a visor that drops once you hold your aim on somebody: then it locks from twice as far and shots spread less, but a dash throws it up again; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far; `lorgnette` has whoever is straight ahead at once, and nobody else; `souwester` sees far and wide, in its own time |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` wears scales over a furnace, which lift as its engines run hot: then it is faster and refills sooner, but hits hurt more; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin; `doublet` is slim and never short of breath, but thin; `keelson` is a spine and ribs that bend and don't break, and turn quickly, with little armor |
-| `arms` | `journeyman`; `stonemason` carries a shield in two halves, which shuts when you stand still and halves the damage from ahead, but it is slow to turn; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner; `braggart` is one sword arm and an engine: its firebrand is out sooner, burns longer and reaches farther; `longshore` hauls harder on a harpoon's line and takes the kick out of guns |
-| `legs` | `strider`; `buttress` opens its calves to stop in half the distance, and a jump right out of that goes higher; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing; `fleche` leaps off the mark and stops as short, but is easier to stagger; `wader` jumps highest of all and is off at once, on thin legs |
-| `engines` | `tradewind`; `thunderhead` has the spines of a lionfish, which burst open with the afterburner: it steers in that as others do in a dash and cools quickly, but is slower off the mark; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground; `coattails` dashes again and again, and climbs badly; `snuffer` has hoods over its flames and hardly drinks, but burns slower |
-| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, `medusa`, a storm on cables, `estoc`, a sword whose cuts fly on, and `gaffer`, a harpoon on a line |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer; `quiver` with 6 fast, heavy javelins; `falselight`, a decoy lamp |
+| `head` | `watchman`; `lookout` has a visor that drops once you hold your aim on somebody: then it locks from twice as far and shots spread less, but a dash throws it up again; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far; `lorgnette` has whoever is straight ahead at once, and nobody else; `souwester` sees far and wide, in its own time; `diadem` locks soon and from farther, in a narrower cone |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` wears scales over a furnace, which lift as its engines run hot: then it is faster and refills sooner, but hits hurt more; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin; `doublet` is slim and never short of breath, but thin; `keelson` is a spine and ribs that bend and don't break, and turn quickly, with little armor; `corselet` has a bow like a ship, and is soon over a stagger |
+| `arms` | `journeyman`; `stonemason` carries a shield in two halves, which shuts when you stand still and halves the damage from ahead, but it is slow to turn; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner; `braggart` is one sword arm and an engine: its firebrand is out sooner, burns longer and reaches farther; `longshore` hauls harder on a harpoon's line and takes the kick out of guns; `openhand` holds nothing: needles and missiles are ready sooner |
+| `legs` | `strider`; `buttress` opens its calves to stop in half the distance, and a jump right out of that goes higher; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing; `fleche` leaps off the mark and stops as short, but is easier to stagger; `wader` jumps highest of all and is off at once, on thin legs; `procession` strides twice as fast as others walk, but jumps low |
+| `engines` | `tradewind`; `thunderhead` has the spines of a lionfish, which burst open with the afterburner: it steers in that as others do in a dash and cools quickly, but is slower off the mark; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground; `coattails` dashes again and again, and climbs badly; `snuffer` has hoods over its flames and hardly drinks, but burns slower; `regalia` cools more than twice as fast, and takes its time with the afterburner |
+| `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, `medusa`, a storm on cables, `estoc`, a sword whose cuts fly on, `gaffer`, a harpoon on a line, and `entourage`, fourteen spines that shoot needles |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer; `quiver` with 6 fast, heavy javelins; `falselight`, a decoy lamp; `vestment` with 10 heavy missiles in pairs |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
@@ -470,6 +476,12 @@ trigger fires a quick bolt of plasma from the other sleeve.
 off their feet and out of their cover, and then the spear tears out again and hurts a second time. Let go and it tears out early. A dash
 snaps the line, but not in the first third of a second, and so does a wall that comes between you. Stuck in a wall or the ground, it
 pulls you there instead. The left hand's trigger is a boat gun for whoever arrives.
+
+`entourage` is fourteen spines on the back, and nothing in the hands. One pull of the trigger and they open, light up one after
+another, and send a needle each. The needles don't fly at anybody. They stand round your target like an open fan, on both sides and
+above, and go along with it for most of a second. Then they stop dead, flash, and close in all at once on the place where it will be
+if it goes on as it does. Whoever dashes sideways in that flash goes with the fan. The way out is through its open side, toward you or
+away. The left hand's trigger sends four, two from each side, and they are quicker about it. A stagger stops needles that haven't left yet.
 
 `falselight` is a lamp that leaves its boom and hangs in the air to one side of you for four and a half seconds. Whoever has you locked
 aims at the lamp instead, and the missiles on their way to you turn to it. Then it bursts, and their lock is gone. They can shoot it

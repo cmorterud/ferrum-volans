@@ -3,7 +3,7 @@
 //! said when they get away.
 
 use crate::Draw;
-use crate::aces::billing;
+use crate::aces::{billing, spoils};
 use crate::design::Designs;
 use crate::sim::{Fight, Happened, Sim};
 use bevy::prelude::*;
@@ -37,6 +37,8 @@ struct Arrived {
     last: u32,
     /// And that an ace got away at.
     left: Option<u32>,
+    /// It was the first time, and it left something behind that can be worn.
+    won: bool,
     /// The ace who did, or who was the last to arrive.
     who: Option<Ace>,
 }
@@ -90,6 +92,7 @@ fn announce(
     for Happened(event) in happened.read() {
         if matches!(event.kind, EventKind::Withdrew { .. }) {
             arrived.left = Some(now);
+            arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
         }
         if !matches!(event.kind, EventKind::Respawned) {
             continue;
@@ -112,7 +115,8 @@ fn announce(
     // The newest thing there is to say of an ace has both lines, since the player knows their own name.
     let said = match (&ace, arrived.at[1], arrived.left) {
         (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {
-            Some((left, [String::new(), format!("{} gets away", ace.name)]))
+            let won = if arrived.won { ". Its parts are in your hangar" } else { "" };
+            Some((left, [String::new(), format!("{} gets away{won}", ace.name)]))
         }
         (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
         _ => None,

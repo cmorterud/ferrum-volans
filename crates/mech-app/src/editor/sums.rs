@@ -198,6 +198,7 @@ pub fn kind(slot: Slot, item: &Item) -> &'static str {
             Weapon::Rocket => "Rockets",
             Weapon::Drone => "Drones",
             Weapon::Lure => "Decoy",
+            Weapon::Quill => "Needles",
         },
         None => match item.fits {
             Fits::Fitting | Fits::Core | Fits::Nothing => "",
@@ -307,6 +308,7 @@ const SAID: &[(&str, &str)] = &[
     ("palps", "For lightning: gathers it sooner"),
     ("braggart", "For swords, and a longer firebrand"),
     ("longshore", "For harpoons, and half the recoil"),
+    ("openhand", "For needles: opens the spines sooner"),
     ("trestle", "Four legs: guns hardly push it, slow to turn"),
     ("outrigger", "Steps over low walls, turns like a ship"),
     ("pendant", "Never touches the ground, and glides on"),
@@ -325,6 +327,7 @@ const SAID: &[(&str, &str)] = &[
     ("haymaker", "Draw the springs, leap, and strike"),
     ("medusa", "Strikes everybody near, all round"),
     ("estoc", "Its cuts fly on as edges of light"),
+    ("entourage", "Rings them with needles that close in at once"),
     ("gaffer", "Hooks an enemy and hauls them in"),
     ("floodgate", "Swallows fire, then throws it back"),
     ("plumbline", "One slug through walls and everybody"),

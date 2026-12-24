@@ -274,16 +274,16 @@ struct Volley {
 
 impl Volley {
     fn of(rig: &Rig, loadout: &Loadout, slot: Slot) -> Self {
-        Self::from(&rig.weapons[slot.mount()], loadout.weapon(slot))
+        Self::from(&rig.weapons[slot.mount()], loadout.weapon(slot), slot == Slot::LeftHand)
     }
 
     /// Of the guns in the torso, if it has any.
     fn of_chest(rig: &Rig, loadout: &Loadout) -> Option<Self> {
-        loadout.has_chest_guns().then(|| Self::from(&rig.weapons[CHEST], Weapon::Rotary))
+        loadout.has_chest_guns().then(|| Self::from(&rig.weapons[CHEST], Weapon::Rotary, false))
     }
 
-    /// What a weapon with these numbers does.
-    fn from(own: &Tuning, weapon: Weapon) -> Self {
+    /// What a weapon with these numbers does. `few` is for the left trigger of one that has two ways to fire.
+    fn from(own: &Tuning, weapon: Weapon, few: bool) -> Self {
         // The simulation fires whole shots only.
         let whole = |count: Fp| count.to_num::<i32>() as f32;
         let (shots, damage, impact, reload, speed, windup, recoil) = match weapon {
@@ -458,6 +458,26 @@ impl Volley {
                 own.harpoon_speed,
                 own.harpoon_windup,
                 own.harpoon_recoil,
+            ),
+            // The left trigger sends only a few, and sooner.
+            Weapon::Quill if few => (
+                whole(own.quill_few),
+                own.quill_damage,
+                own.quill_impact,
+                own.quill_few_reload,
+                own.quill_speed,
+                (own.quill_windup + own.quill_out + own.quill_hang) * own.quill_hurry / 100,
+                Fp::ZERO,
+            ),
+            // All of them, on somebody who stands still for it.
+            Weapon::Quill => (
+                whole(own.quill_count),
+                own.quill_damage,
+                own.quill_impact,
+                own.quill_reload,
+                own.quill_speed,
+                own.quill_windup + own.quill_out + own.quill_hang,
+                Fp::ZERO,
             ),
             // Right beside it as it bursts.
             Weapon::Lure => (1.0, own.lure_damage, own.lure_impact, own.lure_reload, Fp::ZERO, Fp::ZERO, Fp::ZERO),

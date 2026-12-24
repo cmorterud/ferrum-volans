@@ -6,7 +6,7 @@ use crate::editor::Editor;
 use crate::menu::{self, Menu};
 use crate::sim::{Role, Sim};
 use bevy::prelude::*;
-use mech_sim::{Ace, Loadout};
+use mech_sim::{Ace, Loadout, Slot};
 use std::sync::LazyLock;
 
 /// What there is to say of an ace.
@@ -26,6 +26,7 @@ pub fn billing(ace: Ace) -> Billing {
         Ace::Anneke => Billing { name: "Anneke Twice", fights: "Does as you do", line: "After you" },
         Ace::Merrin => Billing { name: "Merrin Gale", fights: "Hardly lands", line: "Look up" },
         Ace::Patience => Billing { name: "Old Patience", fights: "Never shoots first", line: "Whenever you are ready" },
+        Ace::Volans => Billing { name: "Volans", fights: "Holds court", line: "You may approach" },
     }
 }
 
@@ -44,9 +45,29 @@ pub fn mechs(ace: Ace) -> &'static [Design] {
             Ace::Anneke => read!("anneke-1" "anneke-2" "anneke-3"),
             Ace::Merrin => read!("merrin-1" "merrin-2" "merrin-3"),
             Ace::Patience => read!("patience-1" "patience-2" "patience-3"),
+            Ace::Volans => read!("volans-1" "volans-2" "volans-3"),
         })
     });
     &ALL[Ace::ALL.iter().position(|other| *other == ace).expect("all of them are in there")]
+}
+
+/// The parts that are theirs alone until somebody has beaten them, by their ids. After that anybody can wear them.
+pub const fn spoils(ace: Ace) -> &'static [&'static str] {
+    match ace {
+        Ace::Volans => &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"],
+        // They wear what is in every hangar.
+        Ace::Marrow | Ace::Odile | Ace::Hush | Ace::Anneke | Ace::Merrin | Ace::Patience => &[],
+    }
+}
+
+/// Whose spoils something of this is, if any is.
+pub fn owner(loadout: &Loadout) -> Option<Ace> {
+    Slot::ALL.into_iter().find_map(|slot| owner_of(loadout.get(slot).id))
+}
+
+/// The same for one item.
+pub fn owner_of(item: &str) -> Option<Ace> {
+    Ace::ALL.into_iter().find(|ace| spoils(*ace).contains(&item))
 }
 
 /// Whether this one of their mechs is made of the same parts as the player's, whatever those are.
@@ -121,6 +142,18 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn what_can_be_won_is_all_there_and_all_of_it_is_worn_by_whoever_has_it() {
+        for ace in Ace::ALL {
+            for id in spoils(ace) {
+                assert!(Slot::ALL.iter().any(|slot| slot.choices().any(|item| item.id == *id)), "{id}");
+                assert!(mechs(ace).iter().all(|design| Slot::ALL.iter().any(|slot| design.loadout.get(*slot).id == *id)), "{id}");
+                assert_eq!(owner_of(id), Some(ace));
+            }
+        }
+        assert_eq!((owner(&mechs(Ace::Volans)[0].loadout), owner(&Loadout::default())), (Some(Ace::Volans), None));
+    }
+
     #[test]
     fn only_the_first_mech_of_one_of_them_is_made_of_what_the_player_has() {
         let player = Design::find("undertow").unwrap().loadout;

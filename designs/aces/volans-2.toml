@@ -1,0 +1,31 @@
+# The same mech, and it has kept the scars. It doesn't think it needs more than that.
+name = "Second Audience"
+
+[parts]
+head = "diadem"
+torso = "corselet"
+arms = "openhand"
+legs = "procession"
+engines = "regalia"
+right_hand = "entourage"
+shoulders = "vestment"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+
+[paint]
+armor = "#23272c"
+accent = "#6b2016"
+bone = "#cfc6b2"
+sensor = "#ffb060"
+flame = "#ff6a24"
+shots = "#ffae5e"
+wear = 0.28
+weather = "dry"
+finish = "satin"
+
+[marks]
+name = "Volans"
+number = 1
+emblem = "lionfish"
+emblem_on = "both"
+color = "#cfc6b2"

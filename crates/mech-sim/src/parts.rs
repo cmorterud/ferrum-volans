@@ -122,6 +122,13 @@ pub static ITEMS: &[Item] = &[
         "One good eye and one small one under a wide brim. It sees through any weather, a long way off, and takes its time",
         changes![lock_range * "1.3", lock_cone * "1.2", lock_time * "1.15"],
     ),
+    part(
+        Fits::Head,
+        ("diadem", "Diadem"),
+        5,
+        "A pale mask under an iron crown, and one level slit to look through. It doesn't flinch, and has you sooner than you would like",
+        changes![lock_time * "0.8", lock_range * "1.15", stagger_limit * "1.05", lock_cone * "0.85"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -222,6 +229,13 @@ pub static ITEMS: &[Item] = &[
             changes![armor_max * "0.9"],
         )
     },
+    part(
+        Fits::Torso,
+        ("corselet", "Corselet"),
+        27,
+        "A breastplate like the bow of a ship over a narrow frame: hits slide off it to both sides, and it stands back up at once",
+        changes![armor_max * "1.05", stagger_limit * "1.08", stagger_time * "0.7", energy_max * "0.95"],
+    ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
     part(
@@ -315,6 +329,19 @@ pub static ITEMS: &[Item] = &[
             harpoon_haul * "1.2",
             harpoon_reload * "0.9",
             scatter_reload * "0.93"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("openhand", "Open hand"),
+        13,
+        "Long arms and bare hands, because it has never needed them: the spines on its back open sooner, and so does whatever is on its shoulders",
+        changes![
+            quill_windup * "0.8",
+            quill_reload * "0.92",
+            quill_few_reload * "0.92",
+            missile_reload * "0.92",
+            turn_speed * "1.1"
         ],
     ),
     //
@@ -461,6 +488,13 @@ pub static ITEMS: &[Item] = &[
             armor_max * "0.96"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("procession", "Procession"),
+        30,
+        "The legs of somebody who has never had to hurry: long, level strides that cover ground, and a poor jump",
+        changes![walk_speed * "2.2", walk_accel * "1.3", boost_speed * "1.04", heavy_landing * "1.3", jump_speed * "0.85"],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -563,6 +597,20 @@ pub static ITEMS: &[Item] = &[
         14,
         "Hoods over the flames, like the cap that puts out a candle: little to see, little to spare, and it hardly drinks",
         changes![dash_drain * "0.8", quick_cost * "0.8", climb_drain * "0.8", regen_boost * "1.2", burn_speed * "0.94"],
+    ),
+    part(
+        Fits::Engines,
+        ("regalia", "Regalia"),
+        21,
+        "Two slim engines between plates that carry the heat away as fast as it comes. They never hurry",
+        changes![
+            heat_cool * "2.5",
+            heat_vent * "1.5",
+            regen_boost * "1.2",
+            boost_accel * "1.1",
+            quick_speed * "0.95",
+            burn_charge_time * "1.15"
+        ],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
@@ -687,6 +735,14 @@ pub static ITEMS: &[Item] = &[
          pulls you there. Only a dash snaps the line. The other trigger is a boat gun for whoever arrives",
         changes![scatter_slugs + "2", scatter_spread * "1.4", scatter_reload * "1.15"],
     ),
+    great_weapon(
+        (Weapon::Quill, Weapon::Quill),
+        ("entourage", "Entourage"),
+        12,
+        "Needles from the spines on its back. They stand round your target like an open fan, flash, and close in on it all at once. The other \
+         trigger sends four, two from each side, and sooner. The way out is toward you or away",
+        &[],
+    ),
     weapon(
         Weapon::Ward,
         ("floodgate", "Floodgate"),
@@ -788,6 +844,20 @@ pub static ITEMS: &[Item] = &[
             missile_accel * "1.6",
             missile_turn * "0.95",
             missile_blast * "0.7"
+        ],
+    ),
+    weapon(
+        Weapon::Missile,
+        ("vestment", "Vestment"),
+        9,
+        "Three plates over each shoulder, and under them ten missiles that come in pairs, a moment after one another",
+        changes![
+            missile_count + "-6",
+            missile_gap * "3",
+            missile_damage * "1.7",
+            missile_impact * "1.5",
+            missile_reload * "1.05",
+            missile_speed * "1.05"
         ],
     ),
     weapon(

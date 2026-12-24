@@ -1,0 +1,32 @@
+# It comes at a stride and with its spines shut. It has seen this before.
+name = "First Audience"
+
+[parts]
+head = "diadem"
+torso = "corselet"
+arms = "openhand"
+legs = "procession"
+engines = "regalia"
+right_hand = "entourage"
+shoulders = "vestment"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "floodtide"
+
+[paint]
+armor = "#23272c"
+accent = "#5b2a1c"
+bone = "#cfc6b2"
+sensor = "#ffb060"
+flame = "#ff6a24"
+shots = "#ffae5e"
+wear = 0.28
+weather = "dry"
+finish = "satin"
+
+[marks]
+name = "Volans"
+number = 1
+emblem = "lionfish"
+emblem_on = "both"
+color = "#cfc6b2"

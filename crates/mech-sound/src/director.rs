@@ -2,7 +2,7 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Slot, Step, Strike,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
     TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
@@ -80,6 +80,8 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Harpoon => (Sound::Shell, Sound::Crumple),
         // Heard as it leaves and as it bursts.
         Weapon::Lure => (Sound::Release, Sound::BigBlast),
+        // Fourteen of them in a tenth of a second, up a scale.
+        Weapon::Quill => (Sound::Sting, Sound::Round),
         Weapon::Scatter => (Sound::Scatter, Sound::Round),
         Weapon::Rocket => (Sound::Missile, Sound::Blast),
         // The whistle comes with the mark, long before.
@@ -113,6 +115,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Crescent => tuning.crescent_damage,
             Weapon::Harpoon => tuning.harpoon_damage,
             Weapon::Lure => tuning.lure_damage,
+            Weapon::Quill => tuning.quill_damage,
             Weapon::Scatter => tuning.scatter_damage,
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
@@ -155,6 +158,8 @@ pub struct Director {
     spinning: Vec<bool>,
     /// Whether each mech's beam already burned.
     burning: Vec<bool>,
+    /// Whether needles hung in the air, and where one of them did.
+    needles: Option<Vec3Fp>,
     /// Seconds until the next hiss of something under a beam.
     next_sear: f32,
     /// Seconds until the next tick of the missile warning.
@@ -178,6 +183,7 @@ impl Director {
             walked: Vec::new(),
             spinning: Vec::new(),
             burning: Vec::new(),
+            needles: None,
             next_sear: 0.0,
             next_warning: 0.0,
             dodge_wait: 0.0,
@@ -313,6 +319,11 @@ impl Director {
                     Weapon::Hammer => {
                         return vec![place(Sound::GatesClose).pitch(0.8), place(Sound::SpinUp).level(0.6).pitch(1.3)];
                     }
+                    // The spines swing open in one great rustle.
+                    Weapon::Quill => {
+                        let rustle = [(Sound::Whip, 1.0, 0.5), (Sound::GatesOpen, 0.6, 1.8), (Sound::Crackle, 0.6, 0.7)];
+                        return rustle.map(|(sound, level, pitch)| place(sound).level(level).pitch(pitch)).into();
+                    }
                     _ => Sound::Crackle,
                 })]
             }
@@ -383,6 +394,11 @@ impl Director {
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],
             // Heard when it was thrown, or when what it was in burst open, or with all the others.
             EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Spear, .. } => Vec::new(),
+            EventKind::Launched { weapon: Weapon::Quill, mount, at, .. } => {
+                let left = world.mechs[event.mech].weapons[usize::from(mount)].left;
+                let play = if mine { Play::here(Sound::Sting) } else { there(Sound::Sting, at) };
+                vec![play.level(0.45).pitch(1.5 - 0.05 * f32::from(left.min(14)))]
+            }
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
@@ -627,6 +643,18 @@ impl Director {
             }
             self.burning[index] = burns;
         }
+        // They stop with a ring like glass, and close with a crack.
+        let hung = world.projectiles.iter().find(|shot| matches!(world.quill(shot), Some(Quill::Hangs(_))));
+        let hung = hung.map(|shot| shot.position - shot.off);
+        match (self.needles, hung) {
+            (None, Some(at)) => plays.push(Play::at(Sound::Clash, ears.offset(at)).level(0.7).pitch(2.1)),
+            (Some(at), None) => {
+                plays.push(Play::at(Sound::Whip, ears.offset(at)).level(1.3).pitch(0.8));
+                plays.push(Play::at(Sound::Reprisal, ears.offset(at)).level(0.5).pitch(1.5));
+            }
+            _ => {}
+        }
+        self.needles = hung;
         self.next_sear -= seconds;
         if self.next_sear <= 0.0 && !world.beams.is_empty() {
             self.next_sear = 0.11;

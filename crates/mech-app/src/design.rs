@@ -39,6 +39,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("man_o_war", include_str!("../../../designs/man_o_war.toml")),
     ("fiddler", include_str!("../../../designs/fiddler.toml")),
     ("wrecklight", include_str!("../../../designs/wrecklight.toml")),
+    ("volans", include_str!("../../../designs/volans.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -195,7 +196,7 @@ pub fn hired(role: Role) -> Design {
 }
 
 /// Those among them whose every piece was made for them, around one idea.
-const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight"];
+const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans"];
 
 /// The designs that come with the game.
 pub fn built_in() -> impl Iterator<Item = Design> {

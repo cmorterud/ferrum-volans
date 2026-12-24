@@ -13,11 +13,13 @@ mod screen;
 mod stage;
 mod sums;
 
+use crate::aces;
 use crate::controls::Controls;
 use crate::design::{self, Coat, Design, Designs, Garage};
 use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
+use crate::record::Record;
 use crate::sim::Sim;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
@@ -27,7 +29,7 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use mech_art::marks::{Emblem, Marks};
-use mech_sim::Slot;
+use mech_sim::{Ace, Slot};
 use palette::Paintable;
 use photo::Photo;
 pub use photo::Pose;
@@ -170,13 +172,15 @@ struct Choice {
     gives: Gives,
     /// The mech has it already.
     chosen: bool,
+    /// It belongs to an ace whom nobody here has beaten. It can be looked at, and not kept.
+    locked: Option<Ace>,
 }
 
 impl Choice {
     /// One without a color, a picture or a kind.
     fn new(name: impl Into<String>, about: impl Into<String>, gives: Gives, chosen: bool) -> Self {
         let (name, about) = (name.into(), about.into());
-        Self { name, about, kind: "", groups: Vec::new(), color: None, emblem: None, gives, chosen }
+        Self { name, about, kind: "", groups: Vec::new(), color: None, emblem: None, gives, chosen, locked: None }
     }
 }
 
@@ -219,6 +223,8 @@ pub struct Editor {
     /// It was pointed at with the mouse, so it ends when the mouse goes elsewhere.
     pointed: bool,
     garage: Garage,
+    /// The aces who have been beaten.
+    trophies: Vec<Ace>,
     /// What happened last, in words.
     note: String,
     /// How far the view was turned by hand from where it goes by itself, and how close it was brought.
@@ -312,6 +318,7 @@ impl Editor {
             photo: Photo::default(),
             pointed: false,
             garage: std::array::from_fn(|_| Ok(None)),
+            trophies: Vec::new(),
             note: String::new(),
             orbit: Vec2::ZERO,
             zoom: 1.0,
@@ -478,6 +485,23 @@ impl Editor {
     }
 
     fn all_choices(&self, designs: &Designs) -> Vec<Choice> {
+        let mut all = self.whole_list(designs);
+        let row = self.row();
+        for choice in all.iter_mut().filter(|choice| !choice.chosen) {
+            let Gives::Design(design) = &choice.gives else { continue };
+            // Only what is changed here counts, so that whoever wears something of an ace's can still be painted.
+            let owner = match row {
+                Row::Design => aces::owner(&design.loadout),
+                Row::Part(slot) => aces::owner_of(design.loadout.get(slot).id),
+                _ => None,
+            };
+            choice.locked = owner.filter(|ace| !self.trophies.contains(ace));
+        }
+        all
+    }
+
+    /// All the choices, whoever they belong to.
+    fn whole_list(&self, designs: &Designs) -> Vec<Choice> {
         let now = &designs.chosen[self.who];
         // All but the name of the design.
         let same = |other: &Design| Design { name: now.name.clone(), ..other.clone() } == *now;
@@ -712,6 +736,10 @@ impl Editor {
 
     fn pick(&mut self, choice: usize, designs: &mut Designs) {
         let Some(choice) = self.choices(designs).into_iter().nth(choice) else { return };
+        if let Some(ace) = choice.locked {
+            self.note = format!("Beat {} to earn it.", aces::billing(ace).name);
+            return;
+        }
         match choice.gives {
             Gives::Design(design) => {
                 self.note = if choice.chosen { String::new() } else { format!("{} it is.", choice.name) };
@@ -738,7 +766,7 @@ fn place_name(place: usize) -> String {
 }
 
 /// Opens when the menu has asked for it.
-fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Look>) {
+fn enter(designs: Res<Designs>, record: Res<Record>, mut editor: ResMut<Editor>, mut look: ResMut<Look>) {
     if !editor.asked {
         return;
     }
@@ -746,6 +774,7 @@ fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Loo
     *editor = Editor {
         open: true,
         garage: designs.garage(),
+        trophies: record.trophies(),
         was: look.wanted,
         page: editor.page,
         row: editor.row,
@@ -1024,6 +1053,7 @@ mod tests {
                 .insert_resource(Sim::new(default(), default(), default(), &[default(); 2]))
                 .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
                 .init_resource::<Loading>()
+                .init_resource::<Record>()
                 .init_resource::<Controls>()
                 .init_resource::<Time<Real>>()
                 .init_resource::<ButtonInput<KeyCode>>()
@@ -1112,6 +1142,48 @@ mod tests {
         play.tap(Start);
         assert!(!play.editor().open && play.editor().fight);
         assert!(armor(&play) > before);
+    }
+
+    #[test]
+    fn what_an_ace_wears_can_be_looked_at_and_is_earned_by_beating_them() {
+        use GamepadButton::{DPadLeft, DPadRight, DPadUp, South, Start};
+        let mut play = Play::new("earned");
+        play.open();
+        let locked = |play: &Play| {
+            let choices = play.editor().choices(play.designs());
+            choices.into_iter().filter(|choice| choice.locked.is_some()).map(|choice| choice.name).collect::<Vec<_>>()
+        };
+        assert_eq!(locked(&play), ["Volans"]);
+        play.go(Row::Part(Slot::Head));
+        assert_eq!(locked(&play), ["Diadem"]);
+        let to_it = |play: &mut Play| {
+            play.tap(DPadRight);
+            while play.part(Slot::Head)[0] != "diadem" {
+                play.tap(DPadUp);
+            }
+        };
+        to_it(&mut play);
+        play.tap(South);
+        assert_eq!(play.part(Slot::Head), ["watchman", "watchman"]);
+        assert_eq!(play.editor().note, "Beat Volans to earn it.");
+        play.tap(Start);
+
+        // The win counts the next time that somebody comes to the hangar.
+        play.app.insert_resource(Record::of_wins_over(Ace::Volans));
+        play.open();
+        assert!(locked(&play).is_empty());
+        to_it(&mut play);
+        play.tap(South);
+        assert_eq!(play.part(Slot::Head), ["diadem", "diadem"]);
+
+        // Whoever has it on already can paint it, whatever they have won.
+        play.tap(Start);
+        play.app.insert_resource(Record::default());
+        play.open();
+        assert!(locked(&play).is_empty());
+        play.tap(DPadLeft);
+        play.go(Row::Paint(Paintable::Armor));
+        assert!(locked(&play).is_empty());
     }
 
     #[test]

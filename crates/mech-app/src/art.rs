@@ -517,6 +517,9 @@ struct Act {
     aiming: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
+    /// Seconds that the spines on its back stay open because they have fired, and how far.
+    fanned: f32,
+    fans: f32,
     /// Seconds since the afterburner was let go.
     burned: f32,
     /// The last strike with the blade, and seconds since it was over.
@@ -792,6 +795,9 @@ impl Act {
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.braced() { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
         self.move_parts(mech, rig, engines, going, (hot, seconds));
+        if mech.loadout.weapon(Slot::RightHand) == Weapon::Quill {
+            self.open_fan(mech, rig, seconds);
+        }
         let d = &mut self.drive;
         if lunges {
             d.thrust = d.thrust.max(1.5);
@@ -857,6 +863,35 @@ impl Act {
         d.scales = hot;
     }
 }
+
+impl Act {
+    /// An ace who has them opens them for whoever looks on as they arrive.
+    fn show_fan(&mut self) {
+        (self.fanned, self.fans) = (0.4, 1.0);
+    }
+
+    /// Spines that are guns stand open from when they are loaded until what they sent has struck, whatever the engines do.
+    fn open_fan(&mut self, mech: &mech_sim::Mech, rig: &Rig, seconds: f32) {
+        // All of them stay open while the needles hang there. The few of the other trigger are gone sooner.
+        self.fanned -= seconds;
+        let bristling = mech.bristling(rig);
+        if let Some(bristling) = bristling {
+            self.fanned = if bristling.all { FANNED } else { 0.25 };
+            self.fans = if bristling.all { 1.0 } else { 0.55 };
+        }
+        let d = &mut self.drive;
+        if self.fanned > 0.0 {
+            d.fins = d.fins.max(self.fans);
+            d.sweep = d.sweep.min(20.0);
+        }
+        // They light up as they load, and glow on for a while.
+        let loads = bristling.map_or(0.0, |bristling| bristling.on.to_num::<f32>() * self.fans);
+        toward(&mut d.primed, loads, 30.0, 2.4, seconds);
+    }
+}
+
+/// Seconds that a fan stays open once the last needle has left it: the needles need as long to get to their places and flash.
+const FANNED: f32 = 0.95;
 
 /// Time not yet spent on what is counted in even steps.
 #[derive(Resource, Default)]
@@ -1098,6 +1133,9 @@ fn pose(
         // Standing on a cargo track, it goes nowhere as far as its legs can tell.
         let lane = sim.world.arena.lanes.iter().find(|lane| mech.grounded && lane.carries(mech.position));
         let over = shown.velocity - lane.map_or(Vec3::ZERO, |lane| Vec3::new(lane.flow.x.to_num(), 0.0, lane.flow.z.to_num()));
+        if mech.grounded && sim.watching().is_some_and(|(who, _)| who == *index) {
+            act.show_fan();
+        }
         act.read(
             mech,
             &rig,
@@ -1259,7 +1297,10 @@ fn stand(
         let storm = d.storm;
         // Parts that move stand as they do at work.
         let flies = matches!(pose, Pose::Flight | Pose::Launch);
-        let fins = show(slot == Some(Slot::Engines) || pose == Pose::Flight);
+        let armed_fan = matches!(slot, Some(Slot::RightHand | Slot::LeftHand)) || pose == Pose::Aim;
+        let fins = show(slot == Some(Slot::Engines) || pose == Pose::Flight || armed_fan);
+        toward(&mut d.primed, 0.6 * show(armed_fan), 2.5, 2.0, seconds);
+        let primed = d.primed;
         let sweep = if pose == Pose::Flight { 42.0 } else { 16.0 };
         let shield = show(slot == Some(Slot::Arms) && !flies);
         let visor = show(slot == Some(Slot::Head) || pose == Pose::Aim);
@@ -1287,6 +1328,7 @@ fn stand(
             launch,
             storm,
             fins,
+            primed,
             sweep,
             shield,
             visor,

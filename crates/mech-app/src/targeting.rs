@@ -396,8 +396,13 @@ fn place_warnings(
         } else if surge.is_some() {
             "SURGE: GET OFF THE WATER"
         } else if let Some(alarm) = alarm {
-            // It still follows, so there is no use in dodging yet.
-            if alarm.weapon == Weapon::Plasma { "PLASMA" } else { "DRONES" }
+            match alarm.weapon {
+                // Whoever goes sideways goes with the fan.
+                Weapon::Quill => "NEEDLES: DASH AHEAD OR BACK",
+                // It still follows, so there is no use in dodging yet.
+                Weapon::Plasma => "PLASMA",
+                _ => "DRONES",
+            }
         } else if first.is_some() {
             "MISSILES"
         } else {

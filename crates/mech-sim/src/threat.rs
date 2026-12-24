@@ -38,14 +38,18 @@ pub struct Alarm {
 }
 
 impl World {
-    /// What a mech has to be warned of besides missiles: plasma that gathers for it and drones that fall into a row,
-    /// and then the moment to dodge them.
+    /// What a mech has to be warned of besides missiles: plasma that gathers for it, drones that fall into a row
+    /// and needles that open round it, and then the moment to dodge them.
     pub fn alarm(&self, mech: usize) -> Option<Alarm> {
         let me = &self.mechs[mech];
         if !me.alive() {
             return None;
         }
         let (side, target) = (self.side(mech), Some(mech as u8));
+        let needles = self.needles_at(mech).map(|now| Alarm { weapon: Weapon::Quill, now });
+        if needles.is_some_and(|needles| needles.now) {
+            return needles;
+        }
         let coming = |shot: &&Projectile| {
             matches!(shot.weapon, Weapon::Plasma | Weapon::Drone) && self.on_course(shot, mech).is_some_and(|left| left < SOON)
         };
@@ -64,7 +68,7 @@ impl World {
         if gathers {
             return Some(Alarm { weapon: Weapon::Plasma, now: false });
         }
-        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false })
+        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false }).or(needles)
     }
 }
 

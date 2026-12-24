@@ -701,7 +701,7 @@ pub(crate) mod tests {
         for (_, sheet, (low, high), held) in &sheets {
             assert!(held.y > high.y - 1.0 && high.y - low.y > 5.0, "{low} {high} {held}");
             let plane = slice::Plane::new((*low + *high) / 2.0, Vec3::new(0.3, 1.0, 0.0));
-            let [upper, lower] = slice::halve(&[(sheet, false)], &plane).expect("it hangs down on both sides");
+            let [upper, lower] = slice::halve(&[(sheet, false)], &plane, true).expect("it hangs down on both sides");
             // Nothing of it is lost, and it has no inside.
             assert!(upper.face.is_none() && lower.face.is_none() && upper.bounds.1.y > lower.bounds.1.y);
             let left = slice::triangles(&upper.models[0].1) + slice::triangles(&lower.models[0].1);

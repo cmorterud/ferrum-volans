@@ -21,6 +21,7 @@ mod combat;
 mod controls;
 mod descent;
 mod design;
+mod dust;
 mod editor;
 mod effects;
 mod entrance;
@@ -57,6 +58,7 @@ mod record;
 mod rehearse;
 mod resolution;
 mod roam;
+mod ruins;
 mod scene;
 mod screen;
 mod sever;
@@ -113,7 +115,7 @@ pub struct Options {
     pub nerve: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
-    /// An experiment: heavy weapons blast holes into the colony's buildings.
+    /// A scripted run in which the player shoots down one building of the colony after another.
     pub breaks: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
@@ -336,7 +338,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,

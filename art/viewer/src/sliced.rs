@@ -14,7 +14,7 @@ use mech_art::{
     fx::Fx,
     mech::{Drive, Mech},
     moves::STEP,
-    severed::{self, Bench, Breakable, Made, Severing, Standing, lump},
+    severed::{self, Bench, Breakable, Goes, Made, Severing, Standing, lump},
     shadows::Caster,
     slice::Plane,
     surfaces::ColonyMaterial,
@@ -100,7 +100,7 @@ pub fn run(
             fx.explosion(*middle + Vec3::Z * 8.0, half.x * 1.8, &mut dice);
             // The first and the last go down to the ground.
             let down = if middle.y < 20.0 { 3.0 } else { 0.0 };
-            let one = (lump(*middle - Vec3::Y * down, *half + Vec3::Y * down, &mut dice), Vec3::NEG_Z);
+            let one = (lump(*middle - Vec3::Y * down, *half + Vec3::Y * down, &mut dice), Goes::Bursts(Vec3::NEG_Z));
             if let Ok(mut tower) = tower.single_mut() {
                 tower.waiting.push(one);
             } else if let Some(mut tower) = standing.at(((TOWER.0 + TOWER.1) / 2.0).with_y(0.0)) {

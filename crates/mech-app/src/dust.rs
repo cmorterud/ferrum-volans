@@ -1,0 +1,71 @@
+//! Dust, and what flies about in it, where something as large as a house comes down.
+
+use bevy::prelude::*;
+use mech_art::{
+    fx::{Dice, Fx, Kind, Puff},
+    loose::{Loose, Thing},
+};
+use std::f32::consts::TAU;
+
+pub struct Dust {
+    /// What the ground throws up here.
+    pub tint: Vec3,
+    pub dice: Dice,
+}
+
+impl Dust {
+    pub fn puff(&mut self, fx: &mut Fx, at: Vec3, velocity: Vec3, size: Vec2, life: f32, drag: f32) {
+        let shade = self.dice.range(0.75, 1.15);
+        fx.puff(Puff {
+            kind: Kind::Smoke,
+            born: fx.now,
+            life: life * self.dice.range(0.8, 1.2),
+            at,
+            velocity,
+            drag,
+            size: size * self.dice.range(0.8, 1.2),
+            color: self.tint * shade,
+            hide: 0.62,
+            seed: self.dice.unit(),
+            weight: 0.0,
+        });
+    }
+
+    pub fn debris(&mut self, fx: &Fx, loose: &mut Loose, at: Vec3, count: u32, speed: f32, size: f32) {
+        for _ in 0..count {
+            let turn = self.dice.range(0.0, TAU);
+            let out = Vec3::new(turn.cos(), self.dice.range(0.7, 1.8), turn.sin());
+            let away = out * speed * self.dice.range(0.5, 1.0);
+            loose.throw(Thing::Chunk, at + out * 12.0, away, size * self.dice.range(0.5, 1.3), false, fx.now);
+        }
+    }
+
+    /// A house or a tower comes down in its own dust.
+    pub fn come_down(&mut self, fx: &mut Fx, min: Vec3, max: Vec3) {
+        let size = max - min;
+        let wide = size.x.max(size.z);
+        for index in 0..(size.y / 14.0).ceil().clamp(2.0, 12.0) as u32 {
+            let share = Vec3::new(self.dice.unit(), index as f32 * 14.0 / size.y.max(28.0), self.dice.unit());
+            let at = min + size * share;
+            let velocity = self.dice.ball() * Vec3::new(20.0, 5.0, 20.0) + Vec3::Y * 4.0;
+            self.puff(fx, at, velocity, Vec2::new(0.5, 1.3) * wide, 4.4, 0.8);
+        }
+    }
+
+    /// Something long comes down between two places.
+    pub fn crash(&mut self, fx: &mut Fx, loose: &mut Loose, from: Vec3, to: Vec3, size: f32) {
+        let along = (to - from).normalize_or(Vec3::X);
+        let side = along.cross(Vec3::Y);
+        let count = (from.distance(to) / 13.0) as u32;
+        for index in 0..count {
+            let at = from.lerp(to, index as f32 / count as f32);
+            for way in [side, -side] {
+                let velocity = way * self.dice.range(24.0, 82.0) + Vec3::Y * self.dice.range(6.0, 40.0);
+                self.puff(fx, at + way * 14.0 + Vec3::Y * 5.0, velocity, Vec2::new(0.35, 1.0) * size, 4.2, 0.9);
+            }
+            if index % 3 == 0 {
+                self.debris(fx, loose, at, 3, 40.0, 3.2);
+            }
+        }
+    }
+}

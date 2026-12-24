@@ -5,7 +5,8 @@ use crate::{Options, frame_stats::FrameStats, loading::Loading, offscreen::Offsc
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{Buttons, Input};
+use mech_sim::math::yaw_of;
+use mech_sim::{Buttons, Fp, Input, Solid, Vec2Fp, Vec3Fp, World, fp_int};
 
 /// The script's length in ticks.
 pub const SCRIPT: u32 = 1_200;
@@ -60,6 +61,51 @@ pub fn script(at: u32) -> Input {
         _ => -0x0200,
     };
     Input { move_right: right, move_forward: forward, yaw: turned as u16, pitch, buttons: buttons.with(fire) }
+}
+
+/// For a run with `--breaks`: goes from one building to the next, and shoots at the foot of each until it is gone. Each is where
+/// it stands to do that, and the place that it aims at.
+const WRECKS: [([i32; 2], [i32; 3]); 6] = [
+    ([72, 132], [110, 9, 48]),
+    ([-60, -70], [-110, 9, -40]),
+    ([196, 262], [240, 9, 212]),
+    ([-60, 470], [-90, 9, 556]),
+    ([-150, 230], [-150, 9, 160]),
+    ([60, -470], [90, 9, -556]),
+];
+
+/// What the player does then, and which of the buildings that is by now.
+pub fn wreck(world: &World, on: &mut usize) -> Input {
+    let mech = &world.mechs[0];
+    let foot = |[x, y, z]: [i32; 3]| Vec3Fp::ints(x, y, z);
+    let stands = |at: Vec3Fp| {
+        let over = |solid: &&Solid| solid.nearest(at.flat()) == at.flat() && solid.max.y > fp_int(38);
+        world.arena.solids.iter().find(over).is_some()
+    };
+    let inward = |at: Vec3Fp, from: [i32; 2]| at + (at - foot([from[0], 9, from[1]])).normalized().scaled(fp_int(6));
+    while *on + 1 < WRECKS.len() && !stands(inward(foot(WRECKS[*on].1), WRECKS[*on].0)) {
+        *on += 1;
+    }
+    let ([x, z], aim) = WRECKS[*on];
+    let to = foot([x, 0, z]) - mech.position;
+    let far = to.flat().length();
+    let look = foot(aim) - mech.middle();
+    let yaw = yaw_of(look.flat());
+    let ahead = to.flat().normalized();
+    // As it sees it, with the way that it looks ahead.
+    let on_way = look.flat().normalized();
+    let part = |share: Fp| if far < 6 { 0 } else { (share.to_num::<f32>() * 127.0).clamp(-127.0, 127.0) as i8 };
+    let right = Vec2Fp::new(-on_way.z, on_way.x);
+    let pitch = (look.y.to_num::<f32>().atan2(look.flat().length().to_num())) / std::f32::consts::TAU * 65_536.0;
+    let guns = Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+    let buttons = if far < 30 {
+        guns
+    } else if mech.velocity.length() < 12 && world.tick % 40 < 24 {
+        Buttons::JUMP
+    } else {
+        Buttons::default()
+    };
+    Input { move_right: part(ahead.dot(right)), move_forward: part(ahead.dot(on_way)), yaw, pitch: pitch as i16, buttons }
 }
 
 /// The ticks worth a picture.

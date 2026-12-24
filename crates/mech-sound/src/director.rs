@@ -545,6 +545,19 @@ impl Director {
             EventKind::WallBroken { hole, .. } => {
                 vec![there(Sound::Crumple, hole.middle()).level(1.1).pitch(0.6), there(Sound::Rubble, hole.middle()).pitch(0.7)]
             }
+            // It groans while it leans, and lands along its whole length.
+            EventKind::WallFalls { block, .. } => {
+                let at = block.middle();
+                vec![huge(ears, at, Sound::Snap).level(1.2).pitch(0.42), huge(ears, at, Sound::Crumple).level(1.2).pitch(0.34)]
+            }
+            EventKind::WallFell { lies, .. } => {
+                let at = lies.middle();
+                vec![
+                    huge(ears, at, Sound::FuelTank).level(1.3).pitch(0.36),
+                    huge(ears, at, Sound::Crash).level(1.3).pitch(0.4),
+                    huge(ears, at, Sound::Rubble).level(1.2).pitch(0.45),
+                ]
+            }
             EventKind::PropBroken { prop, at, .. } => {
                 if world.arena.props()[prop].kind == PropKind::Crust {
                     return vec![there(Sound::IceBreak, at)];

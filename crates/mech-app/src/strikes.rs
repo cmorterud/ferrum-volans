@@ -584,8 +584,8 @@ fn strike(
                     broken.push((min, max));
                 }
             }
-            EventKind::WallBroken { hole, .. } => {
-                let (min, max) = corners(&hole);
+            EventKind::WallBroken { hole: gone, .. } | EventKind::WallFalls { block: gone, .. } => {
+                let (min, max) = corners(&gone);
                 scars.clear_box(min, max);
                 broken.push((min, max));
             }

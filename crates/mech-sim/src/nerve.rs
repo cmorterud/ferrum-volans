@@ -78,7 +78,7 @@ fn nearest(from: Vec3Fp, way: Vec3Fp) -> FpWide {
 impl World {
     /// Follows every mech's speed, and lets go what is to be let go. `pressed` is by mech.
     pub(crate) fn run_nerve(&mut self, pressed: &[bool]) {
-        if !self.tuning.rewards_nerve() {
+        if !self.rewards_nerve() {
             return;
         }
         for (index, pressed) in pressed.iter().enumerate() {
@@ -180,7 +180,7 @@ impl World {
     /// What the speed of whoever deals this damage adds to it.
     pub(crate) fn speed_adds(&self, by: usize, damage: Fp) -> Fp {
         // It is there to reward a player, so the lesser bots go without.
-        if !self.tuning.rewards_nerve() || self.pay(by) != Level::Hard {
+        if !self.rewards_nerve() || self.pay(by) != Level::Hard {
             return Fp::ZERO;
         }
         let most = self.tuning.momentum_most / 100;
@@ -189,7 +189,7 @@ impl World {
 
     /// How much faster than from a mech that stands this shot hits, as a share of its damage.
     pub fn boost_of(&self, shot: &Projectile) -> Fp {
-        if !self.tuning.rewards_nerve() || shot.weapon == Weapon::Ward {
+        if !self.rewards_nerve() || shot.weapon == Weapon::Ward {
             return Fp::ZERO;
         }
         let whole = self.blow_of(shot).damage;
@@ -199,7 +199,7 @@ impl World {
     /// Whether somebody's reprisal is about to come for this unit, or is on its way to it.
     pub fn reprisal_at(&self, unit: usize) -> bool {
         let target = Some(unit as u8);
-        self.tuning.rewards_nerve()
+        self.rewards_nerve()
             && (self.projectiles.iter().any(|shot| shot.weapon == Weapon::Spear && shot.target == target)
                 || self.mechs.iter().any(|mech| mech.alive() && mech.striking() && mech.lock_target == target))
     }
@@ -216,7 +216,7 @@ impl World {
     /// Looks whom a shot goes by in this tick, on its `way` from where it is. `ends` is where it ended, if it did.
     /// `before` is where everybody was. It counts once for each mech.
     pub(crate) fn pass_by(&mut self, shot: &mut Projectile, way: Vec3Fp, before: &[Vec3Fp], ends: Option<Fp>) {
-        if !self.tuning.rewards_nerve() || matches!(shot.weapon, Weapon::Spear) {
+        if !self.rewards_nerve() || matches!(shot.weapon, Weapon::Spear) {
             return;
         }
         let reach = self.tuning.near_reach;
@@ -253,7 +253,7 @@ impl World {
 
     /// The same for what burns along a line, or was there and gone in one tick.
     pub(crate) fn pass_line(&mut self, by: usize, from: Vec3Fp, line: Vec3Fp, wide: Fp, damage: Fp) {
-        if !self.tuning.rewards_nerve() {
+        if !self.rewards_nerve() {
             return;
         }
         for index in 0..self.mechs.len() {
@@ -302,14 +302,14 @@ impl World {
     /// Two mechs met at this speed, `first` going into `second`. If one of them came in fast enough, and it wasn't
     /// a dodge, both are thrown off balance. `apart` leads from the first to the second.
     pub(crate) fn ram(&mut self, first: usize, second: usize, closing: Fp, apart: crate::math::Vec2Fp) {
-        if !self.tuning.rewards_nerve() || closing < self.tuning.ram_speed || self.side(first) == self.side(second) {
+        if !self.rewards_nerve() || closing < self.tuning.ram_speed || self.side(first) == self.side(second) {
             return;
         }
         let ahead = |index: usize| self.mechs[index].nerve.momentum;
         let (by, victim, way) = if ahead(first) >= ahead(second) { (first, second, apart) } else { (second, first, -apart) };
         // A blade that goes into somebody is a hit of its own.
         let cuts = [first, second].into_iter().any(|index| self.mechs[index].blade.strike.is_some());
-        if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed || cuts {
+        if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed || cuts || self.is_harmless(by) {
             return;
         }
         let share = (closing / self.tuning.burn_speed.max(Fp::ONE)).min(Fp::ONE);

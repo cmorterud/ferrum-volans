@@ -323,7 +323,7 @@ fn read(
     }
     // The sticks clicked together let a reprisal go. So while there are any, one alone counts when it comes up.
     let sticks = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
-    let together = sim.world.tuning.rewards_nerve();
+    let together = sim.world.rewards_nerve();
     if together && pads.iter().any(|pad| pad.all_pressed(sticks)) {
         controls.both_sticks = true;
         held = held.with(Buttons::REPRISAL);

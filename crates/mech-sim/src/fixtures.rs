@@ -364,7 +364,7 @@ impl World {
         let first = self.first_fixture();
         let tuning = self.tuning;
         let (mut hits, mut misses) = (Vec::new(), Vec::new());
-        let rewards = tuning.rewards_nerve() && target.alive;
+        let rewards = self.rewards_nerve() && target.alive;
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.wait = fixture.wait.saturating_sub(1);
             let Some(shot) = fixture.kind.shot(&tuning).filter(|_| fixture.standing()) else { continue };

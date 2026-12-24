@@ -61,6 +61,7 @@ mod panel;
 mod passing;
 mod plain_sky;
 mod plasma;
+mod practice;
 mod profile;
 mod props;
 mod props_art;
@@ -117,6 +118,8 @@ pub struct Options {
     pub flight: Option<(mech_sim::Place, sim::Fight)>,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
+    /// What there is to practice on, on a practice range.
+    pub target: mech_sim::Target,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
     /// compare, and a player has what was picked last.
     pub level: Option<mech_sim::Level>,
@@ -159,10 +162,11 @@ fn usage() -> String {
     let arenas = mech_sim::Place::ALL.map(mech_sim::Place::name).join("|");
     let levels = mech_sim::Level::ALL.map(mech_sim::Level::name).join("|");
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
+    let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle] [--film] [--no-window WIDTHxHEIGHT]"
@@ -213,6 +217,11 @@ impl Options {
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,
                 "--roam" => options.fight = sim::Fight::Roam,
+                "--practice" => {
+                    let target = args.next().and_then(|name| mech_sim::Target::named(&name));
+                    options.target = target.ok_or("--practice needs what the target does: moves or stands")?;
+                    options.fight = sim::Fight::Practice;
+                }
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
                     let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
@@ -395,7 +404,7 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,
@@ -438,7 +447,13 @@ mod tests {
         assert!(read("--commit").unwrap().commit && !read("--commit").unwrap().straight());
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
+        let practice = read("--practice stands --arena drum").unwrap();
+        assert_eq!((practice.fight, practice.target), (sim::Fight::Practice, mech_sim::Target::Stands));
+        assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         for wrong in [
+            "--set",
+            "--set light_rays",
+            "--set no_such_number=1",
             "--mech",
             "--rival no-such-design",
             "--arena",
@@ -453,6 +468,8 @@ mod tests {
             "--autotest 1 --every 5",
             "--autotest 1 --from 5",
             "--autotest 1 --shots out --every 0",
+            "--practice",
+            "--practice colony",
             "--battle-of 0x5",
             "--battle-of 9x200",
             "--battle-of 3",

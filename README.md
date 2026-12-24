@@ -21,7 +21,8 @@ The first build takes several minutes, because it builds the engine too.
 
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
-- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles) or nobody. With nobody it is **free roam**: your mech has the
+- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles), a target to
+  [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
@@ -201,7 +202,8 @@ in the section `nerve` of the tuning panel.
 
 ### Commit
 
-An experiment, only in duels and only with `cargo run --release -- --commit`. A tap of the reprisal's key does what it always
+An experiment, only in duels and only with `cargo run --release -- --commit`, or on the [practice range](#practice-range) without
+that. A tap of the reprisal's key does what it always
 did. **Hold** it with a full nerve, and:
 
 - The fight nearly stops for up to two seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
@@ -220,6 +222,20 @@ A shot that only strikes after that isn't red.
 
 The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
 `--autotest 60 --commit --shots DIR --every 1` shows it in a scripted run.
+
+### Practice range
+
+**Practice** under Deploy, in any arena, or `cargo run --release -- --practice moves --arena colony`. The other mech never attacks:
+it flies about and dodges, or stands still, which the row under the fights and the pause both change (`--practice stands`). Destroy
+it and it comes back.
+
+- Your nerve is full again a second after you spent it, and your core two seconds after it is done. The armor that `molt` throws off
+  comes back with it.
+- Reprisals, speed and [Commit](#commit) always work here, whatever the settings and the command line say.
+- Nothing hurts you for longer than a moment, and nothing here counts as a win.
+- A card in the corner says which key does what, and each line lights up once it could be done.
+
+The two times are in the section `practice` of the tuning panel.
 
 ### Rival aces
 
@@ -591,7 +607,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects on the whole picture are on trial and at 0 by default; 1 is their intended strength: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `bent_air` (rings of bent air around blasts, wobbling air behind engines) and `speed_blur` (the edges of the picture streak at high speed). The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -616,6 +632,7 @@ by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what 
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
 hold in any other scripted run.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
+`--set light_rays=1` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 

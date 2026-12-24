@@ -101,7 +101,7 @@ impl World {
     pub fn can_commit(&self, index: usize) -> bool {
         let mech = &self.mechs[index];
         let hands = matches!(mech.blade.stance, Stance::Guns | Stance::Drawn) && mech.blade.strike.is_none();
-        self.tuning.commits()
+        self.commits()
             // Only in a duel, for now. Everywhere else the button does what it always did.
             && self.battle.is_none()
             && self.mission.is_none()
@@ -117,7 +117,7 @@ impl World {
     /// What the mechs do with their orders: nothing while they are poised, and what they set out to do after that. Also
     /// who only tapped the button. Nothing if there are no such moves.
     pub(crate) fn hold_to_it(&mut self, inputs: &[Input]) -> Option<(Vec<Input>, Vec<bool>)> {
-        if !self.tuning.commits() {
+        if !self.commits() {
             return None;
         }
         let (mut own, mut taps) = (inputs.to_vec(), vec![false; inputs.len()]);
@@ -225,7 +225,7 @@ impl World {
 
     /// What is held down all the while isn't pressed anew at the end of it.
     pub(crate) fn forget_presses(&mut self, inputs: &[Input]) {
-        if self.tuning.commits() {
+        if self.commits() {
             for (mech, input) in self.mechs.iter_mut().zip(inputs) {
                 mech.held = mech.held.with(Buttons(input.buttons.0 & SWITCHES.0));
             }

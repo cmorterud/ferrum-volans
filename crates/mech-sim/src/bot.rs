@@ -174,6 +174,7 @@ impl Bot {
             manner.comes_in = world.arena.half * 4;
         }
         let manner = &manner;
+        let (moves, fights) = (tuning.bot_moves > 0 && !world.stands_there(me), tuning.bot_fights > 0 && !world.is_harmless(me));
         let habits = &manner.temper(world.level(me).habits(&world.tuning));
         let mech = &world.mechs[me];
         let foe = target;
@@ -185,7 +186,7 @@ impl Bot {
 
         self.look_at(target, mech, turn_per_tick(habits.aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
-        if tuning.bot_moves > 0 {
+        if moves {
             self.move_about(world, tuning, manner, mech, target, far, &mut input);
             if let Some(ace) = ace {
                 self.play(ace, world, me, foe, far, &mut input);
@@ -195,7 +196,7 @@ impl Bot {
             keep_out_of_the_fire(world, mech, &mut input);
             leap(world, me, &mut input);
         }
-        if tuning.bot_fights > 0 && sight && far < manner.reach && !self.holds_fire(world, me) {
+        if fights && sight && far < manner.reach && !self.holds_fire(world, me) {
             self.pace(mech, habits);
             self.shoot(world, me, far, habits, &mut input);
             if self.lull == 0 {
@@ -211,10 +212,10 @@ impl Bot {
                 input.buttons = input.buttons.with(Slot::RightHand.button());
             }
         }
-        if tuning.bot_moves > 0 && tuning.bot_fights > 0 {
+        if moves && fights {
             self.duel(world, me, foe, sight, habits, &mut input);
         }
-        if world.arena.space.is_some() && tuning.bot_moves > 0 {
+        if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
             return world.keeps_to_the_wreck(me, input);
         }

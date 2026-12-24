@@ -173,7 +173,8 @@ fn build(mut commands: Commands) {
 
 /// F3, so that the game with and without can be told apart in one fight.
 fn flip(keys: Res<ButtonInput<KeyCode>>, controls: Res<Controls>, mut sim: ResMut<Sim>, mut feedback: ResMut<Feedback>) {
-    if controls.playing && keys.just_pressed(KeyCode::F3) {
+    // A practice range always has it.
+    if controls.playing && sim.world.practice.is_none() && keys.just_pressed(KeyCode::F3) {
         let on = !sim.world.tuning.rewards_nerve();
         switch(&mut sim.world, on);
         feedback.says = SAYS;
@@ -206,7 +207,7 @@ fn show(
     let over = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some())
         || sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some());
     // Nor while a move is being decided on: that has a readout of its own.
-    let on = tuning.rewards_nerve() && mech.alive() && !over && !mech.commit.poised;
+    let on = sim.world.rewards_nerve() && mech.alive() && !over && !mech.commit.poised;
     all.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;

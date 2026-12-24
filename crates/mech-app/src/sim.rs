@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
     Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
-    Troop, Tuning, Unit, World as SimWorld,
+    Target, Troop, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -32,6 +32,8 @@ pub enum Fight {
     Duel,
     /// Two sides, each with so many full mechs and so many light ones.
     Battle { full: u8, light: u8 },
+    /// Against one that never attacks, with a nerve and a core that fill by themselves (`mech_sim::Target`).
+    Practice,
     /// Nobody but the player, who can't be hurt.
     Roam,
     /// One mech against a place and all that defends it.
@@ -57,13 +59,14 @@ pub enum Team {
 impl Fight {
     /// The battle there is to pick.
     pub const BATTLE: Self = Self::Battle { full: 3, light: 15 };
-    pub const ALL: [Self; 3] = [Self::Duel, Self::BATTLE, Self::Roam];
+    pub const ALL: [Self; 4] = [Self::Duel, Self::BATTLE, Self::Practice, Self::Roam];
 
     /// What it is called in the file with the settings.
     pub fn name(self) -> &'static str {
         match self {
             Self::Duel => "duel",
             Self::Battle { .. } => "battle",
+            Self::Practice => "practice",
             Self::Roam => "roam",
             Self::Mission(kind) => kind.name(),
         }
@@ -97,7 +100,7 @@ impl Fight {
     /// Whether it can be fought there.
     pub fn fits(self, place: Place) -> bool {
         match self {
-            Self::Duel | Self::Roam => !Place::OF_MISSIONS.contains(&place),
+            Self::Duel | Self::Practice | Self::Roam => !Place::OF_MISSIONS.contains(&place),
             Self::Battle { .. } => place.holds_battles(),
             Self::Mission(kind) => kind.place() == place,
         }
@@ -106,7 +109,7 @@ impl Fight {
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel | Self::Mission(_) => 2,
+            Self::Duel | Self::Practice | Self::Mission(_) => 2,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
@@ -137,6 +140,8 @@ pub struct Sim {
     fight: Fight,
     /// How well the bots play.
     level: Level,
+    /// What the one on a practice range does.
+    target: Target,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
     /// The ace who was to come, and how often they had been beaten before.
@@ -184,6 +189,7 @@ impl Sim {
                 SimWorld::for_battle(place.arena(), tuning, [ours, theirs], usize::from(light))
             }
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
+            Fight::Practice => SimWorld::for_practice(place.arena(), tuning, &loadouts[..2], Target::default()),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
         // Whatever the level, near misses and speed are to make it no harder there.
@@ -203,6 +209,7 @@ impl Sim {
             world,
             fight,
             level: Level::Hard,
+            target: Target::default(),
             built: loadouts.to_vec(),
             guest: None,
             bots,
@@ -224,6 +231,12 @@ impl Sim {
     /// The same with bots of this level. Without it they are as good as they get.
     pub fn at(mut self, level: Level) -> Self {
         self.set_level(level);
+        self
+    }
+
+    /// The same with a target that does this, if it is a practice range.
+    pub fn on(mut self, target: Target) -> Self {
+        self.set_target(target);
         self
     }
 
@@ -258,7 +271,7 @@ impl Sim {
                     self.world.set_level(1, Level::Normal);
                 }
             }
-            Fight::Roam => {}
+            Fight::Practice | Fight::Roam => {}
         }
         self
     }
@@ -302,6 +315,14 @@ impl Sim {
         }
     }
 
+    /// Takes effect at once, too.
+    pub fn set_target(&mut self, target: Target) {
+        self.target = target;
+        if self.fight == Fight::Practice {
+            self.world.practice = Some(target);
+        }
+    }
+
     pub fn player(&self) -> &Mech {
         &self.world.mechs[PLAYER]
     }
@@ -319,7 +340,10 @@ impl Sim {
         // Whoever came and has got away for good was beaten once more.
         let beaten = |before: u32| self.cast().map_or(before + 1, |rival| rival.beaten);
         let (ace, beaten) = self.guest.map(|(ace, before)| (ace, beaten(before))).unzip();
-        *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level).against(ace, beaten.unwrap_or(0));
+        *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts)
+            .at(self.level)
+            .on(self.target)
+            .against(ace, beaten.unwrap_or(0));
     }
 
     /// The player and whoever is on their side come in flying, for a fight that they were just seen on the way to. Not
@@ -462,6 +486,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
+            .on(options.target)
             .against(options.ace, options.beaten)
             .fencing(options.blades),
     )
@@ -699,7 +724,7 @@ mod tests {
     fn a_fight_is_kept_under_a_name_that_finds_it_again() {
         assert!(Fight::ALL.into_iter().all(|fight| Fight::named(fight.name()) == Some(fight)));
         let on_the_sea: Vec<_> = Fight::ALL.into_iter().filter(|fight| fight.fits(Place::FrozenSea)).collect();
-        assert_eq!(on_the_sea, [Fight::Duel, Fight::Roam], "it is for duels");
+        assert_eq!(on_the_sea, [Fight::Duel, Fight::Practice, Fight::Roam], "it is for duels");
     }
 
     #[test]

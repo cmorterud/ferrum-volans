@@ -33,8 +33,10 @@ mod gpu_times;
 mod great_cannon;
 mod halyard;
 mod hands;
+mod heed;
 mod hud;
 mod interface;
+mod letters;
 mod liftoff;
 mod light;
 mod lines;
@@ -353,9 +355,9 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin, nerve::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
-            (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
+            (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))

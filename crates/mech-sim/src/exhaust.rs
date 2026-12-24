@@ -28,7 +28,7 @@ impl Exhaust {
     fn share(&self, middle: Vec3Fp, radius: Fp) -> Fp {
         let gap = middle - self.from;
         let along = gap.dot(self.way);
-        if along <= 0 || along - radius >= self.reach {
+        if along <= 0 || self.reach <= 0 || along - radius >= self.reach {
             return Fp::ZERO;
         }
         let aside = (gap - self.way.scaled(along)).length() - radius;

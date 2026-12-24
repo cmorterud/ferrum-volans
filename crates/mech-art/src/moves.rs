@@ -25,6 +25,8 @@ pub struct Spray {
     /// What its engines burn in.
     pub burns: Burns,
     owed: f32,
+    /// When the last dash began, and how hard.
+    kicked: (f32, f32),
 }
 
 /// What lies on the ground, let loose: dust, or spray that goes up and comes down again.
@@ -38,7 +40,16 @@ fn loosened(wet: bool, puff: Puff) -> Puff {
 
 impl Spray {
     pub fn new(seed: u32) -> Self {
-        Self { dice: Dice(seed), now: 0.0, velocity: Vec3::ZERO, floor: 0.0, wet: false, burns: Burns::default(), owed: 0.0 }
+        Self {
+            dice: Dice(seed),
+            now: 0.0,
+            velocity: Vec3::ZERO,
+            floor: 0.0,
+            wet: false,
+            burns: Burns::default(),
+            owed: 0.0,
+            kicked: (f32::MIN, 0.0),
+        }
     }
 
     fn puff(&self, kind: Kind, at: Vec3, life: f32, size: Vec2, color: Vec3) -> Puff {
@@ -87,8 +98,9 @@ impl Spray {
     }
 
     /// The moment it launches: a flash, shock rings, and near the deck a wall of dust and fire.
-    /// `away` is the way the exhaust goes.
+    /// `away` is the way the exhaust goes. The fire comes out of the engines themselves, the way they point.
     pub fn blast(&mut self, m: &Mech, fx: &mut Fx, away: Vec3, power: f32) {
+        self.kicked = (self.now, 1.25 * power);
         let low = self.near_floor(m, 25.0);
         let middle = m.at + Vec3::Y * 9.0 + away * 4.0;
         let c = if low { Vec3::new(m.at.x, self.floor + 0.6, m.at.z) + away * Vec3::new(5.0, 0.0, 5.0) } else { middle };
@@ -116,10 +128,12 @@ impl Spray {
             Vec2::new(46.0, 20.0) * power,
             self.burns.light(Vec3::new(5.0, 2.9, 1.4)),
         ));
-        for _ in 0..46 {
-            let way = away + self.dice.ball() * 0.8 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
+        let mouths = m.exhausts();
+        for i in 0..46 {
+            let (mouth, out, _) = mouths[i % 2];
+            let way = out + self.dice.ball() * 0.35 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
             let life = self.dice.range(0.35, 0.95);
-            let at = if low { c + Vec3::Y * 2.0 } else { middle } + self.dice.ball() * 2.5;
+            let at = mouth + out * self.dice.range(1.0, 7.0) + self.dice.ball();
             let size = Vec2::new(1.4, self.dice.range(2.8, 5.8));
             fx.puff(Puff {
                 velocity: way * self.dice.range(20.0, 85.0) * power,
@@ -165,44 +179,35 @@ impl Spray {
         }
     }
 
-    /// The start of a dash: a burst from the main engines and from the shoulder it leaves behind. With less `power`
-    /// it is the smaller one of a dash that turns back.
+    /// The start of a dash: every nozzle that points the right way kicks, and what it blows goes the way that nozzle
+    /// points. With less `power` it is the smaller one of a dash that turns back. [`Spray::engines`] draws the jets.
     pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3, power: f32) {
-        let away = -way;
-        let side = m.turn.inverse() * way;
-        let mut from: Vec<Vec3> = m.exhausts().iter().map(|(at, ..)| *at).collect();
-        if side.x.abs() > 0.5 {
-            // Moving right, the left shoulder pushes.
-            let (part, s) = if side.x > 0.0 { ("shoulder_L", -1.0) } else { ("shoulder_R", 1.0) };
-            from.extend([-0.5, 0.62].map(|z| m.point(part, Vec3::new(5.8 * s, 12.0, z))));
-        }
-        for p in from {
-            for i in 0..(12.0 * power) as usize {
-                let life = self.dice.range(0.16, 0.34);
-                let out = away + self.dice.ball() * 0.35;
+        self.kicked = (self.now, power);
+        let engines = m.exhausts().map(|(at, out, bore)| (at, out, bore, helps(out, -way).max(0.4)));
+        let small = m.puffers().map(|(at, out, bore)| (at, out, bore, helps(out, -way)));
+        for (at, out, bore, share) in engines.into_iter().chain(small).filter(|(.., share)| *share > 0.1) {
+            let hard = share * power;
+            // They leave the mech behind, so there is only as much of this as looks like gas torn off the jet.
+            for _ in 0..(9.0 * hard) as usize {
+                let life = self.dice.range(0.1, 0.24);
+                let spark = self.burns.light(Vec3::new(7.0, 3.8, 1.5));
                 fx.puff(Puff {
-                    born: self.now + i as f32 * 0.008,
-                    velocity: out * self.dice.range(40.0, 110.0) + self.velocity * 0.5,
-                    drag: 3.0,
-                    hide: 0.5,
-                    seed: self.dice.unit(),
-                    ..self.puff(Kind::Fire, p, life, Vec2::new(0.9, 3.6) * power, self.burns.fire(1.8))
+                    velocity: (out + self.dice.ball() * 0.16) * self.dice.range(70.0, 190.0) + self.velocity * 0.6,
+                    drag: 2.0,
+                    ..self.puff(Kind::Streak, at + out * bore * 3.0, life, Vec2::new(0.12, 0.04) * bore.sqrt(), spark)
                 });
             }
-            let ring = Vec3::new(2.0, 2.2, 2.8);
-            fx.puff(Puff {
-                velocity: away,
-                seed: 0.3,
-                ..self.puff(Kind::Ring, p + away * 2.0, 0.3, Vec2::new(1.0, 13.0 * power), ring)
-            });
-            fx.puff(Puff {
-                velocity: self.velocity,
-                ..self.puff(Kind::Glow, p + away, 0.25, Vec2::new(7.0, 3.0), self.burns.light(Vec3::new(3.0, 2.4, 2.2)))
-            });
         }
         if self.near_floor(m, 6.0) {
             self.dust(m, fx, 14, 34.0, 0.3);
         }
+    }
+
+    /// How much there still is of the kick that a dash begins with, from 1 to 0.
+    fn kick(&self) -> f32 {
+        const LASTS: f32 = 0.3;
+        let left = 1.0 - (self.now - self.kicked.0).max(0.0) / LASTS;
+        self.kicked.1 * left.max(0.0).powf(1.5)
     }
 
     /// Dust thrown out round the feet.
@@ -453,21 +458,79 @@ impl Spray {
 
     /// The flames themselves, drawn from where the engines are this frame.
     pub fn engines(&self, m: &Mech, fx: &mut Fx) {
-        let (p, c) = (m.drive.thrust, m.drive.charge);
+        let (p, c, push, kick) = (m.drive.thrust, m.drive.charge, m.drive.push, self.kick());
+        let (mut reached, mut seed) = (0.0, 0.1);
+        // The tongue of fire that a kick adds to a flame. It is one large sprite, and it stays on its nozzle.
+        let mut tongue = |fx: &mut Fx, at: Vec3, way: Vec3, bore: f32, hard: f32| {
+            seed += 0.17;
+            fx.jet(
+                at - way * bore * 0.6,
+                way * bore * (5.0 + 17.0 * hard),
+                bore * (1.3 + 1.9 * hard),
+                hard,
+                seed,
+                self.now,
+                self.burns,
+            );
+        };
         for (at, way, bore) in m.exhausts() {
             // Astern they burn with flames of their own, places/reentry.rs, and this is only what shows at their mouths.
             let share = 1.0 - 0.65 * m.drive.astern;
+            // One that can't swing far enough holds back a little for the one that can.
+            let helps = if push == Vec3::ZERO { 1.0 } else { helps(way, push) };
+            reached += helps / 2.0;
+            let share = share * (0.55 + 0.45 * helps);
             fx.flame(at, way, bore, p.min(1.5) * share, m.drive.white, self.now, self.burns);
+            if kick > 0.02 {
+                tongue(fx, at, way, bore, kick * share);
+            }
             if c > 0.02 {
                 let throb = 1.0 + 0.2 * (self.now * 60.0).sin();
                 fx.glow(at + way * 0.6, 1.2 + 2.0 * c * throb, self.burns.light(Vec3::new(2.4, 3.6, 7.0)) * c);
                 fx.glow(at, 6.5 * c * throb, self.burns.light(Vec3::new(0.5, 0.7, 1.6)) * c * c);
             }
         }
-        if p > 0.1 {
-            for (at, way, bore) in m.jets() {
-                fx.flame(at, way, bore, (p * 0.62).min(0.8), m.drive.white, self.now + at.x, self.burns);
+        // Those on the shoulders make up for whatever way the engines don't reach, and burn until they do.
+        let lacks = ((1.0 - reached) * 1.6).clamp(0.0, 1.0);
+        for (at, way, bore) in m.puffers() {
+            let share = helps(way, push) * lacks.max(0.75 * kick) * (1.0 - m.drive.astern);
+            let hard = share * (p.min(1.0) + 0.4 * kick);
+            if hard > 0.06 {
+                fx.flame(at, way, bore, hard, m.drive.white, self.now + at.x, self.burns);
+                if kick > 0.02 {
+                    tongue(fx, at, way, bore, kick * share);
+                }
             }
         }
+        if p > 0.1 {
+            for (at, way, bore) in m.jets() {
+                let share = if push == Vec3::ZERO { 1.0 } else { 0.35 + 0.65 * helps(way, push) };
+                fx.flame(at, way, bore, (p * 0.62).min(0.8) * share, m.drive.white, self.now + at.x, self.burns);
+            }
+        }
+    }
+}
+
+/// How much a nozzle that points `way` helps to blow along `push`, from 0 to 1.
+fn helps(way: Vec3, push: Vec3) -> f32 {
+    ((way.dot(push) - 0.3) / 0.55).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_points_the_right_way_helps_and_a_kick_dies_down() {
+        assert_eq!((helps(Vec3::X, Vec3::X), helps(Vec3::Y, Vec3::X), helps(Vec3::NEG_X, Vec3::X)), (1.0, 0.0, 0.0));
+        let mut spray = Spray::new(1);
+        assert_eq!(spray.kick(), 0.0);
+        spray.kicked = (2.0, 1.0);
+        let kicks = [2.0, 2.1, 2.2, 2.3, 9.0].map(|now| {
+            spray.now = now;
+            spray.kick()
+        });
+        assert_eq!((kicks[0], kicks[3] < 0.001, kicks[4]), (1.0, true, 0.0));
+        assert!(kicks.windows(2).all(|pair| pair[1] <= pair[0]));
     }
 }

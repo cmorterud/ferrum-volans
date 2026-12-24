@@ -10,6 +10,7 @@ use crate::marks::{self, Marks, Stencils};
 use crate::mech::{Drive, Mech, Piece};
 use crate::moving::{self, Coat, SCALES};
 use crate::places::Own;
+use crate::puffers::{self, Puffer};
 use crate::scars::Scars;
 use crate::severed;
 use crate::shadows::Shapes;
@@ -77,12 +78,22 @@ pub struct Models {
     /// The mech's parts as plain triangles, by name, for finding what a shot strikes.
     /// By which file they are in and their name there.
     shapes: HashMap<(bool, String), Arc<Shape>>,
+    /// Shoulders with their thrusters on, by which arms they belong to and their name.
+    puffed: HashMap<(&'static str, String), Puffed>,
     /// The files whose meshes have been prepared, and whether the pictures have.
     prepared: Vec<AssetId<Gltf>>,
     pictures: bool,
     ready: bool,
     /// The mechs of this fight, worked out before they are needed.
     foreseen: Vec<(Worn, Arc<Plan>)>,
+}
+
+/// A shoulder with its side thrusters, before anything else is fixed to it.
+#[derive(Clone)]
+struct Puffed {
+    made: Vec<(Handle<Mesh>, String)>,
+    shape: Arc<Shape>,
+    puffers: Vec<Puffer>,
 }
 
 /// All that a mech is made of and wears.
@@ -216,6 +227,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         prepared: Vec::new(),
         pictures: false,
         shapes: HashMap::default(),
+        puffed: HashMap::default(),
         ready: false,
         foreseen: Vec::new(),
     });
@@ -521,6 +533,12 @@ fn shape(
     known.entry(model).or_insert_with(work_out).clone()
 }
 
+/// Where something made of these can be hit.
+fn solid(made: &[(Handle<Mesh>, String)], meshes: &Assets<Mesh>) -> Arc<Shape> {
+    let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
+    Arc::new(Shape::new(solid.filter_map(|(mesh, _)| meshes.get(mesh))))
+}
+
 /// Joins the pieces that were fixed to a part with its own, each to what is made of the same material.
 fn add_to(made: &mut Vec<(Handle<Mesh>, String)>, new: Vec<(Mesh, String)>, meshes: &mut Assets<Mesh>) {
     let mut whole: Vec<(Mesh, String)> = Vec::new();
@@ -711,8 +729,7 @@ impl Workshop<'_> {
         let bolt_ons = self.gltfs.get(&models.bolt_ons).expect("loaded");
         let wanted = kit.pieces(things(files[0]), files[1..].iter().flat_map(|file| things(file)));
         let names: HashSet<String> = wanted.iter().map(|wanted| wanted.name.clone()).collect();
-        let bare = *extras == Extras::default();
-        let joints: Vec<_> = files.iter().map(|file| (!bare).then(|| pivots(file, &self.nodes))).collect();
+        let joints: Vec<_> = files.iter().map(|file| pivots(file, &self.nodes)).collect();
         let mut cuts = Vec::new();
         // Scales come one by one, and are worn as one piece.
         let (scales, wanted): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|wanted| is_a_scale(&wanted.name));
@@ -725,6 +742,29 @@ impl Workshop<'_> {
             let made = node.mesh.as_ref().and_then(|mesh| self.models.built.get(&mesh.id()));
             let made = made.map(|(_, pieces)| pieces.clone()).unwrap_or_default();
             let mut shape = shape(&mut self.models.shapes, &self.meshes, (own, model.clone()), &name, &made);
+            let joint = node.mesh.as_ref().and_then(|mesh| joints[from].get(&mesh.id()).copied()).unwrap_or_default();
+            let bolted = |models: &Models, piece: &Fixed, meshes: &Assets<Mesh>| {
+                let node = self.nodes.get(bolt_ons.named_nodes.get(piece.model)?)?;
+                let (_, pieces) = models.built.get(&node.mesh.as_ref()?.id())?;
+                let placed =
+                    |(mesh, slot): &(Handle<Mesh>, String)| Some((extras::placed(meshes.get(mesh)?, piece, joint), slot.clone()));
+                Some(pieces.iter().filter_map(placed).collect::<Vec<_>>())
+            };
+            let (mut made, mut puffers) = (made, Vec::new());
+            if name.starts_with("shoulder") {
+                let known = (kit.arms, name.clone());
+                let puffed = self.models.puffed.get(&known).cloned().unwrap_or_else(|| {
+                    let (fixed, puffers) = puffers::on(kit.arms, &name, &shape);
+                    let new = fixed.iter().filter_map(|piece| bolted(&self.models, piece, &self.meshes)).flatten().collect();
+                    let mut made = std::mem::take(&mut made);
+                    add_to(&mut made, new, &mut self.meshes);
+                    let shape = solid(&made, &self.meshes);
+                    let puffed = Puffed { made, shape, puffers };
+                    self.models.puffed.insert(known, puffed.clone());
+                    puffed
+                });
+                (made, shape, puffers) = (puffed.made, puffed.shape, puffed.puffers);
+            }
             let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
             let larger = |(mesh, slot): (Handle<Mesh>, String)| {
                 let chest = (zone == Zone::Torso && slot == "decal").then(|| self.meshes.get(&mesh)).flatten();
@@ -739,23 +779,14 @@ impl Workshop<'_> {
 
             // What is fixed to this part becomes a part of it.
             let mut fixed = extras.on(&name, &shape, |name| names.contains(name));
-            let joint = joints[from].as_ref().zip(node.mesh.as_ref()).and_then(|(all, mesh)| Some(*all.get(&mesh.id())?));
-            let joint = joint.unwrap_or_default();
-            let bolted = |piece: &Fixed, meshes: &Assets<Mesh>| {
-                let node = self.nodes.get(bolt_ons.named_nodes.get(piece.model)?)?;
-                let (_, pieces) = self.models.built.get(&node.mesh.as_ref()?.id())?;
-                let placed =
-                    |(mesh, slot): &(Handle<Mesh>, String)| Some((extras::placed(meshes.get(mesh)?, piece, joint), slot.clone()));
-                Some(pieces.iter().filter_map(placed).collect::<Vec<_>>())
-            };
-            let mut new: Vec<_> = fixed.iter().filter_map(|piece| bolted(piece, &self.meshes)).flatten().collect();
+            let mut new: Vec<_> = fixed.iter().filter_map(|piece| bolted(&self.models, piece, &self.meshes)).flatten().collect();
             if name.starts_with("shoulder") {
                 // A cloak hangs over whatever else is on the shoulder.
                 let over =
                     Shape::new(made.iter().filter_map(|(mesh, _)| self.meshes.get(mesh)).chain(new.iter().map(|(mesh, _)| mesh)));
                 if let Some(cut) = Cut::of(extras.cloak, name.ends_with("_L"), &over) {
                     let clasps: Vec<_> = cut.clasps().collect();
-                    new.extend(clasps.iter().filter_map(|clasp| bolted(clasp, &self.meshes)).flatten());
+                    new.extend(clasps.iter().filter_map(|clasp| bolted(&self.models, clasp, &self.meshes)).flatten());
                     cuts.push(cut);
                 }
             }
@@ -770,8 +801,7 @@ impl Workshop<'_> {
             }
             if !new.is_empty() {
                 add_to(&mut made, new, &mut self.meshes);
-                let solid = made.iter().filter(|(_, slot)| !matches!(slot.as_str(), "decal" | "heat"));
-                shape = Arc::new(Shape::new(solid.filter_map(|(mesh, _)| self.meshes.get(mesh))));
+                shape = solid(&made, &self.meshes);
             }
             let mut hung = Vec::new();
             for piece in fixed.drain(..) {
@@ -780,7 +810,7 @@ impl Workshop<'_> {
                 while let Some(hangs) = next {
                     let own = format!("{}{side}", hangs.name);
                     let here = Fixed { model: hangs.model, at: Vec3::ZERO, hangs: None, ..piece };
-                    let made: Vec<_> = bolted(&here, &self.meshes).into_iter().flatten().collect();
+                    let made: Vec<_> = bolted(&self.models, &here, &self.meshes).into_iter().flatten().collect();
                     let made: Vec<_> = made.into_iter().map(|(mesh, slot)| (self.meshes.add(mesh), slot)).collect();
                     hung.push((own.clone(), on, at + extras::sided(hangs.at, piece.mirrored), (hangs.swing)(), made));
                     (on, at, next) = (own, Vec3::ZERO, hangs.next.copied());
@@ -813,6 +843,7 @@ impl Workshop<'_> {
                     shape: Arc::default(),
                     scars: 0,
                     swing: Some(swing),
+                    puffers: Vec::new(),
                 });
             }
             planned.push(Planned {
@@ -835,6 +866,7 @@ impl Workshop<'_> {
                 entity: Entity::PLACEHOLDER,
                 scars: 0,
                 swing: None,
+                puffers,
             });
         }
         if let Some(first) = scales.first() {
@@ -867,6 +899,7 @@ impl Workshop<'_> {
                     shape: shape.clone(),
                     scars: 0,
                     swing: None,
+                    puffers: Vec::new(),
                 });
                 coat = Some(Arc::new(sewn));
             }
@@ -918,6 +951,7 @@ impl Workshop<'_> {
             shape: Arc::default(),
             scars: 0,
             swing: None,
+            puffers: Vec::new(),
         });
         let mut mech = Mech::new(pieces.collect());
         mech.drive = drive;

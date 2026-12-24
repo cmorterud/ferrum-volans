@@ -263,6 +263,16 @@ impl Fx {
         self.glow(at, bore * (6.0 + 9.0 * power), burn(Vec3::new(1.2, 0.5, 0.2), Vec3::new(1.4, 1.8, 2.8)) * power * 0.14);
     }
 
+    /// A tongue of fire that is fixed to a nozzle for as long as it is drawn: narrow and white at the root, wide and
+    /// ragged at its end, which is `reach` from there. `wide` is half of how wide that is, `hard` how bright it is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn jet(&mut self, at: Vec3, reach: Vec3, wide: f32, hard: f32, seed: f32, time: f32, burns: Burns) {
+        // The seed is also where it is in the clouds, so the fire runs outward as that changes.
+        let seed = (seed - time * 0.16).rem_euclid(1.0);
+        let color = burns.fire(1.5 * hard.min(1.2)).extend(0.3 * hard.min(1.0));
+        self.push(Kind::Jet, at, wide, Shape::Along(at, at + reach), color, seed, 0.0);
+    }
+
     /// A fireball with sparks, smoke, a flash and a shock ring.
     pub fn explosion(&mut self, at: Vec3, size: f32, dice: &mut Dice) {
         let born = self.now;

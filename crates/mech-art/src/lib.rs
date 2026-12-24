@@ -26,6 +26,7 @@ pub mod models;
 pub mod moves;
 pub mod moving;
 pub mod places;
+pub mod puffers;
 pub mod room;
 pub mod scars;
 pub mod severed;

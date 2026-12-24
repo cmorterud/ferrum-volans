@@ -114,7 +114,7 @@ pub struct Extras {
 
 /// On which side of a mech something is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Side {
+pub(crate) enum Side {
     Middle,
     Both,
     Left,
@@ -135,9 +135,9 @@ pub(crate) struct Hangs {
 
 /// Where a piece goes. Places and ways are those on the right side.
 #[derive(Clone, Copy, Debug)]
-struct Mount {
+pub(crate) struct Mount {
     /// Its name in bolt_ons.glb.
-    model: &'static str,
+    pub model: &'static str,
     /// What it is fixed to: the first of these that the mech has.
     hosts: &'static [&'static str],
     side: Side,
@@ -149,8 +149,14 @@ struct Mount {
     hangs: Option<Hangs>,
 }
 
-const fn mount(model: &'static str, hosts: &'static [&'static str], side: Side, from: Vec3, way: Vec3) -> Mount {
+pub(crate) const fn mount(model: &'static str, hosts: &'static [&'static str], side: Side, from: Vec3, way: Vec3) -> Mount {
     Mount { model, hosts, side, from, way, deep: 0.0, hangs: None }
+}
+
+impl Mount {
+    pub(crate) const fn pushed_in(self, deep: f32) -> Self {
+        Self { deep, ..self }
+    }
 }
 
 /// From how far off it is looked for.
@@ -293,7 +299,7 @@ pub(crate) fn sided(at: Vec3, mirrored: bool) -> Vec3 {
 }
 
 /// The place where a line from the mount meets the part, or one close by if that goes past it.
-fn surface(shape: &Shape, mount: &Mount, mirrored: bool) -> Option<Vec3> {
+pub(crate) fn surface(shape: &Shape, mount: &Mount, mirrored: bool) -> Option<Vec3> {
     let (from, way) = (sided(mount.from, mirrored), sided(mount.way, mirrored));
     let (one, other) = (way.any_orthonormal_vector(), way.cross(way.any_orthonormal_vector()));
     let near = [(0.0, 0.0), (0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4), (0.8, 0.0), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)];

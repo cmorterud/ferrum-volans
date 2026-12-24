@@ -46,6 +46,10 @@ enum Piece {
 #[derive(Component)]
 struct KeyName;
 
+/// And what it does.
+#[derive(Component)]
+struct KeyDoes;
+
 /// What the switch did.
 #[derive(Component)]
 struct Said;
@@ -153,7 +157,8 @@ fn build(mut commands: Commands) {
         all.spawn((Piece::Key, key, at, Visibility::Hidden)).with_children(|key| {
             let name = (KeyName, Text::default(), small(30.0), TextColor(Color::WHITE));
             key.spawn((cap, dark, BorderColor::all(NERVE))).with_child(name);
-            key.spawn((Text::new("REPRISAL"), small(18.0), TextColor(NERVE)));
+            let middle = TextLayout::justify(Justify::Center);
+            key.spawn((KeyDoes, Text::new("REPRISAL"), small(18.0), TextColor(NERVE), middle));
         });
     });
     let row = Node {
@@ -200,7 +205,8 @@ fn show(
     // Once a mission or a battle is over its words stand there.
     let over = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some())
         || sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some());
-    let on = tuning.rewards_nerve() && mech.alive() && !over;
+    // Nor while a move is being decided on: that has a readout of its own.
+    let on = tuning.rewards_nerve() && mech.alive() && !over && !mech.commit.poised;
     all.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;
@@ -253,10 +259,20 @@ fn show(
     }
 }
 
-fn name_key(controls: Res<Controls>, bindings: Res<Bindings>, mut name: Single<&mut Text, With<KeyName>>) {
+fn name_key(
+    controls: Res<Controls>,
+    bindings: Res<Bindings>,
+    sim: Res<Sim>,
+    mut name: Single<&mut Text, With<KeyName>>,
+    mut does: Single<&mut Text, (With<KeyDoes>, Without<KeyName>)>,
+) {
     let words = if controls.on_pad { "L3 + R3" } else { bindings.label(Act::Reprisal).unwrap_or("NO KEY") };
     if name.0 != words {
         name.0 = words.into();
+    }
+    let words = if sim.world.can_commit(PLAYER) { "TAP: REPRISAL\nHOLD: COMMIT" } else { "REPRISAL" };
+    if does.0 != words {
+        does.0 = words.into();
     }
 }
 

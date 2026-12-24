@@ -82,7 +82,7 @@ pub fn plugin(app: &mut App) {
     }
 }
 
-/// Frames since it was loaded. With `--finishes` time runs slower now and then, so that there are more of them than ticks.
+/// Frames since it was loaded. With `--finishes` or `--commit` time runs slower now and then, so that there are more of them than ticks.
 #[derive(Resource, Default)]
 struct Frames(u32);
 
@@ -121,7 +121,7 @@ fn rest_between_shots(
 
 /// Whether this frame is worth a picture, where they are counted by frames and not by ticks.
 fn slowed(options: &Options, sim: &Sim, frames: &Frames) -> Option<bool> {
-    let every = options.every.filter(|_| options.finishes)?;
+    let every = options.every.filter(|_| options.finishes || options.commit)?;
     Some(sim.world.tick >= options.from && frames.0.is_multiple_of(every))
 }
 

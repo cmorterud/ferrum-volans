@@ -426,7 +426,8 @@ pub fn plugin(app: &mut App) {
     // A long frame is caught up on, but not so far that catching up makes the next one long too.
     let most = Duration::from_millis(100);
     // On from the first start, for whoever plays. Runs that are compared with each other stay as they were.
-    let tuning = nerve::tuning(options.nerve || !options.as_new());
+    let mut tuning = nerve::tuning(options.nerve || options.commit || !options.as_new());
+    tuning.commit_on = if options.commit { mech_sim::Fp::ONE } else { mech_sim::Fp::ZERO };
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
@@ -479,7 +480,8 @@ pub fn step(
         sim.kept = Some((sim.world.clone(), sim.bots.clone()));
     }
     sim.coming = sim.coming.take().filter(|coming| !coming.inputs.is_empty());
-    if sim.coming.is_none() && foresees.is_some_and(|foresees| foresees.0) {
+    // Whoever still decides on a move has given no orders to look ahead with.
+    if sim.coming.is_none() && foresees.is_some_and(|foresees| foresees.0) && !sim.player().commit.poised {
         sim.coming = foresee::look(sim, &controls);
     }
     happened.write_batch(sim.world.events.iter().copied().map(Happened));

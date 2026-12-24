@@ -100,6 +100,12 @@ fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static 
     bindings.map_or(Some(pad), |bindings| bindings.label(act))
 }
 
+/// What pulling this trigger is called now, and the key for it. Without `bindings` it is the button on a gamepad.
+pub fn called(sim: &Sim, slot: Slot, bindings: Option<&Bindings>) -> Option<(&'static str, &'static str)> {
+    let entry = entry(sim, Spot::Arm(slot), bindings)?;
+    Some((entry.name, entry.key.unwrap_or("NO KEY")))
+}
+
 /// What the player's mech has there, if it has anything.
 fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     let mech = sim.player();

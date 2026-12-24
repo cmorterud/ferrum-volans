@@ -8,7 +8,7 @@ export RUST_BACKTRACE=1
 case $3 in loose*) export FV_LOOSE=1 FV_LATE=1 ;; esac
 cache=$(getconf DARWIN_USER_CACHE_DIR)
 quit=0 fine=0 stuck=0
-for start in 1 2 3 4 5 6 7 8; do
+for start in $(seq 1 16); do
   find "$cache" -maxdepth 2 -name 'com.apple.metal*' -exec rm -rf {} + 2> /dev/null
   "$program" --mission perigee > log.txt 2>&1 &
   game=$!
@@ -21,6 +21,6 @@ for start in 1 2 3 4 5 6 7 8; do
   done
   kill $game 2> /dev/null; wait $game 2> /dev/null
   echo "=== $3 start $start: $how"
-  sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -E 'hung|ready to|panick|ERROR' | tail -5
+  sed 's/\x1b\[[0-9;]*m//g' log.txt | grep -E 'hung|ready to|panick|ERROR|too long' | tail -5
 done
 exit 0

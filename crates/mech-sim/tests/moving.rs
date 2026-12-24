@@ -1,4 +1,5 @@
 //! Parts that move with what the mech is doing: what each of them does, and that a mech without them is as it was.
+#![allow(clippy::float_arithmetic)]
 
 use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Loadout, Moving, Slot, Solid, Tuning, Vec3Fp, World, fp_int};
 

@@ -330,7 +330,7 @@ impl Voyage {
         let wanted = self.wanted_yaw();
         let steps = (seconds / STEP).ceil().max(1.0);
         for _ in 0..steps as u32 {
-            let quick = if self.dive.is_some() { 5.2 } else { 3.4 };
+            let quick = if self.dive.is_some() { 3.2 } else { 2.4 };
             let push = (wanted - self.yaw.x) * quick * quick - self.yaw.y * 2.0 * quick;
             self.yaw.y += push * seconds / steps;
             self.yaw.x += self.yaw.y * seconds / steps;
@@ -344,7 +344,7 @@ impl Voyage {
         }
         // Forward along its side, a look at its face, and back. If it takes longer, again and again, but slower.
         let first = flown - COMES * 0.7;
-        if first < 1.35 { 2.25 } else { 1.25 + (0.45 * (first - 1.35) + PI).cos() * 0.85 }
+        if first < 1.35 { 2.0 } else { 1.2 + (0.45 * (first - 1.35) + PI).cos() * 0.8 }
     }
 
     /// From 0 to 1, once it goes down.
@@ -452,8 +452,8 @@ impl Voyage {
         let middle = HERE + MIDDLE;
         let eye = middle + Vec3::new(yaw.sin() * far, high, yaw.cos() * far);
         // Behind it, look past it to where it goes. In front of it, look at it.
-        let past = middle + self.goal.toward * 58.0;
-        let at = past.lerp(middle + Vec3::new(0.0, 0.5, 2.0), smooth(0.4, 1.2, yaw));
+        let past = middle + self.goal.toward * 45.0;
+        let at = past.lerp(middle + Vec3::new(0.0, 0.5, 2.0), smooth(-0.2, 1.4, yaw));
         let mut place = Transform::from_translation(eye).looking_at(at, Vec3::Y);
         let shake = 0.0016 + 0.006 * down * down + 0.012 * (1.0 - (flown / 0.7 - 1.0).abs()).max(0.0);
         let t = self.time;
@@ -662,7 +662,8 @@ mod tests {
                 voyage.go_on(FRAME, time > ready);
                 let now = voyage.view().0;
                 assert!(now.translation.distance(last.translation) < 2.5, "at {time}");
-                assert!(now.rotation.angle_between(last.rotation) < 0.1, "at {time}");
+                // Fast is fine, but whipping round makes one sick.
+                assert!(now.rotation.angle_between(last.rotation) < 0.08, "at {time}");
                 last = now;
             }
             assert!(voyage.yaw.x.abs() < 0.3, "{} if it is ready after {ready}", voyage.yaw.x);

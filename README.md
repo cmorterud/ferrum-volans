@@ -358,13 +358,16 @@ In the drift every mech floats, and flying costs no energy. Up on the screen is 
 
 A mech is a part or weapon in each of eight slots, and room for two small fittings and a core. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
-Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
-left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
-and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
+Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It opens on the finished mechs, each with a word on
+what it is like. Take one as it is, or as a start. What the mech has is on the left, and what could go there is on the right, each
+with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
+energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or Y on a
+gamepad, shows every number instead. T, or X, narrows the list to one type, such as light parts or guns, and so does a click on it.
+Click, Enter or A fits a choice. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
 and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
-`Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
+`Save` keeps a design in one of six places, and `Mech` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
 
@@ -568,7 +571,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
-- The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
+- The editor is in `mech-app/src/editor/`. `figures.rs` has every number it can show, and how much each has to change before anybody
+  would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
+  its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:
+  `cargo test -p mech-app all_that_is_said -- --ignored --nocapture`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - `World::checksum` won't compile until a new `Mech` field is added to it.

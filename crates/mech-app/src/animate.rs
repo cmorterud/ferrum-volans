@@ -471,7 +471,7 @@ fn hold(
         right *= 0.5;
     } else if mech.braced() {
         forward = 0.18 + 0.24 * charge;
-    } else if mech.quick_ticks > 0 {
+    } else if mech.quick_ticks > 0 || mech.commit.runs() {
         forward = -quick.z * 0.42;
         right = quick.x * 0.42;
     } else if mech.gliding {
@@ -550,7 +550,7 @@ fn hold(
         exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing)
     };
     // The engines swing round to it. A dash can't wait for that, so they nearly snap.
-    let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 {
+    let rate = if mech.quick_ticks > 0 || mech.quick_windup > 0 || mech.commit.runs() {
         45.0
     } else if mech.dash_ticks > 0 {
         26.0
@@ -607,6 +607,8 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
     let quick = crate::sim::vec3(mech.dash_way());
     let (way, level) = if mech.burn_ticks > 0 {
         (-velocity, 1.5)
+    } else if mech.commit.runs() {
+        (-quick, 1.5)
     } else if mech.quick_ticks > 0 {
         (-quick, 1.0)
     } else if mech.dash_ticks > 0 {

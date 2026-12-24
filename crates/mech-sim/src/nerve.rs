@@ -97,9 +97,10 @@ impl World {
             mech.nerve.momentum = approach(mech.nerve.momentum, want, Fp::ONE / i32::from(ticks(seconds).max(1)));
 
             // A stagger doesn't take it away again: it was earned.
+            let held = if *pressed { std::mem::take(&mut mech.commit.held) } else { 0 };
             if *pressed && mech.nerve_ready() {
                 mech.nerve.charge = Fp::ZERO;
-                mech.nerve.windup = ticks(tuning.reprisal_windup).max(1);
+                mech.nerve.windup = ticks(tuning.reprisal_windup).saturating_sub(held).max(1);
                 mech.nerve.left = tuning.reprisal_spears.to_num();
                 self.tell(index, EventKind::Reprisal);
             } else if mech.nerve.windup > 0 {
@@ -286,6 +287,9 @@ impl World {
         let worth = mul(damage.min(WORTH), LEAST + mul(Fp::ONE - LEAST, close));
         let nerve = &mut self.mechs[index].nerve;
         let was_full = nerve.charge == Fp::ONE;
+        // The move that a whole nerve was spent on doesn't fill the next.
+        let worth = if self.mechs[index].commit.under_way() { Fp::ZERO } else { worth };
+        let nerve = &mut self.mechs[index].nerve;
         nerve.charge = (nerve.charge + worth / self.tuning.nerve_need.max(Fp::ONE)).min(Fp::ONE);
         let full = nerve.charge == Fp::ONE && !was_full;
         self.cool_blade(index, mul(self.tuning.near_cools / 100, close));

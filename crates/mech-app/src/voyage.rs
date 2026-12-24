@@ -188,8 +188,30 @@ pub fn plugin(app: &mut App) {
             (light, board, fly).chain().run_if(resource_exists::<Models>).run_if(resource_exists::<SkyImages>).before(Draw::Mech),
         )
         .add_systems(Update, (fit, cover).chain().after(fly))
-        .add_systems(First, |mut flight: ResMut<Flight>| flight.began = Some(Instant::now()))
+        .add_systems(First, |mut flight: ResMut<Flight>| {
+            flight.began = Some(Instant::now());
+            STEPS.lock().unwrap().clear();
+        })
+        .add_systems(PreUpdate, || step("pre"))
+        .add_systems(RunFixedMainLoop, || step("fixed"))
+        .add_systems(
+            Update,
+            (
+                (|| step("before build")).before(Draw::Mech),
+                (|| step("after mech")).after(Draw::Mech),
+                (|| step("after hud")).after(Draw::Hud),
+            ),
+        )
+        .add_systems(PostUpdate, (|| step("post")).before(mech_art::shadows::TakeOver))
+        .add_systems(PostUpdate, (|| step("post, shaped")).after(mech_art::shadows::TakeOver))
+        .add_systems(Last, (|| step("last")).before(count))
         .add_systems(Last, count);
+}
+
+static STEPS: std::sync::Mutex<Vec<(&str, Instant)>> = std::sync::Mutex::new(Vec::new());
+
+fn step(what: &'static str) {
+    STEPS.lock().unwrap().push((what, Instant::now()));
 }
 
 fn count(menu: Res<Menu>, loading: Res<Loading>, mut flight: ResMut<Flight>) {

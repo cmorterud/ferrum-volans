@@ -308,21 +308,55 @@ struct Span {
     from: f32,
 }
 
+/// Corners nearer than this to each other count as one.
+const FINE: f32 = 0.004;
+
+/// Makes one line of those that go on straight into each other. A face that is cut again is made of many triangles, and
+/// without this it would have many times as many after every cut.
+fn joined(lines: Vec<[Vec2; 2]>) -> Vec<[Vec2; 2]> {
+    let key = |at: Vec2| (at / FINE).round().as_ivec2();
+    // The line that begins at a place and the one that ends there, if there is only one of each.
+    let mut meet: HashMap<IVec2, [Option<Option<usize>>; 2]> = HashMap::default();
+    for (index, line) in lines.iter().enumerate() {
+        for (at, end) in line.iter().zip(0..) {
+            let met = &mut meet.entry(key(*at)).or_default()[end];
+            *met = Some(met.is_none().then_some(index));
+        }
+    }
+    let way = |line: usize| (lines[line][1] - lines[line][0]).normalize_or_zero();
+    let mut after = vec![None; lines.len()];
+    let mut first = vec![true; lines.len()];
+    for met in meet.values() {
+        if let [Some(Some(next)), Some(Some(line))] = *met
+            && way(line).dot(way(next)) > 0.0
+            && way(line).perp_dot(way(next)).abs() < 0.002
+        {
+            after[line] = Some(next);
+            first[next] = false;
+        }
+    }
+    let begins = (0..lines.len()).filter(|line| first[*line]);
+    let whole = begins.map(|line| {
+        let last = std::iter::successors(Some(line), |line| after[*line]).last().unwrap_or(line);
+        [lines[line][0], lines[last][1]]
+    });
+    whole.collect()
+}
+
 /// Fills in what the lines go round, facing the plane's outer side. Models are many closed shells pushed into
 /// each other, with gaps here and there, so this counts how many shells a place is inside of. Where a shell isn't closed
 /// it leaves a gap rather than a sheet right across the mech.
 fn fill(lines: &[Line], plane: &Plane, rim: f32) -> Face {
-    /// Corners nearer than this to each other count as one.
-    const FINE: f32 = 0.004;
     let (right, up) = plane.along();
     let flat = |at: Vec3| Vec2::new(right.dot(at - plane.at), up.dot(at - plane.at));
     let raise = |at: Vec2| plane.at + right * at.x + up * at.y;
     let mut face = Face::default();
+    let lines = joined(lines.iter().map(|line| line.map(flat)).collect());
     // Each as its lower and its upper end, and whether what is solid is to its right.
     let mut slopes: Vec<(Vec2, Vec2, bool)> = Vec::with_capacity(lines.len());
     let mut stops: Vec<f32> = Vec::with_capacity(lines.len() * 2);
-    for line in lines {
-        let [from, to] = line.map(flat).map(|at| Vec2::new(at.x, (at.y / FINE).round() * FINE));
+    for line in &lines {
+        let [from, to] = line.map(|at| Vec2::new(at.x, (at.y / FINE).round() * FINE));
         if from.y == to.y {
             continue;
         }
@@ -385,7 +419,7 @@ fn fill(lines: &[Line], plane: &Plane, rim: f32) -> Face {
     }
     // A bright line along every shell that was cut, which shows the frame and the engines inside the armor.
     for line in lines.iter().filter(|_| rim > 0.0) {
-        let [from, to] = line.map(flat);
+        let [from, to] = *line;
         let inward = (to - from).normalize_or_zero().perp() * rim;
         let corners = [from, to, to + inward, from + inward];
         face.quad(corners.map(|at| raise(at) + plane.out * 0.008), corners, plane.out, [1.0, 1.0, 0.0, 0.0]);
@@ -442,8 +476,8 @@ const GLOWS: f32 = 0.7;
 const RIM: f32 = 0.09;
 
 /// Cuts something made of several models in two: what is on the outer side of the plane, and the rest. Nothing if
-/// it isn't on both sides.
-pub fn halve(models: &[Model], plane: &Plane) -> Option<[Half; 2]> {
+/// it isn't on both sides. If it isn't `hot`, nothing glows, neither the skin nor a line round the cut.
+pub fn halve(models: &[Model], plane: &Plane, hot: bool) -> Option<[Half; 2]> {
     let mut lines = Vec::new();
     let mut halves: [Vec<(usize, Solid)>; 2] = default();
     let mut skins: [Option<Solid>; 2] = default();
@@ -457,7 +491,10 @@ pub fn halve(models: &[Model], plane: &Plane) -> Option<[Half; 2]> {
             if side.is_empty() {
                 continue;
             }
-            if *solid && let Some(hot) = side.skin(plane, GLOWS) {
+            if hot
+                && *solid
+                && let Some(hot) = side.skin(plane, GLOWS)
+            {
                 let hot = Solid::of(&hot).expect("it was just made");
                 *skin = Some(match skin.take() {
                     Some(all) => all.with(hot),
@@ -473,7 +510,7 @@ pub fn halve(models: &[Model], plane: &Plane) -> Option<[Half; 2]> {
     let ends = lines.iter().flatten();
     let (low, high) = ends.fold((Vec3::MAX, Vec3::MIN), |(low, high), at| (low.min(*at), high.max(*at)));
     let cut = (!lines.is_empty()).then(|| ((low + high) / 2.0, low.distance(high) / 2.0));
-    let face = fill(&lines, plane, RIM).solid();
+    let face = fill(&lines, plane, if hot { RIM } else { 0.0 }).solid();
     // The outer half was cut from below, so its face looks the other way.
     let mut faces = [Some(turned(face.clone())), Some(face)].into_iter();
     let mut skins = skins.into_iter();
@@ -607,10 +644,33 @@ mod tests {
     fn a_model_without_a_list_of_corners_is_cut_like_any_other() {
         let mut block = Mesh::from(Cuboid::from_length(2.0));
         block.duplicate_vertices();
-        let [outer, inner] = halve(&[(&block, true)], &Plane::new(Vec3::Y * 0.5, Vec3::Y)).unwrap();
+        let [outer, inner] = halve(&[(&block, true)], &Plane::new(Vec3::Y * 0.5, Vec3::Y), true).unwrap();
         assert_eq!((outer.bounds.0.y, inner.bounds.1.y), (0.5, 0.5));
         let out_of_reach = Plane::new(Vec3::Y * 3.0, Vec3::Y);
-        assert!(halve(&[(&block, true)], &out_of_reach).is_none());
+        assert!(halve(&[(&block, true)], &out_of_reach, true).is_none());
+    }
+
+    #[test]
+    fn what_is_cut_again_and_again_stays_simple() {
+        let mut dice = Dice(11);
+        let mut parts = vec![vec![Mesh::from(Cuboid::from_length(8.0))]];
+        for _ in 0..5 {
+            let cut = |part: Vec<Mesh>| {
+                let plane = Plane::new(dice.ball(), dice.ball());
+                let models: Vec<Model> = part.iter().map(|mesh| (mesh, true)).collect();
+                match halve(&models, &plane, false) {
+                    Some(halves) => halves
+                        .map(|half| half.models.into_iter().map(|(_, mesh)| mesh).chain(half.face).collect::<Vec<_>>())
+                        .to_vec(),
+                    None => vec![part],
+                }
+            };
+            parts = parts.into_iter().flat_map(cut).collect();
+        }
+        let whole: f32 = parts.iter().map(|part| volume(&part.iter().collect::<Vec<_>>())).sum();
+        assert!((whole - 512.0).abs() < 0.5, "{whole}");
+        let most = parts.iter().map(|part| part.iter().map(triangles).sum::<usize>()).max().unwrap();
+        assert!(most < 260, "{most} triangles for a block with at most eleven sides");
     }
 
     #[test]

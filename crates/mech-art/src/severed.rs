@@ -427,7 +427,7 @@ impl Copied {
     fn cut(self) -> Option<Done> {
         let from = stopwatch();
         let models: Vec<_> = self.meshes.iter().map(|(mesh, solid)| (mesh, *solid)).collect();
-        let halves = slice::halve(&models, &self.plane)?;
+        let halves = slice::halve(&models, &self.plane, true)?;
         let shadows = halves.each_ref().map(|half| {
             let solid = half.models.iter().filter(|(index, _)| self.meshes[*index].1);
             shadows::simple(solid.map(|(_, mesh)| mesh).chain(&half.face))
@@ -841,10 +841,48 @@ pub fn cool(
     }
 }
 
+/// Triangles that go to the graphics card in one frame. More would hold up the game.
+const POSTS: usize = 12_000;
+
+/// New models on their way to the graphics card, a few in each frame. Whatever is made of them waits until all are there.
+#[derive(Default)]
+struct Post(Vec<(Handle<Mesh>, Mesh)>);
+
+impl Post {
+    fn add(&mut self, meshes: &Assets<Mesh>, mesh: Mesh) -> Handle<Mesh> {
+        let handle = meshes.reserve_handle();
+        self.0.push((handle.clone(), mesh));
+        handle
+    }
+
+    /// Whether everything is there. `sent` counts what has gone in this frame.
+    fn send(&mut self, meshes: &mut Assets<Mesh>, sent: &mut usize) -> bool {
+        while *sent < POSTS
+            && let Some((handle, mesh)) = self.0.pop()
+        {
+            *sent += slice::triangles(&mesh);
+            let _ = meshes.insert(&handle, mesh);
+        }
+        self.0.is_empty()
+    }
+}
+
+/// What a blast has left of a building, and what it tore out.
+struct Blew {
+    post: Post,
+    left: Vec<Drawn>,
+    shadow: Option<Handle<Mesh>>,
+    lump: Vec<Drawn>,
+    torn: Option<Handle<Mesh>>,
+    falls: Option<Handle<Mesh>>,
+    took: f32,
+}
+
 /// What a blast is to tear out, worked out beside the game.
 #[derive(Component)]
 pub struct Blasting {
-    task: Task<Option<(slice::Blown, [Option<Mesh>; 2], f32)>>,
+    task: Option<Task<Option<(slice::Blown, [Option<Mesh>; 2], f32)>>>,
+    blew: Option<Blew>,
     of: Vec<Drawn>,
     place: Transform,
     goes: Goes,
@@ -987,51 +1025,54 @@ pub fn blast(
     mut working: Query<(Entity, &mut Blasting)>,
 ) {
     let now = time.elapsed_secs();
+    let mut sent = 0;
     for (entity, mut work) in &mut working {
-        let Some(done) = block_on(poll_once(&mut work.task)) else { continue };
-        let from = stopwatch();
+        if let Some(task) = &mut work.task {
+            let Some(done) = block_on(poll_once(task)) else { continue };
+            work.task = None;
+            // Its walls are a part of the building from now on, so that the next hole beside it goes through them.
+            let born = if matches!(work.goes, Goes::Falls(_)) { f32::MIN } else { now };
+            let walls = Paint::Open(bench.insides.of(Inside::Rooms), born);
+            work.blew = done.map(|(blown, [shadow, falls], took)| {
+                let mut post = Post::default();
+                let mut add = |mesh| post.add(&bench.meshes, mesh);
+                let [mut left, lump] = [blown.models, blown.lump].map(|all| -> Vec<Drawn> {
+                    all.into_iter().map(|(index, mesh)| Drawn { mesh: add(mesh), ..work.of[index].clone() }).collect()
+                });
+                left.extend(blown.hole.map(|hole| Drawn { mesh: add(hole), paint: walls, solid: true, tag: 0 }));
+                let [shadow, torn, falls] = [shadow, blown.torn, falls].map(|mesh| mesh.map(&mut add));
+                Blew { post, left, shadow, lump, torn, falls, took }
+            });
+        }
+        if let Some(blew) = &mut work.blew
+            && !blew.post.send(&mut bench.meshes, &mut sent)
+        {
+            continue;
+        }
         commands.entity(entity).despawn();
         let Ok((owner, mut breakable)) = struck.get_mut(work.owner) else { continue };
         breakable.busy = false;
-        let Some((blown, [shadow, falls], took)) = done else { continue };
-        let left = blown.models.into_iter();
-        let mut drawn: Vec<Drawn> =
-            left.map(|(index, mesh)| Drawn { mesh: bench.meshes.add(mesh), ..work.of[index].clone() }).collect();
-        // Its walls are a part of the building from now on, so that the next hole beside it goes through them.
-        drawn.extend(blown.hole.map(|hole| Drawn {
-            mesh: bench.meshes.add(hole),
-            paint: Paint::Open(bench.insides.of(Inside::Rooms), if matches!(work.goes, Goes::Falls(_)) { f32::MIN } else { now }),
-            solid: true,
-            tag: 0,
-        }));
+        let Some(Blew { left, shadow, lump, torn, falls, took, .. }) = work.blew.take() else { continue };
         for old in &breakable.whole {
             commands.entity(*old).try_insert(Visibility::Hidden);
         }
         breakable.shown.drain(..).for_each(|old| commands.entity(old).despawn());
         let whole = commands.spawn((work.place, Visibility::default(), ChildOf(owner))).id();
-        let shadow = shadow.map(|shadow| bench.meshes.add(shadow));
-        put_up(&mut commands, &mut bench, whole, &drawn, shadow.as_ref());
-        breakable.drawn = drawn;
+        put_up(&mut commands, &mut bench, whole, &left, shadow.as_ref());
+        breakable.drawn = left;
         breakable.shown.push(whole);
-        let lump: Vec<Drawn> = blown
-            .lump
-            .into_iter()
-            .map(|(index, mesh)| Drawn { mesh: bench.meshes.add(mesh), ..work.of[index].clone() })
-            .collect();
-        let torn = blown.torn.map(|torn| bench.meshes.add(torn));
         let piece = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
         if let Goes::Falls(drop) = work.goes {
             let whole = commands.spawn((work.place, Visibility::default(), ChildOf(piece))).id();
             let paint = Paint::Open(bench.insides.of(Inside::Rooms), f32::MIN);
             let torn = torn.iter().map(|torn| Drawn { mesh: torn.clone(), paint: paint.clone(), solid: true, tag: 0 });
             let all: Vec<_> = lump.iter().cloned().chain(torn).collect();
-            let shadow = falls.map(|shadow| bench.meshes.add(shadow));
-            put_up(&mut commands, &mut bench, whole, &all, shadow.as_ref());
+            put_up(&mut commands, &mut bench, whole, &all, falls.as_ref());
             commands.entity(piece).insert(drop.at(now));
         }
         commands.entity(piece).insert(Torn { drawn: lump, torn, goes: work.goes, place: work.place });
-        let frame = from.elapsed().as_secs_f32() * 1000.0;
-        info!("blew a hole: {took:.1} ms on another thread, {frame:.1} ms in the frame that shows it");
+        let of = |all: &[Drawn]| all.iter().filter_map(|one| bench.meshes.get(&one.mesh)).map(slice::triangles).sum::<usize>();
+        info!("blew a hole: {took:.1} ms on another thread, {} triangles of the building are left", of(&breakable.drawn));
     }
     for (owner, mut breakable) in &mut struck {
         if breakable.busy || breakable.waiting.is_empty() {
@@ -1055,7 +1096,7 @@ pub fn blast(
             let shadows = [built(&blown.models), falls];
             Some((blown, shadows, from.elapsed().as_secs_f32() * 1000.0))
         });
-        commands.spawn((Blasting { task, of, place, goes, owner }, ChildOf(owner)));
+        commands.spawn((Blasting { task: Some(task), blew: None, of, place, goes, owner }, ChildOf(owner)));
     }
 }
 
@@ -1093,6 +1134,7 @@ pub fn crumble(
     mut torn: Query<(Entity, &Torn, &ChildOf, Option<&mut Crumbling>)>,
 ) {
     let now = time.elapsed_secs();
+    let mut sent = 0;
     for (entity, lump, parent, crumbling) in &mut torn {
         let Some(mut crumbling) = crumbling else {
             let models = lump.drawn.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), true));
@@ -1100,22 +1142,29 @@ pub fn crumble(
             let seed = (now * 1000.0) as u32 | 1;
             let times = if matches!(lump.goes, Goes::Bursts(_)) { TIMES.0 } else { TIMES.1 };
             let task = AsyncComputeTaskPool::get().spawn(async move { shatter(models, seed, times) });
-            commands.entity(entity).insert(Crumbling(task));
+            commands.entity(entity).insert(Crumbling { task: Some(task), blocks: Vec::new(), post: Post::default() });
             continue;
         };
-        if let Goes::Falls(drop) = lump.goes
-            && !drop.is_down(now)
-        {
+        let crumbling = &mut *crumbling;
+        if let Some(task) = &mut crumbling.task {
+            let Some(blocks) = block_on(poll_once(task)) else { continue };
+            crumbling.task = None;
+            let mut add = |(index, mesh)| (index, crumbling.post.add(&bench.meshes, mesh));
+            let posted = blocks.into_iter().map(|Block { models, bounds }| (models.into_iter().map(&mut add).collect(), bounds));
+            crumbling.blocks = posted.collect();
+        }
+        // What falls has the whole way down for this.
+        if !crumbling.post.send(&mut bench.meshes, &mut sent) || matches!(lump.goes, Goes::Falls(drop) if !drop.is_down(now)) {
             continue;
         }
-        let Some(blocks) = block_on(poll_once(&mut crumbling.0)) else { continue };
+        let blocks = std::mem::take(&mut crumbling.blocks);
         commands.entity(entity).despawn();
         let (lies, left) = match lump.goes {
             Goes::Bursts(_) => (lump.place, LEFT),
             Goes::Falls(drop) => (drop.at(now) * lump.place, FELL),
         };
         let mut dice = crate::fx::Dice((now * 777.0) as u32 | 1);
-        for Block { models, bounds } in blocks {
+        for (models, bounds) in blocks {
             let middle = (bounds.0 + bounds.1) / 2.0;
             let size = dice.range(left.0, left.1);
             let half = (bounds.1 - bounds.0) / 2.0 * size;
@@ -1149,7 +1198,6 @@ pub fn crumble(
             let turn = Transform { translation: lies.rotation * -middle * size, scale: Vec3::splat(size), ..lies };
             let inside = commands.spawn((turn, Visibility::default(), ChildOf(block))).id();
             for (index, mesh) in models {
-                let mesh = bench.meshes.add(mesh);
                 if let Some(drawn) = lump.drawn.get(index) {
                     put_up(&mut commands, &mut bench, inside, &[Drawn { mesh, ..drawn.clone() }], None);
                 } else {
@@ -1164,11 +1212,17 @@ pub fn crumble(
     }
 }
 
+/// The blocks that a lump goes to: first at work on them, and then on their way to the graphics card.
 #[derive(Component)]
-pub struct Crumbling(Task<Vec<Block>>);
+pub struct Crumbling {
+    task: Option<Task<Vec<Block>>>,
+    /// The same as in a [`Block`].
+    blocks: Vec<(Vec<(usize, Handle<Mesh>)>, (Vec3, Vec3))>,
+    post: Post,
+}
 
 /// A piece of a lump: its models by their place in the lump's list, and all faces after them.
-pub struct Block {
+struct Block {
     models: Vec<(usize, Mesh)>,
     bounds: (Vec3, Vec3),
 }
@@ -1193,7 +1247,7 @@ fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32, times: usize) -> Vec<Bl
             let at = (low + high) / 2.0 + (high - low) * dice.ball() * 0.2;
             let plane = Plane::new(at, out + dice.ball() * 0.6);
             let list: Vec<_> = block.models.iter().map(|(_, mesh)| (mesh, true)).collect();
-            let Some(halves) = slice::halve(&list, &plane) else {
+            let Some(halves) = slice::halve(&list, &plane, false) else {
                 next.push(block);
                 continue;
             };

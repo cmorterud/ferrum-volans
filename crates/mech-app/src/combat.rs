@@ -17,6 +17,7 @@ use crate::great_cannon;
 use crate::heed::Heed;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::quills;
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
@@ -747,7 +748,7 @@ fn react(
     for Happened(event) in happened.read() {
         match event.kind {
             EventKind::Launched { .. } | EventKind::Hit { .. } | EventKind::Burst { .. } | EventKind::Hammered { .. }
-                if detailed => {}
+                if detailed && !matches!(event.kind, EventKind::Launched { weapon: Weapon::Quill, .. }) => {}
             EventKind::Hammered { at, direction, reach } => {
                 let reach = reach.to_num::<f32>();
                 combat.surge(vec3(at), vec3(direction) * reach * 2.0, reach * 0.8, POWDER, 4.0e8);
@@ -769,6 +770,7 @@ fn react(
                     Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
                     // Their glow is on the mech itself.
                     Weapon::Spear => {}
+                    Weapon::Quill => combat.muzzle(at, way, 0.7, colors.hot),
                     Weapon::Beam
                     | Weapon::Coil
                     | Weapon::Rail
@@ -914,6 +916,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Harpoon => combat.explode(at, 1.0 * size, POWDER),
         Weapon::Lure => combat.explode(at, 3.0 * size, colors.hot),
         Weapon::Spear => combat.explode(at, 0.9 * size, colors.hot),
+        // One that finds nobody goes out without a burst.
+        Weapon::Quill => combat.explode(at, 0.6 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
@@ -1366,6 +1370,11 @@ pub(crate) fn draw(
             glow.stripe(at - way * long, at + way * 2.0, (0.2, 1.4 + 4.0 * boost), (0.05, 0.75), view, (hot * 0.05, hot));
         }
         match shot.weapon {
+            Weapon::Quill => {
+                if let Some(quill) = sim.world.quill(shot) {
+                    quills::draw(shot, quill, at, colors.hot, view, &mut glow);
+                }
+            }
             Weapon::Crescent => {
                 let (age, left) = (seconds(shot.age.into()) - behind, cuts::left(shot, behind));
                 let (edge, half) = (vec3(shot.edge()), sim.world.half_edge(shot).to_num());
@@ -1485,6 +1494,12 @@ pub(crate) fn draw(
                 }
                 _ => {}
             }
+        }
+    }
+    for (drawn, body) in guns.iter().filter(|_| look.shown == Style::Art) {
+        let Some(mech) = sim.world.mechs.get(drawn.mech).filter(|mech| mech.alive()) else { continue };
+        if let Some(bristling) = mech.bristling(&sim.world.rig(drawn.mech)) {
+            quills::draw_tips(bristling, (drawn, body), sides.right_hand(drawn.mech).hot, view, &mut glow);
         }
     }
     for slug in &combat.slugs {

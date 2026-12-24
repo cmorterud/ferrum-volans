@@ -80,6 +80,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Sting => ("STORM", "storm, hold", Color::srgb(0.75, 0.65, 1.0)),
         Weapon::Crescent => ("SWORD", "flying cuts, hold", Color::srgb(1.0, 0.72, 0.4)),
         Weapon::Harpoon => ("HARPOON", "harpoon, hold", Color::srgb(1.0, 0.82, 0.45)),
+        Weapon::Quill => ("NEEDLES", "fan of needles", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
@@ -211,6 +212,12 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     (1.0 - share(seconds(lamp.age), own.lure_burn), Color::WHITE)
                 }
                 Weapon::Lure => (loaded(state.wait, own.lure_reload), color),
+                // White as the spines open. The left trigger only sends a few, and has them back sooner.
+                Weapon::Quill if state.windup > 0 || state.left > 0 => {
+                    (mech.bristling(&rig).map_or(0.0, |bristling| bristling.on.to_num::<f32>()), Color::WHITE)
+                }
+                Weapon::Quill if slot == Slot::LeftHand => (loaded(state.wait, own.quill_few_reload), color),
+                Weapon::Quill => (loaded(state.wait, own.quill_reload), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),

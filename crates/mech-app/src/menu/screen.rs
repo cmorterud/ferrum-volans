@@ -34,9 +34,11 @@ const CARD: f32 = 252.0;
 const GAP: f32 = 16.0;
 /// How high a line of the settings is.
 const LINE: f32 = 39.0;
-/// How wide the plate of a rival is. All of them have to fit side by side.
+/// The plate of a rival, and the gap between two. So wide that the last one in sight is cut off, and tells that there are
+/// more.
 const ACE: f32 = 157.0;
-/// How quickly the row of cards comes round to the chosen one, per second.
+const NARROW: f32 = 10.0;
+/// How quickly a row comes round to the chosen one, per second.
 const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
 const COVERS: f32 = 0.22;
@@ -111,12 +113,19 @@ struct Marker;
 #[derive(Component)]
 struct Runner;
 
-/// The row of all the places, which moves along when they are more than fit, and what it is seen through.
+/// The rows that move along when there is more in them than fits.
+#[derive(Clone, Copy)]
+enum Long {
+    Places,
+    Rivals,
+}
+
+/// One of them, and what it is seen through.
 #[derive(Component)]
-struct Strip;
+struct Strip(Long);
 
 #[derive(Component)]
-struct Window;
+struct Window(Long);
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, (draw, light, roll, cover).chain().in_set(Draw::Hud));
@@ -397,8 +406,8 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
     let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("on this page");
     page.spawn(column(20.0)).with_children(|low| {
         let window = Node { width: percent(100), overflow: Overflow::clip_x(), ..default() };
-        low.spawn((Window, window)).with_children(|window| {
-            window.spawn((Strip, line(), UiTransform::default())).with_children(|cards| {
+        low.spawn((Window(Long::Places), window)).with_children(|window| {
+            window.spawn((Strip(Long::Places), line(), UiTransform::default())).with_children(|cards| {
                 let row = index(Row::Place);
                 for (choice, place) in Place::ALL.into_iter().enumerate() {
                     let card = &pictures.places[choice][1];
@@ -429,7 +438,8 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             plate(plates, letters, Press::Row(row), part, ["Launch", where_to], [BONE, Color::WHITE], 190.0);
         });
         if shows.fight == Fight::Duel {
-            low.spawn(line()).with_children(|plates| against(plates, letters, shows));
+            let line = Node { width: percent(100), ..line() };
+            low.spawn(line).with_children(|plates| against(plates, letters, shows));
         } else if shows.fight.has_levels() {
             low.spawn(line()).with_children(|plates| how_well(plates, letters, shows));
         }
@@ -522,6 +532,7 @@ fn plate(
     let (size, inset) = if width > ACE { (26.0, 16.0) } else { (22.0, 13.0) };
     let node = Node {
         width: px(width),
+        flex_shrink: 0.0,
         height: px(78),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
@@ -541,14 +552,21 @@ fn plate(
 fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("a duel has both");
     let row = index(Row::Rival);
-    for (choice, rival) in RIVALS.into_iter().enumerate() {
-        let (name, about) = match rival {
-            None => ("The bot", format!("In the {}", shows.designs[1])),
-            Some(ace) => (billing(ace).name, billing(ace).fights.into()),
-        };
-        let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
-        plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], ACE);
-    }
+    // It takes what the plate next to it leaves.
+    let window = Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), overflow: Overflow::clip_x(), ..default() };
+    let line = Node { column_gap: px(NARROW), align_items: AlignItems::Stretch, ..default() };
+    plates.spawn((Window(Long::Rivals), window)).with_children(|window| {
+        window.spawn((Strip(Long::Rivals), line, UiTransform::default())).with_children(|plates| {
+            for (choice, rival) in RIVALS.into_iter().enumerate() {
+                let (name, about) = match rival {
+                    None => ("The bot", format!("In the {}", shows.designs[1])),
+                    Some(ace) => (billing(ace).name, billing(ace).fights.into()),
+                };
+                let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
+                plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], ACE);
+            }
+        });
+    });
     plates.spawn(Node { width: px(8), ..default() });
     how_well(plates, letters, shows);
 }
@@ -858,34 +876,46 @@ fn light(
     }
 }
 
-/// How far the row of cards moves to the left for the chosen one to be in the middle, as far as there are cards for that.
-fn rolled(chosen: usize, cards: usize, room: f32) -> f32 {
-    let most = cards as f32 * (CARD + GAP) - GAP - room;
-    (chosen as f32 * (CARD + GAP) + (CARD - room) / 2.0).min(most).max(0.0)
+/// How far a row of so many, each so wide and with such a gap, moves to the left for the chosen one to be in the
+/// middle, as far as there are any for that.
+fn rolled(chosen: usize, (many, wide, gap): (usize, f32, f32), room: f32) -> f32 {
+    let most = many as f32 * (wide + gap) - gap - room;
+    (chosen as f32 * (wide + gap) + (wide - room) / 2.0).min(most).max(0.0)
 }
 
 fn roll(
     time: Res<Time<Real>>,
     menu: Res<Menu>,
-    window: Option<Single<&ComputedNode, With<Window>>>,
-    strip: Option<Single<&mut UiTransform, With<Strip>>>,
-    // Every change on the page puts a new row there, which has to be where the last one was.
-    mut now: Local<Option<f32>>,
-    mut room: Local<f32>,
+    windows: Query<(&Window, &ComputedNode)>,
+    mut strips: Query<(&Strip, &mut UiTransform)>,
+    // Every change on the page puts new rows there, which have to be where the last ones were. And how much room each has.
+    mut now: Local<[Option<f32>; 2]>,
+    mut rooms: Local<[f32; 2]>,
 ) {
-    let (Some(window), Some(mut strip)) = (window, strip) else {
-        *now = None;
-        return;
-    };
-    if !window.is_empty() {
-        *room = window.size().x * window.inverse_scale_factor();
+    let mut there = [false; 2];
+    for (Window(which), window) in &windows {
+        let Some((_, mut strip)) = strips.iter_mut().find(|(Strip(of), _)| *of as usize == *which as usize) else { continue };
+        let (now, room) = (&mut now[*which as usize], &mut rooms[*which as usize]);
+        there[*which as usize] = true;
+        if !window.is_empty() {
+            *room = window.size().x * window.inverse_scale_factor();
+        }
+        let to = match which {
+            Long::Places => rolled(menu.place.index(), (Place::ALL.len(), CARD, GAP), *room),
+            Long::Rivals => {
+                let chosen = RIVALS.iter().position(|rival| *rival == menu.rival).unwrap_or(0);
+                rolled(chosen, (RIVALS.len(), ACE, NARROW), *room)
+            }
+        };
+        let ease = 1.0 - (-ROLLS * time.delta_secs()).exp();
+        let at = now.map_or(to, |now| now + (to - now) * ease);
+        // It knows how much room there is from its second frame on.
+        *now = (!window.is_empty() || now.is_some()).then_some(at);
+        strip.translation = Val2::px(-at, 0.0);
     }
-    let to = rolled(menu.place.index(), Place::ALL.len(), *room);
-    let ease = 1.0 - (-ROLLS * time.delta_secs()).exp();
-    let at = now.map_or(to, |now| now + (to - now) * ease);
-    // It knows how much room there is from its second frame on.
-    *now = (!window.is_empty() || now.is_some()).then_some(at);
-    strip.translation = Val2::px(-at, 0.0);
+    for (now, there) in now.iter_mut().zip(there) {
+        *now = now.filter(|_| there);
+    }
 }
 
 /// Lays the picture of a place over everything while the place itself isn't there, and darkens the
@@ -951,12 +981,12 @@ mod tests {
         for room in [600.0, 1432.0, 3000.0] {
             for cards in 1..20 {
                 for chosen in 0..cards {
-                    let left = chosen as f32 * (CARD + GAP) - rolled(chosen, cards, room);
+                    let left = chosen as f32 * (CARD + GAP) - rolled(chosen, (cards, CARD, GAP), room);
                     assert!(left >= 0.0 && left + CARD <= room, "{chosen} of {cards} in {room}");
                 }
             }
         }
-        assert_eq!(rolled(4, 5, 1432.0), 0.0, "five fit, so they stay");
+        assert_eq!(rolled(4, (5, CARD, GAP), 1432.0), 0.0, "five fit, so they stay");
     }
 
     #[test]

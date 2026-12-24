@@ -3,7 +3,7 @@
 use crate::blade::{self, Held};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
-use crate::kit::{GREAT, HOOP};
+use crate::kit::{GREAT, HOOP, YOKE};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
@@ -100,6 +100,8 @@ pub struct Drive {
     pub fins: f32,
     pub sweep: f32,
     pub flick: [f32; 2],
+    /// How far they are loaded, when each of them is a gun: they light up one after another, 0 to 1.
+    pub primed: f32,
     /// How far the halves of its shield are shut, its visor is down, the plates round its calves are open and the
     /// scales on its chest are lifted, all 0 to 1.
     pub shield: f32,
@@ -335,6 +337,16 @@ const HANG: &[Joint] = &[
 /// Its arms with a storm in the cables, and the one that throws a bolt.
 const STORM: &[Joint] = &[("upper_arm", [26.0, 0.0, 66.0]), ("forearm", [34.0, 0.0, 10.0]), ("hand", [10.0, 0.0, 0.0])];
 const THROW: &[Joint] = &[("upper_arm_L", [74.0, 0.0, -14.0]), ("forearm_L", [16.0, 0.0, 0.0]), ("hand_L", [4.0, 0.0, 0.0])];
+/// Arms with nothing in their hands, and what they and the chest do as the spines on a back open for a volley: it
+/// stands up straight, and its palms turn to whoever is in front of it.
+const EMPTY: &[Joint] = &[("upper_arm", [-7.0, 0.0, 12.0]), ("forearm", [17.0, 0.0, 0.0]), ("hand", [-4.0, 0.0, -5.0])];
+const PRESIDE: &[Joint] = &[
+    ("torso", [7.0, 0.0, 0.0]),
+    ("head", [-7.0, 0.0, 0.0]),
+    ("upper_arm", [-14.0, 24.0, 27.0]),
+    ("forearm", [26.0, 38.0, 8.0]),
+    ("hand", [12.0, 30.0, 8.0]),
+];
 /// The piece that only legs like that have, and how high they hang over the ground and in the air, in metres.
 const KEEL: &str = "keel";
 /// What a lamp on a boom and the spear of a harpoon gun are called.
@@ -476,6 +488,8 @@ pub struct Mech {
     /// It hangs in the air and never stands, and how much it does so because there is ground right under it, 0 to 1.
     /// Its weapon is a storm in the cables round it.
     cabled: bool,
+    /// Its weapon is a fan of spines on its back, and there is nothing in its hands.
+    yoked: bool,
     floats: bool,
     low: f32,
     /// How often its dome has closed and opened.
@@ -663,6 +677,7 @@ impl Mech {
             hammers: nodes.iter().any(|n| n.base == MAUL),
             sworded: nodes.iter().any(|n| n.base == CUP),
             cabled: nodes.iter().any(|n| n.base == HOOP),
+            yoked: nodes.iter().any(|n| n.base == YOKE),
             floats: nodes.iter().any(|n| n.base == KEEL),
             low: 1.0,
             pulse: 0.0,
@@ -840,6 +855,11 @@ impl Mech {
             a = pose(STORM).map_or(a, |storm| a.lerp(storm, d.storm));
             a = pose(THROW).map_or(a, |throw| a.lerp(throw, d.aim));
         }
+        if self.yoked {
+            let pose = |pose: &[Joint]| look_up(pose, &n.name, &n.base, n.left);
+            a = pose(EMPTY).map_or(a, |down| a.lerp(down, 0.8 * (1.0 - d.bare)));
+            a = pose(PRESIDE).map_or(a, |open| a.lerp(open, d.primed));
+        }
         if self.four.is_some() {
             a = self.on_four_legs(n, a);
         }
@@ -856,6 +876,7 @@ impl Mech {
         if d.aim > 0.0
             && !self.hammers
             && !self.cabled
+            && !self.yoked
             && !(self.chested && n.base != "torso")
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
@@ -1907,6 +1928,8 @@ impl Mech {
             d.flaps
         } else if self.scales.is_some() && (part == SCALES || part == "torso") {
             d.scales
+        } else if let Some(spine) = moving::which_spine(part.trim_end_matches(['_', 'R', 'L'])) {
+            d.heat.max((d.primed * 1.7 - 0.1 * spine as f32).clamp(0.0, 1.0) * 0.8)
         } else if hot {
             d.heat
         } else {
@@ -1999,7 +2022,7 @@ fn place(part: &str) -> usize {
     let is = |names: &[&str]| names.iter().any(|name| part.starts_with(name));
     if is(&["head", VISOR]) {
         0
-    } else if is(&["torso", "gate", "chestgun", SCALES]) {
+    } else if is(&["torso", "gate", "chestgun", SCALES, YOKE]) {
         1
     } else if is(&["pelvis", "skirt"]) {
         2

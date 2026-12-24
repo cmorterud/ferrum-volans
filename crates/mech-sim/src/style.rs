@@ -11,6 +11,7 @@ use crate::level::{Habits, Level};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
 use crate::mech::{Buttons, Input, Mech, forward};
+use crate::quills::Quill;
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
@@ -82,6 +83,9 @@ impl Manner {
             Some(Ace::Patience) => {
                 Self { range: fp_int(60), comes_in: Fp::MAX / 2, climbs: 0, slides: 0, dodges: 0, waits: 4, gap: 60, ..plain }
             }
+            Some(Ace::Volans) => {
+                Self { range: COURT, comes_in: fp_int(230), breaks_off: false, climbs: 0, slides: 0, gap: 40, ..plain }
+            }
         }
     }
 
@@ -139,6 +143,7 @@ impl Bot {
             Ace::Anneke => self.do_the_same(world, me, foe, far, input),
             Ace::Merrin => self.stay_up(world, me, target, input),
             Ace::Patience => self.wait_and_see(world, me, far, input),
+            Ace::Volans => self.hold_court(world, me, target, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
@@ -412,7 +417,44 @@ impl Bot {
         input.move_forward = if far > TOO_CLOSE { 75 } else { 0 };
         input.buttons = input.buttons.without(Buttons::AFTERBURNER);
     }
+
+    /// Volans. It walks to a place between the other one and the middle of the arena, and so whoever backs away ends
+    /// up with their back to the edge. The tell is the spines opening. From then until the needles have struck it
+    /// stands there like a statue and gets out of nothing's way, and that is the time to hurt it.
+    fn hold_court(&mut self, world: &World, me: usize, target: &Unit, input: &mut Input) {
+        /// It counts as there when it is this near.
+        const THERE: Fp = fp_int(14);
+        let mech = &world.mechs[me];
+        let opens = mech.bristling(&world.rig(me)).is_some_and(|bristling| bristling.all);
+        let out = || {
+            let mut own = world.projectiles.iter().filter(|shot| usize::from(shot.owner) == me);
+            own.any(|shot| {
+                shot.mount == Slot::RightHand.mount() as u8
+                    && matches!(world.quill(shot), Some(Quill::Opens(_) | Quill::Hangs(_)))
+            })
+        };
+        if opens || out() {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::JUMP);
+            self.stand_firm();
+            return;
+        }
+        // Up and over what is in the way, like anybody, and after whoever has got far away.
+        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+            return;
+        }
+        let from = target.position.flat();
+        let inward = Vec2Fp::ZERO - from;
+        // In the middle of everything any side is as good as another, so it stays on its own.
+        let inward = if inward.length() > 60 { inward } else { mech.position.flat() - from };
+        let way = from + inward.normalized().scaled(COURT) - mech.position.flat();
+        go(input, if way.length() < THERE { Vec2Fp::ZERO } else { way.normalized() });
+        input.buttons = input.buttons.without(Buttons::JUMP);
+    }
 }
+
+/// How far off Volans likes to have whoever it is.
+const COURT: Fp = fp_int(130);
 
 /// Moves that way, wherever it looks.
 pub(crate) fn go(input: &mut Input, way: Vec2Fp) {

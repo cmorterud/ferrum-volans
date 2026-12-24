@@ -43,6 +43,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Drone => 0.09,
         Weapon::Ward => 0.3,
         Weapon::Spear => 0.24,
+        Weapon::Quill => 0.2,
         // Nothing of it flies.
         Weapon::Beam
         | Weapon::Coil
@@ -184,6 +185,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         }
         // Those have a look of their own in combat.rs, or nothing that flies.
         Weapon::Crescent
+        | Weapon::Quill
         | Weapon::Ward
         | Weapon::Harpoon
         | Weapon::Beam
@@ -257,6 +259,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Drone => (0.4 * left, (colors.hot * 0.2).extend(1.0) * left),
         Weapon::Ward => (7.0 * left, (colors.hot * 0.3).extend(1.0) * left),
         Weapon::Spear => (1.7 * left, (colors.hot * 0.5).extend(1.0) * left),
+        Weapon::Quill => (0.9 * left, (colors.hot * 0.35).extend(1.0) * left * left),
         Weapon::Beam
         | Weapon::Coil
         | Weapon::Rail

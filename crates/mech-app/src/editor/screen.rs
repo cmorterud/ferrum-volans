@@ -8,6 +8,7 @@ use super::photo::Photo;
 use super::sums::{self, Grade, Scale};
 use super::{Choice, Editor, Gives, PAGES, Pane, Press, Row, Worn};
 use crate::Draw;
+use crate::aces::billing;
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, FAINT, Letters, ORANGE};
@@ -466,12 +467,14 @@ fn one(
         }
         let column = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
         let wide = if name_only { default() } else { column(116.0) };
-        let ink = TextColor(if choice.chosen { ORANGE } else { BONE });
+        let ink = if choice.chosen { ORANGE } else { BONE };
+        let ink = TextColor(if choice.locked.is_some() { FAINT } else { ink });
         line.spawn((Text::new(&choice.name), letters.strong(size), ink, wide));
         if name_only {
             return;
         }
         let about = match (&choice.gives, shown.editor.builds()) {
+            _ if let Some(ace) = choice.locked => format!("Beat {} to earn it", billing(ace).name),
             (Gives::Design(design), Some(Some(slot))) => sums::line(slot, design.loadout.get(slot), shown.game),
             (Gives::Design(design), Some(None)) => shown.scale.style(&design.loadout),
             _ => choice.about.clone(),
@@ -481,6 +484,9 @@ fn one(
             line.spawn((Text::new(choice.kind), small(column(78.0))));
         }
         line.spawn((Text::new(about), small(Node { flex_grow: 1.0, flex_basis: px(0), ..default() })));
+        if choice.locked.is_some() {
+            line.spawn((Text::new("LOCKED"), letters.strong(12.5), TextColor(FAINT), Node { flex_shrink: 0.0, ..default() }));
+        }
         if choice.chosen {
             let word = match editor.row() {
                 Row::Keep => "THIS ONE",

@@ -123,6 +123,13 @@ impl Bot {
         self.lost_ticks > 90
     }
 
+    /// Nothing moves it for now, whatever comes.
+    pub(crate) fn stand_firm(&mut self) {
+        self.settle();
+        self.let_go();
+        (self.dodge_in, self.dodge_rest) = (0, self.dodge_rest.max(2));
+    }
+
     /// It stands where it wants to be, and nothing is in its way.
     pub(crate) fn settle(&mut self) {
         (self.stuck_ticks, self.climb_ticks) = (0, 0);
@@ -456,7 +463,11 @@ impl Bot {
     fn dodge(&mut self, world: &World, me: usize, habits: &Habits, input: &mut Input) {
         if self.dodge_in > 0 {
             self.dodge_in -= 1;
-            if self.dodge_in == 0 && world.tuning.dash_holds > 0 {
+            if self.dodge_in == 0 && world.is_ringed(me) {
+                // Out of the open side of the fan.
+                let ahead = if self.roll(100) < 50 { 127 } else { -127 };
+                self.burst(&world.tuning, (self.strafe * 30, ahead), 12, input);
+            } else if self.dodge_in == 0 && world.tuning.dash_holds > 0 {
                 self.dash_aside(&world.tuning_of(me), &world.mechs[me], input.move_forward);
             } else if self.dodge_in == 0 {
                 (input.move_right, input.move_forward) = (self.strafe * 127, 0);
@@ -700,6 +711,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.about_to_be_cut(me)
         || world.is_hooked(me)
         || world.about_to_be_volleyed(me)
+        || world.is_ringed(me)
         || world.about_to_be_shot(me).is_some()
         || world.about_to_be_swept(me)
         || world.projectiles.iter().any(|projectile| {

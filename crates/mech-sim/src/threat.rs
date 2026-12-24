@@ -44,14 +44,18 @@ pub struct Alarm {
 }
 
 impl World {
-    /// What a mech has to be warned of besides missiles: guns that glow for it, drones that fall into a row and a sweep of
-    /// beams, and then the moment to dodge them. A [`Weapon::Fan`] is one to jump over.
+    /// What a mech has to be warned of besides missiles: guns that glow for it, drones that fall into a row, needles that
+    /// open round it and a sweep of beams, and then the moment to dodge them. A [`Weapon::Fan`] is one to jump over.
     pub fn alarm(&self, mech: usize) -> Option<Alarm> {
         let me = &self.mechs[mech];
         if !me.alive() {
             return None;
         }
         let (side, target) = (self.side(mech), Some(mech as u8));
+        let needles = self.needles_at(mech).map(|now| Alarm { weapon: Weapon::Quill, now });
+        if needles.is_some_and(|needles| needles.now) {
+            return needles;
+        }
         let coming = |shot: &&Projectile| loud(shot.weapon) && self.on_course(shot, mech).is_some_and(|left| left < SOON);
         if let Some(shot) = self.projectiles.iter().find(coming) {
             return Some(Alarm { weapon: shot.weapon, now: true });
@@ -70,7 +74,7 @@ impl World {
         if let Some(weapon) = self.glows_for(mech, loud) {
             return Some(Alarm { weapon, now: false });
         }
-        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false })
+        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false }).or(needles)
     }
 }
 

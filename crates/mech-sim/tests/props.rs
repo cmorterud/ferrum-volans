@@ -124,6 +124,7 @@ fn missile(position: Vec3Fp, velocity: Vec3Fp) -> mech_sim::Projectile {
         power: Fp::ZERO,
         passed: 0,
         upright: false,
+        off: Vec3Fp::ZERO,
     }
 }
 

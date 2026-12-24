@@ -664,6 +664,7 @@ impl World {
             "crescent" => carried(Weapon::Crescent),
             "harpoon" => carried(Weapon::Harpoon),
             "lure" => carried(Weapon::Lure),
+            "quill" => carried(Weapon::Quill),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),
@@ -711,6 +712,7 @@ impl World {
                 power,
                 passed,
                 upright,
+                off,
             } = projectile;
             sum.add(i64::from(*committed));
             sum.add(i64::from(*id));
@@ -729,6 +731,9 @@ impl World {
             }
             if *fuse > 0 {
                 sum.add(i64::from(*fuse));
+            }
+            if *off != Vec3Fp::ZERO {
+                sum.vec3(*off);
             }
             if *upright {
                 sum.add(1);

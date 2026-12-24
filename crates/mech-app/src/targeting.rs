@@ -403,6 +403,8 @@ fn place_warnings(
         } else if let Some(alarm) = alarm {
             // It still follows, so there is no use in dodging yet.
             match alarm.weapon {
+                // Whoever goes sideways goes with the fan.
+                Weapon::Quill => "NEEDLES: DASH AHEAD OR BACK",
                 Weapon::Plasma => "PLASMA",
                 Weapon::Shell => "SHELL",
                 Weapon::Rocket => "ROCKETS",

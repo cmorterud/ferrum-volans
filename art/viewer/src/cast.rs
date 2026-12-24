@@ -3,6 +3,7 @@
 //! `-drawn`, `-leap` and `-struck`, for its hammers.
 //! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
 //! `shot wrecklight` has `-bare`, without its cloak.
+//! `shot volans` has its spines shut; `-open` has them open and lit, `-flying` as it goes, and `-behind` or `-left` may follow.
 //! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
 //! do then, and `-behind` or `-left` after any of those.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
@@ -155,6 +156,27 @@ pub fn look(name: &str) -> Option<Look> {
             let extras = Extras { cloak, cloth: Some([0x8a, 0x66, 0x18]), ..Extras::default() };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras })
         }
+        "volans" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0168, 0.0203, 0.0252),
+                accent: Vec3::new(0.105, 0.0232, 0.0116),
+                bone: Vec3::new(0.624, 0.565, 0.445),
+                sensor: Vec3::new(8.0, 3.6, 1.1),
+                wear: 0.35,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "diadem",
+                torso: "corselet",
+                arms: "openhand",
+                legs: "procession",
+                engines: "regalia",
+                right_hand: "entourage",
+                left_hand: "entourage",
+                shoulders: "vestment",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
         "moving" => {
             let kit = Kit {
                 head: "lookout",
@@ -206,6 +228,15 @@ pub fn pose(name: &str, m: &mut Mech) {
     }
     if name.ends_with("-leap") {
         (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 200.0);
+    }
+    if name.starts_with("volans") {
+        m.drive = Drive { heat: 0.25, sweep: 16.0, ..default() };
+        if name.contains("-open") {
+            (m.drive.fins, m.drive.primed) = (1.0, 1.0);
+        } else if name.contains("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            m.drive = Drive { launch: 1.0, thrust: 1.3, heat: 0.7, fins: 0.4, sweep: 48.0, ..default() };
+        }
     }
     if name.starts_with("moving") {
         let (rests, launches, dashes) = (name.contains("-rest"), name.contains("-launch"), name.contains("-dash"));

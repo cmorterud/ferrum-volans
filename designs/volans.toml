@@ -1,0 +1,25 @@
+# The last flagship: a tall, still figure with fourteen spines round its back, and nothing in its hands.
+# When the spines open it stands where it is, and so should nobody else.
+name = "Volans"
+
+[parts]
+head = "diadem"
+torso = "corselet"
+arms = "openhand"
+legs = "procession"
+engines = "regalia"
+right_hand = "entourage"
+shoulders = "vestment"
+fitting_1 = "spare_tank"
+fitting_2 = "flares"
+
+[paint]
+armor = "#23272c"
+accent = "#5b2a1c"
+bone = "#cfc6b2"
+sensor = "#ffb060"
+flame = "#ff6a24"
+shots = "#ffae5e"
+wear = 0.28
+weather = "dry"
+finish = "satin"

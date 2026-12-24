@@ -189,7 +189,7 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
-        mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon => Weapon::Rotary,
+        mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon | mech_sim::Weapon::Quill => Weapon::Rotary,
         mech_sim::Weapon::Scatter => Weapon::Rotary,
         mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear | mech_sim::Weapon::Lure => {
             Weapon::Missile
@@ -424,10 +424,14 @@ fn strike(
     let mut flashed: Vec<(usize, u8)> = Vec::new();
     for Happened(event) in happened.read() {
         match event.kind {
-            // Those come out of the sky, or out of another shell, or out of thin air.
+            // Those come out of the sky, or out of another shell, or out of thin air, or from a back.
             EventKind::Launched {
                 weapon:
-                    mech_sim::Weapon::Mortar | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear | mech_sim::Weapon::Crescent,
+                    mech_sim::Weapon::Mortar
+                    | mech_sim::Weapon::Bomblet
+                    | mech_sim::Weapon::Spear
+                    | mech_sim::Weapon::Crescent
+                    | mech_sim::Weapon::Quill,
                 ..
             } => {}
             EventKind::Launched { weapon: mech_sim::Weapon::Scatter, mount, .. } if flashed.contains(&(event.mech, mount)) => {}

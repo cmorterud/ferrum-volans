@@ -357,6 +357,7 @@ fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
             fuse: 0,
             passed: 0,
             upright: false,
+            off: Vec3Fp::ZERO,
             power: Fp::ZERO,
         });
         let before = world.mechs[0].armor;

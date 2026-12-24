@@ -29,6 +29,8 @@ struct Look {
     /// Seconds that nothing stood between the two, and seconds that the ace stood on the ground.
     seen: f64,
     down: f64,
+    /// And seconds that the ace was nearer the middle of the arena than the player.
+    inside: f64,
 }
 
 impl Look {
@@ -45,6 +47,7 @@ impl Look {
             burns: self.burns + other.burns,
             seen: self.seen + other.seen,
             down: self.down + other.down,
+            inside: self.inside + other.inside,
         }
     }
 
@@ -73,6 +76,10 @@ impl Look {
 
     fn grounded(&self) -> f64 {
         self.down / self.there
+    }
+
+    fn between(&self) -> f64 {
+        self.inside / self.there
     }
 
     /// Launches a minute.
@@ -126,6 +133,8 @@ fn watch(
         let hidden = world.solids().any(|solid| solid.first_touch(me.middle(), gap).is_some());
         look.seen += f64::from(u8::from(!hidden)) / 60.0;
         look.down += f64::from(u8::from(other.grounded)) / 60.0;
+        let [mine, theirs] = [me, other].map(|mech| mech.position.flat().length());
+        look.inside += f64::from(u8::from(theirs < mine)) / 60.0;
         look.high += other.position.y.to_num::<f64>() / 60.0;
         // By the quarter of a second, or a dodge would count as going round.
         if tick % 15 == 0 {
@@ -158,9 +167,10 @@ fn fights(ace: Option<Ace>, made: Loadout, level: Level, count: u32, seconds: u3
 fn each_ace_fights_in_a_way_of_their_own() {
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 12, 90);
     let bot = of(None, Loadout::default());
-    let [marrow, odile, hush, _, merrin, patience] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
-    let told =
-        format!("bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}");
+    let [marrow, odile, hush, _, merrin, patience, volans] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
+    let told = format!(
+        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}"
+    );
     // Made of the same parts, so that it is all in how they fight.
     assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
     assert!(marrow.distance() < bot.distance() && bot.distance() * 1.2 < odile.distance(), "{told}");
@@ -170,6 +180,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     // They walk up to whoever it is, over the ground.
     assert!(patience.charges() == 0.0 && patience.height() < bot.height() * 0.85, "{told}");
     assert!(patience.distance() < bot.distance() * 0.9, "{told}");
+    // Whoever it is has their back to the edge.
+    assert!(volans.between() > 0.72 && bot.between() < 0.6 && volans.grounded() > bot.grounded() * 1.25, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -372,8 +384,15 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_eq!(play(Ace::Marrow, 0), play(Ace::Marrow, 0));
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
-    let known =
-        ["83db027d78ea9d36", "81cb7403767f4e7c", "38932a2dabace6fc", "4b7ac5e4a6d96dc4", "ad2dd9ac00948fd2", "d82f354eca9340e4"];
+    let known = [
+        "83db027d78ea9d36",
+        "81cb7403767f4e7c",
+        "38932a2dabace6fc",
+        "4b7ac5e4a6d96dc4",
+        "ad2dd9ac00948fd2",
+        "d82f354eca9340e4",
+        "a855cdc47d7d2ee2",
+    ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 

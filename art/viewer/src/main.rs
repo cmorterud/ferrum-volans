@@ -315,6 +315,7 @@ fn stand(place: Place) -> Arena {
         Place::Spaceport => mech_sim::Place::Spaceport.arena(),
         // Without the fortress, which only the game moves.
         Place::Outskirts => mech_sim::Place::Outskirts.arena(),
+        Place::Halyard => mech_sim::Place::Halyard.arena(),
     };
     let vec3 = |v: mech_sim::Vec3Fp| Vec3::new(v.x.to_num(), v.y.to_num(), v.z.to_num());
     let ice = |index| arena.stuff(index) == mech_sim::Stuff::Ice;

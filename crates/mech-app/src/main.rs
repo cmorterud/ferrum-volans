@@ -31,6 +31,7 @@ mod fortress;
 mod frame_stats;
 mod gpu_times;
 mod great_cannon;
+mod halyard;
 mod hands;
 mod hud;
 mod interface;
@@ -346,6 +347,7 @@ fn main() {
                     outrush::plugin,
                     liftoff::plugin,
                     ostinato::plugin,
+                    halyard::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin),

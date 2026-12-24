@@ -220,7 +220,8 @@ impl World {
             let side = seam.side();
             // Where it is drawn to it goes at once, or a burn that steers for itself would never let it.
             mech.position = mech.position + side.scaled(per_tick(in_line)) + seam.out.scaled(per_tick(down));
-            mech.velocity = along.scaled(mul(goes.abs().max(least), forward)) + side.scaled(in_line / 2) + seam.out.scaled(down / 2);
+            mech.velocity =
+                along.scaled(mul(goes.abs().max(least), forward)) + side.scaled(in_line / 2) + seam.out.scaled(down / 2);
             if come < 0 {
                 return None;
             }
@@ -262,9 +263,13 @@ impl World {
         const NEAR: Fp = fp_int(48);
         let first = self.first_fixture();
         let gun = |fixture: &crate::Fixture| {
-            fixture.kind.is_gun() && fixture.standing() && fixture.position.z > seam.to.z && (fixture.position.z - at.z).abs() < NEAR
+            fixture.kind.is_gun()
+                && fixture.standing()
+                && fixture.position.z > seam.to.z
+                && (fixture.position.z - at.z).abs() < NEAR
         };
-        let dead: Vec<usize> = self.fixtures().iter().enumerate().filter(|(_, fixture)| gun(fixture)).map(|(gun, _)| gun).collect();
+        let dead: Vec<usize> =
+            self.fixtures().iter().enumerate().filter(|(_, fixture)| gun(fixture)).map(|(gun, _)| gun).collect();
         dead.into_iter().for_each(|gun| self.hurt(first + gun, by, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO));
     }
 
@@ -278,7 +283,8 @@ impl World {
         for gun in mission.fixtures.iter_mut().filter(|fixture| fixture.kind != FixtureKind::Rocket) {
             (gun.armor, gun.shut) = (Fp::ZERO, true);
         }
-        let stays: Vec<_> = self.standing_sections().skip(STAYS).map(|(first, section, _)| first..first + section.count()).collect();
+        let stays: Vec<_> =
+            self.standing_sections().skip(STAYS).map(|(first, section, _)| first..first + section.count()).collect();
         for blocks in stays {
             self.props[blocks].iter_mut().for_each(|block| block.broken = true);
         }

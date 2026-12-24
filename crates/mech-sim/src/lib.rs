@@ -97,7 +97,7 @@ pub use pilot::Pilot;
 pub use places::bulkhead::{GAPS, Piece};
 pub use places::candlemas::{self, HALLS, Hall};
 pub use places::gravamen::{Lies, Section};
-pub use places::halyard::{PAIRS, RING, STAYS, Seam};
+pub use places::halyard::{LEVEL as HALYARD_LEVEL, PAIRS, RING, STAYS, Seam};
 pub use places::spaceport::DECKS;
 pub use props::{Prop, PropKind, PropState};
 pub use rend::{Drag, PARTS as SEAM_PARTS, Rend, STRAINS};

@@ -386,7 +386,8 @@ impl Pilot {
             return Input { buttons, ..still };
         }
         let at = mech.middle();
-        let chosen = usize::try_from(self.course.0 - 1).ok().filter(|seam| (first..end).contains(seam) && !rend.is_through(*seam));
+        let chosen =
+            usize::try_from(self.course.0 - 1).ok().filter(|seam| (first..end).contains(seam) && !rend.is_through(*seam));
         let (seam, ahead) = match chosen {
             Some(seam) => (seam, self.course.1 > 0),
             None => {
@@ -416,7 +417,8 @@ impl Pilot {
             let input = crate::space::steer(still, way.scaled(share));
             let whole = world.tuning_of(0).energy_max;
             self.climbs = if self.climbs { mech.energy > whole / 6 } else { mech.energy > whole / 2 };
-            let buttons = if gap.length() > 260 && self.climbs { input.buttons.with(Buttons::QUICK_BOOST) } else { input.buttons };
+            let buttons =
+                if gap.length() > 260 && self.climbs { input.buttons.with(Buttons::QUICK_BOOST) } else { input.buttons };
             return Input { buttons, ..input };
         }
         // Over the end of it, or off it.

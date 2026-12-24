@@ -20,7 +20,7 @@ use crate::space::Space;
 const HALF: i32 = 5_200;
 const CEILING: i32 = 3_000;
 /// The height of the arm's axis.
-pub(crate) const LEVEL: i32 = 1_500;
+pub const LEVEL: i32 = 1_500;
 
 // Each kind of section's blocks, seen from its own middle. art/blender/halyard.py reads them from here, and
 // dresses them as one model with the name in the comment. The outside of a half is toward +x.
@@ -74,10 +74,7 @@ const CROWN: &[Solid] = &[
 ];
 
 /// collar
-const COLLAR: &[Solid] = &[
-    block(0, -40, 700, 100, -250, 250),
-    block(0, 50, 560, 80, -200, 200),
-];
+const COLLAR: &[Solid] = &[block(0, -40, 700, 100, -250, 250), block(0, 50, 560, 80, -200, 200)];
 
 /// web
 const WEB: &[Solid] = &[block(0, 0, 520, 300, -20, 20)];
@@ -316,7 +313,8 @@ mod tests {
         let (metal, rest) = arena.props().split_at(count);
         let into = |low: Vec3Fp, high: Vec3Fp| low.x < high.x && low.y < high.y && low.z < high.z;
         for prop in rest {
-            let inside = metal.iter().find(|metal| into(prop.solid.min, metal.solid.max) && into(metal.solid.min, prop.solid.max));
+            let inside =
+                metal.iter().find(|metal| into(prop.solid.min, metal.solid.max) && into(metal.solid.min, prop.solid.max));
             assert!(inside.is_none(), "{prop:?} is in {inside:?}");
         }
         for (kind, at, _) in fixtures() {

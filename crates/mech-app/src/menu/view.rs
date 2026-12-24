@@ -155,6 +155,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/outskirts.jpg"),
             card: include_bytes!("../../assets/places/outskirts-card.jpg"),
         },
+        Place::Halyard => Showing {
+            name: "The Halyard",
+            about: "One arm of a space station, two kilometres of it, over the night side of a planet.",
+            from: Vec3::new(-620.0, 1_960.0, 1_760.0),
+            to: Vec3::new(-60.0, 1_470.0, -120.0),
+            picture: include_bytes!("../../assets/places/halyard.jpg"),
+            card: include_bytes!("../../assets/places/halyard-card.jpg"),
+        },
     }
 }
 
@@ -200,6 +208,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",
             about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, climb it while it tries to shake you off, and drop in through the top. Put out its furnace, and get far away.",
+        },
+        MissionKind::Breakaway => Briefing {
+            name: "Breakaway",
+            about: "Anneke Twice holds a space station, and you have a blade. Fly low along its arm, flat out, and drag the blade through the hull from end to end. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
         },
     }
 }

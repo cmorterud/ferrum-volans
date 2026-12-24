@@ -141,7 +141,11 @@ pub struct Sim {
 
 /// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
 pub fn rival_of(kind: MissionKind) -> Option<Ace> {
-    (kind == MissionKind::Flashover).then_some(Ace::Marrow)
+    match kind {
+        MissionKind::Flashover => Some(Ace::Marrow),
+        MissionKind::Breakaway => Some(Ace::Anneke),
+        _ => None,
+    }
 }
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
@@ -171,7 +175,9 @@ impl Sim {
         if matches!(fight, Fight::Battle { .. } | Fight::Mission(_)) {
             (0..world.mechs.len()).filter(|mech| *mech != PLAYER).for_each(|mech| world.set_rewards(mech, Level::Normal));
         }
-        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(EAGER);
+        // On the station it is about blades, for both.
+        let eager = if fight == Fight::Mission(MissionKind::Breakaway) { 100 } else { EAGER };
+        let bot = |index: usize| Bot::new(index as u32, world.mechs[index].aim_yaw).with_blade(eager);
         let bots = (1..world.mechs.len()).map(bot).collect();
         Self {
             before: world.mechs.clone(),

@@ -1,6 +1,5 @@
 //! The whole simulated state and its one operation: step.
 
-use crate::rend;
 use crate::aces::Rival;
 use crate::arena::{Arena, Solid};
 use crate::beam::Beam;
@@ -22,6 +21,7 @@ use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::mission::Mission;
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
+use crate::rend;
 use crate::salvo::Marked;
 use crate::troops::Battle;
 use crate::tuning::Tuning;

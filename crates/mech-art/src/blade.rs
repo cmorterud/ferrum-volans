@@ -36,6 +36,8 @@ pub enum Swing {
     /// The cut that ends somebody, from 0 to 1: from `across`, over `ahead`, to the other side. Both are ways in the mech's own
     /// space, at right angles to each other, and the arm and the blade stay in the plane of the two.
     Sever { ahead: Vec3, across: Vec3, done: f32 },
+    /// Down through what the mech flies along, and a little behind it.
+    Drag,
 }
 
 /// Where the fist is and how it is turned.
@@ -73,6 +75,7 @@ impl Swing {
             // Two that face each other like this cross over their heads, where neither hides it.
             Swing::Guard => place(Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28), Vec3::new(0.0, 0.4, -1.0)),
             Swing::Thrown(done) => through(0.46 - 0.4 * done),
+            Swing::Drag => place(Vec3::new(2.6, -5.0, 0.6), Vec3::new(0.16, -0.84, 0.52), Vec3::new(0.0, -0.52, -0.85)),
         }
     }
 
@@ -89,13 +92,14 @@ impl Swing {
             Swing::Sever { across, done, .. } => across.x.signum() * (-44.0 + 96.0 * done),
             Swing::Guard => -14.0,
             Swing::Thrown(done) => -10.0 - 30.0 * done,
+            Swing::Drag => -24.0,
         }
     }
 
     fn haste(self) -> f32 {
         match self {
             Swing::Low => 9.0,
-            Swing::Raised { .. } => 24.0,
+            Swing::Raised { .. } | Swing::Drag => 24.0,
             Swing::Lunge => 34.0,
             Swing::Guard | Swing::Thrown(_) => 42.0,
             // Up over the head is a long way, and it takes its time for that.
@@ -252,7 +256,7 @@ mod tests {
 
     #[test]
     fn the_arm_can_reach_every_stance() {
-        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Guard];
+        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Guard, Swing::Drag];
         let (ahead, across) = (Vec3::NEG_Z, Vec3::new(0.8, 0.6, 0.0));
         let done = (0..=10).map(|step| step as f32 / 10.0);
         for swing in swings.into_iter().chain(done.flat_map(|done| {

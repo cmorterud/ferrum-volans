@@ -18,6 +18,7 @@ use crate::finish::Finish;
 use crate::firebrand::swing_of;
 use crate::fortress;
 use crate::great_cannon;
+use crate::halyard;
 use crate::light;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
@@ -117,6 +118,7 @@ fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Bulkhead => Place::Bulkhead,
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
+        mech_sim::Place::Halyard => Place::Halyard,
     }
 }
 
@@ -227,6 +229,7 @@ fn build(
         tops: outrush::tops(&sim.world),
         anchors: outrush::feet(&sim.world, FixtureKind::Anchor),
         rams: outrush::feet(&sim.world, FixtureKind::Ram),
+        seams: halyard::seams(&sim.world),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
@@ -517,6 +520,8 @@ struct Act {
     aiming: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
+    /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
+    drags: (Quat, f32),
     /// Seconds since the afterburner was let go.
     burned: f32,
     /// The last strike with the blade, and seconds since it was over.
@@ -1072,6 +1077,13 @@ fn pose(
             (seconds, fixed.overstep_fraction()),
         );
         let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
+        let stands = halyard::stands(&sim.world, *index);
+        if let Some(stands) = stands {
+            act.drive.swing = Swing::Drag;
+            act.drags.0 = if act.drags.1 < 0.05 { stands } else { act.drags.0.slerp(stands, 1.0 - (-12.0 * seconds).exp()) };
+        }
+        toward(&mut act.drags.1, if stands.is_some() { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);
+        let turn = turn.slerp(act.drags.0, act.drags.1);
         if let Some(swing) = finish.swing(*index, turn) {
             act.drive.swing = swing;
         }
@@ -1481,6 +1493,13 @@ mod tests {
         let whole = ["hull", "hatch", "gate", "wheel", "plate", "spar", "shoe", "step", "land", "hills"].map(String::from);
         for name in houses.into_iter().chain(whole) {
             assert!(outskirts.contains(&format!("\"{name}\"")), "art/blender/outskirts.py has to make {name}");
+        }
+        let station = names("halyard.glb");
+        let world = mech_sim::World::for_mission(mech_sim::MissionKind::Breakaway, default(), default(), default());
+        let hulks = world.arena.hulks.iter().map(|hulk| hulk.name);
+        for name in descent::sections(&world).iter().map(|section| section.name).chain(hulks).chain(["buoy"]) {
+            let name = name.trim_end_matches("_left");
+            assert!(station.contains(&format!("\"{name}\"")), "art/blender/halyard.py has to make {name}");
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

@@ -278,7 +278,7 @@ const BREAKAWAY: &[Goal] = &[
         rival: Some(90),
         ..PLAIN
     },
-    Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT ON THE WRECK", ..PLAIN },
+    Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT THERE", ..PLAIN },
 ];
 
 /// Fights and ways out by turns. What a hall is worth to the rival is a quarter of all armor.
@@ -460,7 +460,8 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, quiet, dice } = self;
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, quiet, dice } =
+            self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));

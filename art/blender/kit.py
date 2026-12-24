@@ -103,6 +103,14 @@ SLOTS = [
     "tread_hot",  # its furnace, and wherever that shows
     "field",      # the fields it has come over
     "earth",      # and the ground where it trod
+    "yard",       # the space station's shells
+    "yard_dark",  # what is between and under them
+    "yard_pale",  # the brightest of them
+    "yard_trim",  # its copper: whatever carries a load
+    "yard_cell",  # the dark glass of its panels
+    "yard_lit",   # its windows
+    "yard_glow",  # its lines of light
+    "yard_hot",   # wherever it is torn or cut
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

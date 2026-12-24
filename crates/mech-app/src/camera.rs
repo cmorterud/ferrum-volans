@@ -4,6 +4,7 @@
 use crate::Draw;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::halyard;
 use crate::liftoff;
 use crate::menu;
 use crate::mission;
@@ -161,6 +162,7 @@ fn follow(
             EventKind::TornOff { .. } => 0.4,
             _ => 0.0,
         };
+        chase.trauma += halyard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
         if event.mech != PLAYER {
             continue;

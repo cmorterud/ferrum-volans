@@ -414,6 +414,7 @@ fn hold(
         match event {
             EventKind::Landed { speed } => pose.squat.speed += speed.to_num::<f32>() * 0.4 * view.squat,
             EventKind::Jumped => pose.squat.speed -= 9.0 * view.squat,
+            EventKind::Vaulted => pose.squat.speed -= 6.0 * view.squat,
             // The engines go before the body does: it whips back, then catches up.
             EventKind::Afterburner { .. } | EventKind::WellTimed => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::QuickBoost { .. } => {

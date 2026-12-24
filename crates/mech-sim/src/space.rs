@@ -233,7 +233,7 @@ impl Mech {
         }
         let top = if self.braced() {
             tuning.burn_brace_speed
-        } else if self.boosting && !self.overheated {
+        } else if self.boosting {
             tuning.boost_speed
         } else {
             tuning.walk_speed

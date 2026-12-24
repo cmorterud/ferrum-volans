@@ -728,6 +728,8 @@ mod tests {
             if practice {
                 app.insert_resource(Sim::new(Place::Colony, Fight::Practice, default(), &[default(); 2]));
             }
+            // A tick passes here with every frame, and a rival that shoots would have time to stagger somebody.
+            app.world_mut().resource_mut::<Sim>().world.tuning.bot_fights = Fp::ZERO;
             poise(&mut app);
             (0..300).for_each(|_| pass(&mut app));
             assert!((speed(&app) - 0.03).abs() < 1e-4 && app.world().resource::<Plan>().slows() == 1.0);

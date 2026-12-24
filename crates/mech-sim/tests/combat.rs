@@ -89,6 +89,16 @@ fn dodging_at(ticks_out: f64) -> impl FnMut(&World, u32) -> Input {
     }
 }
 
+/// The same with a burst straight up.
+fn rising_at(ticks_out: f64) -> impl FnMut(&World, u32) -> Input {
+    let mut dodge = dodging_at(ticks_out);
+    move |world, since| {
+        let input = dodge(world, since);
+        let up = input.buttons.has(Buttons::QUICK_BOOST);
+        Input { buttons: if up { Buttons::JUMP } else { Buttons::default() }, ..input }
+    }
+}
+
 /// Dashes when the first missile is this many ticks away and holds it: straight on, or pushed another way after
 /// `turns` more ticks.
 fn dash_from(ticks_out: f64, turns: u32, then: (i8, i8)) -> impl FnMut(&World, u32) -> Input {
@@ -488,6 +498,10 @@ fn dodge_table() {
                     for out in [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50, 70] {
                         print!(" {out}:{:.2}", volley_with(apart, Buttons::SHOULDERS, set, dodging_at(f64::from(out))));
                     }
+                    print!("\n{:>60}", "burst up at");
+                    for out in [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 50, 70] {
+                        print!(" {out}:{:.2}", volley_with(apart, Buttons::SHOULDERS, set, rising_at(f64::from(out))));
+                    }
                     println!();
                 }
             }
@@ -500,7 +514,7 @@ fn dodge_table() {
 #[ignore = "prints how the dash changes a fight, to tune by"]
 fn dash_table() {
     println!(
-        "place  dash  a minute each: damage, kills, staggers, dashes, launches, bursts, glides, overheats; share of time dashing, burnt out, locked, gliding, hot"
+        "place  dash  a minute each: damage, kills, staggers, dashes, launches, bursts, glides, bursts up; share of time dashing, burnt out, locked, gliding, hot"
     );
     let set = std::env::var("SET").unwrap_or_default();
     for place in [Place::Colony, Place::Drift] {
@@ -526,7 +540,7 @@ fn dash_table() {
                             EventKind::Afterburner { .. } => sums[8] += 1.0,
                             EventKind::WellTimed => sums[9] += 1.0,
                             EventKind::EnginesCut => sums[10] += 1.0,
-                            EventKind::Overheated => sums[12] += 1.0,
+                            EventKind::Vaulted => sums[12] += 1.0,
                             _ => {}
                         }
                     }
@@ -546,10 +560,10 @@ fn dash_table() {
                 all.fold([0.0; 13], |sums, one| std::array::from_fn(|index| sums[index] + one[index]))
             });
             let minutes = f64::from(count) * 3.0 * 2.0;
-            let [damage, kills, staggers, dashes, dashing, burnt, locked, gliding, launches, bursts, glides, hot, overheats] =
+            let [damage, kills, staggers, dashes, dashing, burnt, locked, gliding, launches, bursts, glides, hot, vaults] =
                 sums.map(|sum| sum / minutes);
             println!(
-                "{:7} {holds}  {damage:5.0} {kills:5.2} {staggers:5.2} {dashes:5.1} {launches:4.1} {bursts:4.1} {glides:4.1} {overheats:4.1}  {:.2} {:.2} {:.2} {:.2} {:.2}",
+                "{:7} {holds}  {damage:5.0} {kills:5.2} {staggers:5.2} {dashes:5.1} {launches:4.1} {bursts:4.1} {glides:4.1} {vaults:4.1}  {:.2} {:.2} {:.2} {:.2} {:.2}",
                 place.name(),
                 dashing / 60.0,
                 burnt / 60.0,

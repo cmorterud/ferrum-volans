@@ -123,7 +123,7 @@ impl World {
         match kind {
             CoreKind::Floodtide => {
                 (mech.energy, mech.burnout, mech.regen_wait) = (tuning.energy_max, false, 0);
-                (mech.heat, mech.overheated) = (Fp::ZERO, false);
+                mech.heat = Fp::ZERO;
                 // In some ticks the weapons load twice, spread evenly.
                 let sooner = tuning.flood_load.to_num::<u32>();
                 if (self.tick * sooner) % 100 < sooner {

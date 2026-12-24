@@ -132,6 +132,8 @@ fn missile(position: Vec3Fp, velocity: Vec3Fp) -> mech_sim::Projectile {
 fn a_fall_onto_a_container_crushes_it_and_a_hop_does_not() {
     let mut world = yard(vec![cargo(0, 0)]);
     world.mechs[0] = Mech::new(Vec3Fp::ints(0, 8, 0), 0, &world.tuning);
+    // On its legs alone. The thrusters throw it high enough to come down hard.
+    world.mechs[0].vault_rest = 300;
     let hop = |tick| Input { buttons: if tick < 3 { Buttons::JUMP } else { Buttons::default() }, ..Input::default() };
     assert!(run(&mut world, 120, hop).is_empty());
     assert!(world.mechs[0].grounded && world.mechs[0].position.y == 8);

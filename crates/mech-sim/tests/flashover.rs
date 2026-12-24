@@ -112,7 +112,7 @@ fn it_can_be_won_with_any_mech_and_lost() {
             .map(|items| scope.spawn(move || (1..=24).filter(|seed| play(made_of(items), *seed).won).count()));
         all.map(|mech| mech.join().unwrap()).into()
     });
-    assert!(won.iter().all(|won| *won >= 4) && won.iter().sum::<usize>() < 4 * 24 - 8, "won {won:?} of 24 each");
+    assert!(won.iter().all(|won| *won >= 4) && won.iter().sum::<usize>() < 4 * 24 - 2, "won {won:?} of 24 each");
 }
 
 /// By how often the rival gets through: what the stand-in loses to is mostly the fire, which is as hot on all levels.

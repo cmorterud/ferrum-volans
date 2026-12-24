@@ -4,6 +4,7 @@ use crate::blade::{self, Held};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::kit::{GREAT, HOOP};
+use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use crate::swing::{Moves, Swing};
@@ -94,6 +95,17 @@ pub struct Drive {
     pub fast: f32,
     /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
     pub drones: [Jet; 6],
+    /// How far the spines on its back are open, 0 to 1, how far their ends lie back, in degrees, and how far those on
+    /// the right and on the left are flicked up, in degrees.
+    pub fins: f32,
+    pub sweep: f32,
+    pub flick: [f32; 2],
+    /// How far the halves of its shield are shut, its visor is down, the plates round its calves are open and the
+    /// scales on its chest are lifted, all 0 to 1.
+    pub shield: f32,
+    pub visor: f32,
+    pub flaps: f32,
+    pub scales: f32,
     /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
     pub lamp: Jet,
     pub spear: Jet,
@@ -391,6 +403,8 @@ struct Node {
     speed: Vec3,
     /// For petals and radiators: the way out from the engine's middle.
     out: Option<Vec3>,
+    /// For spines: how large their fan is.
+    size: f32,
     /// How much thicker or thinner the piece alone is.
     bulk: Vec3,
     /// The same with its armor on.
@@ -419,6 +433,8 @@ pub struct Mech {
     /// In open space nothing hangs down.
     pub weightless: bool,
     pub cloak: Option<Drape>,
+    /// The scales over its furnace, if it is made like that.
+    pub(crate) scales: Option<Worn>,
     /// How far the cloak is asked to stream out to the sides, 0 to 1, over what the wind does.
     pub spread: f32,
     /// How fast it went one step ago, and when its cloak was moved last.
@@ -586,6 +602,10 @@ impl Mech {
     pub fn new(mut pieces: Vec<Piece>) -> Self {
         // The fan turns in the middle of the engine, which needn't be where the engine swings.
         let axes = ["fan_R", "fan_L"].map(|fan| pieces.iter().find(|p| p.name == fan).map_or(Vec3::ZERO, |p| p.rest));
+        let hubs = [("R", HUB), ("L", HUB)].map(|(side, hub)| {
+            let hub = pieces.iter().find(|p| p.name.strip_suffix(side).and_then(|p| p.strip_suffix('_')) == Some(hub));
+            hub.map(|hub| hub.rest)
+        });
         // Parents first, so one pass settles every joint.
         let mut nodes: Vec<Node> = Vec::new();
         while !pieces.is_empty() {
@@ -604,6 +624,10 @@ impl Mech {
                         let axis = axes[usize::from(left)];
                         ((p.rest - axis) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero()
                     });
+                    // The plates round a calf open away from it.
+                    let out = out.or(base.starts_with(FLAP).then(|| p.rest.with_y(0.0).normalize_or(Vec3::Z)));
+                    let size = moving::which_spine(&base).zip(hubs[usize::from(left)]);
+                    let size = size.map_or(1.0, |(i, hub)| moving::fan_size(i, p.rest - hub));
                     let above = parent.map_or(Vec3::ZERO, |above| nodes[above].rest);
                     nodes.push(Node {
                         base,
@@ -613,6 +637,7 @@ impl Mech {
                         angle: Vec3::ZERO,
                         speed: Vec3::ZERO,
                         out,
+                        size,
                         bulk: p.bulk,
                         whole: p.bulk,
                         world: Affine3A::IDENTITY,
@@ -655,6 +680,7 @@ impl Mech {
             ground: Ground::default(),
             weightless: false,
             cloak: None,
+            scales: None,
             spread: 0.0,
             went: Vec3::ZERO,
             cloak_went: Vec3::ZERO,
@@ -709,6 +735,9 @@ impl Mech {
         if let (Some(cloak), Some(same)) = (&mut self.cloak, &other.cloak) {
             cloak.take_over(same);
         }
+        if let (Some(scales), Some(same)) = (&mut self.scales, &other.scales) {
+            scales.take_over(same);
+        }
         (self.going, self.ground) = (other.going, other.ground.clone());
         match (&mut self.four, &other.four) {
             (Some((four, _)), Some((same, _))) => *four = same.clone(),
@@ -731,14 +760,36 @@ impl Mech {
             let open = (d.vanes * 1.5 - 0.25 * i as f32).clamp(0.0, 1.0);
             return Vec3::new(3.0 + 33.0 * open * open * (3.0 - 2.0 * open), 0.0, 0.0);
         }
+        if let Some(i) = moving::which_spine(&n.base) {
+            // The lowest go first and the uppermost last, so that they burst open upward, and they tremble in the wind.
+            let late = 0.075 * i.min(6) as f32 - 0.45;
+            let open = (d.fins * 1.45 + late * (1.0 - (2.0 * d.fins - 1.0).max(0.0))).clamp(0.0, 1.0);
+            let wind = (self.time * 31.0 + i as f32 * 1.9).sin() * d.fins * (0.4 + 1.1 * d.launch);
+            let flick = d.flick[usize::from(n.left)] + wind + (self.time * 0.8 - i as f32 * 0.5).sin() * 1.2;
+            return Vec3::new(open * 100.0, d.sweep, flick);
+        }
+        if n.base == SHIELD {
+            return Vec3::X * d.shield * 100.0;
+        }
+        if n.base == VISOR {
+            return Vec3::X * moving::VISOR_UP * (1.0 - d.visor);
+        }
+        if n.base.starts_with(FLAP) {
+            // The one behind goes first.
+            let late = if n.base == "flap0" { 0.0 } else { 0.12 };
+            return Vec3::X * moving::FLAPS_OPEN * ((d.flaps * (1.0 + late) - late).max(0.0));
+        }
         if n.base.starts_with("jaw") {
             // Away from the barrel, whichever side of it they are on.
             return Vec3::X * d.open * if self.coiled { 11.0 } else { 7.5 };
         }
         // These don't swing: `local` and `slid` move them.
-        if ["gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill", MAUL]
-            .iter()
-            .any(|part| n.base.starts_with(part))
+        if [
+            "gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill", MAUL, HUB,
+            SCALES,
+        ]
+        .iter()
+        .any(|part| n.base.starts_with(part))
         {
             return Vec3::ZERO;
         }
@@ -1028,12 +1079,33 @@ impl Mech {
                 "shoulder" | "upper_arm" => (70.0, 0.6),
                 "tail0" | "tail1" | "tail2" | "tail3" | "fluke" => (46.0, 0.42),
                 "head" => (110.0, 0.75),
+                // Thrown out at once and a little too far, and back in their own time.
+                _ if n.base.starts_with(SPINE) || n.base.starts_with(FLAP) => {
+                    if want.x > n.angle.x + 4.0 {
+                        (560.0, 0.55)
+                    } else {
+                        (70.0, 0.7)
+                    }
+                }
+                SHIELD => (240.0, 0.68),
+                VISOR => {
+                    if want.x < n.angle.x {
+                        (520.0, 0.6)
+                    } else {
+                        (260.0, 0.55)
+                    }
+                }
                 _ if n.out.is_some() => (210.0, 0.5),
                 _ => (95.0, 0.62),
             };
             let a = (want - n.angle) * stiff - n.speed * 2.0 * damp * f32::sqrt(stiff);
             n.speed += a * dt;
             n.angle += n.speed * dt;
+        }
+        if let Some(scales) = &mut self.scales {
+            // Behind a shut shield there is only so much room.
+            let shut = self.nodes.iter().find(|n| n.base == SHIELD).map_or(0.0, |n| n.angle.x / 100.0);
+            scales.step(self.drive.scales * (1.0 - 0.5 * shut.clamp(0.0, 1.0)), dt);
         }
         self.low = (self.low + if self.grounded { dt / 0.35 } else { -dt / 0.5 }).clamp(0.0, 1.0);
         // It is not taken up before the blade is out of the way.
@@ -1470,7 +1542,11 @@ impl Mech {
             let axis = Vec3::NEG_Z.cross(n.rest.with_z(0.0)).normalize_or(Vec3::X);
             return Quat::from_axis_angle(axis, n.angle.x.to_radians());
         }
+        if let Some(i) = moving::which_spine(&n.base) {
+            return moving::spine(i, n.left, n.size, n.angle.x / 100.0, n.angle.y, n.angle.z).1;
+        }
         match n.base.as_str() {
+            SHIELD => moving::shield(n.left, n.angle.x / 100.0).1,
             "fan" => Quat::from_rotation_y(if n.left { -self.spin } else { self.spin }),
             "barrels" => Quat::from_rotation_z(self.turned),
             "drum" => Quat::from_rotation_z(if n.left { -self.drums_turned } else { self.drums_turned }),
@@ -1489,7 +1565,11 @@ impl Mech {
 
     /// How far a piece has moved from its place on whatever carries it.
     fn slid(&self, n: &Node) -> Vec3 {
+        if let Some(i) = moving::which_spine(&n.base) {
+            return moving::spine(i, n.left, n.size, n.angle.x / 100.0, n.angle.y, n.angle.z).0;
+        }
         match n.base.as_str() {
+            SHIELD => moving::shield(n.left, n.angle.x / 100.0).0,
             // They come out once the gates are out of their way.
             "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
@@ -1534,13 +1614,28 @@ impl Mech {
         ["R", "L"].map(|side| {
             let find = |part: &str| self.nodes.iter().find(|n| n.base == part && n.left == (side == "L"));
             let Some(engine) = find("engine") else { return (self.at, Vec3::NEG_Y, 0.0) };
+            let way = engine.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
+            // One that hangs right from the hub of a fan of spines is a slim one, as large as the fan.
+            if find(HUB).is_some_and(|hub| hub.rest.distance(engine.rest) < 0.1) {
+                let size = find("spine0").map_or(1.0, |spine| spine.size);
+                return (engine.world.transform_point3(Vec3::NEG_Y * moving::MOUTH.0 * size), way, moving::MOUTH.1 * size);
+            }
             // Inside the ring of petals, however large it is.
             let axis = find("fan").map_or(Vec3::ZERO, |fan| fan.rest);
             let petal = find("petal0").map_or(axis + Vec3::new(RING, -4.6, 0.0), |petal| petal.rest);
             let wide = (petal - axis).xz().length() / RING;
             let mouth = Vec3::new(axis.x, petal.y - wide, axis.z);
-            let way = engine.world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
             (engine.world.transform_point3(mouth), way, 1.2 * wide)
+        })
+    }
+
+    /// The ends of the spines on its back as they are now: the number of each from the uppermost one, whether it is on the
+    /// left, where it ends and which way it points there.
+    pub fn tips(&self) -> impl Iterator<Item = (usize, bool, Vec3, Vec3)> {
+        self.nodes.iter().filter_map(|n| {
+            let i = moving::which_spine(&n.base)?;
+            let end = moving::spine_end(i, n.left, n.size);
+            Some((i, n.left, n.world.transform_point3(end), n.world.transform_vector3(end).normalize_or(Vec3::NEG_Y)))
         })
     }
 
@@ -1796,7 +1891,7 @@ impl Mech {
     /// The number each part's shader reads: damage, heat, flash and the list of its scars.
     pub fn tag(&self, part: &str) -> u32 {
         let d = &self.drive;
-        let hot = part.starts_with("engine") || part.starts_with("vane") || part.starts_with("petal");
+        let hot = ["engine", "vane", "petal", SPINE].iter().any(|of| part.starts_with(of));
         let great = part == GREAT || part.starts_with("jaw");
         let heat = if let Some(light) = part.strip_prefix("light").and_then(|light| light.parse::<f32>().ok()) {
             (d.wound * LIGHTS - light).clamp(0.0, 1.0) * 0.7
@@ -1807,6 +1902,11 @@ impl Mech {
         } else if blade::HIDDEN.iter().any(|hidden| part.starts_with(hidden)) {
             // They glow brighter the hotter the blade runs.
             d.bare * (0.55 + 0.45 * d.heat)
+        } else if part.starts_with(FLAP) {
+            // The grilles inside are as hot as what they are held into.
+            d.flaps
+        } else if self.scales.is_some() && (part == SCALES || part == "torso") {
+            d.scales
         } else if hot {
             d.heat
         } else {
@@ -1897,15 +1997,15 @@ pub const PLACES: usize = 9;
 fn place(part: &str) -> usize {
     let side = usize::from(part.ends_with("_R"));
     let is = |names: &[&str]| names.iter().any(|name| part.starts_with(name));
-    if is(&["head"]) {
+    if is(&["head", VISOR]) {
         0
-    } else if is(&["torso", "gate", "chestgun"]) {
+    } else if is(&["torso", "gate", "chestgun", SCALES]) {
         1
     } else if is(&["pelvis", "skirt"]) {
         2
-    } else if is(&["thigh", "shin", "foot", "toe", blade::CALF]) {
+    } else if is(&["thigh", "shin", "foot", "toe", FLAP, blade::CALF]) {
         5 + side
-    } else if is(&["engine", "vane", "petal", "fan"]) {
+    } else if is(&["engine", "vane", "petal", "fan", HUB, SPINE]) {
         7 + side
     } else {
         // Everything else hangs from a shoulder.
@@ -1928,6 +2028,11 @@ mod tests {
             ("shin_R", 6),
             ("vane2_L", 7),
             ("fan_R", 8),
+            ("spine3_R", 8),
+            ("shield_L", 3),
+            ("flap1_R", 6),
+            ("visor", 0),
+            ("scales", 1),
         ] {
             assert_eq!(place(part), at, "{part}");
         }

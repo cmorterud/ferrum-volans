@@ -296,7 +296,11 @@ fn first_words(about: &str) -> String {
 /// What the numbers can't tell about an item, by its id. An item that isn't here gets its line from its numbers.
 const SAID: &[(&str, &str)] = &[
     (EMPTY, "Nothing, and no weight"),
-    ("stonemason", "Half the recoil, loads hand weapons faster"),
+    ("lookout", "Hold your aim and it locks from twice as far"),
+    ("crucible", "Faster as its engines heat, but hits hurt more"),
+    ("stonemason", "Stand still: half the damage from ahead"),
+    ("buttress", "Stops in half the distance, then jumps higher"),
+    ("thunderhead", "Turns in the afterburner, but slow to start"),
     ("stevedore", "For great beams: swings and braces them"),
     ("bosun", "Loads the shoulders sooner"),
     ("pugilist", "For hammers and scatter cannons"),

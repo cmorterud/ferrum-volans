@@ -10,6 +10,7 @@ use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
 };
+use crate::moving::Moving;
 use crate::nerve::Nerve;
 use crate::props::Ground;
 use crate::space;
@@ -213,6 +214,8 @@ pub struct Mech {
     pub blade: Blade,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
+    /// How its moving parts stand.
+    pub moving: Moving,
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -287,6 +290,7 @@ impl Mech {
             commit: Commit::default(),
             blade: Blade::default(),
             wards: [Fp::ZERO; 2],
+            moving: Moving::default(),
             beam: None,
             loadout,
             quick_pressed: 0,
@@ -462,6 +466,7 @@ impl Mech {
         }
         self.throw_off_aim(before, tuning);
         self.heat_engines(tuning, &mut event);
+        self.move_parts(push.map_or(stick != Vec2Fp::ZERO, |push| push != Vec3Fp::ZERO), tuning, &mut event);
 
         let was_grounded = self.grounded;
         // In space, up and down count as much.
@@ -511,6 +516,7 @@ impl Mech {
             &mut self.ledge_grace,
             &mut self.climb_wait,
             &mut self.regen_wait,
+            &mut self.moving.spring,
         ] {
             *timer = timer.saturating_sub(1);
         }
@@ -936,6 +942,7 @@ impl Mech {
         } else {
             tuning.air_accel
         };
+        rate = self.air_brakes(rate, stick == Vec2Fp::ZERO, speed, tuning);
         if self.landing_ticks > 0 || self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }
@@ -956,7 +963,7 @@ impl Mech {
             self.jump_pressed = 0;
             self.ledge_grace = 0;
             self.grounded = false;
-            self.velocity.y = tuning.jump_speed;
+            self.velocity.y = self.jump_speed(tuning);
             self.climb_wait = ticks(tuning.climb_delay);
             event(EventKind::Jumped);
             return;

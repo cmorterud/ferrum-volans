@@ -167,6 +167,31 @@ const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
         felt("Refill", 0.25, "refills in the air", "thirsty in the air"),
         |rig, _| rig.body.regen_air.to_num(),
     ),
+    (
+        ("Afterburner, turns", "deg/s", 0, Better::More),
+        felt("Burn", 0.3, "steers in the afterburner", "a stiff afterburner"),
+        |rig, _| rig.body.burn_turn.to_num(),
+    ),
+    (("Brakes", "m/s2", 0, Better::More), felt("Brakes", 0.3, "stops short", "long stops"), |rig, _| {
+        rig.body.ground_brake.to_num::<f32>() * rig.body.stop_brake.to_num::<f32>() / 100.0
+    }),
+    // What parts that move add once they have.
+    (("Boost speed, hot", "m/s", 0, Better::More), felt("Speed", 0.07, "fast when hot", "slow when hot"), |rig, _| {
+        rig.body.boost_speed.to_num::<f32>() * (1.0 + rig.body.scale_speed.to_num::<f32>() / 100.0)
+    }),
+    (
+        ("Damage taken, hot", "%", 0, Better::Less),
+        felt("Scales", 0.08, "hits hurt when hot", "shrugs hits off when hot"),
+        |rig, _| 100.0 + rig.body.scale_weak.to_num::<f32>(),
+    ),
+    (
+        ("Damage from ahead, standing", "%", 0, Better::Less),
+        felt("Shield", 0.1, "no shield", "a shield when it stands"),
+        |rig, _| rig.body.shield_takes.to_num(),
+    ),
+    (("Lock range, aim held", "m", 0, Better::More), felt("Range", 0.2, "sees far when it aims", "short-sighted"), |rig, _| {
+        rig.body.lock_range.to_num::<f32>() * rig.body.visor_range.to_num::<f32>() / 100.0
+    }),
     (("Lock range", "m", 0, Better::More), felt("Range", 0.12, "sees far", "short-sighted"), |rig, _| {
         rig.body.lock_range.to_num()
     }),

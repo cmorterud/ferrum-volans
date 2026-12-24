@@ -235,6 +235,7 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
             EventKind::Released { .. } => chase.trauma += 0.06,
+            EventKind::Shield { shut: true } => chase.trauma += 0.12,
             EventKind::Gates { open } => chase.trauma += if open { 0.3 } else { 0.2 },
             EventKind::Flares => chase.trauma += 0.22,
             EventKind::Core { .. } => chase.trauma += 0.7,

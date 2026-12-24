@@ -576,7 +576,7 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.2).pitch(0.45),
                 ]
             }
-            EventKind::PropBroken { prop, at, .. } => {
+            EventKind::PropBroken { prop, at, cut, .. } => {
                 if world.arena.props()[prop].kind == PropKind::Crust {
                     return vec![there(Sound::IceBreak, at)];
                 }
@@ -586,6 +586,10 @@ impl Director {
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::House | PropKind::Tower | PropKind::Crust => Sound::Rubble,
                 };
+                if cut {
+                    // Light goes through it, and the rest is heard as it comes down.
+                    return vec![there(Sound::Rend, at).level(0.8).pitch(1.25), there(breaks, at).level(0.55).pitch(0.7)];
+                }
                 vec![there(breaks, at)]
             }
         }

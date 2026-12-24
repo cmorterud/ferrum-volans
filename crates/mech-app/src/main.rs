@@ -35,6 +35,7 @@ mod gpu_times;
 mod great_cannon;
 mod hands;
 mod heed;
+mod hewn;
 mod hud;
 mod interface;
 mod letters;
@@ -130,6 +131,8 @@ pub struct Options {
     pub commit: bool,
     /// A scripted run in which the player shoots down one building of the colony after another.
     pub breaks: bool,
+    /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
+    pub hews: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -152,7 +155,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle] [--film] [--no-window WIDTHxHEIGHT]"
@@ -201,6 +204,7 @@ impl Options {
                 "--finishes" => options.finishes = true,
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
+                "--hews" => options.hews = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
@@ -357,7 +361,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, ruins::plugin, commit::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,

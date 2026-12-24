@@ -77,6 +77,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let near = (1.0 - off) * (1.0 - off);
         return vec4(hue(heat * near * 1.25) * near, 0.0);
     }
+    if which == 4u {
+        // Melted smooth, with cracks and bubbles in the deep of it, and the rim still running.
+        let deep = noise(in.uv * 0.45) * 0.6 + noise(in.uv * 1.9) * 0.4;
+        let crack = smoothstep(0.035, 0.0, abs(noise(in.uv * 0.7 + 9.0) - 0.5));
+        let clear = mix(vec3(0.03, 0.12, 0.19), vec3(0.3, 0.52, 0.62), deep) + crack * 0.35;
+        return vec4(clear * light + hue(heat * (0.35 + 0.5 * deep) + in.color.a * heat * 0.45), 1.0);
+    }
     if which == 0u {
         let grain = noise(in.uv * 1.7) * 0.6 + noise(in.uv * 6.1) * 0.4;
         // The line round each shell stays hot the longest.

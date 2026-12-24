@@ -221,12 +221,10 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
     }
 }
 
-/// A missile that has committed hardly turns any more: this is when to dodge it. From then on its nose burns red, and
-/// for a moment it flashes like a star. Whoever it is after also sees a ring snap shut on it. Somebody who dodges as
-/// soon as they see that has the time just right: `Threat::dodge_now` begins a fifth of a second later.
+/// A missile that has committed hardly turns any more. From then on its nose burns red, and for a moment it flashes
+/// like a star: get ready. [`closing_in`] says when.
 fn commit(nose: Vec3, since: f32, for_you: bool, view: &Transform, glow: &mut Quads) {
     const FLASH: f32 = 0.3;
-    const SHUTS: f32 = 0.24;
     let size = if for_you { 1.0 } else { 0.5 };
     // As large from far away as from nearby, or it would be lost among the lamps.
     let far = (view.translation.distance(nose) / 150.0).clamp(0.6, 2.0) * size;
@@ -241,11 +239,21 @@ fn commit(nose: Vec3, since: f32, for_you: bool, view: &Transform, glow: &mut Qu
         }
         glow.spot(nose, 7.0 * far * left, view, color * 0.35);
     }
-    let open = 1.0 - since / SHUTS;
-    if for_you && open > 0.0 {
-        let color = (ALARM * (1.0 - open * 0.6)).extend(1.0);
-        glow.ring(nose, (*view.right(), *view.up()), (2.5 + 13.0 * open) * far, 0.45 * far, color);
+}
+
+/// The moment to dodge: a ring that closes on whoever the missiles are after, and is shut when a dash throws off the
+/// most of them. `left` is how many seconds the first has to go, once it has committed, and `bold` how thick it is.
+pub fn closing_in(at: Vec3, left: f32, bold: f32, view: &Transform, glow: &mut Quads) {
+    /// By `dodge_table` in `mech-sim/tests/combat.rs` a dash is best 6 to 12 ticks before the first would hit.
+    const SHUT: f32 = 0.17;
+    const OPENS: f32 = 0.45;
+    let open = ((left - SHUT) / OPENS).clamp(0.0, 1.0);
+    if bold <= 0.0 {
+        return;
     }
+    let color = if open > 0.0 { ALARM * (1.0 - 0.75 * open) } else { ALARM + 1.5 };
+    let half = if open > 0.0 { 0.3 + 0.35 * (1.0 - open) } else { 1.0 };
+    glow.ring(at, (*view.right(), *view.up()), 11.0 + 20.0 * open, half * bold, color.extend(1.0));
 }
 
 /// How a trail looks at a place that the shot passed `age` ago, from 0 for just now to 1 for gone: half its width,

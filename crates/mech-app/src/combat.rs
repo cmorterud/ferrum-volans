@@ -19,6 +19,7 @@ use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
+use crate::view_tuning::ViewTuning;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
@@ -1220,13 +1221,13 @@ impl Quads {
 
     /// A flat ring in the plane of two directions.
     pub fn ring(&mut self, at: Vec3, (right, up): (Vec3, Vec3), radius: f32, half: f32, color: Paint) {
-        const SIDES: u32 = 28;
+        let sides = if radius > 11.0 { 64 } else { 28 };
         let edge = |step: u32| {
-            let (sin, cos) = (step as f32 / SIDES as f32 * TAU).sin_cos();
+            let (sin, cos) = (step as f32 / sides as f32 * TAU).sin_cos();
             let out = right * cos + up * sin;
             (at + out * (radius - half).max(0.0), at + out * (radius + half))
         };
-        for step in 0..SIDES {
+        for step in 0..sides {
             let ((a, b), (c, d)) = (edge(step), edge(step + 1));
             self.quad([a, b, d, c], (0.5, 0.5), (color, color));
         }
@@ -1286,7 +1287,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, tempest, lines): (Res<Barrage>, Res<Edges>, Res<Tempest>, Res<Lines>),
-    look: Res<look::Look>,
+    (look, set): (Res<look::Look>, Res<ViewTuning>),
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -1341,6 +1342,10 @@ pub(crate) fn draw(
                 shots::draw(&flying, &colors, view, &mut glow, &mut smoke);
             }
         }
+    }
+    if let Some(first) = sim.world.threats(PLAYER).first().filter(|first| first.committed) {
+        let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
+        shots::closing_in(middle, first.seconds.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);
     }
     for drone in &sim.world.drones {
         let velocity = vec3(drone.velocity);

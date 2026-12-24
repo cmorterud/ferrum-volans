@@ -32,7 +32,7 @@ impl Threat {
 /// Whether a word on the display tells of this weapon. A laser or a scatter gun goes off so often that the word would never
 /// go away, and nobody would read it any more: their own glow and flash have to do.
 pub(crate) fn loud(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Plasma | Weapon::Shell | Weapon::Rocket | Weapon::Fan | Weapon::Drone)
+    matches!(weapon, Weapon::Plasma | Weapon::Shell | Weapon::Rocket | Weapon::Fan | Weapon::Drone | Weapon::Greatsword)
 }
 
 /// Something heavy that is about to come for a mech, or is on its way to it.
@@ -45,7 +45,8 @@ pub struct Alarm {
 
 impl World {
     /// What a mech has to be warned of besides missiles: guns that glow for it, drones that fall into a row, needles that
-    /// open round it and a sweep of beams, and then the moment to dodge them. A [`Weapon::Fan`] is one to jump over.
+    /// open round it, a sweep of beams and a sword that is raised, and then the moment to dodge them. A [`Weapon::Fan`] is
+    /// one to jump over, and how to get out of a sword's way is in [`World::reaped_at`].
     pub fn alarm(&self, mech: usize) -> Option<Alarm> {
         let me = &self.mechs[mech];
         if !me.alive() {
@@ -63,6 +64,10 @@ impl World {
         if self.about_to_be_swept(mech) {
             return Some(Alarm { weapon: Weapon::Fan, now: true });
         }
+        let blow = self.reaped_at(mech).map(|(_, now)| Alarm { weapon: Weapon::Greatsword, now });
+        if blow.is_some_and(|blow| blow.now) {
+            return blow;
+        }
         if let Some(weapon) = self.about_to_be_shot(mech).filter(|weapon| loud(*weapon)) {
             return Some(Alarm { weapon, now: true });
         }
@@ -71,10 +76,11 @@ impl World {
         if volley == Some(crate::Volley::Flash) {
             return Some(Alarm { weapon: Weapon::Drone, now: true });
         }
-        if let Some(weapon) = self.glows_for(mech, loud) {
+        // How far a blow goes is up to the sword.
+        if let Some(weapon) = self.glows_for(mech, |weapon| loud(weapon) && weapon != Weapon::Greatsword) {
             return Some(Alarm { weapon, now: false });
         }
-        volley.map(|_| Alarm { weapon: Weapon::Drone, now: false }).or(needles)
+        blow.or(volley.map(|_| Alarm { weapon: Weapon::Drone, now: false })).or(needles)
     }
 }
 

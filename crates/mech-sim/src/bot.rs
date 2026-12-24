@@ -5,6 +5,7 @@ use crate::combat::Weapon;
 use crate::cores::CoreKind;
 use crate::duelist::Duelist;
 use crate::fencer::Fencer;
+use crate::greatsword::Vow;
 use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
@@ -290,6 +291,9 @@ impl Bot {
         // A storm has to be right among them.
         let storm = mech.loadout.weapon(Slot::RightHand) == Weapon::Sting;
         let range = if storm { fp_int(38) } else { range };
+        // And a sword a little nearer than it goes with a blow.
+        let sword = mech.loadout.weapon(Slot::RightHand) == Weapon::Greatsword;
+        let range = if sword { range.min(fp_int(55)) } else { range };
         // The flying cuts of a sword fade soon, and from this far off hardly anybody gets round them.
         let cuts = mech.loadout.weapon(Slot::RightHand) == Weapon::Crescent;
         let range = if cuts { range.min(fp_int(110)) } else { range };
@@ -297,7 +301,7 @@ impl Bot {
             self.strafe = if self.roll(100) < manner.turns { -self.strafe } else { self.strafe };
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
             // Now and then it takes to the air.
-            if self.roll(100) < manner.climbs && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
+            if !sword && self.roll(100) < manner.climbs && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
                 self.climb_ticks = 25 + self.roll(50);
             }
             // Or changes sides in a dash. Its aim suffers, so it doesn't do that all the time.
@@ -349,8 +353,8 @@ impl Bot {
             input.buttons = input.buttons.with(Buttons::JUMP);
         }
 
-        // With a storm to spend it dashes in, a little to one side.
-        let gathered = storm && mech.weapons[Slot::RightHand.mount()].wait == 0;
+        // With a storm to spend, or a sword in its hands, it dashes in, a little to one side.
+        let gathered = (storm || sword) && mech.weapons[Slot::RightHand.mount()].wait == 0;
         let idle = self.dash_left == 0 && self.dodge_rest == 0 && !mech.charging && mech.burn_ticks == 0;
         if gathered && sight && idle && far > range * 2 && mech.energy > mul(tuning.energy_max, Fp::lit("0.5")) {
             self.dash((self.strafe * 45, 127), 36);
@@ -358,7 +362,7 @@ impl Bot {
 
         // A long way off, it comes in on the afterburner.
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
-        let from_far = far > range + manner.comes_in;
+        let from_far = far > range + if sword { manner.comes_in.min(fp_int(140)) } else { manner.comes_in };
         // One launch from here is about what its engines still take.
         let ready = ready && mech.heat < Fp::lit("0.68");
         if mech.charging {
@@ -486,7 +490,7 @@ impl Bot {
         // A laser goes off so often that nobody minds every flash of one.
         let often = world.about_to_be_shot(me).is_some_and(|weapon| !loud(weapon));
         if fp_int(i32::from(self.roll(100))) < habits.dodge / if often { 2 } else { 1 } {
-            if world.about_to_be_swept(me) {
+            if world.about_to_be_swept(me) || world.reaped_at(me).is_some_and(|(stroke, now)| now && stroke.is_jumped()) {
                 // There is no way round it, only over it.
                 self.climb_ticks = self.climb_ticks.max(26);
                 return;
@@ -585,8 +589,17 @@ impl Bot {
             })
         });
         // It waits for a lock: a shot without one is a guess.
+        // What is on its shoulders is sworn off too.
+        let sworn = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
         for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
             let weapon = mech.loadout.weapon(slot);
+            if weapon == Weapon::Greatsword {
+                self.wield(world, me, slot, far, habits, input);
+                continue;
+            }
+            if sworn {
+                continue;
+            }
             let slow = match weapon {
                 Weapon::Missile | Weapon::Rocket | Weapon::Mortar => 3,
                 Weapon::Plasma | Weapon::Rotary | Weapon::Fan | Weapon::Drone => 2,
@@ -662,6 +675,41 @@ impl Bot {
     }
 }
 
+impl Bot {
+    /// Which of the two blows of a greatsword reaches whoever it is after, if either does and it is time for one.
+    fn wield(&mut self, world: &World, me: usize, slot: Slot, far: Fp, habits: &Habits, input: &mut Input) {
+        let mech = &world.mechs[me];
+        let ready = [Slot::RightHand, Slot::LeftHand].iter().all(|slot| {
+            let mount = &mech.weapons[slot.mount()];
+            mount.wait == 0 && mount.windup == 0 && mount.left == 0
+        });
+        // Both hands are on it, and the right one decides. It doesn't take a lock to swing it.
+        let Some(target) = mech.lock_target.filter(|_| slot == Slot::RightHand && ready) else { return };
+        let up = world.unit(usize::from(target)).position.y - mech.position.y;
+        let own = world.rig(me).weapons[slot.mount()];
+        // Most of those it goes for back away meanwhile.
+        let comes = mul(own.sword_speed, own.sword_lunge) + own.sword_reach / 3;
+        let sealed = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
+        let first = far < comes;
+        // What goes along the ground takes somebody who stands on it, at either end.
+        let second = (up < 9 && mech.grounded || up < 24 && far < 60)
+            && far < if sealed { fp_int(48) } else { own.sword_rift_reach * 9 / 10 };
+        if !first && !second {
+            return;
+        }
+        let hand = Slot::RightHand.mount();
+        if self.patience[hand] > 0 {
+            self.patience[hand] -= 1;
+        } else if self.gap == 0 && self.lull == 0 {
+            let first = first && !(second && self.roll(100) < 45);
+            let slot = if first { Slot::RightHand } else { Slot::LeftHand };
+            input.buttons = input.buttons.with(slot.button());
+            self.gap = habits.gap;
+            self.patience[hand] = self.roll(habits.wait.saturating_add(1));
+        }
+    }
+}
+
 /// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.
 fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
     if world.arena.melts.is_empty() {
@@ -712,6 +760,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.is_hooked(me)
         || world.about_to_be_volleyed(me)
         || world.is_ringed(me)
+        || world.reaped_at(me).is_some_and(|(_, now)| now)
         || world.about_to_be_shot(me).is_some()
         || world.about_to_be_swept(me)
         || world.projectiles.iter().any(|projectile| {

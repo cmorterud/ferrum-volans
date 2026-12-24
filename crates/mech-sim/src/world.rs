@@ -14,6 +14,7 @@ use crate::flares::Flare;
 use crate::gale::{self, WreckKind};
 use crate::giant::Giant;
 use crate::great_shot;
+use crate::greatsword::Stroke;
 use crate::harpoon::Line;
 use crate::holes::Ruins;
 use crate::lanes::Ride;
@@ -180,6 +181,21 @@ pub enum EventKind {
     Leapt {
         direction: Vec3Fp,
     },
+    /// The sword that this mech had raised is on its way, and its mech with it.
+    Lunges {
+        stroke: Stroke,
+        direction: Vec3Fp,
+    },
+    /// And now it has struck whatever was within reach of the middle of its mech.
+    Reaped {
+        stroke: Stroke,
+        at: Vec3Fp,
+        direction: Vec3Fp,
+        reach: Fp,
+    },
+    /// The seals on this mech's sword burst, and then it has drawn it.
+    SealsBroke,
+    SwordDrawn,
     /// One of its cables struck a foe there, or a shot in the air.
     Stung {
         to: Vec3Fp,
@@ -665,6 +681,7 @@ impl World {
             "harpoon" => carried(Weapon::Harpoon),
             "lure" => carried(Weapon::Lure),
             "quill" => carried(Weapon::Quill),
+            "sword" => carried(Weapon::Greatsword),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),

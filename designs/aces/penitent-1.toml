@@ -1,0 +1,30 @@
+# The coat is still whole, and so is every seal on the sword. It walks.
+name = "Contrition"
+
+[parts]
+head = "cowl"
+torso = "sackcloth"
+arms = "penance"
+legs = "pilgrim"
+engines = "censer"
+right_hand = "vow"
+shoulders = "litany"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#2c211c"
+accent = "#4a2f22"
+bone = "#9a917e"
+sensor = "#ff7a30"
+flame = "#ff5a1c"
+shots = "#ff6a20"
+wear = 0.45
+weather = "dry"
+finish = "satin"
+
+[marks]
+name = "Penitent"
+number = 1
+color = "#9a917e"

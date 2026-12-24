@@ -152,6 +152,21 @@ fn volans() -> Loadout {
     ])
 }
 
+/// As in designs/penitent.toml.
+fn penitent() -> Loadout {
+    made_of(&[
+        (Slot::Head, "cowl"),
+        (Slot::Torso, "sackcloth"),
+        (Slot::Arms, "penance"),
+        (Slot::Legs, "pilgrim"),
+        (Slot::Engines, "censer"),
+        (Slot::RightHand, "vow"),
+        (Slot::Shoulders, "litany"),
+        (Slot::Fitting1, "spare_tank"),
+        (Slot::Fitting2, "gyros"),
+    ])
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -215,6 +230,7 @@ fn every_item_is_sound() {
                     Weapon::Harpoon => "harpoon_",
                     Weapon::Lure => "lure_",
                     Weapon::Quill => "quill_",
+                    Weapon::Greatsword => "sword_",
                     Weapon::Mortar => "mortar_",
                     Weapon::Spear => "reprisal_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",
@@ -503,6 +519,7 @@ fn balance_table() {
             ("(fiddler)", fiddler()),
             ("(wrecklight)", wrecklight()),
             ("(volans)", volans()),
+            ("(penitent)", penitent()),
         ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))

@@ -4,6 +4,8 @@
 //! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
 //! `shot wrecklight` has `-bare`, without its cloak.
 //! `shot volans` has its spines shut; `-open` has them open and lit, `-flying` as it goes, and `-behind` or `-left` may follow.
+//! `shot penitent` has its sword drawn, `-sealed` on its back, and `-draws30` so many percent on the way. `-sweep`, `-cleave`,
+//! `-hook` and `-slam` are its blows, with how far they are in percent up to 400, such as `-sweep320`.
 //! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
 //! do then, and `-behind` or `-left` after any of those.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
@@ -12,6 +14,7 @@ use bevy::prelude::*;
 use mech_art::{
     blade::Swing,
     extras::{Cloak, Extras},
+    greatsword::Bout,
     kit::{Kit, ZONES, Zone},
     marks::Marks,
     mech::{Drive, Mech},
@@ -177,6 +180,27 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "penitent" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0252, 0.0152, 0.0116),
+                accent: Vec3::new(0.0685, 0.0284, 0.016),
+                bone: Vec3::new(0.323, 0.283, 0.209),
+                sensor: Vec3::new(8.0, 1.56, 0.34),
+                wear: 0.45,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "cowl",
+                torso: "sackcloth",
+                arms: "penance",
+                legs: "pilgrim",
+                engines: "censer",
+                right_hand: "vow",
+                left_hand: "vow",
+                shoulders: "litany",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
         "moving" => {
             let kit = Kit {
                 head: "lookout",
@@ -236,6 +260,27 @@ pub fn pose(name: &str, m: &mut Mech) {
         } else if name.contains("-flying") {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
             m.drive = Drive { launch: 1.0, thrust: 1.3, heat: 0.7, fins: 0.4, sweep: 48.0, ..default() };
+        }
+    }
+    if let Some(does) = name.strip_prefix("penitent") {
+        let part = does.split('-').find_map(|word| word.trim_start_matches(char::is_alphabetic).parse::<f32>().ok());
+        let part = part.unwrap_or(150.0) / 100.0;
+        let is = |what: &str| does.contains(what);
+        m.drive = Drive { heat: 0.25, glow: 0.35, ..default() };
+        m.drive.bout = match () {
+            _ if is("-sweep") => Bout::Sweep(part),
+            _ if is("-cleave") => Bout::Cleave(part),
+            _ if is("-hook") => Bout::Hook(part),
+            _ if is("-slam") => Bout::Slam(part),
+            _ => Bout::Rest,
+        };
+        m.drive.vow = if is("-draws") { 1.0 - part } else { f32::from(is("-sealed") || is("-hook") || is("-slam")) };
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, part);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }
     }
     if name.starts_with("moving") {

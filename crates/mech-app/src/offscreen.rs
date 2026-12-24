@@ -43,13 +43,12 @@ pub fn engine(options: &Options, window: Window) -> PluginGroupBuilder {
 }
 
 /// Bevy keeps three quarters of the processor free for the frames being drawn while it loads. There is nothing
-/// to play until that is done, so here loading may use all of it. In a fight these threads sleep.
+/// to play until that is done, so here loading may use nearly all of it. Two cores are left for the flight that is
+/// shown meanwhile, where there are enough. In a fight these threads sleep.
 fn threads(cores: usize) -> TaskPoolOptions {
-    let all = |usual: TaskPoolThreadAssignmentPolicy| TaskPoolThreadAssignmentPolicy {
-        min_threads: cores,
-        max_threads: cores,
-        ..usual
-    };
+    let most = if cores >= 6 { cores - 2 } else { cores };
+    let all =
+        |usual: TaskPoolThreadAssignmentPolicy| TaskPoolThreadAssignmentPolicy { min_threads: most, max_threads: most, ..usual };
     let usual = TaskPoolOptions::default();
     // As many as Bevy would leave for the frames themselves.
     let quarter = (cores as f32 * 0.25).round().clamp(1.0, 4.0) as usize;

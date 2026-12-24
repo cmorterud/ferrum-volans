@@ -6,29 +6,39 @@
 
 use crate::{
     fx::Dice,
+    models::Workshop,
     shape::{Shape, Touch},
 };
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use std::sync::{Arc, OnceLock};
 
 /// The most a face is set back.
 const DEEP: f32 = 3.0;
 
 /// The surface of a block as it is drawn. The box that things collide with stands out from it.
 #[derive(Component)]
-pub struct Face(Shape);
+pub struct Face(Arc<OnceLock<Shape>>);
 
 impl Face {
-    pub fn new(mesh: &Mesh) -> Self {
-        Self(Shape::new(std::iter::once(mesh)))
+    /// A block that is made beside the game like [`Workshop::later`], and its surface.
+    pub fn carve(workshop: &mut Workshop, make: impl FnOnce() -> Mesh + Send + 'static) -> (Handle<Mesh>, Self) {
+        let face = Arc::new(OnceLock::new());
+        let shape = face.clone();
+        let mesh = workshop.later(move || {
+            let mesh = make();
+            shape.get_or_init(|| Shape::new(std::iter::once(&mesh)));
+            mesh
+        });
+        (mesh, Self(face))
     }
 
     /// Where a line in the world from `from` along `way` first meets it, no further than `far`.
     pub fn first_touch(&self, stand: &GlobalTransform, from: Vec3, way: Vec3, far: f32) -> Option<Touch> {
         let back = stand.affine().inverse();
         let (start, end) = (back.transform_point3(from), back.transform_point3(from + way * far));
-        let touch = self.0.first_touch(start, (end - start).try_normalize()?, start.distance(end), 0.0)?;
+        let touch = self.0.get()?.first_touch(start, (end - start).try_normalize()?, start.distance(end), 0.0)?;
         let at = stand.transform_point(touch.at);
         // A stretched thing's directions out of it stretch the other way.
         let out = back.matrix3.transpose().mul_vec3(touch.out).normalize_or(-way);
@@ -413,7 +423,7 @@ mod tests {
     #[test]
     fn a_shot_at_a_turned_and_stretched_block_lands_on_what_is_drawn() {
         let size = Vec3::new(30.0, 40.0, 20.0);
-        let face = Face::new(&block(size, 5, 5.0));
+        let face = Face(Arc::new(Shape::new(std::iter::once(&block(size, 5, 5.0))).into()));
         let turned = Transform::from_xyz(100.0, 0.0, -50.0).with_rotation(Quat::from_rotation_y(1.2));
         let stand = GlobalTransform::from(turned.with_scale(Vec3::new(1.0, 1.5, 2.0)));
         let side = turned.rotation * Vec3::Z;

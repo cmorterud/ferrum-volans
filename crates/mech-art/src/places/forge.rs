@@ -578,7 +578,7 @@ impl Site<'_, '_, '_, '_> {
 /// Moves the wave and everything else that burns to where the pour has come.
 pub fn burn(
     pour: Option<Res<Pour>>,
-    camera: Single<&Transform, With<Camera3d>>,
+    camera: Single<&Transform, crate::voyage::Main>,
     mut channels: Query<&mut MeshTag, (With<Channels>, Without<Flame>, Without<Burner>)>,
     mut stream: Query<&mut Transform, (With<Stream>, Without<Camera3d>)>,
     mut flames: Query<(&Flame, &mut Transform, &mut MeshTag, &mut Visibility), (Without<Camera3d>, Without<Stream>)>,

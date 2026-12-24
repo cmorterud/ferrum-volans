@@ -11,6 +11,7 @@ use crate::mech::{Drive, Mech, Piece};
 use crate::moving::{self, Coat, SCALES};
 use crate::places::Own;
 use crate::scars::Scars;
+use crate::severed;
 use crate::shadows::Shapes;
 use crate::shape::Shape;
 use crate::sky::{self, SkyImages};
@@ -27,6 +28,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Where the pieces of the blade are among the files of mechs.
 const BLADE: usize = 4;
@@ -55,6 +57,12 @@ pub struct Models {
     stencils: Option<Stencils>,
     emblems: Option<Handle<Image>>,
     work: Option<Work>,
+    /// Meshes that are still being worked out, see [`Workshop::later`].
+    making: Vec<(AssetId<Mesh>, Task<Mesh>)>,
+    /// Some of what was put up doesn't have what casts its shadow yet.
+    pub(crate) shaping: bool,
+    /// Something is being watched meanwhile that must not stutter, so no frame is given much to do.
+    pub gently: bool,
     /// Made as they are first needed, and then shared, so that things of one kind draw together.
     paints: HashMap<String, Handle<ColonyMaterial>>,
     /// The meshes of each thing in a file, with the names of their materials, after those
@@ -107,9 +115,19 @@ struct Planned {
 
 /// Slow preparation, done beside the game rather than in the middle of a frame.
 struct Work {
+    /// Whose meshes these are.
+    files: Vec<AssetId<Gltf>>,
     meshes: Vec<(AssetId<Mesh>, Task<Mesh>)>,
+    /// Those that nobody has begun on yet, and the others.
+    plain: Vec<Handle<Image>>,
     images: Vec<(AssetId<Image>, Task<Image>)>,
 }
+
+/// How many bytes one frame may send to the graphics card while something is being watched. The first thing always goes.
+const GENTLE: usize = 24 << 20;
+
+/// How long one frame works on the same thing then, or on one piece of it if that takes longer.
+pub(crate) const BETWEEN_FRAMES: Duration = Duration::from_millis(4);
 
 impl Models {
     /// Small pictures of all the emblems, each where [`marks::Emblem::icon`] says.
@@ -121,14 +139,24 @@ impl Models {
         self.ready
     }
 
+    /// Whether everything that was put up is there to be drawn, too.
+    pub fn is_made(&self) -> bool {
+        self.making.is_empty() && !self.shaping
+    }
+
+    pub(crate) fn is_making(&self, mesh: AssetId<Mesh>) -> bool {
+        self.making.iter().any(|(making, _)| *making == mesh)
+    }
+
     /// Whether a mech of this kit can be put together. If not, what it takes is loaded beside the game, so ask
     /// again. Ask early for a mech that comes in the middle of a fight.
     pub fn fetch(&mut self, assets: &AssetServer, kit: &Kit) -> bool {
         let mut here = true;
         for index in kit.apart() {
             let file = self.apart[index].get_or_insert_with(|| assets.load(format!("{ROOT}/models/{}.glb", kit::APART[index].0)));
-            // What has begun to be prepared is only done once all of the work is.
-            here &= self.work.is_none() && self.prepared.contains(&file.id());
+            // What has begun to be prepared is only done once all of that work is.
+            let busy = self.work.as_ref().is_some_and(|work| work.files.contains(&file.id()));
+            here &= !busy && self.prepared.contains(&file.id());
         }
         here
     }
@@ -150,6 +178,7 @@ impl Models {
             self.built.retain(|_, (file, _)| *file != last.id());
         }
         self.repainted.clear();
+        self.making.clear();
         // Work that has begun goes on, because most of it is on what every place needs.
         self.textures.owned = own.pictures.into_iter().collect();
         (self.place, self.pictures, self.ready) = (own.models, false, false);
@@ -176,6 +205,9 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         stencils: None,
         emblems: None,
         work: None,
+        making: Vec::new(),
+        shaping: false,
+        gently: false,
         paints: HashMap::default(),
         built: HashMap::default(),
         painted: HashMap::default(),
@@ -201,6 +233,10 @@ pub fn prepare(
     mut images: ResMut<Assets<Image>>,
 ) {
     let (Some(mut models), Some(mut sky)) = (models, sky) else { return };
+    let most = if models.gently { GENTLE } else { usize::MAX };
+    if !models.making.is_empty() {
+        take_finished(&mut models.making, &mut meshes, most, size_of_mesh);
+    }
     if models.is_idle() {
         return;
     }
@@ -253,23 +289,26 @@ pub fn prepare(
             }
         }
         let meshes = work;
-        let images = textures.iter().filter_map(|h| {
-            let mut image = images.get(h)?.clone();
-            let task = pool.spawn(async move {
-                sky::add_mips(&mut image);
-                image
-            });
-            Some((h.id(), task))
-        });
-        let images = images.collect();
-        models.work = Some(Work { meshes, images });
-        models.prepared.extend(ids);
+        // Most of them have theirs since another place.
+        let plain = textures.into_iter().filter(|h| images.get(h).is_some_and(sky::needs_mips)).collect();
+        models.prepared.extend(&ids);
+        models.work = Some(Work { files: ids, meshes, plain, images: Vec::new() });
         models.pictures = true;
         return;
     };
-    take_finished(&mut work.meshes, &mut meshes);
-    take_finished(&mut work.images, &mut images);
-    if work.meshes.is_empty() && work.images.is_empty() {
+    // Even copying one takes a moment.
+    let some = if models.gently { work.plain.len().min(1) } else { work.plain.len() };
+    work.images.extend(work.plain.drain(..some).filter_map(|h| {
+        let mut image = images.get(&h)?.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move {
+            sky::add_mips(&mut image);
+            image
+        });
+        Some((h.id(), task))
+    }));
+    take_finished(&mut work.meshes, &mut meshes, most, size_of_mesh);
+    take_finished(&mut work.images, &mut images, most, |image| image.data.as_ref().map_or(0, Vec::len));
+    if work.meshes.is_empty() && work.plain.is_empty() && work.images.is_empty() {
         models.work = None;
         // The fight may have gone to another place meanwhile, whose own models are then next.
         models.ready = models.pictures && models.place.iter().all(|own| models.prepared.contains(&own.id()));
@@ -357,9 +396,24 @@ fn join(pieces: &mut Vec<(Handle<Mesh>, String)>, alike: Alike, meshes: &mut Ass
     made
 }
 
-fn take_finished<A: Asset>(waiting: &mut Vec<(AssetId<A>, Task<A>)>, assets: &mut Assets<A>) {
+fn size_of_mesh(mesh: &Mesh) -> usize {
+    mesh.get_vertex_buffer_size() + mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len)
+}
+
+/// Takes what is done, but no more once it has taken `most` bytes.
+fn take_finished<A: Asset>(
+    waiting: &mut Vec<(AssetId<A>, Task<A>)>,
+    assets: &mut Assets<A>,
+    most: usize,
+    size: impl Fn(&A) -> usize,
+) {
+    let mut taken = 0;
     waiting.retain_mut(|(id, task)| {
+        if taken >= most {
+            return true;
+        }
         let Some(done) = block_on(poll_once(task)) else { return true };
+        taken += size(&done);
         let _ = assets.insert(*id, done);
         false
     });
@@ -378,6 +432,16 @@ pub struct Workshop<'w> {
     battle: ResMut<'w, Assets<BattleMaterial>>,
     pub scars: ResMut<'w, Scars>,
     shadows: ResMut<'w, Shapes>,
+}
+
+impl Workshop<'_> {
+    /// A mesh that takes long to work out. That is done beside the game, and [`Models::is_made`] says when all of these
+    /// are there.
+    pub fn later(&mut self, make: impl FnOnce() -> Mesh + Send + 'static) -> Handle<Mesh> {
+        let mesh = self.meshes.reserve_handle();
+        self.models.making.push((mesh.id(), AsyncComputeTaskPool::get().spawn(async move { make() })));
+        mesh
+    }
 }
 
 /// A piece of a mech, and about what color it is from afar.
@@ -504,7 +568,12 @@ impl Workshop<'_> {
     ) -> Entity {
         let worn = (*kit, *liveries, marks.clone(), *extras);
         let known = self.models.foreseen.iter().find(|(known, _)| *known == worn).map(|(_, plan)| plan.clone());
-        let plan = known.unwrap_or_else(|| Arc::new(self.plan(&worn)));
+        let plan = known.unwrap_or_else(|| {
+            // Somebody else may be the same.
+            let plan = Arc::new(self.plan(&worn));
+            self.models.foreseen.push((worn, plan.clone()));
+            plan
+        });
         let owner = commands.spawn((Transform::default(), Visibility::default(), ChildOf(parent))).id();
         let mut mech = plan.mech.clone();
         for part in &plan.parts {
@@ -566,16 +635,49 @@ impl Workshop<'_> {
                 }
                 None => Arc::new(self.plan(worn)),
             };
-            for part in &plan.parts {
-                let casts = part.drawn.iter().filter(|(_, _, is_marking)| !is_marking);
-                let mut casts: Vec<_> = casts.map(|(mesh, ..)| mesh.id()).collect();
-                casts.sort_unstable();
-                self.shadows.of(&casts, &mut self.meshes);
-            }
+            plan.parts.iter().for_each(|part| self.simplify(part));
             foreseen.push((worn.clone(), plan));
         }
         self.models.foreseen = foreseen;
         late == 0
+    }
+
+    /// Works that out and says whether that was all of it. While something is being watched it only does a little, about
+    /// as much as fits between two frames. Those whose models are still being loaded don't count.
+    pub fn foresee_some(&mut self, wanted: &[Worn]) -> bool {
+        let (since, gently) = (severed::stopwatch(), self.models.gently);
+        for worn in wanted {
+            if !self.fetch(&worn.0) {
+                continue;
+            }
+            let known = |(known, _): &&(Worn, Arc<Plan>)| known == worn || only_won_more(known, worn);
+            let plan = match self.models.foreseen.iter().find(known) {
+                Some((_, plan)) => plan.clone(),
+                None => {
+                    let plan = Arc::new(self.plan(worn));
+                    self.models.foreseen.push((worn.clone(), plan.clone()));
+                    if gently {
+                        return false;
+                    }
+                    plan
+                }
+            };
+            for part in &plan.parts {
+                self.simplify(part);
+                if gently && since.elapsed() > BETWEEN_FRAMES {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Works out what casts the shadow of a part, unless that is known.
+    fn simplify(&mut self, part: &Planned) {
+        let casts = part.drawn.iter().filter(|(_, _, is_marking)| !is_marking);
+        let mut casts: Vec<_> = casts.map(|(mesh, ..)| mesh.id()).collect();
+        casts.sort_unstable();
+        self.shadows.of(&casts, &mut self.meshes);
     }
 
     /// Puts other markings on a mech that has the same ones otherwise. Whoever wears it shows them a few frames later.

@@ -29,6 +29,12 @@ impl Threat {
     }
 }
 
+/// Whether a word on the display tells of this weapon. A laser or a scatter gun goes off so often that the word would never
+/// go away, and nobody would read it any more: their own glow and flash have to do.
+pub(crate) fn loud(weapon: Weapon) -> bool {
+    matches!(weapon, Weapon::Plasma | Weapon::Shell | Weapon::Rocket | Weapon::Fan | Weapon::Drone)
+}
+
 /// Something heavy that is about to come for a mech, or is on its way to it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Alarm {
@@ -38,8 +44,8 @@ pub struct Alarm {
 }
 
 impl World {
-    /// What a mech has to be warned of besides missiles: plasma that gathers for it, drones that fall into a row
-    /// and needles that open round it, and then the moment to dodge them.
+    /// What a mech has to be warned of besides missiles: guns that glow for it, drones that fall into a row, needles that
+    /// open round it and a sweep of beams, and then the moment to dodge them. A [`Weapon::Fan`] is one to jump over.
     pub fn alarm(&self, mech: usize) -> Option<Alarm> {
         let me = &self.mechs[mech];
         if !me.alive() {
@@ -50,23 +56,23 @@ impl World {
         if needles.is_some_and(|needles| needles.now) {
             return needles;
         }
-        let coming = |shot: &&Projectile| {
-            matches!(shot.weapon, Weapon::Plasma | Weapon::Drone) && self.on_course(shot, mech).is_some_and(|left| left < SOON)
-        };
+        let coming = |shot: &&Projectile| loud(shot.weapon) && self.on_course(shot, mech).is_some_and(|left| left < SOON);
         if let Some(shot) = self.projectiles.iter().find(coming) {
             return Some(Alarm { weapon: shot.weapon, now: true });
+        }
+        if self.about_to_be_swept(mech) {
+            return Some(Alarm { weapon: Weapon::Fan, now: true });
+        }
+        if let Some(weapon) = self.about_to_be_shot(mech).filter(|weapon| loud(*weapon)) {
+            return Some(Alarm { weapon, now: true });
         }
         let pack = self.drones.iter().filter(|drone| drone.target == target && self.side(usize::from(drone.owner)) != side);
         let volley = pack.filter_map(|drone| self.volley(drone)).max_by_key(|volley| *volley == crate::Volley::Flash);
         if volley == Some(crate::Volley::Flash) {
             return Some(Alarm { weapon: Weapon::Drone, now: true });
         }
-        let gathers = self.mechs.iter().enumerate().any(|(index, other)| {
-            let winds = |slot: Slot| other.loadout.weapon(slot) == Weapon::Plasma && other.weapons[slot.mount()].windup > 0;
-            self.side(index) != side && other.alive() && other.lock_target == target && Slot::MOUNTS.into_iter().any(winds)
-        });
-        if gathers {
-            return Some(Alarm { weapon: Weapon::Plasma, now: false });
+        if let Some(weapon) = self.glows_for(mech, loud) {
+            return Some(Alarm { weapon, now: false });
         }
         volley.map(|_| Alarm { weapon: Weapon::Drone, now: false }).or(needles)
     }
@@ -76,7 +82,8 @@ impl crate::Mech {
     /// Whether one of its weapons glows that will hurt a lot in a moment.
     fn winds_up_heavy(&self) -> bool {
         Slot::MOUNTS.into_iter().any(|slot| match self.loadout.weapon(slot) {
-            Weapon::Cannon | Weapon::Plasma | Weapon::Beam | Weapon::Rail | Weapon::Fan => self.weapons[slot.mount()].windup > 0,
+            Weapon::Cannon | Weapon::Plasma | Weapon::Shell | Weapon::Scatter => self.weapons[slot.mount()].windup > 0,
+            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan => self.weapons[slot.mount()].windup > 0,
             // It may stay wound for as long as it likes, and only what comes after that counts.
             Weapon::Coil => self.beam.is_some() && !self.winds() && self.weapons[slot.mount()].windup > 0,
             _ => false,

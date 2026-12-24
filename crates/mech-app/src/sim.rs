@@ -79,6 +79,15 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
+    /// A mission by its name, or a duel in an arena, or a battle there if `-battle` follows.
+    pub fn at(name: &str) -> Option<(Place, Self)> {
+        if let Some(kind) = MissionKind::named(name) {
+            return Some((kind.place(), Self::Mission(kind)));
+        }
+        let (name, fight) = name.strip_suffix("-battle").map_or((name, Self::Duel), |name| (name, Self::BATTLE));
+        Place::named(name).map(|place| (place, fight)).filter(|(place, fight)| fight.fits(*place))
+    }
+
     /// Whether there is a level to pick for it.
     pub fn has_levels(self) -> bool {
         matches!(self, Self::Duel | Self::Battle { .. })
@@ -306,6 +315,20 @@ impl Sim {
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts).at(self.level).against(ace, beaten.unwrap_or(0));
     }
 
+    /// The player and whoever is on their side come in flying, for a fight that they were just seen on the way to. Not
+    /// if an ace is about to be looked at instead.
+    pub fn fly_in(&mut self) {
+        // The clock only stops after the frame in which a fight was put behind the flight.
+        if self.world.tick > 0 {
+            self.restart();
+        }
+        if self.watching().is_none() {
+            let ours: Vec<usize> = (0..self.world.mechs.len()).filter(|mech| self.team(*mech) != Team::Foe).collect();
+            self.world.fly_in(&ours);
+            self.before.clone_from(&self.world.mechs);
+        }
+    }
+
     /// Whether it was lost with a goal behind the player to go on from.
     pub fn can_go_on(&self) -> bool {
         self.kept.is_some() && self.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Lost))
@@ -531,6 +554,27 @@ mod tests {
         assert!(!sim.refit(&[Loadout::default(), kestrel]), "the mech nobody drives doesn't count");
         assert!(sim.refit(&[kestrel, kestrel]) && sim.alone());
         assert_eq!(sim.player().loadout, kestrel);
+    }
+
+    #[test]
+    fn whoever_was_seen_on_the_way_comes_in_flying_even_if_the_clock_ran_on_for_a_moment() {
+        let mut app = App::new();
+        app.insert_resource(Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]))
+            .init_resource::<Controls>()
+            .add_message::<Happened>()
+            .add_systems(Update, step);
+        app.update();
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.fly_in();
+        for mech in 0..sim.world.mechs.len() {
+            let foe = sim.team(mech) == Team::Foe;
+            assert_eq!(sim.world.mechs[mech].grounded, foe, "{mech}");
+            assert_eq!(sim.before[mech].position, sim.world.mechs[mech].position, "{mech} must not be drawn on its way there");
+        }
+        // Whoever has come to look at an ace stands there and watches.
+        let mut sim = Sim::new(default(), Fight::Duel, default(), &[default(); 2]).against(Some(Ace::Marrow), 0);
+        sim.fly_in();
+        assert!(sim.watching().is_some() && sim.player().grounded);
     }
 
     #[test]

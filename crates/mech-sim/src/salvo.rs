@@ -49,9 +49,8 @@ impl World {
     /// All of them together, each a little off the line.
     pub(crate) fn launch_slugs(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];
-        self.mechs[index].weapons[slot.mount()].left -= 1;
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
-        let way = self.aim(index, from, tuning.scatter_speed);
+        let way = self.sighted(index, slot, from, tuning.scatter_speed);
         // Evenly over a disc, each a golden angle on from the last, and turned a little further with every shot.
         let slugs = tuning.scatter_slugs.to_num::<i32>();
         let (right, up) = across(way);
@@ -66,7 +65,7 @@ impl World {
         self.kick(index, way, tuning.scatter_recoil);
     }
 
-    /// One of the volley, from one side's rack and then the other's. Each goes where the aim is by then.
+    /// One of the volley, from one side's rack and then the other's. Each goes for the same place, a little off.
     pub(crate) fn launch_rocket(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];
         let mech = &mut self.mechs[index];
@@ -78,7 +77,7 @@ impl World {
         let from = self.clear_of_walls(index, rack);
         // Shaken up, so that two in a row have nothing to do with each other.
         let dice = (self.next_id ^ self.next_id >> 4).wrapping_mul(2_246_822_519);
-        let way = stray(self.aim(index, from, tuning.volley_speed), tuning.volley_spread, dice ^ dice >> 15);
+        let way = stray(self.sighted(index, slot, from, tuning.volley_speed), tuning.volley_spread, dice ^ dice >> 15);
         self.launch(index, slot, from, way.scaled(tuning.volley_speed));
     }
 

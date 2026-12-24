@@ -152,6 +152,8 @@ pub fn build(mut commands: Commands, pictures: Res<Pictures>) {
 struct Shows {
     page: Page,
     home: Page,
+    /// The way to the fight is what there is to see, and whether it may be cut short.
+    flies: Option<bool>,
     row: usize,
     place: Place,
     fight: Fight,
@@ -200,6 +202,7 @@ fn draw(
     let now = menu.page.filter(|_| !editor.is_open()).map(|page| Shows {
         page,
         home: menu.home,
+        flies: (page == Page::Starting && menu.flying).then(|| menu.is_live()),
         row: menu.row,
         place: menu.place,
         fight: menu.fight,
@@ -231,7 +234,7 @@ fn draw(
         padding: UiRect::axes(px(MARGIN), px(58)),
         ..default()
     };
-    commands.spawn((Shown, Cover, GlobalZIndex(3), whole, shade(shows.page))).with_children(|page| {
+    commands.spawn((Shown, Cover, GlobalZIndex(3), whole, shade(&shows))).with_children(|page| {
         let letters = &*letters;
         match shows.page {
             Page::Title => title(page, letters, &shows),
@@ -246,7 +249,7 @@ fn draw(
 }
 
 /// Darkens the picture where the words are, and leaves the rest of it alone.
-fn shade(page: Page) -> BackgroundGradient {
+fn shade(shows: &Shows) -> BackgroundGradient {
     let dark = |alpha: f32| DARK.with_alpha(alpha);
     let left = |most: f32, until: f32| {
         let stops = vec![
@@ -264,7 +267,9 @@ fn shade(page: Page) -> BackgroundGradient {
         ];
         Gradient::from(LinearGradient::to_top(stops))
     };
-    BackgroundGradient(match page {
+    BackgroundGradient(match shows.page {
+        // That is to be seen, so no darker than the words need it.
+        Page::Starting if shows.flies.is_some() => vec![up(0.62, 34.0)],
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 90.0)],
         Page::Keys => vec![left(0.95, 160.0)],
@@ -750,6 +755,15 @@ fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         _ => (shown.name, shown.about),
     };
     page.spawn(Node::default());
+    if let Some(ready) = shows.flies {
+        page.spawn(column(10.0)).with_children(|low| {
+            low.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(76.0)));
+            low.spawn((words(about, BONE.with_alpha(0.86), 0.05), letters.plain(22.0)));
+            let hint = if ready { ("Press any key to go in now", BONE.with_alpha(0.7)) } else { ("On the way", FAINT) };
+            low.spawn((words(hint.0, hint.1, 0.1), letters.plain(18.0)));
+        });
+        return;
+    }
     page.spawn(column(12.0)).with_children(|low| {
         low.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(118.0)));
         let narrow = Node { max_width: px(620), ..default() };
@@ -980,6 +994,7 @@ mod tests {
         let shows = |page| Shows {
             page,
             home: Page::Title,
+            flies: None,
             row: 0,
             place: Place::Colony,
             fight: Fight::Duel,

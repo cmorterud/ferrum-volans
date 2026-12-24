@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::controls::Controls;
+use crate::dust::Dust;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, Shown, Sim, step, vec3};
 use bevy::prelude::*;
@@ -83,13 +84,19 @@ struct Smokes {
     bursts: f32,
     /// Those that wait for their turn once it goes up: where, how large and when.
     waiting: Vec<(Vec3, f32, f32)>,
-    dice: Dice,
+    dust: Dust,
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Stride>()
         .init_resource::<Walk>()
-        .insert_resource(Smokes { funnels: 0.0, keel: 0.0, bursts: 0.0, waiting: Vec::new(), dice: Dice(83) })
+        .insert_resource(Smokes {
+            funnels: 0.0,
+            keel: 0.0,
+            bursts: 0.0,
+            waiting: Vec::new(),
+            dust: Dust { tint: DUST, dice: Dice(83) },
+        })
         .add_systems(FixedUpdate, record.after(step))
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects).before(Draw::Camera))
         .add_systems(Update, look_back.before(Draw::Camera))
@@ -293,77 +300,22 @@ pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
 }
 
 impl Smokes {
-    fn dust(&mut self, fx: &mut Fx, at: Vec3, velocity: Vec3, size: Vec2, life: f32, drag: f32) {
-        let shade = self.dice.range(0.75, 1.15);
-        fx.puff(Puff {
-            kind: Kind::Smoke,
-            born: fx.now,
-            life: life * self.dice.range(0.8, 1.2),
-            at,
-            velocity,
-            drag,
-            size: size * self.dice.range(0.8, 1.2),
-            color: DUST * shade,
-            hide: 0.62,
-            seed: self.dice.unit(),
-            weight: 0.0,
-        });
-    }
-
-    fn debris(&mut self, fx: &Fx, loose: &mut Loose, at: Vec3, count: u32, speed: f32, size: f32) {
-        for _ in 0..count {
-            let turn = self.dice.range(0.0, TAU);
-            let out = Vec3::new(turn.cos(), self.dice.range(0.7, 1.8), turn.sin());
-            let away = out * speed * self.dice.range(0.5, 1.0);
-            loose.throw(Thing::Chunk, at + out * 12.0, away, size * self.dice.range(0.5, 1.3), false, fx.now);
-        }
-    }
-
     /// The ring that runs out over the ground, as fast as the one that hurts, and what stands up in its middle.
     fn step(&mut self, fx: &mut Fx, loose: &mut Loose, at: Vec3, reach: f32) {
         const SPEED: f32 = 105.0;
         for index in 0..44 {
-            let turn = (index as f32 + self.dice.range(-0.3, 0.3)) / 44.0 * TAU;
+            let turn = (index as f32 + self.dust.dice.range(-0.3, 0.3)) / 44.0 * TAU;
             let out = Vec3::new(turn.cos(), 0.0, turn.sin());
             let life = (reach - 24.0) / SPEED;
-            self.dust(fx, at + out * 24.0 + Vec3::Y * 3.0, out * SPEED + Vec3::Y * 2.0, Vec2::new(8.0, 17.0), life, 0.0);
+            self.dust.puff(fx, at + out * 24.0 + Vec3::Y * 3.0, out * SPEED + Vec3::Y * 2.0, Vec2::new(8.0, 17.0), life, 0.0);
         }
         for _ in 0..26 {
-            let turn = self.dice.range(0.0, TAU);
+            let turn = self.dust.dice.range(0.0, TAU);
             let out = Vec3::new(turn.cos(), 0.0, turn.sin());
-            let velocity = out * self.dice.range(26.0, 74.0) + Vec3::Y * self.dice.range(8.0, 44.0);
-            self.dust(fx, at + out * 34.0 + Vec3::Y * 4.0, velocity, Vec2::new(13.0, 40.0), 3.4, 1.1);
+            let velocity = out * self.dust.dice.range(26.0, 74.0) + Vec3::Y * self.dust.dice.range(8.0, 44.0);
+            self.dust.puff(fx, at + out * 34.0 + Vec3::Y * 4.0, velocity, Vec2::new(13.0, 40.0), 3.4, 1.1);
         }
-        self.debris(fx, loose, at, 16, 46.0, 3.4);
-    }
-
-    /// A house or a tower comes down in its own dust.
-    fn come_down(&mut self, fx: &mut Fx, min: Vec3, max: Vec3) {
-        let size = max - min;
-        let wide = size.x.max(size.z);
-        for index in 0..(size.y / 14.0).ceil().clamp(2.0, 12.0) as u32 {
-            let share = Vec3::new(self.dice.unit(), index as f32 * 14.0 / size.y.max(28.0), self.dice.unit());
-            let at = min + size * share;
-            let velocity = self.dice.ball() * Vec3::new(20.0, 5.0, 20.0) + Vec3::Y * 4.0;
-            self.dust(fx, at, velocity, Vec2::new(0.5, 1.3) * wide, 4.4, 0.8);
-        }
-    }
-
-    /// Something long comes down between two places.
-    fn crash(&mut self, fx: &mut Fx, loose: &mut Loose, from: Vec3, to: Vec3, size: f32) {
-        let along = (to - from).normalize_or(Vec3::X);
-        let side = along.cross(Vec3::Y);
-        let count = (from.distance(to) / 13.0) as u32;
-        for index in 0..count {
-            let at = from.lerp(to, index as f32 / count as f32);
-            for way in [side, -side] {
-                let velocity = way * self.dice.range(24.0, 82.0) + Vec3::Y * self.dice.range(6.0, 40.0);
-                self.dust(fx, at + way * 14.0 + Vec3::Y * 5.0, velocity, Vec2::new(0.35, 1.0) * size, 4.2, 0.9);
-            }
-            if index % 3 == 0 {
-                self.debris(fx, loose, at, 3, 40.0, 3.2);
-            }
-        }
+        self.dust.debris(fx, loose, at, 16, 46.0, 3.4);
     }
 }
 
@@ -391,20 +343,20 @@ fn stir(
                 let Some(giant) = &sim.world.giant else { continue };
                 let at = vec3(giant.spars[spar].foot);
                 for _ in 0..12 {
-                    let turn = smokes.dice.range(0.0, TAU);
+                    let turn = smokes.dust.dice.range(0.0, TAU);
                     let out = Vec3::new(turn.cos(), 0.1, turn.sin());
-                    let velocity = out * smokes.dice.range(4.0, 22.0) + Vec3::Y * 10.0;
-                    smokes.dust(&mut fx, at + out * 32.0, velocity, Vec2::new(10.0, 26.0), 2.6, 0.8);
+                    let velocity = out * smokes.dust.dice.range(4.0, 22.0) + Vec3::Y * 10.0;
+                    smokes.dust.puff(&mut fx, at + out * 32.0, velocity, Vec2::new(10.0, 26.0), 2.6, 0.8);
                 }
             }
             EventKind::SparFell { from, to } => {
-                smokes.crash(&mut fx, &mut loose, vec3(from), vec3(to), 62.0);
+                smokes.dust.crash(&mut fx, &mut loose, vec3(from), vec3(to), 62.0);
             }
             EventKind::PropBroken { prop, .. } => {
                 let Some(solid) = sim.world.arena.props().get(prop).map(|prop| (prop.kind, prop.solid)) else { continue };
                 let (kind, solid) = solid;
                 if matches!(kind, PropKind::House | PropKind::Tower) {
-                    smokes.come_down(&mut fx, vec3(solid.min), vec3(solid.max));
+                    smokes.dust.come_down(&mut fx, vec3(solid.min), vec3(solid.max));
                 }
             }
             EventKind::GiantBlew { at } => {
@@ -415,11 +367,11 @@ fn stir(
                 let at = vec3(at).with_y(0.0);
                 for side in [-1.0, 1.0] {
                     let from = at + Vec3::new(side * 70.0, 0.0, -210.0);
-                    smokes.crash(&mut fx, &mut loose, from, from + Vec3::Z * 420.0, 92.0);
+                    smokes.dust.crash(&mut fx, &mut loose, from, from + Vec3::Z * 420.0, 92.0);
                 }
                 for end in [-1.0, 1.0] {
                     let from = at + Vec3::new(-60.0, 0.0, end * 215.0);
-                    smokes.crash(&mut fx, &mut loose, from, from + Vec3::X * 120.0, 92.0);
+                    smokes.dust.crash(&mut fx, &mut loose, from, from + Vec3::X * 120.0, 92.0);
                 }
             }
             _ => {}
@@ -434,9 +386,9 @@ impl Smokes {
         for index in 0..34 {
             let part = index as f32 / 34.0;
             let along = 60.0 + if index % 2 == 0 { 1.0 } else { -1.0 } * (60.0 + 240.0 * part);
-            let side = Vec3::new(self.dice.spread(1.0), self.dice.spread(1.0), 0.0).normalize_or(Vec3::Y);
+            let side = Vec3::new(self.dust.dice.spread(1.0), self.dust.dice.spread(1.0), 0.0).normalize_or(Vec3::Y);
             let at = middle + side * Vec3::new(130.0, 110.0, 0.0) + Vec3::Z * along;
-            self.waiting.push((at, self.dice.range(50.0, 90.0) * (1.0 + part), now + (BREAKS + 1.0) * part));
+            self.waiting.push((at, self.dust.dice.range(50.0, 90.0) * (1.0 + part), now + (BREAKS + 1.0) * part));
         }
     }
 }
@@ -501,15 +453,15 @@ fn burst(
         let left = (f32::from(fuse) / TICKS_PER_SECOND as f32 / whole).clamp(0.0, 1.0);
         if smokes.bursts <= now {
             smokes.bursts = now + BURSTS.1 + (BURSTS.0 - BURSTS.1) * left;
-            let side = if smokes.dice.unit() < 0.5 { -1.0 } else { 1.0 };
-            let own = Vec3::new(side * 118.0, smokes.dice.range(-110.0, 4.0), smokes.dice.range(-240.0, 240.0));
-            smokes.waiting.push((pose.hull.transform_point(own), smokes.dice.range(16.0, 46.0) * (1.6 - left), now));
+            let side = if smokes.dust.dice.unit() < 0.5 { -1.0 } else { 1.0 };
+            let own = Vec3::new(side * 118.0, smokes.dust.dice.range(-110.0, 4.0), smokes.dust.dice.range(-240.0, 240.0));
+            smokes.waiting.push((pose.hull.transform_point(own), smokes.dust.dice.range(16.0, 46.0) * (1.6 - left), now));
         }
     } else if giant.is_some() {
         // From the last goal once more.
         smokes.waiting.clear();
     }
-    let Smokes { waiting, dice, .. } = smokes;
+    let Smokes { waiting, dust: Dust { dice, .. }, .. } = smokes;
     waiting.retain(|&(at, size, when)| {
         if when > now {
             return true;
@@ -543,7 +495,7 @@ fn engulf(
         let Some(blast) = walk.blast.filter(|_| matches!(event.kind, EventKind::Engulfed) && look.shown == Style::Art) else {
             continue;
         };
-        let (dice, me) = (&mut smokes.dice, shown.player().position);
+        let (dice, me) = (&mut smokes.dust.dice, shown.player().position);
         let out = (me - blast.middle).with_y(0.0).normalize_or(Vec3::Z);
         let side = out.cross(Vec3::Y);
         for index in 0..80 {
@@ -587,18 +539,18 @@ fn smoke(
     if smokes.funnels <= now {
         smokes.funnels = now + 0.42;
         for funnel in FUNNELS {
-            let (born, size) = (fx.now, Vec2::new(11.0, 46.0) * smokes.dice.range(0.8, 1.2));
+            let (born, size) = (fx.now, Vec2::new(11.0, 46.0) * smokes.dust.dice.range(0.8, 1.2));
             fx.puff(Puff {
                 kind: Kind::Smoke,
                 born,
-                life: smokes.dice.range(6.0, 8.0),
+                life: smokes.dust.dice.range(6.0, 8.0),
                 at: pose.hull.transform_point(funnel),
-                velocity: Vec3::new(14.0 + smokes.dice.spread(4.0), smokes.dice.range(24.0, 32.0), -10.0),
+                velocity: Vec3::new(14.0 + smokes.dust.dice.spread(4.0), smokes.dust.dice.range(24.0, 32.0), -10.0),
                 drag: 0.12,
                 size,
                 color: Vec3::new(0.085, 0.07, 0.066),
                 hide: 0.72,
-                seed: smokes.dice.unit(),
+                seed: smokes.dust.dice.unit(),
                 weight: 0.0,
             });
         }
@@ -607,10 +559,10 @@ fn smoke(
     if giant.gait == Gait::Drags && giant.speed > 1 && smokes.keel <= now {
         smokes.keel = now + 0.16;
         for side in [-1.0, 1.0] {
-            let along = smokes.dice.range(-150.0, 215.0);
+            let along = smokes.dust.dice.range(-150.0, 215.0);
             let at = pose.hull.transform_point(Vec3::new(side * 34.0, 0.0, along)).with_y(3.0);
-            let velocity = Vec3::new(side * smokes.dice.range(14.0, 36.0), smokes.dice.range(4.0, 14.0), 5.0);
-            smokes.dust(&mut fx, at, velocity, Vec2::new(12.0, 34.0), 2.8, 0.7);
+            let velocity = Vec3::new(side * smokes.dust.dice.range(14.0, 36.0), smokes.dust.dice.range(4.0, 14.0), 5.0);
+            smokes.dust.puff(&mut fx, at, velocity, Vec2::new(12.0, 34.0), 2.8, 0.7);
         }
     }
     // They blink ever faster until it comes.

@@ -12,6 +12,7 @@ use crate::mech::{Buttons, Input, Mech, forward};
 use crate::space;
 use crate::storm;
 use crate::style::{Manner, Mind};
+use crate::threat::loud;
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
@@ -481,7 +482,14 @@ impl Bot {
         if world.mechs[me].runs(CoreKind::Floodtide) {
             self.dodge_rest /= 3;
         }
-        if fp_int(i32::from(self.roll(100))) < habits.dodge {
+        // A laser goes off so often that nobody minds every flash of one.
+        let often = world.about_to_be_shot(me).is_some_and(|weapon| !loud(weapon));
+        if fp_int(i32::from(self.roll(100))) < habits.dodge / if often { 2 } else { 1 } {
+            if world.about_to_be_swept(me) {
+                // There is no way round it, only over it.
+                self.climb_ticks = self.climb_ticks.max(26);
+                return;
+            }
             self.dodge_in = 1 + self.roll(7) + habits.late;
             // The way it is already going is quicker to follow, so sometimes it goes the other.
             if self.roll(100) < 40 {
@@ -703,6 +711,8 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.is_hooked(me)
         || world.about_to_be_volleyed(me)
         || world.is_ringed(me)
+        || world.about_to_be_shot(me).is_some()
+        || world.about_to_be_swept(me)
         || world.projectiles.iter().any(|projectile| {
             // Nobody reacts to a shot the moment it leaves the barrel, unless it glowed for half a second before that.
             let seen = if projectile.weapon == Weapon::Plasma { 2 } else { 9 };

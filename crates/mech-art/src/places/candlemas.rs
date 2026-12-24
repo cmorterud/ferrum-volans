@@ -697,7 +697,7 @@ fn shine(
     time: Res<Time>,
     burning: Res<Burning>,
     mut glare: Query<&mut DirectionalLight, With<Glare>>,
-    mut views: Query<&mut DistanceFog, With<Camera3d>>,
+    mut views: Query<&mut DistanceFog, crate::voyage::Main>,
 ) {
     if glare.is_empty() {
         return;

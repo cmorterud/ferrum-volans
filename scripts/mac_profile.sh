@@ -26,11 +26,12 @@ for fight in "" --battle; do
 done
 
 # The same fight with the picture always whole, and shrinking while frames run late as it does in play.
-# The mission goes through the fortress's gate, behind which much shows up for the first time.
-for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
+# The mission goes through the fortress's gate, behind which much shows up for the first time. In the one before it
+# buildings are shot to pieces and fall.
+for way in "" --keep-up --battle "--battle --keep-up" --breaks "--mission landfall"; do
   log="fight${way// /}.txt"
   seconds=30
-  [[ "$way" == *mission* ]] && seconds=60
+  [[ "$way" == *mission* || "$way" == --breaks ]] && seconds=60
   # shellcheck disable=SC2086 # No option at all is meant when it is empty.
   RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
   echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"

@@ -95,6 +95,8 @@ pub enum Paint {
     Plain(Handle<StandardMaterial>),
     Colony(Handle<ColonyMaterial>),
     Cloth(Handle<ClothMaterial>),
+    /// The wall of a hole, which was hot when it was blown.
+    Open(Handle<CutMaterial>, f32),
 }
 
 /// One model that something is made of.
@@ -271,6 +273,7 @@ fn put_up(commands: &mut Commands, bench: &mut Bench, parent: Entity, drawn: &[D
             Paint::Plain(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Colony(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
             Paint::Cloth(paint) => commands.spawn((one, MeshMaterial3d(paint.clone()))),
+            Paint::Open(paint, born) => commands.spawn((one, MeshMaterial3d(paint.clone()), Hot { born: *born, lasts: 1.5 })),
         };
     }
     if let Some(shadow) = shadow {
@@ -384,7 +387,7 @@ impl Severing {
 
 /// Tells how long something took, for the log and for nothing else.
 #[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "nothing in the simulation depends on it")]
-fn stopwatch() -> std::time::Instant {
+pub(crate) fn stopwatch() -> std::time::Instant {
     std::time::Instant::now()
 }
 
@@ -806,11 +809,67 @@ pub fn cool(
 /// What a blast is to tear out, worked out beside the game.
 #[derive(Component)]
 pub struct Blasting {
-    task: Task<Option<(slice::Blown, Option<Mesh>, f32)>>,
+    task: Task<Option<(slice::Blown, [Option<Mesh>; 2], f32)>>,
     of: Vec<Drawn>,
     place: Transform,
-    way: Vec3,
+    goes: Goes,
     owner: Entity,
+}
+
+/// What becomes of something that is torn out of a building.
+#[derive(Clone, Copy)]
+pub enum Goes {
+    /// A blast went in this way, and it flies to bits.
+    Bursts(Vec3),
+    /// All that is above has lost its hold, and comes down as one.
+    Falls(Drop),
+}
+
+/// The way down for something as large as a house.
+#[derive(Clone, Copy)]
+pub struct Drop {
+    /// The box that it is in, and the height that it comes down to.
+    pub min: Vec3,
+    pub max: Vec3,
+    pub low: f32,
+    /// The way it topples, along x or z. Nothing if it goes straight down. If it swings, this end goes down first, and the
+    /// other one stays up.
+    pub way: Vec3,
+    pub swings: bool,
+    /// When it came loose, as [`Time::elapsed_secs`] has it, and how many seconds it takes.
+    pub born: f32,
+    pub takes: f32,
+}
+
+impl Drop {
+    /// Where it has got to, as what is done to all of it.
+    fn at(&self, now: f32) -> Transform {
+        let share = ((now - self.born) / self.takes).clamp(0.0, 1.0);
+        let middle = (self.min + self.max) / 2.0;
+        if self.way == Vec3::ZERO {
+            // It never goes down quite level.
+            let lean = Quat::from_scaled_axis(Vec3::new(0.05, 0.0, -0.035) * share);
+            let down = Vec3::Y * (self.min.y - self.low) * share * share;
+            return Transform { translation: middle - lean * middle - down, rotation: lean, scale: Vec3::ONE };
+        }
+        let half = (self.max - self.min) / 2.0 * self.way;
+        if self.swings {
+            let hinge = (middle - half).with_y(self.min.y);
+            let far = ((self.min.y - self.low) / (half.length() * 2.0)).min(1.0).asin();
+            let turn = Quat::from_axis_angle(Vec3::Y.cross(self.way), far * share * share);
+            return Transform { translation: hinge - turn * hinge, rotation: turn, scale: Vec3::ONE };
+        }
+        // Over the edge of its foot, slowly at first, and off what is left of the foot by the time it lies there.
+        let edge = (middle + half).with_y(self.min.y);
+        let lean = 0.05 * share + 0.95 * share.powi(3);
+        let turn = Quat::from_axis_angle(Vec3::Y.cross(self.way), lean * std::f32::consts::FRAC_PI_2);
+        let down = Vec3::Y * (self.min.y - self.low) * share.powf(1.5);
+        Transform { translation: edge - turn * edge - down, rotation: turn, scale: Vec3::ONE }
+    }
+
+    fn is_down(&self, now: f32) -> bool {
+        now - self.born >= self.takes
+    }
 }
 
 /// A building or whatever else stands still and can have holes blown into it.
@@ -822,8 +881,8 @@ pub struct Breakable {
     pub whole: Vec<Entity>,
     /// What is drawn of it since.
     shown: Vec<Entity>,
-    /// Lumps that still have to be torn out, and which way each blast went.
-    pub waiting: Vec<(Vec<Plane>, Vec3)>,
+    /// Lumps that still have to be torn out, one after another.
+    pub waiting: Vec<(Vec<Plane>, Goes)>,
     busy: bool,
 }
 
@@ -854,29 +913,32 @@ impl Standing<'_, '_> {
     }
 }
 
+/// The sides of a box as they are, for something to fall off along them.
+pub fn block(min: Vec3, max: Vec3) -> Vec<Plane> {
+    let sides = [Vec3::X, Vec3::Y, Vec3::Z];
+    sides.into_iter().flat_map(|out| [Plane::new(max, out), Plane::new(min, -out)]).collect()
+}
+
 /// An uneven lump round a box, for a blast to tear out. `half` is half its size, along the world's axes.
+///
+/// Its top and its bottom come first, then its other sides, and its edges and corners last: each cut goes through all
+/// that the ones before it left, and this way that is soon not much.
 pub fn lump(at: Vec3, half: Vec3, dice: &mut crate::fx::Dice) -> Vec<Plane> {
-    let mut sides = Vec::new();
-    for x in -1..=1i32 {
-        for y in -1..=1i32 {
-            for z in -1..=1i32 {
-                let count = x.abs() + y.abs() + z.abs();
-                if count == 0 {
-                    continue;
-                }
-                let way = Vec3::new(x as f32, y as f32, z as f32);
-                // A side of the box as it is, an edge or a corner knocked off, and none of them straight.
-                let far = match count {
-                    1 => dice.range(0.98, 1.1),
-                    2 => dice.range(0.72, 0.86) * 2.0,
-                    _ => dice.range(0.62, 0.8) * 3.0,
-                };
-                let out = way / half;
-                let far = far / out.length();
-                let out = (out.normalize() + dice.ball() * 0.16).normalize();
-                sides.push(Plane::new(at + out * far, out));
-            }
-        }
+    let part = |index: i32| Vec3::new((index / 9 - 1) as f32, (index % 3 - 1) as f32, (index / 3 % 3 - 1) as f32);
+    let mut ways: Vec<Vec3> = (0..27).map(part).filter(|way| *way != Vec3::ZERO).collect();
+    ways.sort_by_key(|way| (way.length_squared() as u32, way.y == 0.0));
+    let mut sides = Vec::with_capacity(ways.len());
+    for way in ways {
+        // A side of the box as it is, an edge or a corner knocked off, and none of them straight.
+        let far = match way.length_squared() as u32 {
+            1 => dice.range(0.98, 1.1),
+            2 => dice.range(0.72, 0.86) * 2.0,
+            _ => dice.range(0.62, 0.8) * 3.0,
+        };
+        let out = way / half;
+        let far = far / out.length();
+        let out = (out.normalize() + dice.ball() * 0.16).normalize();
+        sides.push(Plane::new(at + out * far, out));
     }
     sides
 }
@@ -896,10 +958,17 @@ pub fn blast(
         commands.entity(entity).despawn();
         let Ok((owner, mut breakable)) = struck.get_mut(work.owner) else { continue };
         breakable.busy = false;
-        let Some((blown, shadow, took)) = done else { continue };
+        let Some((blown, [shadow, falls], took)) = done else { continue };
         let left = blown.models.into_iter();
-        let drawn: Vec<Drawn> =
+        let mut drawn: Vec<Drawn> =
             left.map(|(index, mesh)| Drawn { mesh: bench.meshes.add(mesh), ..work.of[index].clone() }).collect();
+        // Its walls are a part of the building from now on, so that the next hole beside it goes through them.
+        drawn.extend(blown.hole.map(|hole| Drawn {
+            mesh: bench.meshes.add(hole),
+            paint: Paint::Open(bench.insides.of(Inside::Rooms), if matches!(work.goes, Goes::Falls(_)) { f32::MIN } else { now }),
+            solid: true,
+            tag: 0,
+        }));
         for old in &breakable.whole {
             commands.entity(*old).try_insert(Visibility::Hidden);
         }
@@ -909,18 +978,23 @@ pub fn blast(
         put_up(&mut commands, &mut bench, whole, &drawn, shadow.as_ref());
         breakable.drawn = drawn;
         breakable.shown.push(whole);
-        if let Some(hole) = blown.hole {
-            let paint = MeshMaterial3d(bench.insides.of(Inside::Rooms));
-            let hot = (Hot { born: now, lasts: 1.5 }, MeshTag::new(255), NotShadowCaster);
-            commands.spawn((Mesh3d(bench.meshes.add(hole)), paint, hot, work.place, ChildOf(owner)));
-        }
         let lump: Vec<Drawn> = blown
             .lump
             .into_iter()
             .map(|(index, mesh)| Drawn { mesh: bench.meshes.add(mesh), ..work.of[index].clone() })
             .collect();
         let torn = blown.torn.map(|torn| bench.meshes.add(torn));
-        commands.spawn((Torn { drawn: lump, torn, way: work.way, place: work.place }, ChildOf(owner)));
+        let piece = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
+        if let Goes::Falls(drop) = work.goes {
+            let whole = commands.spawn((work.place, Visibility::default(), ChildOf(piece))).id();
+            let paint = Paint::Open(bench.insides.of(Inside::Rooms), f32::MIN);
+            let torn = torn.iter().map(|torn| Drawn { mesh: torn.clone(), paint: paint.clone(), solid: true, tag: 0 });
+            let all: Vec<_> = lump.iter().cloned().chain(torn).collect();
+            let shadow = falls.map(|shadow| bench.meshes.add(shadow));
+            put_up(&mut commands, &mut bench, whole, &all, shadow.as_ref());
+            commands.entity(piece).insert(drop.at(now));
+        }
+        commands.entity(piece).insert(Torn { drawn: lump, torn, goes: work.goes, place: work.place });
         let frame = from.elapsed().as_secs_f32() * 1000.0;
         info!("blew a hole: {took:.1} ms on another thread, {frame:.1} ms in the frame that shows it");
     }
@@ -928,21 +1002,25 @@ pub fn blast(
         if breakable.busy || breakable.waiting.is_empty() {
             continue;
         }
-        let (lump, way) = breakable.waiting.remove(0);
+        let (lump, goes) = breakable.waiting.remove(0);
         breakable.busy = true;
         let place = breakable.place;
         let of = breakable.drawn.clone();
         let copied: Vec<_> = of.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), drawn.solid)).collect();
+        let inner: Vec<_> = of.iter().map(|drawn| matches!(drawn.paint, Paint::Open(..))).collect();
         let task = AsyncComputeTaskPool::get().spawn(async move {
             let from = stopwatch();
             let lump: Vec<Plane> = lump.iter().map(|side| side.within(&place)).collect();
             let copied: Vec<_> = copied.into_iter().map(|(mesh, solid)| mesh.map(|mesh| (mesh, solid))).collect::<Option<_>>()?;
             let models: Vec<_> = copied.iter().map(|(mesh, solid): &(Mesh, bool)| (mesh, *solid)).collect();
             let blown = slice::blow(&models, &lump)?;
-            let shadow = shadows::simple(blown.models.iter().map(|(_, mesh)| mesh));
-            Some((blown, shadow, from.elapsed().as_secs_f32() * 1000.0))
+            let built =
+                |all: &[(usize, Mesh)]| shadows::simple(all.iter().filter(|(index, _)| !inner[*index]).map(|(_, mesh)| mesh));
+            let falls = if matches!(goes, Goes::Falls(_)) { built(&blown.lump) } else { None };
+            let shadows = [built(&blown.models), falls];
+            Some((blown, shadows, from.elapsed().as_secs_f32() * 1000.0))
         });
-        commands.spawn((Blasting { task, of, place, way, owner }, ChildOf(owner)));
+        commands.spawn((Blasting { task, of, place, goes, owner }, ChildOf(owner)));
     }
 }
 
@@ -951,17 +1029,28 @@ pub fn blast(
 pub struct Torn {
     drawn: Vec<Drawn>,
     torn: Option<Handle<Mesh>>,
-    way: Vec3,
+    goes: Goes,
     place: Transform,
 }
 
-/// How often a lump is cut again on its way out.
-const TIMES: usize = 4;
+/// How often a lump is cut again on its way out, and what falls as one when it lands.
+const TIMES: (usize, usize) = (4, 5);
 /// How large a block is of what was cut, since the rest of it is dust by then, and how long it lies there.
 const LEFT: (f32, f32) = (0.42, 0.72);
 const RUBBLE_STAYS: f32 = 5.0;
+/// The same for what falls as one.
+const FELL: (f32, f32) = (0.85, 1.0);
 
-/// Breaks a lump into blocks and throws them out.
+/// Moves what comes down as one.
+pub fn come_down(time: Res<Time>, mut torn: Query<(&Torn, &mut Transform)>) {
+    for (torn, mut place) in &mut torn {
+        if let Goes::Falls(drop) = torn.goes {
+            *place = drop.at(time.elapsed_secs());
+        }
+    }
+}
+
+/// Breaks a lump into blocks and throws them out. One that falls breaks when it lands.
 pub fn crumble(
     mut commands: Commands,
     time: Res<Time>,
@@ -974,24 +1063,38 @@ pub fn crumble(
             let models = lump.drawn.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), true));
             let models: Vec<_> = models.chain(lump.torn.iter().map(|torn| (bench.meshes.get(torn).cloned(), false))).collect();
             let seed = (now * 1000.0) as u32 | 1;
-            let task = AsyncComputeTaskPool::get().spawn(async move { shatter(models, seed) });
+            let times = if matches!(lump.goes, Goes::Bursts(_)) { TIMES.0 } else { TIMES.1 };
+            let task = AsyncComputeTaskPool::get().spawn(async move { shatter(models, seed, times) });
             commands.entity(entity).insert(Crumbling(task));
             continue;
         };
+        if let Goes::Falls(drop) = lump.goes
+            && !drop.is_down(now)
+        {
+            continue;
+        }
         let Some(blocks) = block_on(poll_once(&mut crumbling.0)) else { continue };
         commands.entity(entity).despawn();
+        let (lies, left) = match lump.goes {
+            Goes::Bursts(_) => (lump.place, LEFT),
+            Goes::Falls(drop) => (drop.at(now) * lump.place, FELL),
+        };
         let mut dice = crate::fx::Dice((now * 777.0) as u32 | 1);
         for Block { models, bounds } in blocks {
             let middle = (bounds.0 + bounds.1) / 2.0;
-            let size = dice.range(LEFT.0, LEFT.1);
+            let size = dice.range(left.0, left.1);
             let half = (bounds.1 - bounds.0) / 2.0 * size;
-            let at = lump.place.transform_point(middle);
+            let at = lies.transform_point(middle);
             let mass = half.element_product().abs().max(0.05) * 8.0;
-            let points = furthest(&corners((-half * 0.8, half * 0.8)).map(|at| lump.place.rotation * at));
+            let points = furthest(&corners((-half * 0.8, half * 0.8)).map(|at| lies.rotation * at));
             let square = half * half;
             let stubborn = Vec3::new(square.y + square.z, square.x + square.z, square.x + square.y).max(Vec3::splat(0.2)) / 3.0;
-            // Most of it is thrown back out of the hole, toward where the shot came from.
-            let out = -lump.way * dice.range(8.0, 34.0) + dice.ball() * 15.0 + Vec3::Y * dice.range(0.0, 9.0);
+            let out = match lump.goes {
+                // Most of it is thrown back out of the hole, toward where the shot came from.
+                Goes::Bursts(way) => -way * dice.range(8.0, 34.0) + dice.ball() * 15.0 + Vec3::Y * dice.range(0.0, 9.0),
+                // It bursts apart where it lies, and still has some of its speed.
+                Goes::Falls(drop) => drop.way * dice.range(2.0, 14.0) + dice.ball() * 9.0 + Vec3::Y * dice.range(3.0, 13.0),
+            };
             let chunk = Chunk {
                 free: 0.0,
                 of: entity,
@@ -1006,7 +1109,7 @@ pub fn crumble(
                 still: 0.0,
             };
             let block = commands.spawn((chunk, Transform::from_translation(at), Visibility::default(), ChildOf(parent.0))).id();
-            let turn = Transform { translation: lump.place.rotation * -middle * size, scale: Vec3::splat(size), ..lump.place };
+            let turn = Transform { translation: lies.rotation * -middle * size, scale: Vec3::splat(size), ..lies };
             let inside = commands.spawn((turn, Visibility::default(), ChildOf(block))).id();
             for (index, mesh) in models {
                 let mesh = bench.meshes.add(mesh);
@@ -1014,7 +1117,9 @@ pub fn crumble(
                     put_up(&mut commands, &mut bench, inside, &[Drawn { mesh, ..drawn.clone() }], None);
                 } else {
                     let paint = MeshMaterial3d(bench.insides.of(Inside::Rubble));
-                    let hot = (Hot { born: now, lasts: 0.8 }, MeshTag::new(255), NotShadowCaster);
+                    // Nothing burned what only fell.
+                    let (born, tag) = if matches!(lump.goes, Goes::Falls(_)) { (f32::MIN, 0) } else { (now, 255) };
+                    let hot = (Hot { born, lasts: 0.8 }, MeshTag::new(tag), NotShadowCaster);
                     commands.spawn((Mesh3d(mesh), paint, hot, ChildOf(inside)));
                 }
             }
@@ -1031,7 +1136,7 @@ pub struct Block {
     bounds: (Vec3, Vec3),
 }
 
-fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32) -> Vec<Block> {
+fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32, times: usize) -> Vec<Block> {
     let mut dice = crate::fx::Dice(seed);
     let faces = models.len();
     let models: Vec<_> = models.into_iter().enumerate().filter_map(|(index, (mesh, _))| Some((index, mesh?))).collect();
@@ -1040,7 +1145,7 @@ fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32) -> Vec<Block> {
         ends.fold((Vec3::MAX, Vec3::MIN), |(low, high), (a, b)| (low.min(a), high.max(b)))
     };
     let mut blocks = vec![Block { bounds: around(&models), models }];
-    for _ in 0..TIMES {
+    for _ in 0..times {
         let mut next = Vec::new();
         for block in blocks {
             let (low, high) = block.bounds;
@@ -1069,5 +1174,5 @@ fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32) -> Vec<Block> {
 pub(crate) fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<CutMaterial>::default())
         .init_resource::<Insides>()
-        .add_systems(Update, ((sever, fall).chain(), (blast, crumble).chain(), cool));
+        .add_systems(Update, ((sever, fall).chain(), (blast, come_down, crumble).chain(), cool));
 }

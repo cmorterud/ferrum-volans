@@ -16,6 +16,7 @@ use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, per_tick, radians_per_tick, ticks, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward, look};
 use crate::space;
+use crate::tell::tell_of;
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
@@ -77,7 +78,6 @@ impl Tuning {
     /// that is let go again.
     fn pull(&self, weapon: Weapon) -> (u16, bool) {
         let (seconds, lets_go) = match weapon {
-            Weapon::Cannon => (self.cannon_windup, false),
             Weapon::Rotary => (self.rotary_windup, false),
             Weapon::Beam => (self.beam_charge, false),
             Weapon::Rail => (self.rail_charge, false),
@@ -89,7 +89,7 @@ impl Tuning {
             Weapon::Hammer => (self.hammer_draw, true),
             // For the whole way.
             Weapon::Coil | Weapon::Ward => (self.commit_time, true),
-            _ => (Fp::ZERO, false),
+            weapon => (tell_of(weapon, self).map_or(Fp::ZERO, |tell| tell.windup), false),
         };
         (ticks(seconds), lets_go)
     }

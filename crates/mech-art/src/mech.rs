@@ -1145,6 +1145,51 @@ impl Mech {
         self.waited += dt;
     }
 
+    /// A gun in one hand goes off, or one that both hold: that arm is thrown up and back, and the chest turns after
+    /// it. Around 1 is the kick of a great shell. The joints' own springs bring it all home again.
+    pub fn recoil(&mut self, left: bool, hard: f32) {
+        let side = if left { -1.0 } else { 1.0 };
+        // Both arms hold on to a great weapon, and go where that goes.
+        let alone = self.great.is_none() || self.coiled;
+        for n in &mut self.nodes {
+            let own = alone && n.left == left;
+            n.speed += hard
+                * match n.base.as_str() {
+                    "torso" if alone => Vec3::new(72.0, -125.0 * side, 0.0),
+                    "torso" => Vec3::new(110.0, -40.0 * side, 0.0),
+                    "pelvis" => Vec3::new(30.0, -45.0 * side, 0.0),
+                    // It keeps its eyes on the target.
+                    "head" => Vec3::new(-60.0, 120.0 * side, 0.0),
+                    "upper_arm" if own => Vec3::new(-210.0, 0.0, 60.0 * side),
+                    "forearm" if own => Vec3::new(430.0, 0.0, 0.0),
+                    "hand" if own => Vec3::new(90.0, 0.0, 0.0),
+                    "shoulder" if n.left == left => Vec3::new(90.0, 0.0, 0.0),
+                    "skirt_front" | "skirt_side" | "skirt_rear" => Vec3::new(70.0, 0.0, 40.0 * side),
+                    _ => Vec3::ZERO,
+                };
+        }
+    }
+
+    /// Something strikes it, going `way` in the world: the body gives that way, and the head and the loose plates
+    /// whip after it. Around 1 is a great shell.
+    pub fn jolt(&mut self, way: Vec3, hard: f32) {
+        let way = self.turn.inverse() * way * hard;
+        // Pushed back it tips back, and pushed to its right it tips over to the right.
+        let tips = Vec3::new(way.z, 0.0, -way.x);
+        for n in &mut self.nodes {
+            n.speed += match n.base.as_str() {
+                "pelvis" => tips * 75.0,
+                "torso" => tips * 150.0 + Vec3::Y * 60.0 * way.x,
+                "head" => tips * -170.0,
+                // What hangs is left behind.
+                "upper_arm" => tips * 150.0,
+                "forearm" => tips * 190.0,
+                "skirt_front" | "skirt_side" | "skirt_rear" => tips * 150.0,
+                _ => Vec3::ZERO,
+            };
+        }
+    }
+
     /// Moves the cloak on by as much as the joints were since the last time. Once a frame is enough for it, however
     /// many steps those take.
     pub(crate) fn drape(&mut self) {
@@ -1549,6 +1594,7 @@ impl Mech {
             // They come out once the gates are out of their way.
             "chestgun" => Vec3::NEG_Z * (GUNS_OUT * smooth(0.45, 1.0, self.drive.gates) - 0.16 * self.drive.chest_kick),
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
+            "barrels" => Vec3::Z * ROTARY_KICK * self.drive.recoil[usize::from(n.left)],
             "bore0" => Vec3::Z * BORE_KICK * self.drive.bores[0],
             "bore1" => Vec3::Z * BORE_KICK * self.drive.bores[1],
             "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
@@ -1931,6 +1977,7 @@ const GUNS_OUT: f32 = 1.1;
 /// How far a barrel slides back, and mortar tubes down along their own axis, in metres.
 const BARREL_KICK: f32 = 0.85;
 const TUBES_KICK: f32 = 0.8;
+const ROTARY_KICK: f32 = 0.5;
 const BORE_KICK: f32 = 1.7;
 /// How far the bolt of a rail gun slides back, in metres, and how far the arms of a fan open, in radians.
 const BOLT: f32 = 1.2;

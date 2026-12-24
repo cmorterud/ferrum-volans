@@ -100,11 +100,12 @@ fn drones_can_be_shot_down_and_outrun() {
         world.step(&[hold(buttons), other(Buttons::default())]);
     }
     let mut shot_at = world.clone();
-    // The other one looks straight at one of them, and lets off its laser.
+    // The other one looks straight at one of them, and lets off its laser, which takes aim a
+    // moment before it goes off.
     let mut down = false;
     for tick in 0..480 {
         let Some(drone) = shot_at.drones.first().copied() else { break };
-        let gap = drone.position + drone.velocity.scaled(Fp::lit("0.08")) - (shot_at.mechs[1].position + Vec3Fp::up(fp_int(20)));
+        let gap = drone.position + drone.velocity.scaled(Fp::lit("0.23")) - (shot_at.mechs[1].position + Vec3Fp::up(fp_int(20)));
         let yaw = mech_sim::math::yaw_of(gap.flat());
         let pitch = (gap.y.to_num::<f64>().atan2(gap.flat().length().to_num()) / std::f64::consts::TAU * 65_536.0) as i16;
         let buttons = if tick % 4 < 2 { Buttons::RIGHT_HAND } else { Buttons::default() };

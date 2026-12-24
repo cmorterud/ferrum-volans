@@ -10,6 +10,7 @@ use crate::camera::ChaseCamera;
 use crate::loading::Loading;
 use crate::offscreen::Offscreen;
 use crate::screen::in_one_go;
+use crate::voyage::Flight;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, Viewport, visibility::RenderLayers};
 use bevy::prelude::*;
@@ -57,11 +58,19 @@ pub struct Resolution {
 }
 
 impl Resolution {
+    /// The whole picture.
+    pub fn whole(&self) -> UVec2 {
+        self.whole
+    }
+
     /// Whether less than the whole picture is drawn, to keep up.
     pub fn is_smaller(&self) -> bool {
         self.size != self.whole
     }
 }
+
+/// How much of each side is drawn where nobody can see it.
+const TINY: f32 = 0.06;
 
 /// Finds the largest picture that keeps up.
 struct Pace {
@@ -242,7 +251,7 @@ fn share(screen: UVec2, most: f32) -> f32 {
 fn fit(
     window: Query<&Window, With<PrimaryWindow>>,
     offscreen: Option<Res<Offscreen>>,
-    (options, loading): (Res<Options>, Res<Loading>),
+    (options, loading, flight): (Res<Options>, Res<Loading>, Res<Flight>),
     picture: Res<Picture>,
     mut resolution: ResMut<Resolution>,
     mut images: ResMut<Assets<Image>>,
@@ -264,7 +273,10 @@ fn fit(
     let (most, name) = MOST[resolution.chosen];
     let whole = (screen.as_vec2() * share(screen, most)).round().as_uvec2().max(UVec2::ONE);
     // Scripted runs are for comparing, a tour is for looking at, and whoever wants every pixel gets it at any speed.
-    let keep_up = most.is_finite() && loading.ready && (options.keep_up || !(options.scripted() || options.tour.is_some()));
+    let keep_up = most.is_finite()
+        && loading.ready
+        && !flight.is_up()
+        && (options.keep_up || !(options.scripted() || options.tour.is_some()));
     let part = match (keep_up, took) {
         (true, Some(took)) => pace.next(took),
         _ => {
@@ -272,6 +284,8 @@ fn fit(
             1.0
         }
     };
+    // Behind the flight there it is only drawn for everything to be prepared.
+    let part = if flight.covers() { TINY } else { part };
     let size = (whole.as_vec2() * part * resolution.less.unwrap_or(1.0)).round().as_uvec2().max(UVec2::ONE);
     if whole != resolution.whole {
         if resolution.whole != UVec2::ZERO {

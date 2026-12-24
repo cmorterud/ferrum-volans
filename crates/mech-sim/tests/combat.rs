@@ -165,8 +165,8 @@ fn plasma_gathers_and_a_dash_on_the_release_beats_it() {
         for late in times {
             assert_eq!(volley(apart, Buttons::LEFT_HAND, dash_after_release(late)), 0.0, "{late} ticks after, at {apart} m");
         }
-        // On the first glow is too early: it takes aim when it leaves.
-        assert_eq!(volley(apart, Buttons::LEFT_HAND, dash_after_release(-30)), 1.0, "a dash on the glow at {apart} m");
+        // On the first glow is too early: it takes aim just before it leaves.
+        assert_eq!(volley(apart, Buttons::LEFT_HAND, dash_after_release(-35)), 1.0, "a dash on the glow at {apart} m");
     }
 }
 
@@ -201,7 +201,7 @@ fn plasma_bursts_where_it_lands_and_the_great_one_reaches_further() {
         (armor - world.mechs[1].armor).to_num::<f64>()
     };
     let (near, far) = (hurt("breakwater", 12), hurt("breakwater", 30));
-    assert!((20.0..230.0).contains(&near) && far == 0.0, "{near} and {far}");
+    assert!((20.0..300.0).contains(&near) && far == 0.0, "{near} and {far}");
     assert!((20.0..600.0).contains(&hurt("landslide", 30)));
 }
 
@@ -222,7 +222,7 @@ fn somebody_whom_plasma_is_meant_for_is_warned_and_told_when_to_dodge() {
         }
         assert_eq!(world.alarm(0), None);
     }
-    assert!((30..36).contains(&gathers) && (15..30).contains(&now), "{gathers} ticks of glow, {now} to dodge in");
+    assert!((30..36).contains(&gathers) && (15..36).contains(&now), "{gathers} ticks of glow, {now} to dodge in");
 }
 
 #[test]
@@ -292,8 +292,8 @@ fn enough_damage_destroys_a_mech_and_it_comes_back_whole() {
         assert_eq!(world.mechs[1].alive(), destroyed.is_none());
     }
     let (destroyed, respawned) = (destroyed.expect("destroyed"), respawned.expect("came back"));
-    // 13 hits of 190, 1.5 s apart.
-    assert!((1_050..1_250).contains(&destroyed), "took {destroyed} ticks");
+    // 9 hits of 270, 1.5 s apart.
+    assert!((700..820).contains(&destroyed), "took {destroyed} ticks");
     assert_eq!(respawned - destroyed, 210);
     let mech = &world.mechs[1];
     assert_eq!((mech.armor, mech.kills, world.mechs[0].kills), (world.tuning.armor_max, 0, 1));

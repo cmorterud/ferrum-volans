@@ -144,6 +144,9 @@ breathe, and half a second later the blade catches fire.
   it, and whoever hits nothing is left sliding for a moment.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
+- **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
+  way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
+  float apart. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
@@ -252,6 +255,8 @@ What is coloured breaks, and stays broken until a restart:
   shoot them. Take out the bottom of a stack and the rest comes down. A laser bolt goes on through.
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
+
+One stroke of the [firebrand](#the-firebrand) goes through any of them.
 
 On the colony the **buildings** break as well. The ground never does.
 
@@ -436,11 +441,11 @@ and their pieces go on any other mech too.
 
 | Slot | Choices, the default first |
 | --- | --- |
-| `head` | `watchman`; `lookout` locks from farther and sooner, in a narrower cone; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far; `lorgnette` has whoever is straight ahead at once, and nobody else; `souwester` sees far and wide, in its own time |
-| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` the other way round, with livelier engines; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin; `doublet` is slim and never short of breath, but thin; `keelson` is a spine and ribs that bend and don't break, and turn quickly, with little armor |
-| `arms` | `journeyman`; `stonemason` halves recoil and reloads hand weapons faster; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner; `braggart` is one sword arm and an engine: its firebrand is out sooner, burns longer and reaches farther; `longshore` hauls harder on a harpoon's line and takes the kick out of guns |
-| `legs` | `strider`; `buttress` is armored and hard to stagger; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing; `fleche` leaps off the mark and stops as short, but is easier to stagger; `wader` jumps highest of all and is off at once, on thin legs |
-| `engines` | `tradewind`; `thunderhead` for the afterburner; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground; `coattails` dashes again and again, and climbs badly; `snuffer` has hoods over its flames and hardly drinks, but burns slower |
+| `head` | `watchman`; `lookout` has a visor that drops once you hold your aim on somebody: then it locks from twice as far and shots spread less, but a dash throws it up again; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far; `lorgnette` has whoever is straight ahead at once, and nobody else; `souwester` sees far and wide, in its own time |
+| `torso` | `cuirass`; `rampart` has more armor and less energy; `crucible` wears scales over a furnace, which lift as its engines run hot: then it is faster and refills sooner, but hits hurt more; `portcullis` has a pair of rotary cannons behind doors in its chest; `whorl` has more armor and a deeper tank that fills slowly; `barbette` is a battleship's turret, armored, with little room for a tank, and loads shells faster; `hogback` is a coat of sliding shells that takes a beating without a stagger; `canopy` is a dome that catches the air: it sinks slowly and fills the tank up there, but it is thin; `doublet` is slim and never short of breath, but thin; `keelson` is a spine and ribs that bend and don't break, and turn quickly, with little armor |
+| `arms` | `journeyman`; `stonemason` carries a shield in two halves, which shuts when you stand still and halves the damage from ahead, but it is slow to turn; `stevedore` swings great beams round sooner and keeps the mech moving under them; `bosun` loads the shoulders sooner; `pugilist` draws hammers sooner and fires scatter guns without a kick; `palps` gather lightning sooner; `braggart` is one sword arm and an engine: its firebrand is out sooner, burns longer and reaches farther; `longshore` hauls harder on a harpoon's line and takes the kick out of guns |
+| `legs` | `strider`; `buttress` opens its calves to stop in half the distance, and a jump right out of that goes higher; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing; `fleche` leaps off the mark and stops as short, but is easier to stagger; `wader` jumps highest of all and is off at once, on thin legs |
+| `engines` | `tradewind`; `thunderhead` has the spines of a lionfish, which burst open with the afterburner: it steers in that as others do in a dash and cools quickly, but is slower off the mark; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground; `coattails` dashes again and again, and climbs badly; `snuffer` has hoods over its flames and hardly drinks, but burns slower |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, `medusa`, a storm on cables, `estoc`, a sword whose cuts fly on, and `gaffer`, a harpoon on a line |
 | `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer; `quiver` with 6 fast, heavy javelins; `falselight`, a decoy lamp |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
@@ -590,6 +595,7 @@ cargo run --release -- --autotest 30 --no-vsync
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
 hold in any other scripted run.
+`--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 
@@ -656,7 +662,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   their way round the wrecks. A block that lies at an angle belongs to a `Hulk` (`mech-sim/src/hulks.rs`). `mech-app/src/wrecks.rs`
   has the same for the camera and for what hits leave behind.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
-  gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
+  gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them. What a blade cuts
+  is drawn by `mech-app/src/hewn.rs`: it cuts the model itself where the blade went, on other threads, at most ten at once.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat. `World::set_level` says how well it
   plays (`mech-sim/src/level.rs`): the numbers of the lower levels are the `[levels]` part of the tuning, and hard has none, so
   the known checksums are those of a hard bot.

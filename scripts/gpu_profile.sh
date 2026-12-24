@@ -191,6 +191,12 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--breaks* ]]; then
   play branch "$out/arena-breaks-1" --no-vsync --autotest 60 --breaks \
     || echo "::warning::The run with falling buildings ended with a failure; see arena-breaks-1/log.txt."
 fi
+# Masts and containers cut down with the blade one after another.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--hews* ]]; then
+  echo "Branch, scenery cut with the blade"
+  play branch "$out/arena-hews-1" --no-vsync --autotest 20 --hews \
+    || echo "::warning::The run in which a blade cuts scenery ended with a failure; see arena-hews-1/log.txt."
+fi
 # A signature mech has models of its own, and the widest beam.
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then
   echo "Branch, two Ammonites"

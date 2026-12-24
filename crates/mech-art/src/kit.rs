@@ -5,7 +5,8 @@
 //! the item, and the name the piece has on a mech. Such a piece takes the place of the default one
 //! of that name, or is added if there is none. great.glb has the weapons that take both hands in the same way, and
 //! trestle.glb the four legs. blade.glb has what comes out of every mech with its blade. The pieces of a signature mech
-//! are in a file of their own, which is only loaded when somebody wears one of them. What has no pieces of its own yet is
+//! are in a file of their own, and so are those of the parts that move, in moving.glb: such a file is only loaded when somebody
+//! wears something in it. What has no pieces of its own yet is
 //! shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use crate::blade::CALF;
@@ -55,13 +56,14 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 6] = [
+pub(crate) const APART: [(&str, &[&str]); 7] = [
     ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
     ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
     ("thumbsplitter", &["gimlet", "hogback", "pugilist", "hobnail", "catapult", "haymaker"]),
     ("man_o_war", &["ocelli", "canopy", "palps", "pendant", "siphon", "medusa", "brood"]),
     ("fiddler", &["lorgnette", "doublet", "braggart", "fleche", "coattails", "quiver", "estoc"]),
     ("wrecklight", &["souwester", "keelson", "longshore", "wader", "snuffer", "falselight", "gaffer"]),
+    ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
 ];
 
 /// How a stand-in differs from the default part.

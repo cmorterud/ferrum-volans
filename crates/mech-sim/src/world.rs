@@ -22,6 +22,7 @@ use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, per_tick};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::mission::Mission;
+use crate::moving::Moving;
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
 use crate::rend;
@@ -153,6 +154,14 @@ pub enum EventKind {
     },
     /// This mech began to throw its flares.
     Flares,
+    /// The halves of this mech's shield began to come together, or to swing apart.
+    Shield {
+        shut: bool,
+    },
+    /// This mech's visor dropped, or was thrown up again.
+    Visor {
+        down: bool,
+    },
     /// The gates in this mech's torso began to open, or to close.
     Gates {
         open: bool,
@@ -390,11 +399,13 @@ pub enum EventKind {
         at: Vec3Fp,
     },
     /// This mech broke a prop, by shooting it, running into it or setting off something near it.
-    /// `at` is the middle of the prop and `way` the velocity of what broke it.
+    /// `at` is the middle of the prop and `way` the velocity of what broke it. If it was `cut`, the mech's blade went
+    /// through it or through what it stood on, and it comes down in two pieces or as a whole.
     PropBroken {
         prop: usize,
         at: Vec3Fp,
         way: Vec3Fp,
+        cut: bool,
     },
     /// This mech blasted a hole into a building. `way` is the way that it went in.
     WallBroken {
@@ -588,7 +599,7 @@ impl World {
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         self.drag_blades(&kept);
         for (prop, way, by) in smashed {
-            self.break_prop(prop, way, by);
+            self.run_through(prop, way, by);
         }
         self.get_away();
         self.blow_back();
@@ -628,6 +639,7 @@ impl World {
         let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
+        let moves = self.mechs.iter().any(|mech| mech.loadout.moves());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
@@ -664,6 +676,7 @@ impl World {
             "cluster" => carried(Weapon::Cluster),
             "flares" => flares,
             "gates" => gates,
+            "moving" => moves,
             "cores" => cores,
             "nerve" => self.tuning.rewards_nerve(),
             "walls" => self.ruins.breaks,
@@ -813,6 +826,7 @@ impl World {
                 commit,
                 blade,
                 wards,
+                moving,
                 beam,
                 loadout,
                 quick_pressed,
@@ -881,6 +895,12 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
+            }
+            if *moving != Moving::default() {
+                let Moving { shut, shuts, aimed, shed, spring } = moving;
+                sum.fp(*shut);
+                sum.fp(*shed);
+                sum.add(i64::from(*shuts) << 32 | i64::from(*aimed) << 16 | i64::from(*spring));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             sights.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

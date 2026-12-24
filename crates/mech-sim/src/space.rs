@@ -251,6 +251,7 @@ impl Mech {
             let kick = tuning.boost_kick / 100;
             mul(tuning.space_accel, kick + mul(Fp::ONE - kick, self.thrust))
         };
+        rate = self.air_brakes(rate, push == Vec3Fp::ZERO, speed, tuning);
         if self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }

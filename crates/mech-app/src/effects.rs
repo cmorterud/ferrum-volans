@@ -468,6 +468,7 @@ fn rumble(
             EventKind::CoreReady => (0.0, 0.5, 0.12),
             EventKind::Core { .. } => (1.0, 1.0, 0.4),
             EventKind::Gates { .. } => (0.6, 0.4, 0.12),
+            EventKind::Shield { shut: true } => (0.4, 0.2, 0.1),
             EventKind::Flares => (0.25, 0.7, 0.35),
             EventKind::Burned { .. } | EventKind::Singed { .. } => (0.3, 0.4, 0.12),
             EventKind::Hit { damage, .. } => ((damage.to_num::<f32>() / 150.0).min(1.0), 0.6, 0.14),

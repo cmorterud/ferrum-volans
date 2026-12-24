@@ -7,7 +7,8 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, weapons, props, ice, space, bot, levels, commit, battle, cover, mission, blaze, gale, launch or rend.
+    /// What it belongs to: dash, movement, weapons, moving, props, ice, space, bot, levels, commit, battle, cover, mission,
+    /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -454,6 +455,21 @@ tuning! {
     }
     gates {
         gates_weak = "150", "100" ..= "300" by "5" "% of normal", "CHEST GUNS: what a hit does while the gates are open";
+    }
+    moving {
+        stop_brake = "100", "100" ..= "500" by "5" "%", "AIR BRAKES: how hard it brakes with the stick let go. More than 100 needs legs that have some";
+        stop_jump = "100", "50" ..= "300" by "5" "%", "AIR BRAKES: how fast a jump out of a hard stop leaves the ground";
+        stop_spring = "0.6", "0" ..= "3" by "0.05" "s", "AIR BRAKES: how long after the stop that lasts";
+        shield_takes = "100", "0" ..= "100" by "5" "% of normal", "SHIELD: what a hit from ahead does while it is shut. Less than 100 needs arms that carry one";
+        shield_time = "0.25", "0" ..= "3" by "0.05" "s", "SHIELD: to shut, or to open again";
+        shield_from = "14", "0" ..= "200" by "2" "m/s", "SHIELD: below this it shuts, with the stick let go";
+        shield_until = "30", "0" ..= "300" by "2" "m/s", "SHIELD: above this it is torn open, however it got that fast";
+        visor_range = "100", "100" ..= "400" by "5" "%", "VISOR: how far it locks while it is down. More than 100 needs a head with one";
+        visor_spread = "100", "0" ..= "100" by "5" "%", "VISOR: how far shots stray while it is down";
+        visor_time = "0.5", "0" ..= "5" by "0.05" "s", "VISOR: how long to aim at somebody until it drops";
+        scale_speed = "0", "0" ..= "100" by "1" "%", "SCALES: how much faster it boosts with its engines as hot as they get";
+        scale_refill = "0", "0" ..= "300" by "5" "%", "SCALES: how much sooner its tank refills then";
+        scale_weak = "0", "0" ..= "100" by "1" "%", "SCALES: how much more a hit does then";
     }
     blade {
         blade_draw = "0.55", "0.05" ..= "5" by "0.05" "s", "BLADE: from the press to the blade burning";

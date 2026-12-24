@@ -19,6 +19,8 @@ use crate::world::World;
 
 /// Hotter than this it gives its engines a rest.
 const TOO_HOT: Fp = Fp::lit("0.93");
+/// Ticks out of every 150 that it stands behind a shield.
+const STANDS: u16 = 65;
 
 /// What it remembers from tick to tick. Part of the game's state: copy it along with the [`World`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -308,8 +310,15 @@ impl Bot {
             0
         };
 
+        // Behind a shield that shuts when it stands, it stands to shoot for part of the time, and looks where it faces.
+        if tuning.has_shield() && sight && mech.grounded && far < range + range / 2 && self.strafe_ticks % 150 < STANDS {
+            (input.move_right, input.move_forward) = (0, 0);
+            self.stuck_ticks = 0;
+        }
+
         // Up and over what it can't get round, or after a target that is higher.
-        let pushed = mech.velocity.flat().length_squared() < wide_mul(fp_int(15), fp_int(15)) && !mech.charging;
+        let stands = (input.move_right, input.move_forward) == (0, 0);
+        let pushed = !stands && mech.velocity.flat().length_squared() < wide_mul(fp_int(15), fp_int(15)) && !mech.charging;
         self.stuck_ticks = if pushed { self.stuck_ticks + 1 } else { 0 };
         if self.stuck_ticks > 25 {
             self.strafe = -self.strafe;

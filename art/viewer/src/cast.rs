@@ -3,6 +3,8 @@
 //! `-drawn`, `-leap` and `-struck`, for its hammers.
 //! `shot man_o_war` has `-storm`, `-storm-behind`, `-throw` and `-flying`.
 //! `shot wrecklight` has `-bare`, without its cloak.
+//! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
+//! do then, and `-behind` or `-left` after any of those.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
@@ -153,6 +155,17 @@ pub fn look(name: &str) -> Option<Look> {
             let extras = Extras { cloak, cloth: Some([0x8a, 0x66, 0x18]), ..Extras::default() };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras })
         }
+        "moving" => {
+            let kit = Kit {
+                head: "lookout",
+                torso: "crucible",
+                arms: "stonemason",
+                legs: "buttress",
+                engines: "thunderhead",
+                ..default()
+            };
+            Some(Look { paint: [LIONFISH; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
         _ => None,
     }
 }
@@ -194,6 +207,22 @@ pub fn pose(name: &str, m: &mut Mech) {
     if name.ends_with("-leap") {
         (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::NEG_Z * 200.0);
     }
+    if name.starts_with("moving") {
+        let (rests, launches, dashes) = (name.contains("-rest"), name.contains("-launch"), name.contains("-dash"));
+        m.drive = if rests {
+            Drive::default()
+        } else if launches {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            Drive { launch: 1.0, thrust: 1.3, heat: 0.9, fins: 1.0, sweep: 48.0, scales: 0.9, ..default() }
+        } else if dashes {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 4.0, false, Vec3::X * 120.0);
+            let flick = [-17.0, 17.0];
+            Drive { hover: 1.0, thrust: 1.0, heat: 0.6, fins: 0.5, sweep: 20.0, flick, scales: 0.4, ..default() }
+        } else {
+            let sweep = 16.0;
+            Drive { fins: 1.0, sweep, shield: 1.0, visor: 1.0, flaps: 1.0, scales: 1.0, heat: 0.9, ..default() }
+        };
+    }
     let swing = match name.split_once('-') {
         Some((_, "blade")) => Some(Swing::Low),
         Some((_, "lunge")) => Some(Swing::Lunge),
@@ -212,6 +241,8 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "drawn" | "leap" | "struck" => (Vec3::new(30.0, 11.0, -22.0), Vec3::new(0.0, 10.0, -3.0)),
         "left" => (Vec3::new(-31.0, 13.0, -14.0), Vec3::new(0.0, 10.5, -3.0)),
         "above" => (Vec3::new(10.0, 36.0, -12.0), Vec3::new(0.5, 11.0, -2.0)),
+        side if side.ends_with("behind") => (Vec3::new(13.0, 13.0, 34.0), Vec3::new(0.5, 10.5, 0.0)),
+        side if side.ends_with("left") => (Vec3::new(-36.0, 11.0, -3.0), Vec3::new(0.0, 10.0, 0.0)),
         "carried" => (Vec3::new(-13.0, 7.0, -34.0), Vec3::new(0.5, 10.8, 0.0)),
         _ => (Vec3::new(22.0, 10.0, -33.0), Vec3::new(0.5, 11.0, -3.0)),
     };

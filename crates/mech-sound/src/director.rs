@@ -291,6 +291,11 @@ impl Director {
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
+            // Two slabs that meet, and part with less ado.
+            EventKind::Shield { shut: true } => vec![place(Sound::GatesClose).level(0.6).pitch(1.1)],
+            EventKind::Shield { shut: false } => vec![place(Sound::GatesOpen).level(0.3).pitch(1.5)],
+            EventKind::Visor { down: true } => vec![place(Sound::GatesClose).level(0.3).pitch(2.0)],
+            EventKind::Visor { down: false } => Vec::new(),
             EventKind::Pierced { to, .. } => vec![place(Sound::Rail), there(Sound::BigBlast, to).level(0.7)],
             EventKind::CoreReady => only_mine(Sound::CoreReady),
             EventKind::CoreSpent => only_mine(Sound::Burnout),
@@ -593,7 +598,7 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.2).pitch(0.45),
                 ]
             }
-            EventKind::PropBroken { prop, at, .. } => {
+            EventKind::PropBroken { prop, at, cut, .. } => {
                 if world.arena.props()[prop].kind == PropKind::Crust {
                     return vec![there(Sound::IceBreak, at)];
                 }
@@ -603,6 +608,10 @@ impl Director {
                     PropKind::Mast => Sound::Snap,
                     PropKind::Barrier | PropKind::House | PropKind::Tower | PropKind::Crust => Sound::Rubble,
                 };
+                if cut {
+                    // Light goes through it, and the rest is heard as it comes down.
+                    return vec![there(Sound::Rend, at).level(0.8).pitch(1.25), there(breaks, at).level(0.55).pitch(0.7)];
+                }
                 vec![there(breaks, at)]
             }
         }

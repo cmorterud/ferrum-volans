@@ -4,7 +4,9 @@
 //! eye alone, so nothing in the fight can depend on where one lands.
 
 use crate::Draw;
+use crate::art::Root;
 use crate::combat::Combat;
+use crate::hewn::{Hewn, hew};
 use crate::sim::{Happened, Sim, vec3};
 use bevy::prelude::*;
 use mech_sim::{Place, PropKind};
@@ -69,7 +71,9 @@ impl Rubble {
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(
         Update,
-        (put_up, stand_again, react, tumble, rock.run_if(|sim: Res<Sim>| sim.in_space())).chain().in_set(Draw::Effects),
+        (put_up, stand_again, hew.run_if(resource_exists::<Root>), react, tumble, rock.run_if(|sim: Res<Sim>| sim.in_space()))
+            .chain()
+            .in_set(Draw::Effects),
     );
 }
 
@@ -161,6 +165,7 @@ fn stand_again(
 fn react(
     mut happened: MessageReader<Happened>,
     sim: Res<Sim>,
+    hewn: Res<Hewn>,
     mut rubble: ResMut<Rubble>,
     mut combat: ResMut<Combat>,
     mut standing: Query<(&Standing, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<Piece>>,
@@ -170,6 +175,12 @@ fn react(
     for Happened(event) in happened.read() {
         let (prop, way) = match event.kind {
             mech_sim::EventKind::PropHit { prop, .. } => (prop, None),
+            // That one falls apart along the cut.
+            mech_sim::EventKind::PropBroken { prop, .. } if hewn.has(prop) => {
+                let own = standing.iter_mut().find(|(standing, ..)| standing.0 == prop);
+                own.into_iter().for_each(|(_, mut visibility, _)| *visibility = Visibility::Hidden);
+                continue;
+            }
             mech_sim::EventKind::PropBroken { prop, way, .. } => (prop, Some(vec3(way))),
             _ => continue,
         };

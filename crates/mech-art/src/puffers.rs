@@ -34,7 +34,7 @@ const FRONT_BELL: [Puffer; 1] = [Puffer { at: Vec3::new(0.22, -0.3, -0.79), way:
 /// its right arm has none on the left.
 const OWN: [(&str, bool, [Puffer; 2]); 3] = [
     ("journeyman", false, own([Vec3::new(5.98, 11.74, 0.62), Vec3::new(5.98, 11.74, -0.5)], Vec3::new(0.85, -0.5, 0.0), 0.36)),
-    ("stonemason", false, own([Vec3::new(5.55, 11.56, 0.7), Vec3::new(5.55, 11.56, -0.5)], Vec3::new(0.8, -0.6, 0.0), 0.36)),
+    ("stonemason", false, own([Vec3::new(5.55, 11.56, 0.7), Vec3::new(5.55, 11.56, -0.55)], Vec3::new(0.8, -0.6, 0.0), 0.36)),
     ("braggart", true, own([Vec3::new(6.75, 10.74, -0.75), Vec3::new(6.75, 10.74, 0.95)], Vec3::new(0.85, -0.6, 0.0), 0.42)),
 ];
 

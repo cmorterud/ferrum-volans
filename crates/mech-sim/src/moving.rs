@@ -51,7 +51,7 @@ impl Mech {
         if self.visor_down(body) {
             body.lock_range = mul(body.lock_range, body.visor_range / 100);
             for weapon in weapons {
-                for spread in [&param::rotary_spread, &param::scatter_spread, &param::volley_spread, &param::plasma_spread] {
+                for spread in [&param::rotary_spread, &param::scatter_spread, &param::volley_spread] {
                     spread.set(weapon, mul(spread.get(weapon), body.visor_spread / 100));
                 }
             }

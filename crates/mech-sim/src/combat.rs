@@ -21,7 +21,7 @@ pub enum Weapon {
     Cannon,
     /// Homes on what was locked when it was launched.
     Missile,
-    /// Slow and wide, in waves.
+    /// Gathers, and then one heavy bolt of it goes off and bursts where it lands.
     Plasma,
     /// A stream of heavy rounds for as long as it is held and the drum lasts. Each leaves a casing.
     Rotary,
@@ -115,6 +115,7 @@ impl Weapon {
             Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
             Self::Cluster | Self::Rail | Self::Arc | Self::Hammer | Self::Spear | Self::Crescent | Self::Harpoon => fp_int(2),
+            // Plasma has a number of its own: see [`World::half_width`].
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
     }
@@ -130,7 +131,8 @@ impl Weapon {
             Self::Harpoon => fp_int(240),
             Self::Lure => fp_int(350),
             Self::Fan => fp_int(300),
-            Self::Plasma | Self::Rocket | Self::Spear => fp_int(420),
+            Self::Rocket | Self::Spear => fp_int(420),
+            Self::Plasma => fp_int(600),
             Self::Ward => fp_int(450),
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
@@ -146,7 +148,7 @@ impl Weapon {
         match self {
             Self::Cannon => 90,
             Self::Missile => ticks(tuning.missile_life),
-            Self::Plasma => 300,
+            Self::Plasma => 150,
             Self::Rotary => 120,
             Self::Shell => 180,
             Self::Beam
@@ -279,6 +281,14 @@ impl World {
         match (self.rigs.get(usize::from(projectile.owner)), &self.battle) {
             (None, Some(battle)) => &battle.arms,
             _ => &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)],
+        }
+    }
+
+    /// Half the width of something in flight, which counts toward touching a mech.
+    pub fn half_width(&self, projectile: &Projectile) -> Fp {
+        match projectile.weapon {
+            Weapon::Plasma => self.maker(projectile).plasma_size,
+            weapon => weapon.radius(),
         }
     }
 
@@ -493,11 +503,7 @@ impl World {
                     let reload = self.rigs[index].weapons[slot.mount()].missile_reload;
                     self.burst_of(index, slot, pulled, count, reload, Self::launch_missile);
                 }
-                Weapon::Plasma => {
-                    let count = self.rigs[index].weapons[slot.mount()].plasma_waves;
-                    let reload = self.rigs[index].weapons[slot.mount()].plasma_reload;
-                    self.burst_of(index, slot, pulled, count, reload, Self::launch_wave);
-                }
+                Weapon::Plasma => self.fire_plasma(index, slot, pulled),
                 Weapon::Drone => {
                     let count = self.rigs[index].weapons[slot.mount()].drone_count;
                     let reload = self.rigs[index].weapons[slot.mount()].drone_reload;
@@ -538,21 +544,36 @@ impl World {
     /// Glows, and then fires once.
     fn fire_cannon(&mut self, index: usize, slot: Slot, pulled: bool) {
         let tuning = self.rigs[index].weapons[slot.mount()];
-        let mount = &mut self.mechs[index].weapons[slot.mount()];
-        if pulled && mount.wait == 0 {
-            mount.wait = ticks(tuning.cannon_reload).max(1);
-            // One more, since this tick counts it down too.
-            mount.windup = ticks(tuning.cannon_windup) + 1;
-            self.tell(index, EventKind::CannonWindup);
-        }
-        let mount = &mut self.mechs[index].weapons[slot.mount()];
-        let winding = mount.windup > 0;
-        mount.windup = mount.windup.saturating_sub(1);
-        if winding && mount.windup == 0 {
+        if self.wound_up(index, slot, pulled, (tuning.cannon_windup, tuning.cannon_reload), EventKind::CannonWindup) {
             let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
             let way = self.aim(index, from, tuning.cannon_speed);
             self.fire_round(index, slot, from, way, tuning.cannon_speed, tuning.cannon_recoil);
         }
+    }
+
+    /// Gathers, and then lets all of it go at once. It aims as it does, so that only a dodge from then on beats it.
+    fn fire_plasma(&mut self, index: usize, slot: Slot, pulled: bool) {
+        let tuning = self.rigs[index].weapons[slot.mount()];
+        if self.wound_up(index, slot, pulled, (tuning.plasma_windup, tuning.plasma_reload), EventKind::PlasmaWindup) {
+            let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
+            let way = self.aim(index, from, tuning.plasma_speed);
+            self.fire_round(index, slot, from, way, tuning.plasma_speed, tuning.plasma_recoil);
+        }
+    }
+
+    /// One pull winds the weapon at `slot` up, and tells of it with `begins`. Whether this is the tick that it goes off in.
+    fn wound_up(&mut self, index: usize, slot: Slot, pulled: bool, (windup, reload): (Fp, Fp), begins: EventKind) -> bool {
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        if pulled && mount.wait == 0 {
+            mount.wait = ticks(reload).max(1);
+            // One more, since this tick counts it down too.
+            mount.windup = ticks(windup) + 1;
+            self.tell(index, begins);
+        }
+        let mount = &mut self.mechs[index].weapons[slot.mount()];
+        let winding = mount.windup > 0;
+        mount.windup = mount.windup.saturating_sub(1);
+        winding && mount.windup == 0
     }
 
     /// Spins up, and then fires for as long as it is held. Let go early, and what is left in the
@@ -676,24 +697,6 @@ impl World {
         match near.get(turn as usize % near.len().max(1)) {
             Some(&(_, target)) if number >= first => target as u8,
             _ => main,
-        }
-    }
-
-    fn launch_wave(&mut self, index: usize, slot: Slot) {
-        let tuning = self.rigs[index].weapons[slot.mount()];
-        let mount = &mut self.mechs[index].weapons[slot.mount()];
-        mount.left -= 1;
-        mount.next = ticks(tuning.plasma_gap);
-        let odd = mount.left % 2 == 1;
-        let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
-        let way = self.aim(index, from, tuning.plasma_speed);
-        let orbs: i32 = tuning.plasma_orbs.to_num();
-        for orb in 0..orbs {
-            // Every other wave is half a step over, so that its orbs come through the gaps.
-            let halves = orb * 2 - (orbs - 1) + i32::from(odd);
-            let (cos, sin) = cos_sin((degrees(tuning.plasma_spread) * halves / 2) as u16);
-            let turned = Vec2Fp::new(mul(way.x, cos) + mul(way.z, sin), mul(way.z, cos) - mul(way.x, sin));
-            self.launch(index, slot, from, way.with_flat(turned).scaled(tuning.plasma_speed));
         }
     }
 
@@ -867,11 +870,11 @@ impl World {
             let way = projectile.velocity.per_tick() + self.wind_on(projectile.weapon, from);
             let mut struck = self.struck(projectile, way, before);
             let side = self.side(usize::from(projectile.owner));
-            let drone = self.drone_on(side, from, way, projectile.weapon.radius());
+            let drone = self.drone_on(side, from, way, self.half_width(projectile));
             loop {
                 let wall = self.first_touch_nearby(from, way);
                 let first = struck.map(|(share, _)| share).into_iter().chain(wall.map(|(share, _)| share)).min();
-                let wreck = self.wreck_on(from, way, projectile.weapon.radius());
+                let wreck = self.wreck_on(from, way, self.half_width(projectile));
                 if let Some((share, wreck)) = wreck.filter(|(share, _)| first.is_none_or(|first| *share <= first)) {
                     let (damage, by) = (self.blow_of(projectile).damage, usize::from(projectile.owner));
                     // A bolt goes on through what it breaks.
@@ -1010,14 +1013,14 @@ impl World {
             return self.carved(projectile, way, before);
         }
         let mut first: Option<(Fp, usize)> = None;
-        let side = self.side(usize::from(projectile.owner));
+        let (side, wide) = (self.side(usize::from(projectile.owner)), self.half_width(projectile));
         for (index, unit) in self.units() {
             if unit.side == side || !unit.alive {
                 continue;
             }
             // As the mech sees it, so that a fast mech can't pass through a shot between ticks.
             let moved = unit.position - before[index];
-            let share = touch(projectile.position - before[index], way - moved, unit.size, projectile.weapon.radius());
+            let share = touch(projectile.position - before[index], way - moved, unit.size, wide);
             if let Some(share) = share
                 && first.is_none_or(|(best, _)| share < best)
             {
@@ -1029,6 +1032,9 @@ impl World {
 
     fn strike(&mut self, projectile: &Projectile, at: Vec3Fp, victim: usize) {
         let Blow { damage, impact, push, .. } = self.blow_of(projectile);
+        // What is built to stand can't get out of its way, and it burns through that.
+        let melts = projectile.weapon == Weapon::Plasma && victim >= self.first_fixture();
+        let damage = if melts { mul(damage, self.maker(projectile).plasma_melts / 100) } else { damage };
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
         if self.swallowed(victim, projectile.id, at, damage) {
             return;
@@ -1043,6 +1049,13 @@ impl World {
         self.hurt(victim, by, damage, impact, projectile.velocity.flat().normalized().scaled(push));
         if projectile.weapon == Weapon::Harpoon {
             self.hook(by, at, Some(victim));
+        }
+        if projectile.weapon == Weapon::Plasma {
+            // Whoever stands beside them gets some of it.
+            let (blow, side) = (self.blow_of(projectile), self.side(by));
+            for other in (0..self.crowd()).filter(|other| *other != victim) {
+                self.blast_unit(other, at, (blow.blast, blow.damage, blow.impact, blow.push), by, Some(side));
+            }
         }
     }
 
@@ -1068,27 +1081,39 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn blast_units(&mut self, at: Vec3Fp, reach: Fp, damage: Fp, impact: Fp, push: Fp, by: usize, spared: Option<u8>) {
         for victim in 0..self.crowd() {
-            let unit = self.unit(victim);
-            if Some(unit.side) == spared || !unit.alive {
-                continue;
-            }
-            // From the burst to the outside of the body.
-            let away = unit.position - at;
-            let flat = (away.flat().length() - unit.size.radius).max(Fp::ZERO);
-            let height = away.y.max(-away.y - unit.size.height).max(Fp::ZERO);
-            let gap = Vec2Fp::new(flat, height);
-            if gap.length_squared() >= wide_mul(reach, reach) {
-                continue;
-            }
-            // Full at the middle of it and nothing at the edge.
-            let share = Fp::ONE - gap.length() / reach;
-            let damage = mul(damage, share);
-            if self.swallowed(victim, 0, at, damage) {
-                continue;
-            }
-            self.tell(victim, EventKind::Blasted { damage, by });
-            self.hurt(victim, by, damage, mul(impact, share), away.flat().normalized().scaled(mul(push, share)));
+            self.blast_unit(victim, at, (reach, damage, impact, push), by, spared);
         }
+    }
+
+    /// What a blast at `at` does to one of them.
+    fn blast_unit(
+        &mut self,
+        victim: usize,
+        at: Vec3Fp,
+        (reach, damage, impact, push): (Fp, Fp, Fp, Fp),
+        by: usize,
+        spared: Option<u8>,
+    ) {
+        let unit = self.unit(victim);
+        if Some(unit.side) == spared || !unit.alive {
+            return;
+        }
+        // From the burst to the outside of the body.
+        let away = unit.position - at;
+        let flat = (away.flat().length() - unit.size.radius).max(Fp::ZERO);
+        let height = away.y.max(-away.y - unit.size.height).max(Fp::ZERO);
+        let gap = Vec2Fp::new(flat, height);
+        if gap.length_squared() >= wide_mul(reach, reach) {
+            return;
+        }
+        // Full at the middle of it and nothing at the edge.
+        let share = Fp::ONE - gap.length() / reach;
+        let damage = mul(damage, share);
+        if self.swallowed(victim, 0, at, damage) {
+            return;
+        }
+        self.tell(victim, EventKind::Blasted { damage, by });
+        self.hurt(victim, by, damage, mul(impact, share), away.flat().normalized().scaled(mul(push, share)));
     }
 
     /// Burns a mech from below. Nobody gets the credit.

@@ -1046,7 +1046,11 @@ fn pose(
                 // Nobody aims a storm. Only the left arm throws.
                 EventKind::Primed { .. }
                     if mech.loadout.weapon(Slot::RightHand) == Weapon::Sting && mech.storm(&sim.world.rig(*index)).is_some() => {}
-                EventKind::CannonWindup | EventKind::Launched { .. } | EventKind::BeamCharging | EventKind::Primed { .. } => {
+                EventKind::CannonWindup
+                | EventKind::PlasmaWindup
+                | EventKind::Launched { .. }
+                | EventKind::BeamCharging
+                | EventKind::Primed { .. } => {
                     act.aiming = 1.2;
                     if mech.loadout.two_handed()
                         && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind

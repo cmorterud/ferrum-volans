@@ -58,25 +58,27 @@ fn rays(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         if far >= 1.0 {
             continue;
         }
-        // From here to where the light comes from: what gives light on the way there does so here too, and what is dark
-        // leaves a gap.
+        // Outward from where the light comes from, on the way to here, but only as far as its glow goes. What is dark there
+        // leaves a gap all along the ray. Taken over the whole way, a small sun would be lost in the many dark steps.
         const STEPS: i32 = 20;
-        let step = (ray.xy - place) / f32(STEPS);
-        var at = place + step * uneven(in.position.xy);
+        let away = place - ray.xy;
+        let long = length(away * tall);
+        let step = away * min(0.3 * ray.w / max(long, 0.0001), 1.0) / f32(STEPS);
+        var at = ray.xy + step * 0.5;
         var got = 0.0;
+        var all_weights = 0.0;
         for (var n = 0; n < STEPS; n++) {
-            let inside = all(at >= vec2(0.0)) && all(at <= vec2(1.0));
-            if inside {
+            let near = 1.0 - f32(n) / f32(STEPS);
+            if all(at >= vec2(0.0)) && all(at <= vec2(1.0)) {
                 let light = light_at(at, share).rgb;
                 let bright = max(light.r, max(light.g, light.b));
-                // Only what is near the source is part of it.
-                let near = 1.0 - smoothstep(0.0, 0.5, length((at - ray.xy) * tall) / ray.w);
-                got += clamp(bright - color.w, 0.0, 3.0) * near;
+                got += clamp(bright - color.w, 0.0, 2.0) * near;
             }
+            all_weights += near;
             at += step;
         }
         let fades = (1.0 - far) * (1.0 - far);
-        sum += color.rgb * got / f32(STEPS) * fades * ray.z;
+        sum += color.rgb * got / all_weights * fades * ray.z;
     }
     return vec4(sum, 1.0);
 }

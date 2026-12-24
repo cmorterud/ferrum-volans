@@ -218,7 +218,7 @@ fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], pla
         }
     };
     if let Some(sun) = eye.sees_far(art_of(place).sun()) {
-        add(sun, 0.55, 0.9, Vec3::new(1.0, 0.86, 0.66), 1.4);
+        add(sun, 1.6, 1.3, Vec3::new(1.0, 0.8, 0.52), 0.8);
     }
     let brightest = blasts
         .iter()

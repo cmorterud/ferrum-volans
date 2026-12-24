@@ -102,12 +102,19 @@ struct Flash {
     strength: f32,
     born: f32,
     life: f32,
+    /// It is a fire: it flares up, flickers and goes out slowly.
+    fire: bool,
 }
 
 impl Flash {
     /// How strong it still is.
     fn now(&self, now: f32) -> f32 {
-        let left = (1.0 - (now - self.born) / self.life).clamp(0.0, 1.0);
+        let age = now - self.born;
+        let left = (1.0 - age / self.life).clamp(0.0, 1.0);
+        if self.fire {
+            let flickers = 1.0 + 0.16 * (age * 47.0 + self.at.x).sin() * (age * 29.0 + self.at.z).cos();
+            return self.strength * left * (age / 0.06).min(1.0) * flickers;
+        }
         self.strength * left * left
     }
 }
@@ -189,7 +196,7 @@ impl Impacts {
     }
 
     fn flash(&mut self, now: f32, at: Vec3, color: Vec3, strength: f32, life: f32) {
-        self.flashes.insert(0, Flash { at, color, strength, born: now, life });
+        self.flashes.insert(0, Flash { at, color, strength, born: now, life, fire: false });
         if strength >= BLAST {
             // What leaves a gun is over sooner than what strikes.
             self.blasts.push(Blast { at, color, power: strength / 1.0e8, born: now, muzzle: self.firing });
@@ -200,13 +207,14 @@ impl Impacts {
         }
         if strength >= BLAST && !self.firing {
             // The fire that is left lights what is around it for as long as it burns.
-            let color = (color * Vec3::new(1.0, 0.72, 0.5)).normalize_or(color);
+            let color = (color * Vec3::new(1.0, 0.62, 0.34)).normalize_or(color);
             self.flashes.push(Flash {
                 at: at + Vec3::Y * 4.0,
                 color,
-                strength: strength * 0.4 * self.bold,
+                strength: strength * 0.9 * self.bold,
                 born: now,
-                life: 1.1,
+                life: 1.6,
+                fire: true,
             });
         }
         // The weakest give way.

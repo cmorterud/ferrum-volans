@@ -79,10 +79,10 @@ view_tuning! {
     shake = 1.0, 0.0 ..= 3.0 by 0.1 "x", "Camera shake";
     gun_kick = 1.0, 0.0 ..= 3.0 by 0.1 "x", "How hard the player's own guns throw the camera back. 0 leaves that out";
     dodge_ring = 1.0, 0.0 ..= 3.0 by 0.25 "x", "The ring that closes on the mech when missiles come: how bold. 0 leaves it out";
-    blast_light = 0.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: how far blasts, shots and beams light up what is around them. 0 is a short flash";
-    light_rays = 0.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: rays out of blasts and off the sun. 0 leaves them out";
+    blast_light = 1.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: how far blasts, shots and beams light up what is around them. 0 is a short flash";
+    light_rays = 1.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: rays out of blasts and off the sun. 0 leaves them out";
     bent_air = 0.0, 0.0 ..= 3.0 by 0.25 "x", "AIR: how far blasts and hot engines bend it. 0 leaves that out";
-    speed_blur = 0.0, 0.0 ..= 3.0 by 0.25 "x", "SPEED: how much the edges of the picture smear in an afterburner or a dash. 0 leaves that out";
+    speed_blur = 1.0, 0.0 ..= 3.0 by 0.25 "x", "SPEED: how much the edges of the picture smear in an afterburner or a dash. 0 leaves that out";
     lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";
     lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
     lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";

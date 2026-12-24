@@ -21,7 +21,7 @@
 # GPU_PROFILE_WHAT=mechs times mechs instead of arenas: a duel of each signature mech with itself, each ace in the last of
 # their three mechs, battles that an ace turns up in, and the missions. Then it profiles the slowest of the duels and a battle.
 #
-# GPU_PROFILE_WHAT=effects times the effects that are off unless `--set` asks for them, each alone and all together, next
+# GPU_PROFILE_WHAT=effects times the effects that change the whole picture, each alone and all together, next
 # to none of them, in the colony and in a battle. Then it profiles both with all of them on, and takes pictures without and with.
 #
 # With every arena that comes to about 50 minutes, and the workflow gives up after 60: whoever adds a run here has to
@@ -158,18 +158,22 @@ fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == effects ]]; then
   effects="blast_light light_rays bent_air speed_blur"
   all=""
-  for effect in $effects; do all="$all --set $effect=1"; done
+  none=""
+  for effect in $effects; do
+    all="$all --set $effect=1"
+    none="$none --set $effect=0"
+  done
   for round in 1 2; do
     for name in none $effects all; do
-      how="--set $name=1"
-      if [[ "$name" == none ]]; then how=""; elif [[ "$name" == all ]]; then how="$all"; fi
+      how="$none --set $name=1"
+      if [[ "$name" == none ]]; then how="$none"; elif [[ "$name" == all ]]; then how="$all"; fi
       echo "Round $round: branch, $name"
       # shellcheck disable=SC2086 # These are several options.
       play branch "$out/arena-$name-$round" --no-vsync --autotest "$seconds" $how || echo "::warning::The run ended with a failure; see arena-$name-$round/log.txt."
     done
     # shellcheck disable=SC2086
     for name in none all; do
-      how=""
+      how="$none"
       if [[ "$name" == all ]]; then how="$all"; fi
       echo "Round $round: branch, a battle with $name"
       play branch "$out/arena-battle-$name-$round" --no-vsync --autotest 60 --battle $how || echo "::warning::The battle ended with a failure."
@@ -186,8 +190,8 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == effects ]]; then
     { echo; echo "with all effects${what:+, in a battle}"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$folder/log.txt"; echo '```'; } >> "$out/summary.md"
   done
   for name in none $effects all; do
-    how="--set $name=1"
-    if [[ "$name" == none ]]; then how=""; elif [[ "$name" == all ]]; then how="$all"; fi
+    how="$none --set $name=1"
+    if [[ "$name" == none ]]; then how="$none"; elif [[ "$name" == all ]]; then how="$all"; fi
     mkdir -p "$out/pictures/$name"
     # shellcheck disable=SC2086
     play branch "$out/$name-pictures" --autotest 30 --every 15 --from 60 --shots "$out/pictures/$name" $how || true

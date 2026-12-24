@@ -667,6 +667,7 @@ impl World {
         let paid = self.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "blade" => blades,
+            "aim" => self.tuning.aim_limits > 0,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased || paid,
             "ice" => thin,

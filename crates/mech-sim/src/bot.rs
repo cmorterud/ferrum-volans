@@ -11,6 +11,7 @@ use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward};
 use crate::space;
+use crate::stature::Steep;
 use crate::storm;
 use crate::style::{Manner, Mind};
 use crate::threat::loud;
@@ -185,7 +186,7 @@ impl Bot {
         self.look_at(target, mech, turn_per_tick(habits.aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if moves {
-            self.move_about(world, tuning, manner, mech, target, far, &mut input);
+            self.move_about(world, me, tuning, manner, mech, target, far, &mut input);
             if let Some(ace) = ace {
                 self.play(ace, world, me, foe, far, &mut input);
             }
@@ -274,6 +275,7 @@ impl Bot {
     fn move_about(
         &mut self,
         world: &World,
+        me: usize,
         tuning: &Tuning,
         manner: &Manner,
         mech: &Mech,
@@ -348,6 +350,12 @@ impl Bot {
         // Right over or under each other they would never meet: every so often it backs out from there.
         if self.lost_ticks > 480 && self.lost_ticks % 360 < 150 {
             (input.move_forward, self.climb_ticks) = (-127, 0);
+        }
+        // Too steeply over or under it to shoot at: it backs out from there, and off its feet it can bend down further.
+        match world.too_steep(me, target.middle() - mech.middle()).filter(|_| sight && !storm && !sword) {
+            Some(Steep::Low) if mech.grounded => self.climb_ticks = self.climb_ticks.max(20),
+            Some(_) => input.move_forward = -127,
+            None => {}
         }
         // A jump takes a new press, and climbing takes a held one.
         if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
@@ -595,6 +603,7 @@ impl Bot {
                 other.weapons[hand.mount()].left + NOTICES < whole
             })
         });
+        let steep = world.out_of_aim(me).is_some();
         // It waits for a lock: a shot without one is a guess.
         // What is on its shoulders is sworn off too.
         let sworn = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
@@ -614,6 +623,7 @@ impl Bot {
             };
             // A shield goes up when something is coming.
             let reaches = far < weapon.range() && (weapon != Weapon::Ward || threatened(world, me));
+            let reaches = reaches && !(steep && weapon.points());
             if weapon == Weapon::Coil && mech.beam.is_some() {
                 // Lets go when no more goes in, or when its target can't get out of the way.
                 let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);

@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, weapons, moving, props, ice, space, bot, levels, commit, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, moving, props, ice, space, bot, levels, commit, battle, cover, mission,
     /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
@@ -169,6 +169,12 @@ tuning! {
         burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
         turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
         step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
+    }
+    aim {
+        aim_limits = "1", "0" ..= "1" by "1" "", "1: a mech can only bend so far to shoot up or down. 0: it shoots any way at all";
+        aim_up = "55", "10" ..= "90" by "1" "deg", "How steeply up it can point its guns";
+        aim_down = "80", "10" ..= "90" by "1" "deg", "How steeply down in the air, and any way in open space";
+        aim_down_ground = "45", "10" ..= "90" by "1" "deg", "How steeply down on its feet";
     }
     weapons {
         lock_range = "900", "50" ..= "2000" by "50" "m", "How far off a target can be locked";

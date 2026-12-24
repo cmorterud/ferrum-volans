@@ -80,6 +80,20 @@ pub fn might(world: &World, owner: usize, mount: usize, weapon: Weapon) -> f32 {
     (own.to_num::<f32>() / usual.to_num::<f32>().max(1.0)).sqrt().clamp(0.75, 1.7)
 }
 
+/// The color and the strength of the light that a shot throws on what it passes, in lumens.
+pub fn lights(weapon: Weapon, colors: &Side, might: f32) -> (Vec3, f32) {
+    let (color, strength) = match weapon {
+        Weapon::Plasma => (colors.plasma, 3.0e7),
+        Weapon::Cannon => (colors.hot, 2.2e7),
+        Weapon::Shell | Weapon::Cluster => (POWDER, 2.0e7),
+        Weapon::Mortar => (POWDER, 4.0e7),
+        Weapon::Missile | Weapon::Rocket => (POWDER, 5.0e6),
+        Weapon::Spear => (colors.hot, 1.2e7),
+        _ => (Vec3::ONE, 0.0),
+    };
+    (color, strength * might)
+}
+
 /// The shot itself.
 pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
     let Flying { shot, at, way, long, might, now, .. } = *one;

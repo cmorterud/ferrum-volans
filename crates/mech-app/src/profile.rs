@@ -14,6 +14,7 @@ use crate::one_pass::OnePass;
 use crate::resolution::{Backdrop, Resolution};
 use crate::screen::in_one_go;
 use crate::sim::{Happened, PLAYER, Shown, Sim};
+use crate::view_tuning::ViewTuning;
 use crate::{Options, loading::Loading};
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::prepass::DepthPrepass;
@@ -98,6 +99,11 @@ enum Cut {
     SkyLight,
     Haze,
     Lamps,
+    BlastLight,
+    Rays,
+    BentAir,
+    SpeedBlur,
+    Lens,
     FillLights,
     Shading,
     Bumps,
@@ -134,7 +140,7 @@ enum Part {
     Screen,
 }
 
-const CUTS: [(Cut, &str); 40] = [
+const CUTS: [(Cut, &str); 45] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -150,6 +156,12 @@ const CUTS: [(Cut, &str); 40] = [
     (Cut::SkyLight, "no light from the sky"),
     (Cut::Haze, "no haze"),
     (Cut::Lamps, "no lamps and flashes"),
+    // Nothing changes with these unless `--set` has switched them on.
+    (Cut::BlastLight, "no light from blasts and shots"),
+    (Cut::Rays, "no rays of light"),
+    (Cut::BentAir, "no bent air"),
+    (Cut::SpeedBlur, "no speed blur"),
+    (Cut::Lens, "none of those four"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
     (Cut::Bumps, "no normal maps"),
@@ -500,6 +512,14 @@ fn set_off(world: &mut World, staged: Staged) {
     }
 }
 
+/// Puts numbers of the F2 panel at 0.
+fn without(world: &mut World, names: &[&str], undo: &mut Vec<Undo>) {
+    let mut set = world.resource_mut::<ViewTuning>();
+    let before = set.clone();
+    ViewTuning::PARAMS.iter().filter(|param| names.contains(&param.name)).for_each(|param| param.set(&mut set, 0.0));
+    undo.push(Box::new(|world| world.insert_resource(before)));
+}
+
 fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
     match cut {
         Cut::Nothing => {}
@@ -553,6 +573,11 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             change::<Image>(world, |id, _| lists.contains(&id), empty, undo);
         }
         Cut::Lamps => hide::<With<PointLight>>(world, undo),
+        Cut::BlastLight => without(world, &["blast_light"], undo),
+        Cut::Rays => without(world, &["light_rays"], undo),
+        Cut::BentAir => without(world, &["bent_air"], undo),
+        Cut::SpeedBlur => without(world, &["speed_blur"], undo),
+        Cut::Lens => without(world, &["blast_light", "light_rays", "bent_air", "speed_blur"], undo),
         Cut::FillLights => {
             let mut all = world.query::<(Entity, &DirectionalLight)>();
             let fill: Vec<_> = all.iter(world).filter(|(_, light)| !light.shadow_maps_enabled).map(|(e, _)| e).collect();

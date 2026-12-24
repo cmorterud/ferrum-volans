@@ -40,6 +40,7 @@ mod heed;
 mod hewn;
 mod hud;
 mod interface;
+mod lens;
 mod letters;
 mod liftoff;
 mod light;
@@ -57,6 +58,7 @@ mod one_pass;
 mod outrush;
 mod pack;
 mod panel;
+mod passing;
 mod plain_sky;
 mod plasma;
 mod profile;
@@ -143,6 +145,8 @@ pub struct Options {
     /// With `autotest`, lets the picture shrink while frames run late, as in play. Otherwise it stays
     /// as it is, so that times compare.
     pub keep_up: bool,
+    /// Changes numbers of the F2 panel from the start, as in `--set light_rays=1`. For comparing.
+    pub set: Vec<(String, f32)>,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
 }
@@ -159,7 +163,7 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle] [--film] [--no-window WIDTHxHEIGHT]"
     )
@@ -239,6 +243,17 @@ impl Options {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
                     options.flight =
                         Some(fight.ok_or("--flight needs a mission or an arena, or an arena with -battle after its name")?);
+                }
+                "--set" => {
+                    let set = args.next().unwrap_or_default();
+                    let known = |(name, value): (&str, &str)| {
+                        let named = view_tuning::ViewTuning::PARAMS.iter().any(|param| param.name == name);
+                        value.parse().ok().filter(|_| named).map(|value| (name.to_string(), value))
+                    };
+                    let set = set.split_once('=').and_then(known);
+                    options
+                        .set
+                        .push(set.ok_or("--set needs a number of the F2 panel that isn't the simulation's, as in light_rays=1")?);
                 }
                 "--no-vsync" => options.no_vsync = true,
                 "--arena" => {
@@ -354,6 +369,7 @@ fn main() {
                 plain_sky::plugin,
                 roam::plugin,
                 screen::plugin,
+                (lens::plugin, passing::plugin),
                 rehearse::plugin,
             ),
             effects::plugin,

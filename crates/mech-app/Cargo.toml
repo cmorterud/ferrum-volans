@@ -16,6 +16,13 @@ bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
 cpal = "0.18.2"
 toml = "1"
 
+# For shut_out.rs: the versions that Bevy uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "block2", "MTLCommandBuffer", "MTLCommandQueue"] }
+wgpu = { version = "30", default-features = false, features = ["metal"] }
+
 [lints.clippy]
 # A Bevy system asks for what it needs in its arguments, so both of these are ordinary here.
 too_many_arguments = "allow"

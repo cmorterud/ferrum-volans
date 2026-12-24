@@ -810,7 +810,7 @@ impl Act {
         d.thrust = if mech.braced() { 0.3 * charge } else { steady + (working + 0.4 * engines.burn - steady) * full };
         // Hot in a second, cool in several: the radiators tell how hard it has been working.
         // The real heat of its engines on top of that, which makes them glow longest.
-        let hot: f32 = if mech.overheated { 1.0 } else { mech.heat.to_num() };
+        let hot: f32 = mech.heat.to_num();
         let works = (d.thrust * 0.9).max(d.charge).max(charge).max(engines.burn).min(1.0);
         toward(&mut d.heat, (works * 0.6).max(hot), 2.2, 0.6, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
@@ -833,9 +833,6 @@ impl Act {
         d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
-        }
-        if mech.overheated {
-            d.shake += 0.15 * hot;
         }
         if firing {
             d.shake += 0.3;
@@ -1366,6 +1363,7 @@ fn pose(
                 EventKind::Leapt { direction } => spray.blast(&body, fx, -vec3(direction), 0.5),
                 EventKind::Reversed { direction } => spray.dodge(&body, fx, vec3(direction), 0.55),
                 EventKind::Landed { speed } => spray.touch_down(&body, fx, (speed.to_num::<f32>() / 95.0).min(1.0)),
+                EventKind::Vaulted => spray.dodge(&body, fx, Vec3::Y, 1.0),
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
                 // In the flame of somebody else's engines, or thrown back by one.
@@ -1386,9 +1384,6 @@ fn pose(
                 spray.charge(&body, fx, mech.charge.to_num());
             }
             spray.wake(&body, fx);
-            if mech.overheated {
-                spray.boil(&body, fx);
-            }
             spray.sparks(&body, fx, body.drive.damage);
             let speed = over.xz().length();
             if mech.grounded && !mech.loadout.floats() && speed > 35.0 {

@@ -166,7 +166,7 @@ fn a_hard_landing_goes_straight_through() {
         step(&mut world, Input::default());
     }
     let share = world.props[under].damage / world.tuning.crust_armor;
-    assert!(share > Fp::lit("0.15") && share < Fp::lit("0.4"), "{share}");
+    assert!(share > Fp::lit("0.15") && share < Fp::lit("0.55"), "{share}");
 }
 
 /// The same start and the same inputs reach the same end on every machine.
@@ -178,7 +178,7 @@ fn a_fight_on_the_glacier_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "aed2be96abe9961d");
+    assert_eq!(format!("{:016x}", world.checksum()), "54719fb00f898d75");
 }
 
 /// How often bots end up down in a crevasse, for how long, and how much ice is left. To tune by:

@@ -136,7 +136,7 @@ fn dragged(height: i32, buttons: Buttons) -> (Fp, Fp) {
 /// The rushing air carries off what flies. What stands only slides a little.
 #[test]
 fn the_hole_drags_in_what_flies() {
-    let (flying, _) = dragged(60, Buttons::JUMP);
+    let (flying, _) = dragged(150, Buttons::HOVER);
     let (standing, height) = dragged(0, Buttons::default());
     assert!(flying > 100, "it was only dragged {flying} m");
     assert!(standing > 15 && standing < 60, "it slid {standing} m");
@@ -206,17 +206,17 @@ fn bots_can_fight_everywhere() {
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Shipfall), "aded997d2f22a815");
+    assert_eq!(after_two_minutes(Place::Shipfall), "250c18341219968d");
 }
 
 #[test]
 fn a_fight_on_the_starship_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Headlong), "b500fbc377bed3e0");
+    assert_eq!(after_two_minutes(Place::Headlong), "04fae0c2784ed73b");
 }
 
 #[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Forge), "7402fb38ea97a7fc");
+    assert_eq!(after_two_minutes(Place::Forge), "638c58abc766945f");
 }
 
 fn after_two_minutes(place: Place) -> String {
@@ -237,7 +237,7 @@ fn a_fight_in_the_drum_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "fceaf98a6e727f04");
+    assert_eq!(format!("{:016x}", world.checksum()), "c7973db6858c6479");
 }
 
 /// The place is part of the arena, so two worlds in different places are different.
@@ -397,7 +397,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Refinery), "38ee8c785a81c766");
+    assert_eq!(after_two_minutes(Place::Refinery), "147603fe57f18b66");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.
@@ -526,5 +526,5 @@ fn a_fight_at_the_tether_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "1eb84cc3a34bb685");
+    assert_eq!(format!("{:016x}", world.checksum()), "45274e84f60d4ee6");
 }

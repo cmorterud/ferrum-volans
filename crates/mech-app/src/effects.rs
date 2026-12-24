@@ -211,6 +211,15 @@ fn react(
                 pools.add(Kind::Ring, middle + away * 6.0, away * 25.0, 0.3, 3.0, 13.0);
                 kick_up_dust(&mut pools, feet, 10, 30.0);
             }
+            EventKind::Vaulted => {
+                for nozzle in engines.nozzles {
+                    for _ in 0..14 {
+                        let spread = pools.scatter() * 16.0;
+                        pools.add(Kind::Blue, nozzle, Vec3::NEG_Y * 70.0 + spread, 0.32, 2.2, 0.2);
+                    }
+                }
+                pools.add(Kind::Ring, feet + Vec3::Y * 4.0, Vec3::NEG_Y * 25.0, 0.3, 3.0, 13.0);
+            }
             EventKind::Reversed { direction } => {
                 let away = -vec3(direction);
                 pools.add(Kind::Ring, middle + away * 6.0, away * 25.0, 0.3, 3.0, 13.0);
@@ -438,11 +447,11 @@ fn rumble(
     for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         let (strong, weak, seconds) = match event.kind {
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
+            EventKind::Vaulted => (0.45, 0.6, 0.16),
             EventKind::Reversed { .. } => (0.7, 0.7, 0.2),
             EventKind::Afterburner { .. } => (1.0, 1.0, 0.6),
             EventKind::WellTimed => (1.0, 1.0, 0.9),
             EventKind::RunsHot => (0.2, 0.8, 0.25),
-            EventKind::Overheated => (0.9, 0.4, 0.5),
             EventKind::HitWall { .. } => (1.0, 0.6, 0.35),
             EventKind::Landed { speed } => ((speed.to_num::<f32>() / 95.0).min(1.0), 0.1, 0.18),
             EventKind::Launched { weapon: Weapon::Cannon, .. } => (0.7, 0.5, 0.12),

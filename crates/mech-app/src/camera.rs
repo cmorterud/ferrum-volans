@@ -227,6 +227,7 @@ fn follow(
                 chase.dip_speed -= hard * 32.0;
             }
             EventKind::QuickBoost { .. } => chase.trauma += 0.35,
+            EventKind::Vaulted => chase.trauma += 0.3,
             EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
             EventKind::WellTimed => chase.trauma += 0.4,

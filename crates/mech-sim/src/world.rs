@@ -63,10 +63,10 @@ pub enum EventKind {
     WellTimed,
     /// It cut its engines at speed, to glide.
     EnginesCut,
+    /// It burst straight up. From the ground that comes right after the jump.
+    Vaulted,
     /// Its engines are now hot enough to push harder.
     RunsHot,
-    /// They got too hot, and are out until they have cooled down.
-    Overheated,
     /// An afterburner ended against something, losing this much speed.
     HitWall {
         speed: Fp,
@@ -815,6 +815,9 @@ impl World {
                 boosting,
                 hovering,
                 climbing,
+                vault_ticks,
+                vault_rest,
+                flung,
                 thrust,
                 energy,
                 burnout,
@@ -830,7 +833,6 @@ impl World {
                 gliding,
                 carried,
                 heat,
-                overheated,
                 burst_ticks,
                 charge,
                 burn_ticks,
@@ -950,8 +952,8 @@ impl World {
                 sum.add(i64::from(*gliding));
                 sum.fp(*carried);
                 sum.fp(*heat);
-                sum.add(i64::from(*overheated));
                 sum.add(i64::from(*cut_wait));
+                sum.add(i64::from(*vault_ticks) << 32 | i64::from(*vault_rest) << 16 | i64::from(*flung));
             }
             sum.vec3(*position);
             sum.vec3(*velocity);
@@ -967,8 +969,8 @@ impl World {
             sum.add(lock_target.map_or(-1, i64::from));
             sum.fp(quick_direction.x);
             sum.fp(quick_direction.z);
-            // On the ground it is always 0.
-            if self.arena.space.is_some() {
+            // With the old dash it is always 0 where there is ground.
+            if self.arena.space.is_some() || self.tuning.dash_holds > 0 {
                 sum.fp(*quick_rise);
             }
             sum.add(i64::from(*aim_pitch));

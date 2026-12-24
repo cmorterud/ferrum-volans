@@ -274,7 +274,7 @@ impl Bot {
             self.burst(&world.tuning, (input.move_right, input.move_forward), 40, input);
             self.mind.dashes = 80;
         }
-        if !self.climbs_over() {
+        if !self.climbs_over(&world.tuning) {
             input.buttons = input.buttons.without(Buttons::JUMP);
         }
     }
@@ -423,7 +423,7 @@ impl Bot {
             input.buttons = input.buttons.with(Slot::RightHand.button());
         }
         // At a walk, and straight there.
-        if self.climbs_over() || self.has_lost_sight() {
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() {
             input.move_right /= 2;
         } else {
             input.move_right = 0;
@@ -455,7 +455,7 @@ impl Bot {
             return;
         }
         // Up and over what is in the way, like anybody, and after whoever has got far away.
-        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }
         let from = target.position.flat();
@@ -499,7 +499,7 @@ impl Bot {
             self.stand_firm();
             return;
         }
-        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }
         // At a walk with its arms folded, and as fast as it can with the sword in its hands.

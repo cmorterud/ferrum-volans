@@ -140,33 +140,34 @@ fn lightning_goes_on_from_one_light_mech_to_the_next() {
 }
 
 #[test]
-fn a_fan_of_beams_opens_and_closes_and_lies_flat() {
-    let mut world = facing("loom", 200, Vec::new());
-    // How far the outermost two are from each other where they end, tick by tick.
-    let mut wide = Vec::new();
-    for tick in 0..260 {
-        let buttons = if tick == 60 { Buttons::RIGHT_HAND } else { Buttons::default() };
-        world.step(&[Input { buttons, ..Input::default() }, stands(tick)]);
-        if let [first, .., last] = &world.beams[..] {
-            assert_eq!(world.beams.len(), 8);
-            wide.push((first.to - last.to).length().to_num::<f64>());
+fn a_comb_of_beams_sweeps_across_once_and_a_jump_gets_over_it() {
+    // How much it hurts one that jumps this many ticks after the pull, and which way the middle of it pointed, tick by tick.
+    let swept = |jump: Option<u32>| {
+        let mut world = facing("loom", 200, Vec::new());
+        let mut ways = Vec::new();
+        for tick in 0..260 {
+            let buttons = if tick == 60 { Buttons::RIGHT_HAND } else { Buttons::default() };
+            let up = jump.is_some_and(|jump| (jump..jump + 30).contains(&tick));
+            let theirs = Input { buttons: if up { Buttons::JUMP } else { Buttons::default() }, ..stands(tick) };
+            world.step(&[Input { buttons, ..Input::default() }, theirs]);
+            if !world.beams.is_empty() {
+                assert_eq!(world.beams.len(), 8);
+                ways.push(world.beams.iter().map(|beam| (beam.to - beam.from).normalized().x.to_num::<f64>()).sum::<f64>() / 8.0);
+            }
         }
-    }
-    assert_eq!(wide.len(), 102, "1.7 s");
-    let most = wide.iter().copied().fold(0.0, f64::max);
-    let middle = wide.iter().position(|wide| *wide == most).unwrap();
-    assert!((30..72).contains(&middle) && most > 200.0, "{most} m at {middle}");
-    assert!(wide[0] < 30.0 && wide[101] < 60.0, "{wide:?}");
-    assert!(world.mechs[0].fans == [Vec3Fp::ZERO; 2], "nothing is left of it");
-    let struck = hurt(&world);
-    assert!((300.0..1_600.0).contains(&struck), "{struck} on one that stands still");
-
-    // One that rises gets out of its way for a good part of it.
-    let mut world = facing("loom", 200, Vec::new());
-    let rises =
-        |tick| Input { yaw: 0x8000, buttons: if tick > 70 { Buttons::JUMP } else { Buttons::default() }, ..Input::default() };
-    fire(&mut world, (60, 61), 260, rises);
-    assert!(hurt(&world) < struck * 0.75, "{} against {struck}", hurt(&world));
+        assert!(world.mechs[0].sights == [Vec3Fp::ZERO; 4], "nothing is left of it");
+        (hurt(&world), ways, world)
+    };
+    let (struck, ways, world) = swept(None);
+    let burn = mech_sim::math::ticks(world.tuning.fan_burn);
+    assert_eq!(ways.len(), usize::from(burn));
+    assert!((ways[0] - ways[ways.len() - 1]).abs() > 0.7, "{ways:?}");
+    let way = (ways[ways.len() - 1] - ways[0]).signum();
+    assert!(ways.windows(2).all(|two| (two[1] - two[0]) * way > -0.01), "only once: {ways:?}");
+    assert!((250.0..1_600.0).contains(&struck), "{struck} on one that stands still");
+    // As it comes.
+    let best = (100..150).step_by(5).map(|jump| swept(Some(jump)).0).fold(f64::MAX, f64::min);
+    assert_eq!(best, 0.0, "against {struck}");
 }
 
 #[test]
@@ -176,6 +177,6 @@ fn a_mech_without_them_has_nothing_of_theirs_in_its_checksum() {
     worlds[1].tuning.fan_damage += fp_int(5);
     worlds[1].tuning.arc_damage += Fp::ONE;
     assert_eq!(worlds[0].checksum(), worlds[1].checksum());
-    let none: fn(&Mech) -> bool = |mech| mech.fans == [Vec3Fp::ZERO; 2];
+    let none: fn(&Mech) -> bool = |mech| mech.sights == [Vec3Fp::ZERO; 4];
     assert!(worlds[0].mechs.iter().all(none));
 }

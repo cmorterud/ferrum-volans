@@ -165,10 +165,11 @@ tuning! {
         lock_range = "900", "50" ..= "2000" by "50" "m", "How far off a target can be locked";
         lock_cone = "16", "2" ..= "60" by "1" "deg", "How far from the middle of the view it can be";
         lock_time = "0.5", "0" ..= "5" by "0.05" "s", "How long a lock takes";
-        cannon_damage = "190", "0" ..= "2000" by "10" "armor", "LASER CANNON: damage";
+        cannon_damage = "270", "0" ..= "2000" by "10" "armor", "LASER CANNON: damage";
         cannon_speed = "1400", "50" ..= "3000" by "50" "m/s", "LASER CANNON: speed of the bolt";
         cannon_reload = "1.5", "0.05" ..= "10" by "0.05" "s", "LASER CANNON: from one shot to the next";
-        cannon_windup = "0.25", "0" ..= "3" by "0.05" "s", "LASER CANNON: it glows this long before it fires, which is the warning";
+        cannon_windup = "0.4", "0" ..= "3" by "0.05" "s", "LASER CANNON: it glows this long before it fires, which is the warning";
+        cannon_flash = "0.15", "0" ..= "2" by "0.0167" "s", "LASER CANNON: how long before that it flashes and holds its aim. This is the time to dodge";
         cannon_impact = "40", "0" ..= "500" by "2" "impact", "LASER CANNON: how far one hit goes toward a stagger";
         cannon_push = "34", "0" ..= "200" by "2" "m/s", "LASER CANNON: how hard a hit shoves the target";
         cannon_recoil = "16", "0" ..= "200" by "2" "m/s", "LASER CANNON: how hard a shot shoves the shooter";
@@ -186,29 +187,33 @@ tuning! {
         missile_last_turn = "50", "0" ..= "720" by "5" "deg/s", "MISSILES: how fast they turn at the end. Lower is easier to dodge";
         missile_life = "6", "0.5" ..= "20" by "0.5" "s", "MISSILES: how long they fly";
         missile_blast = "10", "0" ..= "60" by "1" "m", "MISSILES: reach of a blast on a wall or the ground";
-        plasma_windup = "0.5", "0" ..= "3" by "0.05" "s", "PLASMA: it gathers this long before it leaves, which is the warning";
+        plasma_windup = "0.6", "0" ..= "3" by "0.05" "s", "PLASMA: it gathers this long before it leaves, which is the warning";
+        plasma_flash = "0.1", "0" ..= "2" by "0.0167" "s", "PLASMA: how long before that it flashes and holds its aim. This is the time to dodge";
         plasma_reload = "2.8", "0.1" ..= "30" by "0.1" "s", "PLASMA: from one shot to the next";
         plasma_speed = "700", "10" ..= "3000" by "20" "m/s", "PLASMA: how fast it leaves. Lower is easier to dodge";
         plasma_size = "3", "0.5" ..= "12" by "0.5" "m", "PLASMA: half its width";
-        plasma_damage = "260", "0" ..= "2000" by "10" "armor", "PLASMA: damage";
-        plasma_melts = "400", "100" ..= "600" by "10" "% of that", "PLASMA: damage to guns, generators and whatever else is built into a place";
+        plasma_damage = "360", "0" ..= "2000" by "10" "armor", "PLASMA: damage";
+        plasma_melts = "290", "100" ..= "600" by "10" "% of that", "PLASMA: damage to guns, generators and whatever else is built into a place";
         plasma_impact = "50", "0" ..= "500" by "2" "impact", "PLASMA: how far it goes toward a stagger";
         plasma_push = "40", "0" ..= "200" by "2" "m/s", "PLASMA: how hard it shoves the target";
         plasma_recoil = "8", "0" ..= "200" by "2" "m/s", "PLASMA: how hard a shot shoves the shooter";
         plasma_blast = "16", "0" ..= "80" by "1" "m", "PLASMA: how far it reaches where it bursts";
         rotary_rounds = "26", "1" ..= "200" by "1" "", "ROTARY CANNON: rounds in a drum";
         rotary_gap = "0.0834", "0.0167" ..= "1" by "0.0167" "s", "ROTARY CANNON: from one round to the next";
-        rotary_windup = "0.3", "0" ..= "3" by "0.05" "s", "ROTARY CANNON: how long it spins up before the first round";
+        rotary_windup = "0.6", "0" ..= "3" by "0.05" "s", "ROTARY CANNON: how long it spins up before the first round";
         rotary_reload = "4", "0.1" ..= "30" by "0.1" "s", "ROTARY CANNON: from starting on one drum to the next one being in";
         rotary_speed = "950", "50" ..= "3000" by "50" "m/s", "ROTARY CANNON: speed of a round";
+        rotary_turn = "22", "0" ..= "720" by "1" "deg/s", "ROTARY CANNON: how fast the stream follows the aim. Lower is easier to outrun";
         rotary_spread = "0.7", "0" ..= "15" by "0.1" "deg", "ROTARY CANNON: how far off its line a round can go";
-        rotary_damage = "44", "0" ..= "1000" by "2" "armor", "ROTARY CANNON: damage of each round";
+        rotary_damage = "84", "0" ..= "1000" by "2" "armor", "ROTARY CANNON: damage of each round";
         rotary_impact = "6", "0" ..= "500" by "1" "impact", "ROTARY CANNON: how far each goes toward a stagger";
         rotary_push = "4", "0" ..= "200" by "1" "m/s", "ROTARY CANNON: how hard each shoves the target";
         rotary_recoil = "1.5", "0" ..= "200" by "0.5" "m/s", "ROTARY CANNON: how hard each shoves the shooter";
         shell_reload = "2.4", "0.05" ..= "30" by "0.05" "s", "SHELL CANNON: from one shell to the next";
+        shell_windup = "0.5", "0" ..= "3" by "0.05" "s", "SHELL CANNON: its barrel glows this long before it fires, which is the warning";
+        shell_flash = "0.15", "0" ..= "2" by "0.0167" "s", "SHELL CANNON: how long before that it flashes and holds its aim. This is the time to dodge";
         shell_speed = "640", "50" ..= "3000" by "20" "m/s", "SHELL CANNON: speed of the shell";
-        shell_damage = "300", "0" ..= "2000" by "10" "armor", "SHELL CANNON: damage";
+        shell_damage = "520", "0" ..= "2000" by "10" "armor", "SHELL CANNON: damage";
         shell_impact = "62", "0" ..= "500" by "2" "impact", "SHELL CANNON: how far one hit goes toward a stagger";
         shell_push = "60", "0" ..= "200" by "2" "m/s", "SHELL CANNON: how hard a hit shoves the target";
         shell_recoil = "38", "0" ..= "200" by "2" "m/s", "SHELL CANNON: how hard a shot shoves the shooter";
@@ -269,26 +274,32 @@ tuning! {
         scatter_slugs = "14", "1" ..= "40" by "1" "", "SCATTER CANNON: slugs in one shot";
         scatter_spread = "6", "0" ..= "30" by "0.5" "deg", "SCATTER CANNON: how far off its line a slug can go";
         scatter_reload = "2.4", "0.1" ..= "30" by "0.1" "s", "SCATTER CANNON: from one shot to the next";
+        scatter_windup = "0.4", "0" ..= "3" by "0.05" "s", "SCATTER CANNON: its shutters open and it glows this long before it fires, which is the warning";
+        scatter_flash = "0.2", "0" ..= "2" by "0.0167" "s", "SCATTER CANNON: how long before that it flashes and holds its aim. This is the time to dodge";
         scatter_speed = "800", "50" ..= "3000" by "20" "m/s", "SCATTER CANNON: speed of the slugs";
-        scatter_damage = "54", "0" ..= "1000" by "2" "armor", "SCATTER CANNON: damage of each slug";
+        scatter_damage = "80", "0" ..= "1000" by "2" "armor", "SCATTER CANNON: damage of each slug";
         scatter_impact = "8", "0" ..= "500" by "1" "impact", "SCATTER CANNON: how far each goes toward a stagger";
         scatter_push = "7", "0" ..= "200" by "1" "m/s", "SCATTER CANNON: how hard each shoves the target";
         scatter_recoil = "44", "0" ..= "200" by "2" "m/s", "SCATTER CANNON: how hard a shot shoves the shooter";
     }
     volley {
-        volley_count = "40", "2" ..= "100" by "2" "", "ROCKETS: how many in a volley";
-        volley_gap = "0.05", "0.0167" ..= "1" by "0.0167" "s", "ROCKETS: from one to the next";
-        volley_reload = "9", "0.5" ..= "30" by "0.5" "s", "ROCKETS: from one volley to the next";
-        volley_speed = "390", "20" ..= "1500" by "10" "m/s", "ROCKETS: how fast they fly";
-        volley_spread = "2.4", "0" ..= "20" by "0.1" "deg", "ROCKETS: how far off its line each can go";
-        volley_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
+        volley_count = "40", "2" ..= "100" by "2" "", "ROCKETS: how many in all";
+        volley_gap = "0.0167", "0.0167" ..= "1" by "0.0167" "s", "ROCKETS: from one to the next";
+        volley_reload = "8", "0.5" ..= "30" by "0.5" "s", "ROCKETS: from one volley to the next";
+        volley_windup = "0.5", "0" ..= "3" by "0.05" "s", "ROCKETS: the tubes glow this long before the first volley, which is the warning";
+        volley_flash = "0.25", "0" ..= "2" by "0.0167" "s", "ROCKETS: how long before each volley they flash and hold their aim. This is the time to dodge";
+        volley_rolls = "4", "1" ..= "20" by "1" "", "ROCKETS: how many volleys they come in";
+        volley_rest = "0.6", "0" ..= "5" by "0.05" "s", "ROCKETS: from one of those to the next";
+        volley_speed = "600", "20" ..= "1500" by "10" "m/s", "ROCKETS: how fast they fly";
+        volley_spread = "2", "0" ..= "20" by "0.1" "deg", "ROCKETS: how far off its line each can go";
+        volley_damage = "60", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
         volley_impact = "6", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
         volley_push = "5", "0" ..= "200" by "1" "m/s", "ROCKETS: how hard each shoves the target";
         volley_blast = "11", "0" ..= "60" by "1" "m", "ROCKETS: reach of a blast on a wall or the ground";
     }
     salvo {
         shell_count = "1", "1" ..= "12" by "1" "", "SHELL CANNON: barrels that fire one after another on one pull";
-        shell_gap = "0.24", "0.0167" ..= "2" by "0.0167" "s", "SHELL CANNON: from one barrel to the next";
+        shell_gap = "0.5", "0.0167" ..= "2" by "0.0167" "s", "SHELL CANNON: from one barrel to the next";
     }
     mortar {
         mortar_count = "8", "1" ..= "40" by "1" "", "MORTARS: shells in a salvo";
@@ -430,16 +441,16 @@ tuning! {
         lure_blast = "42", "0" ..= "200" by "2" "m", "FALSE LIGHT: how far the burst reaches";
     }
     fan {
-        fan_windup = "0.35", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns";
-        fan_burn = "1.7", "0.1" ..= "10" by "0.1" "s", "FAN: from burning as one beam, to wide open, to one again";
+        fan_windup = "0.6", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns, which is the warning";
+        fan_burn = "1.1", "0.1" ..= "10" by "0.1" "s", "FAN: how long it takes to sweep from one side to the other";
         fan_reload = "4.6", "0.1" ..= "30" by "0.1" "s", "FAN: from one to the next";
         fan_beams = "8", "1" ..= "24" by "1" "", "FAN: beams in it";
-        fan_wide = "46", "0" ..= "170" by "2" "deg", "FAN: how wide it opens";
-        fan_turn = "34", "0" ..= "720" by "1" "deg/s", "FAN: how fast it swings to the aim. Lower is easier to dodge";
-        fan_tilt = "6", "0" ..= "720" by "1" "deg/s", "FAN: the same up and down. It lies flat, so that is the way out of it";
+        fan_wide = "60", "0" ..= "170" by "2" "deg", "FAN: how far round it sweeps";
+        fan_comb = "14", "0" ..= "170" by "1" "deg", "FAN: how far apart its outermost beams are";
+        fan_turn = "20", "0" ..= "720" by "1" "deg/s", "FAN: how fast its middle swings after the aim. It never follows up or down, so that is the way out of it";
         fan_reach = "420", "10" ..= "2000" by "10" "m", "FAN: how far it reaches";
-        fan_damage = "20", "0" ..= "1000" by "1" "armor", "FAN: damage of each beam, 12 times a second";
-        fan_impact = "3", "0" ..= "500" by "1" "impact", "FAN: how far each of those goes toward a stagger";
+        fan_damage = "140", "0" ..= "1000" by "1" "armor", "FAN: damage of each beam, 12 times a second";
+        fan_impact = "9", "0" ..= "500" by "1" "impact", "FAN: how far each of those goes toward a stagger";
         fan_push = "1", "0" ..= "200" by "1" "m/s", "FAN: how hard each of those shoves the target";
     }
     gates {

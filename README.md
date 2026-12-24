@@ -124,7 +124,8 @@ the weapon is loaded, something is locked, and that is near enough for it to tel
 seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
-  where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.
+  where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`. Each missile
+  flashes like a star as it commits, and a red ring closes on your mech: dash as it shuts.
   Too early, or straight on and on, and they still follow.
 - The **laser cannon** glows for a moment before it fires. Dash on the flash.
 - **Plasma** gathers in the muzzle for half a second. It takes aim as it leaves, so dash on the release and not on the glow. It
@@ -445,7 +446,7 @@ go, and after a third of a second a beam as wide as a mech burns for as long as 
 seconds, and nothing calls it back. The afterburner or a stagger costs you all that is in it. The left hand's trigger fires heavy bolts.
 
 `epitaph` is three guns of a battleship, fixed to the chest, and takes both hands. One pull of the trigger fires them one after
-another, a quarter of a second apart, and each is aimed anew. Then all three are loaded, which takes a while. The left hand's
+another, half a second apart. Each glows and flashes for itself and is aimed anew, so each takes a dash of its own. Then all three are loaded, which takes a while. The left hand's
 trigger empties grapeshot from the middle one.
 
 `haymaker` is a hammer on a spring over each fist. Hold the trigger to draw the springs, which takes less than a second, and
@@ -476,8 +477,14 @@ aims at the lamp instead, and the missiles on their way to you turn to it. Then 
 down sooner. When it is an enemy's lamp, the bracket on your screen jumps to it: look for the mech, not the light.
 
 `stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
-boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close
-again. They lie flat and are slow to follow upward, so the way out is up.
+boost as it leaps breaks it, and a wall stops it. `loom` glows, and then a comb of eight thin beams
+sweeps once across its target from one side to the other, as low as their feet. Jump over it as it comes.
+
+Every gun that fires heavy shots glows before it does, and then a white star flashes at its muzzle. Until the flash it follows
+its target, so an early dash is wasted. From the flash on its aim stands still, and one dash gets clear. That goes for the lasers, plasma,
+`bellringer`, the scatter cannons, each of the three shells of `epitaph` and each of the four rolls of ten rockets that `stampede` fires.
+The rotary cannons, `millstone` and the pair in `portcullis`, have no flash. Their stream swings slowly instead, so a dash across it leaves
+it behind.
 
 Hold `floodgate`'s trigger and a shield swallows all fire from the front, beams and blasts too. Let go, or wait for three
 seconds, and it throws that back as one great wave: up to 900 damage more than the 150 it has by itself. Whoever sees it go up should hold their fire, or get
@@ -544,7 +551,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -607,6 +614,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+- While a fight is put up, the flight to it is shown: `mech-art/src/voyage/` has what is flown to and the camera, and
+  `mech-app/src/voyage.rs` when it is shown and when it is over. A new place needs a line in `Goal::of`. To see one from the
+  menu to the landing: `--tour FOLDER --flight NAME --film`, with an arena, `ARENA-battle` or a mission as its name. Pictures of
+  the flight alone are quicker: `cargo run --release -p art-viewer -- flight FOLDER NAME 1.0 3.3`, with the seconds to look at.
+- Nothing may hold the game up while it flies. So whatever takes long to work out for a place goes through `Workshop::later`,
+  and the log says after each flight how many of its frames were slow.
 - The editor is in `mech-app/src/editor/`. `figures.rs` has every number it can show, and how much each has to change before anybody
   would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
   its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:
@@ -680,6 +693,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
+  What a shot looks like in flight, and what it leaves in the air, is `mech-app/src/shots.rs`. A missile that commits to where
+  it is going flashes, and `closing_in` draws the ring that shuts when a dash works best. What leaves the muzzle is
+  `Impacts::fire` in `mech-art/src/impacts.rs`, how the arm and the body take the kick is `Mech::recoil`, and how the camera
+  does is `kick_of` in `mech-app/src/camera.rs`.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

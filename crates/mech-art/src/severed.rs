@@ -384,7 +384,7 @@ impl Severing {
 
 /// Tells how long something took, for the log and for nothing else.
 #[allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "nothing in the simulation depends on it")]
-fn stopwatch() -> std::time::Instant {
+pub(crate) fn stopwatch() -> std::time::Instant {
     std::time::Instant::now()
 }
 

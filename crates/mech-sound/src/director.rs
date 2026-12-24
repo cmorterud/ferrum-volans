@@ -313,6 +313,10 @@ impl Director {
                     Weapon::Hammer => {
                         return vec![place(Sound::GatesClose).pitch(0.8), place(Sound::SpinUp).level(0.6).pitch(1.3)];
                     }
+                    // The slug rams home, the shutters snap open, the tubes are uncovered, and all of them hum before they go off.
+                    Weapon::Shell => return vec![place(Sound::GatesOpen).pitch(0.75), place(Sound::CannonCharge).pitch(0.55)],
+                    Weapon::Scatter => return vec![place(Sound::GatesOpen).pitch(1.5), place(Sound::CannonCharge).pitch(0.9)],
+                    Weapon::Rocket => return vec![place(Sound::GatesOpen).pitch(1.1), place(Sound::CannonCharge).pitch(0.7)],
                     _ => Sound::Crackle,
                 })]
             }

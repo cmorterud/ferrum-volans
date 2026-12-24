@@ -43,6 +43,13 @@ impl Hands<'_, '_> {
             || self.pads.iter().any(|pad| pad.any_just_pressed(buttons.iter().copied()))
     }
 
+    /// Whether anything at all was pressed.
+    pub fn any(&self) -> bool {
+        self.keys.get_just_pressed().len() > 0
+            || self.mouse.get_just_pressed().len() > 0
+            || self.pads.iter().any(|pad| pad.get_just_pressed().next().is_some())
+    }
+
     /// Whether a key was pressed that does this in a fight.
     pub fn does(&self, bindings: &Bindings, act: Act) -> bool {
         bindings.tapped(act, &self.keys, &self.mouse)

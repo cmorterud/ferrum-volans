@@ -6,7 +6,7 @@ use crate::combat::Weapon;
 use crate::commit::Commit;
 use crate::cores::Core;
 use crate::harpoon::Line;
-use crate::loadout::{Loadout, MOUNTS, Slot};
+use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
 };
@@ -201,8 +201,9 @@ pub struct Mech {
     pub chest: Mount,
     /// The way its beam cannon points, while that charges or burns. It is slow to follow the aim.
     pub beam: Option<Vec3Fp>,
-    /// The ways the middles of its fans of beams point, right hand and left, while they burn.
-    pub fans: [Vec3Fp; 2],
+    /// What each weapon aims at while it doesn't follow the aim, by [`Slot::mount`] and then the one in its torso: the place
+    /// where a shot will go that is about to, or the way a stream of rounds or a sweep of beams points. Zero for the rest.
+    pub sights: [Vec3Fp; CHEST + 1],
     pub core: Core,
     /// The line of its harpoon, while that is stuck in something.
     pub line: Option<Line>,
@@ -282,7 +283,7 @@ impl Mech {
             weapons: Default::default(),
             flares: Mount::default(),
             chest: Mount::default(),
-            fans: [Vec3Fp::ZERO; 2],
+            sights: [Vec3Fp::ZERO; CHEST + 1],
             core: Core::default(),
             line: None,
             nerve: Nerve::default(),

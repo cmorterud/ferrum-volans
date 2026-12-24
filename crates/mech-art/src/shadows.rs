@@ -16,6 +16,8 @@ use bevy::{
 
 use crate::{
     loose,
+    models::{BETWEEN_FRAMES, Models},
+    severed,
     surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial},
 };
 
@@ -75,10 +77,14 @@ pub(crate) fn cast(shape: Handle<Mesh>, paint: Handle<StandardMaterial>) -> impl
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TakeOver;
 
+/// It gets its shape in a later frame, and casts no shadow until then. Its own would need steps that the graphics card
+/// has never prepared.
+#[derive(Component)]
+pub(crate) struct Unshaped;
+
 /// Something newly drawn that would cast its own shadow.
 type New = (
-    Added<Mesh3d>,
-    Without<NotShadowCaster>,
+    Or<((Added<Mesh3d>, Without<NotShadowCaster>), With<Unshaped>)>,
     Without<Caster>,
     // They fly about, and are simple as they are.
     Without<loose::Piece>,
@@ -98,6 +104,7 @@ pub(crate) fn take_over(
     mut shapes: ResMut<Shapes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut models: Option<ResMut<Models>>,
 ) {
     let mut things: HashMap<(Entity, [u32; 12]), (Transform, Vec<(Entity, AssetId<Mesh>)>)> = HashMap::default();
     for (entity, mesh, place, parent) in &new {
@@ -111,18 +118,41 @@ pub(crate) fn take_over(
     if things.is_empty() {
         return;
     }
+    let (since, gently, mut left) = (severed::stopwatch(), models.as_ref().is_some_and(|models| models.gently), false);
     // Those of a place that was left.
     shapes.made.retain(|of, _| of.iter().all(|mesh| meshes.contains(*mesh)));
     let paint = shapes.paint(&mut materials);
     for ((parent, _), (place, mut parts)) in things {
+        let making = models.as_ref().is_some_and(|models| parts.iter().any(|(_, mesh)| models.is_making(*mesh)));
+        let can_wait = parts.iter().all(|(_, mesh)| meshes.get(*mesh).is_none_or(is_kept));
+        if making || gently && can_wait && since.elapsed() > BETWEEN_FRAMES {
+            parts.iter().for_each(|(part, _)| _ = commands.entity(*part).insert((Unshaped, NotShadowCaster)));
+            left = true;
+            continue;
+        }
         parts.sort_unstable_by_key(|(_, mesh)| *mesh);
         let of: Vec<_> = parts.iter().map(|(_, mesh)| *mesh).collect();
-        let Some(shape) = shapes.of(&of, &mut meshes) else { continue };
+        let shape = shapes.of(&of, &mut meshes);
         for (part, _) in parts {
-            commands.entity(part).insert(NotShadowCaster);
+            let mut part = commands.entity(part);
+            part.remove::<Unshaped>();
+            if shape.is_some() {
+                part.insert(NotShadowCaster);
+            } else {
+                part.remove::<NotShadowCaster>();
+            }
         }
+        let Some(shape) = shape else { continue };
         commands.spawn((cast(shape, paint.clone()), place, ChildOf(parent)));
     }
+    if let Some(models) = &mut models {
+        models.bypass_change_detection().shaping = left;
+    }
+}
+
+/// Whether its corners can still be read in a later frame. Those of some are then on the graphics card alone.
+fn is_kept(mesh: &Mesh) -> bool {
+    mesh.asset_usage.contains(RenderAssetUsages::MAIN_WORLD)
 }
 
 /// One mesh with the outline of several and few of their triangles: all corners that lie in one
@@ -130,10 +160,11 @@ pub(crate) fn take_over(
 pub(crate) fn simple<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Option<Mesh> {
     let (mut corners, mut triangles) = (Vec::<Vec3>::new(), Vec::<[u32; 3]>::new());
     for mesh in parts {
-        let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return None };
+        let at = mesh.try_attribute_option(Mesh::ATTRIBUTE_POSITION).ok()??;
+        let VertexAttributeValues::Float32x3(at) = at else { return None };
         let first = corners.len() as u32;
         corners.extend(at.iter().copied().map(Vec3::from));
-        let index: Vec<u32> = mesh.indices()?.iter().map(|corner| first + corner as u32).collect();
+        let index: Vec<u32> = mesh.try_indices().ok()?.iter().map(|corner| first + corner as u32).collect();
         triangles.extend(index.as_chunks::<3>().0);
     }
     let low = corners.iter().copied().reduce(Vec3::min)?;
@@ -201,5 +232,16 @@ mod tests {
             assert!(at.contains(&corner.to_array()), "{corner} is gone");
         }
         assert!(simple(std::iter::empty()).is_none());
+    }
+
+    /// This once ended the game on the way to a fight.
+    #[test]
+    fn what_only_the_graphics_card_holds_has_no_shape_and_is_not_put_off() {
+        let mut mesh = Mesh::from(Cuboid::from_length(20.0));
+        assert!(is_kept(&mesh) && simple(std::iter::once(&mesh)).is_some());
+        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        assert!(!is_kept(&mesh) && simple(std::iter::once(&mesh)).is_some());
+        mesh.take_gpu_data().unwrap();
+        assert!(simple(std::iter::once(&mesh)).is_none());
     }
 }

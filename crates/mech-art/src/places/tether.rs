@@ -472,7 +472,7 @@ fn curtain(steps: u32) -> Mesh {
 pub(crate) fn flow(
     surging: Option<Res<Surging>>,
     mechs: Query<&crate::mech::Mech>,
-    camera: Single<&Transform, (With<Camera3d>, Without<Tide>)>,
+    camera: Single<&Transform, (crate::voyage::Main, Without<Tide>)>,
     mut parts: Query<(&Tide, &MeshMaterial3d<TetherMaterial>, &mut Transform)>,
     mut materials: ResMut<Assets<TetherMaterial>>,
 ) {

@@ -787,7 +787,7 @@ impl World {
                 weapons,
                 flares,
                 chest,
-                fans,
+                sights,
                 core,
                 line,
                 nerve,
@@ -871,7 +871,7 @@ impl World {
                 sum.add(i64::from(*shuts) << 32 | i64::from(*aimed) << 16 | i64::from(*spring));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
-            fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
+            sights.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));
             if let Some(way) = beam {
                 sum.vec3(*way);
             }

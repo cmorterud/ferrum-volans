@@ -220,7 +220,7 @@ fn old_patience_winds_the_coil_and_waits_with_it() {
 
 #[test]
 fn anneke_fires_when_the_other_one_has() {
-    for (level, late) in [(Level::Easy, 49), (Level::Normal, 35), (Level::Hard, 25)] {
+    for (level, late) in [(Level::Easy, 64), (Level::Normal, 50), (Level::Hard, 40)] {
         let pressed = 420;
         let shoot = |tick| Input { buttons: if tick == pressed { Buttons::RIGHT_HAND } else { Buttons(0) }, ..Input::default() };
         let (_, shots) = against(Ace::Anneke, level, 9, shoot);
@@ -242,7 +242,7 @@ fn merrin_comes_down_when_the_tank_is_empty_and_holds_their_fire_there() {
 fn every_ace_can_be_beaten_in_every_mech_and_wins_some() {
     for ace in Ace::ALL {
         for (index, made) in forms(ace).into_iter().enumerate() {
-            let [easy, normal, hard] = Level::ALL.map(|level| fights(Some(ace), made, level, 6, 120));
+            let [easy, normal, hard] = Level::ALL.map(|level| fights(Some(ace), made, level, 12, 120));
             let shares = [easy, normal, hard].map(|look| look.share_won());
             let told = format!("{} {}: the player wins {shares:.2?}", ace.id(), index + 1);
             assert!(shares[0] > 0.4 && shares[1] > 0.27 && shares[2] > 0.15, "{told}");
@@ -373,7 +373,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["29d5676c7f655ea5", "9cb494d76cf5e562", "3a3003693c3f42c6", "90bc20de289acc96", "0e373cbfcb3ff5fc", "08536366a0c87963"];
+        ["83db027d78ea9d36", "81cb7403767f4e7c", "38932a2dabace6fc", "4b7ac5e4a6d96dc4", "ad2dd9ac00948fd2", "d82f354eca9340e4"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 

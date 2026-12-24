@@ -322,16 +322,14 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
     for (stand, stretches) in waves.iter().filter_map(|wave| lie(wave)) {
         // Twins are the same wave, turned.
-        let mesh = swell::wave(&stretches, stand.translation.length() as u32);
-        let face = ice::Face::new(&mesh);
-        let mesh = scenery.workshop.meshes.add(mesh);
+        let seed = stand.translation.length() as u32;
+        let (mesh, face) = ice::Face::carve(&mut scenery.workshop, move || swell::wave(&stretches, seed));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(water.clone()), face, stand, ChildOf(parent)));
     }
     for block in rest {
         let size = block.size();
-        let mesh = ice::block(size, (size.x * 7.0 + size.z * 131.0) as u32, 5.0);
-        let face = ice::Face::new(&mesh);
-        let mesh = scenery.workshop.meshes.add(mesh);
+        let seed = (size.x * 7.0 + size.z * 131.0) as u32;
+        let (mesh, face) = ice::Face::carve(&mut scenery.workshop, move || ice::block(size, seed, 5.0));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, block.stand(), ChildOf(parent)));
     }
     edge(scenery, commands, parent, &ice, arena.half);
@@ -387,9 +385,9 @@ fn edge(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ice: &Ha
         (Vec3::new(26.0, 23.0, 12.0), 0.15),
     ];
     let kinds = sizes
-        .iter()
+        .into_iter()
         .enumerate()
-        .map(|(i, (size, flat))| (scenery.workshop.meshes.add(ice::berg(*size, 60 + i as u32, *flat)), *size));
+        .map(|(i, (size, flat))| (scenery.workshop.later(move || ice::berg(size, 60 + i as u32, flat)), size));
     let kinds: Vec<_> = kinds.collect();
     for side in 0..4 {
         let turn = Quat::from_rotation_y(side as f32 * PI / 2.0);
@@ -433,7 +431,7 @@ fn storm(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, water: 
     const LONG: f32 = 1000.0;
     const HIGH: f32 = 200.0;
     let mut dice = Dice(5);
-    let kinds: Vec<_> = (0..4).map(|seed| scenery.workshop.meshes.add(swell::great_wave(LONG, HIGH, 11 + seed))).collect();
+    let kinds: Vec<_> = (0..4).map(|seed| scenery.workshop.later(move || swell::great_wave(LONG, HIGH, 11 + seed))).collect();
     for (index, [yaw, far, long, high]) in STORM.iter().enumerate() {
         let (sin, cos) = yaw.to_radians().sin_cos();
         let at = Vec3::new(sin, 0.0, -cos) * *far;

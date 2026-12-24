@@ -337,7 +337,7 @@ fn mesh(positions: Vec<Vec3>, uvs: Vec<Vec2>, indices: Vec<u32>) -> Mesh {
 }
 
 /// Closes in round a camera that sinks into the clouds. The sky and the sea do it for themselves.
-pub fn close_in(sea: Query<&Sea>, mut cameras: Query<(&Transform, &mut DistanceFog), With<Camera3d>>) {
+pub fn close_in(sea: Query<&Sea>, mut cameras: Query<(&Transform, &mut DistanceFog), crate::voyage::Main>) {
     let Some(sea) = sea.iter().next() else { return };
     let clear = haze();
     for (camera, mut fog) in &mut cameras {

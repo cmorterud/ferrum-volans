@@ -208,9 +208,9 @@ pub static ITEMS: &[Item] = &[
         chest: Some(changes![
             rotary_rounds + "34",
             rotary_gap * "0.4",
-            rotary_windup * "2.5",
+            rotary_windup * "1.25",
             rotary_reload * "4",
-            rotary_damage * "0.85",
+            rotary_damage * "0.65",
             rotary_spread * "2.2",
             rotary_recoil * "0.3",
         ]),
@@ -565,14 +565,14 @@ pub static ITEMS: &[Item] = &[
         changes![dash_drain * "0.8", quick_cost * "0.8", climb_drain * "0.8", regen_boost * "1.2", burn_speed * "0.94"],
     ),
     //
-    weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: one fast, heavy bolt", &[]),
+    weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: a glow, a flash, and one fast, heavy bolt", &[]),
     weapon(
         Weapon::Cannon,
         ("daybreaker", "Daybreaker"),
         12,
         "Siege laser: a long glow, then a bolt that nearly staggers by itself",
         changes![
-            cannon_damage * "1.9",
+            cannon_damage * "1.65",
             cannon_impact * "2.1",
             cannon_push * "1.8",
             cannon_recoil * "2.2",
@@ -608,21 +608,21 @@ pub static ITEMS: &[Item] = &[
         Weapon::Rotary,
         ("millstone", "Millstone"),
         9,
-        "Rotary cannon: spins up, then pours out heavy rounds for as long as you hold it",
+        "Rotary cannon: spins up, then pours out heavy rounds for as long as you hold it. The stream is slow to swing after whoever dashes across it",
         &[],
     ),
     weapon(
         Weapon::Shell,
         ("bellringer", "Bellringer"),
         10,
-        "Heavy cannon: one great shell at a time that throws whatever it hits, and kicks as hard",
+        "Heavy cannon: its barrel glows, and one great shell throws whatever it hits, and kicks as hard",
         &[],
     ),
     weapon(
         Weapon::Scatter,
         ("thresher", "Thresher"),
         9,
-        "Scatter cannon: fourteen heavy slugs at once. Brutal close by, and wasted past a hundred metres",
+        "Scatter cannon: its shutters open, it flashes, and out come fourteen heavy slugs at once. Brutal close by, and wasted past a hundred metres",
         &[],
     ),
     weapon(
@@ -651,7 +651,7 @@ pub static ITEMS: &[Item] = &[
         (Weapon::Shell, Weapon::Scatter),
         ("epitaph", "Epitaph"),
         36,
-        "The three guns of a battleship, bolted to the chest. They fire one after another, each shell as heavy as a truck. The other trigger \
+        "The three guns of a battleship, bolted to the chest. They fire one after another, each with a flash of its own and a shell as heavy as a truck. The other trigger \
          empties grapeshot from the middle one",
         changes![shell_count + "2", shell_reload * "2.5", scatter_reload * "1.5"],
     ),
@@ -712,7 +712,7 @@ pub static ITEMS: &[Item] = &[
         Weapon::Fan,
         ("loom", "Loom"),
         9,
-        "Eight thin beams that open like a fan and close again. Hard to get round, easy to jump over",
+        "A comb of eight thin beams that sweeps once across, low over the ground. Hard to outrun, easy to jump over",
         &[],
     ),
     //
@@ -749,7 +749,7 @@ pub static ITEMS: &[Item] = &[
         Weapon::Rocket,
         ("stampede", "Stampede"),
         10,
-        "Forty rockets in one long roll. They don't home: sweep them where the target will be",
+        "Forty rockets in four rolls of ten, with a flash before each. They don't home, and go where the target was headed",
         &[],
     ),
     weapon(

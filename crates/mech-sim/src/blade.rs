@@ -182,7 +182,7 @@ impl World {
     pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
         let needs_hand = self.needs_its_hand(index);
-        let never_out = self.blades_only();
+        let (never_out, lasts) = (self.blades_only(), self.blade_lasts(index));
         let mech = &mut self.mechs[index];
         let ready = mech.blade_ready(&tuning) && !needs_hand;
         let staggered = mech.stagger_ticks > 0;
@@ -223,7 +223,9 @@ impl World {
             }
             Stance::Drawing => {}
             Stance::Drawn => {
-                if !endless {
+                if lasts {
+                    // Not for now.
+                } else if !endless {
                     blade.heat = (blade.heat + part(tuning.blade_time)).min(Fp::ONE);
                 } else if blade.rest > 0 {
                     blade.rest -= 1;

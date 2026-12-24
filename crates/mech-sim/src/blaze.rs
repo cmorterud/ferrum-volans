@@ -139,9 +139,14 @@ impl World {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
     }
 
+    /// Whether one rival is all that there is to this mission, or what it comes down to.
+    pub(crate) fn is_a_duel(&self) -> bool {
+        self.blades_only() || self.rend().is_some_and(|rend| rend.parted.is_some())
+    }
+
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.
     pub fn duel_with(&self) -> Option<(usize, Fp)> {
-        let rival = self.mechs.get(1).filter(|_| self.blades_only())?;
+        let rival = self.mechs.get(1).filter(|_| self.is_a_duel())?;
         Some((1, if rival.alive() { rival.armor / self.rig(1).body.armor_max } else { Fp::ZERO }))
     }
 

@@ -151,12 +151,14 @@ pub enum Place {
     Spaceport,
     /// The outskirts of a city, with a fortress that walks through them. Only a mission goes there.
     Outskirts,
+    /// One arm of a space station, and its neck. Only a mission goes there, and everybody flies.
+    Halyard,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 6] =
-        [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead, Self::Spaceport, Self::Outskirts];
+    pub const OF_MISSIONS: [Self; 7] =
+        [Self::Cape, Self::Gravamen, Self::Candlemas, Self::Bulkhead, Self::Spaceport, Self::Outskirts, Self::Halyard];
 
     /// The places for a duel or a battle, which can be picked by themselves.
     pub const ALL: [Self; 10] = [
@@ -196,6 +198,7 @@ impl Place {
             Self::Bulkhead => "bulkhead",
             Self::Spaceport => "spaceport",
             Self::Outskirts => "outskirts",
+            Self::Halyard => "halyard",
         }
     }
 
@@ -210,6 +213,7 @@ impl Place {
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
             Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
+            Self::Halyard => false,
         }
     }
 
@@ -218,6 +222,7 @@ impl Place {
         match self {
             Self::Gravamen => crate::places::gravamen::SECTIONS,
             Self::Spaceport => crate::places::spaceport::SECTIONS,
+            Self::Halyard => crate::places::halyard::SECTIONS,
             _ => &[],
         }
     }
@@ -240,6 +245,7 @@ impl Place {
             Self::Bulkhead => crate::places::bulkhead(),
             Self::Spaceport => crate::places::spaceport::arena(crate::places::spaceport::Stage::Ground),
             Self::Outskirts => crate::places::outskirts(),
+            Self::Halyard => crate::places::halyard::arena(false),
         }
     }
 }

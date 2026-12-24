@@ -4,7 +4,9 @@
 #
 # No path filters: GitHub leaves a required check waiting for ever when a filter skips its workflow.
 #
-# The simulation is tested on all three systems, because it must reach the same checksum on each.
+# The simulation is tested on all three systems, because it must reach the same checksum on each. The longest fights,
+# which are there for balance, are played on Linux before a merge, and on macOS and Windows on main after it.
+# So look at main's run once your pull request is in.
 # The app is built on all three. Nothing here can judge frame rate or feel: runners have no GPU.
 # Timing on a real card is gpu-profile.yml, which costs money and is never required.
 name: CI
@@ -66,8 +68,28 @@ jobs:
       - name: Install what Bevy needs
         if: runner.os == 'Linux'
         run: .github/install-bevy-libraries.sh
+      # These few take two thirds of the time of all of them, and Macs are scarce. A test that checks a known checksum
+      # must not be left out here. One that is renamed is played everywhere again.
       - name: Test the simulation
-        run: cargo test --locked --profile ci -p mech-sim
+        shell: bash
+        run: |
+          options=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$RUNNER_OS" != Linux ]; then
+            options=(--exact)
+            for fight in \
+              every_ace_can_be_beaten_in_every_mech_and_wins_some \
+              an_ace_turns_up_once_in_a_battle_and_somebody_else_has_the_mech_before_and_after \
+              every_item_wins_fights_and_loses_some \
+              it_can_be_won_and_lost \
+              it_can_be_won_and_lost_with_any_mech \
+              it_can_be_won_with_any_mech_and_lost \
+              an_easier_rival_is_easier \
+              a_battle_hurts_less_at_the_edge_and_on_a_lower_level_and_the_sky_stays_full \
+              a_battle_can_be_fought_in_every_place \
+              bots_can_fight_everywhere
+            do options+=(--skip "$fight"); done
+          fi
+          cargo test --locked --profile ci -p mech-sim -- "${options[@]}"
       # Same profile as the tests, so that build scripts and macros are built once for both.
       - name: Lint
         if: runner.os == 'Linux'

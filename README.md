@@ -580,7 +580,9 @@ blowing up, and times each again with one thing at a time left out: shadows, exp
 It draws at the size the game was last played at. The table is printed at the end and saved in `logs/`.
 
 Two runs on GitHub do this without a machine of your own. The `gpu-profile` label on a pull request does it on a rented
-NVIDIA T4 (`tools/gpu-runner/README.md`). The `mac-profile` label does it on the Apple chip of GitHub's free Mac.
+NVIDIA T4 (`tools/gpu-runner/README.md`). `gh workflow run mac-profile.yml` does it on the Apple chip of GitHub's free
+Mac, for main, or for a branch with `--ref`. Leave that until after the merge if you can: GitHub runs five Macs at a time
+for us, and every pull request needs one to be merged.
 
 ## How it is put together
 

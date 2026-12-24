@@ -445,7 +445,7 @@ go, and after a third of a second a beam as wide as a mech burns for as long as 
 seconds, and nothing calls it back. The afterburner or a stagger costs you all that is in it. The left hand's trigger fires heavy bolts.
 
 `epitaph` is three guns of a battleship, fixed to the chest, and takes both hands. One pull of the trigger fires them one after
-another, a quarter of a second apart, and each is aimed anew. Then all three are loaded, which takes a while. The left hand's
+another, half a second apart. Each glows and flashes for itself and is aimed anew, so each takes a dash of its own. Then all three are loaded, which takes a while. The left hand's
 trigger empties grapeshot from the middle one.
 
 `haymaker` is a hammer on a spring over each fist. Hold the trigger to draw the springs, which takes less than a second, and
@@ -476,8 +476,14 @@ aims at the lamp instead, and the missiles on their way to you turn to it. Then 
 down sooner. When it is an enemy's lamp, the bracket on your screen jumps to it: look for the mech, not the light.
 
 `stormglass` crackles for a moment and then lightning leaps to the target, and on from there to six more enemies near it. A quick
-boost as it leaps breaks it, and a wall stops it. `loom` burns eight thin beams side by side that open like a fan and close
-again. They lie flat and are slow to follow upward, so the way out is up.
+boost as it leaps breaks it, and a wall stops it. `loom` glows, and then a comb of eight thin beams
+sweeps once across its target from one side to the other, as low as their feet. Jump over it as it comes.
+
+Every gun that fires heavy shots glows before it does, and then a white star flashes at its muzzle. Until the flash it follows
+its target, so an early dash is wasted. From the flash on its aim stands still, and one dash gets clear. That goes for the lasers, plasma,
+`bellringer`, the scatter cannons, each of the three shells of `epitaph` and each of the four rolls of ten rockets that `stampede` fires.
+The rotary cannons, `millstone` and the pair in `portcullis`, have no flash. Their stream swings slowly instead, so a dash across it leaves
+it behind.
 
 Hold `floodgate`'s trigger and a shield swallows all fire from the front, beams and blasts too. Let go, or wait for three
 seconds, and it throws that back as one great wave: up to 900 damage more than the 150 it has by itself. Whoever sees it go up should hold their fire, or get

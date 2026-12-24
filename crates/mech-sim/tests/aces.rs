@@ -220,7 +220,7 @@ fn old_patience_winds_the_coil_and_waits_with_it() {
 
 #[test]
 fn anneke_fires_when_the_other_one_has() {
-    for (level, late) in [(Level::Easy, 49), (Level::Normal, 35), (Level::Hard, 25)] {
+    for (level, late) in [(Level::Easy, 64), (Level::Normal, 50), (Level::Hard, 40)] {
         let pressed = 420;
         let shoot = |tick| Input { buttons: if tick == pressed { Buttons::RIGHT_HAND } else { Buttons(0) }, ..Input::default() };
         let (_, shots) = against(Ace::Anneke, level, 9, shoot);
@@ -373,7 +373,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known =
-        ["8a13f6bc9925bd87", "723769e5680859b2", "5305debf4f5e0815", "42beb2ce1cce735a", "15253fb5c09ed3d6", "7e7da73db239497f"];
+        ["12f08d3b8977f0c6", "e511f195fd209e76", "38932a2dabace6fc", "b464c1e0183b2aeb", "7ee5138b8d440f15", "3d072eae60931476"];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }
 

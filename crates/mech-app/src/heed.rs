@@ -57,12 +57,16 @@ fn look(sim: Res<Sim>, time: Res<Time>, mut heed: ResMut<Heed>) {
 mod tests {
     use super::*;
     use crate::sim::Fight;
-    use mech_sim::Input;
+    use mech_sim::{Input, Vec3Fp};
 
     fn after(fight: Fight, ticks: u32) -> (App, Vec<(u32, bool, Team)>) {
         let mut app = App::new();
         app.init_resource::<Time>().init_resource::<Heed>().add_systems(Update, look);
         let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
+        // In a battle in the thick of it, where some of the fire is meant for the player.
+        if sim.world.battle.is_some() {
+            sim.world.mechs[PLAYER].position = Vec3Fp::ZERO;
+        }
         for _ in 0..ticks {
             let mut inputs = vec![Input::default()];
             let world = &sim.world;

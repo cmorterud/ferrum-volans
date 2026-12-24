@@ -25,14 +25,19 @@ impl World {
         }
         if chest.windup > 0 {
             chest.windup -= 1;
-        } else if chest.left > 0 && chest.next == 0 {
-            chest.left -= 1;
-            chest.next = ticks(tuning.rotary_gap).max(1);
+        } else if chest.left > 0 {
+            let fires = chest.next == 0;
             // One and then the other.
             let left = chest.left.is_multiple_of(2);
             let from = mech.chest_muzzle(left);
             let from = self.clear_of_walls(index, from);
-            self.fire_loosely(index, CHEST, from);
+            self.stream(index, CHEST, from);
+            if fires {
+                let chest = &mut self.mechs[index].chest;
+                chest.left -= 1;
+                chest.next = ticks(tuning.rotary_gap).max(1);
+                self.fire_loosely(index, CHEST, from);
+            }
         }
         let open = self.mechs[index].gates_open();
         if open != was_open {

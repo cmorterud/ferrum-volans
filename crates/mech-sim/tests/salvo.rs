@@ -15,7 +15,7 @@ fn range(weapon: &str, legs: &str) -> World {
 /// Pulls the trigger once. When each shell left, from how far to the right, and how hard it was thrown back.
 fn salvo(world: &mut World) -> (Vec<(u32, f64)>, f64) {
     let (mut shells, mut back) = (Vec::new(), 0.0_f64);
-    for tick in 0..90 {
+    for tick in 0..150 {
         let buttons = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
         for event in &world.events {

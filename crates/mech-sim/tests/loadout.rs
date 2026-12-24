@@ -375,7 +375,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "dbb749ea0dde7b28");
+    assert_eq!(sum([heavy(), gunner()]), "3e9ff4b5f0b0c85a");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 
@@ -403,19 +403,19 @@ fn a_rotary_cannon_spins_up_and_fires_until_it_is_let_go_or_empty() {
     };
     let whole = launches(239);
     assert_eq!(whole.len(), 26);
-    assert_eq!((whole[0], whole[1] - whole[0]), (18, 5), "0.3 s to spin up, then 12 a second");
-    assert_eq!(launches(50).len(), 7, "let go, it stops");
+    assert_eq!((whole[0], whole[1] - whole[0]), (36, 5), "0.6 s to spin up, then 12 a second");
+    assert_eq!(launches(68).len(), 7, "let go, it stops");
     assert_eq!(launches(10).len(), 0);
 }
 
 #[test]
-fn a_shell_cannon_fires_one_shell_and_kicks() {
+fn a_shell_cannon_glows_fires_one_shell_and_kicks() {
     let seen = at_a_wall(gunner(), Buttons::RIGHT_HAND, 1);
     let fired: Vec<_> = seen.iter().filter(|(_, kind)| matches!(kind, EventKind::Launched { .. })).collect();
-    assert!(matches!(fired[..], [(0, EventKind::Launched { weapon: Weapon::Shell, mount: 0, .. })]), "{fired:?}");
+    assert!(matches!(fired[..], [(30, EventKind::Launched { weapon: Weapon::Shell, mount: 0, .. })]), "{fired:?}");
     let fire = Input { buttons: Buttons::RIGHT_HAND, ..Input::default() };
-    let kicked = |made| run(made, fire, 1).1;
-    assert!(kicked(gunner()) > 30.0 && kicked(Loadout::default()) == 0.0, "a laser glows first");
+    let kicked = |ticks| run(gunner(), fire, ticks).1;
+    assert!(kicked(31) > 30.0 && kicked(29) == 0.0);
 }
 
 /// Anything on anything, with the game's numbers at their ends: nothing overflows, and every shot ends.

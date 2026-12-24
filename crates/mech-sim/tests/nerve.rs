@@ -131,7 +131,7 @@ fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
         world.tuning.bot_fights = Fp::ZERO;
         let mut hit = 0.0;
         for tick in 0..150 {
-            if tick < 60 {
+            if tick < 80 {
                 world.mechs[0].velocity.z = fp_int(-speed);
                 world.mechs[0].position = Vec3Fp::ZERO;
             }
@@ -153,7 +153,7 @@ fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
     };
     let [standing, boosting, burning] = [0, 78, 300].map(|speed| damage(speed, false));
     let share = |hit: f32| (hit / standing * 100.0).round();
-    assert_eq!(standing, 190.0);
+    assert_eq!(standing, 270.0);
     assert!((118.0..123.0).contains(&share(boosting)) && (155.0..161.0).contains(&share(burning)), "{boosting} {burning}");
     assert!(damage(78, true) < boosting);
 }

@@ -14,6 +14,9 @@ use std::f32::consts::{FRAC_PI_4, PI};
 const WARNINGS: usize = 24;
 /// How far from the middle they are shown, in pixels.
 const RING: f32 = 150.0;
+/// Arrows to heavy shots from out of view, and how far from the middle they are, in pixels.
+const ARROWS: usize = 4;
+const ARROW_RING: f32 = 196.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
 
@@ -42,6 +45,9 @@ enum Mark {
     Bearing,
     /// One missile on its way, by the direction it comes from. Up is ahead.
     Missile(usize),
+    /// Half of an arrow to somebody out of view who is firing something heavy at the player: which, and -1 or 1 for the
+    /// left half or the right one.
+    Heavy(usize, f32),
     Warning,
     /// Two strokes across the middle when a shot lands.
     Hit(f32),
@@ -61,7 +67,7 @@ struct Feedback {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Feedback>()
         .add_systems(Startup, build)
-        .add_systems(Update, (listen, place_lock, place_stray, place_warnings, flash).chain().in_set(Draw::Hud));
+        .add_systems(Update, (listen, place_lock, place_stray, place_warnings, place_arrows, flash).chain().in_set(Draw::Hud));
 }
 
 /// Something `wide` by `high` in the middle of the screen, moved from there by its transform.
@@ -137,6 +143,12 @@ fn build(mut commands: Commands) {
     for index in 0..WARNINGS {
         let node = centred(4.0, 16.0);
         commands.spawn((Mark::Missile(index), node, BackgroundColor(AMBER), UiTransform::IDENTITY, Visibility::Hidden));
+    }
+    for index in 0..ARROWS {
+        for half in [-1.0, 1.0] {
+            let bar = (centred(8.0, 42.0), BackgroundColor(AMBER), UiTransform::IDENTITY, Visibility::Hidden);
+            commands.spawn((Mark::Heavy(index, half), bar));
+        }
     }
     let words = Node {
         position_type: PositionType::Absolute,
@@ -392,6 +404,48 @@ fn place_warnings(
         }
         let blink = (time.elapsed_secs() * 14.0).sin() > -0.3;
         color.0 = if now { RED } else { AMBER.with_alpha(if blink { 0.9 } else { 0.35 }) };
+    }
+}
+
+/// Points at whoever fires something heavy at the player from out of view: amber while it winds up, and red once it is in
+/// the air and will hit. Only in a battle, since in a duel the lock already says where the enemy is.
+fn place_arrows(
+    sim: Res<Sim>,
+    time: Res<Time>,
+    camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
+    mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
+) {
+    let (camera, view) = *camera;
+    let mut heavy = if sim.world.depth(PLAYER).is_some() { sim.world.heavy_at(PLAYER) } else { Vec::new() };
+    heavy.retain(|heavy| on_screen(camera, view, vec3(sim.world.unit(heavy.by).middle())).is_none());
+    // What is in the air is what counts now.
+    heavy.sort_by_key(|heavy| !heavy.flies);
+    for (mark, mut transform, mut color, mut visibility) in &mut marks {
+        let Mark::Heavy(index, half) = *mark else { continue };
+        let Some(heavy) = heavy.get(index) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        *transform = arrow(bearing(view, vec3(heavy.way)), half);
+        let beat = 0.75 + 0.25 * (time.elapsed_secs() * 22.0).sin();
+        color.0 = if heavy.flies { RED } else { AMBER.with_alpha(beat) };
+    }
+}
+
+/// Where one half of an arrow goes that points out from the middle at this angle.
+fn arrow(angle: f32, half: f32) -> UiTransform {
+    /// How far each half leans, in radians, and how long it is, in pixels.
+    const LEANS: f32 = 0.9;
+    const LONG: f32 = 40.0;
+    let out = Vec2::new(angle.sin(), -angle.cos());
+    let across = Vec2::new(-out.y, out.x) * half;
+    // Both begin at the tip.
+    let middle = out * ARROW_RING + (across * LEANS.sin() - out * LEANS.cos()) * LONG / 2.0;
+    UiTransform {
+        translation: Val2::px(middle.x, middle.y),
+        rotation: Rot2::radians(angle - half * LEANS),
+        ..UiTransform::IDENTITY
     }
 }
 

@@ -172,8 +172,8 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 - it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to
   its shots.
 
-**normal** is what the game starts with. **hard** is the bot as good as it gets. In a battle or a mission everybody plays on hard.
-Only their speed and their reprisals count as on normal there.
+**normal** is what the game starts with. **hard** is the bot as good as it gets. A [battle](#battles) has the
+three levels too, a mission is always on hard. In both, speed and reprisals do for the bots what they do on normal.
 
 ### Near misses and speed
 
@@ -244,6 +244,18 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - A laser bolt goes on through the light mechs it destroys, a missile barrage shares itself out over a crowd, and an
   afterburner launch goes straight through them.
 - Shots pass through friends, and blasts spare them.
+- **How deep you are in** decides how many of them aim at you: how many more enemies than friends there are within 200 m.
+  Far out one full mech at a time does, and few of the light ones. Next to your friends two may. Alone in the middle all of them
+  do, and light mechs fire at you far more often. Whoever isn't aiming at you shoots at your friends, or wide past you, so there is
+  as much in the air as ever. An enemy you have locked is always allowed to fight back.
+- **Speed is cover** from light mechs. Their bolts fall behind a mech that boosts, and their rockets can't follow a fast one
+  through its turn. They hit whoever stands still.
+- **Shots on their way into you are bright**, and those that will go by are dim. That changes while you move, so a dodge
+  that works shows at once. Your own shots and your friends' look the same as always.
+- **An arrow round the middle** points to a heavy shot from somebody you can't see: amber and beating while they wind up, red once
+  it is on its way.
+- **Easy, normal and hard** are on the Deploy page and in the pause, or `--level easy`. They set how well the bots of both sides
+  play, and how many of the enemies turn to you. Every other friend plays one level better.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
 
@@ -359,13 +371,16 @@ In the drift every mech floats, and flying costs no energy. Up on the screen is 
 
 A mech is a part or weapon in each of eight slots, and room for two small fittings and a core. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
-Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It shows the mech and what it has on the
-left, and what could go there on the right. Point at a choice to try it: the numbers under it show what gets better (green)
-and worse (orange) against what is fitted now. Click, Enter or A fits it. Q and E, or the bumpers, go to the bot's mech.
+Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It opens on the finished mechs, each with a word on
+what it is like. Take one as it is, or as a start. What the mech has is on the left, and what could go there is on the right, each
+with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
+energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or Y on a
+gamepad, shows every number instead. T, or X, narrows the list to one type, such as light parts or guns, and so does a click on it.
+Click, Enter or A fits a choice. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
 and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
-`Save` keeps a design in one of six places, and `Design` puts it, or one that comes with the game, on either mech.
+`Save` keeps a design in one of six places, and `Mech` puts it, or one that comes with the game, on either mech.
 The two mechs of the last fight are there again at the next start. All of it is in `garage/`, in the folder the game was
 started from: delete that to go back to the standard mechs.
 
@@ -506,7 +521,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. The section `levels` has what sets the easy and the normal bot apart. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -569,7 +584,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
-- The editor is in `mech-app/src/editor/`. `mech-art/src/kit.rs` decides which model each part gets.
+- The editor is in `mech-app/src/editor/`. `figures.rs` has every number it can show, and how much each has to change before anybody
+  would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
+  its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:
+  `cargo test -p mech-app all_that_is_said -- --ignored --nocapture`. `mech-art/src/kit.rs` decides which model each part gets.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
@@ -597,6 +615,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
   looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
+- Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
+  missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
+  hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
 - A mission is a `World` made with `World::for_mission`. `mech-sim/src/mission.rs` has what it is made of: a place, a start,
   what stands there, and goals to reach one after another. Guns and what else a base has are in `mech-sim/src/fixtures.rs`, and count
   as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
@@ -653,6 +674,7 @@ cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how 
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
+cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 

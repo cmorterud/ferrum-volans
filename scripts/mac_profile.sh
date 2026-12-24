@@ -1,40 +1,45 @@
 #!/usr/bin/env bash
-# Profiles a build on this Mac's graphics with no window, in a duel and in a battle, and prints the tables:
-#
-#     scripts/mac_profile.sh <program> <out dir>
-#
-# The profile's screen is a MacBook's in size, because what goes over all of it costs time there. The fight
-# itself is drawn no larger than 1920x1200 on any screen.
-#
-# The Mac profile workflow runs it on GitHub's Mac. It works on any other just as well.
-set -euo pipefail
+# Not to be merged: starts fights many times with nothing prepared, from a command and from the menu, and says how
+# often the graphics chip hangs and how smooth the flight there is.
+set -uo pipefail
 program="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2/pictures" "$2/pictures--battle"
+mkdir -p "$2"
 cd "$2"
-
-for fight in "" --battle; do
-  log="profile$fight.txt"
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --profile --no-window 3200x1800 --shots "pictures$fight" $fight > "$log" 2>&1 || true
-  grep -m1 -o 'AdapterInfo.*' "$log" || true
-  if ! grep -q '^==== end' "$log"; then
-    grep -v 'un-applied commands' "$log" | tail -40
-    echo "::error::The profile is not complete."
-    exit 1
-  fi
-  sed -n '/^==== profile/,/^==== end/p' "$log"
+export RUST_BACKTRACE=1
+cache=$(getconf DARWIN_USER_CACHE_DIR)
+starts=0 hung=0 odd=0
+end=$((SECONDS + 40 * 60))
+case $3 in
+  one) ways=("--mission perigee" "--flight glacier" "--mission flashover" "--flight colony-battle") ;;
+  two) ways=("--mission flashover" "--flight landfall" "--mission perigee" "--flight frozen-sea") ;;
+  three) ways=("--mission perigee" "--flight forge" "--mission flashover" "--flight perigee") ;;
+  *) ways=("--mission flashover" "--flight liftoff" "--mission perigee" "--flight shipfall") ;;
+esac
+while [ $SECONDS -lt $end ]; do
+  for way in "${ways[@]}"; do
+    find "$cache" -maxdepth 2 -name 'com.apple.metal*' -exec rm -rf {} + 2> /dev/null
+    more=""; [[ $way == --flight* ]] && more="--tour shots"
+    # shellcheck disable=SC2086
+    "$program" $way $more > log.txt 2>&1 &
+    game=$!
+    for _ in $(seq 1 240); do
+      sleep 0.5
+      kill -0 $game 2> /dev/null || break
+      # Once it is there, the fight goes on for a little.
+      grep -q 'a flight of' log.txt && { sleep 3; break; }
+    done
+    kill $game 2> /dev/null; wait $game 2> /dev/null
+    starts=$((starts + 1))
+    if grep -q 'graphics chip hung' log.txt; then
+      hung=$((hung + 1)); echo "##### HUNG: $way, start $starts"
+    elif ! grep -q 'a flight of' log.txt; then
+      odd=$((odd + 1)); echo "##### NO FLIGHT: $way, start $starts"
+      [ $odd -le 2 ] && sed 's/\x1b\[[0-9;]*m//g' log.txt | cut -c1-300 | tail -15
+    else
+      echo "fine: $way: $(grep -o 'ready to draw after.*s,' log.txt | tail -1) $(grep -o 'a flight of.*' log.txt)"
+      grep -o 'prepared in the middle of a game.*' log.txt | cut -c1-200 | head -5
+    fi
+  done
 done
-
-# The same fight with the picture always whole, and shrinking while frames run late as it does in play.
-# The mission goes through the fortress's gate, behind which much shows up for the first time.
-for way in "" --keep-up --battle "--battle --keep-up" "--mission landfall"; do
-  log="fight${way// /}.txt"
-  seconds=30
-  [[ "$way" == *mission* ]] && seconds=60
-  # shellcheck disable=SC2086 # No option at all is meant when it is empty.
-  RUST_LOG=info "$program" --no-window 1920x1200 --no-vsync --autotest "$seconds" $way > "$log" 2>&1 || true
-  echo "${way:-always whole}: $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
-  grep -o 'the 3D picture is drawn.*' "$log" | sort | uniq -c || true
-  # Whatever is only prepared then is missing for a moment.
-  grep -o 'ready to draw after.*\|a frame took.*\|prepared in the middle of a game.*' "$log" | cut -c 1-160 || true
-done
+echo "=== $3: $hung of $starts hung, $odd without a flight"
+exit 0

@@ -438,7 +438,7 @@ impl Gimbal {
 /// How far an engine can swing from where the stance has it, in radians: any way, out to its own side, in to the other
 /// engine, and through the mech's own back.
 const SWINGS: f32 = 0.8;
-const OUT: f32 = 1.3;
+const OUT: f32 = 1.05;
 const IN: f32 = 0.55;
 const THROUGH: f32 = 0.5;
 
@@ -2492,5 +2492,17 @@ mod tests {
             assert_eq!(m.exhausts()[0].1.angle_between(ask) < 0.05, reached);
             assert!(m.exhausts()[0].1.is_finite());
         }
+    }
+
+    #[test]
+    fn an_engine_swings_out_to_its_own_side_but_hardly_in_to_the_other() {
+        let mut m = figure();
+        let at_rest = m.exhausts().map(|(_, way, _)| way);
+        m.drive.exhaust = Some(Vec3::X);
+        for _ in 0..120 {
+            m.step(1.0 / 60.0);
+        }
+        let [right, left] = [0, 1].map(|i| m.exhausts()[i].1.angle_between(at_rest[i]));
+        assert!((right - OUT).abs() < 0.1 && (left - IN).abs() < 0.1, "{right} {left}");
     }
 }

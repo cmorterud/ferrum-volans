@@ -137,7 +137,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let n = cloudy(vec2(q.x * 1.6 + seed, y * 3.4 - age * 5.0 + seed), level + 1.0).r;
         let wide = 0.16 + 0.74 * pow(y, 0.7);
         let body = 1.0 - abs(q.x) / wide;
-        let d = body * 1.2 + (n - 0.5) * 1.9 * (0.3 + y) - y * y * 0.75 - age * 0.3;
+        let d = body * 1.2 + (n - 0.5) * 1.9 * (0.3 + y) - y * y * 0.75 - smoothstep(0.7, 1.0, y) * 0.9 - age * 0.3;
         let hot = clamp(d, 0.0, 1.0);
         let flame = vec3(1.0, 0.2, 0.03) * smoothstep(0.0, 0.3, hot) + vec3(2.6, 1.2, 0.25) * smoothstep(0.25, 0.7, hot) + vec3(4.0, 3.6, 2.8) * smoothstep(0.6, 1.0, hot);
         return vec4(burning(flame, in.color.rgb), smoothstep(0.0, 0.4, hot) * in.color.a);

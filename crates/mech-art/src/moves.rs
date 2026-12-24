@@ -98,8 +98,9 @@ impl Spray {
     }
 
     /// The moment it launches: a flash, shock rings, and near the deck a wall of dust and fire.
-    /// `away` is the way the exhaust goes.
+    /// `away` is the way the exhaust goes. The fire comes out of the engines themselves, the way they point.
     pub fn blast(&mut self, m: &Mech, fx: &mut Fx, away: Vec3, power: f32) {
+        self.kicked = (self.now, 1.25 * power);
         let low = self.near_floor(m, 25.0);
         let middle = m.at + Vec3::Y * 9.0 + away * 4.0;
         let c = if low { Vec3::new(m.at.x, self.floor + 0.6, m.at.z) + away * Vec3::new(5.0, 0.0, 5.0) } else { middle };
@@ -127,10 +128,12 @@ impl Spray {
             Vec2::new(46.0, 20.0) * power,
             self.burns.light(Vec3::new(5.0, 2.9, 1.4)),
         ));
-        for _ in 0..46 {
-            let way = away + self.dice.ball() * 0.8 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
+        let mouths = m.exhausts();
+        for i in 0..46 {
+            let (mouth, out, _) = mouths[i % 2];
+            let way = out + self.dice.ball() * 0.35 + if low { Vec3::Y * 0.2 } else { Vec3::ZERO };
             let life = self.dice.range(0.35, 0.95);
-            let at = if low { c + Vec3::Y * 2.0 } else { middle } + self.dice.ball() * 2.5;
+            let at = mouth + out * self.dice.range(1.0, 7.0) + self.dice.ball();
             let size = Vec2::new(1.4, self.dice.range(2.8, 5.8));
             fx.puff(Puff {
                 velocity: way * self.dice.range(20.0, 85.0) * power,
@@ -180,7 +183,6 @@ impl Spray {
     /// points. With less `power` it is the smaller one of a dash that turns back. [`Spray::engines`] draws the jets.
     pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3, power: f32) {
         self.kicked = (self.now, power);
-        let ring = Vec3::new(2.0, 2.2, 2.8);
         let engines = m.exhausts().map(|(at, out, bore)| (at, out, bore, helps(out, -way).max(0.4)));
         let small = m.puffers().map(|(at, out, bore)| (at, out, bore, helps(out, -way)));
         for (at, out, bore, share) in engines.into_iter().chain(small).filter(|(.., share)| *share > 0.1) {
@@ -195,11 +197,6 @@ impl Spray {
                     ..self.puff(Kind::Streak, at + out * bore * 3.0, life, Vec2::new(0.12, 0.04) * bore.sqrt(), spark)
                 });
             }
-            fx.puff(Puff {
-                velocity: out,
-                seed: 0.3,
-                ..self.puff(Kind::Ring, at + out * bore * 2.0, 0.26, Vec2::new(0.8, 7.5) * bore * hard, ring)
-            });
         }
         if self.near_floor(m, 6.0) {
             self.dust(m, fx, 14, 34.0, 0.3);
@@ -507,7 +504,7 @@ impl Spray {
             let helps = if push == Vec3::ZERO { 1.0 } else { helps(way, push) };
             reached += helps / 2.0;
             let share = share * (0.55 + 0.45 * helps);
-            fx.flame(at, way, bore, (p.min(1.5) + 0.35 * kick) * share, m.drive.white, self.now, self.burns);
+            fx.flame(at, way, bore, p.min(1.5) * share, m.drive.white, self.now, self.burns);
             if kick > 0.02 {
                 tongue(fx, at, way, bore, kick * share);
             }
@@ -541,4 +538,23 @@ impl Spray {
 /// How much a nozzle that points `way` helps to blow along `push`, from 0 to 1.
 fn helps(way: Vec3, push: Vec3) -> f32 {
     ((way.dot(push) - 0.3) / 0.55).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_points_the_right_way_helps_and_a_kick_dies_down() {
+        assert_eq!((helps(Vec3::X, Vec3::X), helps(Vec3::Y, Vec3::X), helps(Vec3::NEG_X, Vec3::X)), (1.0, 0.0, 0.0));
+        let mut spray = Spray::new(1);
+        assert_eq!(spray.kick(), 0.0);
+        spray.kicked = (2.0, 1.0);
+        let kicks = [2.0, 2.1, 2.2, 2.3, 9.0].map(|now| {
+            spray.now = now;
+            spray.kick()
+        });
+        assert_eq!((kicks[0], kicks[3] < 0.001, kicks[4]), (1.0, true, 0.0));
+        assert!(kicks.windows(2).all(|pair| pair[1] <= pair[0]));
+    }
 }

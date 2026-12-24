@@ -181,7 +181,7 @@ pub(super) fn looks(heat: f32, torn: f32, number: usize) -> u32 {
 /// What such balls are made of, and two shapes for them.
 pub(super) fn balls(scenery: &mut Scenery, sun: Vec3) -> (Handle<FireballMaterial>, [Handle<Mesh>; 2]) {
     let paint = scenery.fireball.add(FireballMaterial { sun: sun.extend(BUMPS), clouds: scenery.images.add(clouds()) });
-    (paint, [3, 11].map(|seed| scenery.workshop.meshes.add(billows(seed))))
+    (paint, [3, 11].map(|seed| scenery.workshop.later(move || billows(seed))))
 }
 
 /// A ball of 1 with bumps all over it, as fire has that boils: round on their backs, with sharp creases between.

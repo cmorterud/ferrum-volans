@@ -106,7 +106,7 @@ pub fn spawn(
     ));
 }
 
-pub fn follow(camera: Single<&Transform, With<Camera3d>>, mut far: Query<(&mut Transform, &FarAway), Without<Camera3d>>) {
+pub fn follow(camera: Single<&Transform, crate::voyage::Main>, mut far: Query<(&mut Transform, &FarAway), Without<Camera3d>>) {
     for (mut t, f) in &mut far {
         t.translation = camera.translation + f.0;
     }
@@ -121,6 +121,11 @@ impl SkyImages {
     /// Earth by day, unrolled.
     pub fn globe(&self) -> Handle<Image> {
         self.day.clone()
+    }
+
+    /// Its clouds, unrolled in the same way.
+    pub(crate) fn clouds(&self) -> Handle<Image> {
+        self.clouds.clone()
     }
 
     pub(crate) fn load(assets: &AssetServer) -> Self {
@@ -155,6 +160,12 @@ impl SkyImages {
             GeneratedEnvironmentMapLight { environment_map: self.probe.clone(), intensity: 2100.0, ..default() },
         )
     }
+}
+
+/// Whether [`add_mips`] would change it.
+pub fn needs_mips(image: &Image) -> bool {
+    let size = image.texture_descriptor.size;
+    size.depth_or_array_layers == 1 && image.texture_descriptor.mip_level_count == 1 && size.width.max(size.height) > 1
 }
 
 /// Adds the smaller copies of a picture that keep it from shimmering at a distance.

@@ -614,6 +614,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+- While a fight is put up, the flight to it is shown: `mech-art/src/voyage/` has what is flown to and the camera, and
+  `mech-app/src/voyage.rs` when it is shown and when it is over. A new place needs a line in `Goal::of`. To see one from the
+  menu to the landing: `--tour FOLDER --flight NAME --film`, with an arena, `ARENA-battle` or a mission as its name. Pictures of
+  the flight alone are quicker: `cargo run --release -p art-viewer -- flight FOLDER NAME 1.0 3.3`, with the seconds to look at.
+- Nothing may hold the game up while it flies. So whatever takes long to work out for a place goes through `Workshop::later`,
+  and the log says after each flight how many of its frames were slow.
 - The editor is in `mech-app/src/editor/`. `figures.rs` has every number it can show, and how much each has to change before anybody
   would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
   its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:

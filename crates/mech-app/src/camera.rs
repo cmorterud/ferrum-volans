@@ -118,11 +118,15 @@ fn spawn(mut commands: Commands, card: Res<RenderAdapterInfo>) {
         Projection::Perspective(PerspectiveProjection { near: 0.5, far: 20_000.0, ..default() }),
         Bloom::NATURAL,
     ));
-    // Drawing depth first spares most cards the work on what turns out to be hidden. Apple's work
-    // that out by themselves, and would only do more.
-    if !Backends::from(card.backend).contains(Backends::METAL) {
+    if draws_depth_first(&card) {
         camera.insert(DepthPrepass);
     }
+}
+
+/// Drawing depth first spares most cards the work on what turns out to be hidden. Apple's work that out by themselves,
+/// and would only do more.
+pub fn draws_depth_first(card: &RenderAdapterInfo) -> bool {
+    !Backends::from(card.backend).contains(Backends::METAL)
 }
 
 fn follow(

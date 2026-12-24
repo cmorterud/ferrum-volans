@@ -16,7 +16,7 @@ use crate::design::{Designs, GARAGE};
 use crate::editor::{self, Editor};
 use crate::hands::{Hands, Held};
 use crate::loading::Loading;
-use crate::look::Look;
+use crate::look::{Look, Style};
 use crate::record::Record;
 use crate::sim::{Fight, Sim, rival_of};
 use bevy::ecs::schedule::ScheduleConfigs;
@@ -183,6 +183,11 @@ pub struct Menu {
     /// How many frames in a row the chosen place has been there to look at, and whether any has been yet.
     there: u32,
     seen: bool,
+    /// Whether the way to a fight is shown. That flight takes over the page that says what is being put up, and
+    /// `voyage` says when it can be seen and when it is over.
+    flies: bool,
+    pub flying: bool,
+    pub landed: bool,
     editing: bool,
     held: [Held; 2],
     cursor: Option<Vec2>,
@@ -220,6 +225,9 @@ impl Default for Menu {
             then: None,
             there: 0,
             seen: false,
+            flies: false,
+            flying: false,
+            landed: false,
             editing: false,
             held: default(),
             cursor: None,
@@ -249,11 +257,11 @@ pub fn plugin(app: &mut App) {
         return;
     }
     let (place, fight, level, ace) = (options.arena, options.fight, options.level, options.ace);
-    let (straight, as_new) = (options.straight(), options.as_new());
+    let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     menu.level = level.unwrap_or(menu.level);
-    menu.rival = ace;
+    (menu.rival, menu.flies) = (ace, flies);
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -303,6 +311,11 @@ impl Menu {
         Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(ace, beaten)
     }
 
+    /// Lets the player at it.
+    fn play(&mut self, controls: &mut Controls) {
+        (self.page, self.home, controls.begin) = (None, Page::Pause, true);
+    }
+
     pub fn is_open(&self) -> bool {
         self.page.is_some()
     }
@@ -332,9 +345,15 @@ impl Menu {
         self.there >= SURE
     }
 
+    /// Whether somebody is on the way to a fight that a flight to it can be shown for. Until something has been up once,
+    /// nothing is ready for that either.
+    pub fn is_bound(&self) -> bool {
+        self.flies && self.page == Some(Page::Starting) && self.seen && !self.landed
+    }
+
     /// Whether a picture stands in for what isn't there yet.
     pub fn is_waiting(&self) -> bool {
-        self.is_open() && !self.is_live() && (self.home == Page::Title || self.page == Some(Page::Starting))
+        self.is_open() && !self.flying && !self.is_live() && (self.home == Page::Title || self.page == Some(Page::Starting))
     }
 
     pub fn in_settings(&self) -> bool {
@@ -656,7 +675,16 @@ fn watch(
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
             menu.launch(next, sim.fight());
         }
-        Some(Page::Starting) if menu.is_live() => menu.then = Some(Then::Play),
+        Some(Page::Starting) if menu.landed => {
+            // Straight into it: whatever is still bright covers the change.
+            (menu.landed, menu.flying, menu.veil) = (false, false, 0.0);
+            sim.set_level(menu.level);
+            sim.fly_in();
+            menu.play(&mut controls);
+        }
+        Some(Page::Starting) if menu.is_live() && !(menu.flies && look.wanted == Style::Art) => {
+            menu.then = Some(Then::Play);
+        }
         Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings | Page::Keys)
             if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
         {
@@ -682,6 +710,10 @@ fn pass(
     let menu = menu.bypass_change_detection();
     let seconds = time.delta_secs().min(0.1);
     let Some(then) = menu.then else {
+        // It stays dark until the flight can be seen, unless that takes too long.
+        if menu.is_bound() && !menu.flying && menu.opened < 1.0 && menu.veil == 1.0 {
+            return;
+        }
         menu.veil = (menu.veil - seconds / LIGHTEN).max(0.0);
         return;
     };
@@ -690,29 +722,28 @@ fn pass(
         return;
     }
     (menu.veil, menu.then) = (1.0, None);
-    let play = |menu: &mut Menu, controls: &mut Controls| {
-        (menu.page, menu.home, controls.begin) = (None, Page::Pause, true);
-    };
     match then {
         Then::Launch => {
             let there = menu.is_live();
             *sim = menu.begins(menu.fight, &sim, &designs, &record);
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
-            if there {
-                play(menu, &mut controls);
+            if there && !menu.flies {
+                menu.play(&mut controls);
             } else {
-                (menu.page, menu.opened, menu.there) = (Some(Page::Starting), 0.0, 0);
+                let there = if there { menu.there } else { 0 };
+                (menu.page, menu.opened, menu.there) = (Some(Page::Starting), 0.0, there);
+                (menu.flying, menu.landed) = (false, false);
             }
         }
         Then::Play => {
             sim.set_level(menu.level);
-            play(menu, &mut controls);
+            menu.play(&mut controls);
         }
         Then::Restart => {
             sim.set_level(menu.level);
             sim.restart();
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
-            play(menu, &mut controls);
+            menu.play(&mut controls);
         }
         Then::Hangar => editor.bypass_change_detection().ask(),
         Then::Title => {
@@ -982,6 +1013,32 @@ mod tests {
         play.app.world_mut().resource_mut::<Loading>().ready = true;
         play.wait(12);
         assert!(play.is_on() && play.sim().alone() && play.sim().place() == Place::Shipfall);
+    }
+
+    #[test]
+    fn a_flight_shows_the_way_there_and_ends_in_the_fight_but_a_restart_has_none() {
+        let mut play = Play::new();
+        play.app.world_mut().resource_mut::<Look>().wanted = Style::Art;
+        play.app.world_mut().resource_mut::<Look>().shown = Style::Art;
+        play.app.world_mut().resource_mut::<Menu>().flies = true;
+        play.taps([South, Start]);
+        // The place was behind the menu all along, and still there is a way to it.
+        assert!(play.menu().is_live() && play.menu().is_bound() && !play.is_on());
+        assert_eq!(play.menu().page, Some(Page::Starting));
+        assert!(!play.controls().playing && !play.controls().idle, "nothing happens there yet");
+        play.app.world_mut().resource_mut::<Menu>().flying = true;
+        play.wait(30);
+        assert!(play.menu().is_bound() && !play.menu().is_waiting());
+        play.app.world_mut().resource_mut::<Menu>().landed = true;
+        play.wait(1);
+        assert!(play.is_on() && !play.menu().is_bound() && play.menu().veil == 0.0);
+        assert!(!play.sim().player().grounded, "the player comes down into it");
+
+        play.controls().playing = false;
+        play.wait(1);
+        play.app.world_mut().resource_mut::<Menu>().darken(Then::Restart);
+        play.wait(12);
+        assert!(play.is_on() && play.sim().player().grounded, "it begins at once, on its feet");
     }
 
     #[test]

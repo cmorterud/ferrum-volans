@@ -62,12 +62,10 @@ pub(super) fn raise(
         if block.ice {
             // Twins are the same block, turned.
             let seed = (size.x * 7.0 + size.z * 131.0 + size.y * 1_709.0) as u32;
-            let mesh = ice::block(size, seed, 5.0);
-            let face = ice::Face::new(&mesh);
-            let mesh = scenery.workshop.meshes.add(mesh);
+            let (mesh, face) = ice::Face::carve(&mut scenery.workshop, move || ice::block(size, seed, 5.0));
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, stand, ChildOf(parent)));
             if block.min.y == 0.0 {
-                let mesh = scenery.workshop.meshes.add(ice::drift(size, seed));
+                let mesh = scenery.workshop.later(move || ice::drift(size, seed));
                 commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), stand, NotShadowCaster, ChildOf(parent)));
             }
             continue;
@@ -77,7 +75,7 @@ pub(super) fn raise(
             warn!("block {index} has no model, {name}. art/blender/shipfall.py makes them.");
         }
         if block.min.y == 0.0 && size.y > 15.0 && (size.x.min(size.z) > 6.0) {
-            let mesh = scenery.workshop.meshes.add(ice::drift(size + Vec3::new(5.0, 0.0, 5.0), index as u32));
+            let mesh = scenery.workshop.later(move || ice::drift(size + Vec3::new(5.0, 0.0, 5.0), index as u32));
             commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), stand, NotShadowCaster, ChildOf(parent)));
         }
     }
@@ -97,7 +95,7 @@ pub(super) fn raise(
     let stern = Quat::from_euler(EulerRot::YXZ, -0.85, -0.12, 0.16);
     wreck(scenery, commands, parent, &mut ship, "stern", Transform::from_xyz(1330.0, 20.0, -520.0).with_rotation(stern), true);
 
-    let ground = scenery.workshop.meshes.add(ice::plain(half + 20.0, 24_000.0));
+    let ground = scenery.workshop.later(move || ice::plain(half + 20.0, 24_000.0));
     commands.spawn((Mesh3d(ground), MeshMaterial3d(ice.clone()), NotShadowCaster, ChildOf(parent)));
     edge(scenery, commands, parent, &ice, half);
     for (index, vent) in vents.iter().enumerate() {
@@ -180,9 +178,9 @@ fn edge(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ice: &Ha
         (Vec3::new(130.0, 92.0, 84.0), 0.75),
     ];
     let kinds = sizes
-        .iter()
+        .into_iter()
         .enumerate()
-        .map(|(i, (size, flat))| (scenery.workshop.meshes.add(ice::berg(*size, 900 + i as u32, *flat)), *size));
+        .map(|(i, (size, flat))| (scenery.workshop.later(move || ice::berg(size, 900 + i as u32, flat)), size));
     let kinds: Vec<_> = kinds.collect();
     for side in 0..4 {
         let turn = Quat::from_rotation_y(side as f32 * PI / 2.0);

@@ -217,8 +217,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         let cliff = size.y > 200.0;
         if cliff || size.x < 100.0 {
             let seed = index as u32 + 1;
-            let mesh = if cliff { headland(size, at.translation.xz(), seed) } else { crag(size, seed) };
-            let mesh = scenery.workshop.meshes.add(mesh);
+            let place = at.translation.xz();
+            let mesh = scenery.workshop.later(move || if cliff { headland(size, place, seed) } else { crag(size, seed) });
             let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(rock.clone()), at, ChildOf(parent)));
             if cliff && at.translation.x.abs() > 3_000.0 {
                 piece.insert(NotShadowCaster);
@@ -230,7 +230,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
         edges(scenery, commands, parent, block);
     }
-    let range = scenery.workshop.meshes.add(range());
+    let range = scenery.workshop.later(range);
     commands.spawn((Mesh3d(range), MeshMaterial3d(rock), NoFrustumCulling, NotShadowCaster, NotShadowReceiver, ChildOf(parent)));
 
     let sun = sun();
@@ -530,7 +530,7 @@ pub(crate) fn flow(
     time: Res<Time>,
     weather: Option<Res<Weather>>,
     mechs: Query<&crate::mech::Mech>,
-    camera: Single<&Transform, (With<Camera3d>, Without<Sea>)>,
+    camera: Single<&Transform, (crate::voyage::Main, Without<Sea>)>,
     sea: Option<Single<(&mut Sea, &MeshMaterial3d<CapeMaterial>, &mut Transform)>>,
     mut materials: ResMut<Assets<CapeMaterial>>,
 ) {

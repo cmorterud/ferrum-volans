@@ -15,6 +15,7 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use std::sync::LazyLock;
 
 /// Small repeatable random numbers.
 #[derive(Clone)]
@@ -458,6 +459,12 @@ pub struct FxMaterial {
 /// One tile of cloud, with how it slopes across and down, and a softer one for bending the first.
 /// Working clouds out for every dot on the screen is what made big explosions slow.
 pub(crate) fn clouds() -> Image {
+    // It is the same everywhere, and takes a while.
+    static CLOUDS: LazyLock<Image> = LazyLock::new(work_out_clouds);
+    CLOUDS.clone()
+}
+
+fn work_out_clouds() -> Image {
     const SIZE: usize = 512;
     let lattice = |x: usize, y: usize, seed: u32| {
         let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);
@@ -597,6 +604,16 @@ fn mesh_of(quads: &[([Vec3; 4], Sprite)], order: &[(f32, u32)], bottomless: bool
         .with_inserted_indices(Indices::U32(idx))
 }
 
+/// A mesh that shows nothing, until there is something to show.
+pub(crate) fn nothing() -> Mesh {
+    mesh_of(&[], &[], false)
+}
+
+/// What all effects are drawn with. `sun` is toward it, for the side that smoke is lit from.
+pub(crate) fn paint(sun: Vec3, materials: &mut Assets<FxMaterial>, images: &mut Assets<Image>) -> MeshMaterial3d<FxMaterial> {
+    MeshMaterial3d(materials.add(FxMaterial { sun: sun.extend(0.0), clouds: images.add(clouds()) }))
+}
+
 /// The one mesh that every effect is drawn with, under `parent`.
 /// `sun` is toward it, for the side that smoke is lit from.
 pub fn spawn(
@@ -609,8 +626,8 @@ pub fn spawn(
 ) {
     commands.spawn((
         FxMesh,
-        Mesh3d(meshes.add(mesh_of(&[], &[], false))),
-        MeshMaterial3d(materials.add(FxMaterial { sun: sun.extend(0.0), clouds: images.add(clouds()) })),
+        Mesh3d(meshes.add(nothing())),
+        paint(sun, materials, images),
         NoFrustumCulling,
         NotShadowCaster,
         NotShadowReceiver,
@@ -626,51 +643,61 @@ fn farthest_first(quads: &[([Vec3; 4], Sprite)], eye: Vec3) -> Vec<(f32, u32)> {
     order
 }
 
-/// Turns this frame's sprites into the mesh, farthest first.
+impl Fx {
+    /// This frame's sprites as one mesh, farthest first, for whoever looks from there.
+    pub fn seen_from(&mut self, camera: &Transform, lens: &Projection, seconds: f32) -> Mesh {
+        self.live();
+        let eye = camera.translation;
+        self.eye = eye;
+        let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
+        // The sun itself.
+        if self.sun != Vec3::ZERO {
+            let far = eye + self.sun * 30_000.0;
+            self.glow(far, 620.0, Vec3::new(60.0, 54.0, 44.0));
+            self.glow(far, 3600.0, Vec3::new(1.1, 0.85, 0.6));
+        }
+        let mut quads: Vec<([Vec3; 4], Sprite)> = Vec::with_capacity(self.sprites.len());
+        let mut sprites = std::mem::take(&mut self.sprites);
+        self.thin(&mut sprites, camera, lens, seconds);
+        for s in sprites {
+            let (a, b) = match s.shape {
+                Shape::Billboard(r) => {
+                    let (sn, cs) = r.sin_cos();
+                    ((right * cs + up * sn) * s.size, (up * cs - right * sn) * s.size)
+                }
+                Shape::Along(tail, head) => {
+                    let d = head - tail;
+                    (d.cross(eye - s.at).normalize_or(right) * s.size, d / 2.0)
+                }
+                Shape::Flat(n) => {
+                    let x = n.any_orthonormal_vector();
+                    (x * s.size, n.cross(x) * s.size)
+                }
+            };
+            let m = match s.shape {
+                Shape::Along(tail, head) => (tail + head) / 2.0,
+                _ => s.at,
+            };
+            quads.push(([m - a - b, m + a - b, m + a + b, m - a + b], s));
+        }
+        for ribbon in std::mem::take(&mut self.ribbons) {
+            ribbon.quads(eye, &mut quads);
+        }
+        mesh_of(&quads, &farthest_first(&quads, eye), self.bottomless)
+    }
+}
+
+/// Turns this frame's sprites into the mesh.
 pub fn draw(
     mut fx: ResMut<Fx>,
     time: Res<Time>,
-    camera: Single<(&Transform, &Projection), With<Camera3d>>,
+    camera: Single<(&Transform, &Projection), crate::voyage::Main>,
     mesh: Single<&Mesh3d, With<FxMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    fx.live();
     let (camera, lens) = *camera;
-    let eye = camera.translation;
-    fx.eye = eye;
-    let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
-    // The sun itself.
-    let far = eye + fx.sun * 30_000.0;
-    fx.glow(far, 620.0, Vec3::new(60.0, 54.0, 44.0));
-    fx.glow(far, 3600.0, Vec3::new(1.1, 0.85, 0.6));
-    let mut quads: Vec<([Vec3; 4], Sprite)> = Vec::with_capacity(fx.sprites.len());
-    let mut sprites = std::mem::take(&mut fx.sprites);
-    fx.thin(&mut sprites, camera, lens, time.delta_secs());
-    for s in sprites {
-        let (a, b) = match s.shape {
-            Shape::Billboard(r) => {
-                let (sn, cs) = r.sin_cos();
-                ((right * cs + up * sn) * s.size, (up * cs - right * sn) * s.size)
-            }
-            Shape::Along(tail, head) => {
-                let d = head - tail;
-                (d.cross(eye - s.at).normalize_or(right) * s.size, d / 2.0)
-            }
-            Shape::Flat(n) => {
-                let x = n.any_orthonormal_vector();
-                (x * s.size, n.cross(x) * s.size)
-            }
-        };
-        let m = match s.shape {
-            Shape::Along(tail, head) => (tail + head) / 2.0,
-            _ => s.at,
-        };
-        quads.push(([m - a - b, m + a - b, m + a + b, m - a + b], s));
-    }
-    for ribbon in std::mem::take(&mut fx.ribbons) {
-        ribbon.quads(eye, &mut quads);
-    }
-    let _ = meshes.insert(mesh.0.id(), mesh_of(&quads, &farthest_first(&quads, eye), fx.bottomless));
+    let seen = fx.seen_from(camera, lens, time.delta_secs());
+    let _ = meshes.insert(mesh.0.id(), seen);
 }
 
 #[cfg(test)]

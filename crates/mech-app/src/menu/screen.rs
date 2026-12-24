@@ -1,6 +1,7 @@
 //! What the menu shows on top of the picture. A page is put together anew whenever something on it
 //! changes. What lights up, fades in or slides is moved along in every frame.
 
+use super::strip::{self, ACE, CARD, GAP, Long};
 use super::view::{self, Pictures, SHAPE};
 use super::{FIRST_COLUMN, Menu, Page, Press, RIVALS, Row, settings};
 use crate::Draw;
@@ -29,19 +30,10 @@ const COMES_IN: f32 = 0.38;
 const NEXT: f32 = 0.035;
 /// How quickly something lights up and goes out, per second.
 const LIGHTS: f32 = 16.0;
-/// A place's card, and the gap between two.
-const CARD: f32 = 252.0;
-const GAP: f32 = 16.0;
 /// How high a line of the settings is.
 const LINE: f32 = 39.0;
-/// The plate of a rival, and the gap between two. So wide that the last one in sight is cut off, and tells that there are
-/// more.
-const ACE: f32 = 157.0;
-const NARROW: f32 = 10.0;
 /// The plate of a kind of fight.
 const FIGHT: f32 = 200.0;
-/// How quickly a row comes round to the chosen one, per second.
-const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
 const COVERS: f32 = 0.22;
 const GIVES_WAY: f32 = 0.7;
@@ -115,22 +107,8 @@ struct Marker;
 #[derive(Component)]
 struct Runner;
 
-/// The rows that move along when there is more in them than fits.
-#[derive(Clone, Copy)]
-enum Long {
-    Places,
-    Rivals,
-}
-
-/// One of them, and what it is seen through.
-#[derive(Component)]
-struct Strip(Long);
-
-#[derive(Component)]
-struct Window(Long);
-
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (draw, light, roll, cover).chain().in_set(Draw::Hud));
+    app.add_systems(Update, (draw, light, strip::roll, cover).chain().in_set(Draw::Hud));
 }
 
 pub fn build(mut commands: Commands, pictures: Res<Pictures>) {
@@ -405,7 +383,9 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let keys = match shows.page {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
-        Page::Deploy | Page::Mission => "Enter or A  pick        Start  launch at once        Esc or B  back",
+        Page::Deploy | Page::Mission => {
+            "Arrows, wheel, or mouse at a side  see more        Enter or A  pick        Start  launch at once        Esc or B  back"
+        }
         _ => "Left and right  change        Esc or B  back",
     };
     under.spawn(column(6.0)).with_children(|foot| {
@@ -424,15 +404,12 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
     let line = || Node { column_gap: px(GAP), align_items: AlignItems::Stretch, ..default() };
     let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("on this page");
     page.spawn(column(20.0)).with_children(|low| {
-        let window = Node { width: percent(100), overflow: Overflow::clip_x(), ..default() };
-        low.spawn((Window(Long::Places), window)).with_children(|window| {
-            window.spawn((Strip(Long::Places), line(), UiTransform::default())).with_children(|cards| {
-                let row = index(Row::Place);
-                for (choice, place) in Place::ALL.into_iter().enumerate() {
-                    let card = &pictures.places[choice][1];
-                    card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
-                }
-            });
+        Long::Places.spawn(low, Node { width: percent(100), ..default() }, |cards| {
+            let row = index(Row::Place);
+            for (choice, place) in Place::ALL.into_iter().enumerate() {
+                let card = &pictures.places[choice][1];
+                card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
+            }
         });
         low.spawn(line()).with_children(|plates| {
             let row = index(Row::Enemy);
@@ -484,7 +461,7 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
         top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
     });
     page.spawn(column(20.0)).with_children(|low| {
-        low.spawn(Node { column_gap: px(GAP), align_items: AlignItems::Stretch, ..default() }).with_children(|cards| {
+        Long::Missions.spawn(low, Node { width: percent(100), ..default() }, |cards| {
             for (choice, kind) in MissionKind::ALL.into_iter().enumerate() {
                 let picture = view::SHOWN.iter().position(|place| *place == kind.place()).expect("a test looks at all of them");
                 let after = 0.12 + choice as f32 * NEXT;
@@ -579,19 +556,16 @@ fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
     let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("a duel has both");
     let row = index(Row::Rival);
     // It takes what the plate next to it leaves.
-    let window = Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), overflow: Overflow::clip_x(), ..default() };
-    let line = Node { column_gap: px(NARROW), align_items: AlignItems::Stretch, ..default() };
-    plates.spawn((Window(Long::Rivals), window)).with_children(|window| {
-        window.spawn((Strip(Long::Rivals), line, UiTransform::default())).with_children(|plates| {
-            for (choice, rival) in RIVALS.into_iter().enumerate() {
-                let (name, about) = match rival {
-                    None => ("The bot", format!("In the {}", shows.designs[1])),
-                    Some(ace) => (billing(ace).name, billing(ace).fights.into()),
-                };
-                let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
-                plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], ACE);
-            }
-        });
+    let outside = Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..default() };
+    Long::Rivals.spawn(plates, outside, |plates| {
+        for (choice, rival) in RIVALS.into_iter().enumerate() {
+            let (name, about) = match rival {
+                None => ("The bot", format!("In the {}", shows.designs[1])),
+                Some(ace) => (billing(ace).name, billing(ace).fights.into()),
+            };
+            let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
+            plate(plates, letters, Press::Choice(row, choice), part, [name, &about], [FAINT, BONE], ACE);
+        }
     });
     plates.spawn(Node { width: px(8), ..default() });
     how_well(plates, letters, shows);
@@ -814,7 +788,7 @@ fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 }
 
 /// How far something is through coming in, from 0 to 1: quickly at first, and then settling.
-fn come_in(since: f32) -> f32 {
+pub(super) fn come_in(since: f32) -> f32 {
     let left = 1.0 - (since / COMES_IN).clamp(0.0, 1.0);
     1.0 - left * left * left
 }
@@ -910,48 +884,6 @@ fn light(
     }
 }
 
-/// How far a row of so many, each so wide and with such a gap, moves to the left for the chosen one to be in the
-/// middle, as far as there are any for that.
-fn rolled(chosen: usize, (many, wide, gap): (usize, f32, f32), room: f32) -> f32 {
-    let most = many as f32 * (wide + gap) - gap - room;
-    (chosen as f32 * (wide + gap) + (wide - room) / 2.0).min(most).max(0.0)
-}
-
-fn roll(
-    time: Res<Time<Real>>,
-    menu: Res<Menu>,
-    windows: Query<(&Window, &ComputedNode)>,
-    mut strips: Query<(&Strip, &mut UiTransform)>,
-    // Every change on the page puts new rows there, which have to be where the last ones were. And how much room each has.
-    mut now: Local<[Option<f32>; 2]>,
-    mut rooms: Local<[f32; 2]>,
-) {
-    let mut there = [false; 2];
-    for (Window(which), window) in &windows {
-        let Some((_, mut strip)) = strips.iter_mut().find(|(Strip(of), _)| *of as usize == *which as usize) else { continue };
-        let (now, room) = (&mut now[*which as usize], &mut rooms[*which as usize]);
-        there[*which as usize] = true;
-        if !window.is_empty() {
-            *room = window.size().x * window.inverse_scale_factor();
-        }
-        let to = match which {
-            Long::Places => rolled(menu.place.index(), (Place::ALL.len(), CARD, GAP), *room),
-            Long::Rivals => {
-                let chosen = RIVALS.iter().position(|rival| *rival == menu.rival).unwrap_or(0);
-                rolled(chosen, (RIVALS.len(), ACE, NARROW), *room)
-            }
-        };
-        let ease = 1.0 - (-ROLLS * time.delta_secs()).exp();
-        let at = now.map_or(to, |now| now + (to - now) * ease);
-        // It knows how much room there is from its second frame on.
-        *now = (!window.is_empty() || now.is_some()).then_some(at);
-        strip.translation = Val2::px(-at, 0.0);
-    }
-    for (now, there) in now.iter_mut().zip(there) {
-        *now = now.filter(|_| there);
-    }
-}
-
 /// Lays the picture of a place over everything while the place itself isn't there, and darkens the
 /// screen between one thing and the next.
 fn cover(
@@ -1008,19 +940,6 @@ mod tests {
     fn what_comes_in_starts_from_nothing_and_ends_whole() {
         assert_eq!((come_in(-1.0), come_in(0.0), come_in(COMES_IN), come_in(9.0)), (0.0, 0.0, 1.0, 1.0));
         assert!(come_in(COMES_IN / 2.0) > 0.8);
-    }
-
-    #[test]
-    fn the_chosen_card_is_always_in_sight() {
-        for room in [600.0, 1432.0, 3000.0] {
-            for cards in 1..20 {
-                for chosen in 0..cards {
-                    let left = chosen as f32 * (CARD + GAP) - rolled(chosen, (cards, CARD, GAP), room);
-                    assert!(left >= 0.0 && left + CARD <= room, "{chosen} of {cards} in {room}");
-                }
-            }
-        }
-        assert_eq!(rolled(4, (5, CARD, GAP), 1432.0), 0.0, "five fit, so they stay");
     }
 
     #[test]

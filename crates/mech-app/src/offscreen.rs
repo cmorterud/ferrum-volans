@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 pub struct Offscreen {
     pub image: Handle<Image>,
     pub size: UVec2,
+    /// There is no mouse either, so this is where somebody would have it, in pixels.
+    pub mouse: Option<Vec2>,
 }
 
 /// Microseconds the last frame waited for the graphics card. Near none means that the processor is
@@ -61,7 +63,7 @@ pub fn plugin(app: &mut App) {
     let Some(size) = app.world().resource::<Options>().no_window else { return };
     let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Offscreen { image, size });
+    app.insert_resource(Offscreen { image, size, mouse: None });
     let waited = Waited::default();
     app.insert_resource(waited.clone());
     app.sub_app_mut(RenderApp).insert_resource(waited).add_systems(Render, wait_for_the_card.in_set(RenderSystems::Cleanup));

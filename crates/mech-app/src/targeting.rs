@@ -146,7 +146,7 @@ fn build(mut commands: Commands) {
     }
     for index in 0..ARROWS {
         for half in [-1.0, 1.0] {
-            let bar = (centred(6.0, 30.0), BackgroundColor(AMBER), UiTransform::IDENTITY, Visibility::Hidden);
+            let bar = (centred(8.0, 42.0), BackgroundColor(AMBER), UiTransform::IDENTITY, Visibility::Hidden);
             commands.spawn((Mark::Heavy(index, half), bar));
         }
     }
@@ -437,7 +437,7 @@ fn place_arrows(
 fn arrow(angle: f32, half: f32) -> UiTransform {
     /// How far each half leans, in radians, and how long it is, in pixels.
     const LEANS: f32 = 0.9;
-    const LONG: f32 = 28.0;
+    const LONG: f32 = 40.0;
     let out = Vec2::new(angle.sin(), -angle.cos());
     let across = Vec2::new(-out.y, out.x) * half;
     // Both begin at the tip.

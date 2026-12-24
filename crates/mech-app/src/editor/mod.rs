@@ -1153,9 +1153,9 @@ mod tests {
             let choices = play.editor().choices(play.designs());
             choices.into_iter().filter(|choice| choice.locked.is_some()).map(|choice| choice.name).collect::<Vec<_>>()
         };
-        assert_eq!(locked(&play), ["Volans"]);
+        assert_eq!(locked(&play), ["Volans", "Penitent"]);
         play.go(Row::Part(Slot::Head));
-        assert_eq!(locked(&play), ["Diadem"]);
+        assert_eq!(locked(&play), ["Diadem", "Cowl"]);
         let to_it = |play: &mut Play| {
             play.tap(DPadRight);
             while play.part(Slot::Head)[0] != "diadem" {
@@ -1171,7 +1171,7 @@ mod tests {
         // The win counts the next time that somebody comes to the hangar.
         play.app.insert_resource(Record::of_wins_over(Ace::Volans));
         play.open();
-        assert!(locked(&play).is_empty());
+        assert_eq!(locked(&play), ["Cowl"]);
         to_it(&mut play);
         play.tap(South);
         assert_eq!(play.part(Slot::Head), ["diadem", "diadem"]);
@@ -1180,7 +1180,7 @@ mod tests {
         play.tap(Start);
         play.app.insert_resource(Record::default());
         play.open();
-        assert!(locked(&play).is_empty());
+        assert_eq!(locked(&play), ["Cowl"]);
         play.tap(DPadLeft);
         play.go(Row::Paint(Paintable::Armor));
         assert!(locked(&play).is_empty());

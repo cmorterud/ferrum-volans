@@ -25,6 +25,8 @@ weather = "dry"
 finish = "satin"
 
 [marks]
+emblem = "lantern"
+emblem_on = "both"
 name = "Penitent"
 number = 3
 color = "#9a917e"

@@ -88,6 +88,15 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
+/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways.
+fn named(weapon: Weapon, slot: Slot) -> &'static str {
+    match (weapon, slot) {
+        (Weapon::Greatsword, Slot::RightHand) => "SWEEP",
+        (Weapon::Greatsword, _) => "CLEAVE",
+        _ => label(weapon).0,
+    }
+}
+
 /// The key for a place in the row, or without `bindings` its button on a gamepad. `blade` says whether the guns are put away for it.
 fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static str> {
     let (act, pad) = match spot {
@@ -158,7 +167,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
-            let (own, (name, _, color)) = (&rig.weapons[slot.mount()], label(weapon));
+            let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
             let (full, color) = match weapon {
@@ -551,13 +560,13 @@ mod tests {
                 own.set(slot, item.id).unwrap();
                 let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
                 for slot in Slot::MOUNTS {
-                    let name = label(sim.player().loadout.weapon(slot)).0;
+                    let name = named(sim.player().loadout.weapon(slot), slot);
                     assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
                 }
                 // A weapon for both hands is another one in each.
                 if let (Some(right), Some(left)) = (item.fires, item.also_fires) {
                     let names = [Slot::RightHand, Slot::LeftHand].map(|slot| entry(&sim, Spot::Arm(slot), keys()).unwrap().name);
-                    assert_eq!(names, [label(right).0, label(left).0], "{}", item.id);
+                    assert_eq!(names, [named(right, Slot::RightHand), named(left, Slot::LeftHand)], "{}", item.id);
                 }
             }
         }

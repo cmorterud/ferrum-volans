@@ -923,7 +923,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
         Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
-        Weapon::Hammer | Weapon::Greatsword => combat.explode(at, 2.4 * size, POWDER),
+        Weapon::Hammer => combat.explode(at, 2.4 * size, POWDER),
+        Weapon::Greatsword => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
     }
 }

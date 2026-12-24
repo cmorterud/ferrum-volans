@@ -199,9 +199,9 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Rocket | mech_sim::Weapon::Bomblet | mech_sim::Weapon::Spear | mech_sim::Weapon::Lure => {
             Weapon::Missile
         }
-        mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster | mech_sim::Weapon::Hammer | mech_sim::Weapon::Greatsword => {
-            Weapon::Shell
-        }
+        mech_sim::Weapon::Mortar | mech_sim::Weapon::Cluster | mech_sim::Weapon::Hammer => Weapon::Shell,
+        // Steel on steel: sparks and splinters, and no fire. greatsword.rs adds the rest.
+        mech_sim::Weapon::Greatsword => Weapon::Rotary,
     }
 }
 
@@ -228,6 +228,7 @@ fn heavy(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.8,
         mech_sim::Weapon::Scatter | mech_sim::Weapon::Harpoon => 1.25,
         mech_sim::Weapon::Drone => 0.65,
+        mech_sim::Weapon::Greatsword => MOST,
         _ => 1.0,
     }
 }

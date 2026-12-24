@@ -182,8 +182,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(patience.distance() < bot.distance() * 0.9, "{told}");
     // Whoever it is has their back to the edge.
     assert!(volans.between() > 0.72 && bot.between() < 0.6 && volans.grounded() > bot.grounded() * 1.25, "{told}");
-    // It only ever comes nearer, and on foot.
-    assert!(penitent.distance() < patience.distance() && penitent.grounded() > bot.grounded() * 1.25, "{told}");
+    // Straight at them, and hardly ever off the ground.
+    assert!(penitent.distance() < bot.distance() * 0.95 && penitent.grounded() > patience.grounded() * 1.1, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -394,7 +394,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "ad2dd9ac00948fd2",
         "d82f354eca9340e4",
         "a855cdc47d7d2ee2",
-        "",
+        "06daf34244d098f5",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

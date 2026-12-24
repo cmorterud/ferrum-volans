@@ -60,7 +60,7 @@ pub(crate) struct Grasp {
 
 impl Default for Grasp {
     fn default() -> Self {
-        Self { sword: carried(0.0), fists: [false, true].map(|left| folded(left)) }
+        Self { sword: carried(0.0), fists: [false, true].map(folded) }
     }
 }
 
@@ -108,8 +108,10 @@ impl Bout {
         let (done, rests) = self.done();
         match self {
             // The arms go with whatever the blade does, and bring it back to where it is carried.
-            Self::Sweep(_) if rests < 0.1 => sweeping(done),
-            Self::Cleave(_) if rests < 0.1 => cleaving(done),
+            Self::Sweep(_) if rests == 0.0 => sweeping(done),
+            Self::Cleave(_) if rests == 0.0 => cleaving(done),
+            Self::Sweep(_) => brought_back(-0.62, rests, fast),
+            Self::Cleave(_) => brought_back(0.0, rests, fast),
             _ => carried(fast),
         }
     }
@@ -186,14 +188,27 @@ fn carried(fast: f32) -> Held {
     pointing(at, way, Vec3::NEG_Y)
 }
 
-/// From behind on the right, round the front, to behind on the left.
+/// From behind on the right, round the front, to behind on the left. It is held far enough out at first that whoever stands
+/// before it sees the whole blade.
 fn sweeping(done: f32) -> Held {
-    let angle = (0.78 - 1.4 * done) * PI;
+    let angle = (0.64 - 1.26 * done) * PI;
     let (sin, cos) = (angle * 0.61).sin_cos();
-    let way = Vec3::new(angle.sin(), 0.03 - 0.12 * done, -angle.cos());
+    let way = Vec3::new(angle.sin(), 0.13 - 0.22 * done, -angle.cos());
     // Raised, its flat side shows. It turns over as it goes.
     let tilt = 1.6 * (1.0 - 0.8 * smooth(0.0, 0.3, done));
     pointing(Vec3::new(2.9 * sin, -2.4 - 0.6 * done, -0.9 - 3.7 * cos), way, Vec3::new(-angle.cos(), tilt, -angle.sin()))
+}
+
+/// From where a blow ended round the front and the right to where it is carried, or it would go through its own mech.
+/// `from` is how far round that was, in half turns to the right.
+fn brought_back(from: f32, done: f32, fast: f32) -> Held {
+    let angle = (from + (0.85 - from) * done) * PI;
+    let (sin, cos) = (angle * 0.61).sin_cos();
+    let way = Vec3::new(angle.sin(), -0.1 - 0.2 * done, -angle.cos());
+    let edge = Vec3::new(-angle.cos(), 0.0, -angle.sin()).lerp(Vec3::NEG_Y, done);
+    let round = pointing(Vec3::new(2.9 * sin, -3.0 - 0.7 * done, -0.9 - 3.7 * cos), way, edge);
+    let (there, share) = (carried(fast), smooth(0.7, 1.0, done));
+    Held { at: round.at.lerp(there.at, share), turn: round.turn.slerp(there.turn, share) }
 }
 
 /// From behind over the head, down in front into the ground.
@@ -273,9 +288,9 @@ mod tests {
     #[test]
     fn a_sweep_is_level_and_goes_round_the_front() {
         let (from, to) = (way(sweeping(0.0)), way(sweeping(1.0)));
-        assert!(from.x > 0.4 && from.z > 0.5, "it starts behind on the right: {from}");
+        assert!(from.x > 0.8 && from.z > 0.3, "it starts behind on the right: {from}");
         assert!(to.x < -0.4 && to.z > 0.1, "it ends on the left: {to}");
-        assert!((0..=20).all(|step| way(sweeping(step as f32 / 20.0)).y.abs() < 0.15));
+        assert!((0..=20).all(|step| way(sweeping(step as f32 / 20.0)).y.abs() < 0.16));
         assert!((1..20).any(|step| way(sweeping(step as f32 / 20.0)).z < -0.98), "it passes straight ahead");
     }
 
@@ -288,16 +303,34 @@ mod tests {
 
     #[test]
     fn both_hands_reach_the_hilt_in_every_blow() {
-        for bout in [Bout::Sweep, Bout::Cleave] {
-            for step in 0..=80 {
-                let bout = bout(step as f32 / 20.0);
+        for blow in [Bout::Sweep, Bout::Cleave] {
+            let mut grasp = Grasp::default();
+            grasp.follow(Bout::Rest, 1.0, 0.0, 9.0);
+            // About as long as each part of it takes, and then a while at rest.
+            for step in 0..240 {
+                let part = step as f32 / 60.0;
+                let part = (part / 0.4).min(1.0) + ((part - 0.4) / 0.2).clamp(0.0, 1.0) + ((part - 0.6) / 0.4).clamp(0.0, 2.0);
+                let bout = blow(part);
+                grasp.follow(bout, 1.0, 0.0, 1.0 / 60.0);
                 let (twist, ..) = bout.body(1.0);
-                let sword = bout.sword(0.0);
+                let sword = grasp.sword;
                 for (side, grip) in [(1.0, Vec3::ZERO), (-1.0, LEFT_GRIP)] {
                     let shoulder = Quat::from_rotation_y(twist.to_radians()) * Vec3::X * 4.05 * side;
                     let far = shoulder.distance(sword.at + sword.turn * grip);
                     assert!(far < 7.6, "{bout:?}: {side} is {far} m away");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn it_never_goes_through_its_own_mech_on_the_way_back() {
+        for blow in [Bout::Sweep, Bout::Cleave] {
+            for step in 0..=50 {
+                let sword = blow(3.5 + step as f32 / 100.0).sword(0.0);
+                // Half way to the point, as seen from above.
+                let at = (sword.at + way(sword) * 7.0).with_y(0.0);
+                assert!(at.x > 1.0 || at.z < -1.5 || at.length() > 5.5, "{:?}: {at}", blow(3.5 + step as f32 / 100.0));
             }
         }
     }

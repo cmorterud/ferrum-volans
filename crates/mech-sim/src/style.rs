@@ -492,6 +492,13 @@ impl Bot {
             self.stand_firm();
             return;
         }
+        // It comes straight down with its arms folded, and walks from there.
+        if world.rival(me).is_some_and(|rival| rival.arrives > 0) {
+            (input.move_right, input.move_forward) = (0, 95);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
         if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }

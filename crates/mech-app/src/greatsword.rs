@@ -8,7 +8,7 @@ use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, spark};
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{greatsword::Bout, mech::Mech as Body};
-use mech_sim::{EventKind, Mech, Reaping, Slot, Stage, Stroke, TICKS_PER_SECOND, Vow, Weapon};
+use mech_sim::{EventKind, Fp, Mech, Reaping, Slot, Stage, Stroke, TICKS_PER_SECOND, Vow, Weapon};
 use std::collections::VecDeque;
 
 /// Seconds that a wake stays in the air, and that a crack in the ground glows.
@@ -121,7 +121,10 @@ fn trace(
         let Some((root, tip, _)) = body.and_then(|(_, body)| body.greatsword()) else { continue };
         let way = |root: Vec3, tip: Vec3| (tip - root).normalize_or(Vec3::Y);
         let turned = wake.back().map_or(0.0, |last| way(last.root, last.tip).angle_between(way(root, tip)) / seconds);
-        wake.push_back(Slice { root, tip, hard: ((turned - 3.0) / 9.0).clamp(0.0, 1.0), age: 0.0 });
+        // Brought back it is no danger to anybody, and shouldn't look like it.
+        let back = matches!(sim.world.reaping(index), Some(Reaping { stage: Stage::Rests(done), .. }) if done > Fp::lit("0.45"));
+        let hard = if back { 0.0 } else { ((turned - 3.0) / 9.0).clamp(0.0, 1.0) };
+        wake.push_back(Slice { root, tip, hard, age: 0.0 });
     }
     wakes.cracks.retain_mut(|crack| {
         crack.age += seconds;
@@ -186,6 +189,21 @@ fn react(
                     combat.puff(at + out * 4.0, velocity, 0.9, (3.0, 10.0), EARTH, 0.55);
                     let away = out * (50.0 + 30.0 * combat.dice()) + Vec3::Y * (36.0 + 20.0 * combat.dice());
                     combat.add(Particle { fall: 60.0, ..spark(at, away, 0.6, 0.36, hot) });
+                }
+            }
+            // A sheet of sparks out of the wound, on along the way of the blow.
+            EventKind::Hit { weapon: Weapon::Greatsword, by, at, .. } => {
+                let gap = vec3(sim.world.unit(event.mech).middle() - sim.world.unit(by).middle());
+                let way = gap.with_y(0.0).normalize_or(Vec3::NEG_Z);
+                let (at, hot) = (vec3(at) - way * 2.0, sides.right_hand(by).hot);
+                combat.surge(at, Vec3::ZERO, 15.0, hot * 0.8 + 0.6, 5.0e8);
+                let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
+                for step in 0..56 {
+                    let share = step as f32 / 27.5 - 1.0;
+                    let away = (across * share * 1.2 - way * 0.5 + Vec3::Y * 0.35).normalize() * (55.0 + 70.0 * combat.dice());
+                    let away = away + combat.scatter() * 14.0;
+                    let (from, life) = (at + across * share * 3.0, 0.45 + 0.4 * combat.dice());
+                    combat.add(Particle { fall: 46.0, ..spark(from, away, life, 0.42, hot + 1.5) });
                 }
             }
             EventKind::SealsBroke => {
@@ -370,14 +388,13 @@ fn draw_cracks(cracks: &[Crack], hot_of: &impl Fn(usize) -> Vec3, view: &Transfo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mech_sim::Fp;
 
     #[test]
     fn arms_never_go_back_within_a_blow() {
         let stages = [Stage::Rises, Stage::Flashes, Stage::Comes, Stage::Rests];
         let parts: Vec<f32> = stages
             .iter()
-            .flat_map(|stage| [Fp::ZERO, Fp::lit("0.5"), Fp::ONE].map(|done| stage(done)))
+            .flat_map(|stage| [Fp::ZERO, Fp::lit("0.5"), Fp::ONE].map(stage))
             .map(|stage| match bout_of(Some(Reaping { stroke: Stroke::Sweep, stage })) {
                 Bout::Sweep(part) => part,
                 other => panic!("{other:?}"),

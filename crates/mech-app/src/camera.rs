@@ -159,6 +159,13 @@ fn follow(
             let (reach, most) = if tank { (160.0, 1.0) } else { (26.0, 0.35) };
             chase.trauma += most * (1.0 - vec3(at).distance(shown.position) / reach).max(0.0).sqrt();
         }
+        // So is a blow with the greatsword that has missed, and the case as it bursts.
+        if let EventKind::Reaped { .. } | EventKind::SealsBroke = event.kind
+            && event.mech != PLAYER
+        {
+            let far = all_shown.0[event.mech].position.distance(shown.position);
+            chase.trauma += 0.6 * (1.0 - far / 70.0).max(0.0).sqrt();
+        }
         // A blade is felt at both of its ends.
         if let EventKind::Hit { weapon: Weapon::Blade, by: PLAYER, .. } | EventKind::Clash { with: PLAYER, .. } = event.kind {
             chase.trauma += 0.6;
@@ -235,6 +242,8 @@ fn follow(
             EventKind::Launched { weapon: Weapon::Cluster, .. } => chase.trauma += 0.4,
             EventKind::Leapt { .. } => chase.trauma += 0.45,
             EventKind::Hammered { .. } => chase.trauma += 1.0,
+            EventKind::Reaped { .. } => chase.trauma += 0.8,
+            EventKind::SealsBroke => chase.trauma += 0.7,
             EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::BeamFired => chase.trauma += 0.9,

@@ -688,9 +688,12 @@ mod tests {
                     let shell = |kind| {
                         matches!(kind, EventKind::Launched { weapon: Weapon::Cluster | Weapon::Mortar | Weapon::Drone, .. })
                     };
+                    // The split in the ground belongs to the blow.
+                    let split = |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Greatsword, .. });
                     // What was thrown up comes down later, a shell is counted by what is in it, and a pack by its drones.
                     let counts = |kind| {
                         !shell(kind)
+                            && !split(kind)
                             && matches!(
                                 kind,
                                 EventKind::Launched { .. }
@@ -700,6 +703,7 @@ mod tests {
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }
                                     | EventKind::Hammered { .. }
+                                    | EventKind::Reaped { .. }
                                     | EventKind::Stung { .. }
                                     | EventKind::LampSent { .. }
                             )

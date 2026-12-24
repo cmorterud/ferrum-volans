@@ -154,14 +154,16 @@ fn a_jump_leaves_the_ground_once_and_comes_back() {
     let mut world = flat();
     let mut top = Fp::ZERO;
     let mut jumps = 0;
-    hold(&mut world, press(Input::default(), Buttons::JUMP), 1, |world| jumps += world.events.len());
+    hold(&mut world, press(Input::default(), Buttons::JUMP), 1, |world| {
+        jumps += world.events.iter().filter(|event| event.kind == EventKind::Jumped).count();
+    });
     hold(&mut world, Input::default(), 120, |world| {
         top = top.max(world.mechs[0].position.y);
         jumps += world.events.iter().filter(|event| event.kind == EventKind::Jumped).count();
     });
     assert_eq!(jumps, 1);
     assert!(world.mechs[0].grounded);
-    assert!((8..16).contains(&top.to_num::<i32>()), "jumped {top} m");
+    assert!((25..36).contains(&top.to_num::<i32>()), "jumped {top} m");
 }
 
 #[test]
@@ -175,7 +177,7 @@ fn holding_jump_climbs_until_the_tank_runs_dry_then_it_falls() {
         }
     });
     let (tick, height) = dry.expect("never ran dry");
-    assert!((540..720).contains(&tick), "dry after {tick} ticks");
+    assert!((200..300).contains(&tick), "dry after {tick} ticks");
     assert!(height > 150, "only climbed {height} m");
     hold(&mut world, Input::default(), 600, |_| ());
     assert!(world.mechs[0].grounded && !world.mechs[0].burnout, "it lands and recovers");

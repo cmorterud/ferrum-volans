@@ -18,8 +18,6 @@ use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::World;
 
-/// Hotter than this it gives its engines a rest.
-const TOO_HOT: Fp = Fp::lit("0.93");
 /// Ticks out of every 150 that it stands behind a shield.
 const STANDS: u16 = 65;
 
@@ -111,8 +109,8 @@ impl Bot {
     }
 
     /// Whether something is in its way that it has to get over.
-    pub(crate) fn climbs_over(&self) -> bool {
-        self.climb_ticks > 20
+    pub(crate) fn climbs_over(&self, tuning: &Tuning) -> bool {
+        self.climb_ticks > rises(tuning, 20)
     }
 
     pub(crate) fn has_sight(&self) -> bool {
@@ -303,7 +301,7 @@ impl Bot {
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
             // Now and then it takes to the air.
             if !sword && self.roll(100) < manner.climbs && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
-                self.climb_ticks = 25 + self.roll(50);
+                self.climb_ticks = rises(tuning, 25 + self.roll(50));
             }
             // Or changes sides in a dash. Its aim suffers, so it doesn't do that all the time.
             let rested = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && !mech.charging && mech.burn_ticks == 0;
@@ -334,16 +332,18 @@ impl Bot {
         self.stuck_ticks = if pushed { self.stuck_ticks + 1 } else { 0 };
         if self.stuck_ticks > 25 {
             self.strafe = -self.strafe;
-            (self.stuck_ticks, self.climb_ticks) = (0, 70);
+            (self.stuck_ticks, self.climb_ticks) = (0, rises(tuning, 70));
         }
-        let above = target.position.y > mech.position.y + fp_int(25);
+        // Where a tap of the thrusters is enough for that, one that only hops isn't followed.
+        let higher = if tuning.dash_holds > 0 { 50 } else { 25 };
+        let above = target.position.y > mech.position.y + fp_int(higher);
         if (above || self.lost_ticks > 90) && mech.energy > mul(tuning.energy_max, Fp::lit("0.55")) {
-            self.climb_ticks = self.climb_ticks.max(20);
+            self.climb_ticks = self.climb_ticks.max(rises(tuning, 20));
         }
         let spare = mech.energy > mul(tuning.energy_max, Fp::lit("0.25"));
         // Out of a crevasse, unless that is where the fight is.
         if mech.position.y < 0 && target.position.y > mech.position.y + fp_int(10) && spare {
-            self.climb_ticks = self.climb_ticks.max(20);
+            self.climb_ticks = self.climb_ticks.max(rises(tuning, 20));
         }
         // Right over or under each other they would never meet: every so often it backs out from there.
         if self.lost_ticks > 480 && self.lost_ticks % 360 < 150 {
@@ -364,8 +364,6 @@ impl Bot {
         // A long way off, it comes in on the afterburner.
         let ready = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && self.dodge_rest == 0;
         let from_far = far > range + if sword { manner.comes_in.min(fp_int(140)) } else { manner.comes_in };
-        // One launch from here is about what its engines still take.
-        let ready = ready && mech.heat < Fp::lit("0.68");
         if mech.charging {
             if mech.charge < Fp::ONE || mech.full_ticks < self.launch_late {
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
@@ -395,9 +393,7 @@ impl Bot {
         } else if mech.burn_ticks > 0 {
             input.move_right = 0;
             let passes = far < range + range / 2 && mech.velocity.length() > tuning.glide_from + fp_int(40);
-            // Nor does it burn on until they go out.
-            let too_hot = mech.heat > TOO_HOT && mech.velocity.length() > tuning.glide_from;
-            if (self.goes_past && passes || too_hot) && !mech.fed() {
+            if self.goes_past && passes && !mech.fed() {
                 self.goes_past = false;
                 self.glides = 50 + self.roll(60);
                 input.buttons = input.buttons.with(Buttons::AFTERBURNER);
@@ -446,7 +442,7 @@ impl Bot {
         }
         // Up against something, or with the tank as good as empty, it lets go.
         let stuck = mech.dash_ticks > 12 && mech.velocity.length() < 40;
-        if stuck || mech.engines_out() || mech.heat > TOO_HOT || mech.dash_ticks > 0 && mech.energy < 25 {
+        if stuck || mech.burnout || mech.dash_ticks > 0 && mech.energy < 25 {
             self.dash_left = 0;
             return;
         }
@@ -464,6 +460,14 @@ impl Bot {
         self.dash((self.strafe * 127, if held { ahead } else { 0 }), ticks);
     }
 
+    /// Whether it gets out of the way upward this time: a new press, and something to pay for it with.
+    fn goes_up(&mut self, world: &World, me: usize) -> bool {
+        let (mech, tuning) = (&world.mechs[me], &world.tuning);
+        let ready = tuning.dash_holds > 0 && world.arena.space.is_none() && mech.vault_rest == 0;
+        let spare = mech.energy > mul(world.tuning_of(me).energy_max, Fp::lit("0.4"));
+        ready && spare && !mech.held.has(Buttons::JUMP) && fp_int(i32::from(self.roll(100))) < tuning.vault_bot
+    }
+
     /// Dashes out of the way of what is about to arrive, if it notices.
     fn dodge(&mut self, world: &World, me: usize, habits: &Habits, input: &mut Input) {
         if self.dodge_in > 0 {
@@ -472,6 +476,8 @@ impl Bot {
                 // Out of the open side of the fan.
                 let ahead = if self.roll(100) < 50 { 127 } else { -127 };
                 self.burst(&world.tuning, (self.strafe * 30, ahead), 12, input);
+            } else if self.dodge_in == 0 && self.goes_up(world, me) {
+                input.buttons = input.buttons.with(Buttons::JUMP);
             } else if self.dodge_in == 0 && world.tuning.dash_holds > 0 {
                 self.dash_aside(&world.tuning_of(me), &world.mechs[me], input.move_forward);
             } else if self.dodge_in == 0 {
@@ -480,7 +486,7 @@ impl Bot {
             }
             return;
         }
-        if self.dodge_rest > 0 || world.mechs[me].engines_out() || !threatened(world, me) {
+        if self.dodge_rest > 0 || world.mechs[me].burnout || !threatened(world, me) {
             return;
         }
         // One decision for everything that arrives together.
@@ -493,7 +499,7 @@ impl Bot {
         if fp_int(i32::from(self.roll(100))) < habits.dodge / if often { 2 } else { 1 } {
             if world.about_to_be_swept(me) || world.reaped_at(me).is_some_and(|(stroke, now)| now && stroke.is_jumped()) {
                 // There is no way round it, only over it.
-                self.climb_ticks = self.climb_ticks.max(26);
+                self.climb_ticks = self.climb_ticks.max(rises(&world.tuning, 26));
                 return;
             }
             self.dodge_in = 1 + self.roll(7) + habits.late;
@@ -709,6 +715,11 @@ impl Bot {
             self.patience[hand] = self.roll(habits.wait.saturating_add(1));
         }
     }
+}
+
+/// How long to hold a climb that took this long before one began with a burst.
+fn rises(tuning: &Tuning, ticks: u16) -> u16 {
+    if tuning.dash_holds > 0 { ticks * 2 / 5 } else { ticks }
 }
 
 /// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.

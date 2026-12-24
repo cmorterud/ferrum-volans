@@ -212,6 +212,7 @@ impl Director {
                 vec![place(Sound::Landing).level((0.3 + hard).min(1.3)).pitch(1.15 - 0.2 * hard.min(1.0))]
             }
             EventKind::QuickBoost { .. } => vec![place(Sound::QuickBoost)],
+            EventKind::Vaulted => vec![place(Sound::QuickBoost).level(0.9).pitch(0.9)],
             EventKind::Reversed { .. } => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Afterburner { charge } => {
                 vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
@@ -224,7 +225,6 @@ impl Director {
             EventKind::HitWall { speed } => vec![place(Sound::Crash).level((0.4 + float(speed) / 250.0).min(1.3))],
             // They catch with a roar.
             EventKind::RunsHot => vec![place(Sound::QuickBoost).level(0.45).pitch(0.6)],
-            EventKind::Overheated => vec![place(Sound::Vent).level(1.3).pitch(0.55), place(Sound::Crash).level(0.35).pitch(0.7)],
             EventKind::Burnout => only_mine(Sound::Burnout),
             EventKind::Recovered => only_mine(Sound::Recovered),
             EventKind::LockedOn { target } if target == self.me => vec![Play::here(Sound::LockedBy)],

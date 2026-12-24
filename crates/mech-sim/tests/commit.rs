@@ -129,7 +129,7 @@ fn it_shoots_straight_at_the_end_and_comes_out_hot() {
     let hits = seen.iter().filter(|(mech, kind)| *mech == 1 && matches!(kind, EventKind::Hit { weapon: Weapon::Cannon, .. }));
     assert_eq!(hits.count(), 1);
     let (mech, tuning) = (&world.mechs[0], world.tuning_of(0));
-    assert!(mech.runs_hot(&tuning) && !mech.overheated, "{}", mech.heat);
+    assert!(mech.runs_hot(&tuning), "{}", mech.heat);
     assert!(mech.velocity.length() < 110, "it has dug in: {}", mech.velocity.length());
 }
 

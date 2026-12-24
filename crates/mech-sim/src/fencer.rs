@@ -128,7 +128,7 @@ impl Bot {
         let (far, ahead) = (gap.length(), gap.normalized());
         let sight = world.in_sight(mech.middle(), foe.middle());
         let foe_heat = world.mechs.get(target).map_or(Fp::ZERO, |other| other.blade.heat);
-        let can_dash = mech.quick_cooldown == 0 && mech.energy > own.energy_max / 5 && !mech.engines_out();
+        let can_dash = mech.quick_cooldown == 0 && mech.energy > own.energy_max / 5 && !mech.burnout;
         self.fencer.left = self.fencer.left.saturating_sub(1);
 
         // Out of the hall while it goes, whatever else there is.

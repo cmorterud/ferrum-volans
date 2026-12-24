@@ -104,7 +104,7 @@ fn a_sweep_is_jumped_over_and_not_sidestepped() {
     let walked = sweep(Input { move_right: 127, ..Input::default() });
     assert_eq!(walked.hits, 1, "{walked:?}");
     // Too late is too late.
-    let late = once(&mut facing(60, vec![]), Buttons::RIGHT_HAND, then(17, jumps()));
+    let late = once(&mut facing(60, vec![]), Buttons::RIGHT_HAND, then(21, jumps()));
     assert_eq!(late.hits, 1, "{late:?}");
 }
 

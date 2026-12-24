@@ -255,7 +255,7 @@ impl Mech {
 
     /// How hot its engines are once the run is over. It costs no energy, and this is what it costs instead.
     pub(crate) fn pay_for_it(&mut self, tuning: &Tuning) {
-        if self.commit.brakes == 1 && !self.overheated {
+        if self.commit.brakes == 1 {
             self.heat = self.heat.max(mul(tuning.commit_heat, Fp::lit("0.01")));
         }
     }

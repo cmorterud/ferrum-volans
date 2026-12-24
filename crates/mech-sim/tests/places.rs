@@ -136,7 +136,7 @@ fn dragged(height: i32, buttons: Buttons) -> (Fp, Fp) {
 /// The rushing air carries off what flies. What stands only slides a little.
 #[test]
 fn the_hole_drags_in_what_flies() {
-    let (flying, _) = dragged(60, Buttons::JUMP);
+    let (flying, _) = dragged(150, Buttons::HOVER);
     let (standing, height) = dragged(0, Buttons::default());
     assert!(flying > 100, "it was only dragged {flying} m");
     assert!(standing > 15 && standing < 60, "it slid {standing} m");

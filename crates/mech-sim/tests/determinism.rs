@@ -117,12 +117,14 @@ fn a_different_input_gives_a_different_checksum() {
 #[test]
 fn the_checksum_sees_every_mechs_state_and_the_tuning() {
     let world = colony();
-    let changes: [fn(&mut Mech); 31] = [
+    let changes: [fn(&mut Mech); 33] = [
         |mech| mech.gliding = true,
         |mech| mech.heat += mech_sim::Fp::DELTA,
-        |mech| mech.overheated = true,
+        |mech| mech.flung = true,
         |mech| mech.carried += mech_sim::Fp::DELTA,
         |mech| mech.dash_ticks = 1,
+        |mech| mech.vault_ticks = 1,
+        |mech| mech.quick_rise += mech_sim::Fp::DELTA,
         |mech| mech.full_ticks = 1,
         |mech| mech.burst_ticks = 1,
         |mech| mech.sway += mech_sim::Fp::DELTA,

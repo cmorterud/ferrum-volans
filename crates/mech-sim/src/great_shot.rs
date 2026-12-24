@@ -97,6 +97,8 @@ pub(crate) fn burdened(body: &Tuning) -> Tuning {
     body.dash_holds = Fp::ONE;
     body.dash_speed = body.head_gains + GAINS;
     body.quick_speed = body.dash_speed + fp_int(20);
+    // What is up and down is steered.
+    body.dash_level = fp_int(90);
     (body.dash_drain, body.quick_cost, body.heat_dash, body.heat_quick) = Default::default();
     body
 }
@@ -104,7 +106,7 @@ pub(crate) fn burdened(body: &Tuning) -> Tuning {
 /// Keeps its engines going, and a dash for as long as it is held: also after something threw it out of that.
 pub(crate) fn feed(mech: &mut Mech, input: Input, tuning: &Tuning) {
     (mech.energy, mech.burnout) = (tuning.energy_max, false);
-    (mech.heat, mech.overheated) = (Fp::ZERO, false);
+    mech.heat = Fp::ZERO;
     if input.buttons.has(Buttons::QUICK_BOOST) && mech.dash_ticks == 0 && mech.quick_ticks == 0 && mech.quick_windup == 0 {
         mech.quick_pressed = mech.quick_pressed.max(2);
     }

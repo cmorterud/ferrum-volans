@@ -166,7 +166,7 @@ fn a_hard_landing_goes_straight_through() {
         step(&mut world, Input::default());
     }
     let share = world.props[under].damage / world.tuning.crust_armor;
-    assert!(share > Fp::lit("0.15") && share < Fp::lit("0.4"), "{share}");
+    assert!(share > Fp::lit("0.15") && share < Fp::lit("0.55"), "{share}");
 }
 
 /// The same start and the same inputs reach the same end on every machine.

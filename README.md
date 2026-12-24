@@ -127,7 +127,8 @@ seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, 
   where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`.
   Too early, or straight on and on, and they still follow.
 - The **laser cannon** glows for a moment before it fires. Dash on the flash.
-- **Plasma** comes in waves with gaps between the orbs.
+- **Plasma** gathers in the muzzle for half a second. It takes aim as it leaves, so dash on the release and not on the glow. It
+  bursts where it lands.
 - Enough hits in a short time **stagger** a mech: it slides, and can't shoot, but it can dash.
 
 ### The firebrand
@@ -469,7 +470,7 @@ again. The left hand's trigger throws a single bolt of lightning a long way.
 `estoc` is a sword as long as its mech, and its cuts fly on. Hold the trigger and it makes three, each an edge of light thirty-four
 metres wide that fades after 260: the first lies flat, the second stands upright, and the last is both at once. Over the flat one,
 round the upright one. They cut missiles, shells and plasma out of the air. Whoever lets go early is ready again sooner. The left hand's
-trigger spits plasma from the other sleeve.
+trigger fires a quick bolt of plasma from the other sleeve.
 
 `gaffer` is a harpoon on a line. Hold the trigger once it has struck, and the reel hauls whoever is on the hook in to you for a second,
 off their feet and out of their cover, and then the spear tears out again and hurts a second time. Let go and it tears out early. A dash
@@ -488,8 +489,9 @@ Hold `floodgate`'s trigger and a shield swallows all fire from the front, beams 
 seconds, and it throws that back as one great wave: up to 900 damage more than the 150 it has by itself. Whoever sees it go up should hold their fire, or get
 behind it. A stagger lets all of it go for nothing.
 
-`wolfpack` sends up six small jets that circle whoever you lock for twelve seconds and fire in turn. Anything that hits one brings
-it down, and an afterburner leaves them behind. With nothing locked they stay around you.
+`wolfpack` sends up six small jets that circle whoever you lock for twelve seconds together. Every few seconds they fly into a row in front of
+your target and light their sights, then flash, and a moment later all six fire at once. In the flash their aim stands still: one
+dash then gets clear of the whole volley. Anything that hits one brings it down, and an afterburner leaves them behind. With nothing locked they stay around you.
 
 `portcullis` is a torso that opens. Press G, or left on the D-pad, and the doors swing apart, two rotary cannons come out
 and spin up, and three quarters of a second later they empty 60 rounds in two seconds at whatever you lock. Then the doors

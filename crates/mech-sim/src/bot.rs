@@ -682,9 +682,11 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.about_to_leap_at(me)
         || world.about_to_be_cut(me)
         || world.is_hooked(me)
+        || world.about_to_be_volleyed(me)
         || world.projectiles.iter().any(|projectile| {
-            // Nobody reacts to a shot the moment it leaves the barrel.
-            if world.side(usize::from(projectile.owner)) == side || projectile.age < 9 {
+            // Nobody reacts to a shot the moment it leaves the barrel, unless it glowed for half a second before that.
+            let seen = if projectile.weapon == Weapon::Plasma { 2 } else { 9 };
+            if world.side(usize::from(projectile.owner)) == side || projectile.age < seen {
                 return false;
             }
             let from = projectile.position - mech.middle();

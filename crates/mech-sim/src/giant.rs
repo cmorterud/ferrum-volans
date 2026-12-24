@@ -597,6 +597,11 @@ impl Giant {
         hull.chain(plates).chain(first).min()
     }
 
+    /// As it will be once the plates round its furnace have turned this much further.
+    pub(crate) fn turned_on(&self, turned: i32) -> Self {
+        Self { spin: self.spin.wrapping_add(turned as u16), ..self.clone() }
+    }
+
     /// The ways of the three sheets of fire from its furnace, seen from its deck, and whether they burn. Nothing while
     /// they rest.
     pub fn beams(&self) -> Option<([Vec3Fp; 3], bool)> {

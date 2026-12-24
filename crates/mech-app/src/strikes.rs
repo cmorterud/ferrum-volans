@@ -11,6 +11,7 @@ use crate::combat::{Side, Sides};
 use crate::finish::Finish;
 use crate::look::art_shows;
 use crate::mission;
+use crate::plasma;
 use crate::props_art::is_ice;
 use crate::sever::Severed;
 use crate::sim::{Happened, Shown, Sim, step, vec3};
@@ -347,7 +348,8 @@ fn strike(
     let born = time.elapsed_secs_wrapped();
     let Flights { ways, mounts, dice, burns, trench, .. } = &mut *flights;
     // A beam's bites were never launched, and it takes both hands.
-    let colors_of = |unit: usize, id: u32| sides.of(unit, mounts.get(&id).copied().unwrap_or(Slot::RightHand.mount()));
+    let mount_of = |id: u32| mounts.get(&id).copied().unwrap_or(Slot::RightHand.mount());
+    let colors_of = |unit: usize, id: u32| sides.of(unit, mount_of(id));
     let way_of = |id: u32| ways.get(&id).copied().unwrap_or(Vec3::NEG_Y);
     // Different for every shot, and the same in every run.
     let seed = |id: u32| (id.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0;
@@ -473,6 +475,9 @@ fn strike(
                 let (surface, carried) = (Surface::Armor, shown.velocity);
                 let impact = Impact { weapon, surface, at, out: -way, way, carried, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
+                }
             }
             EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
@@ -513,6 +518,9 @@ fn strike(
                 let tint = tint(weapon, &colors);
                 let impact = Impact { weapon, surface: Surface::Armor, at, out, way, carried: shown.velocity, part, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
+                }
                 if fired == mech_sim::Weapon::Blade {
                     // One long cut across the whole of it, from the shoulder down.
                     let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -544,6 +552,9 @@ fn strike(
                 let tint = tint(weapon, &colors);
                 let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, event.mech, mount_of(id)), tint, dice);
+                }
                 if there
                     && !matches!(surface, Surface::Air | Surface::Water)
                     && !broken.iter().any(|(min, max)| inside(at, *min, *max))

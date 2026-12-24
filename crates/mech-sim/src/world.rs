@@ -75,6 +75,8 @@ pub enum EventKind {
     },
     /// This mech's laser cannon began to glow, and fires when it is done.
     CannonWindup,
+    /// This mech's plasma began to gather, and goes off when it is done.
+    PlasmaWindup,
     /// This mech's beam cannon began to charge.
     BeamCharging,
     /// And now it burns. Where it goes is in [`World::beams`] from now until it stops.
@@ -712,11 +714,12 @@ impl World {
             sum.add(i64::from(*owner) << 32 | i64::from(*mount) << 16 | i64::from(*ticks));
             sum.vec3(*at);
         }
-        for Drone { id, owner, seat, target, position, velocity, armor, age } in &self.drones {
-            for value in [i64::from(*id), i64::from(*owner), i64::from(*seat), i64::from(*age)] {
+        for Drone { id, owner, seat, target, position, velocity, armor, age, clock, sights } in &self.drones {
+            for value in [i64::from(*id), i64::from(*owner), i64::from(*seat), i64::from(*age), i64::from(*clock)] {
                 sum.add(value);
             }
             sum.add(target.map_or(-1, i64::from));
+            sum.vec3(sights.unwrap_or_default());
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.fp(*armor);

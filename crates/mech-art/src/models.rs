@@ -8,6 +8,7 @@ use crate::joined::{self, Paint, Pictures};
 use crate::kit::{self, Kit, Wanted, ZONES, Zone};
 use crate::marks::{self, Marks, Stencils};
 use crate::mech::{Drive, Mech, Piece};
+use crate::moving::{self, Coat, SCALES};
 use crate::places::Own;
 use crate::scars::Scars;
 use crate::shadows::Shapes;
@@ -424,6 +425,11 @@ fn plain(name: &str) -> &str {
     name.split_once('/').map_or(name, |(_, name)| name)
 }
 
+/// Whether this is one of the scales that [`Coat`] sews together.
+fn is_a_scale(name: &str) -> bool {
+    name.strip_prefix("scale").is_some_and(|number| number.parse::<u32>().is_ok())
+}
+
 /// `parent`, but on the side that `name` is on.
 fn on_the_side_of(name: &str, parent: &str) -> String {
     let base = parent.strip_suffix("_L").or(parent.strip_suffix("_R"));
@@ -444,7 +450,7 @@ fn shape(
 ) -> Arc<Shape> {
     let work_out = || {
         // What spins or flutters is too small to be worth a list of its own.
-        let still = !["fan", "petal", "vane"].iter().any(|small| name.starts_with(small));
+        let still = !["fan", "petal", "vane", moving::SPINE].iter().any(|small| name.starts_with(small));
         let solid = made.iter().filter(|(_, slot)| still && !matches!(slot.as_str(), "decal" | "heat"));
         Arc::new(Shape::new(solid.filter_map(|(mesh, _)| meshes.get(mesh))))
     };
@@ -507,6 +513,17 @@ impl Workshop<'_> {
                 commands.entity(entity).insert(MechPart(far));
             }
             for (mesh, paint, is_marking) in &part.drawn {
+                // Scales move by themselves, so each mech has its own.
+                let own = mech.scales.as_mut().filter(|_| part.name == SCALES);
+                let own = own.and_then(|scales| Some((scales, self.meshes.get(mesh)?.clone())));
+                if let Some((scales, whole)) = own {
+                    let bounds = moving::bounds(&whole);
+                    let mesh = self.meshes.add(whole);
+                    scales.make_of(mesh.clone());
+                    let drawn = (Mesh3d(mesh), MeshMaterial3d(paint.clone()), MeshTag::new(0), ChildOf(entity));
+                    commands.spawn((drawn, bounds));
+                    continue;
+                }
                 let mesh = (Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(0), ChildOf(entity));
                 let mut drawn = commands.spawn(mesh);
                 if *is_marking {
@@ -595,6 +612,9 @@ impl Workshop<'_> {
         let bare = *extras == Extras::default();
         let joints: Vec<_> = files.iter().map(|file| (!bare).then(|| pivots(file, &self.nodes))).collect();
         let mut cuts = Vec::new();
+        // Scales come one by one, and are worn as one piece.
+        let (scales, wanted): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|wanted| is_a_scale(&wanted.name));
+        let mut coat = None;
         for Wanted { own, model, name, build, zone } in wanted {
             let has = |file: &&Gltf| file.named_nodes.contains_key(model.as_str());
             let from = if own { 1 + files[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
@@ -715,7 +735,42 @@ impl Workshop<'_> {
                 swing: None,
             });
         }
+        if let Some(first) = scales.first() {
+            let own = |wanted: &Wanted| {
+                let node = files[1..].iter().find_map(|file| self.nodes.get(file.named_nodes.get(wanted.model.as_str())?))?;
+                let (_, made) = self.models.built.get(&node.mesh.as_ref()?.id())?;
+                Some((node.transform.translation, self.meshes.get(&made.first()?.0)?.clone()))
+            };
+            let all: Vec<_> = scales.iter().filter_map(own).collect();
+            let livery = &liveries[first.zone as usize];
+            let alike = liveries.iter().position(|other| other == livery).expect("it is one of them");
+            if let Some((sewn, mesh)) = Coat::sew(&all) {
+                let paint = paints.entry((surfaces::MECH_PAINTED.into(), alike));
+                let paint = paint.or_insert_with_key(|(slot, _)| {
+                    self.battle.add(surfaces::mech(slot, livery, &self.models.textures, &self.scars))
+                });
+                let shape = self
+                    .models
+                    .shapes
+                    .entry((true, SCALES.into()))
+                    .or_insert_with(|| Arc::new(Shape::new(std::iter::once(&mesh))));
+                let drawn = vec![(self.meshes.add(mesh), paint.clone(), false)];
+                planned.push(Planned { name: SCALES.into(), scarred: true, far: Some(livery.armor), drawn });
+                pieces.push(Piece {
+                    name: SCALES.into(),
+                    parent: Some("torso".into()),
+                    rest: Vec3::ZERO,
+                    bulk: Vec3::ONE,
+                    entity: Entity::PLACEHOLDER,
+                    shape: shape.clone(),
+                    scars: 0,
+                    swing: None,
+                });
+                coat = Some(Arc::new(sewn));
+            }
+        }
         let mut mech = Mech::new(pieces);
+        mech.scales = coat.map(moving::Worn::new);
         mech.cloak = (!cuts.is_empty()).then(|| mech.hang_cloak(&cuts));
         Plan { mech, parts: planned }
     }

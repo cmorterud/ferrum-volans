@@ -250,6 +250,11 @@ impl Loadout {
         self.get(Slot::Torso).chest.is_some()
     }
 
+    /// Whether one of its parts moves with what it does. See [`crate::Moving`].
+    pub fn moves(&self) -> bool {
+        Slot::ALL.iter().any(|slot| self.get(*slot).changes.iter().any(|change| change.param.group == "moving"))
+    }
+
     /// Whether it only ever hangs over the ground, and has no feet to stand on. It is no faster or slower for it.
     pub fn floats(&self) -> bool {
         self.get(Slot::Legs).id == "pendant"

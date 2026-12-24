@@ -77,6 +77,7 @@ impl Mech {
         if self.blade.lit() {
             unshackle(&mut rig.body, game);
         }
+        self.bend(&mut rig.body, &mut rig.weapons);
         rig
     }
 }

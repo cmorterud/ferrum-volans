@@ -280,6 +280,11 @@ impl Director {
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
+            // Two slabs that meet, and part with less ado.
+            EventKind::Shield { shut: true } => vec![place(Sound::GatesClose).level(0.6).pitch(1.1)],
+            EventKind::Shield { shut: false } => vec![place(Sound::GatesOpen).level(0.3).pitch(1.5)],
+            EventKind::Visor { down: true } => vec![place(Sound::GatesClose).level(0.3).pitch(2.0)],
+            EventKind::Visor { down: false } => Vec::new(),
             EventKind::Pierced { to, .. } => vec![place(Sound::Rail), there(Sound::BigBlast, to).level(0.7)],
             EventKind::CoreReady => only_mine(Sound::CoreReady),
             EventKind::CoreSpent => only_mine(Sound::Burnout),

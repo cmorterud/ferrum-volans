@@ -791,6 +791,8 @@ impl Act {
         toward(&mut d.heat, (works * 0.6).max(hot), 2.2, 0.6, seconds);
         toward(&mut d.vanes, smooth(0.45, 0.95, d.heat).max(d.charge), 8.0, 2.0, seconds);
         toward(&mut d.petals, if mech.braced() { -0.9 * charge } else { d.thrust.min(1.0) * 0.8 }, 14.0, 9.0, seconds);
+        self.move_parts(mech, rig, engines, going, (hot, seconds));
+        let d = &mut self.drive;
         if lunges {
             d.thrust = d.thrust.max(1.5);
         }
@@ -823,6 +825,36 @@ impl Act {
         // In space it turns its nose some of the way to where it flies, too.
         let nose = if in_space && !mech.grounded { rise * flying * 0.55 } else { 0.0 };
         toward(&mut self.climb, if burning { rise } else { nose }, 9.0, 5.0, seconds);
+    }
+}
+
+impl Act {
+    /// Spines, shield, visor, air brakes and scales, for those that have them. `going` is how it moves in its own
+    /// directions, 1 for its top speed, and `hot` how hot its engines are.
+    fn move_parts(&mut self, mech: &mech_sim::Mech, rig: &Rig, engines: &MechEngines, going: Vec3, (hot, seconds): (f32, f32)) {
+        let d = &mut self.drive;
+        let moving = &mech.moving;
+        let burning = mech.burn_ticks > 0;
+        // They burst open with the afterburner. A dash or thrust to the front only throws them half open.
+        d.fins = if burning {
+            1.0
+        } else if mech.dash_ticks > 0 {
+            0.5
+        } else {
+            0.55 * engines.astern
+        };
+        // The faster it flies the farther they lie back.
+        d.sweep = 16.0 + 34.0 * smooth(0.9, 2.2, going.length());
+        // Those on the side that it goes to fold down, those on the other push. In a turn they do the same, but less.
+        let aside = if burning { engines.lean.y * 34.0 } else { going.x.clamp(-1.0, 1.0) * 17.0 };
+        let flick = if d.fins > 0.0 { aside } else { 0.0 };
+        for (own, side) in d.flick.iter_mut().zip([-1.0, 1.0]) {
+            toward(own, side * flick, 18.0, 18.0, seconds);
+        }
+        d.shield = moving.shut.to_num();
+        d.visor = if mech.visor_down(&rig.body) { 1.0 } else { 0.0 };
+        d.flaps = if moving.shed > 0 { 1.0 } else { 0.0 };
+        d.scales = hot;
     }
 }
 
@@ -1221,6 +1253,14 @@ fn stand(
         toward(&mut d.chest, 0.35 * bared, 2.0, 2.0, seconds);
         toward(&mut d.storm, 0.6 * show(slot == Some(Slot::RightHand)), 2.0, 1.5, seconds);
         let storm = d.storm;
+        // Parts that move stand as they do at work.
+        let flies = matches!(pose, Pose::Flight | Pose::Launch);
+        let fins = show(slot == Some(Slot::Engines) || pose == Pose::Flight);
+        let sweep = if pose == Pose::Flight { 42.0 } else { 16.0 };
+        let shield = show(slot == Some(Slot::Arms) && !flies);
+        let visor = show(slot == Some(Slot::Head) || pose == Pose::Aim);
+        let flaps = show(slot == Some(Slot::Legs) && !flies);
+        let scales = show(slot == Some(Slot::Torso)).max(if flies { 0.7 } else { 0.0 });
         let (aim, thrust, petals, vanes, heat, open) = (d.aim, d.thrust, d.petals, d.vanes, d.heat, d.open);
         let (gates, chest) = (d.gates, d.chest);
         let (land, skate, charge, hover, launch) = (d.land, d.skate, d.charge, d.hover, d.launch);
@@ -1242,6 +1282,12 @@ fn stand(
             hover,
             launch,
             storm,
+            fins,
+            sweep,
+            shield,
+            visor,
+            flaps,
+            scales,
             ..default()
         };
         *d = body.drive;

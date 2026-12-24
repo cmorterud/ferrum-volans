@@ -22,6 +22,7 @@ pub mod marks;
 pub mod mech;
 pub mod models;
 pub mod moves;
+pub mod moving;
 pub mod places;
 pub mod scars;
 pub mod severed;
@@ -55,7 +56,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/blade.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/cut.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
@@ -115,7 +116,7 @@ impl Plugin for ArtPlugin {
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
         .add_plugins((places::outskirts::plugin, places::fireball::materials))
-        .add_plugins(severed::plugin)
+        .add_plugins((severed::plugin, moving::plugin))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

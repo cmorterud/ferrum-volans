@@ -8,6 +8,7 @@ use crate::math::{
     Fp, FpWide, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul, yaw_of,
 };
 use crate::mech::{self, Input, Mech, Mount, Part, look};
+use crate::moving::Moving;
 use crate::nerve::Nerve;
 use crate::props::Ground;
 use crate::tuning::Tuning;
@@ -249,6 +250,7 @@ impl World {
         for (index, input) in inputs.iter().enumerate() {
             self.wear_off(index);
             if self.mechs[index].alive() {
+                self.work_visor(index);
                 self.lock_on(index, presses.switches[index]);
                 self.run_core(index, presses.cores[index]);
                 self.run_blade(index, presses.blades[index], *input, before);
@@ -373,11 +375,15 @@ impl World {
 
     /// How well `index` can lock on to `target`: the cosine of its angle off the view. Nothing if it can't.
     fn sees(&self, index: usize, target: usize, cone: Fp) -> Option<Fp> {
+        self.sees_to(index, target, cone, self.rigs[index].body.lock_range)
+    }
+
+    /// The same from up to `range` away.
+    pub(crate) fn sees_to(&self, index: usize, target: usize, cone: Fp, range: Fp) -> Option<Fp> {
         let (mech, other) = (&self.mechs[index], self.unit(target));
         if other.side == self.side(index) || !other.alive {
             return None;
         }
-        let range = self.rigs[index].body.lock_range;
         let eye = mech.position + Vec3Fp::up(EYE);
         let way = other.middle() - eye;
         if way.length_squared() > wide_mul(range, range) {
@@ -1107,6 +1113,7 @@ impl World {
         let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
         let damage = if mech.blade.open() && duel.is_none() { mul(damage, tuning.blade_weak / 100) } else { damage };
         let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
+        let damage = mech.softened(damage, push, &tuning);
         let taken = damage.min(mech.armor - kept);
         mech.armor -= taken;
         if victim == 0 && impact > 0 {
@@ -1130,6 +1137,7 @@ impl World {
             mech.core = Core::default();
             mech.blade = Blade::default();
             mech.wards = Default::default();
+            mech.moving = Moving::default();
             (mech.lock_target, mech.lock, mech.locked) = (None, Fp::ZERO, false);
             self.feed_core(by, taken);
             self.count_kill(victim, by);

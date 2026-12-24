@@ -19,6 +19,7 @@ use crate::loadout::{Loadout, Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, per_tick};
 use crate::mech::{Buttons, Input, Mech, Mount, Part};
 use crate::mission::Mission;
+use crate::moving::Moving;
 use crate::parts::EMPTY;
 use crate::props::{Ground, PropKind, PropState};
 use crate::salvo::Marked;
@@ -147,6 +148,14 @@ pub enum EventKind {
     },
     /// This mech began to throw its flares.
     Flares,
+    /// The halves of this mech's shield began to come together, or to swing apart.
+    Shield {
+        shut: bool,
+    },
+    /// This mech's visor dropped, or was thrown up again.
+    Visor {
+        down: bool,
+    },
     /// The gates in this mech's torso began to open, or to close.
     Gates {
         open: bool,
@@ -578,6 +587,7 @@ impl World {
         let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
         let gates = self.mechs.iter().any(|mech| mech.loadout.has_chest_guns());
+        let moves = self.mechs.iter().any(|mech| mech.loadout.moves());
         let cores = self.mechs.iter().any(|mech| mech.loadout.core().is_some());
         let blades = self.mechs.iter().any(|mech| mech.blade != Blade::default());
         let eased = self.levels.iter().any(|level| *level != Level::default());
@@ -612,6 +622,7 @@ impl World {
             "cluster" => carried(Weapon::Cluster),
             "flares" => flares,
             "gates" => gates,
+            "moving" => moves,
             "cores" => cores,
             "nerve" => self.tuning.rewards_nerve(),
             _ => true,
@@ -759,6 +770,7 @@ impl World {
                 nerve,
                 blade,
                 wards,
+                moving,
                 beam,
                 loadout,
                 quick_pressed,
@@ -817,6 +829,12 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
+            }
+            if *moving != Moving::default() {
+                let Moving { shut, shuts, aimed, shed, spring } = moving;
+                sum.fp(*shut);
+                sum.fp(*shed);
+                sum.add(i64::from(*shuts) << 32 | i64::from(*aimed) << 16 | i64::from(*spring));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             fans.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

@@ -846,6 +846,7 @@ impl Act {
         d.lean = Vec2::new(engines.lean.x * 0.3 * (1.0 - d.launch) * (1.0 - d.charge), engines.lean.y).map(f32::to_degrees);
         d.look = f32::from(mech.aim_pitch) / 65_536.0 * 360.0;
         d.exhaust = (engines.exhaust != Vec3::ZERO).then_some(engines.exhaust);
+        d.push = engines.push;
         d.astern = engines.astern;
         let rise = shown.velocity.y.atan2(speed.max(1.0));
         // In space it turns its nose some of the way to where it flies, too.

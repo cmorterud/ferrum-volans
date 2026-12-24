@@ -6,6 +6,7 @@ use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::greatsword::{self, APRON, BAND, Bout, CASE, Grasp, LEFT_GRIP, SADDLE, TRAIN};
 use crate::kit::{GREAT, HOOP, YOKE};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
+use crate::puffers::Puffer;
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use crate::swing::{Moves, Swing};
@@ -46,6 +47,9 @@ pub struct Drive {
     pub look: f32,
     /// The way the main engines should blow, in the world. They swing as far toward it as they can.
     pub exhaust: Option<Vec3>,
+    /// The way that everything it has should blow together, in the world, whether they can swing there or not. Its small
+    /// thrusters make up for what they can't.
+    pub push: Vec3,
     /// How much of all they have they blow ahead, to fly backward: they swing all the way round for that.
     pub astern: f32,
     /// The way a weapon in both hands points while it aims, in the world.
@@ -410,6 +414,31 @@ const TUCKED: f32 = 0.001;
 /// How far the petals of the default engine are from its middle.
 const RING: f32 = 1.1;
 
+/// How far something is turned on its mount: about which axis, in the world, and how far, as one vector. It is thrown
+/// round, goes a little too far and settles.
+#[derive(Clone, Copy, Default)]
+struct Gimbal {
+    at: Vec3,
+    speed: Vec3,
+}
+
+impl Gimbal {
+    fn step(&mut self, to: Vec3, dt: f32) -> Quat {
+        const QUICK: f32 = 25.0;
+        const SETTLES: f32 = 0.58;
+        self.speed += ((to - self.at) * QUICK * QUICK - self.speed * 2.0 * SETTLES * QUICK) * dt;
+        self.at += self.speed * dt;
+        Quat::from_scaled_axis(self.at)
+    }
+}
+
+/// How far an engine can swing from where the stance has it, in radians: any way, out to its own side, in to the other
+/// engine, and through the mech's own back.
+const SWINGS: f32 = 0.8;
+const OUT: f32 = 1.3;
+const IN: f32 = 0.55;
+const THROUGH: f32 = 0.5;
+
 #[derive(Clone)]
 struct Node {
     name: String,
@@ -434,6 +463,7 @@ struct Node {
     scars: u32,
     /// It moves by itself.
     swing: Option<Swing>,
+    puffers: Vec<Puffer>,
 }
 
 #[derive(Component, Clone)]
@@ -472,7 +502,7 @@ pub struct Mech {
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
     planted: f32,
     /// How the engines are swung from where the stance has them, right and left.
-    swing: [Quat; 2],
+    swing: [Gimbal; 2],
     /// The arm with the blade.
     held: Held,
     /// Which part is a weapon that both hands hold.
@@ -546,6 +576,8 @@ pub struct Piece {
     pub scars: u32,
     /// How it moves, if it does so by itself.
     pub swing: Option<Swing>,
+    /// The small thrusters on it.
+    pub puffers: Vec<Puffer>,
 }
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
@@ -669,6 +701,7 @@ impl Mech {
                         shape: p.shape,
                         scars: p.scars,
                         swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
+                        puffers: p.puffers,
                         name: p.name,
                     });
                 } else {
@@ -725,7 +758,7 @@ impl Mech {
             rotors_turned: [0.0; 2],
             planted: 1.0,
             held: Held::default(),
-            swing: [Quat::IDENTITY; 2],
+            swing: [Gimbal::default(); 2],
         };
         for _ in 0..240 {
             m.step(1.0 / 60.0);
@@ -1313,21 +1346,24 @@ impl Mech {
 
     /// Turns an engine from where the stance has it toward the way it should blow.
     fn aim_engine(&mut self, i: usize, dt: f32) {
-        /// It can't swing through the mech's own back.
-        const MOST: f32 = 0.75;
-        /// But all the way round beside it.
+        /// Beside the mech's back it can go all the way round, to fly backward.
         const ROUND: f32 = 2.0;
-        let world = self.nodes[i].world;
+        let (world, left) = (self.nodes[i].world, self.nodes[i].left);
         let way = world.transform_vector3(Vec3::NEG_Y).normalize_or(Vec3::NEG_Y);
-        let want = self.drive.exhaust.map_or(Quat::IDENTITY, |to| {
+        let want = self.drive.exhaust.map_or(Vec3::ZERO, |to| {
+            let side = if left { -1.0 } else { 1.0 };
             // Past the hips on either side, so that what they blow goes by the mech and not over its sights.
-            let out = self.turn * Vec3::X * (if self.nodes[i].left { -0.6 } else { 0.6 } * self.drive.astern);
-            let (axis, angle) = Quat::from_rotation_arc(way, (to + out).normalize_or(way)).to_axis_angle();
-            Quat::from_axis_angle(axis, angle.min(MOST + (ROUND - MOST) * self.drive.astern))
+            let to = (to + self.turn * Vec3::X * side * 0.6 * self.drive.astern).normalize_or(way);
+            let chest = self.nodes[i].parent.map_or(self.turn, |p| self.nodes[p].world.to_scale_rotation_translation().1);
+            // The way its end goes, as the chest sees it.
+            let goes = chest.inverse() * (to - way * way.dot(to)).normalize_or_zero();
+            let out = goes.x * side;
+            let far = SWINGS.lerp(if out > 0.0 { OUT } else { IN }, out.abs());
+            let far = far.lerp(THROUGH, (-goes.z).clamp(0.0, 1.0));
+            Quat::from_rotation_arc(way, to).to_scaled_axis().clamp_length_max(far.lerp(ROUND, self.drive.astern))
         });
-        let swing = &mut self.swing[usize::from(self.nodes[i].left)];
-        *swing = swing.slerp(want, 1.0 - (-14.0 * dt).exp());
-        self.nodes[i].world.matrix3 = bevy::math::Mat3A::from_quat(*swing) * world.matrix3;
+        let swung = self.swing[usize::from(left)].step(want, dt);
+        self.nodes[i].world.matrix3 = bevy::math::Mat3A::from_quat(swung) * world.matrix3;
     }
 
     fn settle(&mut self, dt: f32, moves: &Moves) {
@@ -1814,6 +1850,16 @@ impl Mech {
         self.four.as_mut().map(|(four, _)| four.footfalls()).unwrap_or_default()
     }
 
+    /// The thrusters on its shoulders, which push where the main engines can't: where each blows from, which way and how
+    /// wide it is.
+    pub fn puffers(&self) -> impl Iterator<Item = (Vec3, Vec3, f32)> {
+        let on = |n: &Node, puffer: &Puffer| {
+            let way = n.world.transform_vector3(puffer.way).normalize_or(Vec3::Y);
+            (n.world.transform_point3(puffer.at), way, puffer.bore)
+        };
+        self.nodes.iter().flat_map(move |n| n.puffers.iter().map(move |puffer| on(n, puffer)))
+    }
+
     /// The small thrusters: calves, pack and skirts.
     pub fn jets(&self) -> Vec<(Vec3, Vec3, f32)> {
         let mut out = Vec::new();
@@ -2210,6 +2256,7 @@ mod tests {
                 shape: Arc::default(),
                 scars: 0,
                 swing: None,
+                puffers: Vec::new(),
             });
         };
         add("pelvis", None, [0.0, 8.2, 0.0]);

@@ -370,8 +370,37 @@ def clasp(p):
     p.bolt((0.24, 0, 0.0), (1, 0, 0), 0.08)
 
 
+# Side thrusters ----------------------------------------------------------------------------------
+# Every mech has these, whatever it wears: they push the ways that the engines on its back can't. Where their bells
+# end and which way they look is also in crates/mech-art/src/puffers.rs.
+def puffer(p, bells, wide):
+    """A squat housing with bells that look out from under a hood. Out is +x, and `wide` is how far it runs along y."""
+    p.box((-0.02, 0, 0.02), (0.62, wide, 0.62), "frame", 0.07)
+    p.box((0.2, 0, 0.3), (0.72, wide + 0.16, 0.13), "armor", 0.04, rot=(0, 10, 0))
+    p.box((0.52, 0, 0.235), (0.1, wide + 0.05, 0.15), "accent", 0.03, rot=(0, 10, 0))
+    for s in (1, -1):
+        p.box((0.16, s * (wide / 2 + 0.02), 0.0), (0.5, 0.1, 0.5), "dark", 0.03)
+        p.bolt((0.2, s * (wide / 2 + 0.07), 0.08), (0, s, 0), 0.055)
+    for at, way, r, long in bells:
+        # A plain bell: from where it is seen the petals of the large ones would be too fine.
+        p.lathe(at, V(*at) + V(*way), [(0, r * 0.6, "frame"), (long * 0.3, r * 0.78, "frame"), (long * 0.34, r * 0.92, "steel"),
+                                       (long * 0.5, r * 0.92, "steel"), (long * 0.54, r * 0.84, "burnt"), (long, r, "burnt"),
+                                       (long * 0.97, r * 0.88, "burnt"), (long * 0.4, r * 0.4, "recess")], "burnt", 14)
+
+
+def puffer_side(p):
+    """Two, one behind the other, on the outside of a shoulder."""
+    puffer(p, [((0.12, y, -0.1), (0.9, 0, -0.42), 0.3, 0.6) for y in (0.36, -0.36)], 1.36)
+
+
+def puffer_front(p):
+    """A wider one on the front of it, turned a little to the outside."""
+    with p.at(rot=(0, 0, 90)):
+        puffer(p, [((0.14, 0, -0.08), (0.9, -0.3, -0.3), 0.4, 0.72)], 0.98)
+
+
 PIECES = (keel, quills, hood, blades, strakes, heels, whip, rod, mast, slabs, door, barbs, tasset_front, tasset_side, tails, loop, hoses,
-          tail, hose, plug, clasp)
+          tail, hose, plug, clasp, puffer_side, puffer_front)
 
 
 def build_parts():

@@ -53,6 +53,8 @@ pub struct Engines(pub Vec<MechEngines>);
 pub struct MechEngines {
     /// The way the exhaust goes, in the world.
     pub exhaust: Vec3,
+    /// The way that it would go if the engines could swing round to anything.
+    pub push: Vec3,
     /// 0 is out, 1 is the burst that a dash begins with, and an afterburner goes past that.
     pub level: f32,
     /// How much of the afterburner's flame shows.
@@ -544,8 +546,9 @@ fn hold(
 
     engines.astern = sim.world.burns_astern(index).to_num();
     let astern = engines.astern > 0.0;
-    let (exhaust, level) = if astern {
-        ((facing * Vec3::new(0.0, -0.3, -1.0)).normalize(), 0.4 + 1.1 * engines.astern)
+    let (push, exhaust, level) = if astern {
+        let ahead = (facing * Vec3::new(0.0, -0.3, -1.0)).normalize();
+        (ahead, ahead, 0.4 + 1.1 * engines.astern)
     } else {
         exhaust(mech, sim.in_space(), velocity, pose.push, charge, facing)
     };
@@ -558,6 +561,7 @@ fn hold(
         11.0
     };
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
+    engines.push = engines.push.lerp(push, ease(rate)).normalize_or(push);
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
     let burns = burning || astern;
@@ -600,8 +604,8 @@ fn hold(
     }
 }
 
-/// Which way the engines should blow, in the world, and how hard.
-fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, f32) {
+/// Which way all that it has should blow, in the world, which way the engines on its back should for that, and how hard.
+fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, charge: f32, facing: Quat) -> (Vec3, Vec3, f32) {
     let back = facing * Vec3::Z;
     let rest = (back - Vec3::Y * 0.7).normalize();
     let quick = crate::sim::vec3(mech.dash_way());
@@ -648,13 +652,14 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
         };
         (along - Vec3::Y * up + back * 0.2, level + thrust * 0.4)
     };
-    let mut way = facing.inverse() * way.normalize_or(rest);
+    let whole = way.normalize_or(rest);
+    let mut way = facing.inverse() * whole;
     // Not through its own chest: a push backward blows down past the hips instead.
     if way.z < 0.0 {
         way.y -= -way.z * 1.4;
         way.z *= 0.35;
     }
-    (facing * way.normalize_or(Vec3::Z), level)
+    (whole, facing * way.normalize_or(Vec3::Z), level)
 }
 
 #[cfg(test)]

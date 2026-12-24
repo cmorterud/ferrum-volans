@@ -9,20 +9,14 @@ use crate::aces::billing;
 use crate::bindings::{Act, Bindings, Key};
 use crate::design::Designs;
 use crate::interface::Cover;
+use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
 use crate::sim::Fight;
 use bevy::prelude::*;
-use bevy::text::{LetterSpacing, LineHeight};
+use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
 use mech_sim::{Ace, Level, MissionKind, Place};
 use settings::{Knobs, Reading};
 
-/// Paint on a hull: bone white, and the orange of the markings on the deck.
-const BONE: Color = Color::srgb(0.94, 0.915, 0.86);
-const FAINT: Color = Color::srgba(0.94, 0.915, 0.86, 0.74);
-const ORANGE: Color = Color::srgb(0.96, 0.41, 0.1);
-const DARK: Color = Color::srgb(0.012, 0.014, 0.02);
-const PLATE: Color = Color::srgba(0.03, 0.036, 0.048, 0.88);
-const PLATE_LIT: Color = Color::srgba(0.1, 0.11, 0.13, 0.94);
 const NOTHING: Color = Color::srgba(0.0, 0.0, 0.0, 0.0);
 
 /// From the edge of the screen to what is on it.
@@ -47,33 +41,6 @@ const ROLLS: f32 = 9.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
 const COVERS: f32 = 0.22;
 const GIVES_WAY: f32 = 0.7;
-
-/// The letters: a stencil for names, and two weights of a narrow face for the rest.
-#[derive(Resource)]
-struct Letters {
-    stencil: Handle<Font>,
-    strong: Handle<Font>,
-    plain: Handle<Font>,
-}
-
-impl Letters {
-    fn of(&self, font: &Handle<Font>, size: f32) -> impl Bundle {
-        (TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() }, LineHeight::RelativeToFont(1.15))
-    }
-
-    fn name(&self, size: f32) -> impl Bundle {
-        let font = TextFont { font: self.stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
-        (font, LineHeight::RelativeToFont(0.92))
-    }
-
-    fn strong(&self, size: f32) -> impl Bundle {
-        self.of(&self.strong, size)
-    }
-
-    fn plain(&self, size: f32) -> impl Bundle {
-        self.of(&self.plain, size)
-    }
-}
 
 /// The page that is shown.
 #[derive(Component)]
@@ -155,13 +122,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, (draw, light, roll, cover).chain().in_set(Draw::Hud));
 }
 
-pub fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, pictures: Res<Pictures>) {
-    let mut font = |bytes: &[u8]| fonts.add(Font::from_bytes(bytes.to_vec()));
-    commands.insert_resource(Letters {
-        stencil: font(include_bytes!("../../assets/fonts/SairaStencilOne-Regular.ttf")),
-        strong: font(include_bytes!("../../assets/fonts/SairaCondensed-SemiBold.ttf")),
-        plain: font(include_bytes!("../../assets/fonts/SairaCondensed-Medium.ttf")),
-    });
+pub fn build(mut commands: Commands, pictures: Res<Pictures>) {
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Cover, GlobalZIndex(1), Node { overflow: Overflow::clip(), ..whole.clone() })).with_children(|stills| {
         for (place, [picture, _]) in view::SHOWN.into_iter().zip(&pictures.places) {

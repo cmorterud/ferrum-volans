@@ -34,6 +34,7 @@ mod great_cannon;
 mod hands;
 mod hud;
 mod interface;
+mod letters;
 mod liftoff;
 mod light;
 mod lines;
@@ -60,6 +61,8 @@ mod roam;
 mod scene;
 mod screen;
 mod sever;
+#[cfg(target_os = "macos")]
+mod shut_out;
 mod sim;
 mod sound;
 mod strikes;
@@ -318,8 +321,8 @@ fn main() {
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
     };
-    App::new()
-        .add_plugins(offscreen::engine(&options, window))
+    let mut app = App::new();
+    app.add_plugins(offscreen::engine(&options, window))
         .insert_resource(options)
         .configure_sets(Update, (Draw::Mech, Draw::Art, Draw::Camera, Draw::Effects, Draw::Hud).chain())
         .add_plugins((
@@ -359,12 +362,14 @@ fn main() {
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
-            (panel::plugin, editor::plugin, menu::plugin, interface::plugin, voyage::plugin),
+            (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
-        .add_plugins(sound::plugin)
-        .run();
+        .add_plugins(sound::plugin);
+    #[cfg(target_os = "macos")]
+    app.add_plugins(shut_out::plugin);
+    app.run();
 }
 
 #[cfg(test)]

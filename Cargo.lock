@@ -3708,11 +3708,15 @@ name = "mech-app"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "block2 0.6.2",
  "cpal 0.18.2",
  "mech-art",
  "mech-sim",
  "mech-sound",
+ "objc2 0.6.5",
+ "objc2-metal 0.3.2",
  "toml",
+ "wgpu",
 ]
 
 [[package]]

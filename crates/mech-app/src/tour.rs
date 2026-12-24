@@ -48,7 +48,9 @@ enum Step {
     Leave,
 }
 
-use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyH, KeyP, KeyS, KeyW, Space, Tab};
+use KeyCode::{
+    ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyP, KeyS, KeyT, KeyW, Space, Tab,
+};
 use Step::{Begun, Card, Free, Go, Hold, Leave, Page, Press, Ready, Rest, Shot, Wreck};
 
 fn steps() -> Vec<Step> {
@@ -116,7 +118,7 @@ fn steps() -> Vec<Step> {
     steps.extend([Free(KeyW), Press(KeyP), Hold(KeyS), Hold(Space), Rest(1.0), Shot("free-camera"), Free(Space), Press(KeyH)]);
     steps.extend([Rest(1.2), Shot("nothing-but-the-picture"), Free(KeyS), Hold(KeyD), Rest(1.2), Free(KeyD), Press(KeyH)]);
     steps.extend([Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
-    steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Escape), Rest(0.8), Shot("back-from-the-hangar")]);
+    steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Tab), Rest(0.8), Shot("back-from-the-hangar")]);
     steps
 }
 
@@ -124,8 +126,14 @@ fn steps() -> Vec<Step> {
 fn hangar() -> Vec<Step> {
     let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(ArrowDown), Rest(0.4)];
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
+    // One of the finished mechs, a part for it, and a weapon out of one group, each also with all the numbers.
     steps.extend([Press(Enter), Rest(1.0), Shot("hangar")]);
-    steps.extend([Press(ArrowLeft), Rest(0.4)]);
+    steps.extend(down(2).chain([Rest(1.4), Shot("hangar-finished"), Press(Enter), Rest(0.2)]));
+    steps.extend(down(4).chain([Press(ArrowRight), Rest(0.1)]).chain(down(9)).chain([Rest(1.4), Shot("hangar-legs")]));
+    steps.extend([Press(KeyF), Rest(0.2), Shot("hangar-legs-numbers"), Press(KeyF), Press(Escape), Rest(0.2)]);
+    steps.extend(down(2).chain([Press(ArrowRight), Rest(0.1)]).chain(down(5)).chain([Rest(1.4), Shot("hangar-weapon")]));
+    steps.extend([Press(KeyT), Rest(1.4), Shot("hangar-guns"), Press(KeyF), Rest(0.2), Shot("hangar-guns-numbers")]);
+    steps.extend([Press(KeyF), Press(Escape), Rest(0.2), Press(ArrowLeft), Rest(0.4)]);
     // Halves, seen before they are picked, and then a part by itself.
     steps.extend(down(5).chain([Press(ArrowRight), Rest(0.1)]).chain(down(4)).chain([
         Rest(1.0),

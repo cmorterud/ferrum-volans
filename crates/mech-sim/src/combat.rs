@@ -66,6 +66,8 @@ pub enum Weapon {
     Harpoon,
     /// A lamp that hangs in the air and is taken for its mech: see [`World::send_lamp`].
     Lure,
+    /// Needles that open as a fan round their target and close in: see [`World::bristle`].
+    Quill,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +97,8 @@ pub struct Projectile {
     pub passed: u32,
     /// Which way the edge of a crescent runs: see [`Projectile::edge`].
     pub upright: bool,
+    /// Where in its fan a needle belongs, seen from the middle of that.
+    pub off: Vec3Fp,
 }
 
 impl Weapon {
@@ -114,7 +118,14 @@ impl Weapon {
             | Self::Lure => Fp::ONE,
             Self::Coil => fp_int(6),
             Self::Ward => fp_int(10),
-            Self::Cluster | Self::Rail | Self::Arc | Self::Hammer | Self::Spear | Self::Crescent | Self::Harpoon => fp_int(2),
+            Self::Cluster
+            | Self::Rail
+            | Self::Arc
+            | Self::Hammer
+            | Self::Spear
+            | Self::Crescent
+            | Self::Harpoon
+            | Self::Quill => fp_int(2),
             // Plasma has a number of its own: see [`World::half_width`].
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
         }
@@ -130,6 +141,7 @@ impl Weapon {
             Self::Crescent => fp_int(230),
             Self::Harpoon => fp_int(240),
             Self::Lure => fp_int(350),
+            Self::Quill => fp_int(330),
             Self::Fan => fp_int(300),
             Self::Rocket | Self::Spear => fp_int(420),
             Self::Plasma => fp_int(600),
@@ -174,7 +186,7 @@ impl Weapon {
             | Self::Lure => 0,
             Self::Drone => 60,
             // That is up to its fuse.
-            Self::Crescent | Self::Harpoon => u16::MAX,
+            Self::Crescent | Self::Harpoon | Self::Quill => u16::MAX,
             Self::Ward | Self::Spear => 180,
             Self::Scatter => 26,
             Self::Rocket => 150,
@@ -184,7 +196,17 @@ impl Weapon {
 
     /// Whether its shots are lumps of metal, which can be knocked out of the air. Light and plasma go on through.
     pub(crate) fn is_metal(self) -> bool {
-        matches!(self, Self::Missile | Self::Rocket | Self::Shell | Self::Cluster | Self::Bomblet | Self::Mortar | Self::Harpoon)
+        matches!(
+            self,
+            Self::Missile
+                | Self::Rocket
+                | Self::Shell
+                | Self::Cluster
+                | Self::Bomblet
+                | Self::Mortar
+                | Self::Harpoon
+                | Self::Quill
+        )
     }
 
     pub(crate) fn blow(self, tuning: &Tuning) -> Blow {
@@ -200,6 +222,7 @@ impl Weapon {
             Self::Crescent => (tuning.crescent_damage, tuning.crescent_impact, tuning.crescent_push, Fp::ZERO),
             Self::Harpoon => (tuning.harpoon_damage, tuning.harpoon_impact, Fp::ZERO, Fp::ZERO),
             Self::Lure => (tuning.lure_damage, tuning.lure_impact, tuning.lure_push, tuning.lure_blast),
+            Self::Quill => (tuning.quill_damage, tuning.quill_impact, tuning.quill_push, Fp::ZERO),
             Self::Hammer => (tuning.hammer_damage, tuning.hammer_impact, tuning.hammer_push, Fp::ZERO),
             Self::Scatter => (tuning.scatter_damage, tuning.scatter_impact, tuning.scatter_push, Fp::ZERO),
             Self::Rocket => (tuning.volley_damage, tuning.volley_impact, tuning.volley_push, tuning.volley_blast),
@@ -504,6 +527,7 @@ impl World {
                 Weapon::Sting => self.sting(index, slot, pulled),
                 Weapon::Crescent => self.carve(index, slot, pulled),
                 Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
+                Weapon::Quill => self.bristle(index, slot, pulled),
                 Weapon::Lure => {
                     let reload = self.rigs[index].weapons[slot.mount()].lure_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::send_lamp);
@@ -800,6 +824,7 @@ impl World {
                 | Weapon::Spear
                 | Weapon::Drone
                 | Weapon::Lure
+                | Weapon::Quill
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
                 Weapon::Crescent => Some(own.crescent_speed),
@@ -840,6 +865,7 @@ impl World {
             power,
             passed: 0,
             upright: false,
+            off: Vec3Fp::ZERO,
         });
         self.tell(owner, EventKind::Launched { id, weapon, mount, at: position, direction: velocity.normalized() });
     }
@@ -862,6 +888,9 @@ impl World {
             }
             if projectile.weapon == Weapon::Spear {
                 self.guide_spear(projectile);
+            }
+            if projectile.weapon == Weapon::Quill {
+                self.guide_quill(projectile);
             }
             if projectile.weapon == Weapon::Bomblet && self.arena.space.is_none() {
                 projectile.velocity.y -= per_tick(BOMBLET_FALL);

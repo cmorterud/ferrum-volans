@@ -191,6 +191,7 @@ fn plasma_bursts_where_it_lands_and_the_great_one_reaches_further() {
             fuse: 0,
             passed: 0,
             upright: false,
+            off: Vec3Fp::ZERO,
             power: Fp::ZERO,
         });
         for _ in 0..20 {
@@ -340,6 +341,7 @@ fn walls_stop_shots_and_a_blast_reaches_round_them() {
         power: Fp::ZERO,
         passed: 0,
         upright: false,
+        off: Vec3Fp::ZERO,
     };
     let wall = Solid { min: Vec3Fp::ints(-40, 0, -10), max: Vec3Fp::ints(40, 60, 10) };
     world.arena = Arena::new(fp_int(1_000), fp_int(1_000), vec![wall], world.arena.spawns).into();
@@ -621,6 +623,7 @@ fn thousands_of_projectiles_stay_cheap() {
                 power: Fp::ZERO,
                 passed: 0,
                 upright: false,
+                off: Vec3Fp::ZERO,
             });
         }
         let start = std::time::Instant::now();

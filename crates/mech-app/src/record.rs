@@ -37,6 +37,11 @@ impl Record {
         }
     }
 
+    /// Every ace who was beaten at least once, and whose parts can be worn for it.
+    pub fn trophies(&self) -> Vec<Ace> {
+        Ace::ALL.into_iter().filter(|ace| self.beaten(*ace) > 0).collect()
+    }
+
     pub fn beaten(&self, ace: Ace) -> u32 {
         self.aces.get(ace.id()).copied().unwrap_or(0)
     }
@@ -50,6 +55,11 @@ impl Record {
     /// Whether an ace turns up in the battle that begins now: about every other time, and nobody knows when.
     pub fn surprises(&self) -> bool {
         SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.subsec_micros() % 2 == 0)
+    }
+
+    #[cfg(test)]
+    pub fn of_wins_over(ace: Ace) -> Self {
+        Self { aces: BTreeMap::from([(ace.id().into(), 1)]), ..default() }
     }
 
     fn win(&mut self) {

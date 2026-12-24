@@ -23,10 +23,12 @@ pub enum Ace {
     Merrin,
     /// Walks up to whoever it is and never shoots first. Whatever comes, the shield throws back.
     Patience,
+    /// Never hurries and never hides. Stands between whoever it is and the open, and stops dead to fire.
+    Volans,
 }
 
 impl Ace {
-    pub const ALL: [Self; 6] = [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience];
+    pub const ALL: [Self; 7] = [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans];
 
     /// What picks it, in a file or on the command line. What it is called on the screen is on its mech.
     pub const fn id(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Ace {
             Self::Anneke => "anneke",
             Self::Merrin => "merrin",
             Self::Patience => "patience",
+            Self::Volans => "volans",
         }
     }
 

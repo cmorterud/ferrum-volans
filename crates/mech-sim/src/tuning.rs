@@ -440,6 +440,21 @@ tuning! {
         lure_push = "50", "0" ..= "200" by "2" "m/s", "FALSE LIGHT: how hard it shoves";
         lure_blast = "42", "0" ..= "200" by "2" "m", "FALSE LIGHT: how far the burst reaches";
     }
+    quill {
+        quill_windup = "0.5", "0" ..= "5" by "0.05" "s", "NEEDLES: the spines open this long before the first one leaves";
+        quill_out = "0.7", "0.05" ..= "5" by "0.05" "s", "NEEDLES: how long they take to their places round the target";
+        quill_hang = "0.34", "0" ..= "3" by "0.0167" "s", "NEEDLES: they hang there and flash this long before they close in. This is the time to dodge";
+        quill_ring = "44", "5" ..= "200" by "1" "m", "NEEDLES: how far from its middle they stand in the fan";
+        quill_speed = "520", "50" ..= "2000" by "10" "m/s", "NEEDLES: how fast they close in";
+        quill_reload = "4.8", "0.1" ..= "30" by "0.1" "s", "NEEDLES: from one fan to the next";
+        quill_count = "14", "2" ..= "40" by "2" "", "NEEDLES: how many in a fan";
+        quill_damage = "54", "0" ..= "2000" by "2" "armor", "NEEDLES: damage of each";
+        quill_impact = "8", "0" ..= "500" by "1" "impact", "NEEDLES: how far each goes toward a stagger";
+        quill_push = "2", "0" ..= "200" by "1" "m/s", "NEEDLES: how hard each shoves the target";
+        quill_few = "4", "2" ..= "40" by "2" "", "NEEDLES: how many on the other trigger, from both sides";
+        quill_few_reload = "1.9", "0.1" ..= "30" by "0.1" "s", "NEEDLES: from one of those to the next";
+        quill_hurry = "65", "10" ..= "200" by "5" "% of the time", "NEEDLES: how much sooner those are there and close in";
+    }
     fan {
         fan_windup = "0.6", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns, which is the warning";
         fan_burn = "1.1", "0.1" ..= "10" by "0.1" "s", "FAN: how long it takes to sweep from one side to the other";

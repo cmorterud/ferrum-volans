@@ -10,6 +10,7 @@
 //! shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use crate::blade::CALF;
+use crate::moving::{HUB, SPINE};
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,13 +57,14 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 7] = [
+pub(crate) const APART: [(&str, &[&str]); 8] = [
     ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
     ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
     ("thumbsplitter", &["gimlet", "hogback", "pugilist", "hobnail", "catapult", "haymaker"]),
     ("man_o_war", &["ocelli", "canopy", "palps", "pendant", "siphon", "medusa", "brood"]),
     ("fiddler", &["lorgnette", "doublet", "braggart", "fleche", "coattails", "quiver", "estoc"]),
     ("wrecklight", &["souwester", "keelson", "longshore", "wader", "snuffer", "falselight", "gaffer"]),
+    ("volans", &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"]),
     ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
 ];
 
@@ -94,6 +96,8 @@ const HELD: [&str; 3] = ["lance", "rotary", "barrels"];
 pub(crate) const GREAT: &str = "great";
 /// The same of one that no hand holds: a hoop round the shoulders that cables hang from.
 pub(crate) const HOOP: &str = "hoop";
+/// And of one that is a fan of spines on the back, and leaves both hands empty.
+pub(crate) const YOKE: &str = "yoke";
 /// What the blade that every mech has goes by in blade.glb.
 const BLADE: &str = "blade";
 /// What only a mech on four legs has. It has none of the default legs then, nor the skirts over them.
@@ -174,7 +178,11 @@ impl Kit {
         let fitted = own.filter_map(|model| model.split_once('/').map(|(item, name)| (model, item, name)));
         let blade = fitted.clone().filter(|(_, item, _)| *item == BLADE);
         let fitted = fitted.filter(|(_, item, name)| body.contains(item) || *item == self.hand(split(name).1));
-        let both = fitted.clone().any(|(_, _, name)| name == GREAT || name == HOOP);
+        let both = fitted.clone().any(|(_, _, name)| [GREAT, HOOP, YOKE].contains(&name));
+        // There is room for one fan of spines. One that is a weapon takes the place of what an engine has.
+        let spines = |name: &str| [HUB, SPINE].iter().any(|part| name.starts_with(part));
+        let armed = fitted.clone().any(|(_, item, name)| item != self.engines && spines(name));
+        let fitted = fitted.filter(|(_, item, name)| !(armed && *item == self.engines && spines(name)));
         let mut all: Vec<Wanted> = fitted
             .clone()
             .map(|(model, item, name)| {
@@ -310,6 +318,27 @@ mod tests {
         };
         assert_eq!(names("bellows"), ["bellows/engine_R", "bellows/petal0_R"]);
         assert_eq!(names("tradewind").len(), 4);
+    }
+
+    #[test]
+    fn a_fan_of_spines_that_is_a_weapon_leaves_no_other() {
+        let parts = [
+            "thunderhead/engine_R",
+            "thunderhead/hub_R",
+            "thunderhead/spine0_R",
+            "entourage/yoke",
+            "entourage/hub_R",
+            "entourage/spine0_R",
+        ];
+        let models = |hand| -> Vec<String> {
+            let kit = Kit { engines: "thunderhead", right_hand: hand, left_hand: hand, ..default() };
+            kit.pieces(["hand_R"].into_iter(), parts.into_iter()).into_iter().map(|piece| piece.model).collect()
+        };
+        assert_eq!(
+            models("entourage"),
+            ["thunderhead/engine_R", "entourage/yoke", "entourage/hub_R", "entourage/spine0_R", "hand_R"]
+        );
+        assert_eq!(models("sunspear"), ["thunderhead/engine_R", "thunderhead/hub_R", "thunderhead/spine0_R", "hand_R"]);
     }
 
     #[test]

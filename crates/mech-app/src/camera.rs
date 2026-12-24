@@ -53,6 +53,11 @@ const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// `CLOSE_UP` in a duel of blades between walls and where the wind makes everybody take cover: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
+/// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
+const KICK_SWING: f32 = 15.0;
+const KICK_SETTLES: f32 = 0.42;
+/// Radians the view tips up for each metre it is thrown back.
+const KICK_TIPS: f32 = 0.0045;
 /// Meters that it goes back and up while a move is being decided on.
 const LIFTS: Vec2 = Vec2::new(30.0, 20.0);
 
@@ -82,6 +87,11 @@ struct Chase {
     /// A dip on landing, and its speed.
     dip: f32,
     dip_speed: f32,
+    /// How far a gun has thrown it back, in metres, and how fast that changes.
+    kick: f32,
+    kick_speed: f32,
+    /// Degrees that the view is wider for a moment, with the blast of a gun.
+    punch: f32,
     /// How much of the way over the mech's head it goes when it is close, 0 to 1.
     over: f32,
     /// How far it has moved to the side to see past the mech, 0 to 1.
@@ -165,8 +175,27 @@ fn follow(
             _ => 0.0,
         };
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
+        match event.kind {
+            // The player's own shots tell, from further off the less.
+            EventKind::Hit { weapon, damage, by: PLAYER, .. } if !steady(weapon) => {
+                let away = vec3(sim.world.unit(event.mech).position).distance(shown.position);
+                chase.trauma += 0.4 * (damage.to_num::<f32>() / 320.0).min(1.0) * (1.0 - away / 500.0).max(0.25);
+            }
+            // Whatever goes off close by is felt, but many at once no more than the nearest.
+            EventKind::Burst { weapon, at, .. } => {
+                let (reach, most) = blast_felt(weapon);
+                let near = 1.0 - vec3(at).distance(shown.position) / reach;
+                chase.trauma = chase.trauma.max(most * near.max(0.0).sqrt());
+            }
+            _ => {}
+        }
         if event.mech != PLAYER {
             continue;
+        }
+        if let EventKind::Launched { weapon, .. } = event.kind {
+            let (back, wide) = kick_of(weapon);
+            chase.kick_speed += back;
+            chase.punch = chase.punch.max(wide);
         }
         match event.kind {
             EventKind::BladeLit => chase.trauma += 0.45,
@@ -341,6 +370,11 @@ fn follow(
     chase.dip_speed += pull * seconds.min(0.03);
     chase.dip = (chase.dip + chase.dip_speed * seconds.min(0.03)).clamp(-6.0, 2.0);
 
+    chase.kick_speed -= (chase.kick * KICK_SWING * KICK_SWING + chase.kick_speed * 2.0 * KICK_SETTLES * KICK_SWING) * step;
+    chase.kick = (chase.kick + chase.kick_speed * step).clamp(-3.0, 5.0);
+    chase.punch *= (-9.0 * seconds).exp();
+    let kick = chase.kick * view.gun_kick;
+
     // The mech's own back would hide its beam.
     let holds = sim.world.holds_great_cannon();
     let coil = !holds && Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == Weapon::Coil);
@@ -375,7 +409,7 @@ fn follow(
         let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
-            + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back) * share;
+            + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back + kick) * share;
         // Up and back, to look down on a move that is being decided on.
         at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;
         at.y = at.y.max(floor + CLEAR);
@@ -399,11 +433,46 @@ fn follow(
 
     let (mut transform, mut projection) = camera.into_inner();
     transform.translation = at;
-    transform.rotation = look * Quat::from_rotation_z(chase.roll - chase.swing * view.dash_swing.to_radians()) * shake;
+    let tipped = Quat::from_rotation_x(kick * KICK_TIPS);
+    transform.rotation = look * tipped * Quat::from_rotation_z(chase.roll - chase.swing * view.dash_swing.to_radians()) * shake;
     if let Projection::Perspective(perspective) = &mut *projection {
-        perspective.fov = chase.fov.to_radians();
+        perspective.fov = (chase.fov + chase.punch * view.gun_kick).to_radians();
     }
     sky.translation = at;
+}
+
+/// Whether a weapon burns on and on, instead of striking. The camera has its own way to feel those.
+fn steady(weapon: Weapon) -> bool {
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan | Weapon::Sting | Weapon::Blade)
+}
+
+/// How hard a gun throws the camera back, in m/s, and how many degrees wider the view is for a moment. For each of
+/// its shots.
+fn kick_of(weapon: Weapon) -> (f32, f32) {
+    match weapon {
+        Weapon::Shell => (74.0, 5.0),
+        Weapon::Cluster => (58.0, 4.0),
+        Weapon::Harpoon => (40.0, 2.5),
+        // Fourteen at once.
+        Weapon::Scatter => (4.6, 4.0),
+        Weapon::Rotary => (9.0, 0.5),
+        Weapon::Plasma => (52.0, 3.5),
+        Weapon::Rocket => (4.0, 0.4),
+        Weapon::Missile => (2.5, 0.3),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// How far off a shot is felt as it goes off on something, in metres, and how much it shakes right beside it.
+fn blast_felt(weapon: Weapon) -> (f32, f32) {
+    match weapon {
+        Weapon::Mortar => (130.0, 0.75),
+        Weapon::Shell | Weapon::Cluster | Weapon::Rail => (90.0, 0.6),
+        Weapon::Missile | Weapon::Rocket | Weapon::Bomblet => (48.0, 0.38),
+        Weapon::Plasma => (80.0, 0.5),
+        Weapon::Rotary | Weapon::Scatter => (20.0, 0.25),
+        _ => (1.0, 0.0),
+    }
 }
 
 /// The same way, but never as far as `most`, and ever harder to pull the closer it gets.

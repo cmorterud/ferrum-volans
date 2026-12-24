@@ -65,6 +65,7 @@ mod roam;
 mod scene;
 mod screen;
 mod sever;
+mod shots;
 #[cfg(target_os = "macos")]
 mod shut_out;
 mod sim;

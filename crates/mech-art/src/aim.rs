@@ -123,7 +123,11 @@ pub(crate) fn turn_to(to: Vec3, from: Vec3, muzzle: Vec3, way: Vec3, chest: Quat
         // Something right in front of the muzzle is no place to aim at from there.
         let gap = if near.length() < 2.0 * muzzle.length() + 4.0 { near } else { gap };
         let mut want = chest.inverse() * gap.normalize_or(way);
-        want.x = if out > 0.0 { want.x.max(-ACROSS) } else { want.x.min(ACROSS) };
+        if want.x * out < -ACROSS {
+            // As far across as it goes, and in front of the chest.
+            let rest = Vec2::new(want.y, -want.z.abs()).normalize_or(Vec2::NEG_Y) * (1.0 - ACROSS * ACROSS).sqrt();
+            want = Vec3::new(-ACROSS * out, rest.x, rest.y);
+        }
         turn = Quat::from_rotation_arc(way, chest * want.normalize_or(Vec3::NEG_Z));
     }
     let (axis, angle) = turn.to_axis_angle();
@@ -166,7 +170,7 @@ mod tests {
         // Not through its own chest, and not round to its back.
         let turn = turn_to(Vec3::new(-90.0, 13.0, 5.0), shoulder, muzzle, Vec3::NEG_Z, Quat::IDENTITY, 1.0);
         let way = turn * Vec3::NEG_Z;
-        assert!(way.is_finite() && way.x > -0.98, "{way}");
+        assert!(way.is_finite() && way.x > -0.75 && way.z < -0.5, "{way}");
     }
 
     #[test]

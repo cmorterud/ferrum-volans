@@ -104,7 +104,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
     commands.spawn((
         keys,
         Piece::Help,
-        Text::new(help(loadout, sim.in_space(), &bindings)),
+        Text::new(help(loadout, sim.in_space(), sim.world.tuning.commits(), &bindings)),
         small(14.0),
         grey,
         corner(auto(), px(14)),
@@ -114,7 +114,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
 }
 
 /// The list of keys at the edge, for this mech and with the keys that the player picked.
-fn help(loadout: &Loadout, in_space: bool, bindings: &Bindings) -> String {
+fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -> String {
     let (ahead, up, down) = if in_space {
         ("fly, and forward is where you look", "straight up", "straight down")
     } else {
@@ -139,6 +139,9 @@ fn help(loadout: &Loadout, in_space: bool, bindings: &Bindings) -> String {
         line(&of(Act::Core, "D-pad up"), "spend the core, once it is full");
     }
     line(&of(Act::Reprisal, "L3 and R3"), "reprisal, once near misses fill NERVE");
+    if commits {
+        line("", "hold it: time slows, plan a dash and an attack, let go");
+    }
     line(&of(Act::Jump, "LB or A"), up);
     line(&of(Act::Hover, "B"), down);
     line(&of(Act::Dash, "LT"), "dash, hold to keep burning and steer it");
@@ -306,7 +309,7 @@ fn words(
                 let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
                 format!("you {} : {lost} {who}", mech.kills)
             }
-            Piece::Help => help(&mech.loadout, sim.in_space(), &bindings),
+            Piece::Help => help(&mech.loadout, sim.in_space(), sim.world.tuning.commits(), &bindings),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };
@@ -332,17 +335,17 @@ mod tests {
     #[test]
     fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
         let mut keys = Bindings::default();
-        let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, &keys));
+        let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, &keys));
         assert!(ground.contains("C / B                    hover on and off") && ground.contains("laser cannon"));
         assert!(space.contains("C / B                    straight down") && !space.contains("hover"));
         assert!(ground.contains("R-CLICK / Y              plasma, charged"), "{ground}");
         let mut own = Loadout::default();
         own.set(Slot::RightHand, "estoc").unwrap();
         own.set(Slot::Shoulders, "wolfpack").unwrap();
-        let other = help(&own, false, &keys);
+        let other = help(&own, false, false, &keys);
         assert!(other.contains("L-CLICK / RT             flying cuts, hold"), "{other}");
         assert!(other.contains("Q / SIDE 1 / X           pack of drones") && !other.contains("missile"));
         keys.put(Act::LeftHand, 0, Key::Board(KeyCode::KeyJ));
-        assert!(help(&Loadout::default(), false, &keys).contains("J / Y                    plasma, charged"));
+        assert!(help(&Loadout::default(), false, false, &keys).contains("J / Y                    plasma, charged"));
     }
 }

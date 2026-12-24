@@ -194,6 +194,28 @@ it that way. With it off, a fight plays exactly as it did before there was any o
 `cargo run --release -- --autotest 60 --nerve` shows it in a scripted run, which leaves it off otherwise. Its numbers are
 in the section `nerve` of the tuning panel.
 
+### Commit
+
+An experiment, only in duels and only with `cargo run --release -- --commit`. A tap of the reprisal's key does what it always
+did. **Hold** it with a full nerve, and:
+
+- The fight nearly stops for up to two seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
+  a ghost of whom you are after too. Thin lines show where every shot near you is heading, and lights run along all of them at once, to
+  show who is where when.
+- You bend the line as you would fly: the keys or the stick say which side you leave to, and the view says where you end up
+  heading. It turns **red** wherever something hits you, and so does your ghost if that is where it ends up.
+- Press a trigger to end it with that weapon, or with the blade if that is out, and again to take it back. The words at the top say
+  whether it hits. That weapon comes loaded, and its aim is steady.
+- **Let go**, or run out of time, and your mech does just that, in about a second. Nothing you press changes it until it is over. It
+  costs the whole nerve, and the engines come out hot.
+
+What it shows is worked out by playing the fight on with everything in it, the bot's own decisions too. So it is exactly what
+happens, but only up to the end of the move: from then on you do something else again, and what is still in the air may miss.
+A shot that only strikes after that isn't red.
+
+The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
+`--autotest 60 --commit --shots DIR --every 1` shows it in a scripted run.
+
 ### Rival aces
 
 There are six rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:

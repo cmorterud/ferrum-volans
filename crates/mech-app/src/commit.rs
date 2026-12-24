@@ -36,8 +36,9 @@ const LONGEST: usize = 240;
 /// A shot that comes no nearer than this to the way isn't shown, nor are more than so many.
 const NEAR: f32 = 150.0;
 const MOST_SHOTS: usize = 70;
-/// Ticks before and after each time that the player is hurt for which the line is red.
-const REDDENS: usize = 2;
+/// How near to a place where the player is hurt the line is red. A distance, not a time: at the end of a move the mech is so slow
+/// that a few ticks are hidden behind its ghost.
+const REDDENS: f32 = 16.0;
 /// Seconds on a clock on the wall that slowing down takes, and that a light takes along the line.
 const SLOWS: f32 = 0.12;
 const RUNS: f32 = 0.9;
@@ -277,19 +278,17 @@ pub fn draw(plan: &Plan, own: Vec3, view: &Transform, glow: &mut Quads) {
     let strong = if plan.poised { 0.5 + 1.8 * plan.lift } else { 0.5 + 0.7 * plan.lift };
     let thin = |at: Vec3, half: f32, share: f32| half.max(view.translation.distance(at) * share);
     let last = seen.path.len() - 1;
-    let hurts = |tick: usize| {
-        let near = tick.saturating_sub(REDDENS)..(tick + REDDENS + 1).min(seen.path.len());
-        seen.path[near].iter().any(|(_, damage)| *damage > 0.0)
-    };
+    let wounds: Vec<Vec3> = seen.path.iter().filter(|(_, damage)| *damage > 0.0).map(|(at, _)| *at).collect();
+    let hurts = |at: Vec3| wounds.iter().any(|wound| wound.distance(at) < REDDENS);
     let line = |half: f32, share: f32, bright: f32| -> Vec<(Vec3, f32, Vec4)> {
-        let start = std::iter::once((own, false)).chain(seen.path.iter().enumerate().map(|(tick, (at, _))| (*at, hurts(tick))));
-        let point = |(at, hurt): (Vec3, bool)| {
-            let (color, wider) = if hurt { (HURT, 1.7) } else { (OWN, 1.0) };
+        let point = |at: Vec3| {
+            let (color, wider) = if hurts(at) { (HURT, 1.7) } else { (OWN, 1.0) };
             (at + MIDDLE, thin(at, half * wider, share * wider), (color * bright * strong).extend(1.0))
         };
-        start.map(point).collect()
+        std::iter::once(own).chain(seen.path.iter().map(|(at, _)| *at)).map(point).collect()
     };
-    glow.band(&line(6.0, 0.016, 0.22), 0.8, view);
+    // From close by, as when flying it, its shine would fill the picture.
+    glow.band(&line(6.0, 0.016, if plan.poised { 0.22 } else { 0.05 }), 0.8, view);
     glow.band(&line(1.5, 0.0045, 1.0), 1.0, view);
     let end = seen.path[last].0 + MIDDLE;
     if let Some((foe, places, _)) = &seen.foe {
@@ -314,9 +313,12 @@ pub fn draw(plan: &Plan, own: Vec3, view: &Transform, glow: &mut Quads) {
     if !plan.poised {
         return;
     }
+    for wound in &wounds {
+        glow.spot(*wound + MIDDLE, thin(*wound, 11.0, 0.03), view, (HURT * 0.5 * strong).extend(1.0));
+    }
     for (mech, blocks) in &plan.forms {
         let (at, yaw, color) = match &seen.foe {
-            _ if *mech == PLAYER => (seen.path[last].0, seen.yaw, OWN),
+            _ if *mech == PLAYER => (seen.path[last].0, seen.yaw, if hurts(seen.path[last].0) { HURT * 0.6 } else { OWN }),
             Some((foe, places, yaw)) if foe == mech => (places[last], *yaw, THEIRS),
             _ => continue,
         };

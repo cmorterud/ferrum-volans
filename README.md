@@ -202,7 +202,7 @@ did. **Hold** it with a full nerve, and:
   a ghost of whom you are after too. Thin lines show where every shot near you is heading, and lights run along all of them at once, to
   show who is where when.
 - You bend the line as you would fly: the keys or the stick say which side you leave to, and the view says where you end up
-  heading. It turns **red** wherever something hits you.
+  heading. It turns **red** wherever something hits you, and so does your ghost if that is where it ends up.
 - Press a trigger to end it with that weapon, or with the blade if that is out, and again to take it back. The words at the top say
   whether it hits. That weapon comes loaded, and its aim is steady.
 - **Let go**, or run out of time, and your mech does just that, in about a second. Nothing you press changes it until it is over. It

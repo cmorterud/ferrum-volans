@@ -240,6 +240,16 @@ impl Vec3Fp {
     }
 
     /// Exact for anything that fits in the arena.
+    /// The lower of the two along each axis.
+    pub fn lower(self, other: Self) -> Self {
+        Self::new(self.x.min(other.x), self.y.min(other.y), self.z.min(other.z))
+    }
+
+    /// The higher of the two along each axis.
+    pub fn higher(self, other: Self) -> Self {
+        Self::new(self.x.max(other.x), self.y.max(other.y), self.z.max(other.z))
+    }
+
     pub fn length_squared(self) -> FpWide {
         self.wide_dot(self)
     }

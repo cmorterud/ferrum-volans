@@ -1,7 +1,7 @@
 //! The graybox arena and what hangs in the sky behind it. No art: flat greys and lines for scale.
 
 use crate::Draw;
-use crate::look::Plain;
+use crate::look::{Look, Plain, Style};
 use crate::sim::{Sim, vec3};
 use crate::wrecks;
 use bevy::asset::RenderAssetUsages;
@@ -64,24 +64,27 @@ struct Wave(Option<usize>);
 #[derive(Component)]
 struct Ring;
 
-/// Builds the arena when the game starts, and again when the fight goes to another place.
+/// Builds the arena when the game starts, and again when the fight goes to another place or a building breaks.
 fn build_arena(
     mut commands: Commands,
     sim: Res<Sim>,
-    mut built: Local<Option<(Place, Entity)>>,
+    look: Res<Look>,
+    mut built: Local<Option<(Place, usize, Entity)>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let place = sim.place();
-    if let Some((of, old)) = *built {
-        if of == place {
+    let holes = sim.world.ruins.holes.len();
+    if let Some((of, broken, old)) = *built {
+        // The art draws its own holes, so these wait until somebody looks.
+        if of == place && (broken == holes || look.shown == Style::Art) {
             return;
         }
         commands.entity(old).despawn();
     }
     // One switch hides it all.
     let root = commands.spawn((Plain, Transform::default(), Visibility::default())).id();
-    *built = Some((place, root));
+    *built = Some((place, holes, root));
     let arena = &sim.world.arena;
     let half: f32 = arena.half.to_num();
     let matte = |color| StandardMaterial { base_color: color, perceptual_roughness: 0.9, ..default() };

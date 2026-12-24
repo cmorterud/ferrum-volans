@@ -15,6 +15,7 @@ use crate::gale::{self, WreckKind};
 use crate::giant::Giant;
 use crate::great_shot;
 use crate::harpoon::Line;
+use crate::holes::Ruins;
 use crate::lanes::Ride;
 use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
@@ -385,6 +386,20 @@ pub enum EventKind {
         hole: Solid,
         way: Vec3Fp,
     },
+    /// So this part of a building has nothing to stand on, and comes down in so many ticks. It topples that way along
+    /// the ground, or drops if there is none, down to the height `low`. If it `swings` it still hangs by the other end.
+    WallFalls {
+        block: Solid,
+        way: Vec3Fp,
+        swings: bool,
+        low: Fp,
+        takes: u16,
+    },
+    /// It has landed, and crushed what was under it.
+    WallFell {
+        block: Solid,
+        lies: Solid,
+    },
 }
 
 /// Cloning copies everything that changes; the arena is shared.
@@ -412,10 +427,8 @@ pub struct World {
     pub giant: Option<Giant>,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
-    /// Whether heavy weapons blast holes into buildings, and those that they have. The arena is no longer the one
-    /// that it began as then.
-    pub walls_break: bool,
-    pub holes: Vec<Solid>,
+    /// Whether shots blast holes into buildings, and what has become of those.
+    pub ruins: Ruins,
     /// Everything in flight, oldest first.
     pub projectiles: Vec<Projectile>,
     /// Every flare that burns, oldest first.
@@ -456,8 +469,7 @@ impl World {
             mission: None,
             giant: None,
             props,
-            walls_break: false,
-            holes: Vec::new(),
+            ruins: Ruins::default(),
             projectiles: Vec::new(),
             flares: Vec::new(),
             drones: Vec::new(),
@@ -565,6 +577,7 @@ impl World {
         self.blow_back();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
+        self.land_buildings();
         self.strike_the_fallen();
         self.burn();
         self.spread_the_fire();
@@ -634,6 +647,7 @@ impl World {
             "gates" => gates,
             "cores" => cores,
             "nerve" => self.tuning.rewards_nerve(),
+            "walls" => self.ruins.breaks,
             "commit" => self.tuning.commits(),
             _ => true,
         };
@@ -715,10 +729,7 @@ impl World {
             sum.add(i64::from(*broken) << 32 | i64::from(*fuse) << 8 | i64::from(*lit_by));
         }
         // What is left of the buildings follows from the holes, in their order.
-        for Solid { min, max } in &self.holes {
-            sum.vec3(*min);
-            sum.vec3(*max);
-        }
+        self.ruins.add_to(&mut sum);
         if let Some(battle) = &self.battle {
             battle.add_to(&mut sum);
         }

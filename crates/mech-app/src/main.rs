@@ -22,6 +22,7 @@ mod commit;
 mod controls;
 mod descent;
 mod design;
+mod dust;
 mod editor;
 mod effects;
 mod entrance;
@@ -62,6 +63,7 @@ mod record;
 mod rehearse;
 mod resolution;
 mod roam;
+mod ruins;
 mod scene;
 mod screen;
 mod sever;
@@ -126,7 +128,7 @@ pub struct Options {
     pub finishes: bool,
     /// An experiment: holding the reprisal's key in a duel slows time down, to decide on a dash and an attack.
     pub commit: bool,
-    /// An experiment: heavy weapons blast holes into the colony's buildings.
+    /// A scripted run in which the player shoots down one building of the colony after another.
     pub breaks: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
@@ -355,7 +357,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, commit::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin, commit::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,

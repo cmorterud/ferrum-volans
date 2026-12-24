@@ -26,6 +26,8 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
+  A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
+  the left or right side of the screen, faster the nearer it is to the edge.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).
 
@@ -673,7 +675,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
 - The menu is in `mech-app/src/menu/`: what it does in `mod.rs`, what is on the screen in `screen.rs`, what is behind that
-  in `view.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
+  in `view.rs`, the rows that are longer than the screen in `strip.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
 - Each place has an entry in `showing` in `menu/view.rs`: its name, a line about it, where all of it is seen from, and two
   pictures in `mech-app/assets/places`. The pictures come from the game, which saves them as `place-NAME.png` while it walks
   through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to

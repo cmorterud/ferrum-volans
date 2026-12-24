@@ -29,6 +29,8 @@ enum Step {
     /// Holds a key down until it is let go.
     Hold(KeyCode),
     Free(KeyCode),
+    /// Puts the mouse there, as shares of the screen, or takes it away. Only without a window.
+    Mouse(Option<Vec2>),
     /// Goes on for so many seconds.
     Rest(f32),
     /// Until the place is there to look at.
@@ -51,13 +53,18 @@ enum Step {
 use KeyCode::{
     ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyP, KeyS, KeyT, KeyW, Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Page, Press, Ready, Rest, Shot, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Wreck};
+
+/// At the side of the screen, and next to the rivals there.
+const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
+const LOW_RIGHT: Vec2 = Vec2::new(0.985, 0.85);
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
     steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission")]);
-    // The other missions, from the row at the top of the page.
-    steps.extend([Press(ArrowUp), Rest(0.2)]);
+    // The mouse at a side of the screen shows the rest of them.
+    steps.extend([Mouse(Some(RIGHT)), Rest(0.6), Shot("missions-moving"), Rest(1.5), Shot("missions-to-the-right")]);
+    steps.push(Mouse(None));
     for _ in 1..MissionKind::ALL.len() {
         steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Shot("other-mission")]);
     }
@@ -89,6 +96,10 @@ fn steps() -> Vec<Step> {
         // One of the aces, and back to the bot.
         Press(ArrowDown),
         Rest(0.4),
+        Mouse(Some(LOW_RIGHT)),
+        Rest(1.0),
+        Shot("aces-moving"),
+        Mouse(None),
         Press(ArrowRight),
         Rest(0.4),
         Shot("ace-chosen"),
@@ -248,7 +259,7 @@ fn walk(
     mut menu: ResMut<Menu>,
     mut sim: ResMut<Sim>,
     mut happened: MessageWriter<Happened>,
-    offscreen: Option<Res<Offscreen>>,
+    mut offscreen: Option<ResMut<Offscreen>>,
     picture: Res<Picture>,
     saving: Query<(), With<Capturing>>,
     mut camera: Single<&mut Camera, With<ChaseCamera>>,
@@ -293,6 +304,12 @@ fn walk(
         }
         Some(Free(key)) => {
             keys.release(*key);
+            true
+        }
+        Some(Mouse(at)) => {
+            if let Some(to) = &mut offscreen {
+                to.mouse = at.map(|at| at * to.size.as_vec2());
+            }
             true
         }
         Some(Rest(seconds)) => tour.spent >= *seconds,

@@ -22,6 +22,8 @@ pub(super) const NARROW: f32 = 10.0;
 const ROLLS: f32 = 14.0;
 /// How soon it is as fast as the mouse at a side of the screen wants it, per second.
 const GATHERS: f32 = 6.0;
+/// How soon it is at its end once it slows down for that, per second.
+const BRAKES: f32 = 8.0;
 /// How fast that is where the side begins, and at the very edge of the screen, per second.
 const SLOWEST: f32 = 260.0;
 const FASTEST: f32 = 1500.0;
@@ -209,7 +211,7 @@ impl Rolling {
         let wanted = push.signum() * (SLOWEST + (FASTEST - SLOWEST) * push * push);
         self.speed += (wanted - self.speed) * (1.0 - (-GATHERS * seconds).exp());
         // The nearer to an end the slower, so that it stops there without a bump.
-        self.speed = self.speed.clamp(-*at * ROLLS, (most - *at).max(0.0) * ROLLS);
+        self.speed = self.speed.clamp(-*at * BRAKES, (most - *at).max(0.0) * BRAKES);
         *at = (*at + self.speed * seconds).clamp(0.0, most);
         self.to = (*at + self.speed / ROLLS).clamp(0.0, most);
     }
@@ -415,7 +417,7 @@ mod tests {
         frames(120, || {
             row.along(1.0, most, FRAME);
             let now = (row.at.unwrap() - last) / FRAME;
-            assert!(now >= 0.0 && (now - speed).abs() < 260.0, "from {speed} to {now} at once");
+            assert!(now >= 0.0 && (now - speed).abs() < 200.0, "from {speed} to {now} at once");
             (last, speed, fastest) = (row.at.unwrap(), now, fastest.max(now));
         });
         assert!(most - last < 0.5 && fastest > 700.0, "{last} of {most}, {fastest}");

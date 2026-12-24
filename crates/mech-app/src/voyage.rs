@@ -35,6 +35,7 @@ use mech_art::sky::SkyImages;
 use mech_art::voyage::{self, Goal, Outside, Piece, Voyage, VoyageMaterial};
 use mech_sound::{EngineLevel, Sound};
 use std::collections::VecDeque;
+use std::time::Instant;
 
 /// Seconds until the brightness covers everything if somebody cuts it short, and until it is gone again in the fight.
 const CUT: f32 = 0.16;
@@ -90,6 +91,38 @@ struct Now {
     ready: u32,
     /// Seconds since somebody cut it short.
     cut: Option<f32>,
+    /// How many frames it has been seen for, how long those took, and the slowest and how many were slow, in seconds.
+    seen: Seconds,
+}
+
+/// For the log, which is where a flight that stutters is noticed.
+#[derive(Default)]
+struct Seconds {
+    last: Option<Instant>,
+    frames: u32,
+    all: f32,
+    slowest: f32,
+    slow: u32,
+}
+
+impl Seconds {
+    /// Longer than two frames of a usual screen.
+    const SLOW: f32 = 0.034;
+
+    fn count(&mut self) {
+        // By a clock of its own, as a tour has the game's go by frames.
+        let now = Instant::now();
+        let Some(last) = self.last.replace(now) else { return };
+        let frame = (now - last).as_secs_f32();
+        self.frames += 1;
+        self.all += frame;
+        // The first ones still take what putting the mechs together did.
+        if self.frames < 4 {
+            return;
+        }
+        self.slowest = self.slowest.max(frame);
+        self.slow += u32::from(frame > Self::SLOW);
+    }
 }
 
 impl Now {
@@ -231,7 +264,7 @@ fn board(
         let root = voyage::raise(&mut commands, &goal, &mut workshop, &sky, &mut skies, (&mut effects, &mut images));
         flight.bright = goal.bright();
         let voyage = Voyage::new(goal);
-        flight.now = Some(Now { root, voyage, crew, aboard: 0, rehearsal: !bound, ready: 0, cut: None });
+        flight.now = Some(Now { root, voyage, crew, aboard: 0, rehearsal: !bound, ready: 0, cut: None, seen: default() });
         return;
     }
     let Some(now) = &mut flight.now else { return };
@@ -318,6 +351,9 @@ fn fly(
     if now.rehearsal {
         return;
     }
+    if menu.flying {
+        now.seen.count();
+    }
     let cut = now.cut.as_mut().map_or(0.0, |cut| {
         *cut += seconds;
         (*cut / CUT).min(1.0)
@@ -325,6 +361,8 @@ fn fly(
     flight.glare = now.voyage.covered().max(cut);
     if now.voyage.is_over() || cut >= 1.0 {
         flight.glare = 1.0;
+        let Seconds { frames, all, slowest, slow, .. } = now.seen;
+        info!("a flight of {all:.1} s in {frames} frames, {slow} of them slow, the slowest {:.0} ms", slowest * 1000.0);
         commands.entity(now.root).despawn();
         flight.now = None;
         menu.landed = true;

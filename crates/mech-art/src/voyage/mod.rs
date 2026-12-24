@@ -433,7 +433,7 @@ impl Voyage {
         while rider.owed >= STEP {
             rider.owed -= STEP;
             rider.spray.wake(mech, &mut self.fx);
-            let fire = if self.goal.end == End::Falls { 0.2 * smooth(0.45, 0.9, down) } else { 0.0 };
+            let fire = if self.goal.end == End::Falls { 0.07 * smooth(0.55, 0.95, down) } else { 0.0 };
             if fire > 0.0 {
                 rider.spray.singe(mech, &mut self.fx, Vec3::Z, fire);
             }

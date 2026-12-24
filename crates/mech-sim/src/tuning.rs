@@ -7,8 +7,8 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, weapons, moving, props, ice, space, bot, levels, battle, cover, mission, blaze or
-    /// gale.
+    /// What it belongs to: dash, movement, weapons, moving, props, ice, space, bot, levels, commit, battle, cover, mission, blaze
+    /// or gale.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -562,6 +562,17 @@ tuning! {
         ram_damage = "420", "0" ..= "5000" by "10" "armor", "RAMMING: damage to the other one at afterburner speed";
         ram_costs = "35", "0" ..= "200" by "5" "% of that", "RAMMING: damage to the one that rams";
         ram_push = "90", "0" ..= "200" by "5" "m/s", "RAMMING: how hard it throws the other one";
+    }
+    commit {
+        commit_on = "0", "0" ..= "1" by "1" "", "COMMIT: 1 makes holding the reprisal's button slow time down to decide on a move, 0 leaves that out. It needs nerve_on too";
+        commit_hold = "0.17", "0.0167" ..= "1" by "0.0167" "s", "COMMIT: held for less than this it is a reprisal";
+        commit_time = "0.65", "0.1" ..= "3" by "0.05" "s", "COMMIT: how long it flies";
+        commit_speed = "270", "20" ..= "600" by "10" "m/s", "COMMIT: how fast";
+        commit_accel = "3000", "100" ..= "20000" by "100" "m/s2", "COMMIT: how fast it gets to that";
+        commit_turn = "170", "0" ..= "720" by "10" "deg/s", "COMMIT: how fast its way bends from where you push to where you look";
+        commit_brake = "900", "50" ..= "10000" by "50" "m/s2", "COMMIT: how hard it digs in at the end";
+        commit_after = "0.3", "0" ..= "3" by "0.05" "s", "COMMIT: how long after that until it does what you press again";
+        commit_heat = "85", "0" ..= "95" by "5" "%", "COMMIT: how hot the engines are at the end, at the least";
     }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";

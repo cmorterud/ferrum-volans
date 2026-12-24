@@ -18,6 +18,7 @@ mod bindings;
 mod camera;
 mod candlemas;
 mod combat;
+mod commit;
 mod controls;
 mod descent;
 mod design;
@@ -117,6 +118,8 @@ pub struct Options {
     pub nerve: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
+    /// An experiment: holding the reprisal's key in a duel slows time down, to decide on a dash and an attack.
+    pub commit: bool,
     /// An experiment: heavy weapons blast holes into the colony's buildings.
     pub breaks: bool,
     /// Starts in grey blocks, without loading the art.
@@ -141,7 +144,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--breaks] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights] [--film] [--no-window WIDTHxHEIGHT]"
@@ -188,6 +191,7 @@ impl Options {
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
                 "--finishes" => options.finishes = true,
+                "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--battle" => options.fight = sim::Fight::BATTLE,
@@ -340,7 +344,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin),
+                (barrage::plugin, sever::plugin, commit::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,
@@ -393,6 +397,7 @@ mod tests {
         assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
         assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
+        assert!(read("--commit").unwrap().commit && !read("--commit").unwrap().straight());
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
         for wrong in [

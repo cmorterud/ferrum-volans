@@ -3,6 +3,7 @@
 use crate::blade::Blade;
 use crate::body;
 use crate::combat::Weapon;
+use crate::commit::Commit;
 use crate::cores::Core;
 use crate::harpoon::Line;
 use crate::loadout::{Loadout, MOUNTS, Slot};
@@ -207,6 +208,8 @@ pub struct Mech {
     pub line: Option<Line>,
     /// What near misses and speed have given it.
     pub nerve: Nerve,
+    /// How far it is with a move that was decided on beforehand.
+    pub commit: Commit,
     pub blade: Blade,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
@@ -283,6 +286,7 @@ impl Mech {
             core: Core::default(),
             line: None,
             nerve: Nerve::default(),
+            commit: Commit::default(),
             blade: Blade::default(),
             wards: [Fp::ZERO; 2],
             moving: Moving::default(),
@@ -413,6 +417,7 @@ impl Mech {
             (mount.windup, mount.left) = (0, 0);
         }
         (self.beam, self.line) = (None, None);
+        self.commit = Commit::default();
     }
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {
@@ -427,7 +432,8 @@ impl Mech {
         // The way it is pushed while it flies in space. Standing on a wreck it moves as on any ground.
         let push = (in_space && !self.grounded).then(|| space::push(input, tuning));
         let lunges = self.blade.lunging();
-        if !lunges {
+        let commits = self.commit.under_way() && !lunges;
+        if !lunges && !commits {
             self.quick_boost(stick, push, input, tuning, &mut event);
             self.charge_afterburner(input, tuning, &mut event);
         }
@@ -436,6 +442,8 @@ impl Mech {
         if lunges {
             self.velocity = self.blade.way.scaled(tuning.lunge_speed);
             self.grounded &= self.velocity.y <= 0;
+        } else if commits {
+            self.follow_through(tuning);
         } else if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
@@ -624,13 +632,17 @@ impl Mech {
 
     /// The way the current or last dash pushes.
     pub fn dash_way(&self) -> Vec3Fp {
+        if self.commit.under_way() {
+            return self.commit.way;
+        }
         Vec3Fp::up(self.quick_rise).with_flat(self.quick_direction)
     }
 
     /// Being thrown about by its own dash throws the aim off, and a hard reversal the most. `before` is its
     /// velocity before it pushed in this tick.
     fn throw_off_aim(&mut self, before: Vec3Fp, tuning: &Tuning) {
-        if tuning.dash_holds == 0 {
+        // What was decided on beforehand is steady.
+        if tuning.dash_holds == 0 || self.commit.under_way() {
             self.sway = Fp::ZERO;
             return;
         }
@@ -652,6 +664,9 @@ impl Mech {
             (self.heat, self.overheated) = (Fp::ZERO, false);
             return;
         }
+        if self.commit.runs() {
+            return;
+        }
         let change = if self.overheated {
             -tuning.heat_vent
         } else if self.burn_ticks > 0 && !self.fed() {
@@ -667,6 +682,7 @@ impl Mech {
         };
         let hot = self.runs_hot(tuning);
         self.heat = (self.heat + per_tick(change / 100)).clamp(Fp::ZERO, Fp::ONE);
+        self.pay_for_it(tuning);
         if self.overheated {
             self.overheated = self.heat > tuning.heat_back / 100;
             if !self.overheated {

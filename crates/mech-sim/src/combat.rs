@@ -406,6 +406,13 @@ impl World {
         /// A light mech is locked this many times sooner.
         const SOONER: i32 = 3;
         let tuning = self.rigs[index].body;
+        // Whom a move that was decided on goes for is held through all of it.
+        let commit = self.mechs[index].commit;
+        if let Some(target) = commit.target.filter(|target| commit.under_way() && self.unit(usize::from(*target)).alive) {
+            let mech = &mut self.mechs[index];
+            (mech.lock_target, mech.lock, mech.locked) = (Some(target), Fp::ONE, true);
+            return;
+        }
         let step = Fp::ONE / i32::from(ticks(tuning.lock_time).max(1));
         let current = self.mechs[index].lock_target;
         let nearest = || {

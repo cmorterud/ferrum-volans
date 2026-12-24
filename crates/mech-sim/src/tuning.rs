@@ -693,8 +693,10 @@ tuning! {
         rend_spine = "85", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of the line along the arm has to be cut";
         rend_neck = "85", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of each line round the neck has to be. The rest tears";
         station_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the rival";
-        station_player = "80", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
+        station_player = "60", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
         station_spares = "50", "0" ..= "100" by "5" "% of armor", "DUEL ON THE STATION: what the rival keeps until the arm comes free";
+        wreck_rival = "280", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the rival";
+        wreck_player = "90", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the player";
         wreck_time = "112", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
     }

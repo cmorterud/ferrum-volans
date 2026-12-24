@@ -59,6 +59,8 @@ pub struct Rending {
     pub parted: Option<f32>,
     /// Seconds since each of the sections broke away.
     pub gone: Vec<Option<f32>>,
+    /// Seconds since all that is left of the arm began to go at once. What goes then goes harder.
+    pub ends: Option<f32>,
     /// The first of the sections that stay with the rest of the station.
     pub stays: usize,
 }
@@ -347,14 +349,16 @@ fn lights(commands: &mut Commands, parent: Entity) {
 
 /// Seconds after which a piece of the arm is too far away to be drawn.
 const LOST: f32 = 50.0;
+/// How much harder the last of it goes.
+const HARD: f32 = 2.3;
 
 /// Where a piece of the arm has got to, so many seconds after it broke away.
-fn adrift(piece: &Piece, t: f32) -> Transform {
+fn adrift(piece: &Piece, t: f32, hard: f32) -> Transform {
     let mut dice = Dice(piece.section as u32 * 41 + 3);
     let side = if piece.side == 0.0 { dice.spread(0.6) } else { piece.side };
-    let push = Vec3::new(side * dice.range(16.0, 30.0), dice.range(-18.0, 10.0), dice.range(4.0, 16.0));
+    let push = Vec3::new(side * dice.range(16.0, 30.0), dice.range(-18.0, 10.0), dice.range(4.0, 16.0)) * hard;
     let pull = Vec3::new(side * 0.8, -0.5, 1.3);
-    let spin = dice.ball() * 0.05 + Vec3::new(0.02, side * 0.05, side * -0.09);
+    let spin = (dice.ball() * 0.05 + Vec3::new(0.02, side * 0.05, side * -0.09)) * hard.sqrt();
     let turn = Quat::from_scaled_axis(spin * t * (t / (t + 2.0)));
     let home = piece.home;
     // Halves turn about themselves and not about the line between them.
@@ -375,7 +379,10 @@ fn drift(
         let gone = rending.gone.get(piece.section).copied().flatten();
         let at = match gone {
             _ if piece.section >= stays => station * piece.home,
-            Some(seconds) => adrift(piece, seconds.min(LOST)),
+            Some(seconds) => {
+                let last = rending.ends.is_some_and(|ends| seconds < ends);
+                adrift(piece, seconds.min(LOST), if last { HARD } else { 1.0 })
+            }
             None => piece.home,
         };
         place.set_if_neq(at);

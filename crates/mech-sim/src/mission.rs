@@ -270,14 +270,15 @@ const AFTERSHOCK: &[Goal] = &[
 ];
 
 const BREAKAWAY: &[Goal] = &[
-    Goal { objective: Objective::Sever(0, 1), order: "DRAG YOUR BLADE DOWN ITS SPINE", tanks: true, gap: Some(34), ..PLAIN },
     Goal {
-        objective: Objective::Sever(1, 5),
-        order: "CUT THROUGH THE NECK ON ALL FOUR SIDES",
-        gap: Some(200),
-        rival: Some(90),
+        objective: Objective::Sever(0, 1),
+        order: "DRAG YOUR BLADE DOWN ITS SPINE",
+        tanks: true,
+        gap: Some(34),
+        rival: Some(0),
         ..PLAIN
     },
+    Goal { objective: Objective::Sever(1, 5), order: "CUT THROUGH THE NECK ON ALL FOUR SIDES", gap: Some(200), ..PLAIN },
     Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT THERE", ..PLAIN },
 ];
 
@@ -493,6 +494,9 @@ impl World {
     /// A mission from its beginning. The player's mech is the first of [`World::mechs`].
     pub fn for_mission(kind: MissionKind, tuning: Tuning, player: Loadout, rival: Loadout) -> Self {
         let plan = kind.plan();
+        // A blade that has a station to cut doesn't go out before that is done.
+        let endless = if kind == MissionKind::Breakaway { Fp::ONE } else { tuning.blade_endless };
+        let tuning = Tuning { blade_endless: endless, ..tuning };
         let mut world = Self::for_battle(plan.place.arena(), tuning, [&[player], &[rival]], plan.light);
         let battle = world.battle.as_mut().expect("just made");
         battle.starts = vec![plan.start, plan.rival];

@@ -204,7 +204,8 @@ impl Bot {
             self.duel(world, me, foe, sight, habits, &mut input);
         }
         if world.arena.space.is_some() && tuning.bot_moves > 0 {
-            return space::pilot(world, me, target, sight, input);
+            let input = space::pilot(world, me, target, sight, input);
+            return world.keeps_to_the_wreck(me, input);
         }
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }

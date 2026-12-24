@@ -13,9 +13,11 @@ use crate::arena::Arena;
 use crate::blade::Stance;
 use crate::fixtures::FixtureKind;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks};
+use crate::mech::Input;
 use crate::mech::Mech;
 use crate::mission::{MissionKind, Outcome};
 use crate::places::halyard::{self, PAIRS, SEAMS, STAYS, Seam};
+use crate::space::steer;
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{Checksum, EventKind, World};
@@ -179,12 +181,6 @@ impl World {
             self.cut_along(&mut rend, index, drag, from);
         }
         self.mission.as_mut().expect("it was there").rend = Some(rend);
-    }
-
-    /// Whether this mech's blade gets no hotter: the player's doesn't for as long as there is a station to cut, and neither
-    /// does one that is in the metal.
-    pub(crate) fn blade_lasts(&self, index: usize) -> bool {
-        self.rend().is_some_and(|rend| index == 0 && rend.parted.is_none() || rend.drags.get(index).is_some_and(Option::is_some))
     }
 
     /// The line that a mech's blade is in, if it is in one, with the mech drawn to its place over it.
@@ -351,10 +347,37 @@ impl World {
     /// is free, because it is on the wreck that this ends.
     pub(crate) fn on_the_station(&self, victim: usize, damage: Fp) -> Option<(Fp, Fp)> {
         let rend = self.rend()?;
-        let share = if victim == 0 { self.tuning.station_player } else { self.tuning.station_rival };
+        let tuning = &self.tuning;
+        let share = match (victim, rend.parted) {
+            (0, None) => tuning.station_player,
+            (_, None) => tuning.station_rival,
+            (0, Some(_)) => tuning.wreck_player,
+            (_, Some(_)) => tuning.wreck_rival,
+        };
         let spared = if victim == 0 || rend.parted.is_some() { Fp::ZERO } else { self.tuning.station_spares };
         let kept = mul(self.rigs[victim].body.armor_max, spared / 100);
         Some((mul(damage, share / 100), kept.min(self.mechs[victim].armor)))
+    }
+
+    /// Flies a bot back to what is left of the arm once that is adrift, and off the piece that goes next: nobody means to
+    /// fight in empty space here. `input` is what it wanted to do.
+    pub(crate) fn keeps_to_the_wreck(&self, me: usize, input: Input) -> Input {
+        /// How far off it still feels at home, and in how many ticks a piece has to go for it to be left alone.
+        const NEAR: Fp = fp_int(75);
+        const SOON: u32 = 330;
+        /// It stays this far off the metal.
+        const CLEAR: Fp = fp_int(34);
+        let mech = &self.mechs[me];
+        let Some((rend, left)) = self.rend().and_then(|rend| Some((rend, rend.next_goes(&self.tuning)?))) else { return input };
+        if mech.blade.strike.is_some() || mech.burn_ticks > 0 {
+            return input;
+        }
+        let first = (rend.gone + usize::from(left < SOON && rend.gone + 1 < PAIRS)) * 2;
+        let whole = self.standing_sections().take(STAYS).skip(first).flat_map(|(_, section, _)| section.solids());
+        let from = mech.middle();
+        let Some(to) = whole.map(|solid| solid.closest(from) - from).min_by_key(|off| off.length()) else { return input };
+        let far = to.length();
+        if far < NEAR { input } else { steer(input, to.normalized().scaled(((far - CLEAR) / 60).min(Fp::ONE))) }
     }
 
     /// Whether the wreck has gone to pieces with everybody on it.

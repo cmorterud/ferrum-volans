@@ -403,7 +403,11 @@ mod tests {
                 wrong.push(format!("{prop:?} hangs in the air"));
             }
             for (spawn, _) in arena.spawns {
-                if prop.solid.under(spawn.flat(), mech::RADIUS * 4) {
+                // In space whoever starts may do so high above something.
+                let room = mech::RADIUS * 4;
+                let beside = arena.space.is_some()
+                    && (prop.solid.max.y + room < spawn.y || spawn.y + mech::HEIGHT + room < prop.solid.min.y);
+                if !beside && prop.solid.under(spawn.flat(), room) {
                     wrong.push(format!("{prop:?} is in the way of a start"));
                 }
             }

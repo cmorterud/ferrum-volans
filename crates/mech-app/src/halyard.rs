@@ -120,7 +120,8 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rend
         let (from, to) = (vec3(world.seams()[0].from), vec3(world.seams()[0].to));
         cuts.pairs = (0..PARTS).map(|index| pair_at(from.lerp(to, (index as f32 + 0.5) / PARTS as f32).z)).collect();
     }
-    if let Some(since) = since_outside(world) {
+    rending.ends = since_outside(world);
+    if let Some(since) = rending.ends {
         let since = since + part / TICKS_PER_SECOND as f32;
         // The last of it goes from the crown to the neck, and the trench flares up ahead of that.
         for (section, gone) in rending.gone.iter_mut().enumerate().take(STAYS) {
@@ -343,7 +344,7 @@ fn split(sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts>, mut went: Local
         let last = pair == PAIRS;
         for index in 0..if last { 9 } else { 6 } {
             let off = Vec3::new(dice.spread(if last { 1.0 } else { 0.16 }), dice.range(0.2, 0.9), dice.spread(1.0));
-            let size = if last { dice.range(90.0, 200.0) } else { dice.range(55.0, 125.0) };
+            let size = if last { dice.range(140.0, 300.0) } else { dice.range(80.0, 190.0) };
             waiting.push((middle.with_x(0.0) + off * half, size, fx.now + index as f32 * 0.07 + dice.range(0.0, 0.08)));
         }
     }
@@ -495,7 +496,8 @@ fn burst(look: Res<Look>, mut blasts: ResMut<Blasts>, mut fx: ResMut<Fx>, mut co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mech_sim::MissionKind;
+    use crate::sim::Fight;
+    use mech_sim::{MissionKind, Place};
 
     fn world() -> World {
         World::for_mission(MissionKind::Breakaway, default(), default(), default())
@@ -508,9 +510,40 @@ mod tests {
         let me = vec3(world.seams()[0].from);
         let first = marks(&world, me);
         assert!(first.len() == 1 && first[0].distance(me) < 40.0, "{first:?}");
-        world.mission.as_mut().unwrap().rend.as_mut().unwrap().cut[0] = 0xffff_ffff;
+        let mut pilot = mech_sim::Pilot::new(3);
+        while world.rend().unwrap().cut[0].count_ones() < 32 {
+            let input = pilot.think(&world);
+            world.step(&[input, default()]);
+            assert!(world.tick < 60 * 60, "it never cuts");
+        }
         assert_eq!(says(&world), Some(("50% cut".into(), false)));
         let far = marks(&world, me)[0].distance(me);
-        assert!(far > 1_000.0, "it is half way down, and not {far} m away");
+        assert!(far > 600.0, "it goes on from there, and not {far} m away");
+    }
+
+    /// Which scripted run to have pictures of: when each goal is reached, and how it ends.
+    #[test]
+    #[ignore = "a tool: cargo test -p mech-app scripted_runs_along_the_station -- --ignored --nocapture"]
+    fn scripted_runs_along_the_station() {
+        std::thread::scope(|all| {
+            for thread in 0..4 {
+                all.spawn(move || (0..10).for_each(|run| println!("{}", follow(run * 4 + thread))));
+            }
+        });
+    }
+
+    fn follow(seed: u32) -> String {
+        let fight = Fight::Mission(MissionKind::Breakaway);
+        let mut sim = Sim::new(Place::Halyard, fight, default(), &[default(); 2]).against(None, 0);
+        let (mut pilot, mut goals) = (mech_sim::Pilot::new(seed), Vec::new());
+        while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
+            let mut inputs = vec![pilot.think(&sim.world)];
+            inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+            sim.world.step(&inputs);
+            if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
+                goals.push(sim.world.tick);
+            }
+        }
+        format!("{seed}: {:?} at {}, goals at {goals:?}", sim.world.mission.as_ref().unwrap().outcome, sim.world.tick)
     }
 }

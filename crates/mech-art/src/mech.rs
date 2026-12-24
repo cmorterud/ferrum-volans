@@ -1504,7 +1504,11 @@ impl Mech {
     /// Where a sword in both hands begins and ends, and which way its edge looks. Nothing while it is sealed.
     pub fn greatsword(&self) -> Option<(Vec3, Vec3, Vec3)> {
         let sword = self.nodes[self.great.filter(|_| self.swears && self.drive.vow < 0.5)?].world;
-        Some((sword.transform_point3(greatsword::ROOT), sword.transform_point3(greatsword::TIP), sword.transform_vector3(Vec3::Y)))
+        Some((
+            sword.transform_point3(greatsword::ROOT),
+            sword.transform_point3(greatsword::TIP),
+            sword.transform_vector3(Vec3::Y),
+        ))
     }
 
     /// The middles of the seals on its case, or of that where they were.
@@ -1515,7 +1519,8 @@ impl Mech {
 
     /// Both fists.
     pub fn fists(&self) -> [Vec3; 2] {
-        ["hand_R", "hand_L"].map(|hand| self.nodes.iter().find(|n| n.name == hand).map_or(self.at, |n| n.world.transform_point3(FIST)))
+        ["hand_R", "hand_L"]
+            .map(|hand| self.nodes.iter().find(|n| n.name == hand).map_or(self.at, |n| n.world.transform_point3(FIST)))
     }
 
     /// Where heat leaves the open armor, and which way.
@@ -1598,7 +1603,8 @@ impl Mech {
         // Whatever else it takes into its hands, this goes on its back for that.
         let away = self.away();
         let (reaches, off, both) = greatsword::hands_on(drawn);
-        let there = |held: greatsword::Held| Affine3A::from_rotation_translation(self.turn * held.turn, middle + self.turn * held.at);
+        let there =
+            |held: greatsword::Held| Affine3A::from_rotation_translation(self.turn * held.turn, middle + self.turn * held.at);
         let slung = Affine3A::from_mat3_translation(chest.matrix3.into(), middle) * greatsword::on_the_back(self.clear);
         let place = mix(slung, there(grasp.sword), off * (1.0 - away));
         self.nodes[sword].world = place;

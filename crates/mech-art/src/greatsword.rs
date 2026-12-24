@@ -117,7 +117,8 @@ impl Bout {
     /// A hand that isn't on the hilt.
     fn fist(self, left: bool, drawn: f32) -> Held {
         let side = if left { -1.0 } else { 1.0 };
-        let place = |at: Vec3, way: Vec3, palm: Vec3| fist(left, at * Vec3::new(side, 1.0, 1.0), way * Vec3::new(side, 1.0, 1.0), palm);
+        let place =
+            |at: Vec3, way: Vec3, palm: Vec3| fist(left, at * Vec3::new(side, 1.0, 1.0), way * Vec3::new(side, 1.0, 1.0), palm);
         let (done, rests) = self.done();
         match self {
             Self::Hook(_) if rests < 0.1 => match (left, done > 0.0) {
@@ -306,7 +307,11 @@ mod tests {
         for bout in [Bout::Sweep, Bout::Cleave, Bout::Hook, Bout::Slam] {
             for part in [0.0, 4.0] {
                 let (now, rest) = (bout(part).body(1.0), Bout::Rest.body(1.0));
-                assert!((now.0 - rest.0).abs() + (now.1 - rest.1).abs() + (now.2 - rest.2).abs() < 1e-3, "{:?}: {now:?}", bout(part));
+                assert!(
+                    (now.0 - rest.0).abs() + (now.1 - rest.1).abs() + (now.2 - rest.2).abs() < 1e-3,
+                    "{:?}: {now:?}",
+                    bout(part)
+                );
             }
             assert!(!bout(1.5).is_struck() || matches!(bout(1.5), Bout::Slam(_)), "it waits until it is there");
             assert!(bout(3.3).is_struck());

@@ -457,6 +457,16 @@ impl Volley {
                 own.harpoon_windup,
                 own.harpoon_recoil,
             ),
+            // The left trigger is the blow from overhead, without the split that runs on from there.
+            Weapon::Greatsword => (
+                1.0,
+                if few { own.sword_cleave } else { own.sword_damage },
+                own.sword_impact,
+                own.sword_windup + own.sword_reload,
+                Fp::ZERO,
+                own.sword_windup,
+                Fp::ZERO,
+            ),
             // The left trigger sends only a few, and sooner.
             Weapon::Quill if few => (
                 whole(own.quill_few),

@@ -80,6 +80,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Sting => ("STORM", "storm, hold", Color::srgb(0.75, 0.65, 1.0)),
         Weapon::Crescent => ("SWORD", "flying cuts, hold", Color::srgb(1.0, 0.72, 0.4)),
         Weapon::Harpoon => ("HARPOON", "harpoon, hold", Color::srgb(1.0, 0.82, 0.45)),
+        Weapon::Greatsword => ("GREATSWORD", "greatsword", Color::srgb(1.0, 0.5, 0.25)),
         Weapon::Quill => ("NEEDLES", "fan of needles", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
@@ -218,6 +219,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 }
                 Weapon::Quill if slot == Slot::LeftHand => (loaded(state.wait, own.quill_few_reload), color),
                 Weapon::Quill => (loaded(state.wait, own.quill_reload), color),
+                // White from when it is raised until it has struck.
+                Weapon::Greatsword if state.windup > 0 || state.left > 0 => {
+                    (share(seconds(state.windup), own.sword_windup), Color::WHITE)
+                }
+                Weapon::Greatsword => (loaded(state.wait, own.sword_reload), color),
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),

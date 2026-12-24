@@ -372,7 +372,7 @@ impl Scenery<'_> {
 
 /// Turns the columns of steam to the camera and tells their shader how hard they blow.
 pub fn blow(
-    camera: Single<&Transform, With<Camera3d>>,
+    camera: Single<&Transform, crate::voyage::Main>,
     mut columns: Query<(&Column, &mut Transform, &mut MeshTag, &mut Visibility), Without<Camera3d>>,
 ) {
     for (column, mut place, mut tag, mut visibility) in &mut columns {

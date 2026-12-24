@@ -10,6 +10,7 @@ use crate::hud::small;
 use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
+use crate::voyage::Flight;
 use bevy::prelude::*;
 use mech_art::places::gates;
 use mech_sim::{EventKind, Place, Weapon};
@@ -110,7 +111,7 @@ fn play(
     camera: Single<&Transform, With<ChaseCamera>>,
     mut menu: ResMut<Menu>,
     mut finish: ResMut<Finish>,
-    options: Res<Options>,
+    (options, flight): (Res<Options>, Res<Flight>),
 ) {
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
     let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
@@ -151,13 +152,19 @@ fn play(
     if sim.place() == Place::Headlong && until <= PASSING && until + time.delta_secs() > PASSING {
         speakers.play(Play::here(mech_sound::Sound::Passing));
     }
+    // On the way to a fight there is nothing to hear but the engines.
+    let on_the_way = flight.engine().map(|engine| {
+        let mut levels = Levels::default();
+        levels.engines[0] = (engine, None);
+        levels
+    });
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),
         engine_volume: view.engine_volume,
         cue_volume: view.warning_volume,
-        running: controls.playing,
+        running: controls.playing || on_the_way.is_some(),
         slow: finish.slows(),
-        ..director.levels(&sim.world, &ears)
+        ..on_the_way.unwrap_or_else(|| director.levels(&sim.world, &ears))
     });
     speakers.next_frame(sim.world.tick >= options.from);
 }

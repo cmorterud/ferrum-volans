@@ -347,10 +347,10 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, site: Entity, half: f3
             continue;
         }
         let at = Transform::from_translation(((block.min + block.max) / 2.0).with_y(block.min.y));
-        let mesh = scenery.workshop.meshes.add(mesa(size, index as u32 * 7 + 3));
+        let mesh = scenery.workshop.later(move || mesa(size, index as u32 * 7 + 3));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(rock.clone()), at, ChildOf(site)));
     }
-    let desert = scenery.workshop.meshes.add(desert(half));
+    let desert = scenery.workshop.later(move || desert(half));
     commands.spawn((Mesh3d(desert), MeshMaterial3d(rock), NoFrustumCulling, NotShadowCaster, ChildOf(site)));
     let still = Transform::default();
     put(scenery, commands, site, "clamps", still, |_| {});
@@ -596,7 +596,7 @@ fn rise(
     mut suns: Query<(&Light, &mut DirectionalLight, &mut Transform), Without<Left>>,
     mut lamps: Query<&mut SpotLight, With<Light>>,
     mut site: Query<(&mut Transform, &mut Visibility), With<Left>>,
-    mut views: Query<&mut DistanceFog, With<Camera3d>>,
+    mut views: Query<&mut DistanceFog, crate::voyage::Main>,
 ) {
     let Ok((mut ground, mut seen)) = site.single_mut() else { return };
     let height = ascent.height;

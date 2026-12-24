@@ -67,6 +67,7 @@ mod targeting;
 mod tempest;
 mod tour;
 mod view_tuning;
+mod voyage;
 mod wrecks;
 
 use bevy::prelude::*;
@@ -96,6 +97,8 @@ pub struct Options {
     pub hangar: bool,
     /// With `tour`, goes from every fight to every other.
     pub fights: bool,
+    /// With `tour`, shows the way to this fight and how it begins.
+    pub flight: Option<(mech_sim::Place, sim::Fight)>,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -140,7 +143,7 @@ fn usage() -> String {
     [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--breaks] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --fights] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -212,6 +215,11 @@ impl Options {
                 "--film" => options.film = true,
                 "--hangar" => options.hangar = true,
                 "--fights" => options.fights = true,
+                "--flight" => {
+                    let fight = args.next().and_then(|name| sim::Fight::at(&name));
+                    options.flight =
+                        Some(fight.ok_or("--flight needs a mission or an arena, or an arena with -battle after its name")?);
+                }
                 "--no-vsync" => options.no_vsync = true,
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
@@ -261,8 +269,8 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if (options.film || options.hangar || options.fights) && options.tour.is_none() {
-            return Err("--film, --hangar and --fights only work with --tour".into());
+        if (options.film || options.hangar || options.fights || options.flight.is_some()) && options.tour.is_none() {
+            return Err("--film, --hangar, --fights and --flight only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
@@ -351,7 +359,7 @@ fn main() {
             (props::plugin, props_art::plugin),
             (targeting::plugin, battle::plugin, nerve::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
-            (panel::plugin, editor::plugin, menu::plugin, interface::plugin),
+            (panel::plugin, editor::plugin, menu::plugin, interface::plugin, voyage::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
@@ -412,12 +420,19 @@ mod tests {
             "--profile --autotest 30",
             "--film",
             "--fights",
+            "--flight colony",
+            "--tour out --flight nowhere",
+            "--tour out --flight drift-duel",
             "--tour",
             "--tour out --arena colony",
             "--roam --autotest 30",
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
+        let flight = |line: &str| read(line).unwrap().flight.unwrap();
+        assert_eq!(flight("--tour out --flight glacier"), (mech_sim::Place::Glacier, sim::Fight::Duel));
+        assert_eq!(flight("--tour out --flight colony-battle"), (mech_sim::Place::Colony, sim::Fight::BATTLE));
+        assert_eq!(flight("--tour out --flight perigee").0, mech_sim::Place::Gravamen);
         for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {
             assert!(read(&format!("--autotest 1 --no-window {wrong}")).is_err(), "{wrong}");
         }

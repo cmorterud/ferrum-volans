@@ -31,6 +31,7 @@ pub mod sky;
 pub mod slice;
 pub mod surfaces;
 mod swing;
+pub mod voyage;
 
 use bevy::asset::{AssetEventSystems, io::embedded::EmbeddedAssetRegistry};
 use bevy::camera::visibility::VisibilitySystems;
@@ -83,6 +84,7 @@ impl Plugin for ArtPlugin {
             "models/spaceport.glb" "shaders/ascent.wesl"
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
+            "shaders/voyage.wesl"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -115,7 +117,7 @@ impl Plugin for ArtPlugin {
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
         .add_plugins((places::outskirts::plugin, places::fireball::materials))
-        .add_plugins(severed::plugin)
+        .add_plugins((severed::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -138,7 +140,7 @@ impl Plugin for ArtPlugin {
         // full for a frame, with steps that the graphics card has never prepared.
         .add_systems(
             PostUpdate,
-            (shadows::take_over, places::frozen_sea::reflect)
+            (shadows::take_over, places::frozen_sea::reflect, voyage::come_aboard)
                 .chain()
                 .in_set(shadows::TakeOver)
                 .before(AssetEventSystems)

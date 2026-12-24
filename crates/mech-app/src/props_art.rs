@@ -110,7 +110,8 @@ pub fn dress(
             scale: shrink,
         };
         if prop.kind == PropKind::Crust {
-            let mesh = workshop.meshes.add(glacier::plate(size, vec3(prop.solid.middle()).with_y(prop.solid.min.y.to_num())));
+            let at = vec3(prop.solid.middle()).with_y(prop.solid.min.y.to_num());
+            let mesh = workshop.later(move || glacier::plate(size, at));
             let place = Transform { translation: Vec3::NEG_Y * 0.5, scale: size.recip(), ..default() };
             let paint = MeshMaterial3d(thin[0].clone());
             commands.spawn((Detailed, Thin { prop: index, worn: 0 }, place, Mesh3d(mesh), paint, ChildOf(entity)));
@@ -119,9 +120,9 @@ pub fn dress(
         let cover = commands.spawn((Detailed, place, Visibility::default(), ChildOf(entity))).id();
         if is_ice(&sim, prop.kind) {
             let flat = if prop.kind == PropKind::Mast { 0.0 } else { 0.9 };
-            let mesh = ice::berg(shrink.recip(), 300 + index as u32, flat);
-            let face = ice::Face::new(&mesh);
-            commands.spawn((Mesh3d(workshop.meshes.add(mesh)), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
+            let make = move || ice::berg(shrink.recip(), 300 + index as u32, flat);
+            let (mesh, face) = ice::Face::carve(&mut workshop, make);
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(ice.clone()), face, ChildOf(cover)));
             continue;
         }
         // These are in the file of their place: the gate is a part of the fortress there.

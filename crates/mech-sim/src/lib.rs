@@ -27,6 +27,7 @@ mod fan;
 mod fencer;
 mod fixtures;
 mod flares;
+mod fly_in;
 mod gale;
 mod gates;
 mod giant;

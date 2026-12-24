@@ -193,7 +193,7 @@ fn stream(
     time: Res<Time>,
     descent: Res<Descent>,
     retros: Res<Retros>,
-    views: Query<&Transform, (With<Camera3d>, Without<Near>)>,
+    views: Query<&Transform, (crate::voyage::Main, Without<Near>)>,
     mut fires: Query<(&Near, &mut Transform, &mut MeshTag, &mut Visibility)>,
 ) {
     // The last blast blows all of it away.

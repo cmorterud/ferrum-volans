@@ -29,11 +29,13 @@ use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks;
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::ecs::system::SystemParam;
 use bevy::light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::mesh::MeshTag;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use mech_art::places::reentry::Retros;
+use mech_art::voyage::Piece;
 use mech_art::{
     ArtPlugin,
     blade::Swing,
@@ -99,7 +101,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// What the art calls a place of the simulation's.
-fn art_of(place: mech_sim::Place) -> Place {
+pub fn art_of(place: mech_sim::Place) -> Place {
     match place {
         mech_sim::Place::Colony => Place::Colony,
         mech_sim::Place::Shipfall => Place::Shipfall,
@@ -181,7 +183,8 @@ fn bring_in(
                 commands.run_system_cached(build);
             }
         }
-        (_, Some(_)) => look.shown = Style::Art,
+        (Some(models), Some(_)) if models.is_made() => look.shown = Style::Art,
+        _ => {}
     }
 }
 
@@ -194,6 +197,10 @@ fn build(
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
 ) {
+    // A little in each frame, and then this is asked for again.
+    if !scenery.workshop.foresee_some(&needed(&designs, &sim)) {
+        return;
+    }
     let root = commands.spawn((Transform::default(), Visibility::default())).id();
     commands.insert_resource(Root(root));
     let place = art_of(sim.place());
@@ -338,7 +345,7 @@ fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
 
 /// Puts together the body of a mech that hasn't had one.
 fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
-    let body = workshop.mech(commands, root, &made.liveries, &made.kit, &made.marks, &made.extras);
+    let body = made.put_up(commands, root, workshop);
     commands.entity(body).insert(made).insert(Drawn {
         mech,
         act: Act::default(),
@@ -352,8 +359,8 @@ fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made:
 
 /// What a drawn mech was put together from.
 #[derive(Component, Clone, PartialEq)]
-struct Made {
-    kit: Kit,
+pub struct Made {
+    pub kit: Kit,
     liveries: [Livery; ZONES],
     marks: Marks,
     extras: Extras,
@@ -366,10 +373,15 @@ impl Made {
         Self { kit: design.kit(), liveries: design.paint.over(SIDES[side]), marks, extras: design.extras }
     }
 
-    fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
+    pub fn of(designs: &Designs, fight: Fight, mech: usize) -> Self {
         let role = fight.role(mech);
         let (kit, liveries) = designs.of(role);
         Self { kit, liveries, marks: designs.marks(role), extras: designs.extras(role) }
+    }
+
+    /// Puts one together under this. Its [`Body`] is on what comes back.
+    pub fn put_up(&self, commands: &mut Commands, root: Entity, workshop: &mut Workshop) -> Entity {
+        workshop.mech(commands, root, &self.liveries, &self.kit, &self.marks, &self.extras)
     }
 }
 
@@ -430,7 +442,7 @@ fn rebuild(
             *fought = None;
             continue;
         }
-        let new = workshop.mech(&mut commands, root.0, &wanted.liveries, &wanted.kit, &wanted.marks, &wanted.extras);
+        let new = wanted.put_up(&mut commands, root.0, &mut workshop);
         let fresh = Drawn { mech: drawn.mech, act: Act::default(), spray: Spray::new(0), posed: false, present: true };
         let (drawn, old) = (std::mem::replace(&mut *drawn, fresh), body.clone());
         commands.entity(new).insert((wanted, drawn));
@@ -1271,29 +1283,38 @@ fn stand(
 /// Says what the engines of each mech burn in.
 fn kindle(sim: Res<Sim>, designs: Res<Designs>, mut bodies: Query<&mut Drawn>) {
     for mut drawn in bodies.iter_mut().filter(|drawn| sim.fight().has(drawn.mech)) {
-        drawn.spray.burns = Burns(designs.paint(sim.fight().role(drawn.mech)).and_then(Paint::flame));
+        drawn.spray.burns = burns(&designs, sim.fight(), drawn.mech);
     }
 }
 
-/// Puts the drawn parts where the joints are, and tells their shaders how they are doing.
-fn place(
-    bodies: Query<(&Drawn, &Body)>,
-    children: Query<&Children>,
-    mut parts: Query<(&mut Transform, &mut Visibility), Without<EngineLight>>,
-    mut tags: Query<&mut MeshTag>,
-    mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>,
-) {
-    for (drawn, body) in &bodies {
+pub fn burns(designs: &Designs, fight: Fight, mech: usize) -> Burns {
+    Burns(designs.paint(fight.role(mech)).and_then(Paint::flame))
+}
+
+/// What is surely no part of a mech, so that it can be moved along with them.
+type OfMechs = (Without<EngineLight>, Without<Piece>, Without<Camera3d>);
+
+/// The drawn parts of mechs, to put them where the joints are and to tell their shaders how they are doing.
+#[derive(SystemParam)]
+pub struct Parts<'w, 's> {
+    children: Query<'w, 's, &'static Children>,
+    parts: Query<'w, 's, (&'static mut Transform, &'static mut Visibility), OfMechs>,
+    tags: Query<'w, 's, &'static mut MeshTag>,
+}
+
+impl Parts<'_, '_> {
+    /// All of one mech, or nothing of it if it isn't `present`.
+    pub fn place(&mut self, body: &Body, present: bool) {
         for (name, part, at) in body.placed() {
-            if let Ok((mut transform, mut visibility)) = parts.get_mut(part) {
-                *transform = if drawn.present { at } else { at.with_scale(Vec3::ZERO) };
+            if let Ok((mut transform, mut visibility)) = self.parts.get_mut(part) {
+                *transform = if present { at } else { at.with_scale(Vec3::ZERO) };
                 // What is tucked away in the armor, or lost, costs nothing.
                 let seen = transform.scale.max_element() > 0.01;
                 visibility.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
             }
             let tag = body.tag(name);
-            for child in children.get(part).into_iter().flatten() {
-                if let Ok(mut shown) = tags.get_mut(*child)
+            for child in self.children.get(part).into_iter().flatten() {
+                if let Ok(mut shown) = self.tags.get_mut(*child)
                     && shown.value != tag
                 {
                     shown.value = tag;
@@ -1301,6 +1322,10 @@ fn place(
             }
         }
     }
+}
+
+fn place(bodies: Query<(&Drawn, &Body)>, mut parts: Parts, mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>) {
+    bodies.iter().for_each(|(drawn, body)| parts.place(body, drawn.present));
     for (light, mut lamp, mut at) in &mut lights {
         let Some((drawn, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
         let [(right, way, _), (left, ..)] = body.exhausts();

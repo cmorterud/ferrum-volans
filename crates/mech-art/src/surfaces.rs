@@ -538,6 +538,7 @@ pub(crate) fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
         "lamp" => lit(Vec3::new(4.5, 3.4, 2.1)),
         "heat" => lit(Vec3::new(6.0, 0.5, 0.12)),
         "sensor" => lit(Vec3::new(0.5, 3.0, 4.0)),
+        "glass_day" => lit(Vec3::new(0.62, 0.8, 0.9)),
         "decal" => StandardMaterial { base_color: Color::linear_rgb(0.8, 0.8, 0.8), ..marking(t) },
         "ship" => surface(&t.hull, Vec3::new(0.2, 0.225, 0.26), 0.7, 0.5),
         "ship_dark" => surface(&t.hull, Vec3::new(0.075, 0.08, 0.09), 0.75, 0.6),

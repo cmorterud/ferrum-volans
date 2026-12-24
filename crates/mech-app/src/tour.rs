@@ -7,6 +7,7 @@
 //! With `--hangar` it only goes through the pages of the hangar.
 //! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
 //! what one place leaves behind must not be taken for a part of the next.
+//! With `--flight NAME` it shows the way to one fight, and how that begins.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -15,6 +16,7 @@ use crate::menu::Menu;
 use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
+use crate::voyage::Flight;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
@@ -203,7 +205,14 @@ struct Tour {
 pub fn plugin(app: &mut App) {
     if app.world().resource::<Options>().tour.is_some() {
         let options = app.world().resource::<Options>();
-        let steps = if options.hangar { hangar() } else { steps() };
+        let steps = match options.flight {
+            Some((place, fight)) => {
+                // Without the list of keys over it.
+                vec![Ready, Press(KeyCode::F1), Rest(0.5), Go(place, fight), Begun, Rest(2.6), Shot("arrived")]
+            }
+            None if options.hangar => hangar(),
+            None => steps(),
+        };
         let mut steps = if options.fights { fights() } else { steps }.into_iter();
         app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
             .add_systems(First, pace)
@@ -223,7 +232,7 @@ fn pace(options: Res<Options>, menu: Res<Menu>, sim: Res<Sim>, mut clock: ResMut
 
 fn walk(
     mut commands: Commands,
-    options: Res<Options>,
+    (options, flight): (Res<Options>, Res<Flight>),
     time: Res<Time<Real>>,
     mut menu: ResMut<Menu>,
     mut sim: ResMut<Sim>,
@@ -246,8 +255,8 @@ fn walk(
         tour.frame += 1;
     }
     // Only what is saved has to be drawn, which is far quicker without a graphics card.
-    let seen = options.film || menu.is_waiting() || matches!(tour.now, Some(Ready | Shot(_) | Card | Page));
-    if camera.is_active != seen {
+    let seen = flight.is_up() || options.film || menu.is_waiting() || matches!(tour.now, Some(Ready | Shot(_) | Card | Page));
+    if !flight.is_up() && camera.is_active != seen {
         camera.is_active = seen;
     }
     if let Some(key) = tour.pressed.take() {

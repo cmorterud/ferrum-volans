@@ -24,7 +24,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Ace, Level, MissionKind, Place};
+use mech_sim::{Ace, Level, MissionKind, Place, Target};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -68,6 +68,8 @@ pub enum Row {
     Rival,
     /// How well the bots play, for a duel and a battle.
     Level,
+    /// What there is to practice on does, on a practice range.
+    Target,
     Go,
     Resume,
     Restart,
@@ -115,11 +117,15 @@ impl Page {
             Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
             Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
+            Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
             Self::Pause if fight.has_levels() => &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
+            Self::Pause if fight == Fight::Practice => {
+                &[Row::Resume, Row::Target, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
+            }
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Starting => &[],
         }
@@ -163,6 +169,7 @@ pub struct Menu {
     pub place: Place,
     pub fight: Fight,
     pub level: Level,
+    pub target: Target,
     /// The ace in the bot's place, for a duel.
     pub rival: Option<Ace>,
     /// What was picked on the other page, while a mission is.
@@ -213,6 +220,7 @@ impl Default for Menu {
             place: Place::default(),
             fight: Fight::default(),
             level: Level::Normal,
+            target: Target::default(),
             rival: None,
             aside: None,
             slot: 0,
@@ -256,11 +264,11 @@ pub fn plugin(app: &mut App) {
         app.init_resource::<Kept>();
         return;
     }
-    let (place, fight, level, ace) = (options.arena, options.fight, options.level, options.ace);
+    let (place, fight, level, target, ace) = (options.arena, options.fight, options.level, options.target, options.ace);
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
-    menu.level = level.unwrap_or(menu.level);
+    (menu.level, menu.target) = (level.unwrap_or(menu.level), target);
     (menu.rival, menu.flies) = (ace, flies);
     if straight {
         menu.open(Page::Starting);
@@ -305,10 +313,11 @@ impl Menu {
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
             Fight::Mission(kind) => rival_of(kind).or_else(|| Some(record.next())),
+            Fight::Practice => None,
             Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
-        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).against(ace, beaten)
+        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).on(self.target).against(ace, beaten)
     }
 
     /// Lets the player at it.
@@ -449,6 +458,11 @@ impl Menu {
         self.cues.push(Sound::Nudge);
     }
 
+    fn next_target(&mut self) {
+        self.target = if self.target == Target::Moves { Target::Stands } else { Target::Moves };
+        self.cues.push(Sound::Nudge);
+    }
+
     fn darken(&mut self, then: Then) {
         self.then = Some(then);
         self.cues.push(if matches!(then, Then::Launch | Then::Play | Then::Restart) { Sound::Go } else { Sound::Pick });
@@ -470,10 +484,10 @@ impl Menu {
             // play.
             Some(Page::Deploy) => {
                 let on = |row: Row| rows.iter().position(|other| *other == row);
-                let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Level))];
+                let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Level)).or(on(Row::Target))];
                 let line = match rows[self.row] {
                     Row::Place => 0,
-                    Row::Rival | Row::Level => 2,
+                    Row::Rival | Row::Level | Row::Target => 2,
                     _ => 1,
                 };
                 let count = lines.iter().flatten().count() as i32;
@@ -526,6 +540,7 @@ impl Menu {
             // By itself, in a battle, it is what a step to the side changes.
             Some(Row::Level) if !self.rows().contains(&Row::Rival) => self.next_level(steps),
             Some(Row::Level) if steps < 0 => self.go_to(row - 1),
+            Some(Row::Target) => self.next_target(),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
                 knobs.turn(settings::ALL[*which].0, steps);
@@ -583,6 +598,7 @@ impl Menu {
                 self.go_to(go.unwrap_or(row));
             }
             Row::Level => self.next_level(1),
+            Row::Target => self.next_target(),
             Row::Go => self.darken(Then::Launch),
             Row::Resume => self.darken(Then::Play),
             Row::Restart => self.darken(Then::Restart),
@@ -679,6 +695,7 @@ fn watch(
             // Straight into it: whatever is still bright covers the change.
             (menu.landed, menu.flying, menu.veil) = (false, false, 0.0);
             sim.set_level(menu.level);
+            sim.set_target(menu.target);
             sim.fly_in();
             menu.play(&mut controls);
         }
@@ -737,10 +754,12 @@ fn pass(
         }
         Then::Play => {
             sim.set_level(menu.level);
+            sim.set_target(menu.target);
             menu.play(&mut controls);
         }
         Then::Restart => {
             sim.set_level(menu.level);
+            sim.set_target(menu.target);
             sim.restart();
             (controls.yaw, controls.pitch, controls.away) = (0.0, 0.0, false);
             menu.play(&mut controls);
@@ -995,10 +1014,10 @@ mod tests {
         play.taps([South, DPadRight]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Deploy), Place::Shipfall));
         assert_eq!(play.sim().place(), Place::Shipfall, "it is there to look at");
-        // Down to the enemy, past the battle to none, on to the mech and to the start.
+        // Down to the enemy, past the battle and the practice range to none, on to the mech and to the start.
         play.taps([DPadDown, DPadRight]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
-        play.tap(DPadRight);
+        play.taps([DPadRight, DPadRight]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Roam));
         play.tap(DPadRight);
         assert_eq!(play.row(), Row::Hangar);
@@ -1103,9 +1122,9 @@ mod tests {
         let mut play = Play::new();
         play.taps([South, DPadDown]);
         assert_eq!((play.row(), play.menu().level), (Row::Enemy, Level::Normal));
-        play.taps([DPadRight, DPadRight, DPadRight]);
+        play.taps([DPadRight; Fight::ALL.len()]);
         assert_eq!(play.row(), Row::Hangar);
-        play.taps([DPadLeft, DPadLeft, DPadLeft]);
+        play.taps([DPadLeft; Fight::ALL.len()]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Duel));
         play.tap(DPadDown);
         assert_eq!((play.row(), play.menu().rival), (Row::Rival, None));
@@ -1145,6 +1164,43 @@ mod tests {
         play.taps([DPadDown, DPadRight, East]);
         assert!(play.is_on() && play.sim().world.level(foe) == Level::Normal);
         assert!(!Page::Deploy.rows(Fight::Roam).contains(&Row::Level), "with nobody there it means nothing");
+    }
+
+    #[test]
+    fn a_practice_range_has_a_target_that_can_be_told_to_stand_and_works_with_everything_switched_off() {
+        let mut play = Play::new();
+        play.taps([South, DPadDown, DPadRight, DPadRight]);
+        assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Practice));
+        play.tap(DPadDown);
+        assert_eq!((play.row(), play.menu().target), (Row::Target, Target::Moves));
+        play.tap(DPadRight);
+        assert_eq!((play.row(), play.menu().target), (Row::Target, Target::Stands));
+        play.taps([DPadUp, Start]);
+        assert!(play.is_on() && play.sim().ace().is_none());
+        let world = &play.sim().world;
+        assert_eq!((world.practice, world.mechs.len()), (Some(Target::Stands), 2));
+        assert!(!world.tuning.rewards_nerve() && !world.tuning.commits() && world.rewards_nerve() && world.commits());
+
+        // In the middle of it, and over a restart.
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadDown, South]);
+        assert_eq!((play.row(), play.menu().target), (Row::Target, Target::Moves));
+        play.tap(East);
+        assert!(play.is_on() && play.sim().world.practice == Some(Target::Moves));
+        play.app.world_mut().resource_mut::<Sim>().set_target(Target::Stands);
+        play.app.world_mut().resource_mut::<Sim>().restart();
+        assert_eq!(play.sim().world.practice, Some(Target::Stands));
+
+        // And nothing of it is left in the next fight.
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South]);
+        play.app.world_mut().resource_mut::<Menu>().launch(Place::default(), Fight::Duel);
+        play.wait(15);
+        let world = &play.sim().world;
+        assert!(play.sim().fight() == Fight::Duel && world.practice.is_none());
+        assert!(!world.rewards_nerve() && !world.commits() && world.level(1) == Level::Normal);
     }
 
     #[test]

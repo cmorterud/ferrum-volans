@@ -9,7 +9,7 @@ use crate::bindings::{Act, Bindings};
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
-use crate::sim::{PLAYER, Shown, Sim};
+use crate::sim::{Fight, PLAYER, Shown, Sim};
 use bevy::prelude::*;
 use mech_sim::{Loadout, Slot};
 
@@ -104,7 +104,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
     commands.spawn((
         keys,
         Piece::Help,
-        Text::new(help(loadout, sim.in_space(), sim.world.tuning.commits(), &bindings)),
+        Text::new(help(loadout, sim.in_space(), sim.world.commits(), &bindings)),
         small(14.0),
         grey,
         corner(auto(), px(14)),
@@ -301,6 +301,7 @@ fn words(
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
             Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
             Piece::Score if sim.alone() => "free roam".to_string(),
+            Piece::Score if sim.fight() == Fight::Practice => format!("practice range: destroyed {}", mech.kills),
             // It has readouts of its own (mission.rs).
             Piece::Score if sim.world.mission.is_some() => String::new(),
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
@@ -309,7 +310,7 @@ fn words(
                 let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
                 format!("you {} : {lost} {who}", mech.kills)
             }
-            Piece::Help => help(&mech.loadout, sim.in_space(), sim.world.tuning.commits(), &bindings),
+            Piece::Help => help(&mech.loadout, sim.in_space(), sim.world.commits(), &bindings),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };

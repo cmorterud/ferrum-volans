@@ -585,6 +585,27 @@ mod tests {
         assert!(struck > 0, "nobody was hit in any of them, so this says little");
     }
 
+    /// Nobody asked for such moves there with a switch, and the nerve fills by itself in the copy too.
+    #[test]
+    fn it_works_on_a_practice_range_as_it_is() {
+        let mut app = duel(0, Place::Colony);
+        app.insert_resource(Sim::new(Place::Colony, Fight::Practice, default(), &[default(); 2]));
+        for round in 0..3 {
+            for _ in 0..70 {
+                hands(&mut app, Vec2::ZERO, default(), false);
+            }
+            for _ in 0..12 {
+                hands(&mut app, Vec2::new(1.0, 0.2), Buttons::RIGHT_HAND, true);
+            }
+            let seen = app.world_mut().resource_mut::<Plan>().seen.take().expect("it is being decided on");
+            for (tick, (at, damage)) in seen.path.iter().enumerate() {
+                hands(&mut app, Vec2::ZERO, default(), false);
+                let player = app.world().resource::<Sim>().player();
+                assert_eq!((vec3(player.position), *damage), (*at, 0.0), "move {round}, tick {tick}");
+            }
+        }
+    }
+
     #[test]
     fn it_goes_by_itself_once_the_time_is_up_and_leaves_time_as_it_was() {
         let mut app = duel(0, Place::Colony);

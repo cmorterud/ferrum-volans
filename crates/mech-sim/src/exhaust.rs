@@ -62,6 +62,9 @@ impl World {
             return;
         }
         for index in 0..self.mechs.len() {
+            if self.is_harmless(index) {
+                continue;
+            }
             let tuning = self.rigs[index].body;
             let Some(exhaust) = self.mechs[index].exhaust(&tuning) else { continue };
             // The kick that a launch or a dash begins with.

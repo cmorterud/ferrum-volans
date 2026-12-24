@@ -625,6 +625,10 @@ tuning! {
         commit_after = "0.3", "0" ..= "3" by "0.05" "s", "COMMIT: how long after that until it does what you press again";
         commit_heat = "85", "0" ..= "95" by "5" "%", "COMMIT: how hot the engines are at the end, at the least";
     }
+    practice {
+        practice_nerve = "1", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your nerve takes to fill by itself";
+        practice_core = "2", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your core does, once what it did is over";
+    }
     bot {
         bot_fights = "1", "0" ..= "1" by "1" "", "0 makes the bot hold its fire";
         bot_moves = "1", "0" ..= "1" by "1" "", "0 makes the bot stand still";

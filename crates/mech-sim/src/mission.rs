@@ -278,7 +278,7 @@ const BREAKAWAY: &[Goal] = &[
         rival: Some(0),
         ..PLAIN
     },
-    Goal { objective: Objective::Sever(1, 5), order: "CUT THROUGH THE NECK ON ALL FOUR SIDES", gap: Some(200), ..PLAIN },
+    Goal { objective: Objective::Sever(1, 5), order: "CUT THE NECK ON ALL FOUR SIDES", gap: Some(200), ..PLAIN },
     Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT THERE", ..PLAIN },
 ];
 

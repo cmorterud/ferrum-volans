@@ -1,7 +1,7 @@
 //! The editor: puts a mech together from parts, weapons and paint while looking at it.
 //!
-//! On the left is what the mech has in each place, and on the right what could go there. Pointing at
-//! a choice tries it on the mech and shows what it would change; picking it keeps it. It works the
+//! It opens on the finished mechs. On the left is what the mech has in each place, and on the right what
+//! could go there. Pointing at a choice tries it on the mech and shows what it would change; picking it keeps it. It works the
 //! same with a mouse, the keys or a gamepad. The menu opens it and gets the screen back afterwards.
 //! A fight that was going on stands still meanwhile, and starts over if
 //! one of the mechs is made of something else afterwards.
@@ -11,6 +11,7 @@ mod palette;
 mod photo;
 mod screen;
 mod stage;
+mod sums;
 
 use crate::controls::Controls;
 use crate::design::{self, Coat, Design, Designs, Garage};
@@ -148,6 +149,10 @@ pub enum Mark {
     Victories,
 }
 
+/// The groups of whole designs besides how heavy they are.
+const SIGNATURE: &str = "Signature";
+const YOURS: &str = "Yours";
+
 /// What a choice does to a design.
 type Changed = Box<dyn Fn(&mut Design)>;
 
@@ -156,11 +161,23 @@ type Changed = Box<dyn Fn(&mut Design)>;
 struct Choice {
     name: String,
     about: String,
+    /// What kind of thing it is, in a word or two.
+    kind: &'static str,
+    /// The groups it is in: the list can show one of them alone.
+    groups: Vec<&'static str>,
     color: Option<Color>,
     emblem: Option<Emblem>,
     gives: Gives,
     /// The mech has it already.
     chosen: bool,
+}
+
+impl Choice {
+    /// One without a color, a picture or a kind.
+    fn new(name: impl Into<String>, about: impl Into<String>, gives: Gives, chosen: bool) -> Self {
+        let (name, about) = (name.into(), about.into());
+        Self { name, about, kind: "", groups: Vec::new(), color: None, emblem: None, gives, chosen }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -189,6 +206,12 @@ pub struct Editor {
     part: Option<Slot>,
     /// The choice that is being tried, while the list on the right is the one in use.
     trying: Option<usize>,
+    /// The one group of choices that is shown, if not all of them are.
+    only: Option<&'static str>,
+    /// Every number is shown, and not only what matters most.
+    full: bool,
+    /// It has been open before, so it opens again where it was left.
+    known: bool,
     /// The name that is being typed.
     typing: Option<String>,
     pose: Pose,
@@ -231,6 +254,10 @@ enum Press {
     Page(usize),
     Row(usize),
     Choice(usize),
+    /// A group of choices, or all of them.
+    Group(Option<&'static str>),
+    /// All the numbers, or only the few.
+    Full,
 }
 
 /// The mouse turns the view only from outside of these.
@@ -277,6 +304,9 @@ impl Editor {
             row: 0,
             part: None,
             trying: None,
+            only: None,
+            full: false,
+            known: false,
             typing: None,
             pose: Pose::default(),
             photo: Photo::default(),
@@ -332,6 +362,15 @@ impl Editor {
         }
     }
 
+    /// Whether what is worked on is how the mech plays: a slot of it, or nothing for all of it at once.
+    pub fn builds(&self) -> Option<Option<Slot>> {
+        match self.row() {
+            Row::Part(slot) => Some(Some(slot)),
+            Row::Design | Row::Fight => Some(None),
+            _ => None,
+        }
+    }
+
     /// Where to look for the marks: which of them, if any are being worked on.
     pub fn mark(&self) -> Option<Mark> {
         match self.row() {
@@ -380,13 +419,14 @@ impl Editor {
     fn turn_page(&mut self, page: usize) {
         if self.page != page {
             self.go_to(0);
-            self.page = page;
+            (self.page, self.only) = (page, None);
         }
     }
 
     fn go_to(&mut self, row: usize) {
         if self.row != row {
             (self.orbit, self.zoom) = (Vec2::ZERO, 1.0);
+            self.only = None;
         }
         self.row = row;
         (self.trying, self.typing) = (None, None);
@@ -399,8 +439,45 @@ impl Editor {
         self.note.clear();
     }
 
-    /// What could go where the list on the left is.
+    /// What could go where the list on the left is, of the group that is picked.
     fn choices(&self, designs: &Designs) -> Vec<Choice> {
+        let mut all = self.all_choices(designs);
+        if let Some(only) = self.only {
+            all.retain(|choice| choice.groups.contains(&only));
+        }
+        all
+    }
+
+    /// The groups that the list can be narrowed down to. None if it is short, or if they all are of one.
+    fn groups(all: &[Choice]) -> Vec<&'static str> {
+        const SHORT: usize = 6;
+        const ORDER: [&str; 11] =
+            ["Light", "Balanced", "Heavy", "Guns", "Energy", "Both hands", "Missiles", "Barrage", "Helpers", SIGNATURE, YOURS];
+        let there = |group: &&str| all.iter().any(|choice| choice.groups.contains(group));
+        let groups: Vec<_> = ORDER.into_iter().filter(there).collect();
+        if all.len() <= SHORT || groups.len() < 2 { Vec::new() } else { groups }
+    }
+
+    /// Shows one group alone, or all of them.
+    fn narrow(&mut self, only: Option<&'static str>, designs: &Designs) {
+        self.only = only;
+        self.note.clear();
+        if self.trying.is_some() {
+            self.start_trying(designs);
+        }
+    }
+
+    /// On to the next group, and after the last one back to all of them.
+    fn next_group(&mut self, designs: &Designs) {
+        let groups = Self::groups(&self.all_choices(designs));
+        let next = match self.only {
+            None => groups.first(),
+            Some(only) => groups.iter().skip_while(|group| **group != only).nth(1),
+        };
+        self.narrow(next.copied(), designs);
+    }
+
+    fn all_choices(&self, designs: &Designs) -> Vec<Choice> {
         let now = &designs.chosen[self.who];
         // All but the name of the design.
         let same = |other: &Design| Design { name: now.name.clone(), ..other.clone() } == *now;
@@ -416,17 +493,10 @@ impl Editor {
         };
         // One of a few kinds of something, or leaving it as it is otherwise.
         let kinds = |own: Option<&'static str>, all: &mut dyn Iterator<Item = (&'static str, &'static str, Changed)>| {
-            let own = own.map(|name| Choice {
-                name: name.into(),
-                about: String::new(),
-                color: None,
-                emblem: None,
-                gives: Gives::Design(Box::new(now.clone())),
-                chosen: true,
-            });
+            let own = own.map(|name| Choice::new(name, "", Gives::Design(Box::new(now.clone())), true));
             let all = all.map(|(name, about, change)| {
                 let (chosen, gives) = but(&*change);
-                Choice { name: self.or_the_rest(name), about: about.into(), color: None, emblem: None, gives, chosen }
+                Choice::new(self.or_the_rest(name), about, gives, chosen)
             });
             own.into_iter().chain(all).collect()
         };
@@ -434,36 +504,46 @@ impl Editor {
         match self.row() {
             Row::Design => {
                 let kept = self.garage.iter().flatten().flatten().cloned();
-                let whose = |design: &Design| if design.is_signature() { "signature" } else { "" };
-                let all = design::built_in().map(|design| (design.clone(), whose(&design))).chain(kept.map(|own| (own, "yours")));
-                all.map(|(design, whose)| {
-                    let name = design.name.clone();
-                    let (chosen, gives) = gives(design);
-                    Choice { name, about: whose.into(), color: None, emblem: None, gives, chosen }
-                })
-                .collect()
+                let whose = |design: &Design| if design.is_signature() { SIGNATURE } else { "" };
+                let all = design::built_in().map(|design| (whose(&design), design)).chain(kept.map(|own| (YOURS, own)));
+                let mut all: Vec<_> = all
+                    .map(|(whose, design)| {
+                        let kind = sums::build(&design.loadout);
+                        let name = design.name.clone();
+                        let (chosen, gives) = gives(design);
+                        Choice { kind, groups: vec![kind, whose], ..Choice::new(name, "", gives, chosen) }
+                    })
+                    .collect();
+                // One that somebody has changed since is none of them, and must not be lost by looking at them.
+                if all.iter().all(|choice| !choice.chosen) {
+                    let kind = sums::build(&now.loadout);
+                    let gives = Gives::Design(Box::new(now.clone()));
+                    all.insert(0, Choice { kind, groups: vec![kind, YOURS], ..Choice::new(now.name.clone(), "", gives, true) });
+                }
+                all
             }
             Row::Part(slot) => slot
                 .choices()
                 .map(|item| {
                     let (chosen, gives) = but(&|design| design.loadout.set(slot, item.id).expect("a choice for this slot"));
-                    Choice { name: item.name.into(), about: item.about.into(), color: None, emblem: None, gives, chosen }
+                    let (kind, group) = (sums::kind(slot, item), sums::group(slot, item));
+                    Choice { kind, groups: vec![group], ..Choice::new(item.name, "", gives, chosen) }
                 })
                 .collect(),
             Row::Where => {
                 let about = |slot: Option<Slot>| match slot {
-                    None => "but for the parts with paint of their own".into(),
-                    Some(_) if *now.paint.at(slot) != Coat::default() => "has paint of its own".into(),
-                    Some(slot) => now.loadout.get(slot).name.into(),
+                    None => "but for the parts with paint of their own",
+                    Some(_) if *now.paint.at(slot) != Coat::default() => "has paint of its own",
+                    Some(slot) => now.loadout.get(slot).name,
                 };
                 let all = std::iter::once(None).chain(design::PAINTED.map(|(slot, _)| Some(slot)));
-                let choice = |slot: Option<Slot>| Choice {
-                    name: slot.map_or("The whole mech", screen::slot_name).into(),
-                    about: about(slot),
-                    color: None,
-                    emblem: None,
-                    gives: Gives::Where(slot),
-                    chosen: slot == self.part,
+                let choice = |slot: Option<Slot>| {
+                    Choice::new(
+                        slot.map_or("The whole mech", screen::slot_name),
+                        about(slot),
+                        Gives::Where(slot),
+                        slot == self.part,
+                    )
                 };
                 all.map(choice).collect()
             }
@@ -477,7 +557,7 @@ impl Editor {
                     .map(|(name, color)| {
                         let (chosen, gives) = but(&|design| *place.place(design.paint.at_mut(part)) = color);
                         let color = color.map(|color| Color::from(color.with_alpha(1.0)));
-                        Choice { name: self.or_the_rest(name), about: String::new(), color, emblem: None, gives, chosen }
+                        Choice { color, ..Choice::new(self.or_the_rest(name), "", gives, chosen) }
                     })
                     .collect()
             }
@@ -520,7 +600,7 @@ impl Editor {
                 all.map(|(name, number)| {
                     let (chosen, gives) = but(&|design| design.marks.number = number);
                     let about = number.map(|number| format!("{number:02}")).unwrap_or_default();
-                    Choice { name: name.into(), about, color: None, emblem: None, gives, chosen }
+                    Choice::new(name, about, gives, chosen)
                 })
                 .collect()
             }
@@ -530,17 +610,10 @@ impl Editor {
                     [("As it comes".into(), None), ("No name".into(), Some(String::new()))].into_iter().chain(known).collect();
                 let own = now.marks.name.clone().filter(|own| all.iter().all(|(_, name)| name.as_ref() != Some(own)));
                 let own = own.map(|own| (own.clone(), Some(own)));
-                let typed = Choice {
-                    name: "Type your own".into(),
-                    about: String::new(),
-                    color: None,
-                    emblem: None,
-                    gives: Gives::Typed,
-                    chosen: false,
-                };
+                let typed = Choice::new("Type your own", "", Gives::Typed, false);
                 let named = all.into_iter().chain(own).map(|(name, painted)| {
                     let (chosen, gives) = but(&|design| design.marks.name.clone_from(&painted));
-                    Choice { name, about: String::new(), color: None, emblem: None, gives, chosen }
+                    Choice::new(name, "", gives, chosen)
                 });
                 std::iter::once(typed).chain(named).collect()
             }
@@ -548,7 +621,7 @@ impl Editor {
                 .iter()
                 .map(|&(name, _, emblem)| {
                     let (chosen, gives) = but(&|design| design.marks.emblem = emblem);
-                    Choice { name: name.into(), about: String::new(), color: None, emblem, gives, chosen }
+                    Choice { emblem, ..Choice::new(name, "", gives, chosen) }
                 })
                 .collect(),
             Row::Spot => kinds(
@@ -568,7 +641,7 @@ impl Editor {
                         let (chosen, gives) =
                             but(&|design| *(if cloth { &mut design.extras.cloth } else { &mut design.marks.ink }) = ink);
                         let color = ink.map(|[r, g, b]| Color::srgb_u8(r, g, b));
-                        Choice { name: name.into(), about: String::new(), color, emblem: None, gives, chosen }
+                        Choice { color, ..Choice::new(name, "", gives, chosen) }
                     })
                     .collect()
             }
@@ -600,14 +673,7 @@ impl Editor {
                 }
             }
             Row::Pose => {
-                let choice = |pose: &Pose| Choice {
-                    name: pose.name().into(),
-                    about: String::new(),
-                    color: None,
-                    emblem: None,
-                    gives: Gives::Pose(*pose),
-                    chosen: *pose == self.pose,
-                };
+                let choice = |pose: &Pose| Choice::new(pose.name(), "", Gives::Pose(*pose), *pose == self.pose);
                 Pose::ALL.iter().map(choice).collect()
             }
             Row::Keep => self
@@ -622,7 +688,7 @@ impl Editor {
                         }
                         Err(why) => (why.clone(), false),
                     };
-                    Choice { name: place_name(place), about, color: None, emblem: None, gives: Gives::Kept(place), chosen }
+                    Choice::new(place_name(place), about, Gives::Kept(place), chosen)
                 })
                 .collect(),
             Row::Picture | Row::Fight => Vec::new(),
@@ -655,7 +721,7 @@ impl Editor {
                 designs.chosen[self.who].name = place_name(place);
                 let own = &designs.chosen[self.who];
                 self.note = match designs.keep_in_garage(place, own) {
-                    Ok(()) => format!("Saved as {}. You find it under Design.", own.name),
+                    Ok(()) => format!("Saved as {}. You find it among the finished mechs.", own.name),
                     Err(why) => why,
                 };
                 self.garage = designs.garage();
@@ -676,6 +742,7 @@ fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Loo
     if !editor.asked {
         return;
     }
+    let first = !editor.known;
     *editor = Editor {
         open: true,
         garage: designs.garage(),
@@ -683,8 +750,14 @@ fn enter(designs: Res<Designs>, mut editor: ResMut<Editor>, mut look: ResMut<Loo
         page: editor.page,
         row: editor.row,
         who: editor.who,
+        full: editor.full,
+        known: true,
         ..Editor::new()
     };
+    // The first time it starts from the finished mechs, which say more about themselves than any part does.
+    if first {
+        editor.start_trying(&designs);
+    }
     // There is nothing to see of a paint, and little of a part, on grey blocks.
     look.wanted = Style::Art;
 }
@@ -737,6 +810,8 @@ fn point(
             editor.pick(choice, &mut designs);
         }
         Some(Press::Choice(choice)) if !editor.dragging => (editor.trying, editor.pointed) = (Some(choice), true),
+        Some(Press::Group(only)) if owed.clicked => editor.narrow(only, &designs),
+        Some(Press::Full) if owed.clicked => editor.full = !editor.full,
         Some(Press::Mech(who)) if owed.clicked => editor.turn_to(who),
         Some(Press::Page(page)) if owed.clicked => editor.turn_page(page),
         Some(Press::Row(row)) if owed.clicked => {
@@ -785,6 +860,10 @@ fn steer(
     let back = hands.tapped(&[KeyCode::Escape, KeyCode::Backspace], &[GamepadButton::East]);
     if hands.tapped(&[KeyCode::KeyQ, KeyCode::KeyE], &[GamepadButton::LeftTrigger, GamepadButton::RightTrigger]) {
         editor.turn_to(1 - editor.who);
+    } else if hands.tapped(&[KeyCode::KeyF], &[GamepadButton::North]) {
+        editor.full = !editor.full;
+    } else if hands.tapped(&[KeyCode::KeyT], &[GamepadButton::West]) {
+        editor.next_group(designs);
     } else if hands.tapped(&[], &[GamepadButton::Start]) || (picks && editor.row() == Row::Fight) {
         leave(editor, designs, &mut sim, &mut controls, &mut look, true);
     } else if hands.tapped(&[KeyCode::Tab], &[]) || (back && editor.trying.is_none()) {
@@ -894,6 +973,7 @@ fn try_on(
         who: editor.who,
         at: (editor.page, editor.row, editor.part),
         trying: editor.trying,
+        showing: (editor.only, editor.full),
         typing: editor.typing.clone(),
         shooting: editor.photo != Photo::None,
         waiting,
@@ -914,6 +994,7 @@ struct Shows {
     who: usize,
     at: (usize, usize, Option<Slot>),
     trying: Option<usize>,
+    showing: (Option<&'static str>, bool),
     typing: Option<String>,
     shooting: bool,
     waiting: bool,
@@ -924,7 +1005,7 @@ struct Shows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::Paint;
+    use crate::design::{PLACES, Paint};
     use mech_art::coats::Pattern;
 
     /// The editor without a window or anything drawn, played with a pad.
@@ -975,6 +1056,10 @@ mod tests {
 
         /// To a row, from wherever the list is.
         fn go(&mut self, row: Row) {
+            // It opens on the finished mechs.
+            if self.editor().trying.is_some() {
+                self.tap(GamepadButton::East);
+            }
             while !self.editor().rows().any(|other| other == row) {
                 self.tap(GamepadButton::DPadLeft);
             }
@@ -1027,6 +1112,55 @@ mod tests {
         play.tap(Start);
         assert!(!play.editor().open && play.editor().fight);
         assert!(armor(&play) > before);
+    }
+
+    #[test]
+    fn it_opens_on_the_finished_mechs_and_none_is_lost_by_looking() {
+        use GamepadButton::{DPadDown, East, North, South, West};
+        let mut play = Play::new("finished");
+        let mut own = Design::find("kestrel").unwrap();
+        (own.name, own.paint.whole.wear) = ("Your own".into(), Some(0.33));
+        play.app.world_mut().resource_mut::<Designs>().chosen[0] = own.clone();
+        play.open();
+        assert_eq!((play.editor().row(), play.editor().trying), (Row::Design, Some(0)));
+        assert_eq!(play.designs().shown(0), &own);
+        play.tap(DPadDown);
+        assert_eq!(play.designs().shown(0).name, "Standard");
+        play.tap(North);
+        assert!(play.editor().full);
+
+        // Only the light ones, and the mech is still what it was once the list is left.
+        play.tap(West);
+        let light = play.editor().choices(play.designs());
+        assert_eq!(play.editor().only, Some("Light"));
+        assert!(light.len() > 1 && light.iter().all(|choice| choice.kind == "Light"));
+        play.tap(East);
+        assert_eq!(play.designs().shown(0), &own);
+        play.go(Row::Part(Slot::Legs));
+        assert_eq!(play.editor().only, None);
+
+        // Once it was open it stays where it was left.
+        play.tap(South);
+        play.tap(East);
+        play.tap(East);
+        assert!(!play.editor().open);
+        play.open();
+        assert_eq!((play.editor().row(), play.editor().trying), (Row::Part(Slot::Legs), None));
+    }
+
+    /// Whichever group is picked, nothing is out of reach, and the longest list still fits.
+    #[test]
+    fn every_choice_is_in_a_group() {
+        let designs = Designs::named(&[None, None]);
+        for row in 0..PAGES[0].1.len() {
+            let all = Editor { row, ..Editor::new() }.all_choices(&designs);
+            let groups = Editor::groups(&all);
+            assert!(all.len() + PLACES <= 32, "{} choices are more than the screen has room for", all.len());
+            if !groups.is_empty() {
+                let lost = all.iter().find(|choice| !choice.groups.iter().any(|group| groups.contains(group)));
+                assert!(lost.is_none(), "{lost:?}");
+            }
+        }
     }
 
     #[test]

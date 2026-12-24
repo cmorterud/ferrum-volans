@@ -28,6 +28,8 @@ struct View {
     pitch: f32,
     distance: f32,
     height: f32,
+    /// How much of the way up it goes to make room for the bars under it.
+    raised: f32,
 }
 
 pub fn plugin(app: &mut App) {
@@ -126,10 +128,12 @@ fn orbit(
         (_, Some(worn)) => beside(worn),
         _ => fitting(editor.slot(), &designs.shown(editor.who).loadout),
     };
+    let raised = if editor.builds().is_some() { 1.0 } else { 0.0 };
     let goal = View {
+        raised,
         yaw: yaw.to_radians() + editor.orbit.x,
         pitch: (pitch.to_radians() + editor.orbit.y).clamp(-STEEPEST, STEEPEST),
-        distance: distance * editor.zoom,
+        distance: distance * editor.zoom * (1.0 + 0.1 * raised),
         height: height + editor.pose().height(),
     };
     // Straight there the first time, and then smoothly.
@@ -138,6 +142,8 @@ fn orbit(
     view.pitch += (goal.pitch - view.pitch) * share;
     view.distance += (goal.distance - view.distance) * share;
     view.height += (goal.height - view.height) * share;
+
+    view.raised += (goal.raised - view.raised) * share;
 
     let middle = stage.at + Vec3::Y * view.height;
     let (sin, cos) = view.yaw.sin_cos();
@@ -149,7 +155,8 @@ fn orbit(
     if editor.photo == Photo::None {
         // The list on the right is wider than the one on the left.
         let aside = place.right() * view.distance * 0.05;
-        place.translation += aside;
+        let under = place.down() * view.distance * 0.055 * view.raised;
+        place.translation += aside + under;
     }
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = LENS.to_radians();

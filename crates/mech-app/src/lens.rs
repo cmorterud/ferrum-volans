@@ -35,7 +35,7 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use mech_art::fx::Fx;
 use mech_art::impacts::{Blast, Impacts};
 
-const SHOCKS: usize = 6;
+const SHOCKS: usize = 2;
 const HEATS: usize = 4;
 const RAYS: usize = 2;
 /// How many times smaller the picture of the rays is, on each side.
@@ -124,11 +124,10 @@ const REACHES: f32 = 62.0;
 
 /// A blast's ring after `age` seconds: how large it is in meters, and how far it bends what is behind it.
 fn ring(blast: &Blast, age: f32) -> Option<(f32, f32)> {
-    let runs = if blast.muzzle { RUNS * 0.6 } else { RUNS };
-    let part = age / runs;
-    let size = blast.power.clamp(0.5, 9.0).sqrt() * if blast.muzzle { 0.4 } else { 1.0 };
+    let part = age / RUNS;
+    let size = blast.power.clamp(0.5, 9.0).sqrt();
     // Out fast, then slowly.
-    (0.0..1.0).contains(&part).then(|| (REACHES * size * (1.0 - (1.0 - part).powi(3)), 3.6 * size * (1.0 - part).powf(1.6)))
+    (0.0..1.0).contains(&part).then(|| (REACHES * size * (1.0 - (1.0 - part).powi(3)), 6.5 * size * (1.0 - part).powf(1.3)))
 }
 
 fn look_through(
@@ -179,13 +178,15 @@ fn bend(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], exhau
     if much <= 0.0 {
         return;
     }
+    // None from guns, and only the two strongest: the ring that says when to dodge has to stand out among them.
     let mut shocks: Vec<Vec4> = blasts
         .iter()
+        .filter(|blast| !blast.muzzle)
         .filter_map(|blast| {
             let (radius, strong) = ring(blast, now - blast.born)?;
             let (place, meter) = eye.sees(blast.at)?;
             // Right in front of the camera it would bend everything.
-            Some(place.extend(radius * meter).extend((strong * meter * 0.5).min(0.02) * much))
+            Some(place.extend(radius * meter).extend((strong * meter * 0.5).min(0.032) * much))
         })
         .filter(|shock| shock.w > 0.0008 && shock.z < 3.0)
         .collect();

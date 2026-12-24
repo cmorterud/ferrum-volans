@@ -7,7 +7,7 @@ import bevy_render::view::View;
 import bevy_render::maths::powsafe;
 
 struct Lens {
-    shocks: array<vec4<f32>, 6>,
+    shocks: array<vec4<f32>, 2>,
     heats: array<vec4<f32>, 4>,
     rays: array<vec4<f32>, 2>,
     colors: array<vec4<f32>, 2>,
@@ -84,7 +84,7 @@ fn rays(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 }
 
 @if(!RAYS)
-// How far a ring of pressed air and the air over hot engines push the picture aside, and how much light the ring gathers.
+// How far a ring of pressed air and the air over hot engines push the picture aside, and how much brighter it is there.
 fn bent(place: vec2<f32>) -> vec3<f32> {
     let tall = vec2(lens.view.z, 1.0);
     var off = vec3(0.0);
@@ -92,11 +92,16 @@ fn bent(place: vec2<f32>) -> vec3<f32> {
         let shock = lens.shocks[i];
         let away = (place - shock.xy) * tall;
         let far = length(away);
-        let thick = 0.13 * shock.z + 0.01;
+        let thick = 0.1 * shock.z + 0.012;
         // From 1 at the front to 0 behind it, and at once to nothing ahead of it.
         let behind = (shock.z - far) / thick;
-        let in_it = smoothstep(-0.12, 0.05, behind) * (1.0 - smoothstep(0.05, 1.0, behind));
-        off += vec3(-away / max(far, 0.001) / tall * shock.w * in_it, in_it * in_it * min(shock.w * 9.0, 0.35));
+        let in_it = smoothstep(-0.1, 0.05, behind) * (1.0 - smoothstep(0.05, 1.0, behind));
+        // The front gathers light in a thin line, and the thin air behind it is darker. Bent alone it can hardly be seen
+        // where there is little to bend, as in front of the sky.
+        let line = smoothstep(-0.1, 0.03, behind) * (1.0 - smoothstep(0.06, 0.3, behind));
+        let dark = smoothstep(0.2, 0.5, behind) * (1.0 - smoothstep(0.6, 1.6, behind));
+        let strong = min(shock.w * 45.0, 1.0);
+        off += vec3(-away / max(far, 0.001) / tall * shock.w * in_it, (0.55 * line - 0.3 * dark) * strong);
     }
     let time = lens.view.w;
     for (var i = 0u; i < lens.count.y; i++) {
@@ -163,7 +168,7 @@ fn finish(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             light = vec4(sum / f32(STEPS), light.a);
         }
     }
-    light = vec4(light.rgb * (1.0 + gathered), light.a);
+    light = vec4(light.rgb * max(1.0 + gathered, 0.4) + max(gathered, 0.0) * 0.05, light.a);
     if lens.count.z > 0u {
         light += vec4(textureSampleLevel(rays_picture, smooth_sampler, in.uv, 0.0).rgb, 0.0);
     }

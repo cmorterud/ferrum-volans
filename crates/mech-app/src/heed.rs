@@ -59,32 +59,36 @@ mod tests {
     use crate::sim::Fight;
     use mech_sim::Input;
 
-    fn after(fight: Fight, ticks: u32) -> (App, Vec<(u32, bool, Team)>) {
+    /// One fight, and how bright its shots are at each of these moments, as if each was the first.
+    fn at(fight: Fight, moments: impl Iterator<Item = u32>, mut each: impl FnMut(&App, Vec<(u32, bool, Team)>)) {
         let mut app = App::new();
-        app.init_resource::<Time>().init_resource::<Heed>().add_systems(Update, look);
-        let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
-        for _ in 0..ticks {
-            let mut inputs = vec![Input::default()];
-            let world = &sim.world;
-            inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(world, index + 1)));
-            sim.world.step(&inputs);
+        app.init_resource::<Time>().add_systems(Update, look);
+        app.insert_resource(Sim::new(default(), fight, default(), &[default(); 2]));
+        for moment in moments {
+            let mut sim = app.world_mut().resource_mut::<Sim>();
+            let sim = &mut *sim;
+            while sim.world.tick < moment {
+                let mut inputs = vec![Input::default()];
+                let world = &sim.world;
+                inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(world, index + 1)));
+                sim.world.step(&inputs);
+            }
+            let shots = sim.world.projectiles.iter();
+            let shots = shots.map(|shot| (shot.id, sim.world.on_course(shot, PLAYER).is_some(), sim.team(shot.owner.into())));
+            let shots = shots.collect();
+            app.insert_resource(Heed::default());
+            app.update();
+            each(&app, shots);
         }
-        let shots = &sim.world.projectiles;
-        let shots = shots.iter().map(|shot| (shot.id, sim.world.on_course(shot, PLAYER).is_some(), sim.team(shot.owner.into())));
-        let shots = shots.collect();
-        app.insert_resource(sim);
-        app.update();
-        (app, shots)
     }
 
     #[test]
     fn what_will_hit_is_bright_and_what_is_for_others_is_dim() {
         let mut seen = [0; 3];
-        // It takes a while until anybody in a battle turns on the player.
-        for ticks in (600..3_000).step_by(100) {
-            let (app, shots) = after(Fight::BATTLE, ticks);
+        // Often, because few shots in a battle are for the player.
+        at(Fight::BATTLE, (300..3_600).step_by(10), |app, shots| {
             if !app.world().resource::<Sim>().player().alive() {
-                continue;
+                return;
             }
             for (id, hits, team) in shots {
                 let bright = app.world().resource::<Heed>().of(id);
@@ -96,18 +100,17 @@ mod tests {
                 assert_eq!(bright, wants, "{team:?}, {hits}");
                 seen[which] += 1;
             }
-        }
+        });
         assert!(seen.iter().all(|count| *count > 3), "{seen:?}");
     }
 
     #[test]
     fn a_duel_looks_as_it_always_did() {
         let mut seen = 0;
-        for ticks in (200..900).step_by(100) {
-            let (app, shots) = after(Fight::Duel, ticks);
+        at(Fight::Duel, (200..900).step_by(100), |app, shots| {
             seen += shots.len();
             assert!(shots.iter().all(|(id, ..)| app.world().resource::<Heed>().of(*id) == 1.0));
-        }
+        });
         assert!(seen > 5, "{seen}");
     }
 }

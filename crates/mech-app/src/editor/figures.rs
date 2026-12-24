@@ -173,7 +173,7 @@ const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
         |rig, _| rig.body.burn_turn.to_num(),
     ),
     (("Brakes", "m/s2", 0, Better::More), felt("Brakes", 0.3, "stops short", "long stops"), |rig, _| {
-        (rig.body.ground_brake * rig.body.stop_brake / 100).to_num()
+        rig.body.ground_brake.to_num::<f32>() * rig.body.stop_brake.to_num::<f32>() / 100.0
     }),
     // What parts that move add once they have.
     (("Boost speed, hot", "m/s", 0, Better::More), felt("Speed", 0.07, "fast when hot", "slow when hot"), |rig, _| {
@@ -190,7 +190,7 @@ const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
         |rig, _| rig.body.shield_takes.to_num(),
     ),
     (("Lock range, aim held", "m", 0, Better::More), felt("Range", 0.2, "sees far when it aims", "short-sighted"), |rig, _| {
-        (rig.body.lock_range * rig.body.visor_range / 100).to_num()
+        rig.body.lock_range.to_num::<f32>() * rig.body.visor_range.to_num::<f32>() / 100.0
     }),
     (("Lock range", "m", 0, Better::More), felt("Range", 0.12, "sees far", "short-sighted"), |rig, _| {
         rig.body.lock_range.to_num()

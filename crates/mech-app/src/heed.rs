@@ -80,7 +80,8 @@ mod tests {
     #[test]
     fn what_will_hit_is_bright_and_what_is_for_others_is_dim() {
         let mut seen = [0; 3];
-        for ticks in (300..1_500).step_by(60) {
+        // It takes a while until anybody in a battle turns on the player.
+        for ticks in (600..3_000).step_by(100) {
             let (app, shots) = after(Fight::BATTLE, ticks);
             if !app.world().resource::<Sim>().player().alive() {
                 continue;

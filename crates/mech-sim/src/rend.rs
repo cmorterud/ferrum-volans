@@ -344,7 +344,7 @@ impl World {
     }
 
     /// What a hit on this mech comes to here, and how much armor it can't cost it yet: the rival holds out until the arm
-    /// is free, because it is on the wreck that this ends.
+    /// is free, and then until two pieces of it are gone, because it is on a wreck that goes to pieces that this ends.
     pub(crate) fn on_the_station(&self, victim: usize, damage: Fp) -> Option<(Fp, Fp)> {
         let rend = self.rend()?;
         let tuning = &self.tuning;
@@ -354,7 +354,13 @@ impl World {
             (0, Some(_)) => tuning.wreck_player,
             (_, Some(_)) => tuning.wreck_rival,
         };
-        let spared = if victim == 0 || rend.parted.is_some() { Fp::ZERO } else { self.tuning.station_spares };
+        let spared = match (victim, rend.parted, rend.gone) {
+            (0, ..) => Fp::ZERO,
+            (_, None, _) => tuning.station_spares,
+            (.., 0) => tuning.wreck_spares,
+            (.., 1) => tuning.wreck_spares / 2,
+            _ => Fp::ZERO,
+        };
         let kept = mul(self.rigs[victim].body.armor_max, spared / 100);
         Some((mul(damage, share / 100), kept.min(self.mechs[victim].armor)))
     }

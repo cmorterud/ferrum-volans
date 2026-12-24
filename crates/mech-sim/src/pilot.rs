@@ -29,6 +29,8 @@ pub struct Pilot {
     climbs: bool,
     /// Never gets out of the way, to see what comes of that.
     pub stubborn: bool,
+    /// What it starts from. Not everybody begins at the same side of something.
+    seed: u32,
 }
 
 /// How often it changes its mind.
@@ -40,7 +42,17 @@ const ON_IT: Fp = fp_int(13);
 
 impl Pilot {
     pub fn new(seed: u32) -> Self {
-        Self { bot: Bot::new(seed, 0), yaw: 0, pitch: 0, course: (0, 0), looks_in: 0, slides: 0, climbs: false, stubborn: false }
+        Self {
+            bot: Bot::new(seed, 0),
+            yaw: 0,
+            pitch: 0,
+            course: (0, 0),
+            looks_in: 0,
+            slides: 0,
+            climbs: false,
+            stubborn: false,
+            seed,
+        }
     }
 
     pub fn think(&mut self, world: &World) -> Input {
@@ -391,7 +403,13 @@ impl Pilot {
         let (seam, ahead) = match chosen {
             Some(seam) => (seam, self.course.1 > 0),
             None => {
-                let open = (first..end).filter(|seam| !rend.is_through(*seam)).flat_map(|seam| [(seam, true), (seam, false)]);
+                // Which side of the neck it begins at is up to it.
+                let fresh = end - first > 1 && (first..end).all(|seam| rend.cut[seam] == 0);
+                let own = first + self.seed as usize / 2 % (end - first);
+                let open = (first..end)
+                    .filter(|seam| !fresh || *seam == own)
+                    .filter(|seam| !rend.is_through(*seam))
+                    .flat_map(|seam| [(seam, true), (seam, false)]);
                 let far = |&(seam, ahead): &(usize, bool)| (seams[seam].way_in(ahead).0 - at).length();
                 let Some(next) = open.min_by_key(far) else { return still };
                 self.slides = 0;
@@ -403,7 +421,7 @@ impl Pilot {
         let gap = from - at;
         if self.slides == 0 {
             let slow = seam == 0 || mech.velocity.length() < 40;
-            if gap.length() < NEAR && slow && mech.energy > world.tuning_of(0).energy_max * 2 / 3 {
+            if gap.length() < NEAR && slow && mech.energy > world.tuning_of(0).energy_max / 2 {
                 self.slides = 1;
             } else if gap.length() < NEAR {
                 return still;

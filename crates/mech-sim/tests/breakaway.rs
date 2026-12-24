@@ -67,9 +67,9 @@ fn play(mut world: World, seed: u32) -> (Run, World) {
                 }
                 EventKind::CutThrough { .. } => run.lines.push(now),
                 EventKind::Blasted { .. } if event.mech == 0 && run.goals.len() == 2 => run.caught += 1,
-                EventKind::Hit { weapon: Weapon::Blade, .. } => run.hits[usize::from(event.mech).min(1)] += 1,
-                EventKind::Blocked { .. } => run.blocked[usize::from(event.mech).min(1)] += 1,
-                EventKind::BladeSwung { .. } => run.strikes[usize::from(event.mech).min(1)] += 1,
+                EventKind::Hit { weapon: Weapon::Blade, .. } => run.hits[event.mech.min(1)] += 1,
+                EventKind::Blocked { .. } => run.blocked[event.mech.min(1)] += 1,
+                EventKind::BladeSwung { .. } => run.strikes[event.mech.min(1)] += 1,
                 _ => {}
             }
         }

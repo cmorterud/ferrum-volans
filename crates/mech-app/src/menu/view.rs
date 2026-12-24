@@ -157,7 +157,7 @@ pub fn showing(place: Place) -> Showing {
         },
         Place::Halyard => Showing {
             name: "The Halyard",
-            about: "One arm of a space station, two kilometres of it, over the night side of a planet.",
+            about: "One arm of a space station, almost four kilometres of it, over the night side of a planet.",
             from: Vec3::new(-620.0, 1_960.0, 1_760.0),
             to: Vec3::new(-60.0, 1_470.0, -120.0),
             picture: include_bytes!("../../assets/places/halyard.jpg"),

@@ -206,6 +206,16 @@ fn extent(world: &World, section: usize) -> (Vec3, Vec3) {
     ((min + max) / 2.0, (max - min) / 2.0)
 }
 
+/// Whether what stands here still has the station under it.
+pub fn carries(rending: &Rending, world: &World, at: Vec3) -> bool {
+    let under = |section: &usize| {
+        let (middle, half) = extent(world, *section);
+        (at - middle).xz().abs().cmple(half.xz()).all()
+    };
+    let gone = |section: usize| rending.gone.get(section).is_some_and(Option::is_some);
+    world.rend().is_none() || (0..world.sections().len()).filter(under).any(|section| !gone(section))
+}
+
 /// How hard something shakes the view of whoever is at this place.
 pub fn shakes(world: &World, event: &EventKind, at: Vec3) -> f32 {
     match event {
@@ -534,14 +544,20 @@ mod tests {
 
     fn follow(seed: u32) -> String {
         let fight = Fight::Mission(MissionKind::Breakaway);
-        let mut sim = Sim::new(Place::Halyard, fight, default(), &[default(); 2]).against(None, 0);
+        let tuning = crate::nerve::tuning(false);
+        let mut sim = Sim::new(Place::Halyard, fight, tuning, &[default(); 2]).against(None, 0);
         let (mut pilot, mut goals) = (mech_sim::Pilot::new(seed), Vec::new());
         while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
             let mut inputs = vec![pilot.think(&sim.world)];
-            inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+            if sim.watching().is_some() {
+                let still = |mech: &mech_sim::Mech| mech_sim::Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
+                inputs = sim.world.mechs.iter().map(still).collect();
+            } else {
+                inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+            }
             sim.world.step(&inputs);
             if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
-                goals.push(sim.world.tick);
+                goals.push((sim.world.tick, sim.world.mechs[0].armor.to_num::<i32>()));
             }
         }
         format!("{seed}: {:?} at {}, goals at {goals:?}", sim.world.mission.as_ref().unwrap().outcome, sim.world.tick)

@@ -920,28 +920,25 @@ pub fn block(min: Vec3, max: Vec3) -> Vec<Plane> {
 }
 
 /// An uneven lump round a box, for a blast to tear out. `half` is half its size, along the world's axes.
+///
+/// Its top and its bottom come first, then its other sides, and its edges and corners last: each cut goes through all
+/// that the ones before it left, and this way that is soon not much.
 pub fn lump(at: Vec3, half: Vec3, dice: &mut crate::fx::Dice) -> Vec<Plane> {
-    let mut sides = Vec::new();
-    for x in -1..=1i32 {
-        for y in -1..=1i32 {
-            for z in -1..=1i32 {
-                let count = x.abs() + y.abs() + z.abs();
-                if count == 0 {
-                    continue;
-                }
-                let way = Vec3::new(x as f32, y as f32, z as f32);
-                // A side of the box as it is, an edge or a corner knocked off, and none of them straight.
-                let far = match count {
-                    1 => dice.range(0.98, 1.1),
-                    2 => dice.range(0.72, 0.86) * 2.0,
-                    _ => dice.range(0.62, 0.8) * 3.0,
-                };
-                let out = way / half;
-                let far = far / out.length();
-                let out = (out.normalize() + dice.ball() * 0.16).normalize();
-                sides.push(Plane::new(at + out * far, out));
-            }
-        }
+    let part = |index: i32| Vec3::new((index / 9 - 1) as f32, (index % 3 - 1) as f32, (index / 3 % 3 - 1) as f32);
+    let mut ways: Vec<Vec3> = (0..27).map(part).filter(|way| *way != Vec3::ZERO).collect();
+    ways.sort_by_key(|way| (way.length_squared() as u32, way.y == 0.0));
+    let mut sides = Vec::with_capacity(ways.len());
+    for way in ways {
+        // A side of the box as it is, an edge or a corner knocked off, and none of them straight.
+        let far = match way.length_squared() as u32 {
+            1 => dice.range(0.98, 1.1),
+            2 => dice.range(0.72, 0.86) * 2.0,
+            _ => dice.range(0.62, 0.8) * 3.0,
+        };
+        let out = way / half;
+        let far = far / out.length();
+        let out = (out.normalize() + dice.ball() * 0.16).normalize();
+        sides.push(Plane::new(at + out * far, out));
     }
     sides
 }

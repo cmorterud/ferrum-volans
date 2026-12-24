@@ -147,7 +147,7 @@ fn raise_dust(
                 dust.slam(&mut fx, min, max);
                 for share in [0.15, 0.5, 0.85] {
                     let at = min.lerp(max, share).with_y(min.y + 4.0);
-                    dust.debris(&mut fx, &mut loose, at, 7, 42.0, 3.4);
+                    dust.debris(&fx, &mut loose, at, 7, 42.0, 3.4);
                 }
             }
             _ => {}

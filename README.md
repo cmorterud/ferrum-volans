@@ -229,6 +229,15 @@ What is coloured breaks, and stays broken until a restart:
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
 
+On the colony the **buildings** break as well. The ground never does.
+
+- What a full mech fires into one spot of a wall adds up, until it blows a **hole**. Shells, mortars, beam cannons and
+  coil guns need a hit or two, rifles and missiles a few volleys. Shots go through a hole, and so do you if it is large enough.
+- A building that has lost what held it up **comes down**. A mast or a tower topples away from the shot that did it, a
+  gate or a bridge swings down from its last leg. Whoever is under it takes a heavy hit, and so does whatever stood there.
+- There are at most 60 holes in a fight, and light mechs make none. The section `walls` in [F2](#tune-it) has how much a wall takes
+  and how hard a building lands: `wall_armor` and `crush_damage` are the two to begin with.
+
 ## Battles
 
 `cargo run --release -- --battle` skips the menu and starts one. There are three full mechs and fifteen light ones on
@@ -527,6 +536,8 @@ cargo run --release -- --autotest 30 --no-vsync
 `--from 3000` leaves out what comes before that tick.
 `--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
+`--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
+hold in any other scripted run.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 

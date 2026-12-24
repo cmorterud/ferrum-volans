@@ -409,14 +409,15 @@ mod tests {
         for id in ["standard", "gatekeeper", "gunsmith", "portcrane", "hermit"] {
             let design = std::fs::read_to_string(format!("{}/../../designs/{id}.toml", env!("CARGO_MANIFEST_DIR"))).unwrap();
             let design = crate::design::Design::read(&design).unwrap();
-            let mut world = World::with_loadouts(mech_sim::Arena::colony(), default(), &[design.loadout]);
-            world.ruins.breaks = true;
+            let tuning = mech_sim::Tuning { bot_fights: mech_sim::Fp::ZERO, bot_moves: mech_sim::Fp::ZERO, ..default() };
+            let mut sim = Sim::new(mech_sim::Place::Colony, default(), tuning, &[design.loadout, default()]);
+            sim.world.ruins.breaks = true;
             let mut controls = Controls { wrecks: Some(default()), ..Controls::new(true, false) };
             print!("{id}:");
             for tick in 0..5400 {
-                let input = controls.take(&world);
-                world.step(&[input]);
-                for event in &world.events {
+                let inputs = [controls.take(&sim.world), sim.bots[0].think(&sim.world, 1)];
+                sim.world.step(&inputs);
+                for event in &sim.world.events {
                     match event.kind {
                         mech_sim::EventKind::WallFalls { .. } => print!(" FALLS {tick}"),
                         mech_sim::EventKind::WallBroken { .. } => print!(" {tick}"),
@@ -424,7 +425,7 @@ mod tests {
                     }
                 }
             }
-            println!(", at {:?} on {:?}", world.mechs[0].position, controls.wrecks);
+            println!(", on {:?}", controls.wrecks);
         }
     }
 

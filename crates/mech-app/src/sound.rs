@@ -7,6 +7,7 @@ use crate::camera::ChaseCamera;
 use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::finish::Finish;
+use crate::hewn::Hewn;
 use crate::hud::small;
 use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
@@ -113,7 +114,9 @@ fn play(
     mut menu: ResMut<Menu>,
     (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     (options, flight): (Res<Options>, Res<Flight>),
+    mut hewn: ResMut<Hewn>,
 ) {
+    let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
     let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
         happened.clear();
@@ -147,6 +150,11 @@ fn play(
         speakers.play(Play::here(sound));
     }
     cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
+    for (at, level) in landed {
+        let off = at - camera.translation;
+        let off = [camera.right(), camera.up(), camera.back()].map(|way| off.dot(*way));
+        speakers.play(Play::at(mech_sound::Sound::Crash, off).level(level).pitch(0.75));
+    }
     director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
     // A gate is heard before it goes over.
     let until = gates::until_next(time.elapsed_secs_wrapped());

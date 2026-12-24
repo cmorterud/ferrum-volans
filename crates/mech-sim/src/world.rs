@@ -384,11 +384,13 @@ pub enum EventKind {
         at: Vec3Fp,
     },
     /// This mech broke a prop, by shooting it, running into it or setting off something near it.
-    /// `at` is the middle of the prop and `way` the velocity of what broke it.
+    /// `at` is the middle of the prop and `way` the velocity of what broke it. If it was `cut`, the mech's blade went
+    /// through it or through what it stood on, and it comes down in two pieces or as a whole.
     PropBroken {
         prop: usize,
         at: Vec3Fp,
         way: Vec3Fp,
+        cut: bool,
     },
     /// This mech blasted a hole into a building. `way` is the way that it went in.
     WallBroken {
@@ -580,7 +582,7 @@ impl World {
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         for (prop, way, by) in smashed {
-            self.break_prop(prop, way, by);
+            self.run_through(prop, way, by);
         }
         self.get_away();
         self.blow_back();

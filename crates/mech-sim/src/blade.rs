@@ -368,6 +368,7 @@ impl World {
                 // What stands in front of it breaks. Its reach is that of the blade and not of a blast.
                 let ahead = Vec3Fp::ZERO.with_flat(forward(mech.body_yaw).scaled(tuning.sweep_reach / 2));
                 let at = mech.middle() + ahead;
+                self.cut_props(index, strike);
                 self.blast_props(at, tuning.sweep_reach / 2 + fp_int(4), tuning.sweep_damage * 2, index, None);
                 self.mechs[index].blade.way = self.way_in(index).map_or(Vec3Fp::ZERO, |(way, _)| way);
                 self.step_in(index);
@@ -451,6 +452,7 @@ impl World {
 
     /// Whom the blade goes into in this tick.
     fn cut(&mut self, index: usize, strike: Strike, before: &[Vec3Fp]) {
+        self.cut_props(index, strike);
         let tuning = self.rigs[index].body;
         let (reach, damage, impact, push, arc) = match strike {
             Strike::Lunge => (
@@ -511,6 +513,31 @@ impl World {
                     mech.blade.end_strike();
                     return;
                 }
+            }
+        }
+    }
+
+    /// Everything that the blade gets to and goes through.
+    fn cut_props(&mut self, index: usize, strike: Strike) {
+        let tuning = self.rigs[index].body;
+        let mech = &self.mechs[index];
+        let (middle, facing) = (mech.middle(), forward(mech.body_yaw));
+        let (reach, arc, way) = match strike {
+            Strike::Lunge => (LUNGE_CUTS + fp_int(6), fp_int(200), mech.velocity),
+            Strike::Sweep => (tuning.sweep_reach, tuning.sweep_arc, Vec3Fp::ZERO.with_flat(facing.scaled(fp_int(40)))),
+        };
+        let (edge, _) = cos_sin(crate::combat::degrees(arc / 2) as u16);
+        for prop in 0..self.props.len() {
+            if self.props[prop].broken || !self.arena.props()[prop].kind.is_cut() {
+                continue;
+            }
+            let gap = self.arena.props()[prop].solid.closest(middle) - middle;
+            // By the axes first, because the square of a long way off would not fit.
+            if gap.x.abs().max(gap.y.abs()).max(gap.z.abs()) >= reach || gap.length() >= reach {
+                continue;
+            }
+            if gap.flat().length() < ALL_ROUND || gap.flat().normalized().dot(facing) >= edge {
+                self.take_down(prop, way, index, true);
             }
         }
     }

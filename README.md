@@ -144,6 +144,9 @@ breathe, and half a second later the blade catches fire.
   it, and whoever hits nothing is left sliding for a moment.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
+- **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
+  way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
+  float apart. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
@@ -258,6 +261,8 @@ What is coloured breaks, and stays broken until a restart:
   shoot them. Take out the bottom of a stack and the rest comes down. A laser bolt goes on through.
 - **Fuel tanks** (red) explode and set each other off. The blast hurts everybody near it, you included.
 - **Low walls** (yellow) are cover. Two bolts or a barrage bring one down, and so does a mech on its afterburner.
+
+One stroke of the [firebrand](#the-firebrand) goes through any of them.
 
 On the colony the **buildings** break as well. The ground never does.
 
@@ -596,6 +601,7 @@ cargo run --release -- --autotest 30 --no-vsync
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
 hold in any other scripted run.
+`--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
 
@@ -662,7 +668,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   their way round the wrecks. A block that lies at an angle belongs to a `Hulk` (`mech-sim/src/hulks.rs`). `mech-app/src/wrecks.rs`
   has the same for the camera and for what hits leave behind.
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
-  gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them.
+  gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them. What a blade cuts
+  is drawn by `mech-app/src/hewn.rs`: it cuts the model itself where the blade went, on other threads, at most ten at once.
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat. `World::set_level` says how well it
   plays (`mech-sim/src/level.rs`): the numbers of the lower levels are the `[levels]` part of the tuning, and hard has none, so
   the known checksums are those of a hard bot.

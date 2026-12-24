@@ -318,7 +318,7 @@ fn walk(
             for (prop, (state, what)) in world.props.iter_mut().zip(world.arena.props()).enumerate() {
                 if !state.broken && what.kind != PropKind::Section {
                     state.broken = true;
-                    let kind = EventKind::PropBroken { prop, at: what.solid.middle(), way: Vec3Fp::ZERO };
+                    let kind = EventKind::PropBroken { prop, at: what.solid.middle(), way: Vec3Fp::ZERO, cut: false };
                     happened.write(Happened(Event { mech: 0, kind }));
                 }
             }

@@ -71,6 +71,11 @@ impl PropKind {
         }
     }
 
+    /// Whether one stroke of a blade goes all the way through it.
+    pub fn is_cut(self) -> bool {
+        matches!(self, Self::Cargo | Self::Tank | Self::Mast | Self::Barrier | Self::Girder)
+    }
+
     /// How fast a mech has to run into it to go through it.
     pub fn smash_speed(self, tuning: &Tuning) -> Fp {
         match self {
@@ -175,15 +180,28 @@ impl World {
     }
 
     pub(crate) fn break_prop(&mut self, prop: usize, way: Vec3Fp, by: usize) {
+        self.take_down(prop, way, by, false);
+    }
+
+    /// A mech at speed went through it. In a lunge its blade got there first.
+    pub(crate) fn run_through(&mut self, prop: usize, way: Vec3Fp, by: usize) {
+        let cut = self.mechs[by].blade.lunging() && self.arena.props()[prop].kind.is_cut();
+        self.take_down(prop, way, by, cut);
+    }
+
+    /// If it was `cut` then by a blade.
+    pub(crate) fn take_down(&mut self, prop: usize, way: Vec3Fp, by: usize, cut: bool) {
         self.props[prop].broken = true;
         let arena = self.arena.clone();
         let Prop { kind, solid } = arena.props()[prop];
         let at = solid.middle();
-        self.tell(by, EventKind::PropBroken { prop, at, way });
+        // Fuel doesn't fall in two.
+        let cut = cut && kind != PropKind::Tank;
+        self.tell(by, EventKind::PropBroken { prop, at, way, cut });
         // What stood on it comes down as well.
         for (index, above) in arena.props().iter().enumerate() {
             if !self.props[index].broken && above.solid.min.y == solid.max.y && above.solid.overlaps_from_above(&solid) {
-                self.break_prop(index, way.scaled(Fp::lit("0.5")), by);
+                self.take_down(index, way.scaled(Fp::lit("0.5")), by, cut);
             }
         }
         match kind {

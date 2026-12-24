@@ -141,6 +141,48 @@ fn a_fall_onto_a_container_crushes_it_and_a_hop_does_not() {
     assert!(world.mechs[0].grounded && world.mechs[0].position.y == 0);
 }
 
+/// Which props a drawn blade's strike takes down in a second and a half, and whether each was cut.
+fn strike(world: &mut World, with: Buttons) -> Vec<(usize, bool)> {
+    let mut told = Vec::new();
+    let mut press = |world: &mut World, buttons, ticks| {
+        for tick in 0..ticks {
+            let buttons = if tick == 0 { buttons } else { Buttons::default() };
+            world.step(&[Input { buttons, ..Input::default() }, Input { yaw: 0x8000, ..Input::default() }]);
+            told.extend(world.events.iter().filter_map(|event| match event.kind {
+                EventKind::PropBroken { prop, cut, .. } => Some((prop, cut)),
+                _ => None,
+            }));
+        }
+    };
+    press(world, Buttons::BLADE, 60);
+    assert!(world.mechs[0].blade.lit());
+    press(world, with, 90);
+    told
+}
+
+#[test]
+fn a_blade_cuts_what_it_reaches_and_what_stood_on_it_comes_down() {
+    let mast = |at| prop(PropKind::Mast, at, (4, 60, 4), 0);
+    let low = |z| prop(PropKind::Barrier, (0, z), (24, 9, 4), 0);
+    // A stack in front of the mech, a mast beside it, and one each behind it and out of reach.
+    let mut world = yard(vec![cargo(-20, 0), cargo(-20, 8), mast((18, -14)), mast((0, 18)), mast((0, -90))]);
+    assert_eq!(strike(&mut world, Buttons::SHOULDERS), [(0, true), (1, true), (2, true)]);
+
+    // One strike goes through a wall that takes two bolts.
+    assert_eq!(strike(&mut yard(vec![low(-20)]), Buttons::SHOULDERS), [(0, true)]);
+}
+
+#[test]
+fn a_lunge_cuts_its_way_through_and_fuel_blows_up_instead() {
+    let mut world = yard(vec![prop(PropKind::Barrier, (0, -60), (24, 9, 4), 0), cargo(-90, 0)]);
+    assert_eq!(strike(&mut world, Buttons::RIGHT_HAND), [(0, true), (1, true)]);
+    assert!(world.mechs[0].position.z < -95, "stopped at {}", world.mechs[0].position.z);
+
+    let mut world = yard(vec![prop(PropKind::Tank, (0, -24), (10, 10, 10), 0)]);
+    assert_eq!(strike(&mut world, Buttons::SHOULDERS), [(0, false)]);
+    assert!(world.mechs[0].armor < world.tuning.armor_max, "too close to an explosion");
+}
+
 #[test]
 fn one_tank_sets_off_the_next_and_burns_whoever_did_it() {
     let tank = |z| prop(PropKind::Tank, (0, z), (10, 14, 10), 0);

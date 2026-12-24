@@ -48,6 +48,11 @@ impl Level {
         }
     }
 
+    /// The one above, if there is one.
+    pub fn next(self) -> Self {
+        if self == Self::Easy { Self::Normal } else { Self::Hard }
+    }
+
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|level| level.name() == name)
     }

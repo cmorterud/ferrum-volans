@@ -88,7 +88,7 @@ impl Plugin for ArtPlugin {
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
-            "shaders/voyage.wesl"
+            "shaders/voyage.wesl" "shaders/lens.wesl"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }

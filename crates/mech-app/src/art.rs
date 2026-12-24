@@ -82,6 +82,7 @@ struct EngineLight(usize);
 pub fn plugin(app: &mut App) {
     app.add_plugins(ArtPlugin)
         .init_resource::<Owed>()
+        .init_resource::<Exhausts>()
         .init_resource::<SkyLight>()
         // After whatever may go to another place, or what stood in the last one would be drawn once more, with the
         // world of the next.
@@ -1470,13 +1471,24 @@ impl Parts<'_, '_> {
     }
 }
 
-fn place(bodies: Query<(&Drawn, &Body)>, mut parts: Parts, mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>) {
+/// Where engines burn, and how strongly, from 0 to 1.
+#[derive(Resource, Default)]
+pub struct Exhausts(pub Vec<(Vec3, f32)>);
+
+fn place(
+    bodies: Query<(&Drawn, &Body)>,
+    mut parts: Parts,
+    mut lights: Query<(&EngineLight, &mut PointLight, &mut Transform)>,
+    mut burning: ResMut<Exhausts>,
+) {
     bodies.iter().for_each(|(drawn, body)| parts.place(body, drawn.present));
+    burning.0.clear();
     for (light, mut lamp, mut at) in &mut lights {
         let Some((drawn, body)) = bodies.iter().find(|(drawn, _)| drawn.mech == light.0) else { continue };
         let [(right, way, _), (left, ..)] = body.exhausts();
         at.translation = (right + left) / 2.0 + way * 5.0;
         let (thrust, charge) = if drawn.present { (body.drive.thrust, body.drive.charge) } else { (0.0, 0.0) };
+        burning.0.push((at.translation + way * 5.0, thrust.max(charge * 0.7)));
         lamp.intensity = 1.5e7 * thrust.max(charge * 0.6).powi(3);
         // Charging burns blue white; the flame itself is orange.
         let blue = charge * (1.0 - thrust).max(0.0);

@@ -18,6 +18,7 @@ use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::passing::Passing;
 use crate::quills;
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
@@ -1339,6 +1340,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
+    mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
     view: Single<&Transform, With<ChaseCamera>>,
@@ -1404,6 +1406,8 @@ pub(crate) fn draw(
                 let for_you = shot.target.map(usize::from) == Some(PLAYER);
                 let flying = Flying { shot, at, way, long, might, now, committed, for_you };
                 shots::draw(&flying, &colors, view, &mut glow, &mut smoke);
+                let (color, strength) = shots::lights(shot.weapon, &colors, might);
+                passing.shot(at, color, strength * set.blast_light);
             }
         }
     }
@@ -1528,6 +1532,9 @@ pub(crate) fn draw(
         let draws = if ray.thin { draw_strand } else { draw_ray };
         let hot = sides.of(ray.owner, ray.slot.mount()).hot;
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
+        let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
+        let strength = if ray.thin { 1.2e7 } else { 6.0e7 } * ray.size;
+        passing.beam(from, ray.to, view.translation, hot, strength * left * set.blast_light);
     }
     for whip in &combat.whips {
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);

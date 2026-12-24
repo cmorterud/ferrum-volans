@@ -25,9 +25,9 @@ on:
         description: Arenas to time next to the colony, with a space between (none is every one)
         default: ""
       what:
-        description: What to time next to the colony, the arenas or the signature mechs, aces and missions
+        description: What to time next to the colony, the arenas, the signature mechs with aces and missions, or the extra effects one by one
         type: choice
-        options: [arenas, mechs]
+        options: [arenas, mechs, effects]
         default: arenas
   schedule:
     - cron: "7 * * * *"

@@ -102,9 +102,43 @@ struct Flash {
     strength: f32,
     born: f32,
     life: f32,
+    /// It is a fire: it flares up, flickers and goes out slowly.
+    fire: bool,
 }
 
-const LIGHTS: usize = 3;
+impl Flash {
+    /// How strong it still is.
+    fn now(&self, now: f32) -> f32 {
+        let age = now - self.born;
+        let left = (1.0 - age / self.life).clamp(0.0, 1.0);
+        if self.fire {
+            let flickers = 1.0 + 0.16 * (age * 47.0 + self.at.x).sin() * (age * 29.0 + self.at.z).cos();
+            return self.strength * left * (age / 0.06).min(1.0) * flickers;
+        }
+        self.strength * left * left
+    }
+}
+
+/// Lights for flashes there can be at once, and how many of those there are without [`Impacts::bold`].
+const LIGHTS: usize = 8;
+const FEW_LIGHTS: usize = 3;
+/// A flash at least this strong is a blast.
+const BLAST: f32 = 7.0e7;
+/// Seconds that a blast is remembered for.
+const BLAST_LASTS: f32 = 1.2;
+
+/// Something that went off, for whoever shows what it does to the air.
+#[derive(Clone, Copy, Debug)]
+pub struct Blast {
+    pub at: Vec3,
+    pub color: Vec3,
+    /// About 1 for a missile, 3 for a great shell and more for a fuel tank.
+    pub power: f32,
+    /// By [`Fx::now`].
+    pub born: f32,
+    /// It left a gun, and didn't strike anything.
+    pub muzzle: bool,
+}
 /// Places burning at once.
 const EMBERS: usize = 36;
 /// Nearer than this an effect has all its pieces, in meters.
@@ -115,13 +149,26 @@ pub struct Impacts {
     dice: Dice,
     embers: Vec<Ember>,
     flashes: Vec<Flash>,
+    blasts: Vec<Blast>,
+    /// Whether what flashes now is a gun.
+    firing: bool,
+    /// How much of the fight's light falls on what is around it. 0 is a short flash and nothing more.
+    pub bold: f32,
     /// Where it is seen from. Far off, an effect has fewer pieces.
     pub eye: Vec3,
 }
 
 impl Default for Impacts {
     fn default() -> Self {
-        Self { dice: Dice(77), embers: Vec::new(), flashes: Vec::new(), eye: Vec3::ZERO }
+        Self {
+            dice: Dice(77),
+            embers: Vec::new(),
+            flashes: Vec::new(),
+            blasts: Vec::new(),
+            firing: false,
+            bold: 0.0,
+            eye: Vec3::ZERO,
+        }
     }
 }
 
@@ -149,8 +196,38 @@ impl Impacts {
     }
 
     fn flash(&mut self, now: f32, at: Vec3, color: Vec3, strength: f32, life: f32) {
-        self.flashes.insert(0, Flash { at, color, strength, born: now, life });
-        self.flashes.truncate(LIGHTS);
+        self.flashes.insert(0, Flash { at, color, strength, born: now, life, fire: false });
+        if strength >= BLAST {
+            // What leaves a gun is over sooner than what strikes.
+            self.blasts.push(Blast { at, color, power: strength / 1.0e8, born: now, muzzle: self.firing });
+        }
+        if self.bold <= 0.0 {
+            self.flashes.truncate(FEW_LIGHTS);
+            return;
+        }
+        if strength >= BLAST && !self.firing {
+            // The fire that is left lights what is around it for as long as it burns.
+            let color = (color * Vec3::new(1.0, 0.62, 0.34)).normalize_or(color);
+            self.flashes.push(Flash {
+                at: at + Vec3::Y * 4.0,
+                color,
+                strength: strength * 0.9 * self.bold,
+                born: now,
+                life: 1.6,
+                fire: true,
+            });
+        }
+        // The weakest give way.
+        while self.flashes.len() > LIGHTS {
+            let left = |index: &usize| self.flashes[*index].now(now);
+            let weakest = (0..self.flashes.len()).min_by(|a, b| left(a).total_cmp(&left(b))).unwrap_or(0);
+            self.flashes.swap_remove(weakest);
+        }
+    }
+
+    /// What went off lately.
+    pub fn blasts(&self) -> &[Blast] {
+        &self.blasts
     }
 
     /// A direction near `way`: 0 keeps to it and 1 is half of everywhere.
@@ -318,6 +395,7 @@ impl Impacts {
 
     /// Everything that flies when a shot strikes.
     pub fn strike(&mut self, fx: &mut Fx, loose: &mut Loose, mechs: &Query<&Mech>, i: &Impact) {
+        self.firing = false;
         let now = fx.now;
         let share = self.share(i.at);
         let near = |most: f32| (most * share).round() as usize;
@@ -699,6 +777,7 @@ impl Impacts {
 
     /// The surge going to earth through a mech at `at`.
     pub fn shock(&mut self, fx: &mut Fx, at: Vec3, carried: Vec3) {
+        self.firing = false;
         let (now, blue) = (fx.now, Vec3::new(1.6, 2.6, 8.0));
         for piece in 0..26 {
             let (sin, cos) = self.dice.range(0.0, TAU).sin_cos();
@@ -719,6 +798,7 @@ impl Impacts {
     /// Two hammers go off at `at`, and the air before them bursts as far as `reach`: rings that race away down a
     /// cone, fire at the fists, and whatever lies about thrown along with it. `floor` is what is under it.
     pub fn clap(&mut self, fx: &mut Fx, at: Vec3, way: Vec3, reach: f32, floor: f32, surface: Surface) {
+        self.firing = false;
         let (now, power) = (fx.now, reach / 42.0);
         for (piece, (from, wide, far, bright)) in
             [(1.5, 13.0, 0.25, 4.0), (4.0, 20.0, 0.55, 2.2), (6.0, 28.0, 0.85, 1.2), (8.0, 34.0, 1.05, 0.7)]
@@ -829,6 +909,7 @@ impl Impacts {
 
     /// Fire and light where a shot leaves the gun, and the casing it leaves behind.
     pub fn fire(&mut self, fx: &mut Fx, loose: &mut Loose, s: &Shot) {
+        self.firing = true;
         let now = fx.now;
         let side = s.way.cross(Vec3::Y).normalize_or(Vec3::X);
         let up = side.cross(s.way);
@@ -1122,6 +1203,7 @@ impl Impacts {
     pub fn clear(&mut self) {
         self.embers.clear();
         self.flashes.clear();
+        self.blasts.clear();
     }
 
     /// Puts out what burns on a mech that is gone.
@@ -1268,17 +1350,18 @@ pub fn carry_on(
     let now = fx.now;
     impacts.burn(&mut fx, &mechs, time.delta_secs().min(0.05));
     impacts.flashes.retain(|flash| now < flash.born + flash.life);
+    impacts.blasts.retain(|blast| (blast.born..blast.born + BLAST_LASTS).contains(&now));
+    let bold = impacts.bold;
     for (FlashLight(index), mut light, mut at, mut visibility) in &mut lights {
-        let Some(flash) = impacts.flashes.get(*index) else {
+        let Some(flash) = impacts.flashes.get(*index).filter(|_| bold > 0.0 || *index < FEW_LIGHTS) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let left = (1.0 - (now - flash.born) / flash.life).clamp(0.0, 1.0);
         visibility.set_if_neq(Visibility::Inherited);
         at.translation = flash.at;
-        light.intensity = flash.strength * left * left;
+        light.intensity = flash.now(now) * (1.0 + bold);
         // Each light costs time on everything in its reach, so it ends where the sun drowns it.
-        light.range = (light.intensity / 9_000.0).sqrt().clamp(4.0, 170.0);
+        light.range = (light.intensity / 9_000.0).sqrt().clamp(4.0, if bold > 0.0 { 240.0 } else { 170.0 });
         light.color = Color::linear_rgb(flash.color.x, flash.color.y, flash.color.z);
     }
 }

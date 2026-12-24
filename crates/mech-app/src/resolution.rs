@@ -55,9 +55,23 @@ pub struct Resolution {
     pub size: UVec2,
     /// The whole picture, of which that may be a part.
     whole: UVec2,
+    /// How much of what is only for show has been taken away, from 0 to 1.
+    eased: f32,
 }
 
 impl Resolution {
+    /// How much there is room for of what is only for show, from 0 to 1. It goes while frames run late.
+    pub fn spare(&self) -> f32 {
+        1.0 - self.eased
+    }
+
+    /// `took` seconds later. It goes fast and comes back slowly, so that nobody sees it come and go.
+    fn ease(&mut self, took: f32) {
+        // The profile makes the picture smaller to learn what that saves, and all else has to stay as it is for that.
+        let late = self.is_smaller() && self.less.is_none();
+        self.eased = (self.eased + if late { took / 0.4 } else { -took / 3.0 }).clamp(0.0, 1.0);
+    }
+
     /// The whole picture.
     pub fn whole(&self) -> UVec2 {
         self.whole
@@ -196,7 +210,7 @@ pub struct Picture(pub Handle<Image>);
 pub fn plugin(app: &mut App) {
     app.init_resource::<Resolution>()
         .add_systems(PostStartup, build)
-        .add_systems(PreUpdate, (choose, fit).chain().after(bevy::input::InputSystems));
+        .add_systems(PreUpdate, (choose, fit, ease).chain().after(bevy::input::InputSystems));
 }
 
 fn build(
@@ -233,6 +247,10 @@ fn build(
         Pickable::IGNORE,
     ));
     commands.insert_resource(Picture(picture));
+}
+
+fn ease(time: Res<Time<Real>>, mut resolution: ResMut<Resolution>) {
+    resolution.ease(time.delta_secs());
 }
 
 fn choose(keys: Res<ButtonInput<KeyCode>>, mut resolution: ResMut<Resolution>) {
@@ -323,6 +341,26 @@ mod tests {
         assert!((kept.x / kept.y - 16.0 / 9.0).abs() < 0.001);
         assert_eq!(share(mac, f32::INFINITY), 1.0);
     }
+
+    #[test]
+    fn what_is_only_for_show_goes_while_frames_run_late_and_comes_back() {
+        let whole = UVec2::new(1920, 1080);
+        let mut resolution = Resolution { size: whole, whole, ..default() };
+        resolution.ease(0.1);
+        assert_eq!(resolution.spare(), 1.0);
+        resolution.size = whole / 2;
+        resolution.ease(0.2);
+        assert!((0.4..0.6).contains(&resolution.spare()));
+        resolution.ease(0.5);
+        assert_eq!(resolution.spare(), 0.0);
+        resolution.size = whole;
+        resolution.ease(1.0);
+        assert!((0.2..0.4).contains(&resolution.spare()));
+        (resolution.size, resolution.less) = (whole / 2, Some(0.5));
+        resolution.ease(5.0);
+        assert_eq!(resolution.spare(), 1.0);
+    }
+
     /// Frames of a card that needs `whole` milliseconds for the whole picture, a tenth of it for
     /// other things than pixels, until `time` has passed. Gives the last step.
     fn play(pace: &mut Pace, whole: f32, time: Duration) -> usize {

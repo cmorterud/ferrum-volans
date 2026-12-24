@@ -32,6 +32,7 @@ impl World {
         let mech = &self.mechs[index];
         let mut next = mech.lock_target.filter(|_| mech.locked).map(usize::from);
         next = next.filter(|&target| self.reaches(from, target, tuning.arc_reach));
+        next = next.filter(|&target| self.too_steep(index, self.unit(target).middle() - self.mechs[index].middle()).is_none());
         // It leaps at a lamp and finds nothing there.
         let fooled = self.fooled(index);
         next = next.filter(|_| fooled.is_none());
@@ -40,7 +41,7 @@ impl World {
             let near = next.map_or_else(|| fooled.unwrap_or_else(|| self.looked_at(index)), |target| self.unit(target).position);
             let gap = near - from;
             let most = gap.length().min(tuning.arc_reach / 2);
-            let to = from + gap.normalized().scaled(most);
+            let to = from + self.bent(index, gap.normalized()).scaled(most);
             self.tell(index, EventKind::Arced { from, to, lands: false });
             if let Some(target) = next.filter(|target| self.is_mech(*target)) {
                 self.near_miss(target, damage, Fp::ZERO, to, gap.normalized());

@@ -38,7 +38,7 @@ impl World {
         let want = if locked {
             self.aim(index, from, AT_ONCE)
         } else {
-            self.swayed(index, (self.looked_at_through_walls(index) - from).normalized())
+            self.bent(index, self.swayed(index, (self.looked_at_through_walls(index) - from).normalized()))
         };
         let mech = &mut self.mechs[index];
         let mount = &mut mech.weapons[slot.mount()];

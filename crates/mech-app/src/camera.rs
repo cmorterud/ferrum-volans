@@ -28,6 +28,8 @@ use mech_sim::{Blow, EventKind, Pour, PropKind, Slot, Weapon};
 const CLEAR: f32 = 1.5;
 /// Its height above the feet when it is right up against the mech.
 const CLOSE_UP: f32 = 15.0;
+/// And when something hangs right over the mech, which happens only where there is no ground.
+const UNDER: f32 = 6.0;
 /// How many distances are tried, from full to closest.
 const STEPS: u32 = 16;
 /// The most the camera shakes, in radians, at full strength.
@@ -85,6 +87,8 @@ struct Chase {
     dip_speed: f32,
     /// How much of the way over the mech's head it goes when it is close, 0 to 1.
     over: f32,
+    /// How far it has come down since there is something right over the mech.
+    under: f32,
     /// How far it has moved to the side to see past the mech, 0 to 1.
     aside: f32,
 }
@@ -372,6 +376,11 @@ fn follow(
         _ => (CLOSE_UP + (OVER_HEAD - CLOSE_UP) * chase.over, Vec2::X * ASIDE),
     };
     let camera_up = view.camera_up + if dome { DOME } else { 0.0 };
+    // Whoever flies close under something would have the camera in it, or right in their neck.
+    let hangs = sim.in_space() && blocked(&sim, &wrecks, chest, shown.position + Vec3::Y * (camera_up + CLEAR));
+    chase.under += (f32::from(u8::from(hangs)) - chase.under) * ease(if hangs { 14.0 } else { 3.0 });
+    let lower = |up: f32| up + (UNDER - up).min(0.0) * chase.under;
+    let (close_up, camera_up) = (lower(close_up), lower(camera_up));
     let past = past * chase.aside;
     let place = |share: f32| {
         let up = close_up + (camera_up - close_up) * share;

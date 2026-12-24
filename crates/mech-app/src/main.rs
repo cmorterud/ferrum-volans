@@ -135,7 +135,7 @@ pub struct Options {
     pub nerve: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
-    /// An experiment: holding the reprisal's key in a duel slows time down, to decide on a dash and an attack.
+    /// Slows time down to decide on a dash and an attack in a scripted run too. Whoever plays has it with near misses.
     pub commit: bool,
     /// A scripted run in which the player shoots down one building of the colony after another.
     pub breaks: bool,

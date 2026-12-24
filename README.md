@@ -47,7 +47,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
-| Reprisal, once near misses have filled your nerve | V | L3 and R3 at once |
+| Reprisal, once near misses have filled your nerve. Hold it for a [Commit](#commit) | V | L3 and R3 at once |
 | Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
 | Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | RB |
 | Hover on and off, in the air | C | B |
@@ -211,26 +211,35 @@ in the section `nerve` of the tuning panel.
 
 ### Commit
 
-An experiment, only in duels and only with `cargo run --release -- --commit`, or on the [practice range](#practice-range) without
-that. A tap of the reprisal's key does what it always
-did. **Hold** it with a full nerve, and:
+With a full nerve, **hold** the reprisal's key until time slows, about a sixth of a second, and let go. A quick tap is still the
+reprisal. Then:
 
-- The fight nearly stops for up to two seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
+- The fight nearly stops for up to six seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
   a ghost of whom you are after too. Thin lines show where every shot near you is heading, and lights run along all of them at once, to
   show who is where when.
 - You bend the line as you would fly: the keys or the stick say which side you leave to, and the view says where you end up
   heading. It turns **red** wherever something hits you, and so does your ghost if that is where it ends up.
-- Press a trigger to end it with that weapon, or with the blade if that is out, and again to take it back. The words at the top say
-  whether it hits. That weapon comes loaded, and its aim is steady.
-- **Let go**, or run out of time, and your mech does just that, in about a second. Nothing you press changes it until it is over. It
-  costs the whole nerve, and the engines come out hot.
+- **Fire a weapon to go.** Your mech flies the line in about a second and ends it with that weapon, or with the blade if that is out.
+  The words at the top say for each of them whether it hits. The dash key goes without an attack. The weapon comes loaded, its aim is
+  steady, and nothing you press changes the move until it is over. It costs the whole nerve.
+- The reprisal's key again calls it off, and so does running out of time. That costs half your nerve. Nothing goes off by itself.
 
-What it shows is worked out by playing the fight on with everything in it, the bot's own decisions too. So it is exactly what
-happens, but only up to the end of the move: from then on you do something else again, and what is still in the air may miss.
-A shot that only strikes after that isn't red.
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Slow time | hold V | hold L3 and R3 |
+| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | RT, Y, X |
+| Go without an attack | Shift | LT |
+| Call it off | V | L3 and R3 |
+
+It works in every kind of fight, for whoever has "Nerve and speed" on in the settings. On the [practice range](#practice-range)
+there is no hurry: time stays slow until you pick something.
+
+What it shows is worked out by playing the fight on with everything in it, the bots' own decisions too, once for each weapon. So it
+is exactly what happens, but only up to the end of the move: from then on you do something else again, and what is still in the air
+may miss. A shot that only strikes after that isn't red.
 
 The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
-`--autotest 60 --commit --shots DIR --every 1` shows it in a scripted run.
+Scripted runs leave it out unless they are told `--commit`: `--autotest 60 --commit --shots DIR --every 1` shows it.
 
 ### Practice range
 

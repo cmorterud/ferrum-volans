@@ -1,9 +1,11 @@
 //! A move that is decided on beforehand and then can't be changed.
 //!
-//! Holding the button that a tap of lets a reprisal go, with a full nerve, a mech is poised: it gets no orders, and
-//! its pilot decides on one dash and one attack. Whoever draws the game slows time down meanwhile. Letting go says
-//! which: the stick is the side that the mech leaves to, and the view is where it ends up heading, so the two of them
-//! bend the way. From then on nothing that is pressed counts until it is over.
+//! Holding the button that a tap of lets a reprisal go, with a full nerve, a mech is poised, and stays so when that is
+//! let go again: it gets no orders, and its pilot decides on one dash and one attack. Whoever draws the game slows time
+//! down meanwhile. The trigger of a weapon sets it off with that attack at the end, and the button for a dash without
+//! any. The stick is the side that the mech leaves to, and the view is where it ends up heading, so the two of them bend
+//! the way. From then on nothing that is pressed counts until it is over. The first button again calls it off, which
+//! costs a part of the nerve.
 //!
 //! One order is all there is to it. So a copy of the world that is given it, and stepped on, shows what is going to
 //! happen, to the last bit.
@@ -25,8 +27,9 @@ use crate::world::{EventKind, World};
 pub struct Commit {
     /// Ticks for which the button has been down, while that can still turn out to be a tap.
     pub held: u16,
-    /// Its pilot is deciding.
+    /// Its pilot is deciding, and has let go of the button since that began.
     pub poised: bool,
+    pub loose: bool,
     /// Ticks since it set off, and how many of them it has been braking for. 0 is not at all.
     pub age: u16,
     pub brakes: u16,
@@ -42,6 +45,8 @@ pub struct Commit {
 
 /// The triggers that an attack can be, as they are for guns and for a blade.
 const TRIGGERS: Buttons = Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+/// What sets a mech off that is poised.
+const GOES: Buttons = TRIGGERS.with(Buttons::QUICK_BOOST);
 /// What turns something on or off. Held down through a move, it does nothing at the end of it either.
 const SWITCHES: Buttons = Buttons::BOOST
     .with(Buttons::HOVER)
@@ -102,9 +107,6 @@ impl World {
         let mech = &self.mechs[index];
         let hands = matches!(mech.blade.stance, Stance::Guns | Stance::Drawn) && mech.blade.strike.is_none();
         self.commits()
-            // Only in a duel, for now. Everywhere else the button does what it always did.
-            && self.battle.is_none()
-            && self.mission.is_none()
             && mech.alive()
             && mech.nerve.charge == Fp::ONE
             && !mech.striking()
@@ -129,12 +131,16 @@ impl World {
             } else if mech.commit.under_way() {
                 own[index] = self.carry_on(index);
             } else if mech.commit.poised {
-                mech.commit = Commit { poised: down && can, ..Commit::default() };
-                if down && can {
-                    own[index] = Input { yaw: input.yaw, pitch: input.pitch, buttons: Buttons::REPRISAL, ..Input::default() };
-                } else if can {
+                let (goes, loose) = (input.buttons.0 & GOES.0 != 0, mech.commit.loose);
+                mech.commit = Commit { poised: can, loose: loose || !down, ..Commit::default() };
+                if can && goes {
                     self.set_off(index, *input);
                     own[index] = self.carry_on(index);
+                } else if can && loose && down {
+                    let left = Fp::ONE - self.tuning.commit_waste / 100;
+                    (mech.commit, mech.nerve.charge) = (Commit::default(), left);
+                } else if can {
+                    own[index] = Input { yaw: input.yaw, pitch: input.pitch, buttons: Buttons::REPRISAL, ..Input::default() };
                 }
             } else if down && mech.commit.held == 0 && !can {
                 // There is nothing to wait for.
@@ -165,9 +171,12 @@ impl World {
         let side = Vec2Fp::new(-level.z, level.x).scaled(part(input.move_right));
         let way = Vec3Fp::ZERO.with_flat(side) + ahead.scaled(part(input.move_forward));
         let way = if way == Vec3Fp::ZERO { ahead } else { way.normalized() };
+        // On its feet it backs off level, however far up or down it looks.
+        let flat = Vec3Fp::ZERO.with_flat(way.flat().normalized());
+        let way = if mech.grounded && input.move_forward < 0 && flat != Vec3Fp::ZERO { flat } else { way };
         // What goes back goes straight back.
         let toward = if input.move_forward < 0 { way } else { ahead };
-        let attack = Buttons(input.buttons.0 & TRIGGERS.0);
+        let attack = Slot::MOUNTS.map(Slot::button).into_iter().find(|button| input.buttons.has(*button)).unwrap_or_default();
         mech.commit = Commit { age: 0, way, toward, attack, target, aim: (input.yaw, input.pitch), ..Commit::default() };
         mech.nerve.charge = Fp::ZERO;
         // Whatever else moved it is over.

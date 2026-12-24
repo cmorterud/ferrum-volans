@@ -12,6 +12,7 @@
 use crate::Options;
 use crate::art::{Exhausts, art_of, floor_under};
 use crate::camera::ChaseCamera;
+use crate::commit::Plan;
 use crate::look::{Look, Style};
 use crate::resolution::Resolution;
 use crate::sim::{Shown, Sim};
@@ -134,7 +135,7 @@ fn look_through(
     mut commands: Commands,
     time: Res<Time>,
     (set, look, resolution): (Res<ViewTuning>, Res<Look>, Res<Resolution>),
-    (sim, shown): (Res<Sim>, Res<Shown>),
+    (sim, shown, plan): (Res<Sim>, Res<Shown>, Res<Plan>),
     (fx, impacts, exhausts): (Res<Fx>, Res<Impacts>, Res<Exhausts>),
     camera: Single<(Entity, &GlobalTransform, &Projection, Option<&mut Lens>), With<ChaseCamera>>,
     mut before: Local<Option<(Vec3, Vec3)>>,
@@ -161,7 +162,9 @@ fn look_through(
             },
         );
         let player = shown.player();
-        rush(&mut now, &eye, set.speed_blur * spare, gone, player.position, floor_under(&sim, eye.at));
+        // Whoever looks round while time is slow wants to see what is there.
+        let much = set.speed_blur * spare * (1.0 - plan.slows());
+        rush(&mut now, &eye, much, gone, player.position, floor_under(&sim, eye.at));
         *before = Some((eye.at, gone));
     } else {
         *before = None;

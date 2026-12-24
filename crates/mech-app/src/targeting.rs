@@ -233,8 +233,12 @@ pub fn on_screen(camera: &Camera, view: &Transform, place: Vec3) -> Option<Vec2>
 fn too_steep(sim: &Sim) -> Option<&'static str> {
     let mech = sim.player();
     let points = |slot: &Slot| mech.loadout.weapon(*slot).points();
-    // Missiles don't mind, and a blade has no use for it.
-    if mech.blade.open() || ![Slot::RightHand, Slot::LeftHand].iter().any(points) || sim.world.has_great_shot() {
+    // Missiles don't mind, a blade has no use for it, and a move that is being decided on says itself what hits.
+    if mech.commit.poised
+        || mech.blade.open()
+        || ![Slot::RightHand, Slot::LeftHand].iter().any(points)
+        || sim.world.has_great_shot()
+    {
         return None;
     }
     Some(match (sim.world.out_of_aim(PLAYER)?, mech.grounded) {
@@ -437,7 +441,10 @@ fn place_warnings(
         let now = dodge || jump || struck;
         // A blow is told by what gets one out of its way.
         let reaped = sim.world.reaped_at(PLAYER);
-        let said = if struck {
+        let said = if sim.player().commit.poised {
+            // There is nothing to dodge with now but the move itself, and that shows what hits.
+            ""
+        } else if struck {
             "REPRISAL: DODGE"
         } else if let Some((stroke, true)) = reaped {
             if stroke.is_jumped() { "JUMP" } else { "DODGE" }

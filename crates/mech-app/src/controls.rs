@@ -76,12 +76,23 @@ pub struct Controls {
     stand_in: Option<Bot>,
     /// The same in a mission.
     pilot: Option<Pilot>,
-    /// The attack picked for a move while its pilot decides on it, by its trigger.
-    pub attack: Buttons,
-    /// What was last shown of that move, and so what it is going to be.
+    /// What becomes of a move that is being decided on.
+    pub choice: Choice,
+    /// Whether it has been up for long enough to choose. Whoever was in the middle of firing hasn't chosen yet.
+    pub chooses: bool,
+    /// Where the move that was last shown goes, whatever it ends with. So that is where it is going to go.
     pub order: Option<Input>,
-    /// The time to decide is up, whatever is still held down.
-    pub late: bool,
+}
+
+/// What a player makes of a move while time is slow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Choice {
+    #[default]
+    Open,
+    /// It goes off, with the attack of this trigger, or with none if it is the button for a dash.
+    Goes(Buttons),
+    /// It is called off.
+    Off,
 }
 
 impl Controls {
@@ -106,29 +117,28 @@ impl Controls {
         Self { scripted, blades, playing: scripted, ..default() }
     }
 
-    /// Whether the player still holds on to the button that a move is decided on with.
-    pub fn decides(&self) -> bool {
-        self.held.has(Buttons::REPRISAL) && !self.late
-    }
-
-    /// The move as the player would have it now.
+    /// Where the move would go as the player has it now.
     pub fn wish(&self) -> Input {
-        self.input(self.attack)
+        self.input(Buttons::default())
     }
 
     /// What a scripted run does with its hands while it decides on a move.
-    pub fn plays(&mut self, stick: Vec2, turn: f32, attack: Buttons, holds: bool) {
-        (self.stick, self.attack) = (stick, attack);
+    pub fn plays(&mut self, stick: Vec2, turn: f32, choice: Choice) {
+        (self.stick, self.choice) = (stick, choice);
         self.yaw = (self.yaw + turn).rem_euclid(TAU);
-        self.held = if holds { Buttons::REPRISAL } else { Buttons::default() };
     }
 
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if world.mechs[PLAYER].commit.poised {
-            // Exactly what was shown, and not what the hands have done since.
-            let let_go = |order: Option<Input>| order.unwrap_or(self.wish());
-            return if self.decides() { self.input(Buttons::REPRISAL) } else { let_go(self.order) };
+            return match self.choice {
+                Choice::Open => self.wish(),
+                // Exactly what was shown, and not what the hands have done since.
+                Choice::Goes(attack) => Input { buttons: attack, ..self.order.unwrap_or(self.wish()) },
+                // It takes the button to be up and down again, which may take two ticks.
+                Choice::Off if world.mechs[PLAYER].commit.loose => self.input(Buttons::REPRISAL),
+                Choice::Off => self.wish(),
+            };
         }
         if self.scripted {
             let input = if let Some(on) = &mut self.wrecks {
@@ -151,7 +161,6 @@ impl Controls {
                 let mut input = self.stand_in.get_or_insert_with(|| Bot::new(900, yaw).with_blade(eager)).think(world, PLAYER);
                 if world.can_commit(PLAYER) {
                     input.buttons = input.buttons.with(Buttons::REPRISAL);
-                    self.held = Buttons::REPRISAL;
                 }
                 input
             };
@@ -325,7 +334,9 @@ fn read(
     let sticks = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
     let together = sim.world.rewards_nerve();
     if together && pads.iter().any(|pad| pad.all_pressed(sticks)) {
-        controls.both_sticks = true;
+        if !std::mem::replace(&mut controls.both_sticks, true) {
+            tapped = tapped.with(Buttons::REPRISAL);
+        }
         held = held.with(Buttons::REPRISAL);
     }
     let alone = !controls.both_sticks;
@@ -367,10 +378,15 @@ fn read(
     controls.held = held.without(controls.stale);
     controls.tapped = tapped.without(controls.stale);
     if sim.player().commit.poised {
-        // The triggers pick the attack that the move ends with, and the same one again takes it back.
+        // A trigger sets it off with that weapon at its end. The first press of the button that began it is long over.
         let tapped = std::mem::take(&mut controls.tapped);
-        for button in Slot::MOUNTS.map(Slot::button).into_iter().filter(|button| tapped.has(*button)) {
-            controls.attack = if controls.attack == button { Buttons::default() } else { button };
+        if controls.choice == Choice::Open && controls.chooses {
+            let mut goes = Slot::MOUNTS.map(Slot::button).into_iter().chain([Buttons::QUICK_BOOST]);
+            if let Some(button) = goes.find(|button| tapped.has(*button)) {
+                controls.choice = Choice::Goes(button);
+            } else if tapped.has(Buttons::REPRISAL) {
+                controls.choice = Choice::Off;
+            }
         }
     }
     controls.yaw = (controls.yaw + look.x).rem_euclid(TAU);
@@ -552,31 +568,27 @@ mod tests {
     }
 
     #[test]
-    fn while_a_move_is_decided_on_the_triggers_only_pick_its_attack() {
-        let mut app = playing(true);
-        app.world_mut().resource_mut::<Sim>().world.mechs[PLAYER].commit.poised = true;
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
-        let mut click = |button: MouseButton| {
-            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-            mouse.reset_all();
-            mouse.press(button);
-            app.update();
-            // However many frames go by until the next tick, it was one click.
-            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+    fn while_a_move_is_decided_on_a_trigger_sets_it_off_and_the_first_button_calls_it_off() {
+        let buttons = |chooses: bool, key: Option<KeyCode>, click: Option<MouseButton>| {
+            let mut app = playing(true);
+            app.world_mut().resource_mut::<Sim>().world.mechs[PLAYER].commit.poised = true;
+            app.world_mut().resource_mut::<Sim>().world.mechs[PLAYER].commit.loose = true;
+            app.world_mut().resource_mut::<Controls>().chooses = chooses;
+            key.into_iter().for_each(|key| app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key));
+            click.into_iter().for_each(|click| app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(click));
             app.update();
             let world = app.world().resource::<Sim>().world.clone();
-            let mut controls = app.world_mut().resource_mut::<Controls>();
-            assert_eq!(controls.take(&world).buttons, Buttons::REPRISAL, "nothing is fired yet");
-            controls.attack
+            app.world_mut().resource_mut::<Controls>().take(&world).buttons
         };
-        assert_eq!(click(MouseButton::Left), Buttons::RIGHT_HAND);
-        assert_eq!(click(MouseButton::Right), Buttons::LEFT_HAND);
-        assert_eq!(click(MouseButton::Right), Buttons::default(), "the same one again takes it back");
-        assert_eq!(click(MouseButton::Left), Buttons::RIGHT_HAND);
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
-        app.update();
-        let world = app.world().resource::<Sim>().world.clone();
-        assert_eq!(app.world_mut().resource_mut::<Controls>().take(&world).buttons, Buttons::RIGHT_HAND);
+        let nothing = Buttons::default();
+        assert_eq!(buttons(true, None, None), nothing);
+        assert_eq!(buttons(true, Some(KeyCode::KeyW), None), nothing, "steering is free");
+        assert_eq!(buttons(true, None, Some(MouseButton::Left)), Buttons::RIGHT_HAND);
+        assert_eq!(buttons(true, None, Some(MouseButton::Right)), Buttons::LEFT_HAND);
+        assert_eq!(buttons(true, Some(KeyCode::KeyQ), None), Buttons::SHOULDERS);
+        assert_eq!(buttons(true, Some(KeyCode::ShiftLeft), None), Buttons::QUICK_BOOST);
+        assert_eq!(buttons(true, Some(KeyCode::KeyV), None), Buttons::REPRISAL);
+        assert_eq!(buttons(false, None, Some(MouseButton::Left)), nothing, "that was still the fight");
     }
 
     #[test]

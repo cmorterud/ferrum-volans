@@ -54,7 +54,8 @@ impl World {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let armor = tuning.lure_armor;
-        self.drones.push(Drone { id, owner: index as u8, seat: 0, target: None, position, velocity, armor, age: 0 });
+        let owner = index as u8;
+        self.drones.push(Drone { id, owner, seat: 0, target: None, position, velocity, armor, age: 0, clock: 0, sights: None });
         self.tell(index, EventKind::LampSent { at: position });
     }
 

@@ -178,7 +178,7 @@ fn a_fight_on_the_glacier_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "9c75170318b064c9");
+    assert_eq!(format!("{:016x}", world.checksum()), "be48f4a3568653b1");
 }
 
 /// How often bots end up down in a crevasse, for how long, and how much ice is left. To tune by:

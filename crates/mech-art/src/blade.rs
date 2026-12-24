@@ -33,6 +33,9 @@ pub enum Swing {
     Thrown(f32),
     /// From high over the head straight down in front, from 0 to 1.
     Cleave(f32),
+    /// The cut that ends somebody, from 0 to 1: from `across`, over `ahead`, to the other side. Both are ways in the mech's own
+    /// space, at right angles to each other, and the arm and the blade stay in the plane of the two.
+    Sever { ahead: Vec3, across: Vec3, done: f32 },
 }
 
 /// Where the fist is and how it is turned.
@@ -66,6 +69,7 @@ impl Swing {
             Swing::Through(done) => through(done),
             Swing::Sweep(done) => sweeping(done),
             Swing::Cleave(done) => cleaving(done),
+            Swing::Sever { ahead, across, done } => severing(ahead, across, done),
             // Two that face each other like this cross over their heads, where neither hides it.
             Swing::Guard => place(Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28), Vec3::new(0.0, 0.4, -1.0)),
             Swing::Thrown(done) => through(0.46 - 0.4 * done),
@@ -82,6 +86,7 @@ impl Swing {
             Swing::Raised { lunge: false } => 52.0,
             Swing::Sweep(done) => 52.0 - 110.0 * done,
             Swing::Cleave(done) => -22.0 + 40.0 * done,
+            Swing::Sever { across, done, .. } => across.x.signum() * (-44.0 + 96.0 * done),
             Swing::Guard => -14.0,
             Swing::Thrown(done) => -10.0 - 30.0 * done,
         }
@@ -96,6 +101,9 @@ impl Swing {
             // Up over the head is a long way, and it takes its time for that.
             Swing::Cleave(0.0) => 20.0,
             Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) => 70.0,
+            // Time nearly stands still then, and the arm is to be where the cut is.
+            Swing::Sever { done: 0.0, .. } => 160.0,
+            Swing::Sever { .. } => 4000.0,
         }
     }
 }
@@ -128,6 +136,19 @@ fn through(done: f32) -> Held {
     let (sin, cos) = (angle * 0.65).sin_cos();
     let fist = Vec3::new(-1.4 - 4.4 * sin, 1.6 - 4.0 * done, -4.4 * cos);
     Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+/// How far to its side the blade is at this point of a finishing cut, in radians. 0 is straight ahead.
+pub fn severs_at(done: f32) -> f32 {
+    (0.6 - 1.2 * done) * PI
+}
+
+fn severing(ahead: Vec3, across: Vec3, done: f32) -> Held {
+    let angle = severs_at(done);
+    let on = |angle: f32| ahead * angle.cos() + across * angle.sin();
+    // The right arm has a little further to go to the left.
+    let fist = on(angle * 0.62) * 4.7 - across * across.x.signum() * 1.3;
+    Held { fist, turn: Transform::default().looking_to(on(angle), on(angle - PI / 2.0)).rotation }
 }
 
 impl Held {
@@ -217,13 +238,32 @@ mod tests {
     }
 
     #[test]
+    fn a_finishing_cut_stays_in_its_plane_from_one_side_to_the_other() {
+        for across in [Vec3::new(0.8, 0.6, 0.0), Vec3::new(-0.98, 0.2, 0.0).normalize()] {
+            let out = Vec3::NEG_Z.cross(across);
+            for step in 0..=20 {
+                let held = severing(Vec3::NEG_Z, across, step as f32 / 20.0);
+                assert!(held.fist.dot(out).abs() < 1e-3 && (held.turn * Vec3::NEG_Z).dot(out).abs() < 1e-3, "{step}: {held:?}");
+            }
+            let way = |done| severing(Vec3::NEG_Z, across, done).turn * Vec3::NEG_Z;
+            assert!(way(0.0).dot(across) > 0.9 && way(0.5).z < -0.99 && way(1.0).dot(across) < -0.9);
+        }
+    }
+
+    #[test]
     fn the_arm_can_reach_every_stance() {
         let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Guard];
+        let (ahead, across) = (Vec3::NEG_Z, Vec3::new(0.8, 0.6, 0.0));
         let done = (0..=10).map(|step| step as f32 / 10.0);
-        for swing in swings
-            .into_iter()
-            .chain(done.flat_map(|done| [Swing::Sweep(done), Swing::Through(done), Swing::Cleave(done), Swing::Thrown(done)]))
-        {
+        for swing in swings.into_iter().chain(done.flat_map(|done| {
+            [
+                Swing::Sweep(done),
+                Swing::Through(done),
+                Swing::Cleave(done),
+                Swing::Thrown(done),
+                Swing::Sever { ahead, across, done },
+            ]
+        })) {
             for fast in [0.0, 1.0] {
                 let held = swing.held(fast);
                 assert!(held.fist.length() < 7.2, "{swing:?} is {} m from the shoulder", held.fist.length());

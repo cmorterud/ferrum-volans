@@ -8,9 +8,11 @@ use crate::Draw;
 use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
 use crate::combat::{Side, Sides};
+use crate::finish::Finish;
 use crate::look::art_shows;
 use crate::mission;
 use crate::props_art::is_ice;
+use crate::sever::Severed;
 use crate::sim::{Happened, Shown, Sim, step, vec3};
 use crate::wrecks;
 use bevy::platform::collections::HashMap;
@@ -304,7 +306,7 @@ fn corners(solid: &mech_sim::Solid) -> (Vec3, Vec3) {
 
 fn strike(
     time: Res<Time>,
-    (sim, sides): (Res<Sim>, Sides),
+    (sim, sides, severed, finish): (Res<Sim>, Sides, Res<Severed>, Res<Finish>),
     shown: Res<Shown>,
     mut happened: MessageReader<Happened>,
     mut flights: ResMut<Flights>,
@@ -472,7 +474,7 @@ fn strike(
                 let impact = Impact { weapon, surface, at, out: -way, way, carried, part: None, tint };
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
             }
-            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() => {}
+            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
                 let (now, shown) = (fx.now, &shown.0[event.mech]);
                 let at = shown.position + Vec3::Y * 6.0;
@@ -490,6 +492,7 @@ fn strike(
                     );
                 }
             }
+            EventKind::Hit { .. } if finish.takes(event.mech) => {}
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let colors = colors_of(by, id);
@@ -580,6 +583,11 @@ fn strike(
                     scars.clear_box(min - NEAR, max + NEAR);
                     broken.push((min, max));
                 }
+            }
+            EventKind::WallBroken { hole, .. } => {
+                let (min, max) = corners(&hole);
+                scars.clear_box(min, max);
+                broken.push((min, max));
             }
             EventKind::Destroyed { .. } | EventKind::Respawned => {
                 // What comes back is a new machine.

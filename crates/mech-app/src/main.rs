@@ -24,7 +24,9 @@ mod design;
 mod editor;
 mod effects;
 mod entrance;
+mod finish;
 mod firebrand;
+mod foresee;
 mod fortress;
 mod frame_stats;
 mod gpu_times;
@@ -57,6 +59,7 @@ mod resolution;
 mod roam;
 mod scene;
 mod screen;
+mod sever;
 #[cfg(target_os = "macos")]
 mod shut_out;
 mod sim;
@@ -110,6 +113,10 @@ pub struct Options {
     pub designs: [Option<design::Design>; 2],
     /// Rewards near misses and speed in a scripted run too. Whoever plays has a setting for it.
     pub nerve: bool,
+    /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
+    pub finishes: bool,
+    /// An experiment: heavy weapons blast holes into the colony's buildings.
+    pub breaks: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -132,7 +139,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--breaks] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights] [--film] [--no-window WIDTHxHEIGHT]"
@@ -178,6 +185,8 @@ impl Options {
                 }
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
+                "--finishes" => options.finishes = true,
+                "--breaks" => options.breaks = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
@@ -329,7 +338,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                barrage::plugin,
+                (barrage::plugin, sever::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,
@@ -381,6 +390,7 @@ mod tests {
         }
         assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
+        assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
         for wrong in [

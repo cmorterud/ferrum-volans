@@ -74,6 +74,8 @@ pub struct Levels {
     pub ray_at: Offset,
     /// What a place lets loose, such as steam or the air through a hole: 0 to 1, and from where.
     pub roar: (f32, Offset),
+    /// How far everything is slowed down for a finishing cut, from 0 to 1. What belongs to that is heard as ever.
+    pub slow: f32,
 }
 
 impl Default for Levels {
@@ -89,6 +91,7 @@ impl Default for Levels {
             rays: Default::default(),
             ray_at: [0.0; 3],
             roar: (0.0, [0.0; 3]),
+            slow: 0.0,
         }
     }
 }
@@ -222,6 +225,9 @@ pub struct Mixer {
     dip_back: f32,
     /// How loud the mix has just been.
     heard: f32,
+    /// Follows `slow`.
+    slow: f32,
+    slow_dull: [Soft; 2],
 }
 
 /// Noise that goes on, from one side.
@@ -282,6 +288,8 @@ impl Mixer {
             dip_to: 1.0,
             dip_back: 0.0,
             heard: 0.0,
+            slow: 0.0,
+            slow_dull: Default::default(),
         }
     }
 
@@ -399,7 +407,8 @@ impl Mixer {
         self.dip += (self.dip_to - self.dip) * if self.dip_to < self.dip { fade(0.006, rate) } else { fade(0.05, rate) };
         self.dip_to += (1.0 - self.dip_to) * self.dip_back;
         // The world holds its breath as the player's afterburner fills.
-        let hush = 1.0 - 0.35 * self.levels.engines[0].0.charge.powi(2);
+        self.slow += (self.levels.slow - self.slow) * fade(0.09, rate);
+        let hush = (1.0 - 0.35 * self.levels.engines[0].0.charge.powi(2)) * (1.0 - 0.45 * self.slow);
         let under = self.dip * hush;
 
         let mut out = [0.0_f32; 2];
@@ -408,6 +417,13 @@ impl Mixer {
         self.swarm(&mut out, &mut send, hush);
         self.rays(&mut out, &mut send, hush);
         self.roar(&mut out, &mut send, under);
+        // What goes on is dull and far off then.
+        if self.slow > 0.001 {
+            let dull = share(20_000.0 * (1.0 - 0.97 * self.slow.sqrt()), rate);
+            out = [0, 1].map(|ear| self.slow_dull[ear].run(out[ear], dull) * (1.0 - 0.4 * self.slow));
+        } else {
+            self.slow_dull = Default::default();
+        }
         self.clips(&mut out, &mut send, under, false);
         let ship = self.ship.next(&self.levels.ship, rate);
         out[0] += ship[0] * under;
@@ -495,13 +511,15 @@ impl Mixer {
     fn clips(&mut self, out: &mut [f32; 2], send: &mut f32, under: f32, menu: bool) {
         let Some(bank) = &self.bank else { return };
         let leave = 1.0 / (0.012 * self.rate);
+        let slow = self.slow;
         self.voices.retain_mut(|voice| {
             let manner = voice.sound.manner();
             if manner.menu != menu {
                 return true;
             }
             let clip = &bank.versions(voice.sound)[voice.version];
-            voice.at += voice.step;
+            let own = matches!(voice.sound, Sound::Hush | Sound::Sever | Sound::Part | Sound::Destroyed) || manner.menu;
+            voice.at += if own { voice.step } else { voice.step * f64::from(1.0 - 0.6 * slow) };
             if voice.leaving {
                 voice.held -= leave;
             }

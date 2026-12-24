@@ -27,6 +27,8 @@ pub enum Setting {
     Invert,
     /// Whether near misses and speed are rewarded.
     Nerve,
+    /// Whether a blade's finishing cut is shown slowly.
+    Cuts,
     Detail,
     Sharpness,
     FullScreen,
@@ -42,6 +44,7 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("pad_speed"), "Stick speed"),
     (Setting::Invert, "Up and down"),
     (Setting::Nerve, "Nerve and speed"),
+    (Setting::Cuts, "Finishing cuts"),
     (Setting::Number("shake"), "Camera shake"),
     (Setting::Detail, "Look"),
     (Setting::Sharpness, "Sharpness"),
@@ -94,6 +97,8 @@ impl Knobs<'_, '_> {
             Setting::Invert => "Normal",
             Setting::Nerve if self.sim.world.tuning.rewards_nerve() => "Rewarded",
             Setting::Nerve => "Off",
+            Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
+            Setting::Cuts => "At full speed",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
             Setting::Sharpness => return Reading { words: capital(Resolution::NAMES[self.resolution.chosen()]), share: None },
@@ -119,6 +124,7 @@ impl Knobs<'_, '_> {
                 let on = !self.sim.world.tuning.rewards_nerve();
                 nerve::switch(&mut self.sim.world, on);
             }
+            Setting::Cuts => self.view.slow_cuts = 1.0 - self.view.slow_cuts.round(),
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
             Setting::Sharpness => {
                 let next = (self.resolution.chosen() as i32 + steps).rem_euclid(Resolution::NAMES.len() as i32);
@@ -158,6 +164,7 @@ impl Knobs<'_, '_> {
                 }
                 Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
                 Setting::Nerve => ("nerve", self.sim.world.tuning.rewards_nerve().into()),
+                Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
                 Setting::Sharpness => ("sharpness", Resolution::NAMES[self.resolution.chosen()].into()),
                 Setting::FullScreen | Setting::Vsync => {
@@ -192,6 +199,7 @@ impl Knobs<'_, '_> {
                     trouble.extend(wrong);
                 }
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
+                ("slow_cuts", Some(on), _) => self.view.slow_cuts = f32::from(u8::from(on)),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
                 ("detailed", Some(on), _) => {

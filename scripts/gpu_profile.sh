@@ -9,7 +9,7 @@
 # both, and the table can say how much one build differs from itself.
 #
 # The branch's other arenas are timed after that, once each, to compare with its first one. Then come a battle, for a
-# minute, because it takes that long to get going, a duel with two beam cannons, one with two blades, one with cloaks and all else that
+# minute, because it takes that long to get going, a duel with two beam cannons, one with two blades, one with finishing cuts, one with cloaks and all else that
 # mechs can wear, and the missions, once each.
 # GPU_PROFILE_ARENAS="drum tether" times only those arenas next to the first.
 #
@@ -178,6 +178,12 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--blades* ]]; then
   echo "Branch, two blades"
   play branch "$out/arena-blades-1" --no-vsync --autotest "$seconds" --blades \
     || echo "::warning::The duel with blades ended with a failure; see arena-blades-1/log.txt."
+fi
+# Three finishing cuts, at ticks 2181, 3090 and 4143 when this was written: a mech is cut up while the camera is close by.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--finishes* ]]; then
+  echo "Branch, finishing cuts"
+  play branch "$out/arena-finishes-1" --no-vsync --autotest 74 --blades --finishes --arena frozen-sea \
+    || echo "::warning::The duel with finishing cuts ended with a failure; see arena-finishes-1/log.txt."
 fi
 # A signature mech has models of its own, and the widest beam.
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--rival* ]]; then

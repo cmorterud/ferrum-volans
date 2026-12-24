@@ -5,6 +5,7 @@ use crate::arrival::Names;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::editor::Editor;
+use crate::finish::Finish;
 use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::mission;
@@ -50,12 +51,14 @@ fn put_away(
     bare: Res<Bare>,
     controls: Res<Controls>,
     sim: Option<Res<Sim>>,
+    finish: Option<Res<Finish>>,
     mut others: Query<
         (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
         (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
     >,
 ) {
-    let away = editor.is_open() || menu.is_open() || controls.away || bare.0;
+    let cut = finish.is_some_and(|finish| finish.is_shown());
+    let away = editor.is_open() || menu.is_open() || controls.away || bare.0 || cut;
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
     // And only how it ended, once there is no mech left to look at.

@@ -37,7 +37,7 @@ const PAD: &[(GamepadButton, Buttons)] = &[
     (GamepadButton::DPadDown, Buttons::BLADE),
 ];
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct Controls {
     /// Where the camera looks, in radians. The mech aims where it looks.
     pub yaw: f32,
@@ -91,6 +91,11 @@ impl Controls {
         !self.scripted && pressed != Buttons::default()
     }
 
+    /// `scripted` plays by itself, with the blade alone if `blades`.
+    pub fn new(scripted: bool, blades: bool) -> Self {
+        Self { scripted, blades, playing: scripted, ..default() }
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if self.scripted {
@@ -124,7 +129,7 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    let controls = Controls { scripted, blades: options.blades, playing: scripted, ..default() };
+    let controls = Controls::new(scripted, options.blades);
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
         (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),

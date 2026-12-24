@@ -196,6 +196,15 @@ impl Fx {
         self.puffs.push(p);
     }
 
+    /// What burns and smokes this near is older by so many seconds all at once, so that it is soon gone.
+    pub fn hurry(&mut self, at: Vec3, reach: f32, seconds: f32) {
+        for puff in &mut self.puffs {
+            if puff.at.distance_squared(at) < reach * reach {
+                puff.born -= seconds;
+            }
+        }
+    }
+
     /// Drops what was drawn for a moment nobody will see.
     pub fn forget(&mut self) {
         self.sprites.clear();

@@ -5,6 +5,9 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use mech_sound::{Bank, Levels, Mixer, Play};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -18,13 +21,49 @@ enum Tell {
 }
 
 pub struct Speakers {
-    /// Playing ends when this goes.
-    _stream: cpal::Stream,
+    out: Out,
     tell: Sender<Tell>,
     played: Arc<AtomicU64>,
 }
 
+enum Out {
+    /// Playing ends when this goes.
+    #[expect(dead_code, reason = "it is only kept")]
+    Stream(cpal::Stream),
+    Tape(Box<Tape>),
+}
+
+/// Puts down what would be heard with each picture of a scripted run, to go with a film of it.
+struct Tape {
+    mixer: Mixer,
+    told: Receiver<Tell>,
+    file: BufWriter<File>,
+}
+
+/// Samples a second on a tape, and in each of its 60 frames.
+const TAPED: u32 = 48_000;
+const A_FRAME: u32 = TAPED / 60;
+
 impl Speakers {
+    /// Writes to a file instead: 16 bits a sample, left and right in turn, and nothing else.
+    pub fn tape(file: &Path) -> std::io::Result<Self> {
+        let (tell, told) = channel();
+        let tape = Tape { mixer: Mixer::new(TAPED as f32), told, file: BufWriter::new(File::create(file)?) };
+        Ok(Self { out: Out::Tape(Box::new(tape)), tell, played: Arc::default() })
+    }
+
+    /// A frame is over. A tape goes on by as much, and keeps it if it is `kept`. Speakers go on by themselves.
+    pub fn next_frame(&mut self, kept: bool) {
+        let Out::Tape(tape) = &mut self.out else { return };
+        tape.told.try_iter().for_each(|tell| hear(&mut tape.mixer, tell));
+        for _ in 0..A_FRAME {
+            let frame = tape.mixer.next_frame();
+            for sample in frame.into_iter().filter(|_| kept) {
+                let _ = tape.file.write_all(&((sample * 32_767.0) as i16).to_le_bytes());
+            }
+        }
+    }
+
     /// Fails if there is nothing to play on.
     pub fn open() -> Result<Self, String> {
         let device = cpal::default_host().default_output_device().ok_or("no sound output")?;
@@ -42,7 +81,7 @@ impl Speakers {
             other => Err(format!("it wants samples as {other}, which the game can't make")),
         }?;
         stream.play().map_err(|why| why.to_string())?;
-        Ok(Self { _stream: stream, tell, played })
+        Ok(Self { out: Out::Stream(stream), tell, played })
     }
 
     pub fn fill(&self, bank: Arc<Bank>) {
@@ -68,6 +107,16 @@ impl Speakers {
     }
 }
 
+fn hear(mixer: &mut Mixer, tell: Tell) {
+    match tell {
+        Tell::Bank(bank) => mixer.fill(bank),
+        Tell::Levels(levels) => mixer.set(levels),
+        Tell::Play(play) => {
+            mixer.play(play);
+        }
+    }
+}
+
 fn stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
@@ -79,13 +128,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
     let played = Arc::clone(played);
     let fill = move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
         for tell in told.try_iter() {
-            match tell {
-                Tell::Bank(bank) => mixer.fill(bank),
-                Tell::Levels(levels) => mixer.set(levels),
-                Tell::Play(play) => {
-                    mixer.play(play);
-                }
-            }
+            hear(&mut mixer, tell);
         }
         for frame in output.chunks_mut(channels) {
             let [left, right] = mixer.next_frame();

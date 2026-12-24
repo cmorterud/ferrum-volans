@@ -14,6 +14,7 @@ mod ideas;
 mod paints;
 mod range;
 mod show;
+mod sliced;
 
 use bevy::{
     anti_alias::smaa::Smaa,
@@ -73,6 +74,7 @@ fn main() {
         Some("shot") => Some((args[1].clone(), args[2].clone())),
         Some("clip") => Some(("clip".into(), args[1].clone())),
         Some("range") => Some((args.get(2).map_or("range".into(), |scene| format!("range {scene}")), args[1].clone())),
+        Some("sliced") => Some((args.get(2).map_or("sliced".into(), |scene| format!("sliced {scene}")), args[1].clone())),
         _ => None,
     };
     let mut app = App::new();
@@ -98,6 +100,9 @@ fn main() {
     if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("range")) {
         range::plugin(&mut app);
     }
+    if app.world().get_resource::<Job>().is_some_and(|job| job.name.starts_with("sliced")) {
+        sliced::plugin(&mut app);
+    }
     app.add_plugins((ArtPlugin, MaterialPlugin::<ideas::IdeaMaterial>::default()))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Stage::new(Scene::Stand, Vec3::ZERO))
@@ -106,7 +111,20 @@ fn main() {
             Update,
             (
                 build,
-                (keys, play, record, range::run, place, loose::tumble, impacts::carry_on, sky::follow, fx::draw, readout).chain(),
+                (
+                    keys,
+                    play,
+                    record,
+                    range::run,
+                    sliced::run,
+                    place,
+                    loose::tumble,
+                    impacts::carry_on,
+                    sky::follow,
+                    fx::draw,
+                    readout,
+                )
+                    .chain(),
             ),
         )
         .run();
@@ -132,7 +150,11 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         ))
         .id();
     if let Some(mut job) = job {
-        let (w, h) = if job.name == "clip" || job.name.starts_with("range") { (1280, 720) } else { (1920, 1080) };
+        let (w, h) = if job.name == "clip" || job.name.starts_with("range") || job.name.starts_with("sliced") {
+            (1280, 720)
+        } else {
+            (1920, 1080)
+        };
         let image = images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None));
         job.image = image.clone();
         commands.entity(camera).insert(RenderTarget::Image(image.into()));
@@ -230,6 +252,17 @@ fn furnish(
             &Extras::default(),
         );
         commands.entity(other).insert(Extra);
+    }
+    if name == "sliced hole" || name == "sliced fewhole" {
+        workshop.arena(&mut commands, root, [sliced::TOWER].into_iter());
+    }
+    if name.starts_with("sliced") {
+        for paint in [LIONFISH, RIVAL, RIVAL] {
+            // A cloak is cut like all the rest.
+            let (marks, extras) = (Marks::default(), Extras { cloak: Cloak::Full, ..default() });
+            let other = workshop.mech(&mut commands, root, &[paint; ZONES], &Kit::default(), &marks, &extras);
+            commands.entity(other).insert(Extra);
+        }
     }
     commands.spawn((
         PointLight { intensity: 0.0, range: 160.0, color: Color::srgb(1.0, 0.6, 0.32), radius: 1.0, ..default() },
@@ -430,7 +463,7 @@ fn record(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (Some(mut job), Some(_)) = (job, built) else { return };
-    if job.name.starts_with("range") {
+    if job.name.starts_with("range") || job.name.starts_with("sliced") {
         return;
     }
     let Ok(mut m) = mech.single_mut() else { return };

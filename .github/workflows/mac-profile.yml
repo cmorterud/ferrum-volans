@@ -6,27 +6,25 @@ name: Mac profile
 # GitHub's own Mac runner has an M1 whose graphics it lends out to a virtual machine. It costs
 # nothing, and is slower than a real Mac: the shares of a frame are worth reading, not the frame rate.
 #
-# It runs for a pull request from this repository that has the `mac-profile` label, or by hand on
-# any branch. The tables are in the log of its last step.
+# It runs only by hand, on any branch: `gh workflow run mac-profile.yml --ref BRANCH`. GitHub gives an account five
+# Macs at a time, and every pull request needs one of them before it can be merged ("Game (macOS)" in ci.yml). A
+# profile keeps one for most of an hour, so time main after a merge rather than a pull request before it. If you
+# give a branch's copy of this several jobs, set `max-parallel: 1`: together they are what kept merges waiting.
+# The tables are in the log of the last step.
 on:
-  pull_request:
-    types: [labeled, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The one that runs is let finish: what it built makes the next quick. Only the newest waits.
+# One at a time in the whole repository, whatever the branch. The others wait their turn, and none is dropped.
 concurrency:
-  group: mac-profile-${{ github.ref }}
-  cancel-in-progress: false
+  group: mac-profile
+  queue: max
 
 jobs:
   profile:
     name: Time it on an Apple chip
-    if: >-
-      ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mac-profile')
-          && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:

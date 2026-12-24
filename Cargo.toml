@@ -36,6 +36,19 @@ debug = "line-tables-only"
 opt-level = 0
 debug = false
 
+# Most of the time to build the app's checks went on optimizing these two, and their tests are hardly slower without.
+[profile.ci.package.mech-art]
+opt-level = 0
+
+[profile.ci.package.mech-app]
+opt-level = 0
+
+# The other way round: its tests play whole battles for minutes, and take a quarter less work like this. Overflow
+# checks and debug assertions stay on.
+[profile.ci.package.mech-sim]
+opt-level = 3
+codegen-units = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

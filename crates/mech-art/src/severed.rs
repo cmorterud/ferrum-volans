@@ -832,8 +832,10 @@ pub struct Drop {
     pub min: Vec3,
     pub max: Vec3,
     pub low: f32,
-    /// The way it topples, along x or z. Nothing if it goes straight down.
+    /// The way it topples, along x or z. Nothing if it goes straight down. If it swings, this end goes down first, and the
+    /// other one stays up.
     pub way: Vec3,
+    pub swings: bool,
     /// When it came loose, as [`Time::elapsed_secs`] has it, and how many seconds it takes.
     pub born: f32,
     pub takes: f32,
@@ -850,8 +852,15 @@ impl Drop {
             let down = Vec3::Y * (self.min.y - self.low) * share * share;
             return Transform { translation: middle - lean * middle - down, rotation: lean, scale: Vec3::ONE };
         }
+        let half = (self.max - self.min) / 2.0 * self.way;
+        if self.swings {
+            let hinge = (middle - half).with_y(self.min.y);
+            let far = ((self.min.y - self.low) / (half.length() * 2.0)).min(1.0).asin();
+            let turn = Quat::from_axis_angle(Vec3::Y.cross(self.way), far * share * share);
+            return Transform { translation: hinge - turn * hinge, rotation: turn, scale: Vec3::ONE };
+        }
         // Over the edge of its foot, slowly at first, and off what is left of the foot by the time it lies there.
-        let edge = (middle + (self.max - self.min) / 2.0 * self.way).with_y(self.min.y);
+        let edge = (middle + half).with_y(self.min.y);
         let lean = 0.05 * share + 0.95 * share.powi(3);
         let turn = Quat::from_axis_angle(Vec3::Y.cross(self.way), lean * std::f32::consts::FRAC_PI_2);
         let down = Vec3::Y * (self.min.y - self.low) * share.powf(1.5);
@@ -959,7 +968,7 @@ pub fn blast(
         // Its walls are a part of the building from now on, so that the next hole beside it goes through them.
         drawn.extend(blown.hole.map(|hole| Drawn {
             mesh: bench.meshes.add(hole),
-            paint: Paint::Open(bench.insides.of(Inside::Rooms), now),
+            paint: Paint::Open(bench.insides.of(Inside::Rooms), if matches!(work.goes, Goes::Falls(_)) { f32::MIN } else { now }),
             solid: true,
             tag: 0,
         }));
@@ -981,7 +990,7 @@ pub fn blast(
         let piece = commands.spawn((Transform::default(), Visibility::default(), ChildOf(owner))).id();
         if let Goes::Falls(drop) = work.goes {
             let whole = commands.spawn((work.place, Visibility::default(), ChildOf(piece))).id();
-            let paint = Paint::Open(bench.insides.of(Inside::Rooms), now);
+            let paint = Paint::Open(bench.insides.of(Inside::Rooms), f32::MIN);
             let torn = torn.iter().map(|torn| Drawn { mesh: torn.clone(), paint: paint.clone(), solid: true, tag: 0 });
             let all: Vec<_> = lump.iter().cloned().chain(torn).collect();
             let shadow = falls.map(|shadow| bench.meshes.add(shadow));
@@ -1033,7 +1042,7 @@ const TIMES: (usize, usize) = (4, 5);
 const LEFT: (f32, f32) = (0.42, 0.72);
 const RUBBLE_STAYS: f32 = 5.0;
 /// The same for what falls as one.
-const FELL: (f32, f32) = (0.62, 0.9);
+const FELL: (f32, f32) = (0.85, 1.0);
 
 /// Moves what comes down as one.
 pub fn come_down(time: Res<Time>, mut torn: Query<(&Torn, &mut Transform)>) {
@@ -1111,7 +1120,9 @@ pub fn crumble(
                     put_up(&mut commands, &mut bench, inside, &[Drawn { mesh, ..drawn.clone() }], None);
                 } else {
                     let paint = MeshMaterial3d(bench.insides.of(Inside::Rubble));
-                    let hot = (Hot { born: now, lasts: 0.8 }, MeshTag::new(255), NotShadowCaster);
+                    // Nothing burned what only fell.
+                    let (born, tag) = if matches!(lump.goes, Goes::Falls(_)) { (f32::MIN, 0) } else { (now, 255) };
+                    let hot = (Hot { born, lasts: 0.8 }, MeshTag::new(tag), NotShadowCaster);
                     commands.spawn((Mesh3d(mesh), paint, hot, ChildOf(inside)));
                 }
             }

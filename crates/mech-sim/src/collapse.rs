@@ -19,8 +19,10 @@ const CRUSHED: Fp = fp_int(14);
 pub struct Falling {
     /// Where it was when it came loose.
     pub block: Solid,
-    /// The way it topples, along x or z. Nothing if it drops straight down.
+    /// The way it topples, along x or z, or the end of it that goes down first. Nothing if it drops straight down.
     pub way: Vec3Fp,
+    /// It still hangs by its other end, and swings down from there.
+    pub swings: bool,
     /// The height it comes down to.
     pub low: Fp,
     /// Ticks from coming loose to landing, and how many of them are left.
@@ -32,17 +34,17 @@ pub struct Falling {
 
 impl Falling {
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { block, way, low, takes, left, by } = self;
+        let Self { block, way, swings, low, takes, left, by } = self;
         [block.min, block.max, *way].into_iter().for_each(|v| sum.vec3(v));
         sum.fp(*low);
-        [*takes, *left, u16::from(*by)].into_iter().for_each(|n| sum.add(i64::from(n)));
+        [*takes, *left, u16::from(*by), u16::from(*swings)].into_iter().for_each(|n| sum.add(i64::from(n)));
     }
 
     /// The box that it lies in once it is down.
     pub fn lies(&self) -> Solid {
-        let Self { block, way, low, .. } = self;
+        let Self { block, way, swings, low, .. } = self;
         let size = block.max - block.min;
-        if *way == Vec3Fp::ZERO {
+        if *swings || *way == Vec3Fp::ZERO {
             return Solid { min: Vec3Fp { y: *low, ..block.min }, max: Vec3Fp { y: *low + size.y, ..block.max } };
         }
         let thick = if way.x == 0 { size.z } else { size.x };
@@ -77,8 +79,9 @@ fn floor_of(solid: &Solid) -> i64 {
     shared(solid, solid)
 }
 
-fn round(solids: &[Solid]) -> Solid {
-    solids.iter().copied().reduce(|a, b| Solid { min: a.min.lower(b.min), max: a.max.higher(b.max) }).expect("there is one")
+/// The box round all of them, if there are any.
+fn round(solids: &[Solid]) -> Option<Solid> {
+    solids.iter().copied().reduce(|a, b| Solid { min: a.min.lower(b.min), max: a.max.higher(b.max) })
 }
 
 /// Whether they lie side against side, and not only corner to corner.
@@ -108,7 +111,7 @@ fn loose_part(building: &Solid, pieces: &[Solid], legs: &[Solid], others: &[Soli
     };
     // A bridge needs all of its legs.
     if legs.iter().any(|leg| on(pieces, leg) * i64::from(BEARS) < shared(building, leg)) {
-        return Some(round(pieces));
+        return round(pieces);
     }
     // From the bottom up: where there is too little of it for what is above.
     let mut heights: Vec<Fp> = pieces.iter().flat_map(|piece| [piece.min.y, piece.max.y]).collect();
@@ -120,7 +123,7 @@ fn loose_part(building: &Solid, pieces: &[Solid], legs: &[Solid], others: &[Soli
         let above = left[index + 1..].iter().max().copied().unwrap_or(0);
         if left[index] * i64::from(BEARS) < above {
             let above: Vec<_> = pieces.iter().filter(|piece| piece.max.y > *low).copied().collect();
-            let mut part = round(&above);
+            let mut part = round(&above)?;
             part.min.y = part.min.y.max(*low);
             return Some(part);
         }
@@ -141,7 +144,7 @@ fn loose_part(building: &Solid, pieces: &[Solid], legs: &[Solid], others: &[Soli
     while let Some(next) = rest.iter().position(|piece| part.iter().any(|own| hold(own, piece))) {
         part.push(rest.swap_remove(next));
     }
-    Some(round(&part))
+    round(&part)
 }
 
 impl Arena {
@@ -172,7 +175,10 @@ impl World {
             let Some(block) = self.arena.next_to_fall(&self.ruins.buildings) else { break };
             self.take_out(&block);
             let falling = self.comes_down(block, way, by as u8);
-            self.tell(by, EventKind::WallFalls { block, way: falling.way, low: falling.low, takes: falling.takes });
+            self.tell(
+                by,
+                EventKind::WallFalls { block, way: falling.way, swings: falling.swings, low: falling.low, takes: falling.takes },
+            );
             self.ruins.falling.push(falling);
         }
         self.drop_what_stood_there(by, way);
@@ -181,11 +187,9 @@ impl World {
     /// Where a loose part goes, and how long that takes.
     fn comes_down(&self, block: Solid, way: Vec3Fp, by: u8) -> Falling {
         let size = block.max - block.min;
-        let tops = |under: Solid| {
-            let below =
-                self.arena.solids.iter().filter(move |solid| solid.max.y <= block.min.y && solid.overlaps_from_above(&under));
-            below.map(|solid| solid.max.y).max().unwrap_or(Fp::ZERO)
-        };
+        // Not on the one leg that is left.
+        let lands = |solid: &&Solid| solid.max.y <= block.min.y && shared(solid, &block) * i64::from(BEARS) > floor_of(&block);
+        let below = self.arena.solids.iter().filter(lands).map(|solid| solid.max.y).max().unwrap_or(Fp::ZERO);
         let ahead = if way.x.abs() > way.z.abs() {
             Vec3Fp::new(way.x.signum(), Fp::ZERO, Fp::ZERO)
         } else {
@@ -199,15 +203,33 @@ impl World {
         let slim = size.y > size.x.max(size.z) * 3 / 2;
         let topples = [ahead, aside, -aside, -ahead].into_iter().filter(|_| slim).find(is_free);
         let seconds = |far: Fp| sqrt_wide(wide_mul(far, Fp::ONE / PULL));
-        let (way, low, takes) = match topples {
-            Some(way) => (way, Fp::ZERO, seconds(size.y) * 3 / 2),
-            None => {
-                let low = tops(block);
-                (Vec3Fp::ZERO, low, mul(seconds((block.min.y - low).max(Fp::ONE)), Fp::SQRT_2))
-            }
+        let hangs = self.hangs_by(&block);
+        let drop = mul(seconds((block.min.y - below).max(Fp::ONE)), Fp::SQRT_2);
+        let (way, low, takes) = match topples.or(hangs) {
+            Some(way) if hangs.is_none() => (way, Fp::ZERO, seconds(size.y) * 3 / 2),
+            way => (way.unwrap_or(Vec3Fp::ZERO), below, drop),
         };
         let takes = ticks(takes).max(1);
-        Falling { block, way, low, takes, left: takes, by }
+        Falling { block, way, swings: hangs.is_some(), low, takes, left: takes, by }
+    }
+
+    /// For something long that lies on what is left under one end of it: the way to the other end.
+    fn hangs_by(&self, block: &Solid) -> Option<Vec3Fp> {
+        let (size, middle) = (block.max - block.min, block.middle());
+        let bears = |solid: &&Solid| solid.max.y == block.min.y && shared(solid, block) > 0;
+        let leg = round(&self.arena.solids.iter().filter(bears).copied().collect::<Vec<_>>())?;
+        let along_x = size.x > size.z;
+        let (long, from, to, half) =
+            if along_x { (size.x, leg.min.x, leg.max.x, middle.x) } else { (size.z, leg.min.z, leg.max.z, middle.z) };
+        let one = if to <= half {
+            Fp::ONE
+        } else if from >= half {
+            Fp::NEG_ONE
+        } else {
+            return None;
+        };
+        let way = if along_x { Vec3Fp::new(one, Fp::ZERO, Fp::ZERO) } else { Vec3Fp::new(Fp::ZERO, Fp::ZERO, one) };
+        (long > size.y * 3).then_some(way)
     }
 
     /// What stood on a roof that is gone goes to pieces.
@@ -247,7 +269,7 @@ impl World {
         /// Whoever is higher than this over the ground there got away.
         const HIGH: Fp = fp_int(24);
         let (by, lies) = (usize::from(falling.by), falling.lies());
-        self.tell(by, EventKind::WallFell { block: falling.block, lies, way: falling.way });
+        self.tell(by, EventKind::WallFell { block: falling.block, lies });
         let top = lies.max.y.min(lies.min.y + HIGH);
         let tuning = self.tuning;
         for victim in 0..self.crowd() {
@@ -259,7 +281,7 @@ impl World {
             {
                 continue;
             }
-            let push = if falling.way == Vec3Fp::ZERO {
+            let push = if falling.swings || falling.way == Vec3Fp::ZERO {
                 (unit.position - lies.middle()).flat().normalized()
             } else {
                 falling.way.flat()
@@ -342,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_gate_and_a_bridge_come_down_without_a_leg() {
-        for (leg, top) in [((-90, 560), 96), ((-150, 150), 52)] {
+        for (leg, top, way) in [((-90, 560), 96, -1), ((-150, 150), 52, 1)] {
             let mut world = colony();
             assert_eq!(top_at(&world, leg.0, leg.1), top);
             let from = Vec3Fp::ints(leg.0, 10, leg.1 + 60);
@@ -352,6 +374,8 @@ mod tests {
                 shots += 1;
                 assert!(shots < 20);
             }
+            let bridge = world.ruins.falling.iter().find(|falling| falling.swings).unwrap();
+            assert_eq!((bridge.way, bridge.low), (Vec3Fp::ints(way, 0, 0), Fp::ZERO));
             // What is left of the leg, but not of what it bore.
             assert!(top_at(&world, leg.0, leg.1) < top - 9, "{}", top_at(&world, leg.0, leg.1));
         }
@@ -413,6 +437,6 @@ mod tests {
             world.break_wall(0, Weapon::Cannon, fp_int(190), from + way.scaled(share), way);
             world.ruins.holes.len()
         };
-        assert_eq!([0, 30, 2, -2, 30, 1].map(|aside| shot(&mut world, aside)), [0, 0, 0, 0, 0, 1]);
+        assert_eq!([0, 30, 2, -2, 30, 1].map(|aside| shot(&mut world, aside)), [0, 0, 0, 1, 1, 1]);
     }
 }

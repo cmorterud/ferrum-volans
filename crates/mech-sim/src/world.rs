@@ -378,10 +378,11 @@ pub enum EventKind {
         way: Vec3Fp,
     },
     /// So this part of a building has nothing to stand on, and comes down in so many ticks. It topples that way along
-    /// the ground, or drops if there is none, down to the height `low`.
+    /// the ground, or drops if there is none, down to the height `low`. If it `swings` it still hangs by the other end.
     WallFalls {
         block: Solid,
         way: Vec3Fp,
+        swings: bool,
         low: Fp,
         takes: u16,
     },
@@ -389,7 +390,6 @@ pub enum EventKind {
     WallFell {
         block: Solid,
         lies: Solid,
-        way: Vec3Fp,
     },
 }
 

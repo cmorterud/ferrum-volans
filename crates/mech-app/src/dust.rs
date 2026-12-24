@@ -68,4 +68,37 @@ impl Dust {
             }
         }
     }
+
+    /// A wall of dust that shoots out along both sides of a box that has just landed, and what stands over it for a while.
+    pub fn slam(&mut self, fx: &mut Fx, min: Vec3, max: Vec3) {
+        let size = (max - min).with_y(0.0);
+        let round = 2.0 * (size.x + size.z);
+        let count = (round / 9.0).clamp(16.0, 46.0) as u32;
+        for index in 0..count {
+            // Once round its sides.
+            let mut far = (index as f32 + self.dice.unit()) / count as f32 * round;
+            let mut edge = (Vec3::ZERO, Vec3::NEG_Z);
+            for (corner, along, long, out) in [
+                (Vec3::ZERO, Vec3::X, size.x, Vec3::NEG_Z),
+                (Vec3::X * size.x, Vec3::Z, size.z, Vec3::X),
+                (size, Vec3::NEG_X, size.x, Vec3::Z),
+                (Vec3::Z * size.z, Vec3::NEG_Z, size.z, Vec3::NEG_X),
+            ] {
+                if far <= long {
+                    edge = (corner + along * far, out);
+                    break;
+                }
+                far -= long;
+            }
+            let at = min + edge.0 + Vec3::Y * 4.0;
+            let fast = edge.1 * self.dice.range(52.0, 88.0) + self.dice.ball() * 9.0;
+            let fast = fast.with_y(self.dice.range(2.0, 9.0));
+            self.puff(fx, at, fast, Vec2::new(11.0, 34.0), 2.6, 1.5);
+            if index % 2 == 0 {
+                let inside = min + size * Vec3::new(self.dice.unit(), 0.0, self.dice.unit()) + Vec3::Y * 6.0;
+                let up = self.dice.ball() * 12.0 + Vec3::Y * self.dice.range(12.0, 34.0);
+                self.puff(fx, inside, up, Vec2::new(18.0, 46.0), 4.0, 1.1);
+            }
+        }
+    }
 }

@@ -68,8 +68,8 @@ pub struct Controls {
     pub scripted: bool,
     /// It goes straight to the fight, and for its blade.
     blades: bool,
-    /// It goes from building to building and shoots them down, and this is how many it has done with.
-    pub wrecks: Option<usize>,
+    /// It goes from building to building and shoots them down.
+    wrecks: Option<autotest::Wreck>,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -133,7 +133,7 @@ impl Controls {
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
-    let wrecks = options.breaks.then_some(0);
+    let wrecks = options.breaks.then(default);
     let controls = Controls { wrecks, ..Controls::new(scripted, options.blades) };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
@@ -411,7 +411,7 @@ mod tests {
             let design = crate::design::Design::read(&design).unwrap();
             let mut world = World::with_loadouts(mech_sim::Arena::colony(), default(), &[design.loadout]);
             world.ruins.breaks = true;
-            let mut controls = Controls { wrecks: Some(0), ..Controls::new(true, false) };
+            let mut controls = Controls { wrecks: Some(default()), ..Controls::new(true, false) };
             print!("{id}:");
             for tick in 0..5400 {
                 let input = controls.take(&world);

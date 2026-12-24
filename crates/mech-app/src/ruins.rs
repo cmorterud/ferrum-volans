@@ -16,7 +16,7 @@ use mech_art::severed::{Breakable, Drop, Goes, Standing, block, lump};
 use mech_sim::{EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, World};
 
 /// What the colony's walls turn into.
-const DUST: Vec3 = Vec3::new(0.3, 0.3, 0.31);
+const DUST: Vec3 = Vec3::new(0.46, 0.45, 0.44);
 
 /// Which of the arena's blocks this is, by its place in the list that the arena began with.
 #[derive(Component)]
@@ -65,10 +65,10 @@ fn blow_open(
     for Happened(event) in happened.read() {
         let (min, max, falls) = match event.kind {
             EventKind::WallBroken { hole, way } => (vec3(hole.min), vec3(hole.max), Err(vec3(way).normalize_or(Vec3::X))),
-            EventKind::WallFalls { block, way, takes, low } => {
+            EventKind::WallFalls { block, way, swings, takes, low } => {
                 let takes = f32::from(takes) / TICKS_PER_SECOND as f32;
                 let (min, max) = (vec3(block.min), vec3(block.max));
-                let drop = Drop { min, max, low: low.to_num(), way: vec3(way), born: time.elapsed_secs(), takes };
+                let drop = Drop { min, max, low: low.to_num(), way: vec3(way), swings, born: time.elapsed_secs(), takes };
                 (min, max, Ok(drop))
             }
             _ => continue,
@@ -142,21 +142,13 @@ fn raise_dust(
                 let (min, max) = (vec3(block.min), vec3(block.max));
                 dust.come_down(&mut fx, min - Vec3::Y * 6.0, max.with_y(min.y + 10.0));
             }
-            EventKind::WallFell { lies, way, .. } => {
-                let (min, max, way) = (vec3(lies.min), vec3(lies.max), vec3(way));
-                let size = max - min;
-                // From one end to the other, or across its longer side.
-                let along = if way != Vec3::ZERO {
-                    way
-                } else if size.x > size.z {
-                    Vec3::X
-                } else {
-                    Vec3::Z
-                };
-                let half = along * (size.dot(along.abs()) / 2.0);
-                let middle = ((min + max) / 2.0).with_y(min.y + 2.0);
-                let wide = (size - size * along.abs()).with_y(0.0).length();
-                dust.crash(&mut fx, &mut loose, middle - half, middle + half, wide.clamp(26.0, 60.0));
+            EventKind::WallFell { lies, .. } => {
+                let (min, max) = (vec3(lies.min), vec3(lies.max));
+                dust.slam(&mut fx, min, max);
+                for share in [0.15, 0.5, 0.85] {
+                    let at = min.lerp(max, share).with_y(min.y + 4.0);
+                    dust.debris(&mut fx, &mut loose, at, 7, 42.0, 3.4);
+                }
             }
             _ => {}
         }

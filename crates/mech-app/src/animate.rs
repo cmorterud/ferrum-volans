@@ -97,6 +97,8 @@ struct Pose {
     lean_forward: Spring,
     lean_right: Spring,
     squat: Spring,
+    /// How far the chest is bent back, or forward for less than 0, toward whom it fights.
+    bow: f32,
     arms: Spring,
     hips_turn: f32,
     /// Each foot, forward of and below its hip joint.
@@ -542,6 +544,14 @@ fn hold(
     let chest = Quat::from_rotation_y(-pose.hips_turn)
         * Quat::from_rotation_z(-lean_right * 0.45 + tremble)
         * Quat::from_rotation_x(-lean_forward * 0.4);
+    // It bends to whom it has locked, and most of all to somebody below.
+    let mark = mech.lock_target.filter(|_| mech.locked && !burning).map(|target| sim.world.unit(target.into()).middle());
+    let rise = mark.map_or(0.0, |mark| {
+        let way = crate::sim::vec3(mark) - crate::sim::vec3(mech.middle());
+        way.y.atan2(way.xz().length().max(1.0))
+    });
+    pose.bow += ((rise * 0.6).clamp(-0.85, 0.45) - pose.bow) * ease(7.0);
+    let chest = chest * Quat::from_rotation_x(pose.bow);
     let chest_world = root * hips * chest;
 
     engines.astern = sim.world.burns_astern(index).to_num();

@@ -72,7 +72,7 @@ impl World {
         let from = from + mech.velocity.scaled(later);
         let Some(target) = mech.lock_target.filter(|_| mech.locked) else {
             let to = self.looked_at(index);
-            return from + self.swayed(index, (to - from).normalized()).scaled((to - from).length());
+            return from + self.bent(index, self.swayed(index, (to - from).normalized())).scaled((to - from).length());
         };
         let mut target = self.seems(index, usize::from(target));
         target.position = target.position + target.velocity.scaled(later);
@@ -81,7 +81,7 @@ impl World {
         let way = gap.normalized();
         // By the number of the next shot, so that every one goes its own way.
         let way = if miss == 0 { way } else { stray(way, miss, self.next_id.wrapping_mul(2_654_435_769)) };
-        from + self.swayed(index, way).scaled(gap.length())
+        from + self.bent(index, self.swayed(index, way)).scaled(gap.length())
     }
 
     /// The way to shoot from `from`: at what the weapon there took aim at, or else where the aim is now.

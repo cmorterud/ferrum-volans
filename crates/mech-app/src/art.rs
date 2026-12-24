@@ -533,6 +533,9 @@ struct Act {
     holds: f32,
     /// Seconds for which the guns stay raised.
     aiming: f32,
+    /// The same for the gun in the right hand and the one in the left, and for the racks on the shoulders.
+    hands: [f32; 2],
+    racks: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
     /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
@@ -649,8 +652,6 @@ impl Act {
             if full.is_some() {
                 self.aiming = self.aiming.max(0.5);
             }
-            let ahead = mech.beam.unwrap_or(mech_sim::mech::look(mech.aim_yaw, mech.aim_pitch));
-            d.great = Some(vec3(ahead).normalize_or(Vec3::NEG_Z));
             // The housing stays hot for a while.
             let burns = mech.burns();
             let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
@@ -676,7 +677,7 @@ impl Act {
             toward(&mut d.wound, full.filter(|_| coil).unwrap_or(0.0), 20.0, 3.0, seconds);
             toward(&mut d.kick, if burns { 0.55 } else { 0.0 }, 30.0, 5.0, seconds);
         } else {
-            (d.great, d.open, d.kick, d.wound) = (None, 0.0, 0.0, 0.0);
+            (d.open, d.kick, d.wound) = (0.0, 0.0, 0.0);
         }
         // With the blade out the gun arm swings that, and all that lets heat out is open.
         let (blade, own) = (&mech.blade, &rig.body);
@@ -853,6 +854,87 @@ impl Act {
         let nose = if in_space && !mech.grounded { rise * flying * 0.55 } else { 0.0 };
         toward(&mut self.climb, if burning { rise } else { nose }, 9.0, 5.0, seconds);
     }
+}
+
+impl Act {
+    /// What it aims at and with what: its body bends to whom it fights for as long as it has them locked, and a gun is all the way up
+    /// when it is about to fire.
+    fn take_aim(&mut self, sim: &Sim, index: usize, shown: &ShownMech, seconds: f32) {
+        /// How far guns are up that have somebody to shoot at but nothing to fire yet, and how much of a bow goes with that.
+        const READY: f32 = 0.6;
+        const WATCHES: f32 = 0.75;
+        /// Seconds that a gun stays on its target after a shot.
+        const STAYS: f32 = 1.0;
+        let mech = &sim.world.mechs[index];
+        let d = &mut self.drive;
+        let armed = !mech.blade.open() && mech.alive() && mech.stagger_ticks == 0;
+        let calm = mech.burn_ticks == 0 && !mech.braced();
+        let locked = mech.locked && mech.lock_target.is_some();
+        // Where that is on the way from the last tick to the next.
+        let late = shown.position - vec3(mech.position);
+        let point = |mount: usize| vec3(sim.world.points_at(index, mount)) + late;
+        let two = mech.loadout.two_handed();
+        let fires = |mount: usize| {
+            let state = mech.weapons[mount];
+            state.windup > 0 || state.left > 0 || mech.beam.is_some() && holds_beam(mech.loadout.weapon(Slot::MOUNTS[mount]))
+        };
+        let mut mark = None;
+        for (side, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
+            let mount = slot.mount();
+            let points = mech.loadout.weapon(slot).points() || mech.loadout.weapon(slot) == Weapon::Cluster;
+            let left = &mut self.hands[side];
+            *left = if points && fires(mount) { STAYS } else { (*left - seconds).max(0.0) };
+            let up = if !armed || !points {
+                0.0
+            } else if *left > 0.0 {
+                1.0
+            } else if locked && calm {
+                READY
+            } else {
+                0.0
+            };
+            toward(&mut d.aims.raised[side], up, 15.0, 4.0, seconds);
+            let to = (up > 0.0).then(|| point(mount));
+            if *left > 0.0 {
+                mark = mark.or(to);
+            }
+            // On its way down it stays on what it was at last.
+            d.aims.hands[side] = to.or(d.aims.hands[side]).or(Some(shown.position + Vec3::Y * 9.0));
+        }
+        let shoulders = Slot::Shoulders.mount();
+        let rockets = mech.loadout.weapon(Slot::Shoulders).points();
+        self.racks = if rockets && fires(shoulders) { STAYS } else { (self.racks - seconds).max(0.0) };
+        toward(&mut d.aims.racked, if self.racks > 0.0 && armed { 1.0 } else { 0.0 }, 15.0, 4.0, seconds);
+        if self.racks > 0.0 {
+            d.aims.racks = Some(point(shoulders));
+            mark = mark.or(d.aims.racks);
+        }
+        if mech.gates_open() {
+            d.aims.chest = Some(point(mech_sim::CHEST));
+            mark = d.aims.chest;
+        }
+        d.great = two.then(|| (point(Slot::RightHand.mount()) - shown.position - Vec3::Y * 9.5).normalize_or(Vec3::NEG_Z));
+        // With nothing to fire it looks at whom it has locked. Laid out for speed it hardly bends, and off balance not at all.
+        let fires = mark.is_some();
+        let foe = mech.lock_target.filter(|_| locked).map(|target| vec3(sim.world.unit(target.into()).middle()) + late);
+        let mark = mark.or(foe);
+        let bends = match mark {
+            _ if !armed => 0.0,
+            None => 0.0,
+            Some(_) if fires => 1.0,
+            Some(_) => WATCHES,
+        };
+        toward(&mut d.aims.bends, bends, 9.0, 3.5, seconds);
+        d.aims.mark = mark.or(d.aims.mark);
+        if d.aims.bends < 0.01 && bends == 0.0 {
+            (d.aims.bends, d.aims.mark) = (0.0, None);
+        }
+    }
+}
+
+/// Whether this is a weapon whose beam has a way of its own.
+fn holds_beam(weapon: Weapon) -> bool {
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail)
 }
 
 impl Act {
@@ -1203,6 +1285,7 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
+        act.take_aim(&sim, *index, shown, seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
         }

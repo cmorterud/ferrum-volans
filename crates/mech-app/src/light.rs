@@ -79,6 +79,8 @@ struct Gait {
     squat: f32,
     /// How far it tips forward and to its right as it flies through open space, in radians.
     tip: Vec2,
+    /// How far it is tipped back to aim, in radians.
+    nod: f32,
 }
 
 pub fn plugin(app: &mut App) {
@@ -192,7 +194,7 @@ impl Gait {
         let sway = Quat::from_rotation_z(self.stride.sin() * 0.05 * run);
         let hull = Transform {
             translation: at + Vec3::Y * (HIPS.y + bob),
-            rotation: turned * sway * x(0.22 * self.kick - 0.14 * run),
+            rotation: turned * sway * x(self.nod + 0.22 * self.kick - 0.14 * run),
             scale: Vec3::ONE,
         };
         let legs = [-1.0_f32, 1.0].map(|side| {
@@ -225,6 +227,24 @@ fn bent(foot: Vec2) -> (f32, f32) {
     (foot.x.atan2(foot.y) + hip, -(hip + ankle))
 }
 
+/// How far a light mech tips its hull back, or forward for a negative one, for its gun to point at whom it is after. In radians.
+fn nod(sim: &Sim, troop: &mech_sim::Troop) -> f32 {
+    const MOST: f32 = 0.55;
+    if troop.kind != TroopKind::Lancer {
+        return 0.0;
+    }
+    let Some(target) = troop.target else { return 0.0 };
+    let way = crate::sim::vec3(sim.world.unit(target.into()).middle()) - crate::sim::vec3(troop.muzzle());
+    way.y.atan2(way.xz().length().max(8.0)).clamp(-MOST, MOST)
+}
+
+/// The end of its lance as it is drawn, for one whose feet are at `at`.
+pub fn lance_end(sim: &Sim, troop: &mech_sim::Troop, at: Vec3) -> Vec3 {
+    let turn = Quat::from_axis_angle(crate::sim::vec3(mech_sim::mech::look(troop.yaw.wrapping_sub(0x4000), 0)), nod(sim, troop));
+    let hips = Vec3::Y * HIPS.y;
+    at + hips + turn * (crate::sim::vec3(troop.muzzle()) - crate::sim::vec3(troop.position) - hips)
+}
+
 fn pose(
     time: Res<Time>,
     sim: Res<Sim>,
@@ -237,6 +257,7 @@ fn pose(
     mut stances: Local<Vec<Option<Stance>>>,
 ) {
     let first = sim.world.mechs.len();
+    let nods: Vec<f32> = sim.light().iter().map(|troop| nod(&sim, troop)).collect();
     let gaits = &mut gaits.0;
     for Happened(event) in happened.read() {
         let Some(gait) = event.mech.checked_sub(first).and_then(|index| gaits.get_mut(index)) else { continue };
@@ -254,6 +275,7 @@ fn pose(
     stances.extend(sim.light().iter().zip(gaits).enumerate().map(|(index, (troop, gait))| {
         let shown = shown.0.get(first + index).filter(|_| troop.alive() && !alone)?;
         let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity;
+        gait.nod += (nods[index] - gait.nod) * (1.0 - (-7.0 * time.delta_secs()).exp());
         gait.step(going, top, troop.grounded, troop.gun.windup > 0, time.delta_secs());
         if sim.in_space() {
             gait.fly(going, sim.world.tuning.space_troop_speed.to_num(), time.delta_secs());

@@ -4,6 +4,7 @@
 //! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
 //! into the program, so it runs from anywhere.
 
+pub mod aim;
 pub mod blade;
 pub mod cloak;
 pub mod coats;

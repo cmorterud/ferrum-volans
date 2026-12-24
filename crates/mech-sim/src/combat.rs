@@ -755,9 +755,9 @@ impl World {
             let miss = self.misses_by(index, target.velocity);
             // By the number of the next shot, so that every one goes its own way.
             let way = if miss == 0 { way } else { stray(way, miss, self.next_id.wrapping_mul(2_654_435_769)) };
-            return self.swayed(index, way);
+            return self.bent(index, self.swayed(index, way));
         }
-        self.swayed(index, (self.looked_at(index) - from).normalized())
+        self.bent(index, self.swayed(index, (self.looked_at(index) - from).normalized()))
     }
 
     /// A way to shoot as it comes out after a dash: thrown off by as much as the mech is.
@@ -796,11 +796,15 @@ impl World {
         eye + ahead.scaled(mul(SIGHT, share).max(fp_int(50)))
     }
 
-    /// Whether this mech has something locked that is near enough for the weapon at `slot`.
+    /// Whether this mech has something locked that is near enough for the weapon at `slot`, and not too steeply over or under it.
     pub fn in_reach(&self, index: usize, slot: Slot) -> bool {
         let mech = &self.mechs[index];
         let target = mech.lock_target.filter(|_| mech.locked).map(|target| self.unit(usize::from(target)).middle());
-        target.is_some_and(|target| (target - mech.middle()).length() < mech.loadout.weapon(slot).range())
+        let weapon = mech.loadout.weapon(slot);
+        target.is_some_and(|target| {
+            let gap = target - mech.middle();
+            gap.length() < weapon.range() && !(weapon.points() && self.too_steep(index, gap).is_some())
+        })
     }
 
     /// Where the shots of this mech's slowest hand weapon would meet what it is locking, if it carries a range

@@ -127,6 +127,16 @@ impl Seconds {
         if self.frames < 4 {
             return;
         }
+        if frame > 0.25 {
+            let own = began.map_or(0.0, |began| (now - began).as_secs_f32());
+            info!(
+                "TEMP frame {} took {:.0} ms, own {:.0}, waiting {waiting}, at {:.1} s",
+                self.frames,
+                frame * 1000.0,
+                own * 1000.0,
+                self.all
+            );
+        }
         if frame > self.slowest {
             let own = began.map_or(0.0, |began| (now - began).as_secs_f32());
             (self.slowest, self.own, self.waiting) = (frame, own, waiting);
@@ -399,6 +409,7 @@ fn fit(
     mut eye: Single<&mut Camera, (With<Eye>, Without<ChaseCamera>)>,
     mut other: Single<&mut Camera, With<ChaseCamera>>,
     mut rested: Local<bool>,
+    mut turn: Local<u32>,
 ) {
     let size = match &flight.now {
         None => UNUSED,
@@ -417,6 +428,10 @@ fn fit(
     let rests = flight.rests();
     if rests != *rested {
         (*rested, other.is_active) = (rests, !rests);
+    }
+    if std::env::var("FV_SELDOM").is_ok() && flight.covers() && !rests {
+        *turn += 1;
+        other.is_active = turn.is_multiple_of(6) || flight.now.as_ref().is_some_and(|now| now.ready > 0);
     }
 }
 

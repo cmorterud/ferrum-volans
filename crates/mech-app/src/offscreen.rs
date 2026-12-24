@@ -47,6 +47,7 @@ pub fn engine(options: &Options, window: Window) -> PluginGroupBuilder {
 /// shown meanwhile, where there are enough. In a fight these threads sleep.
 fn threads(cores: usize) -> TaskPoolOptions {
     let most = if cores >= 6 { cores - 2 } else { cores };
+    let most = std::env::var("FV_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(most);
     let all =
         |usual: TaskPoolThreadAssignmentPolicy| TaskPoolThreadAssignmentPolicy { min_threads: most, max_threads: most, ..usual };
     let usual = TaskPoolOptions::default();

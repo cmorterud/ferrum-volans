@@ -10,7 +10,7 @@ use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
-use mech_sim::{Bot, Buttons, Input, MissionKind, Pilot, World};
+use mech_sim::{Bot, Buttons, Input, MissionKind, Pilot, Slot, World};
 use std::f32::consts::{PI, TAU};
 
 /// Looking no further up or down than this keeps the camera from flipping over.
@@ -74,6 +74,12 @@ pub struct Controls {
     stand_in: Option<Bot>,
     /// The same in a mission.
     pilot: Option<Pilot>,
+    /// The attack picked for a move while its pilot decides on it, by its trigger.
+    pub attack: Buttons,
+    /// What was last shown of that move, and so what it is going to be.
+    pub order: Option<Input>,
+    /// The time to decide is up, whatever is still held down.
+    pub late: bool,
 }
 
 impl Controls {
@@ -98,8 +104,30 @@ impl Controls {
         Self { scripted, blades, playing: scripted, ..default() }
     }
 
+    /// Whether the player still holds on to the button that a move is decided on with.
+    pub fn decides(&self) -> bool {
+        self.held.has(Buttons::REPRISAL) && !self.late
+    }
+
+    /// The move as the player would have it now.
+    pub fn wish(&self) -> Input {
+        self.input(self.attack)
+    }
+
+    /// What a scripted run does with its hands while it decides on a move.
+    pub fn plays(&mut self, stick: Vec2, turn: f32, attack: Buttons, holds: bool) {
+        (self.stick, self.attack) = (stick, attack);
+        self.yaw = (self.yaw + turn).rem_euclid(TAU);
+        self.held = if holds { Buttons::REPRISAL } else { Buttons::default() };
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
+        if world.mechs[PLAYER].commit.poised {
+            // Exactly what was shown, and not what the hands have done since.
+            let let_go = |order: Option<Input>| order.unwrap_or(self.wish());
+            return if self.decides() { self.input(Buttons::REPRISAL) } else { let_go(self.order) };
+        }
         if self.scripted {
             let input = if let Some(on) = &mut self.wrecks {
                 autotest::wreck(world, on)
@@ -112,12 +140,22 @@ impl Controls {
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;
                 let eager = if self.blades { 100 } else { 0 };
-                self.stand_in.get_or_insert_with(|| Bot::new(900, yaw).with_blade(eager)).think(world, PLAYER)
+                let mut input = self.stand_in.get_or_insert_with(|| Bot::new(900, yaw).with_blade(eager)).think(world, PLAYER);
+                if world.can_commit(PLAYER) {
+                    input.buttons = input.buttons.with(Buttons::REPRISAL);
+                    self.held = Buttons::REPRISAL;
+                }
+                input
             };
             self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
             self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
             return input;
         }
+        let buttons = self.held.with(std::mem::take(&mut self.tapped));
+        self.input(buttons)
+    }
+
+    fn input(&self, buttons: Buttons) -> Input {
         let part = |value: f32| (value.clamp(-1.0, 1.0) * 127.0).round() as i8;
         let turn = |radians: f32| (radians / TAU * 65_536.0).round() as i32;
         Input {
@@ -125,7 +163,7 @@ impl Controls {
             move_forward: part(self.stick.y),
             yaw: turn(self.yaw) as u16,
             pitch: turn(self.pitch) as i16,
-            buttons: self.held.with(std::mem::take(&mut self.tapped)),
+            buttons,
         }
     }
 }
@@ -320,6 +358,13 @@ fn read(
     controls.stick = stick;
     controls.held = held.without(controls.stale);
     controls.tapped = tapped.without(controls.stale);
+    if sim.player().commit.poised {
+        // The triggers pick the attack that the move ends with, and the same one again takes it back.
+        let tapped = std::mem::take(&mut controls.tapped);
+        for button in Slot::MOUNTS.map(Slot::button).into_iter().filter(|button| tapped.has(*button)) {
+            controls.attack = if controls.attack == button { Buttons::default() } else { button };
+        }
+    }
     controls.yaw = (controls.yaw + look.x).rem_euclid(TAU);
     controls.pitch = (controls.pitch + look.y).clamp(-STEEPEST, STEEPEST);
 }
@@ -496,6 +541,34 @@ mod tests {
             let both = if on { (Buttons::REPRISAL, true) } else { (Buttons::BOOST, false) };
             assert_eq!(click(&STICKS), both, "{on}");
         }
+    }
+
+    #[test]
+    fn while_a_move_is_decided_on_the_triggers_only_pick_its_attack() {
+        let mut app = playing(true);
+        app.world_mut().resource_mut::<Sim>().world.mechs[PLAYER].commit.poised = true;
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyV);
+        let mut click = |button: MouseButton| {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.reset_all();
+            mouse.press(button);
+            app.update();
+            // However many frames go by until the next tick, it was one click.
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+            app.update();
+            let world = app.world().resource::<Sim>().world.clone();
+            let mut controls = app.world_mut().resource_mut::<Controls>();
+            assert_eq!(controls.take(&world).buttons, Buttons::REPRISAL, "nothing is fired yet");
+            controls.attack
+        };
+        assert_eq!(click(MouseButton::Left), Buttons::RIGHT_HAND);
+        assert_eq!(click(MouseButton::Right), Buttons::LEFT_HAND);
+        assert_eq!(click(MouseButton::Right), Buttons::default(), "the same one again takes it back");
+        assert_eq!(click(MouseButton::Left), Buttons::RIGHT_HAND);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        app.update();
+        let world = app.world().resource::<Sim>().world.clone();
+        assert_eq!(app.world_mut().resource_mut::<Controls>().take(&world).buttons, Buttons::RIGHT_HAND);
     }
 
     #[test]

@@ -276,7 +276,7 @@ fn trails(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, engines: Res<Engine
                 let out = engines.exhaust;
                 if mech.burn_ticks > 0 {
                     pools.add(Kind::Orange, nozzle + out * 8.0, out * 25.0 + spread * 9.0, 0.7, 3.4, 0.2);
-                } else if mech.dashing() {
+                } else if mech.dashing() || mech.commit.runs() {
                     pools.add(Kind::Blue, nozzle, out * 40.0 + spread * 8.0, 0.35, 2.4, 0.2);
                 }
             }
@@ -472,6 +472,8 @@ fn rumble(
             EventKind::NearMiss { close, .. } => (0.0, 0.2 + 0.5 * close.to_num::<f32>(), 0.07),
             EventKind::NerveFull => (0.4, 0.7, 0.3),
             EventKind::Reprisal => (1.0, 1.0, 0.6),
+            EventKind::Poised => (0.2, 0.5, 0.12),
+            EventKind::Committed { .. } => (1.0, 0.8, 0.4),
             EventKind::Rammed { .. } | EventKind::Slammed { .. } => (1.0, 1.0, 0.45),
             EventKind::Staggered => (1.0, 1.0, 0.5),
             EventKind::Struck { .. } | EventKind::Backwash { .. } => (1.0, 1.0, 0.7),

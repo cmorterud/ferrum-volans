@@ -32,6 +32,7 @@ mod frame_stats;
 mod gpu_times;
 mod great_cannon;
 mod hands;
+mod heed;
 mod hud;
 mod interface;
 mod letters;
@@ -352,7 +353,7 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin, nerve::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin),
             frame_stats::plugin,

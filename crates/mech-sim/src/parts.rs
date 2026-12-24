@@ -142,10 +142,10 @@ pub static ITEMS: &[Item] = &[
             regen_boost * "1.15",
             regen_air * "1.25",
             quick_cooldown * "0.85",
-            armor_max * "0.92",
+            armor_max * "0.96",
             scale_speed + "20",
             scale_refill + "60",
-            scale_weak + "20",
+            scale_weak + "15",
         ],
     ),
     part(

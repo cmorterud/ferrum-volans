@@ -116,7 +116,7 @@ fn hot_engines_drive_a_furnace_harder_and_open_it_up() {
         (whole - world.mechs[0].armor).to_num::<f64>()
     };
     let (cool, hot) = (costs(Fp::ZERO), costs(Fp::lit("0.9")));
-    assert!(cool > 0.0 && (hot / cool - 1.18).abs() < 0.02, "{cool} {hot}");
+    assert!(cool > 0.0 && (hot / cool - 1.135).abs() < 0.015, "{cool} {hot}");
 }
 
 /// From full speed over the ground to a standstill: how far, and how high a jump right out of it goes.

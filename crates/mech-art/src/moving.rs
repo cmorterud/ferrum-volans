@@ -4,7 +4,7 @@
 
 use crate::mech::Mech;
 use bevy::{asset::AssetEventSystems, light::NotShadowCaster, math::Vec3A, mesh::VertexAttributeValues, prelude::*};
-use std::{f32::consts::PI, sync::Arc};
+use std::sync::Arc;
 
 /// What the hub of a fan of spines is called, and its spines, numbered from the uppermost one.
 pub(crate) const HUB: &str = "hub";
@@ -90,13 +90,15 @@ pub(crate) fn which_spine(base: &str) -> Option<usize> {
     base.strip_prefix(SPINE)?.parse().ok()
 }
 
+/// The post behind the shoulder that a half of a shield swings on, and how far it does, in degrees.
+const POST: Vec3 = Vec3::new(2.4, 0.0, 2.2);
+const SWINGS: f32 = 64.0;
+
 /// How far a half of a shield has moved from where it is when shut, and how it has turned: round to the outside of the
 /// arm.
 pub(crate) fn shield(left: bool, shut: f32) -> (Vec3, Quat) {
-    let open = 1.0 - shut;
-    // Forward first, clear of the arms, and then round them.
-    let ahead = 2.4 * open + 1.1 * (open.clamp(0.0, 1.0) * PI).sin();
-    let made = (Vec3::new(3.95 * open, 0.35 * open, -ahead), Quat::from_rotation_y((-86.0 * open).to_radians()));
+    let turn = Quat::from_rotation_y((-SWINGS * (1.0 - shut)).to_radians());
+    let made = (POST - turn * POST, turn);
     if left { other_side(made) } else { made }
 }
 

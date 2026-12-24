@@ -111,6 +111,7 @@ def slim_engine(p):
 
 # Gates -------------------------------------------------------------------------------------------
 WIDE, LOW, HIGH, FRONT, SLIT = 3.7, 2.6, 15.9, 3.6, 0.16
+POST = V(2.4, -2.2, 0)
 
 
 def shield(p):
@@ -162,12 +163,13 @@ def shield(p):
     keel = [face(SLIT, LOW + 1.2), face(SLIT + 0.62, LOW + 1.6), face(SLIT + 0.42, HIGH - 3.0), face(SLIT, HIGH - 1.2)]
     slab(keel, "dark", 0.34, 0.0, 0.1, up=0.18)
     p.beam(face(SLIT - 0.01, LOW + 2.4, 0.1), face(SLIT - 0.01, HIGH - 2.6, 0.1), 0.07, 0.3, "sensor", 0.01, up=(0, 1, 0))
-    # What carries it: a forked arm to the elbow side.
-    for z in (8.6, 10.6):
-        p.cyl(face(2.4, z, -0.5), face(2.4, z, -1.0), 0.32, "steel", 14)
-        p.beam(face(2.4, z, -0.9), face(WIDE - 0.1, z, -1.35), 0.42, 0.3, "frame", 0.06)
-    p.cyl(face(WIDE - 0.1, 8.3, -1.35), face(WIDE - 0.1, 10.9, -1.35), 0.3, "steel", 14)
-    p.mark(face(2.05, LOW + 8.2, 3), -way, (0, 0, 1), 1.5, 1.12, "number")
+    # What it swings on: two struts to a post behind the shoulder, see `shield` in crates/mech-art/src/moving.rs.
+    p.cyl((POST.x, POST.y, 8.4), (POST.x, POST.y, 11.6), 0.3, "steel", 16)
+    for z in (8.9, 11.1):
+        end = face(POST.x, z, -0.75)
+        p.beam((POST.x, POST.y, z), end, 0.44, 0.34, "frame", 0.07)
+        p.beam(end - V(0.75, 0, 0), end + V(0.75, 0, 0), 0.4, 0.3, "steel", 0.06)
+    p.mark(face(1.95, LOW + 8.6) + way * 3, -way, (0, 0, 1), 1.5, 1.12, "number")
 
 
 def stonemason_shoulder(p):

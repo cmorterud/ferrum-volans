@@ -1103,7 +1103,9 @@ impl Mech {
             n.angle += n.speed * dt;
         }
         if let Some(scales) = &mut self.scales {
-            scales.step(self.drive.scales, dt);
+            // Behind a shut shield there is only so much room.
+            let shut = self.nodes.iter().find(|n| n.base == SHIELD).map_or(0.0, |n| n.angle.x / 100.0);
+            scales.step(self.drive.scales * (1.0 - 0.5 * shut.clamp(0.0, 1.0)), dt);
         }
         self.low = (self.low + if self.grounded { dt / 0.35 } else { -dt / 0.5 }).clamp(0.0, 1.0);
         // It is not taken up before the blade is out of the way.

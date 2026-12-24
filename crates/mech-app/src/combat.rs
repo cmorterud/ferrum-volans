@@ -16,6 +16,7 @@ use crate::firebrand::{self, Edges};
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::passing::Passing;
@@ -103,6 +104,31 @@ pub(crate) struct Trail {
     /// When a missile committed to where it is going.
     committed: Option<f32>,
     pub points: VecDeque<(Vec3, f32)>,
+    leaves: Option<Leaves>,
+}
+
+/// A shot leaves the drawn gun, which is lowered or raised to aim, and not from where the simulation has it. Over the first stretch it
+/// comes round to the way that it really flies.
+#[derive(Clone, Copy, Debug)]
+struct Leaves {
+    from: Vec3,
+    /// From there to the end of the drawn barrel.
+    aside: Vec3,
+    /// How long that stretch is.
+    over: f32,
+}
+
+impl Leaves {
+    /// Where to draw a shot that is at this place.
+    fn shown(&self, at: Vec3) -> Vec3 {
+        at + self.aside * (1.0 - self.from.distance(at) / self.over).max(0.0)
+    }
+
+    /// The same, and which way it seems to fly there.
+    fn shown_on(&self, at: Vec3, way: Vec3) -> (Vec3, Vec3) {
+        let (now, before) = (self.shown(at), self.shown(at - way * self.from.distance(at).min(12.0)));
+        (now, (now - before).normalize_or(way))
+    }
 }
 
 /// A beam, for as long as it burns and a moment longer.
@@ -264,7 +290,7 @@ struct FlashLight(usize);
 pub fn plugin(app: &mut App) {
     app.init_resource::<Combat>()
         .add_systems(Startup, build)
-        .add_systems(FixedUpdate, record.after(step))
+        .add_systems(FixedUpdate, (record, leave_the_barrel).chain().after(step))
         .add_systems(Update, (react, burn_and_smoke, move_along, draw, light).chain().in_set(Draw::Effects));
 }
 
@@ -560,6 +586,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
                 might,
                 committed: None,
                 points,
+                leaves: None,
             });
         }
         match event.kind {
@@ -630,7 +657,8 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             shots.next();
         }
         if let Some(shot) = shots.next_if(|shot| shot.id == trail.id) {
-            trail.points.push_back((vec3(shot.position), now));
+            let at = vec3(shot.position);
+            trail.points.push_back((trail.leaves.map_or(at, |leaves| leaves.shown(at)), now));
             if shot.committed && trail.committed.is_none() {
                 trail.committed = Some(now);
             }
@@ -642,6 +670,51 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         }
     }
     combat.trails.retain(|trail| trail.points.back().is_some_and(|(_, when)| now - when <= shots::trail_life(trail.weapon)));
+}
+
+/// Has what was fired this tick start at the end of the drawn gun.
+fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, guns: Guns, mut combat: ResMut<Combat>) {
+    /// By then it is on its way, unless it lands sooner.
+    const OVER: f32 = 90.0;
+    /// Nothing is lowered or raised by more than this. What is farther off left from somewhere else.
+    const MOST: f32 = 20.0;
+    let world = &sim.world;
+    let combat = &mut *combat;
+    for event in world.events.iter().filter(|event| event.mech < world.mechs.len()) {
+        let (from, mount, of) = match event.kind {
+            EventKind::Launched { id, weapon, mount, at, .. } if from_a_barrel(weapon) => (at, usize::from(mount), Some(id)),
+            EventKind::Pierced { from, .. } => (from, Slot::RightHand.mount(), None),
+            EventKind::Arced { from, .. } => (from, holding(world, event.mech, Weapon::Arc), None),
+            _ => continue,
+        };
+        let Some(slot) = Slot::MOUNTS.into_iter().find(|slot| slot.mount() == mount && slot.other_hand().is_some()) else {
+            continue;
+        };
+        let (mech, stands) = (&world.mechs[event.mech], shown.0[event.mech].position);
+        let from = vec3(from);
+        let aside = muzzle(world, event.mech, slot, stands, &look, &guns) - stands - (from - vec3(mech.position));
+        if aside.length() > MOST {
+            continue;
+        }
+        if let Some(id) = of {
+            let target = mech.lock_target.filter(|_| mech.locked).map(|target| vec3(world.unit(target.into()).middle()));
+            let over = target.map_or(OVER, |target| (from.distance(target) * 0.8).clamp(15.0, OVER));
+            let leaves = Leaves { from, aside, over };
+            if let Some(trail) = combat.trails.iter_mut().rev().find(|trail| trail.id == id) {
+                trail.points.iter_mut().for_each(|(at, _)| *at = leaves.shown(*at));
+                trail.leaves = Some(leaves);
+            }
+            continue;
+        }
+        let ours = |owner: usize, start: Vec3| owner == event.mech && start == from;
+        combat.slugs.iter_mut().filter(|slug| ours(slug.owner, slug.from)).for_each(|slug| slug.from += aside);
+        combat.bolts.iter_mut().filter(|bolt| ours(bolt.owner, bolt.from)).for_each(|bolt| bolt.from += aside);
+    }
+}
+
+/// Whether what this weapon fires flies out of a barrel in a hand.
+fn from_a_barrel(weapon: Weapon) -> bool {
+    matches!(weapon, Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Harpoon)
 }
 
 /// The mount of the first weapon of this kind that a mech carries.
@@ -1366,6 +1439,9 @@ pub(crate) fn draw(
         // Not from before it left the barrel.
         let at = vec3(shot.position) - velocity * behind.min((f32::from(shot.age)) / TICKS_PER_SECOND as f32);
         let way = velocity.normalize_or(Vec3::Z);
+        let known = combat.trails.binary_search_by_key(&shot.id, |trail| trail.id).ok();
+        let trail = known.map(|index| &combat.trails[index]);
+        let (at, way) = trail.and_then(|trail| trail.leaves).map_or((at, way), |leaves| leaves.shown_on(at, way));
         let colors = sides.of(usize::from(shot.owner), usize::from(shot.mount));
         let boost = sim.world.boost_of(shot).to_num::<f32>();
         if boost > 0.05 {
@@ -1399,8 +1475,6 @@ pub(crate) fn draw(
             }
             _ => {
                 let long = velocity.length() * f32::from(shot.age) / TICKS_PER_SECOND as f32;
-                let known = combat.trails.binary_search_by_key(&shot.id, |trail| trail.id).ok();
-                let trail = known.map(|index| &combat.trails[index]);
                 let might = trail.map_or(1.0, |trail| trail.might);
                 let committed = trail.and_then(|trail| trail.committed).map(|when| (now - when).max(0.0));
                 let for_you = shot.target.map(usize::from) == Some(PLAYER);
@@ -1560,7 +1634,7 @@ pub(crate) fn draw(
             // Its lance fills for as long as there is to get out of the way.
             let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = vec3(troop.muzzle()) - vec3(troop.position) + at;
+            let end = light::lance_end(&sim, troop, at);
             glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
             glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
         }
@@ -1957,6 +2031,20 @@ fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &
 mod tests {
     use super::*;
     use mech_sim::{Bot, Tuning};
+
+    #[test]
+    fn a_shot_leaves_the_drawn_barrel_and_lands_where_it_really_does() {
+        let leaves = Leaves { from: Vec3::new(4.0, 50.0, -8.0), aside: Vec3::new(0.0, -7.0, 3.0), over: 60.0 };
+        let way = Vec3::new(0.0, -0.8, -0.6);
+        assert_eq!(leaves.shown(leaves.from), leaves.from + leaves.aside);
+        let far = leaves.from + way * 80.0;
+        assert_eq!(leaves.shown_on(far, way), (far, way));
+        // On a straight line from one to the other.
+        let near = leaves.from + way * 30.0;
+        let (at, seems) = leaves.shown_on(near, way);
+        let line = (leaves.from + way * leaves.over - leaves.from - leaves.aside).normalize();
+        assert!(at.distance(near) < leaves.aside.length() && seems.angle_between(line) < 0.01, "{at} {seems}");
+    }
 
     /// A fight between two bots, seen only through what `record` keeps.
     #[test]

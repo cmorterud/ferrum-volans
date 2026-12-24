@@ -119,6 +119,13 @@ it takes time to charge and hardly turns.
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
 
+A mech points its guns at what it fights with all of itself: it hunches over for somebody below, leans back for somebody above,
+and turns its shoulders. That only goes so far. No gun shoots steeper than 55 degrees up. From the air it shoots down as far as
+80 degrees, nearly straight below, and on its feet 45. Without gravity it tips over altogether, and 80 goes both ways. When what
+you have locked is too steeply over or under you, the word `TOO STEEP` stands over the lock and says what helps: back off, climb or
+jump. Missiles, mortars and drones find their own way, so they don't care, and neither do blades. Bots have the same limits, and
+back out from under you.
+
 The row over the bars has every weapon that your mech carries with its key: one for each hand and one for the shoulders, whatever
 is there. A weapon for both hands does one thing on the right hand's key and another on the left hand's. The key lights up when
 the weapon is loaded, something is locked, and that is near enough for it to tell. A weapon that could have been fired for eight
@@ -616,7 +623,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -695,6 +702,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
   its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:
   `cargo test -p mech-app all_that_is_said -- --ignored --nocapture`. `mech-art/src/kit.rs` decides which model each part gets.
+- How steeply a weapon can point is in `mech-sim/src/stature.rs`, and a new weapon has to say there whether it points at all. How a
+  mech bends and turns its arms to do so is only drawn: `mech-art/src/aim.rs` works it out from the place that `World::points_at` gives.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - `World::checksum` won't compile until a new `Mech` field is added to it.

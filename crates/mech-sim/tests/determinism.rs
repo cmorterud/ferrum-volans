@@ -38,7 +38,7 @@ fn bare_colony() -> World {
 }
 
 fn the_old_dash() -> Tuning {
-    Tuning { dash_holds: fp_int(0), ..Tuning::default() }
+    Tuning { dash_holds: fp_int(0), aim_limits: fp_int(0), ..Tuning::default() }
 }
 
 fn play(world: &mut World, ticks: u32) {
@@ -81,13 +81,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "51d2a1681bbe2349");
+    assert_eq!(format!("{:016x}", world.checksum()), "09cbfa0bc887b912");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "7aaacc56bfa033e8");
+    assert_eq!(fight(colony()), "2ef97fe92d2c7b7f");
 }
 
 #[test]

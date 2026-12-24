@@ -66,7 +66,7 @@ impl World {
         match mech.lock_target.filter(|_| mech.locked) {
             Some(target) => {
                 let feet = self.seems(index, usize::from(target)).position + Vec3Fp::up(LOW);
-                self.swayed(index, (feet - from).normalized())
+                self.bent(index, self.swayed(index, (feet - from).normalized()))
             }
             None => self.aim(index, from, AT_ONCE),
         }

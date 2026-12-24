@@ -7,7 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Stroke, Surge, Threat, Weapon};
+use mech_sim::{EventKind, Slot, Steep, Stroke, Surge, Threat, Weapon};
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -26,6 +26,9 @@ const STRAY_FROM: f32 = 12.0;
 /// The side of the square that marks where shots meet it.
 const MEETING: f32 = 17.0;
 
+/// How wide the words are that say that the guns don't reach that far up or down.
+const STEEP_WIDE: f32 = 420.0;
+
 const AMBER: Color = Color::srgb(1.0, 0.72, 0.25);
 const RED: Color = Color::srgb(1.0, 0.16, 0.08);
 const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
@@ -37,6 +40,8 @@ enum Mark {
     /// Under it: how far off, and how much armor it has left.
     Range,
     TargetArmor,
+    /// That the guns can't be pointed at it, or at what is in the middle of the view: over or under the mech too steeply.
+    Steep,
     /// Where the player's shots would meet it, with a range finder.
     Meeting,
     /// Four strokes round the middle, as far out as a dash can throw a shot off it. Not there while the aim is steady.
@@ -116,6 +121,16 @@ fn build(mut commands: Commands) {
         TextColor(PALE),
         TextLayout::justify(Justify::Center),
         under,
+        Visibility::Hidden,
+    ));
+    let above = Node { position_type: PositionType::Absolute, width: px(STEEP_WIDE), ..default() };
+    commands.spawn((
+        Mark::Steep,
+        Text::default(),
+        small(17.0),
+        TextColor(AMBER),
+        TextLayout::justify(Justify::Center),
+        above,
         Visibility::Hidden,
     ));
     let frame = Node { position_type: PositionType::Absolute, width: px(90), height: px(5), ..default() };
@@ -214,6 +229,21 @@ pub fn on_screen(camera: &Camera, view: &Transform, place: Vec3) -> Option<Vec2>
     (at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all()).then_some(at)
 }
 
+/// What to say if the player's guns can't point where they would have to, with something to do about it.
+fn too_steep(sim: &Sim) -> Option<&'static str> {
+    let mech = sim.player();
+    let points = |slot: &Slot| mech.loadout.weapon(*slot).points();
+    // Missiles don't mind, and a blade has no use for it.
+    if mech.blade.open() || ![Slot::RightHand, Slot::LeftHand].iter().any(points) || sim.world.has_great_shot() {
+        return None;
+    }
+    Some(match (sim.world.out_of_aim(PLAYER)?, mech.grounded) {
+        (Steep::High, _) => "TOO STEEP: BACK OFF OR CLIMB",
+        (Steep::Low, true) => "TOO STEEP: JUMP",
+        (Steep::Low, false) => "TOO STEEP: BACK OFF",
+    })
+}
+
 fn place_lock(
     sim: Res<Sim>,
     shown: Res<Shown>,
@@ -236,6 +266,10 @@ fn place_lock(
         on_screen(camera, view, lamp.unwrap_or(shown.0[target].position + Vec3::Y * middle) - Vec3::Y)
     });
     let lock: f32 = mech.lock.to_num();
+    // Only while it matters: with something locked, or a trigger pulled at nothing.
+    let pulled = [Slot::RightHand, Slot::LeftHand].iter().any(|slot| mech.weapons[slot.mount()].windup > 0);
+    let steep = too_steep(&sim).filter(|_| fights && (mech.locked || pulled));
+    let middle = camera.logical_viewport_size().map(|size| size / 2.0);
     for (mark, mut node, mut visibility, text, transform, children) in &mut marks {
         let mut show = false;
         match mark {
@@ -279,6 +313,15 @@ fn place_lock(
                         if let Ok(mut fill) = fills.get_mut(*fill) {
                             fill.width = percent(left * 100.0);
                         }
+                    }
+                }
+            }
+            Mark::Steep => {
+                if let (Some(words), Some(at), Some(mut text)) = (steep, spot.filter(|_| mech.locked).or(middle), text) {
+                    show = true;
+                    (node.left, node.top) = (px(at.x - STEEP_WIDE / 2.0), px(at.y - BOX / 2.0 - 28.0));
+                    if text.0 != words {
+                        text.0 = words.into();
                     }
                 }
             }

@@ -86,6 +86,10 @@ A tap is a short burst that clears a shot. Hold the button and the mech goes on 
 there is energy, at twice the speed of a cruise. It bends round curves without losing speed, and pushed the other way it throws
 itself round. Let go, and the speed carries on for a moment.
 
+The engines on the back swing round to push where it goes, each as far as it can without burning the mech, and what drives the
+dash is the jet out of each nozzle. Small thrusters on the shoulders push where the engines don't reach: straight back above
+all. So the fire of a mech shows where it is going.
+
 It costs you your aim. Shots go wide, the lock slips if you keep it up, and a hard reversal is the worst. The strokes that open
 round the middle of the view show how far off a shot can go, and red means that the lock is slipping. All of it settles within a
 second of letting go, so dash to get out of the way or into a better place, and then shoot.
@@ -776,6 +780,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   it is going flashes, and `closing_in` draws the ring that shuts when a dash works best. What leaves the muzzle is
   `Impacts::fire` in `mech-art/src/impacts.rs`, how the arm and the body take the kick is `Mech::recoil`, and how the camera
   does is `kick_of` in `mech-app/src/camera.rs`.
+- Which way everything on a mech should blow is `exhaust` in `mech-app/src/animate.rs`. `aim_engine` in `mech-art/src/mech.rs`
+  swings each engine as far toward it as its mount lets it, `mech-art/src/puffers.rs` finds a place for the thrusters on any
+  shoulder, and `Spray::engines` in `mech-art/src/moves.rs` draws the jets, brighter the better a nozzle points.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

@@ -304,7 +304,7 @@ impl Volley {
                 own.shell_impact,
                 own.shell_reload,
                 own.shell_speed,
-                Fp::ZERO,
+                own.shell_windup,
                 own.shell_recoil,
             ),
             Weapon::Scatter => (
@@ -313,7 +313,7 @@ impl Volley {
                 own.scatter_impact,
                 own.scatter_reload,
                 own.scatter_speed,
-                Fp::ZERO,
+                own.scatter_windup,
                 own.scatter_recoil,
             ),
             Weapon::Rocket => (
@@ -322,7 +322,7 @@ impl Volley {
                 own.volley_impact,
                 own.volley_reload,
                 own.volley_speed,
-                Fp::ZERO,
+                own.volley_windup,
                 Fp::ZERO,
             ),
             // They come from above, so their speed says nothing.
@@ -355,11 +355,9 @@ impl Volley {
             ),
             // Just the first it leaps to.
             Weapon::Arc => (1.0, own.arc_damage, own.arc_impact, own.arc_reload, Fp::ZERO, own.arc_windup, Fp::ZERO),
-            // What one of its beams does that stays on a mech from first to last.
+            // Each of its beams bites about once as it goes by.
             Weapon::Fan => {
-                let bites = own.fan_burn * TICKS_PER_SECOND / i32::from(mech_sim::BITE);
-                let (damage, impact) = (own.fan_damage * bites, own.fan_impact * bites);
-                (whole(own.fan_beams), damage, impact, own.fan_reload, Fp::ZERO, own.fan_windup, Fp::ZERO)
+                (whole(own.fan_beams), own.fan_damage, own.fan_impact, own.fan_reload, Fp::ZERO, own.fan_windup, Fp::ZERO)
             }
             // What one drone does if it lives as long as it can and never misses.
             Weapon::Drone => {

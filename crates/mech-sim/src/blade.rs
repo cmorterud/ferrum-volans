@@ -261,7 +261,7 @@ impl World {
         }
         let gates = mech.gates_open();
         mech.chest = Mount { wait: mech.chest.wait, ..Mount::default() };
-        (mech.beam, mech.fans, mech.wards) = (None, Default::default(), Default::default());
+        (mech.beam, mech.sights, mech.wards) = (None, Default::default(), Default::default());
         (mech.blade.stance, mech.blade.shift) = (Stance::Drawing, ticks(tuning.blade_draw).max(1));
         if gates {
             self.tell(index, EventKind::Gates { open: false });

@@ -756,9 +756,9 @@ impl Act {
             let spins = if weapon == Weapon::Arc && winds { 1.0 } else { 0.05 };
             toward(&mut d.rotors[hand], spins, 7.0, 1.1, seconds);
             let fans = weapon == Weapon::Fan && mount.left > 0;
-            let burnt = 1.0 - f32::from(mount.left) / (own.fan_burn.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
-            let open = if fans && winds { 0.12 } else { (burnt * std::f32::consts::PI).sin().max(0.12) };
-            toward(&mut d.fans[hand], if fans { open } else { 0.0 }, 14.0, 5.0, seconds);
+            // It spreads as it glows, and is wide open for the sweep.
+            let left = f32::from(mount.windup) / (own.fan_windup.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0);
+            toward(&mut d.fans[hand], if fans { (1.0 - left).max(0.12) } else { 0.0 }, 14.0, 5.0, seconds);
             if fans {
                 self.aiming = self.aiming.max(0.4);
             }

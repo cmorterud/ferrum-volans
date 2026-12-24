@@ -684,6 +684,8 @@ struct Glow {
     /// Next to a laser cannon's.
     size: f32,
     plasma: bool,
+    /// Its aim stands still, so this is the moment to get out of the way.
+    flash: bool,
 }
 
 impl Glow {
@@ -703,10 +705,14 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
         if mech.loadout.weapon(slot) == Weapon::Coil {
             // It gathers in the muzzle once it is let go, and before that there is only a glimmer.
             let full = world.charge(index)?.to_num::<f32>();
-            return Some(Glow { slot, full: full * if mech.burns_soon() { 1.0 } else { 0.35 }, size: 2.6, plasma: false });
+            let full = full * if mech.burns_soon() { 1.0 } else { 0.35 };
+            return Some(Glow { slot, full, size: 2.6, plasma: false, flash: false });
         }
         let (whole, size) = match mech.loadout.weapon(slot) {
             Weapon::Cannon => (own.cannon_windup, 1.0),
+            Weapon::Shell => (own.shell_windup, 1.5),
+            Weapon::Scatter => (own.scatter_windup, 1.2),
+            Weapon::Rocket => (own.volley_windup, 1.5),
             Weapon::Beam => (own.beam_charge, 1.9),
             Weapon::Rail => (own.rail_charge, 1.5),
             Weapon::Arc => (own.arc_windup, 1.1),
@@ -720,8 +726,20 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
             full: 1.0 - (f32::from(windup) / whole).min(1.0),
             size,
             plasma: mech.loadout.weapon(slot) == Weapon::Plasma,
+            flash: world.flashes(index, slot),
         })
     })
+}
+
+/// The same white star for every gun that is about to fire, so that one look says when to dash whatever it is.
+fn draw_flash(at: Vec3, size: f32, view: &Transform, glow: &mut Quads) {
+    let size = size.sqrt();
+    let (white, none) = (Vec4::splat(4.5), Vec4::splat(0.0));
+    glow.spot(at, 9.0 * size, view, white * 0.35);
+    glow.spot(at, 3.4 * size, view, white);
+    for (way, far) in [(view.right(), 17.0), (view.left(), 17.0), (view.up(), 10.0), (view.down(), 10.0)] {
+        glow.stripe(at, at + way * far * size, (1.1 * size, 0.1), (0.8, 0.1), view, (white, none));
+    }
 }
 
 /// Burning powder, whoever fires it.
@@ -1510,6 +1528,9 @@ pub(crate) fn draw(
             let Glow { slot, full, size, .. } = gun;
             let at = muzzle(&sim.world, index, slot, shown.position, &look, &guns);
             let hot = gun.color(&sides.of(index, slot.mount()));
+            if gun.flash {
+                draw_flash(at, size, view, &mut glow);
+            }
             if gun.plasma {
                 let size = plasma::size(&sim.world, index, slot.mount());
                 plasma::gathers(at, full, size, hot, now, view, &mut glow);

@@ -136,5 +136,5 @@ fn a_fight_with_coils_reaches_the_known_checksum() {
         hits += world.events.iter().filter(|event| burnt(event.kind)).count();
     }
     assert!(fired > 6 && hits > 20, "{fired} {hits}");
-    assert_eq!(format!("{:016x}", world.checksum()), "8bcab805aca080dc");
+    assert_eq!(format!("{:016x}", world.checksum()), "363ed82e2bfc40aa");
 }

@@ -58,6 +58,7 @@ mod stings;
 mod storm;
 mod style;
 mod surge;
+mod tell;
 mod threat;
 mod troops;
 pub mod tuning;

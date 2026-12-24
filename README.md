@@ -26,6 +26,8 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
 - **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
+  A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
+  the left or right side of the screen, faster the nearer it is to the edge.
 - **Hangar** is where the mechs are [built](#build-a-mech).
 - **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).
 
@@ -45,7 +47,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Next target, from left to right | T or the wheel | D-pad right |
 | Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
 | Spend the core, once it is full | Z, or the far side button | D-pad up |
-| Reprisal, once near misses have filled your nerve | V | L3 and R3 at once |
+| Reprisal, once near misses have filled your nerve. Hold it for a [Commit](#commit) | V | L3 and R3 at once |
 | Draw the [firebrand](#the-firebrand), and put it away | Tab | D-pad down |
 | Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | RB |
 | Hover on and off, in the air | C | B |
@@ -217,26 +219,35 @@ in the section `nerve` of the tuning panel.
 
 ### Commit
 
-An experiment, only in duels and only with `cargo run --release -- --commit`, or on the [practice range](#practice-range) without
-that. A tap of the reprisal's key does what it always
-did. **Hold** it with a full nerve, and:
+With a full nerve, **hold** the reprisal's key until time slows, about a sixth of a second, and let go. A quick tap is still the
+reprisal. Then:
 
-- The fight nearly stops for up to two seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
+- The fight nearly stops for up to six seconds and the world goes dark. A line runs from your mech to a ghost of it, and there is
   a ghost of whom you are after too. Thin lines show where every shot near you is heading, and lights run along all of them at once, to
   show who is where when.
 - You bend the line as you would fly: the keys or the stick say which side you leave to, and the view says where you end up
   heading. It turns **red** wherever something hits you, and so does your ghost if that is where it ends up.
-- Press a trigger to end it with that weapon, or with the blade if that is out, and again to take it back. The words at the top say
-  whether it hits. That weapon comes loaded, and its aim is steady.
-- **Let go**, or run out of time, and your mech does just that, in about a second. Nothing you press changes it until it is over. It
-  costs the whole nerve, and the engines come out hot.
+- **Fire a weapon to go.** Your mech flies the line in about a second and ends it with that weapon, or with the blade if that is out.
+  The words at the top say for each of them whether it hits. The dash key goes without an attack. The weapon comes loaded, its aim is
+  steady, and nothing you press changes the move until it is over. It costs the whole nerve.
+- The reprisal's key again calls it off, and so does running out of time. That costs half your nerve. Nothing goes off by itself.
 
-What it shows is worked out by playing the fight on with everything in it, the bot's own decisions too. So it is exactly what
-happens, but only up to the end of the move: from then on you do something else again, and what is still in the air may miss.
-A shot that only strikes after that isn't red.
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Slow time | hold V | hold L3 and R3 |
+| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | RT, Y, X |
+| Go without an attack | Shift | LT |
+| Call it off | V | L3 and R3 |
+
+It works in every kind of fight, for whoever has "Nerve and speed" on in the settings. On the [practice range](#practice-range)
+there is no hurry: time stays slow until you pick something.
+
+What it shows is worked out by playing the fight on with everything in it, the bots' own decisions too, once for each weapon. So it
+is exactly what happens, but only up to the end of the move: from then on you do something else again, and what is still in the air
+may miss. A shot that only strikes after that isn't red.
 
 The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
-`--autotest 60 --commit --shots DIR --every 1` shows it in a scripted run.
+Scripted runs leave it out unless they are told `--commit`: `--autotest 60 --commit --shots DIR --every 1` shows it.
 
 ### Practice range
 
@@ -681,7 +692,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
 - The menu is in `mech-app/src/menu/`: what it does in `mod.rs`, what is on the screen in `screen.rs`, what is behind that
-  in `view.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
+  in `view.rs`, the rows that are longer than the screen in `strip.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
 - Each place has an entry in `showing` in `menu/view.rs`: its name, a line about it, where all of it is seen from, and two
   pictures in `mech-app/assets/places`. The pictures come from the game, which saves them as `place-NAME.png` while it walks
   through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to

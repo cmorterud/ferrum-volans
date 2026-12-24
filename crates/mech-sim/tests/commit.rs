@@ -21,6 +21,8 @@ fn stands() -> Input {
     Input { yaw: 0x8000, ..Input::default() }
 }
 
+/// A dash without any attack.
+const DASH: Buttons = Buttons::QUICK_BOOST;
 const HOLD: Input = Input { move_right: 0, move_forward: 0, yaw: 0, pitch: 0, buttons: Buttons::REPRISAL };
 
 fn go(right: i8, forward: i8, attack: Buttons) -> Input {
@@ -68,14 +70,62 @@ fn a_tap_is_still_a_reprisal_and_no_later_than_it_was() {
 }
 
 #[test]
-fn held_it_is_a_move_and_the_nerve_is_only_spent_as_it_sets_off() {
+fn held_it_is_a_move_and_the_nerve_is_spent_as_it_sets_off() {
     let mut world = facing(300, on());
     poise(&mut world);
     assert_eq!((world.mechs[0].nerve.charge, world.mechs[0].position), (Fp::ONE, Vec3Fp::ZERO));
-    let (_, seen) = carry_out(&mut world, go(0, 127, Buttons::default()), Input::default());
+    let (_, seen) = carry_out(&mut world, go(0, 127, DASH), Input::default());
     assert!(seen.iter().any(|(mech, kind)| *mech == 0 && matches!(kind, EventKind::Committed { .. })));
     assert!(!seen.iter().any(|(_, kind)| matches!(kind, EventKind::Reprisal | EventKind::Launched { .. })));
     assert_eq!(world.mechs[0].nerve.charge, Fp::ZERO);
+}
+
+#[test]
+fn once_time_is_slow_the_button_can_be_let_go_and_only_an_attack_or_a_dash_sets_it_off() {
+    for (attack, shoots) in [(Buttons::RIGHT_HAND, true), (DASH, false)] {
+        let mut world = facing(300, on());
+        poise(&mut world);
+        for _ in 0..60 {
+            world.step(&[Input { move_right: 127, ..Input::default() }, stands()]);
+            assert!(world.mechs[0].commit.poised && world.mechs[0].position == Vec3Fp::ZERO);
+        }
+        let (_, seen) = carry_out(&mut world, go(127, 60, attack), Input::default());
+        let shot = seen.iter().any(|(mech, kind)| *mech == 1 && matches!(kind, EventKind::Hit { .. }));
+        assert_eq!(shot, shoots, "{attack:?}");
+    }
+}
+
+#[test]
+fn the_button_again_calls_it_off_for_half_the_nerve_and_nothing_else_comes_of_it() {
+    let mut world = facing(300, on());
+    poise(&mut world);
+    (0..5).for_each(|_| world.step(&[Input::default(), stands()]));
+    // However long it is held this time.
+    for down in 0..60 {
+        world.step(&[if down < 40 { HOLD } else { Input::default() }, stands()]);
+        let mech = &world.mechs[0];
+        assert!(!mech.commit.poised && !mech.commit.under_way() && !mech.striking(), "{down}");
+        assert_eq!(mech.nerve.charge, Fp::lit("0.5"));
+    }
+    assert!(!world.can_commit(0));
+}
+
+#[test]
+fn it_backs_off_level_from_the_ground_and_straight_away_from_the_view_in_the_air() {
+    let ends = |up: i32| {
+        let mut world = facing(900, on());
+        world.mechs[0].position.y = fp_int(up);
+        world.mechs[0].grounded = up == 0;
+        poise(&mut world);
+        // It falls a little while it is poised.
+        let from = world.mechs[0].position;
+        let order = Input { pitch: -0x1000, ..go(0, -127, DASH) };
+        let gone = *carry_out(&mut world, order, Input::default()).0.last().unwrap() - from;
+        [gone.x, gone.y, gone.z].map(|part| part.to_num::<f32>())
+    };
+    let (ground, air) = (ends(0), ends(200));
+    assert!(ground[1].abs() < 1.0 && ground[2] > 150.0, "{ground:?}");
+    assert!(air[1] > 40.0 && air[2] > 100.0, "{air:?}");
 }
 
 #[test]
@@ -95,7 +145,7 @@ fn the_side_it_is_pushed_to_and_the_view_bend_its_way() {
     let ends = |right, forward| {
         let mut world = facing(900, on());
         poise(&mut world);
-        let (places, _) = carry_out(&mut world, go(right, forward, Buttons::default()), Input::default());
+        let (places, _) = carry_out(&mut world, go(right, forward, DASH), Input::default());
         let end = places.last().unwrap();
         (end.x.to_num::<f32>(), end.z.to_num::<f32>())
     };

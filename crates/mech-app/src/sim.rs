@@ -481,7 +481,8 @@ pub fn plugin(app: &mut App) {
     let most = Duration::from_millis(100);
     // On from the first start, for whoever plays. Runs that are compared with each other stay as they were.
     let mut tuning = nerve::tuning(options.nerve || options.commit || !options.as_new());
-    tuning.commit_on = if options.commit { mech_sim::Fp::ONE } else { mech_sim::Fp::ZERO };
+    let commits = options.commit || !options.as_new();
+    tuning.commit_on = if commits { mech_sim::Fp::ONE } else { mech_sim::Fp::ZERO };
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())

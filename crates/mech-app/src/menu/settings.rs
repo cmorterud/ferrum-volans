@@ -8,6 +8,7 @@ use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::look::{Look, Style};
 use crate::nerve;
+use crate::offscreen::Offscreen;
 use crate::resolution::Resolution;
 use crate::sim::{Fight, Sim};
 use crate::view_tuning::{ViewParam, ViewTuning};
@@ -68,6 +69,7 @@ pub struct Knobs<'w, 's> {
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
+    offscreen: Option<Res<'w, Offscreen>>,
 }
 
 fn param(name: &str) -> &'static ViewParam {
@@ -82,7 +84,7 @@ fn step(param: &ViewParam) -> f32 {
 impl Knobs<'_, '_> {
     /// Where the mouse is, in the window's own pixels.
     pub fn cursor(&self) -> Option<Vec2> {
-        self.window.single().ok()?.physical_cursor_position()
+        self.offscreen.as_ref().map_or_else(|| self.window.single().ok()?.physical_cursor_position(), |to| to.mouse)
     }
 
     pub fn read(&self, setting: Setting) -> Reading {

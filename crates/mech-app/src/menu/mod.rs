@@ -3,10 +3,11 @@
 //! ends play. A scripted run never sees it.
 //!
 //! Every page is one list of rows, worked the same way with the mouse, the keys or a gamepad. What
-//! is on the screen is in `screen`, what is behind it in `view`.
+//! is on the screen is in `screen`, what is behind it in `view`, and the rows that are longer than the screen in `strip`.
 
 mod screen;
 pub mod settings;
+mod strip;
 pub mod view;
 
 use crate::Options;
@@ -198,6 +199,10 @@ pub struct Menu {
     editing: bool,
     held: [Held; 2],
     cursor: Option<Vec2>,
+    /// The arrows were used last, and not the mouse.
+    by_keys: bool,
+    /// The mouse only counts again at the sides of the screen once it has moved away from where it is.
+    mouse_sleeps: bool,
     /// The mouse moved or clicked while what it could be on had no place yet.
     owed: Pointing,
     /// What is to be heard of all this.
@@ -239,6 +244,8 @@ impl Default for Menu {
             editing: false,
             held: default(),
             cursor: None,
+            by_keys: false,
+            mouse_sleeps: false,
             owed: default(),
             cues: Vec::new(),
         }
@@ -384,7 +391,7 @@ impl Menu {
         }
         self.row = if page == self.home { self.left_at } else { 0 };
         (self.page, self.opened) = (Some(page), 0.0);
-        (self.slot, self.asking) = (0, false);
+        (self.slot, self.asking, self.mouse_sleeps) = (0, false, true);
         self.said.clear();
     }
 
@@ -411,7 +418,6 @@ impl Menu {
         self.aside = Some((self.place, self.fight));
         (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
         self.turn_page(Page::Mission);
-        self.row = 2;
     }
 
     fn pick_mission(&mut self, kind: MissionKind) {
@@ -818,6 +824,8 @@ fn point(
         return;
     }
     let clicked = hands.mouse.just_pressed(MouseButton::Left);
+    menu.by_keys &= !(moved || clicked);
+    menu.mouse_sleeps |= clicked;
     let owed = Pointing { moved: menu.owed.moved || moved, clicked: menu.owed.clicked || clicked };
     if !(owed.moved || owed.clicked) {
         return;
@@ -890,6 +898,9 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
     let across = hands.across(&mut menu.held[1], seconds);
     if across != 0 {
         menu.turn(menu.row, across, &mut knobs);
+    }
+    if down != 0 || across != 0 {
+        (menu.by_keys, menu.mouse_sleeps) = (true, true);
     }
     if hands.tapped(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space], &[GamepadButton::South]) {
         menu.pick(menu.row, &mut knobs);
@@ -1245,16 +1256,18 @@ mod tests {
         play.taps([South, DPadRight, East, DPadDown]);
         assert_eq!(play.row(), Row::Missions);
         play.tap(South);
-        assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Go));
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Mission));
         assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
-        // The other missions are above that, and what was picked before stays what it was.
-        play.taps([DPadUp, DPadRight]);
+        // The arrows go through them at once, and what was picked before stays what it was.
+        play.tap(DPadRight);
         assert_eq!((play.menu().place, play.menu().fight), (Place::Gravamen, Fight::Mission(MissionKind::Perigee)));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert_eq!(play.menu().picked().0, Place::Shipfall);
 
         play.taps([South, South]);
+        assert_eq!(play.row(), Row::Go);
+        play.tap(South);
         assert!(play.is_on() && play.sim().fight() == Fight::Mission(MissionKind::Landfall));
         play.controls().playing = false;
         play.wait(1);

@@ -9,19 +9,18 @@
 
 use crate::Draw;
 use crate::arms;
-use crate::art::{Drawn, Root};
+use crate::art::Drawn;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
-use crate::combat::Quads;
+use crate::combat::{self, Quads};
 use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hud::small;
 use crate::look::art_shows;
-use crate::rehearse;
-use crate::sim::{PLAYER, Sim, vec3};
+use crate::sim::{PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
-use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::camera::primitives::Aabb;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
@@ -64,6 +63,8 @@ pub struct Plan {
     slow: f32,
     lift: f32,
     seen: Option<Seen>,
+    /// The blocks that the player's mech and the one it goes for are made of, seen from where each stands.
+    forms: Vec<(usize, Vec<Mat4>)>,
     /// How often it was looked ahead for this one, and the most milliseconds that took.
     looks: (u32, f32),
     /// How many moves were made.
@@ -119,7 +120,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, build)
         .add_systems(RunFixedMainLoop, decide.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop))
         .add_systems(Update, (show, darken).in_set(Draw::Hud))
-        .add_systems(Update, (rehearse_ghosts, haunt).in_set(Draw::Effects).run_if(art_shows).run_if(resource_exists::<Root>));
+        .add_systems(Update, pose.in_set(Draw::Effects).before(combat::draw).run_if(art_shows));
 }
 
 /// Plays an order out on a copy, up to the moment that the player can do something else again.
@@ -214,6 +215,7 @@ fn decide(
     plan.poised = commit.poised;
     if begins {
         (plan.clock, plan.seen, plan.looks) = (0.0, None, (0, 0.0));
+        plan.forms.clear();
         (controls.attack, controls.order, controls.late) = (Buttons::default(), None, false);
     } else if commit.poised {
         plan.clock += seconds;
@@ -312,6 +314,15 @@ pub fn draw(plan: &Plan, own: Vec3, view: &Transform, glow: &mut Quads) {
     if !plan.poised {
         return;
     }
+    for (mech, blocks) in &plan.forms {
+        let (at, yaw, color) = match &seen.foe {
+            _ if *mech == PLAYER => (seen.path[last].0, seen.yaw, OWN),
+            Some((foe, places, yaw)) if foe == mech => (places[last], *yaw, THEIRS),
+            _ => continue,
+        };
+        let stands = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), at);
+        draw_ghost(blocks, stands, color * 0.95 * strong, view, glow);
+    }
     // A light runs along the way and one along each shot, all at the same moment, so that it shows who is where when.
     let now = (plan.clock / RUNS).fract() * last as f32;
     let at_moment = |places: &dyn Fn(usize) -> Option<Vec3>| {
@@ -338,95 +349,47 @@ pub fn draw(plan: &Plan, own: Vec3, view: &Transform, glow: &mut Quads) {
     }
 }
 
-/// A mech as it will stand when the move is over: the player's, or whom that goes for.
-#[derive(Component)]
-struct Ghost(usize);
-
-/// What the ghosts are drawn with.
-#[derive(Default)]
-struct Paints(Option<[Handle<StandardMaterial>; 2]>);
-
-impl Paints {
-    fn get(&mut self, materials: &mut Assets<StandardMaterial>) -> [Handle<StandardMaterial>; 2] {
-        let mut paint = |color: Vec3| {
-            materials.add(StandardMaterial {
-                base_color: Color::linear_rgb(color.x, color.y, color.z),
-                unlit: true,
-                fog_enabled: false,
-                alpha_mode: AlphaMode::Add,
-                ..default()
-            })
-        };
-        self.0.get_or_insert_with(|| [paint(OWN * 0.5), paint(THEIRS * 0.6)]).clone()
-    }
-}
-
-/// Has a graphics card get ready for them while the arena loads, or the first would come late.
-fn rehearse_ghosts(
-    mut commands: Commands,
-    root: Res<Root>,
-    shapes: Query<&Mesh3d, With<Caster>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut paints: Local<Paints>,
-    mut done: Local<Option<Entity>>,
-    sim: Res<Sim>,
-) {
-    if *done == Some(root.0) || !sim.world.tuning.commits() {
-        return;
-    }
-    if let Some(shape) = shapes.iter().next() {
-        let [paint, _] = paints.get(&mut materials);
-        rehearse::once(&mut commands, shape.0.clone(), paint);
-        *done = Some(root.0);
-    }
-}
-
-/// Puts the ghosts up when there is something to show, moves them as that changes, and takes them away. Each is made
-/// of the simple shapes that cast the mech's shadow, just as it stands now.
-fn haunt(
-    mut commands: Commands,
-    plan: Res<Plan>,
-    sim: Res<Sim>,
-    mut ghosts: Query<(Entity, &Ghost, &mut Transform)>,
-    drawn: Query<(Entity, &Drawn)>,
-    places: Query<&GlobalTransform>,
+/// Takes down how both mechs stand once there is something to show, from the shapes that cast their shadows.
+fn pose(
+    mut plan: ResMut<Plan>,
+    (drawn, shown): (Query<(Entity, &Drawn)>, Res<Shown>),
     children: Query<&Children>,
-    shapes: Query<(&Mesh3d, &GlobalTransform, &InheritedVisibility), With<Caster>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut paints: Local<Paints>,
+    shapes: Query<(&Aabb, &GlobalTransform, &InheritedVisibility), With<Caster>>,
 ) {
-    let Some(seen) = plan.seen.as_ref().filter(|_| plan.poised) else {
-        ghosts.iter().for_each(|(ghost, ..)| commands.entity(ghost).despawn());
-        return;
+    let foe = match plan.seen.as_ref() {
+        Some(seen) if plan.poised && plan.forms.is_empty() => seen.foe.as_ref().map(|(foe, ..)| *foe),
+        _ => return,
     };
-    let own = seen.path.last().map(|(at, _)| (PLAYER, *at, seen.yaw));
-    let foe = seen.foe.as_ref().and_then(|(foe, places, yaw)| Some((*foe, *places.last()?, *yaw)));
-    let wanted: Vec<_> = own.into_iter().chain(foe).collect();
-    for (ghost, Ghost(mech), mut place) in &mut ghosts {
-        match wanted.iter().find(|(wanted, ..)| wanted == mech) {
-            Some((_, at, yaw)) => *place = Transform::from_translation(*at).with_rotation(Quat::from_rotation_y(*yaw)),
-            None => commands.entity(ghost).despawn(),
-        }
-    }
-    for (mech, at, yaw) in wanted {
-        if ghosts.iter().any(|(_, ghost, _)| ghost.0 == mech) {
-            continue;
-        }
-        let Some((body, _)) = drawn.iter().find(|(_, drawn)| drawn.mech == mech) else { continue };
-        let now = &sim.world.mechs[mech];
-        let turn = Quat::from_rotation_y(f32::from(now.body_yaw) / 65_536.0 * TAU);
-        let Ok(feet) = places.get(body).map(GlobalTransform::translation) else { continue };
-        let stands = Transform::from_translation(feet).with_rotation(turn).to_matrix().inverse();
-        let paint = paints.get(&mut materials)[usize::from(mech != PLAYER)].clone();
-        let place = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
-        commands.spawn((Ghost(mech), place, Visibility::default())).with_children(|ghost| {
-            for (mesh, global, shows) in children.iter_descendants(body).filter_map(|part| shapes.get(part).ok()) {
-                if shows.get() {
-                    let place = Transform::from_matrix(stands * global.to_matrix());
-                    ghost.spawn((mesh.clone(), MeshMaterial3d(paint.clone()), place, NotShadowCaster, NotShadowReceiver));
-                }
-            }
+    let form = |mech: usize| {
+        let (body, _) = drawn.iter().find(|(_, drawn)| drawn.mech == mech)?;
+        // As good as still by now, so where it is drawn in this frame is where it was in the last one.
+        let stands = shown.0[mech];
+        let turn = Quat::from_rotation_y(stands.body_yaw);
+        let own = Mat4::from_rotation_translation(turn, stands.position).inverse();
+        let parts = children.iter_descendants(body).filter_map(|part| shapes.get(part).ok()).filter(|(.., shows)| shows.get());
+        let parts = parts.map(|(block, at, _)| {
+            let half = Vec3::from(block.half_extents) * 1.25;
+            own * at.to_matrix() * Mat4::from_scale_rotation_translation(half, Quat::IDENTITY, block.center.into())
         });
+        Some((mech, parts.collect()))
+    };
+    plan.forms = std::iter::once(PLAYER).chain(foe).filter_map(form).collect();
+}
+
+/// A mech made of light, standing here. Of each of its blocks only the sides that face the viewer are drawn.
+fn draw_ghost(blocks: &[Mat4], stands: Mat4, color: Vec3, view: &Transform, glow: &mut Quads) {
+    for block in blocks {
+        let place = stands * *block;
+        let middle = place.transform_point3(Vec3::ZERO);
+        for axis in 0..3 {
+            let [out, across, along] = [0, 1, 2].map(|step| place.col((axis + step) % 3).truncate());
+            let out = if out.dot(view.translation - middle) < 0.0 { -out } else { out };
+            // Lit from above, or it would be one flat patch.
+            let lit = 0.55 + 0.45 * out.normalize_or(Vec3::Y).y;
+            let paint = (color * lit).extend(1.0);
+            let corner = |a: f32, b: f32| middle + out + across * a + along * b;
+            glow.quad([corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)], (0.5, 0.5), (paint, paint));
+        }
     }
 }
 

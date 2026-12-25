@@ -273,7 +273,8 @@ clean hit are all it takes. At the very end your mech stretches out its arms and
 - What doesn't break ends it with a **crash**, which hurts most. They stagger, and you bounce off.
 - **Any weapon key throws them** where you look. They go on through whatever breaks, knock over whoever they hit, and crash into
   the rest. If you do nothing, they fly straight on when your burn is over.
-- Your guns are silent for as long as you hold somebody, and so are theirs.
+- Your guns are silent for as long as you hold somebody, and so are theirs. A dash lets go of them at once, and takes you out of
+  the way of whatever else comes.
 
 It works the other way round just as well. You get out of it in one of two ways:
 

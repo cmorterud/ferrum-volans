@@ -80,6 +80,23 @@ fn a_launch_into_somebody_grabs_them_and_they_go_where_it_looks() {
     assert!(world.mechs[1].grab.thrown() && !world.mechs[0].grab.busy());
 }
 
+/// So whoever holds somebody can still get out of the way of a shot.
+#[test]
+fn a_dash_lets_go_of_them_and_goes_where_it_should() {
+    let mut world = grabbed(vec![], vec![]);
+    let from = world.mechs[0].position.x;
+    let dash = |_: &World, tick| {
+        let buttons = if tick == 10 { Buttons::QUICK_BOOST } else { Buttons::default() };
+        [Input { move_right: 127, ..with(buttons, 0) }, still(0x8000)]
+    };
+    let threw = until(&mut world, 40, dash, |kind| matches!(kind, EventKind::Threw { .. }));
+    assert!(threw.is_some_and(|tick| (10..16).contains(&tick)), "{threw:?}");
+    for _ in 0..15 {
+        world.step(&dash(&world, 20));
+    }
+    assert!((world.mechs[0].position.x - from).abs() > fp_int(10), "{:?}", world.mechs[0].position);
+}
+
 #[test]
 fn nobody_is_grabbed_without_a_launch_or_from_the_side_or_with_the_switch_off() {
     let grabs = |change: fn(&mut World), orders: fn(u32) -> Input| {

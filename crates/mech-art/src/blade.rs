@@ -34,8 +34,10 @@ pub enum Swing {
     /// From high over the head straight down in front, from 0 to 1.
     Cleave(f32),
     /// The cut that ends somebody, from 0 to 1: from `across`, over `ahead`, to the other side. Both are ways in the mech's own
-    /// space, at right angles to each other, and the arm and the blade stay in the plane of the two.
-    Sever { ahead: Vec3, across: Vec3, done: f32 },
+    /// space, at right angles to each other, and the arm and the blade stay in the plane of the two. Below 0 it is drawn
+    /// back for it. `body` is how far the rest of the mech is, which goes first, and `firm` how closely the arm follows, from
+    /// 0 to 1.
+    Sever { ahead: Vec3, across: Vec3, done: f32, body: f32, firm: f32 },
     /// Down through what the mech flies along, and a little behind it.
     Drag,
 }
@@ -71,7 +73,7 @@ impl Swing {
             Swing::Through(done) => through(done),
             Swing::Sweep(done) => sweeping(done),
             Swing::Cleave(done) => cleaving(done),
-            Swing::Sever { ahead, across, done } => severing(ahead, across, done),
+            Swing::Sever { ahead, across, done, .. } => severing(ahead, across, done),
             // Two that face each other like this cross over their heads, where neither hides it.
             Swing::Guard => place(Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28), Vec3::new(0.0, 0.4, -1.0)),
             Swing::Thrown(done) => through(0.46 - 0.4 * done),
@@ -89,10 +91,21 @@ impl Swing {
             Swing::Raised { lunge: false } => 52.0,
             Swing::Sweep(done) => 52.0 - 110.0 * done,
             Swing::Cleave(done) => -22.0 + 40.0 * done,
-            Swing::Sever { across, done, .. } => across.x.signum() * (-44.0 + 96.0 * done),
+            Swing::Sever { across, body, .. } => across.x.signum() * (-44.0 + 96.0 * body),
             Swing::Guard => -14.0,
             Swing::Thrown(done) => -10.0 - 30.0 * done,
             Swing::Drag => -24.0,
+        }
+    }
+
+    /// How far the body leans into it, in degrees, and how far the right leg is ahead of the left one, from -1 to 1: only
+    /// the cut that ends somebody takes all of it.
+    pub(crate) fn leans(self) -> (f32, f32) {
+        match self {
+            Swing::Sever { across, body, firm, .. } => {
+                ((26.0 * body - 9.0) * firm, across.x.signum() * (2.0 * body - 1.0) * firm)
+            }
+            _ => (0.0, 0.0),
         }
     }
 
@@ -105,9 +118,8 @@ impl Swing {
             // Up over the head is a long way, and it takes its time for that.
             Swing::Cleave(0.0) => 20.0,
             Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) => 70.0,
-            // Time nearly stands still then, and the arm is to be where the cut is.
-            Swing::Sever { done: 0.0, .. } => 160.0,
-            Swing::Sever { .. } => 4000.0,
+            // From wherever it was, until it is exactly where the cut is.
+            Swing::Sever { firm, .. } => 9.0 * 45.0_f32.powf(firm),
         }
     }
 }
@@ -265,7 +277,7 @@ mod tests {
                 Swing::Through(done),
                 Swing::Cleave(done),
                 Swing::Thrown(done),
-                Swing::Sever { ahead, across, done },
+                Swing::Sever { ahead, across, done, body: done, firm: 1.0 },
             ]
         })) {
             for fast in [0.0, 1.0] {

@@ -188,7 +188,8 @@ breathe, and half a second later the blade catches fire.
 
 **A blade that ends a mech cuts it in two.** The game plays every strike that could be the last a sixth of a second ahead on a
 copy of the fight. If one of yours is sure to finish somebody, or one of theirs is sure to finish you, time slows down before it
-lands: the camera swings round to the two of you, the blade goes through, and the halves slide apart along exactly that cut. Nothing you
+lands: the camera swings round to the two of you, the blade goes through, and the halves slide apart along exactly that cut. Whoever
+strikes swings as they close in and carries on past what they cut, all in one motion. Nothing you
 press in that sixth of a second counts, or it might not come true. Settings, "Finishing cuts", has them at full speed instead.
 Light mechs are always cut at full speed.
 

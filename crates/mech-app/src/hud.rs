@@ -1,17 +1,22 @@
-//! Armor, energy, charge, speed and height near the middle; frame times and the keys at the edges. The weapons are in
-//! `arms`.
+//! Armor, energy, charge and speed under the middle, and on F1 the keys and frame times at the edge. The weapons are in
+//! `arms`, and what is said in words is decided in `words`.
 
 use crate::Draw;
 use crate::Options;
 use crate::aces::billing;
 use crate::arms::label;
 use crate::bindings::{Act, Bindings};
+use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
+use crate::words::{self, BOOST_OFF, Words};
 use bevy::prelude::*;
-use mech_sim::{Loadout, Slot};
+use mech_sim::{Loadout, Slot, TICKS_PER_SECOND};
+
+/// Seconds into a fight for which it says how to see the keys.
+const HINTS: u32 = 10;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
@@ -20,17 +25,19 @@ enum Piece {
     Score,
     Energy,
     Charge,
-    Heat,
+    /// What the charge fills, which is only there while it does.
+    ChargeFrame,
     Speed,
-    Height,
     State,
     Frames,
     Help,
+    /// That there is such a list.
+    Hint,
     Loading,
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, build).add_systems(Update, (bars, words, shown_or_not).in_set(Draw::Hud));
+    app.add_systems(Startup, build).add_systems(Update, (bars, words, shown_or_not).after(words::decide).in_set(Draw::Hud));
 }
 
 /// Letters of this size, with a shadow that keeps them readable over snow and fire.
@@ -60,7 +67,7 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
         let fill = Node { width: percent(100), height: percent(100), ..default() };
         (frame, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![(piece, fill, BackgroundColor(color))])
     };
-    // Speed, the two bars, height, in one row along the bottom.
+    // Speed, the bars, armor, in one row along the bottom.
     let reading = |piece: Piece, justify: Justify| {
         (piece, Text::default(), small(24.0), grey, TextLayout::justify(justify), Node { width: px(130), ..default() })
     };
@@ -84,25 +91,23 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
     commands.spawn(row).with_children(|row| {
         row.spawn(reading(Piece::Speed, Justify::Right));
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|bars| {
-            bars.spawn(bar(Piece::Charge, 8.0, Color::srgb(1.0, 0.55, 0.15)));
+            bars.spawn((Piece::ChargeFrame, bar(Piece::Charge, 8.0, Color::srgb(1.0, 0.55, 0.15))));
             bars.spawn(bar(Piece::Energy, 12.0, Color::WHITE));
-            bars.spawn(bar(Piece::Heat, 5.0, Color::WHITE));
             bars.spawn(bar(Piece::Armor, 12.0, Color::WHITE));
         });
-        row.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|column| {
-            column.spawn(reading(Piece::Height, Justify::Left));
-            column.spawn(reading(Piece::ArmorNumber, Justify::Left));
-        });
+        row.spawn(reading(Piece::ArmorNumber, Justify::Left));
     });
-    // What it is doing, above the middle, where the mech never covers it.
+    // What has become of it, above the middle, where the mech never covers it.
     commands
         .spawn((above_middle(), children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
-    commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto())));
-    // Nobody is at the keys in a scripted run, and they would cover its pictures.
-    let keys = if options.scripted() { Visibility::Hidden } else { Visibility::Inherited };
+    commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto()), Visibility::Hidden));
+    // Nobody is at the keys in a scripted run.
+    if !options.as_new() {
+        commands.spawn((Piece::Hint, Text::default(), small(15.0), grey, corner(auto(), px(14))));
+    }
     commands.spawn((
-        keys,
+        Visibility::Hidden,
         Piece::Help,
         Text::new(help(loadout, sim.in_space(), sim.world.commits(), &bindings)),
         small(14.0),
@@ -161,7 +166,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     lines.push(format!("{restart} restart   {next} next arena   Esc menu, and keys in the settings"));
     lines.push(format!("{mute} sound on and off   - and = volume"));
     lines.push("F11 full screen   F7 vsync   F3 near misses and speed on and off".into());
-    lines.push("F1 hide this   F2 tuning   F4 plain look   F6 sharpness".into());
+    lines.push("F1 hide this and the frame times   F2 tuning   F4 plain look   F6 sharpness".into());
     lines.join("\n")
 }
 
@@ -197,16 +202,6 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                     Color::srgb(1.0, 0.55, 0.15)
                 };
             }
-            Piece::Heat => {
-                let heat: f32 = mech.heat.to_num();
-                node.width = percent(heat * 100.0);
-                color.0 = if mech.runs_hot(tuning) {
-                    // From orange to white, as the engines glow.
-                    Color::srgb(1.0, 0.5, 0.1).mix(&Color::srgb(1.0, 0.95, 0.8), ((heat - 0.6) / 0.35).clamp(0.0, 1.0))
-                } else {
-                    Color::srgb(0.62, 0.3, 0.2)
-                };
-            }
             Piece::Armor => {
                 let left = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
                 node.width = percent(left * 100.0);
@@ -219,12 +214,10 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
 
 fn words(
     time: Res<Time<Real>>,
-    sim: Res<Sim>,
-    shown: Res<Shown>,
-    stats: Res<FrameStats>,
-    look: Res<Look>,
-    bindings: Res<Bindings>,
-    loading: Res<Loading>,
+    (sim, shown): (Res<Sim>, Res<Shown>),
+    said: Res<Words>,
+    (stats, look, loading): (Res<FrameStats>, Res<Look>, Res<Loading>),
+    (bindings, controls): (Res<Bindings>, Res<Controls>),
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -238,59 +231,13 @@ fn words(
     for (piece, mut text) in &mut texts {
         let words = match piece {
             Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
-            // Off the ground there is nothing to be high over.
-            Piece::Height if sim.in_space() => String::new(),
-            // Down is only ever in a crevasse.
-            Piece::Height if shown.player().position.y < -0.5 => format!("{:.0} m down", -shown.player().position.y),
-            Piece::Height => format!("{:.0} m up", shown.player().position.y.max(0.0)),
-            Piece::State => {
-                let state = if sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some()) {
-                    // Who won is all there is to say.
-                    ""
-                } else if !mech.alive() {
-                    "DESTROYED"
-                } else if mech.commit.poised {
-                    // The words about the move are enough.
-                    ""
-                } else if mech.blade.broken() {
-                    "GUARD BROKEN: DASH OUT"
-                } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
-                    "THEIR GUARD IS BROKEN: STRIKE"
-                } else if mech.stagger_ticks > 0 {
-                    "STAGGERED: DASH OUT"
-                } else if sim.at_the_edge() > 0.4 {
-                    "EDGE OF THE FIELD: TURN BACK"
-                } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
-                    "THIN ICE: KEEP MOVING"
-                } else if mech.gates_open() {
-                    "CHEST OPEN: HITS HURT MORE"
-                } else if mech.burnout {
-                    "BURNOUT"
-                } else if mech.burst_ticks > 0 {
-                    "BURST"
-                } else if mech.burn_ticks > 0 {
-                    "AFTERBURNER"
-                } else if mech.at_the_moment(&sim.world.tuning_of(PLAYER)) {
-                    "LET GO"
-                } else if mech.gliding && !mech.charging {
-                    "ENGINES CUT"
-                } else if mech.sway > 0.5 && mech.lock_target.is_some() && !mech.charging {
-                    if mech.locked { "LOCK SLIPPING" } else { "LOCK LOST" }
-                } else if mech.charging && mech.charge == 1 {
-                    "CHARGED: LET GO"
-                } else if mech.charging {
-                    "CHARGING"
-                } else if mech.hovering {
-                    "HOVER"
-                } else if !mech.boosting {
-                    "BOOST OFF"
-                } else if mech.runs_hot(&sim.world.tuning_of(PLAYER)) {
-                    "RUNNING HOT"
-                } else {
-                    ""
-                };
-                state.to_string()
+            Piece::State if said.state.words == BOOST_OFF => {
+                let key = if controls.on_pad { "L3" } else { bindings.label(Act::Boost).unwrap_or("NO KEY") };
+                format!("{BOOST_OFF}: PRESS {key}")
             }
+            Piece::State => said.state.words.to_string(),
+            Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => "F1  all the keys".into(),
+            Piece::Hint => String::new(),
             Piece::Loading if look.wanted != look.shown && loading.played => "Loading the detailed look".to_string(),
             Piece::Loading => String::new(),
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
@@ -315,11 +262,17 @@ fn words(
     }
 }
 
-fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, mut pieces: Query<(&Piece, &mut Visibility)>) {
+fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, sim: Res<Sim>, mut pieces: Query<(&Piece, &mut Visibility)>) {
+    let turned = keys.just_pressed(KeyCode::F1);
     for (piece, mut visibility) in &mut pieces {
-        if *piece == Piece::Help && keys.just_pressed(KeyCode::F1) {
-            *visibility = if *visibility == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
-        }
+        let show = match piece {
+            Piece::Help | Piece::Frames => (*visibility == Visibility::Hidden) == turned,
+            // Whoever has found the list needs no hint.
+            Piece::Hint => *visibility != Visibility::Hidden && !turned,
+            Piece::ChargeFrame => sim.player().charging,
+            _ => continue,
+        };
+        visibility.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

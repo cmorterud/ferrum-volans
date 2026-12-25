@@ -6,8 +6,9 @@ use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
+use crate::words::{self, Words};
 use bevy::prelude::*;
-use mech_sim::{EventKind, Slot, Steep, Stroke, Surge, Threat, Weapon};
+use mech_sim::EventKind;
 use std::f32::consts::{FRAC_PI_4, PI};
 
 /// Missiles shown round the middle at once.
@@ -37,7 +38,8 @@ const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
 enum Mark {
     /// Four corners round what is being locked.
     Lock,
-    /// Under it: how far off, and how much armor it has left.
+    /// Under it: how much armor it has left, and how far off it is while it can't be locked. After that the keys of the weapons
+    /// tell by their light which of them reach.
     Range,
     TargetArmor,
     /// That the guns can't be pointed at it, or at what is in the middle of the view: over or under the mech too steeply.
@@ -46,7 +48,7 @@ enum Mark {
     Meeting,
     /// Four strokes round the middle, as far out as a dash can throw a shot off it. Not there while the aim is steady.
     Stray(f32),
-    /// Where the enemy is when it is out of view.
+    /// Where the enemy is when it is out of view. Amber while one of its guns glows for the player, and red once that will hit.
     Bearing,
     /// One missile on its way, by the direction it comes from. Up is ahead.
     Missile(usize),
@@ -70,9 +72,10 @@ struct Feedback {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Feedback>()
-        .add_systems(Startup, build)
-        .add_systems(Update, (listen, place_lock, place_stray, place_warnings, place_arrows, flash).chain().in_set(Draw::Hud));
+    app.init_resource::<Feedback>().add_systems(Startup, build).add_systems(
+        Update,
+        (listen, place_lock, place_stray, place_warnings, place_arrows, flash).chain().after(words::decide).in_set(Draw::Hud),
+    );
 }
 
 /// Something `wide` by `high` in the middle of the screen, moved from there by its transform.
@@ -229,31 +232,21 @@ pub fn on_screen(camera: &Camera, view: &Transform, place: Vec3) -> Option<Vec2>
     (at.cmpgt(Vec2::ZERO).all() && at.cmplt(size).all()).then_some(at)
 }
 
-/// What to say if the player's guns can't point where they would have to, with something to do about it.
-fn too_steep(sim: &Sim) -> Option<&'static str> {
-    let mech = sim.player();
-    let points = |slot: &Slot| mech.loadout.weapon(*slot).points();
-    // Missiles don't mind, a blade has no use for it, and a move that is being decided on says itself what hits.
-    if mech.commit.poised
-        || mech.blade.open()
-        || ![Slot::RightHand, Slot::LeftHand].iter().any(points)
-        || sim.world.has_great_shot()
-    {
-        return None;
-    }
-    Some(match (sim.world.out_of_aim(PLAYER)?, mech.grounded) {
-        (Steep::High, _) => "TOO STEEP: BACK OFF OR CLIMB",
-        (Steep::Low, true) => "TOO STEEP: JUMP",
-        (Steep::Low, false) => "TOO STEEP: BACK OFF",
-    })
-}
-
 fn place_lock(
     sim: Res<Sim>,
     shown: Res<Shown>,
     controls: Res<Controls>,
+    words: Res<Words>,
     camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
-    mut marks: Query<(&Mark, &mut Node, &mut Visibility, Option<&mut Text>, Option<&mut UiTransform>, Option<&Children>)>,
+    mut marks: Query<(
+        &Mark,
+        &mut Node,
+        &mut Visibility,
+        Option<&mut Text>,
+        Option<&mut UiTransform>,
+        Option<&mut BackgroundColor>,
+        Option<&Children>,
+    )>,
     mut corners: Query<&mut BorderColor>,
     mut fills: Query<&mut Node, Without<Mark>>,
 ) {
@@ -270,11 +263,9 @@ fn place_lock(
         on_screen(camera, view, lamp.unwrap_or(shown.0[target].position + Vec3::Y * middle) - Vec3::Y)
     });
     let lock: f32 = mech.lock.to_num();
-    // Only while it matters: with something locked, or a trigger pulled at nothing.
-    let pulled = [Slot::RightHand, Slot::LeftHand].iter().any(|slot| mech.weapons[slot.mount()].windup > 0);
-    let steep = too_steep(&sim).filter(|_| fights && (mech.locked || pulled));
+    let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
     let middle = camera.logical_viewport_size().map(|size| size / 2.0);
-    for (mark, mut node, mut visibility, text, transform, children) in &mut marks {
+    for (mark, mut node, mut visibility, text, transform, color, children) in &mut marks {
         let mut show = false;
         match mark {
             Mark::Lock => {
@@ -299,7 +290,7 @@ fn place_lock(
             }
             Mark::Range | Mark::TargetArmor => {
                 if let (Some(at), Some(target)) = (spot, target) {
-                    show = true;
+                    show = *mark == Mark::TargetArmor || mech.lock_target.is_none();
                     let left = left_of(&sim, target);
                     let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };
@@ -341,6 +332,13 @@ fn place_lock(
                     show = true;
                     let way = shown.0[target].position - shown.player().position;
                     *transform = around(bearing(view, way), RING + 46.0);
+                    if let Some(mut color) = color {
+                        // In a battle the arrows tell this of everybody.
+                        let heavy = if sim.world.depth(PLAYER).is_none() { sim.world.heavy_at(PLAYER) } else { Vec::new() };
+                        let heavy = heavy.iter().find(|heavy| heavy.by == target);
+                        let paint = heavy.map_or(PALE, |heavy| if heavy.flies { RED } else { AMBER });
+                        color.set_if_neq(BackgroundColor(paint));
+                    }
                 }
             }
             _ => continue,
@@ -405,16 +403,12 @@ fn around(angle: f32, radius: f32) -> UiTransform {
 
 fn place_warnings(
     sim: Res<Sim>,
-    time: Res<Time>,
+    words: Res<Words>,
     view: Single<&Transform, With<ChaseCamera>>,
     mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
-    mut words: Query<(&Mark, &mut Text, &mut TextColor)>,
+    mut texts: Query<(&Mark, &mut Text, &mut TextColor)>,
 ) {
     let coming = sim.world.threats(PLAYER);
-    // Only for somebody whom it would strike as they stand.
-    let me = sim.player();
-    let low = me.alive() && me.position.y < Surge::CLEAR;
-    let surge = sim.world.arena.surge.filter(|_| low).and_then(|surge| surge.arrives(sim.world.tick, me.position, me.velocity));
     for (mark, mut transform, mut color, mut visibility) in &mut marks {
         let Mark::Missile(index) = mark else { continue };
         let Some(threat) = coming.get(*index) else {
@@ -428,60 +422,13 @@ fn place_warnings(
         transform.scale = Vec2::new(1.0 + 0.8 * near, 1.0 + near);
         color.0 = if threat.committed { RED } else { AMBER.with_alpha(0.45 + 0.5 * near) };
     }
-    for (mark, mut text, mut color) in &mut words {
-        if *mark != Mark::Warning {
-            continue;
-        }
-        let first = coming.first();
-        let alarm = sim.world.alarm(PLAYER);
-        let sweeps = alarm.is_some_and(|alarm| alarm.now && alarm.weapon == Weapon::Fan);
-        let dodge = first.is_some_and(Threat::dodge_now) || alarm.is_some_and(|alarm| alarm.now && !sweeps);
-        let jump = sweeps || surge.is_some_and(|ticks| ticks < 40);
-        let struck = sim.world.reprisal_at(PLAYER);
-        let now = dodge || jump || struck;
-        // A blow is told by what gets one out of its way.
-        let reaped = sim.world.reaped_at(PLAYER);
-        let said = if sim.player().commit.poised {
-            // There is nothing to dodge with now but the move itself, and that shows what hits.
-            ""
-        } else if struck {
-            "REPRISAL: DODGE"
-        } else if let Some((stroke, true)) = reaped {
-            if stroke.is_jumped() { "JUMP" } else { "DODGE" }
-        } else if dodge {
-            "DODGE"
-        } else if jump {
-            "JUMP"
-        } else if surge.is_some() {
-            "SURGE: GET OFF THE WATER"
-        } else if let Some((stroke, _)) = reaped {
-            match stroke {
-                Stroke::Sweep => "SWEEP: JUMP",
-                Stroke::Cleave => "CLEAVE: GO SIDEWAYS",
-                Stroke::Hook => "FIST: GO SIDEWAYS",
-                Stroke::Slam => "SLAM: JUMP",
+    for (mark, mut text, mut color) in &mut texts {
+        if *mark == Mark::Warning {
+            if text.0 != words.warning.words {
+                text.0 = words.warning.words.into();
             }
-        } else if let Some(alarm) = alarm {
-            // It still follows, so there is no use in dodging yet.
-            match alarm.weapon {
-                // Whoever goes sideways goes with the fan.
-                Weapon::Quill => "NEEDLES: DASH AHEAD OR BACK",
-                Weapon::Plasma => "PLASMA",
-                Weapon::Shell => "SHELL",
-                Weapon::Rocket => "ROCKETS",
-                Weapon::Fan => "BEAMS",
-                _ => "DRONES",
-            }
-        } else if first.is_some() {
-            "MISSILES"
-        } else {
-            ""
-        };
-        if text.0 != said {
-            text.0 = said.into();
+            color.set_if_neq(TextColor(if words.now { RED } else { AMBER }));
         }
-        let blink = (time.elapsed_secs() * 14.0).sin() > -0.3;
-        color.0 = if now { RED } else { AMBER.with_alpha(if blink { 0.9 } else { 0.35 }) };
     }
 }
 

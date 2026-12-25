@@ -229,8 +229,7 @@ pub fn plugin(app: &mut App) {
         let options = app.world().resource::<Options>();
         let steps = match options.flight {
             Some((place, fight)) => {
-                // Without the list of keys over it.
-                vec![Ready, Press(KeyCode::F1), Rest(0.5), Go(place, fight), Begun, Rest(2.6), Shot("arrived")]
+                vec![Ready, Go(place, fight), Begun, Rest(2.6), Shot("arrived")]
             }
             None if options.hangar => hangar(),
             None => steps(),

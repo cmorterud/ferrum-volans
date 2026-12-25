@@ -7,7 +7,7 @@
 //! With `--hangar` it only goes through the pages of the hangar.
 //! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
 //! what one place leaves behind must not be taken for a part of the next.
-//! With `--flight NAME` it shows the way to one fight, and how that begins.
+//! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -61,6 +61,8 @@ const LOW_RIGHT: Vec2 = Vec2::new(0.985, 0.85);
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
+    // Nobody has ever flown, so learning to is offered first.
+    steps.extend([Press(ArrowDown), Rest(0.4)]);
     steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission")]);
     // The mouse at a side of the screen shows the rest of them.
     steps.extend([Mouse(Some(RIGHT)), Rest(0.6), Shot("missions-moving"), Rest(1.5), Shot("missions-to-the-right")]);
@@ -84,7 +86,8 @@ fn steps() -> Vec<Step> {
     steps.extend([Press(ArrowRight), Rest(0.6), Shot("keys"), Press(Enter), Rest(0.6), Shot("key-asked"), Press(KeyH)]);
     steps.extend([Rest(0.6), Shot("key-taken"), Press(ArrowUp), Rest(0.2), Press(ArrowLeft), Rest(0.2), Press(Enter), Rest(0.6)]);
     steps.extend([Shot("keys-as-new"), Press(Escape), Rest(0.6)]);
-    steps.extend([Press(Escape), Rest(0.8), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(0.3), Press(Enter)]);
+    steps.extend([Press(Escape), Rest(0.8)]);
+    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Press(Enter)]));
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
     for _ in Place::ALL {
@@ -138,7 +141,9 @@ fn steps() -> Vec<Step> {
 
 /// Every page of the hangar, and a few things changed on the way.
 fn hangar() -> Vec<Step> {
-    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.4), Press(ArrowDown), Rest(0.4)];
+    let mut steps = vec![Ready, Rest(1.0)];
+    // Past the first flight, the fights and the missions.
+    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.4)]));
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
     // One of the finished mechs, a part for it, and a weapon out of one group, each also with all the numbers.
     steps.extend([Press(Enter), Rest(1.0), Shot("hangar")]);
@@ -229,7 +234,13 @@ pub fn plugin(app: &mut App) {
         let options = app.world().resource::<Options>();
         let steps = match options.flight {
             Some((place, fight)) => {
-                vec![Ready, Go(place, fight), Begun, Rest(2.6), Shot("arrived")]
+                let mut steps = vec![Ready, Go(place, fight), Begun, Rest(2.6), Shot("arrived")];
+                if fight == Fight::Lesson {
+                    // And how it ends, for whoever skips all of it.
+                    steps.extend([Press(Escape), Rest(1.0), Shot("lesson-pause"), Press(Escape), Rest(1.0)]);
+                    steps.extend((0..8).flat_map(|_| [Press(KeyCode::KeyN), Rest(0.2)]).chain([Rest(1.0), Shot("flown")]));
+                }
+                steps
             }
             None if options.hangar => hangar(),
             None => steps(),

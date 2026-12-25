@@ -21,6 +21,8 @@ The first build takes several minutes, because it builds the engine too.
 
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
+- **First flight** [teaches the moves](#first-flight) one at a time, in about three minutes. It is at the top until you have been
+  in a fight, and further down after that.
 - **Deploy** picks the place, and who is there: one enemy, a [battle](#battles), a target to
   [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
@@ -271,6 +273,21 @@ it and it comes back.
 - A card in the corner says which key does what, and each line lights up once it could be done.
 
 The two times are in the section `practice` of the tuning panel.
+
+### First flight
+
+**First flight** in the menu, or `cargo run --release -- --first-flight`. You come down over the colony in the mech that you picked,
+and learn the moves by doing them, one at a time: move, dash, climb, afterburner, lock and fire, the firebrand,
+[Commit](#commit), and then a target that dodges, to destroy any way you like. It is a [practice range](#practice-range), so
+nothing there attacks you.
+
+- A card at the left says what to do and with which key, as you have [picked them](#your-own-keys), or which button once you touch
+  a gamepad. Each line fills in when you have done it. A ring of light, or a mark at the edge of the screen, says where to go.
+- **N** skips a move, and so does "Skip this move" in the pause, which is where a gamepad finds it. R does nothing here.
+- The target only comes once there is something to do with it, and your nerve stays empty until Commit.
+- At the end there is a way straight into a first duel, against the bot at its easiest.
+
+`--autotest 170 --first-flight` flies all of it by itself, and with `--shots DIR --every 2` makes pictures of that.
 
 ### Rival aces
 

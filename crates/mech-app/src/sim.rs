@@ -4,6 +4,7 @@ use crate::aces;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
 use crate::halyard;
+use crate::lesson::Lesson;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -34,6 +35,8 @@ pub enum Fight {
     Battle { full: u8, light: u8 },
     /// Against one that never attacks, with a nerve and a core that fill by themselves (`mech_sim::Target`).
     Practice,
+    /// The same with somebody who hands out the moves one at a time (`lesson.rs`), always in the same place.
+    Lesson,
     /// Nobody but the player, who can't be hurt.
     Roam,
     /// One mech against a place and all that defends it.
@@ -67,6 +70,7 @@ impl Fight {
             Self::Duel => "duel",
             Self::Battle { .. } => "battle",
             Self::Practice => "practice",
+            Self::Lesson => "first-flight",
             Self::Roam => "roam",
             Self::Mission(kind) => kind.name(),
         }
@@ -83,10 +87,13 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
-    /// A mission by its name, or a duel in an arena, or a battle there if `-battle` follows.
+    /// A mission or the first flight by its name, or a duel in an arena, or a battle there if `-battle` follows.
     pub fn at(name: &str) -> Option<(Place, Self)> {
         if let Some(kind) = MissionKind::named(name) {
             return Some((kind.place(), Self::Mission(kind)));
+        }
+        if name == Self::Lesson.name() {
+            return Some((Place::Colony, Self::Lesson));
         }
         let (name, fight) = name.strip_suffix("-battle").map_or((name, Self::Duel), |name| (name, Self::BATTLE));
         Place::named(name).map(|place| (place, fight)).filter(|(place, fight)| fight.fits(*place))
@@ -101,6 +108,7 @@ impl Fight {
     pub fn fits(self, place: Place) -> bool {
         match self {
             Self::Duel | Self::Practice | Self::Roam => !Place::OF_MISSIONS.contains(&place),
+            Self::Lesson => place == Place::Colony,
             Self::Battle { .. } => place.holds_battles(),
             Self::Mission(kind) => kind.place() == place,
         }
@@ -109,7 +117,7 @@ impl Fight {
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel | Self::Practice | Self::Mission(_) => 2,
+            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) => 2,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
@@ -155,6 +163,8 @@ pub struct Sim {
     kept: Option<(SimWorld, Vec<Bot>)>,
     /// Whether the player has yet to see an ace arrive.
     opens: bool,
+    /// How far the player is with learning to fly.
+    lesson: Option<Lesson>,
     /// A cut that is about to end somebody.
     pub coming: Option<Coming>,
 }
@@ -190,6 +200,7 @@ impl Sim {
             }
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             Fight::Practice => SimWorld::for_practice(place.arena(), tuning, &loadouts[..2], Target::default()),
+            Fight::Lesson => SimWorld::for_practice(place.arena(), tuning, &loadouts[..2], Target::Stands),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
         // Whatever the level, near misses and speed are to make it no harder there.
@@ -215,6 +226,7 @@ impl Sim {
             bots,
             kept: None,
             opens: false,
+            lesson: (fight == Fight::Lesson).then(Lesson::new),
             coming: None,
         }
     }
@@ -271,7 +283,7 @@ impl Sim {
                     self.world.set_level(1, Level::Normal);
                 }
             }
-            Fight::Practice | Fight::Roam => {}
+            Fight::Practice | Fight::Lesson | Fight::Roam => {}
         }
         self
     }
@@ -320,6 +332,25 @@ impl Sim {
         self.target = target;
         if self.fight == Fight::Practice {
             self.world.practice = Some(target);
+        }
+    }
+
+    pub fn lesson(&self) -> Option<&Lesson> {
+        self.lesson.as_ref()
+    }
+
+    /// One tick of a first flight with somebody in it who does as they are told, for tests.
+    #[cfg(test)]
+    pub fn learn(&mut self) {
+        let lesson = self.lesson.as_mut().expect("a first flight");
+        self.world.step(&[lesson.pupil(&self.world), self.bots[0].think(&self.world, 1)]);
+        lesson.follow(&mut self.world);
+    }
+
+    /// On to the next move of a first flight.
+    pub fn skip_move(&mut self) {
+        if let Some(lesson) = &mut self.lesson {
+            lesson.skip();
         }
     }
 
@@ -511,7 +542,12 @@ pub fn step(
     if let Some(battle) = &sim.world.battle {
         sim.light_before.clone_from(&battle.troops);
     }
-    let mut inputs: Vec<Input> = vec![controls.take(&sim.world)];
+    // Time is slow while a move is decided on, and that has a script of its own.
+    let own = match &mut sim.lesson {
+        Some(lesson) if controls.scripted && !sim.world.mechs[PLAYER].commit.poised => controls.flown(lesson.pupil(&sim.world)),
+        _ => controls.take(&sim.world),
+    };
+    let mut inputs: Vec<Input> = vec![own];
     // What was seen ahead has to come true, so nothing else counts until then.
     if let Some(seen) = sim.coming.as_mut().and_then(|coming| coming.inputs.pop_front()) {
         inputs[0] = seen;
@@ -525,6 +561,9 @@ pub fn step(
         inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     }
     sim.world.step(&inputs);
+    if let Some(lesson) = &mut sim.lesson {
+        lesson.follow(&mut sim.world);
+    }
     if sim.alone() || controls.idle {
         // Only fuel tanks can hurt anybody in free roam, and nothing there should end it. Nor should the guns of a
         // mission that is only looked at from the menu.

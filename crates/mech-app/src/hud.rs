@@ -236,6 +236,8 @@ fn words(
                 format!("{BOOST_OFF}: PRESS {key}")
             }
             Piece::State => said.state.words.to_string(),
+            // That hands out the keys one at a time, and its card is where the list would be.
+            Piece::Hint | Piece::Help if sim.lesson().is_some() => String::new(),
             Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => "F1  all the keys".into(),
             Piece::Hint => String::new(),
             Piece::Loading if look.wanted != look.shown && loading.played => "Loading the detailed look".to_string(),
@@ -245,7 +247,7 @@ fn words(
             Piece::Score if sim.alone() => "free roam".to_string(),
             Piece::Score if sim.fight() == Fight::Practice => format!("practice range: destroyed {}", mech.kills),
             // It has readouts of its own (mission.rs).
-            Piece::Score if sim.world.mission.is_some() => String::new(),
+            Piece::Score if sim.world.mission.is_some() || sim.lesson().is_some() => String::new(),
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();

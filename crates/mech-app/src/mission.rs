@@ -31,7 +31,7 @@ const AFTER_GREAT_SHOT: f32 = 8.0;
 /// Marks on what has to be destroyed. No goal has more.
 const MARKS: usize = 6;
 /// How near the edge of the screen a mark goes, in pixels.
-const EDGE: f32 = 46.0;
+pub const EDGE: f32 = 46.0;
 
 /// The one parent of all of this.
 #[derive(Component)]
@@ -236,7 +236,7 @@ fn again(hands: Hands, mut sim: ResMut<Sim>, mut controls: ResMut<Controls>) {
     controls.look_along(mech.aim_yaw);
 }
 
-fn distance(metres: f32) -> String {
+pub fn distance(metres: f32) -> String {
     if metres >= 1_000.0 { format!("{:.1} km", metres / 1_000.0) } else { format!("{metres:.0} m") }
 }
 
@@ -569,7 +569,7 @@ fn deck(height: i32, from: Vec3) -> Vec3 {
 }
 
 /// Where on the screen a place is, or the nearest to that along its edge.
-fn on_edge(view: &Transform, place: Vec3, slope: f32, size: Vec2) -> Vec2 {
+pub fn on_edge(view: &Transform, place: Vec3, slope: f32, size: Vec2) -> Vec2 {
     let way = view.rotation.inverse() * (place - view.translation);
     let half = size / 2.0;
     let ahead = -way.z;

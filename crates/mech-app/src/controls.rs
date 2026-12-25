@@ -51,6 +51,8 @@ pub struct Controls {
     pub playing: bool,
     /// Play starts in this frame.
     pub begin: bool,
+    /// It is over, and the menu has something to say about it.
+    pub end: bool,
     /// The world goes on although nobody plays: it is what there is to see behind the menu.
     pub idle: bool,
     /// The player has left the mech standing and flies the camera. The mech gets no orders.
@@ -164,12 +166,17 @@ impl Controls {
                 }
                 input
             };
-            self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
-            self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
-            return input;
+            return self.flown(input);
         }
         let buttons = self.held.with(std::mem::take(&mut self.tapped));
         self.input(buttons)
+    }
+
+    /// The view goes where this looks, for a run that plays by itself.
+    pub fn flown(&mut self, input: Input) -> Input {
+        self.yaw = f32::from(input.yaw) / 65_536.0 * TAU;
+        self.pitch = f32::from(input.pitch) / 65_536.0 * TAU;
+        input
     }
 
     fn input(&self, buttons: Buttons) -> Input {
@@ -222,7 +229,8 @@ fn start_or_pause(
     let was = controls.playing;
     if controls.playing {
         controls.begin = false;
-        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus);
+        let ends = std::mem::take(&mut controls.end);
+        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus || ends);
     } else {
         controls.playing = std::mem::take(&mut controls.begin) && loading.ready;
     }
@@ -267,7 +275,8 @@ fn window_keys(
         let windowed = window.mode == WindowMode::Windowed;
         window.mode = if windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
-    if controls.playing && bindings.tapped(Act::Restart, &keys, &mouse) {
+    // Nobody who is still learning the keys should lose all they have done to one of them.
+    if controls.playing && sim.lesson().is_none() && bindings.tapped(Act::Restart, &keys, &mouse) {
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }

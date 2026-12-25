@@ -6,6 +6,7 @@
 //! here, ask what the pilot would do about it.
 
 use crate::Draw;
+use crate::grab;
 use crate::sim::{PLAYER, Sim};
 use bevy::prelude::*;
 use mech_sim::{Slot, Steep, Stroke, Surge, Threat, Weapon};
@@ -87,7 +88,7 @@ impl Words {
         let (warning, now) = warning(sim);
         self.warning.pass(warning, &WARNS, seconds);
         // It is too late to dodge what has just struck.
-        if warning.is_empty() && sim.player().stagger_ticks > 0 {
+        if warning.is_empty() && sim.player().stagger_ticks > 0 && !sim.player().grab.busy() {
             self.warning = default();
         }
         // It keeps its color for as long as it rests.
@@ -116,8 +117,10 @@ fn state(sim: &Sim) -> &'static str {
         "GUARD BROKEN: DASH OUT"
     } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
         "THEIR GUARD IS BROKEN: STRIKE"
-    } else if mech.stagger_ticks > 0 {
+    } else if mech.stagger_ticks > 0 && !mech.grab.busy() {
         "STAGGERED: DASH OUT"
+    } else if let Some(hint) = grab::hint(mech) {
+        hint
     } else if sim.at_the_edge() > 0.4 {
         "EDGE OF THE FIELD: TURN BACK"
     } else if sim.world.thin_ice_under(PLAYER).is_some_and(|worn| worn > 0.3) {
@@ -161,7 +164,9 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
     let sweeps = alarm.is_some_and(|alarm| alarm.now && alarm.weapon == Weapon::Fan);
     // A blow is told by what gets one out of its way.
     let reaped = sim.world.reaped_at(PLAYER);
-    if sim.world.reprisal_at(PLAYER) {
+    if let Some(grabbed) = grab::warning(&sim.world) {
+        grabbed
+    } else if sim.world.reprisal_at(PLAYER) {
         ("REPRISAL: DODGE", true)
     } else if let Some((stroke, true)) = reaped {
         (if stroke.is_jumped() { "JUMP" } else { "DODGE" }, true)
@@ -201,7 +206,7 @@ mod tests {
     /// of the ticks there was any.
     fn count(fight: Fight, seed: u32, ticks: u32) -> (BTreeMap<&'static str, (u32, u32)>, u32) {
         let mut tuning = crate::nerve::tuning(true);
-        tuning.commit_on = Fp::ONE;
+        (tuning.commit_on, tuning.grab_on) = (Fp::ONE, Fp::ONE);
         let mut sim = Sim::new(default(), fight, tuning, &[default(); 2]).at(Level::Normal);
         let mut own = Bot::new(1_000 + seed * 7, sim.player().aim_yaw).with_blade(30);
         let (mut words, mut said, mut some) = (Words::default(), BTreeMap::new(), 0);

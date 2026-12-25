@@ -223,7 +223,8 @@ it that way. With it off, a fight plays exactly as it did before there was any o
 - **Speed** makes shots harder. The faster you fly when you fire, the harder it hits: 20% more at boost speed, up to
   60% on an afterburner, where a bracket to the left of the middle shows how much. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
   breaks the momentum. So dash to fill up, straighten out, and strike.
-- **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A light one is wrecked.
+- **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A square hit [grabs](#grab-and-drag) it
+  instead. A light one is wrecked.
 - With the [firebrand](#the-firebrand) out, near misses also cool the blade, and a reprisal waits until the guns are back.
 
 `cargo run --release -- --autotest 60 --nerve` shows it in a scripted run, which leaves it off otherwise. Its numbers are
@@ -260,6 +261,34 @@ may miss. A shot that only strikes after that isn't red.
 
 The numbers are in the section `commit` of the tuning panel, and `commit_slow` and `commit_decides` are among those for the view.
 Scripted runs leave it out unless they are told `--commit`: `--autotest 60 --commit --shots DIR --every 1` shows it.
+
+### Grab and drag
+
+Hit a full mech squarely on the **afterburner** and you don't ram it, you get hold of it. There is no key for it: the launch and a
+clean hit are all it takes. At the very end your mech stretches out its arms and bends a little toward whom it is about to hit.
+
+- **You drive.** For up to 1.8 seconds the two of you fly as one, faster than you could turn alone, and where you look. What is in
+  the way breaks on their back: containers, masts, low walls, fuel tanks, and on the colony whole buildings. The harder the thing,
+  the more it hurts them. A tank goes off in their face, and they shield you from most of it. Along the ground they leave sparks and armor.
+- What doesn't break ends it with a **crash**, which hurts most. They stagger, and you bounce off.
+- **Any weapon key throws them** where you look. They go on through whatever breaks, knock over whoever they hit, and crash into
+  the rest. If you do nothing, they fly straight on when your burn is over.
+- Your guns are silent for as long as you hold somebody, and so are theirs.
+
+It works the other way round just as well. You get out of it in one of two ways:
+
+- **Before:** `DODGE` and a red ring say that somebody is about to have you. A dash slips their hands, and is worth as much nerve as
+  the closest near miss. Their launch is spent on nothing.
+- **After:** a ring shuts on your mech, about every half a second. **Dash just as it shuts** and you tear loose, and it is they who
+  stagger. Too early, and that ring is lost and turns grey. So hammering on the key never gets you out, and one good press does.
+- Once you are thrown, a dash after a moment rights you.
+
+Nobody can be grabbed again for four seconds. Two mechs that launch at each other head on still only ram, somebody in the middle of a
+stroke with a blade can't be held, and light mechs are trampled as before. The bots do all of this too, on Easy seldom and on Hard often.
+
+It is in every fight but the blades-only duel, the rocket launch and the station that is cut apart. The numbers are in the section
+`grab` of the [tuning panel](#tune-it): `grab_on` at 0 takes all of it out, and a hit on the afterburner is a ram again. Scripted
+runs leave it out unless they are told `--grab`: `--autotest 60 --grab --arena colony --shots DIR --every 1` shows it.
 
 ### Practice range
 
@@ -829,6 +858,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   body lies back for it. `aim_engine` in `mech-art/src/mech.rs` swings each engine as far toward it as its mount lets it,
   `mech-art/src/puffers.rs` finds a place for the thrusters on any shoulder, and `Spray::engines` in `mech-art/src/moves.rs`
   draws the jets, brighter the better a nozzle points.
+- Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
+  `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
+  stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
@@ -843,6 +875,7 @@ cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how 
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
+cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 

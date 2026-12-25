@@ -53,7 +53,7 @@ impl Tuning {
 impl Mech {
     /// Whether a press would let a reprisal go. With the guns stowed for the blade it has to wait.
     pub fn nerve_ready(&self) -> bool {
-        self.nerve.charge == Fp::ONE && !self.striking() && !self.blade.open()
+        self.nerve.charge == Fp::ONE && !self.striking() && !self.blade.open() && !self.grab.busy()
     }
 
     /// Whether a reprisal is on its way out.

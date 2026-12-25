@@ -35,6 +35,9 @@ pub(crate) struct Habits {
     pub hesitate: u16,
     /// Percent of the time that it goes round a guard and doesn't just strike at it.
     pub flank: u16,
+    /// Percent of its launches that are for grabbing somebody, and of the rings on it that it gets out by.
+    pub grabs: u16,
+    pub escapes: u16,
 }
 
 impl Level {
@@ -71,6 +74,8 @@ impl Level {
                 blade: tuning.easy_blade.to_num(),
                 hesitate: ticks(tuning.easy_hesitate),
                 flank: tuning.easy_flank.to_num(),
+                grabs: tuning.easy_grabs.to_num(),
+                escapes: tuning.easy_escapes.to_num(),
             },
             Self::Normal => Habits {
                 aim: tuning.normal_aim,
@@ -84,6 +89,8 @@ impl Level {
                 blade: tuning.normal_blade.to_num(),
                 hesitate: ticks(tuning.normal_hesitate),
                 flank: tuning.normal_flank.to_num(),
+                grabs: tuning.normal_grabs.to_num(),
+                escapes: tuning.normal_escapes.to_num(),
             },
             Self::Hard => Habits {
                 aim: tuning.bot_aim,
@@ -97,6 +104,8 @@ impl Level {
                 blade: 100,
                 hesitate: ticks(tuning.blade_hesitate),
                 flank: tuning.blade_flank.to_num(),
+                grabs: tuning.grab_bot.to_num(),
+                escapes: tuning.grab_escapes.to_num(),
             },
         }
     }

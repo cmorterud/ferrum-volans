@@ -72,6 +72,8 @@ pub struct Controls {
     blades: bool,
     /// It goes from building to building and shoots them down.
     wrecks: Option<autotest::Wreck>,
+    /// It leaves out the script, as the two are after each other from the start.
+    grabs: bool,
     /// For a run with `--hews`.
     hews: Option<(u32, mech_sim::Vec3Fp)>,
     /// Plays for the player once a scripted run is through its script.
@@ -155,7 +157,7 @@ impl Controls {
                     _ => 1,
                 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
-            } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades {
+            } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades && !self.grabs {
                 autotest::script(world.tick)
             } else {
                 let yaw = world.mechs[PLAYER].aim_yaw;
@@ -196,7 +198,8 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
     let wrecks = options.breaks.then(default);
-    let controls = Controls { wrecks, hews: options.hews.then(default), ..Controls::new(scripted, options.blades) };
+    let controls =
+        Controls { wrecks, hews: options.hews.then(default), grabs: options.grab, ..Controls::new(scripted, options.blades) };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(
         RunFixedMainLoop,
         (start_or_pause, hold, window_keys, read, track).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),

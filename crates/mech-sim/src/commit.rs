@@ -111,6 +111,7 @@ impl World {
             && mech.nerve.charge == Fp::ONE
             && !mech.striking()
             && mech.stagger_ticks == 0
+            && !mech.grab.busy()
             && hands
             && mech.tanks.is_none()
             && !self.needs_its_hand(index)

@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::grab;
 use crate::halyard;
 use crate::liftoff;
 use crate::menu;
@@ -190,6 +191,7 @@ fn follow(
             EventKind::TornOff { .. } => 0.4,
             _ => 0.0,
         };
+        chase.trauma += grab::shakes(event);
         chase.trauma += halyard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
@@ -346,7 +348,9 @@ fn follow(
     chase.swing += chase.swing_speed * step;
 
     // A burn, a held dash and a full charge rumble for as long as they last.
-    let rumble = if mech.burn_ticks > 0 {
+    let rumble = if mech.grab.holds().is_some() {
+        0.45
+    } else if mech.burn_ticks > 0 || mech.grab.busy() {
         0.36
     } else if mech.dash_ticks > 0 {
         0.24
@@ -403,6 +407,8 @@ fn follow(
     let aside = match (coil, mech.beam.is_some()) {
         // The great shot is as wide as a street.
         _ if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) => 2.6,
+        // Past its shoulder there is who it holds, and what they are about to be driven into.
+        _ if mech.grab.holds().is_some() => 1.5,
         (_, false) => 0.0,
         // Only half the way while it is wound, which can take as long as the pilot likes.
         (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,

@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
+use crate::grab;
 use crate::look::{Plain, plain_shows};
 use crate::mission;
 use crate::outrush;
@@ -444,7 +445,7 @@ fn rumble(
         shake(0.1, 0.25, HUM * 1.3);
     }
     let feet = shown.0.first().map_or(Vec3::ZERO, |player| player.position);
-    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
+    for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER || grab::concerns(event)) {
         let (strong, weak, seconds) = match event.kind {
             EventKind::QuickBoost { .. } => (0.35, 0.6, 0.14),
             EventKind::Vaulted => (0.45, 0.6, 0.16),
@@ -489,6 +490,10 @@ fn rumble(
             EventKind::Poised => (0.2, 0.5, 0.12),
             EventKind::Committed { .. } => (1.0, 0.8, 0.4),
             EventKind::Rammed { .. } | EventKind::Slammed { .. } => (1.0, 1.0, 0.45),
+            EventKind::Grabbed { .. } | EventKind::Crashed { .. } | EventKind::BrokeFree { .. } => (1.0, 1.0, 0.45),
+            EventKind::Smashed { heavy, .. } => (1.0, 0.8, if heavy { 0.3 } else { 0.16 }),
+            EventKind::Threw { .. } => (0.9, 1.0, 0.25),
+            EventKind::Slipped { .. } => (0.4, 0.8, 0.15),
             EventKind::Staggered => (1.0, 1.0, 0.5),
             EventKind::Struck { .. } | EventKind::Backwash { .. } => (1.0, 1.0, 0.7),
             EventKind::Destroyed { .. } => (1.0, 1.0, 0.9),

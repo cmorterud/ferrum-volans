@@ -107,7 +107,7 @@ impl Blade {
         (self.strike == Some(Strike::Sweep) && self.windup == 0 && self.step > 0).then(|| self.way.scaled(self.step))
     }
 
-    fn end_strike(&mut self) {
+    pub(crate) fn end_strike(&mut self) {
         (self.strike, self.windup, self.left, self.target, self.way) = (None, 0, 0, None, Vec3Fp::ZERO);
         self.step = Fp::ZERO;
         self.cut.clear();

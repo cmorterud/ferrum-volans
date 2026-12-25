@@ -165,6 +165,9 @@ pub struct Director {
     needles: Option<Vec3Fp>,
     /// Seconds until the next hiss of something under a beam.
     next_sear: f32,
+    /// The same for somebody who is dragged along the ground, and for the ring that shuts on whoever is held.
+    next_scrape: f32,
+    tolls: bool,
     /// Seconds until the next tick of the missile warning.
     next_warning: f32,
     /// The dodge cue has been given for what is coming, and may be again after this many seconds.
@@ -188,6 +191,8 @@ impl Director {
             burning: Vec::new(),
             needles: None,
             next_sear: 0.0,
+            next_scrape: 0.0,
+            tolls: false,
             next_warning: 0.0,
             dodge_wait: 0.0,
             pour: Pour::Quiet,
@@ -444,6 +449,8 @@ impl Director {
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
             // Ten of these a second while it stands in molten metal.
             EventKind::Burned { .. } | EventKind::Singed { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
+            // What somebody is driven through has sounds of its own.
+            EventKind::Blasted { .. } if world.mechs.get(event.mech).is_some_and(|mech| mech.grab.busy()) => Vec::new(),
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
             // From where it went by, sharper the nearer that was.
@@ -463,6 +470,28 @@ impl Director {
                 let play = if mine { Play::here(Sound::Ram) } else { there(Sound::Ram, at) };
                 vec![if whole { play } else { play.level(0.6).pitch(1.3) }]
             }
+            // Two of them meet and don't let go: the hit, and hands that shut round armor.
+            EventKind::Grabbed { at, .. } => vec![
+                there(Sound::Ram, at).level(1.2).pitch(0.8),
+                there(Sound::Crumple, at).level(0.8).pitch(0.8),
+                there(Sound::GatesClose, at).level(0.9).pitch(1.3),
+            ],
+            // What broke has a sound of its own. This is the back that it broke on.
+            EventKind::Smashed { at, heavy, .. } => {
+                let (level, pitch) = if heavy { (1.2, 0.6) } else { (0.7, 0.9) };
+                vec![there(Sound::Crash, at).level(level).pitch(pitch)]
+            }
+            EventKind::Crashed { at, .. } => vec![
+                there(Sound::Crash, at).level(1.3).pitch(0.5),
+                there(Sound::BigBlast, at).level(0.9).pitch(0.6),
+                there(Sound::Crumple, at).pitch(0.6),
+            ],
+            EventKind::Threw { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Launch).level(0.7).pitch(1.4)],
+            // Servos that howl, and nothing comes of it.
+            EventKind::Strained => vec![place(Sound::SpinUp).level(0.7).pitch(1.8)],
+            EventKind::BrokeFree { .. } => vec![place(Sound::Clash).level(1.2).pitch(0.7), place(Sound::Launch).pitch(1.3)],
+            EventKind::Slipped { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.8)],
+            EventKind::Righted => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
             // The roar of the exhaust, and what it does to the armor.
             EventKind::Backwash { .. } => vec![place(Sound::Launch).level(1.3).pitch(0.6), place(Sound::Armor).pitch(0.7)],
@@ -670,6 +699,24 @@ impl Director {
             plays.push(Play::here(Sound::Recovered).level(0.6).pitch(1.7));
         }
         self.moment = moment;
+        // And so can the ring that is about to shut on it: one tick of a clock before, and one as it does.
+        let tolls = world.grip(self.me).is_some_and(|grip| !grip.wasted && grip.left < 12 && grip.left > -3);
+        if tolls && !self.tolls {
+            plays.push(Play::here(Sound::Recovered).level(0.9).pitch(1.4));
+        }
+        self.tolls = tolls;
+        self.next_scrape -= seconds;
+        if self.next_scrape <= 0.0 {
+            let scraped = world.mechs.iter().filter(|mech| mech.grab.scrapes);
+            let plays_before = plays.len();
+            plays.extend(scraped.flat_map(|mech| {
+                let at = ears.offset(mech.position);
+                [Play::at(Sound::Rend, at).level(0.55).pitch(0.55), Play::at(Sound::Crackle, at).level(0.8).pitch(0.7)]
+            }));
+            if plays.len() > plays_before {
+                self.next_scrape = 0.14;
+            }
+        }
         self.walked.resize(world.mechs.len(), 0.0);
         for (index, mech) in world.mechs.iter().enumerate() {
             let speed = float(mech.velocity.x).hypot(float(mech.velocity.z));

@@ -32,6 +32,7 @@ mod foresee;
 mod fortress;
 mod frame_stats;
 mod gpu_times;
+mod grab;
 mod great_cannon;
 mod greatsword;
 mod halyard;
@@ -141,6 +142,8 @@ pub struct Options {
     pub commit: bool,
     /// A scripted run in which the player shoots down one building of the colony after another.
     pub breaks: bool,
+    /// A scripted run in which mechs grab each other, and both are after nothing else. Whoever plays has it anyway.
+    pub grab: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
     /// Starts in grey blocks, without loading the art.
@@ -168,7 +171,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
@@ -218,6 +221,7 @@ impl Options {
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,
+                "--grab" => options.grab = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
                     let target = args.next().and_then(|name| mech_sim::Target::named(&name));
@@ -394,7 +398,7 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin, grab::plugin),
                 (
                     fortress::plugin,
                     mission::plugin,

@@ -5,6 +5,7 @@ use crate::body;
 use crate::combat::{Weapon, degrees};
 use crate::commit::Commit;
 use crate::cores::Core;
+use crate::grab::Grab;
 use crate::harpoon::Line;
 use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
@@ -22,7 +23,7 @@ pub const RADIUS: Fp = fp_int(4);
 pub const HEIGHT: Fp = fp_int(17);
 
 /// How long a press a little too early still counts.
-const PRESS_REMEMBERED: u16 = 8;
+pub(crate) const PRESS_REMEMBERED: u16 = 8;
 /// How long after walking off a ledge a jump still counts.
 const LEDGE_GRACE: u16 = 7;
 /// Holding the afterburner's button this long after it has cut the engines winds up the next launch.
@@ -215,6 +216,8 @@ pub struct Mech {
     /// How far it is with a move that was decided on beforehand.
     pub commit: Commit,
     pub blade: Blade,
+    /// Whom it holds, or who holds it.
+    pub grab: Grab,
     /// The damage that a shield in its right hand and in its left has swallowed so far.
     pub wards: [Fp; 2],
     /// How its moving parts stand.
@@ -294,6 +297,7 @@ impl Mech {
             nerve: Nerve::default(),
             commit: Commit::default(),
             blade: Blade::default(),
+            grab: Grab::default(),
             wards: [Fp::ZERO; 2],
             moving: Moving::default(),
             beam: None,
@@ -511,7 +515,7 @@ impl Mech {
     }
 
     /// Gives those that were pressed just now.
-    fn read_buttons(&mut self, input: Input, tuning: &Tuning) -> Buttons {
+    pub(crate) fn read_buttons(&mut self, input: Input, tuning: &Tuning) -> Buttons {
         // Held down, a press that comes too early waits for its turn.
         let waits = tuning.dash_holds > 0 && self.quick_pressed > 0 && input.buttons.has(Buttons::QUICK_BOOST);
         for timer in [

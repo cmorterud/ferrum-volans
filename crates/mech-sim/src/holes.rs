@@ -169,6 +169,21 @@ impl World {
             return;
         }
         worn.retain(|one| !near(one));
+        self.open_wall(by, struck, at, way, (wide, deep));
+    }
+
+    /// Somebody is driven into this block with all of an afterburner behind them, and says whether that made a hole. One who
+    /// goes on through needs a larger one than one who is stopped by it.
+    pub(crate) fn drive_through(&mut self, by: usize, block: usize, at: Vec3Fp, way: Vec3Fp, through: bool) -> bool {
+        let breaks = self.ruins.breaks && self.ruins.holes.len() < MOST && self.arena.gives_way(block);
+        if breaks {
+            self.open_wall(by, block, at, way, if through { (11, 11) } else { (8, 6) });
+        }
+        breaks
+    }
+
+    /// Takes a hole out of this block, half so wide and so deep, and lets whatever stood on that come down.
+    fn open_wall(&mut self, by: usize, struck: usize, at: Vec3Fp, way: Vec3Fp, (wide, deep): (i32, i32)) {
         let block = self.arena.solids[struck];
         // Along the axis that it went in by, more or less.
         let along = way.x.abs() > way.z.abs();

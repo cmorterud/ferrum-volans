@@ -295,6 +295,10 @@ impl World {
                 self.keep_the_vow(index);
                 self.work_visor(index);
                 self.lock_on(index, presses.switches[index]);
+                if self.mechs[index].grab.busy() {
+                    // Its hands are full, or it is in somebody else's.
+                    continue;
+                }
                 self.run_core(index, presses.cores[index]);
                 self.run_blade(index, presses.blades[index], *input, before);
                 if self.mechs[index].blade.open() {
@@ -350,7 +354,9 @@ impl World {
                 let gap = b.position.flat() - a.position.flat();
                 let reach = mech::RADIUS * 2;
                 let level = (a.position.y - b.position.y).abs() < mech::HEIGHT;
-                if !(a.alive() && b.alive() && level && gap.length_squared() < wide_mul(reach, reach)) {
+                // Those are where they are for a reason.
+                let bound = a.grab.hangs() || b.grab.hangs() || a.grab.busy() && b.grab.busy();
+                if !(a.alive() && b.alive() && !bound && level && gap.length_squared() < wide_mul(reach, reach)) {
                     continue;
                 }
                 let apart = if gap == Vec2Fp::ZERO { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { gap.normalized() };
@@ -378,7 +384,9 @@ impl World {
             self.break_prop(prop, way, by);
         }
         for (first, second, closing, apart) in met {
-            self.ram(first, second, closing, apart);
+            if !self.grab(first, second, closing, apart) {
+                self.ram(first, second, closing, apart);
+            }
         }
     }
 
@@ -1163,6 +1171,10 @@ impl World {
         if self.swallowed(victim, 0, at, damage) {
             return;
         }
+        // Whoever holds somebody has them between itself and what they are driven into.
+        let shielded = self.mechs.get(victim).is_some_and(|mech| mech.grab.holds().is_some());
+        let kept = if shielded { Fp::ONE - self.tuning.grab_shield / 100 } else { Fp::ONE };
+        let (damage, impact) = (mul(damage, kept), if shielded { Fp::ZERO } else { impact });
         self.tell(victim, EventKind::Blasted { damage, by });
         self.hurt(victim, by, damage, mul(impact, share), away.flat().normalized().scaled(mul(push, share)));
     }

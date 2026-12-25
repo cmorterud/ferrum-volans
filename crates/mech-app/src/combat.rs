@@ -13,6 +13,7 @@ use crate::design::Designs;
 use crate::effects::soft_spot;
 use crate::finish::Finish;
 use crate::firebrand::{self, Edges};
+use crate::grab;
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
@@ -1487,6 +1488,13 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    if sim.world.grabs() {
+        let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
+        grab::draw_ring(&sim.world, middle, -behind, view, &mut glow);
+        if let Some((_, left)) = sim.world.grab_comes(PLAYER) {
+            shots::closing_in(middle, left.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);
+        }
+    }
     if let Some(first) = sim.world.threats(PLAYER).first().filter(|first| first.committed) {
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         shots::closing_in(middle, first.seconds.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);

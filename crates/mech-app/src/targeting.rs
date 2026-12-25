@@ -198,6 +198,9 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     let full: f32 = sim.world.tuning_of(PLAYER).armor_max.to_num();
     for Happened(event) in happened.read() {
         match event.kind {
+            // Whoever is dragged along the ground loses a little ten times a second. The sparks tell that.
+            EventKind::Blasted { damage, .. }
+                if damage < 12 && sim.world.mechs.get(event.mech).is_some_and(|mech| mech.grab.busy()) => {}
             EventKind::Hit { damage, .. } | EventKind::Blasted { damage, .. } | EventKind::Shocked { damage }
                 if event.mech == PLAYER =>
             {
@@ -263,13 +266,15 @@ fn place_lock(
         on_screen(camera, view, lamp.unwrap_or(shown.0[target].position + Vec3::Y * middle) - Vec3::Y)
     });
     let lock: f32 = mech.lock.to_num();
+    // Whoever holds somebody can't miss where they are.
+    let apart = !mech.grab.busy();
     let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
     let middle = camera.logical_viewport_size().map(|size| size / 2.0);
     for (mark, mut node, mut visibility, text, transform, color, children) in &mut marks {
         let mut show = false;
         match mark {
             Mark::Lock => {
-                if let (Some(at), Some(mut transform), true) = (spot, transform, mech.lock_target.is_some()) {
+                if let (Some(at), Some(mut transform), true) = (spot, transform, mech.lock_target.is_some() && apart) {
                     show = true;
                     (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
                     // Closes in as the lock builds, then holds still. It opens again when the lock slips.
@@ -290,7 +295,7 @@ fn place_lock(
             }
             Mark::Range | Mark::TargetArmor => {
                 if let (Some(at), Some(target)) = (spot, target) {
-                    show = *mark == Mark::TargetArmor || mech.lock_target.is_none();
+                    show = *mark == Mark::TargetArmor || mech.lock_target.is_none() && apart;
                     let left = left_of(&sim, target);
                     let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };

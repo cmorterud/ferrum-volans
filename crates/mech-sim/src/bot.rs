@@ -66,6 +66,13 @@ pub struct Bot {
     pub(crate) lull: u16,
     /// Ticks until it uses the reprisal it has ready, once it has one.
     nerve_in: Option<u16>,
+    /// It launches to grab somebody. And while it holds them, ticks until it throws them, and then which way it takes them.
+    grabs: bool,
+    throws_in: u16,
+    takes: i16,
+    /// The ring that it has made up its mind about, and in how many ticks from now it dashes. None is not at all.
+    ring: u16,
+    strains_in: Option<u16>,
     /// What only an ace has on their mind.
     pub(crate) mind: Mind,
 }
@@ -100,6 +107,11 @@ impl Bot {
             attack: 0,
             lull: 0,
             nerve_in: None,
+            grabs: false,
+            throws_in: 0,
+            takes: 0,
+            ring: 0,
+            strains_in: None,
             mind: Mind::default(),
         }
     }
@@ -183,6 +195,9 @@ impl Bot {
         let sight = world.in_sight(mech.middle(), target.middle());
         self.lost_ticks = if sight { 0 } else { self.lost_ticks.saturating_add(1) };
 
+        if mech.grab.busy() {
+            return self.grapple(world, me, habits);
+        }
         self.look_at(target, mech, turn_per_tick(habits.aim));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if moves {
@@ -190,6 +205,7 @@ impl Bot {
             if let Some(ace) = ace {
                 self.play(ace, world, me, foe, far, &mut input);
             }
+            self.go_for_them(world, me, foe, habits, &mut input);
             self.dodge(world, me, habits, &mut input);
             self.keep_dashing(mech, &mut input);
             keep_out_of_the_fire(world, mech, &mut input);
@@ -506,6 +522,8 @@ impl Bot {
         }
         // A laser goes off so often that nobody minds every flash of one.
         let often = world.about_to_be_shot(me).is_some_and(|weapon| !loud(weapon));
+        // And one that comes flying is on them before most see what it is up to.
+        let often = often || world.grab_comes(me).is_some();
         if fp_int(i32::from(self.roll(100))) < habits.dodge / if often { 2 } else { 1 } {
             if world.about_to_be_swept(me) || world.reaped_at(me).is_some_and(|(stroke, now)| now && stroke.is_jumped()) {
                 // There is no way round it, only over it.
@@ -735,6 +753,140 @@ fn rises(tuning: &Tuning, ticks: u16) -> u16 {
 }
 
 /// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.
+impl Bot {
+    /// Launches at somebody to grab them, and stays on it then.
+    fn go_for_them(&mut self, world: &World, me: usize, foe: usize, habits: &Habits, input: &mut Input) {
+        /// From here on it is worth it, and up to here they are still there when it is.
+        const NEAR: Fp = fp_int(110);
+        const FAR: Fp = fp_int(420);
+        if !world.grabs() || habits.grabs == 0 || !world.is_mech(foe) || world.is_harmless(me) {
+            self.grabs = false;
+            return;
+        }
+        let (mech, other) = (&world.mechs[me], &world.mechs[foe]);
+        let gap = other.position - mech.position;
+        let far = gap.length();
+        let whole = world.tuning_of(me).energy_max;
+        let launches = mech.burn_ticks > 0;
+        if launches && self.grabs && !mech.fed() {
+            // Straight on, without a dash or a glide, until it is past them.
+            let past = gap.flat().dot(forward(mech.burn_yaw)) < 0;
+            if past || self.lost_ticks > 20 {
+                self.grabs = false;
+                return;
+            }
+            self.dash_left = 0;
+            self.goes_past = false;
+            (input.move_right, input.move_forward) = (0, 127);
+            input.buttons = input.buttons.without(Buttons::QUICK_BOOST).without(Buttons::AFTERBURNER).without(Buttons::JUMP);
+            return;
+        }
+        if launches || mech.charging {
+            return;
+        }
+        // It launches for some other reason, and may as well grab them on its way.
+        if input.buttons.has(Buttons::AFTERBURNER) {
+            self.grabs = self.roll(100) < habits.grabs;
+            return;
+        }
+        self.grabs = false;
+        let could = self.lost_ticks == 0
+            && mech.locked
+            && !mech.blade.open()
+            && !mech.coasting
+            && other.grab.rest == 0
+            && far > NEAR
+            && far < FAR
+            && gap.y.abs() < 40
+            && mech.energy > mul(whole, Fp::lit("0.6"))
+            && self.dodge_rest == 0
+            && self.dash_left == 0;
+        // About every six seconds in which it could, if it always did.
+        if could && self.roll(300) == 0 && self.roll(100) < habits.grabs {
+            self.grabs = true;
+            self.launch_late = 0;
+            input.buttons = input.buttons.with(Buttons::AFTERBURNER);
+        }
+    }
+
+    /// What it does with somebody in its hands, in somebody's hands, or in the air after that.
+    fn grapple(&mut self, world: &World, me: usize, habits: &Habits) -> Input {
+        let mech = &world.mechs[me];
+        let grab = &mech.grab;
+        self.grabs = false;
+        self.settle();
+        self.let_go();
+        let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        if let Some(grip) = world.grip(me) {
+            // Once for each ring.
+            let ring = grab.age.saturating_add_signed(grip.left as i16);
+            if self.ring != ring || grab.age == 0 {
+                self.ring = ring;
+                let gets_out = self.roll(100) < habits.escapes;
+                // Too early is what everybody does wrong.
+                let early = if gets_out { 0 } else { 9 + self.roll(8) };
+                let tries = gets_out || self.roll(100) < 50;
+                self.strains_in = tries.then(|| (grip.left.max(0) as u16).saturating_sub(early));
+            }
+            if let Some(left) = &mut self.strains_in {
+                if *left == 0 {
+                    self.strains_in = None;
+                    if !mech.held.has(Buttons::QUICK_BOOST) {
+                        input.buttons = Buttons::QUICK_BOOST;
+                    }
+                    input.move_right = self.strafe * 127;
+                } else if grab.still == 0 {
+                    *left -= 1;
+                }
+            }
+            return input;
+        }
+        if grab.holds().is_some() {
+            if grab.age == 0 {
+                self.throws_in = 35 + self.roll(60);
+                self.takes = self.where_to(world, me);
+            }
+            // It heads for something hard, and lets go in time for them to end up in it.
+            let to = mech.burn_yaw.wrapping_add_signed(self.takes);
+            self.yaw = turn_toward(self.yaw, to, turn_per_tick(habits.aim));
+            self.pitch = 0;
+            if grab.age % 12 == 11 {
+                self.takes = self.where_to(world, me);
+            }
+            self.throws_in = self.throws_in.saturating_sub(1);
+            (input.yaw, input.pitch) = (self.yaw, self.pitch);
+            if self.throws_in == 0 && !mech.held.has(Buttons::RIGHT_HAND) {
+                input.buttons = Buttons::RIGHT_HAND;
+            }
+            return input;
+        }
+        // Thrown: the same dash rights it, sooner or later.
+        if grab.age > ticks(world.tuning.grab_tumble) && self.roll(100) < 1 + habits.escapes / 8 {
+            input.buttons = Buttons::QUICK_BOOST;
+            input.move_right = self.strafe * 127;
+        }
+        input
+    }
+
+    /// How far round from where it is headed the nearest thing is that somebody could be driven into.
+    fn where_to(&self, world: &World, me: usize) -> i16 {
+        /// Twelve degrees.
+        const STEP: i16 = 2_185;
+        const FAR: Fp = fp_int(320);
+        let mech = &world.mechs[me];
+        let from = mech.middle();
+        let cost = |step: &i16| {
+            let way = forward(mech.burn_yaw.wrapping_add_signed(step * STEP)).scaled(FAR);
+            let touch = world.arena.first_touch(&world.props, from, Vec3Fp::ZERO.with_flat(way));
+            let far = touch.map_or(FAR * 2, |(share, _)| mul(share, FAR));
+            // Too near to turn to is no good either.
+            let missed = if far < 60 && *step != 0 { FAR } else { Fp::ZERO };
+            (far + missed + fp_int(i32::from(step.abs()) * 22), step.abs())
+        };
+        [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5].into_iter().min_by_key(cost).unwrap_or(0) * STEP
+    }
+}
+
 fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
     if world.arena.melts.is_empty() {
         return;
@@ -782,6 +934,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
         || world.about_to_leap_at(me)
         || world.about_to_be_cut(me)
         || world.is_hooked(me)
+        || world.grab_comes(me).is_some_and(|(_, left)| left < Fp::lit("0.35"))
         || world.about_to_be_volleyed(me)
         || world.is_ringed(me)
         || world.reaped_at(me).is_some_and(|(_, now)| now)

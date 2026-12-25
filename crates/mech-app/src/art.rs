@@ -17,6 +17,7 @@ use crate::editor::{Editor, Pose, Stage};
 use crate::finish::Finish;
 use crate::firebrand::swing_of;
 use crate::fortress;
+use crate::grab;
 use crate::great_cannon;
 use crate::greatsword;
 use crate::halyard;
@@ -538,6 +539,8 @@ struct Act {
     racks: f32,
     /// The nose's rise during a launch, in radians.
     climb: f32,
+    /// How far it is bent back in somebody's hands, or how far round it has turned since it was thrown, in radians.
+    flung: f32,
     /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
     drags: (Quat, f32),
     /// Seconds that the spines on its back stay open because they have fired, and how far.
@@ -856,6 +859,41 @@ impl Act {
 }
 
 impl Act {
+    /// Its arms go out for whom it is about to hit and shut round them. Whoever is held is bent back over their own engines, and
+    /// goes head over heels once they are thrown.
+    fn grapple(&mut self, mech: &mech_sim::Mech, reaches: f32, seconds: f32) {
+        /// Radians a second.
+        const TUMBLES: f32 = 6.5;
+        let d = &mut self.drive;
+        let is = |so: bool| if so { 1.0 } else { 0.0 };
+        let (holds, thrown) = (mech.grab.holds().is_some(), mech.grab.thrown());
+        let held = mech.grab.held_by().is_some() || thrown;
+        // The arms are still out for a moment after a throw.
+        let threw = d.grips > 0.5 && !holds;
+        d.hurls = if threw { 1.0 } else { (d.hurls - seconds * 2.6).max(0.0) };
+        toward(&mut d.reaches, if holds { 0.0 } else { reaches }, 22.0, 7.0, seconds);
+        d.grips = if threw { 0.0 } else { d.grips };
+        toward(&mut d.grips, is(holds), 40.0, 40.0, seconds);
+        toward(&mut d.limp, is(held), 26.0, 6.0, seconds);
+        // Fire all round the two would hide what they do to each other.
+        d.thrust = d.thrust.min(1.6 - d.grips);
+        if held || holds {
+            (self.aiming, d.aim) = (0.0, 0.0);
+            // The jolt of whatever breaks, for as long as both hang in it.
+            d.shake += if mech.grab.still > 0 { 2.2 } else { 0.5 };
+        }
+        if thrown && !mech.grounded {
+            self.flung += TUMBLES * seconds;
+        } else {
+            // On round to where it is upright again, and no further.
+            let round = std::f32::consts::TAU;
+            if self.flung > round / 2.0 {
+                self.flung -= round;
+            }
+            toward(&mut self.flung, if held { 0.3 } else { 0.0 }, 10.0, 10.0, seconds);
+        }
+    }
+
     /// What it aims at and with what: its body bends to whom it fights for as long as it has them locked, and a gun is all the way up
     /// when it is about to fire.
     fn take_aim(&mut self, sim: &Sim, index: usize, shown: &ShownMech, seconds: f32) {
@@ -866,7 +904,7 @@ impl Act {
         const STAYS: f32 = 1.0;
         let mech = &sim.world.mechs[index];
         let d = &mut self.drive;
-        let armed = !mech.blade.open() && mech.alive() && mech.stagger_ticks == 0;
+        let armed = !mech.blade.open() && mech.alive() && mech.stagger_ticks == 0 && !mech.grab.busy();
         let calm = mech.burn_ticks == 0 && !mech.braced();
         let locked = mech.locked && mech.lock_target.is_some();
         // Where that is on the way from the last tick to the next.
@@ -1285,10 +1323,11 @@ fn pose(
             (seconds, fixed.overstep_fraction()),
         );
         act.take_aim(&sim, *index, shown, seconds);
+        act.grapple(mech, grab::reaches(&sim.world, *index), seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
         }
-        let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb);
+        let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb + act.flung);
         let stands = halyard::stands(&sim.world, *index);
         if let Some(stands) = stands {
             act.drive.swing = Swing::Drag;
@@ -1371,7 +1410,7 @@ fn pose(
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
                 // In the flame of somebody else's engines, or thrown back by one.
-                EventKind::Singed { by, .. } | EventKind::Blasted { by, .. } if sim.world.is_mech(by) => {
+                EventKind::Singed { by, .. } | EventKind::Blasted { by, .. } if sim.world.is_mech(by) && !mech.grab.busy() => {
                     let way = shown.position - vec3(sim.world.mechs[by].position);
                     let hard = if matches!(event.kind, EventKind::Blasted { .. }) { 1.0 } else { 0.4 };
                     spray.singe(&body, fx, way.normalize_or(Vec3::Y), hard);

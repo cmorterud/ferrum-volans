@@ -31,7 +31,7 @@ pub fn plugin(app: &mut App) {
 
 /// Only the colony's buildings can be drawn with holes in them so far.
 fn allow(mut sim: ResMut<Sim>, options: Res<Options>) {
-    let so = sim.place() == Place::Colony && (options.breaks || !options.as_new());
+    let so = sim.place() == Place::Colony && (options.breaks || options.grab || !options.as_new());
     if sim.world.ruins.breaks != so {
         sim.world.ruins.breaks = so;
     }

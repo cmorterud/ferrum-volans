@@ -13,6 +13,7 @@ use crate::drones::Drone;
 use crate::flares::Flare;
 use crate::gale::{self, WreckKind};
 use crate::giant::Giant;
+use crate::grab;
 use crate::great_shot;
 use crate::greatsword::Stroke;
 use crate::harpoon::Line;
@@ -284,6 +285,41 @@ pub enum EventKind {
         at: Vec3Fp,
         speed: Fp,
     },
+    /// This mech got hold of another here, and takes it along.
+    Grabbed {
+        other: usize,
+        at: Vec3Fp,
+    },
+    /// A dash took this mech out of the way of somebody who would have got hold of it.
+    Slipped {
+        by: usize,
+    },
+    /// Whoever this mech holds, or threw, went through something here. A building is `heavy`.
+    Smashed {
+        other: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+        heavy: bool,
+    },
+    /// Or against something that didn't give way, or into somebody else, or it was somebody else they were thrown at.
+    Crashed {
+        other: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    /// This mech threw whoever it held.
+    Threw {
+        other: usize,
+        way: Vec3Fp,
+    },
+    /// This mech is held, and tried to get out at the wrong time.
+    Strained,
+    /// It broke free.
+    BrokeFree {
+        from: usize,
+    },
+    /// It was thrown, and is in control again.
+    Righted,
     Staggered,
     Destroyed {
         by: usize,
@@ -557,12 +593,16 @@ impl World {
             None => self.mechs.iter().zip(inputs).map(pressed(Buttons::REPRISAL)).collect(),
         };
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
+        let grabs = self.before_grabs(inputs);
         self.walk_on();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let nearer = self.comes_nearer().zip(self.heart());
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() && mech.blade.still > 0 {
+            if mech.alive() && mech.grab.hangs() {
+                // In somebody's hands, or thrown: see [`World::carry`].
+                mech.hang_on(input, &self.rigs[index].body);
+            } else if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
                 mech.hang(input, &self.rigs[index].body);
             } else if mech.alive() {
@@ -588,6 +628,7 @@ impl World {
                         mech.position.z += per_tick(speed);
                         Some(great_shot::burdened(&rig.body))
                     }
+                    None if mech.grab.busy() => Some(grab::burdened(&rig.body, &self.tuning)),
                     None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
                 };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
@@ -620,6 +661,9 @@ impl World {
         self.drag_blades(&kept);
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
+        }
+        if let Some(grabs) = grabs {
+            self.carry(inputs, grabs);
         }
         self.get_away();
         self.blow_back();
@@ -705,6 +749,7 @@ impl World {
             "nerve" => self.rewards_nerve(),
             "walls" => self.ruins.breaks,
             "commit" => self.commits(),
+            "grab" => self.tuning.grab_on > 0,
             "practice" => self.practice.is_some(),
             _ => true,
         };
@@ -859,6 +904,7 @@ impl World {
                 nerve,
                 commit,
                 blade,
+                grab,
                 wards,
                 moving,
                 beam,
@@ -929,6 +975,9 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
+            }
+            if self.tuning.grab_on > 0 {
+                grab.add_to(&mut sum);
             }
             if *moving != Moving::default() {
                 let Moving { shut, shuts, aimed, shed, spring } = moving;

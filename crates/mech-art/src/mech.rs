@@ -91,6 +91,12 @@ pub struct Drive {
     pub fans: [f32; 2],
     /// How far the leaves of a shield are apart, 0 to 1, for the right hand and the left.
     pub leaves: [f32; 2],
+    /// How far its arms are out for somebody it is about to get hold of, how firmly it holds them, how far it has just thrown them, and how much it is
+    /// thrown about itself, all 0 to 1.
+    pub reaches: f32,
+    pub grips: f32,
+    pub hurls: f32,
+    pub limp: f32,
     /// How far the hammers on the arms are drawn back, how much it is on its way at somebody with them, and how
     /// far they are thrown out, all 0 to 1.
     pub drawn: f32,
@@ -334,6 +340,54 @@ const LAND: &[Joint] = &[
 /// Laid over whatever else it is doing: both guns level and forward.
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
+
+/// Laid over a launch: the arms wide open, and as wide as they are ahead.
+const REACH: &[Joint] = &[
+    ("torso", [20.0, 0.0, 0.0]),
+    ("shoulder", [6.0, 0.0, 8.0]),
+    ("upper_arm", [84.0, 0.0, 52.0]),
+    ("forearm", [34.0, -14.0, 0.0]),
+    ("hand", [-14.0, 0.0, 10.0]),
+];
+/// Both hands on somebody's chest, and all its weight behind them.
+const GRIP: &[Joint] = &[
+    ("torso", [2.0, 0.0, 0.0]),
+    ("head", [44.0, 0.0, 0.0]),
+    ("shoulder", [10.0, 0.0, -6.0]),
+    ("upper_arm", [92.0, 0.0, 16.0]),
+    ("forearm", [30.0, -16.0, 0.0]),
+    ("hand", [-24.0, 0.0, 0.0]),
+];
+/// They have just left its hands.
+const HURL: &[Joint] = &[
+    ("pelvis", [-34.0, 0.0, 0.0]),
+    ("torso", [-20.0, 0.0, 0.0]),
+    ("head", [40.0, 0.0, 0.0]),
+    ("shoulder", [12.0, 0.0, 0.0]),
+    ("upper_arm", [128.0, 0.0, 22.0]),
+    ("forearm", [8.0, 0.0, 0.0]),
+    ("hand", [10.0, 0.0, 0.0]),
+];
+/// Carried off backward: the limbs are left behind.
+const LIMP: &[Joint] = &[
+    ("pelvis", [18.0, 0.0, 0.0]),
+    ("torso", [24.0, 6.0, 0.0]),
+    ("head", [-22.0, 8.0, 0.0]),
+    ("thigh_R", [58.0, -10.0, 16.0]),
+    ("shin_R", [-30.0, 0.0, 0.0]),
+    ("foot_R", [-24.0, 0.0, 0.0]),
+    ("thigh_L", [34.0, 12.0, -20.0]),
+    ("shin_L", [-52.0, 0.0, 0.0]),
+    ("foot_L", [-30.0, 0.0, 0.0]),
+    ("shoulder", [8.0, 0.0, 8.0]),
+    ("upper_arm", [66.0, 0.0, 62.0]),
+    ("forearm", [24.0, 0.0, 0.0]),
+    ("hand", [-10.0, 0.0, 16.0]),
+    ("skirt_front", [54.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 26.0]),
+    ("skirt_rear", [-18.0, 0.0, 0.0]),
+    ("engine", [-4.0, 0.0, 22.0]),
+];
 
 /// Of a mech with a hammer on each arm, on its feet: crouched, the fists up and the tail out behind it.
 const CROUCH: &[Joint] = &[
@@ -995,6 +1049,13 @@ impl Mech {
         {
             a = a.lerp(b, raised);
         }
+        for (pose, w) in [(REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp)] {
+            if w > 0.0
+                && let Some(b) = look_up(pose, &n.name, &n.base, n.left)
+            {
+                a = a.lerp(b, w.min(1.0));
+            }
+        }
         a = self.bowed(n, a);
         let both = if self.great.is_some() && !self.coiled && !self.chested && !self.swears { 1.0 } else { self.armed };
         match n.base.as_str() {
@@ -1297,6 +1358,13 @@ impl Mech {
                 "pelvis" | "torso" | "thigh" | "shin" | "foot" if self.swears && self.drive.bout.is_struck() => (420.0, 0.85),
                 // It throws itself back: a dash is over before it would get there otherwise.
                 "pelvis" | "torso" if self.drive.recline > 0.6 => (330.0, 0.74),
+                // Hands that shut on somebody, or throw them, and somebody who is thrown about.
+                "torso" | "shoulder" | "upper_arm" | "forearm" | "hand" | "head"
+                    if self.drive.grips.max(self.drive.hurls) > 0.2 =>
+                {
+                    (420.0, 0.8)
+                }
+                "thigh" | "shin" | "upper_arm" | "forearm" if self.drive.limp > 0.2 => (150.0, 0.45),
                 "pelvis" | "torso" => (62.0, 0.72),
                 // Legs that walk have to keep up with the ground.
                 "thigh" | "shin" | "foot" if self.drive.walk > 0.5 => (900.0, 0.9),

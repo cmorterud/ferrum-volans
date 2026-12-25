@@ -5,6 +5,7 @@
 //! to push the way it is going. It can be swapped for a real model without touching anything else.
 
 use crate::Draw;
+use crate::grab;
 use crate::look::Plain;
 use crate::sim::{CREW, Fight, Happened, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
@@ -536,7 +537,16 @@ fn hold(
         *foot += (target - *foot) * ease(rate);
     }
 
-    let swing = if burning { -1.15 } else { -0.35 * thrust - 0.25 * charge } + (push.z / 500.0).clamp(-0.5, 0.5);
+    // Arms ahead for whom it is about to hit, or holds, and up in the air for whoever is held.
+    let grabs = if mech.grab.holds().is_some() { 1.0 } else { grab::reaches(&sim.world, index) };
+    let held = mech.grab.held_by().is_some() || mech.grab.thrown();
+    let swing = if grabs > 0.0 || held {
+        1.5
+    } else if burning {
+        -1.15
+    } else {
+        -0.35 * thrust - 0.25 * charge
+    } + (push.z / 500.0).clamp(-0.5, 0.5);
     pose.arms.step(swing, 1.3, 0.4, seconds);
 
     // Each part of the body takes a share of the lean, from the feet up.
@@ -576,6 +586,8 @@ fn hold(
     engines.exhaust = engines.exhaust.lerp(exhaust, ease(rate)).normalize_or(exhaust);
     engines.push = engines.push.lerp(push, ease(rate)).normalize_or(push);
     engines.recline = recline;
+    // Nobody who is held or thrown has any say in it.
+    let level = if held { level.min(0.05) } else { level };
     let rise = if level > engines.level { 28.0 } else { 7.0 };
     engines.level += (level - engines.level) * ease(rise);
     let burns = burning || astern;

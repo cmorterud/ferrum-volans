@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, moving, props, ice, space, bot, levels, commit, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, moving, props, ice, space, bot, levels, commit, grab, battle, cover, mission,
     /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
@@ -640,6 +640,36 @@ tuning! {
         commit_brake = "900", "50" ..= "10000" by "50" "m/s2", "COMMIT: how hard it digs in at the end";
         commit_after = "0.3", "0" ..= "3" by "0.05" "s", "COMMIT: how long after that until it does what you press again";
         commit_heat = "85", "0" ..= "95" by "5" "%", "COMMIT: how hot the engines are at the end, at the least";
+    }
+    grab {
+        grab_on = "0", "0" ..= "1" by "1" "", "GRAB: 1 gets hold of whoever is hit squarely on the afterburner, 0 leaves that out";
+        grab_least = "185", "50" ..= "600" by "5" "m/s", "GRAB: how fast it takes to be. A launch with hardly any charge is slower";
+        grab_still = "0.1", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: how long both hang there as they meet, and half of that at every building they go through";
+        grab_bend = "130", "0" ..= "720" by "10" "deg/s", "GRAB: how fast a launch that nearly hits bends to them";
+        grab_speed = "270", "50" ..= "500" by "10" "m/s", "GRAB: how fast it goes on with them";
+        grab_turn = "105", "0" ..= "720" by "5" "deg/s", "GRAB: how fast that steers to the aim";
+        grab_time = "1.8", "0.2" ..= "6" by "0.1" "s", "GRAB: how long it holds on, if nothing ends it sooner";
+        grab_costs = "0.08", "0" ..= "1" by "0.01" "s", "GRAB: how much of that every hole in a building takes";
+        grab_throw = "330", "50" ..= "600" by "10" "m/s", "THROW: how fast they leave its hands";
+        grab_flies = "1.3", "0.1" ..= "5" by "0.1" "s", "THROW: how long they can't do anything about that, at most";
+        grab_tumble = "0.4", "0" ..= "3" by "0.05" "s", "THROW: after so long a dash rights them";
+        grab_ring = "0.55", "0.1" ..= "3" by "0.05" "s", "ESCAPE: from the grab until the first ring is shut";
+        grab_beat = "0.6", "0.2" ..= "3" by "0.05" "s", "ESCAPE: from one ring to the next";
+        grab_window = "0.2", "0.0333" ..= "1" by "0.0167" "s", "ESCAPE: how long a dash breaks free, half of it before the ring is shut and half after";
+        grab_reels = "0.7", "0" ..= "5" by "0.05" "s", "ESCAPE: how long the other one staggers then";
+        grab_rest = "4", "0" ..= "30" by "0.5" "s", "GRAB: how long nobody gets hold of the same one again";
+        grab_damage = "160", "0" ..= "2000" by "10" "armor", "GRAB: damage of the hit";
+        grab_grind = "90", "0" ..= "2000" by "10" "armor/s", "GRAB: damage of being dragged along the ground or a wall";
+        grab_smash = "45", "0" ..= "2000" by "5" "armor", "GRAB: damage of going through a container. Half of it for a mast, twice for a low wall";
+        grab_wall = "150", "0" ..= "2000" by "10" "armor", "GRAB: damage of going through a building";
+        grab_crash = "340", "0" ..= "2000" by "10" "armor", "GRAB: damage of ending up against something that holds, or somebody";
+        grab_bot = "45", "0" ..= "100" by "5" "%", "GRAB: how many of the bot's launches are for that";
+        grab_escapes = "45", "0" ..= "100" by "5" "%", "ESCAPE: how many rings the bot gets out by";
+        normal_grabs = "25", "0" ..= "100" by "5" "%", "NORMAL: how many of the bot's launches are for that";
+        normal_escapes = "25", "0" ..= "100" by "5" "%", "NORMAL: how many rings the bot gets out by";
+        easy_grabs = "5", "0" ..= "100" by "5" "%", "EASY: how many of the bot's launches are for that";
+        easy_escapes = "10", "0" ..= "100" by "5" "%", "EASY: how many rings the bot gets out by";
+        grab_shield = "70", "0" ..= "100" by "5" "%", "GRAB: how much of a blast the one it holds keeps off it";
     }
     practice {
         practice_nerve = "1", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your nerve takes to fill by itself";

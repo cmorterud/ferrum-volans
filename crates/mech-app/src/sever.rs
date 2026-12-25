@@ -241,7 +241,7 @@ fn spray(finish: Res<Finish>, mut combat: ResMut<Combat>) {
 }
 
 /// Whatever has fallen apart goes up a little later, its largest part first.
-fn light_fuses(mut commands: Commands, new: Query<(Entity, &Chunk), Added<Chunk>>, cuts: Query<&Cutting>) {
+fn light_fuses(mut commands: Commands, new: Query<(Entity, &Chunk), Added<Chunk>>, cuts: Query<&Cutting>, finish: Res<Finish>) {
     let mut largest: Vec<(Entity, f32, Entity)> = Vec::new();
     for (entity, chunk) in &new {
         if cuts.get(chunk.of).is_err() {
@@ -257,7 +257,7 @@ fn light_fuses(mut commands: Commands, new: Query<(Entity, &Chunk), Added<Chunk>
         let Ok(cutting) = cuts.get(of) else { continue };
         let left = match (cutting.light, cutting.watched) {
             (true, _) => 0.6,
-            (_, true) => Finish::bursts_after(),
+            (_, true) => finish.bursts_after(),
             _ => GOES_UP,
         };
         commands.entity(entity).insert(Fuse { left, watched: cutting.watched, size: if cutting.light { 0.4 } else { 1.0 } });

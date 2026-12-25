@@ -231,11 +231,9 @@ fn trace(
         });
         // Along the cut that it makes, and as long as it gets.
         let guided = finish.guides(index, root, way);
-        let way = guided.unwrap_or(way);
-        if guided.is_some() {
-            edge.drawn_out = SWEEP;
-        }
-        let bright = if guided.is_some() { 0.6 } else { 1.0 };
+        let (way, held) = guided.unwrap_or((way, 0.0));
+        edge.drawn_out += (SWEEP - edge.drawn_out) * held;
+        let bright = 1.0 - 0.4 * held;
         let carried = shown.0[index].velocity * CARRIED * seconds;
         for stroke in &mut edge.strokes {
             stroke.age += seconds * finish.clears(index);

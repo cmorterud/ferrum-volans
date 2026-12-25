@@ -1004,10 +1004,17 @@ impl Mech {
         }
         if d.bare > 0.0 || self.sworded {
             a += look_up(BARED, &n.name, &n.base, n.left).unwrap_or_default() * d.bare;
-            let twist = d.swing.twist() * if self.sworded { 1.0 } else { d.bare };
+            let share = if self.sworded { 1.0 } else { d.bare };
+            let twist = d.swing.twist() * share;
+            let (leans, strides) = d.swing.leans();
+            let ahead = if n.left { -strides } else { strides } * share * (1.0 - 0.6 * self.planted);
             match n.base.as_str() {
-                "torso" => a.y += twist,
-                "head" => a.y -= twist,
+                "pelvis" => a.x -= 0.4 * leans * share,
+                "torso" => a += Vec3::new(-0.6 * leans * share, twist, 0.0),
+                "head" => a += Vec3::new(0.7 * leans * share, -twist, 0.0),
+                "thigh" => a.x += 24.0 * ahead,
+                // The one behind trails, the one ahead is drawn up.
+                "shin" => a.x -= 14.0 * ahead.abs(),
                 _ => {}
             }
         }

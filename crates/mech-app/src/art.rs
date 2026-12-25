@@ -1327,9 +1327,10 @@ fn pose(
             body.ground = ground_near(&sim, shown.position);
         }
         // Joints are springs, and long steps would make them swing too far.
-        let parts = (seconds / STEP).ceil().max(1.0);
+        let moves = seconds * finish.quickens(*index);
+        let parts = (moves / STEP).ceil().max(1.0);
         for _ in 0..parts as u32 {
-            body.step(seconds / parts);
+            body.step(moves / parts);
         }
         body.shed(mech.core.molted);
         if !*posed {

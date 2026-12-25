@@ -4,6 +4,10 @@
 //!
 //! The fight itself has no such moment. The two pass each other at hundreds of meters a second, and a strike
 //! reaches far past the blade. So for that moment whoever strikes is drawn where the blade does go through.
+//!
+//! Whoever strikes never stops for any of it. They still close in as the blade comes round, the body turns ahead of
+//! the arm, and both carry on past what they cut. So everything they do is one curve over [`Cut::since`], which runs
+//! on from before the blade lands to after it.
 
 use crate::Options;
 use crate::camera::ChaseCamera;
@@ -22,9 +26,27 @@ use mech_sim::{Strike, TICKS_PER_SECOND};
 use mech_sound::Sound;
 use std::sync::Arc;
 
-/// Seconds of a clock on the wall from when it slows down until the blade lands, and that the blade then takes to go round.
+/// Seconds of a clock on the wall from when it slows down until the blade lands, and that the blade is then on its way
+/// through for.
 const LEAD: f32 = 0.6;
 const STROKE: f32 = 0.5;
+/// The same for a cut that nobody saw coming, which has landed already.
+const SHORT: f32 = 0.2;
+/// It lands with a tick of the fight, which may be this late.
+const LATE: f32 = 0.1;
+/// The blade starts on its way round so long before it lands, and takes this long for it. It is still being drawn back
+/// then, this much further than where a stroke begins and until so long before it lands, so that it never hangs still.
+const TURNS: f32 = 0.31;
+const ROUND: f32 = 1.0;
+const DRAWN: f32 = 0.2;
+const DRAWS: f32 = 0.16;
+/// How long the body is ahead of the arm.
+const LEADS: f32 = 0.13;
+/// How far the whole mech turns with the blade, to each side, in degrees.
+const WHEELS: f32 = 26.0;
+/// How fast it still closes in as the blade goes through, in meters a second, and when it is where the scene has it.
+const GLIDES: f32 = 13.0;
+const THERE: f32 = 0.4;
 /// Seconds for which it hangs there after that, with the cut glowing, for which the halves slide apart, and for which
 /// it is still slow after what is left of it has gone up.
 const HANGS: f32 = 0.3;
@@ -32,8 +54,11 @@ const SLIDES: f32 = 1.1;
 const BURSTS: f32 = 0.35;
 /// Seconds in which everything is back to its usual speed, and the camera with it.
 const BACK: f32 = 0.5;
-/// Seconds that whoever struck takes to be past what they cut.
-const LEAVES: f32 = 1.0;
+/// Seconds from when it lands until whoever struck picks up speed again, and that they take to be past what they cut.
+const PICKS_UP: f32 = 0.36;
+const LEAVES: f32 = 1.4;
+/// How far round it they go, in meters.
+const WIDE: f32 = 46.0;
 /// How fast the simulation runs while the blade goes through, and while the halves slide apart.
 const SLOWEST: f32 = 0.06;
 const SLOW: f32 = 0.3;
@@ -56,20 +81,47 @@ pub struct Finish(Option<Cut>);
 
 struct Cut {
     of: CutDown,
-    /// Seconds since it slowed down, on a clock on the wall that stops with the game.
+    /// Seconds since it slowed down, on a clock on the wall that stops with the game, and how long that has waited for
+    /// a blade that is late.
     clock: f32,
-    /// Seconds of the fight from there until it lands, and when it did.
+    waited: f32,
+    /// How long before it lands that began.
+    lead: f32,
+    /// Seconds of the fight from there until it lands, and whether it did.
     ahead: f32,
-    landed: Option<f32>,
+    landed: bool,
     /// The tick that it was last seen at. A fight that starts over has none of this.
     tick: u32,
     scene: Scene,
-    /// Where the camera is, and where whoever strikes comes to a stop.
-    views: Option<(Vec3, Vec3)>,
+    /// Where the camera is, and the way that whoever strikes leaves.
+    views: Option<(Vec3, Leaves)>,
     /// How many of its sounds have been heard.
     heard: u8,
     /// How much room there is for what is cut off to fly the way the blade goes, from 0 to 1.
     room: f32,
+}
+
+/// The way from where somebody strikes to where they come to a stop.
+#[derive(Clone, Copy, Debug, Default)]
+struct Leaves {
+    beyond: Vec3,
+    /// How far, and to where, it bends from the straight line.
+    round: Vec3,
+}
+
+impl Leaves {
+    /// The ways to leave `scene`, the best one first. `aside` is the side that the camera isn't on.
+    fn all(scene: &Scene, aside: Vec3) -> impl Iterator<Item = Self> {
+        let (from, on) = (scene.from, scene.ahead.with_y(0.0));
+        // Round what comes apart, or with something in the way there up and over it.
+        let round = move |far: f32| Self { beyond: from + on * (APART.0 + far) + aside * far * 0.5, round: aside * WIDE };
+        let over = move |high: f32| Self { beyond: from + on * 8.0 + Vec3::Y * high, round: Vec3::ZERO };
+        [24.0, 30.0, 17.0, 11.0].into_iter().map(round).chain([30.0, 24.0].map(over))
+    }
+
+    fn at(&self, from: Vec3, past: f32) -> Vec3 {
+        from.lerp(self.beyond, past) + self.round * past * (1.0 - past)
+    }
 }
 
 /// Where the two are for this, and how the blade goes.
@@ -104,14 +156,19 @@ impl Scene {
         Plane::new(self.middle, if out.y < 0.0 { -out } else { out })
     }
 
-    /// The share of the stroke after which the blade is at this place.
+    /// The shoulder that the blade swings from, this many seconds after it lands. It moves within the cut.
+    fn shoulder(&self, since: f32) -> Vec3 {
+        self.from + Vec3::Y * SHOULDER + self.ahead * GLIDES * (since - THERE)
+    }
+
+    /// How many seconds after it lands the blade is at this place.
     fn passes(&self, at: Vec3) -> f32 {
-        let way = at - self.from - Vec3::Y * SHOULDER;
-        let angle = way.dot(self.across).atan2(way.dot(self.ahead));
-        let (mut early, mut late) = (0.0, 1.0);
+        let (mut early, mut late) = (-TURNS, ROUND - TURNS);
         for _ in 0..12 {
-            let share = (early + late) / 2.0;
-            if severs_at(eased(share)) > angle { early = share } else { late = share }
+            let since = (early + late) / 2.0;
+            let way = at - self.shoulder(since);
+            let angle = way.dot(self.across).atan2(way.dot(self.ahead));
+            if severs_at(swung(since)) > angle { early = since } else { late = since }
         }
         late
     }
@@ -131,18 +188,35 @@ fn eased(share: f32) -> f32 {
     share * share * (3.0 - 2.0 * share)
 }
 
+/// How far the blade is on its way round this many seconds after it lands. It is drawn back a little first, and that
+/// runs into the stroke.
+fn swung(since: f32) -> f32 {
+    (1.0 + DRAWN) * eased((since + TURNS) / ROUND) - DRAWN * eased((since + LEAD) / (LEAD - DRAWS))
+}
+
 impl Cut {
-    /// Seconds since it landed.
-    fn since(&self) -> Option<f32> {
-        self.landed.map(|landed| self.clock - landed)
+    /// Seconds since the blade lands, and less than 0 before.
+    fn since(&self) -> f32 {
+        self.clock - self.lead
+    }
+
+    /// What has passed on a clock on the wall.
+    fn goes_on(&mut self, seconds: f32) {
+        self.clock += seconds;
+        let late = self.since() - LATE;
+        if !self.landed && late > 0.0 {
+            self.clock -= late;
+            self.waited += late;
+        }
     }
 
     /// How fast everything runs now.
     fn speed(&self) -> f32 {
-        let Some(since) = self.since() else {
+        if !self.landed {
             // Such that it lands when it is due, or soon after.
             return (self.ahead / LEAD).clamp(SLOWEST, 1.0);
-        };
+        }
+        let since = self.since();
         let whole = STROKE + HANGS;
         let slides = eased((since - whole) / 0.15);
         let back = ((since - whole - SLIDES - BURSTS) / BACK).clamp(0.0, 1.0);
@@ -151,32 +225,31 @@ impl Cut {
     }
 
     fn is_over(&self) -> bool {
-        self.since().map_or(self.clock > LEAD * 3.0, |since| since >= STROKE + HANGS + SLIDES + BURSTS + BACK)
+        self.waited > 2.0 * LEAD || self.since() >= STROKE + HANGS + SLIDES + BURSTS + BACK
     }
 
     /// How far whoever strikes is in their place, from 0 to 1.
     fn staged(&self) -> f32 {
-        let there = if self.ahead > 0.0 { self.clock / LEAD } else { self.clock / 0.2 };
-        eased(there) * (1.0 - self.back())
+        eased(self.clock / self.lead) * (1.0 - self.back())
     }
 
     /// How far everything is back to what it was.
     fn back(&self) -> f32 {
-        eased((self.since().unwrap_or(0.0) - STROKE - HANGS - SLIDES - BURSTS) / BACK)
+        eased((self.since() - STROKE - HANGS - SLIDES - BURSTS) / BACK)
     }
 
     /// How far they are on from there, past what they cut.
     fn past(&self) -> f32 {
-        let share = (self.since().unwrap_or(0.0) - STROKE - 0.1) / LEAVES;
-        1.0 - (1.0 - share.clamp(0.0, 1.0)).powi(3)
+        let share = ((self.since() - PICKS_UP) / LEAVES).clamp(0.0, 1.0);
+        // Off sooner than they come to rest.
+        eased(1.0 - (1.0 - share).powf(1.5))
     }
 
     /// Where whoever strikes is drawn.
     fn place(&self) -> Vec3 {
-        let Some((_, beyond)) = self.views else { return self.scene.from };
-        let (from, past) = (self.scene.from, self.past());
-        // Round what comes apart, on the side that the camera isn't on.
-        from.lerp(beyond, past) + self.scene.right() * self.far_side() * 26.0 * past * (1.0 - past)
+        let past = self.past();
+        let from = self.scene.from + self.scene.ahead * GLIDES * (self.since() - THERE) * (1.0 - past).powi(2);
+        self.views.map_or(from, |(_, leaves)| leaves.at(from, past))
     }
 
     /// The side that the camera isn't on: 1 for the right of whoever strikes.
@@ -185,8 +258,15 @@ impl Cut {
         if right { -1.0 } else { 1.0 }
     }
 
-    fn stroke(&self) -> f32 {
-        eased(self.since().unwrap_or(0.0) / STROKE)
+    /// The way they face: with the blade behind them at first, and round with it.
+    fn yaw(&self) -> f32 {
+        let side = self.scene.across.dot(self.scene.right()).signum();
+        self.scene.yaw() + side * (2.0 * swung(self.since() + LEADS) - 1.0) * WHEELS.to_radians()
+    }
+
+    /// How surely the blade is held to the cut, from 0 to 1: not before it comes round, nor once it is through.
+    fn held(&self) -> f32 {
+        eased((self.since() + TURNS) / TURNS) * (1.0 - eased((self.since() - STROKE - 0.1) / (HANGS - 0.1)))
     }
 }
 
@@ -204,20 +284,21 @@ impl Finish {
     /// Somebody was just cut down. Says how the cut goes, if it is one that is shown.
     pub fn lands(&mut self, victim: usize, by: usize, now: f32) -> Option<(Plane, Vec3, Slowly)> {
         let cut = self.0.as_mut().filter(|cut| (cut.of.victim, cut.of.by) == (victim, by))?;
-        cut.landed.get_or_insert(cut.clock);
-        let scene = cut.scene;
-        let passes = move |at: Vec3| now + scene.passes(at) * STROKE * SLOWEST;
-        let slowly = Slowly { passes: Arc::new(passes), lets_go: now + (STROKE + HANGS) * SLOWEST, hard: 2.0 };
+        cut.landed = true;
+        // When it should have landed.
+        let (scene, due) = (cut.scene, now - cut.since() * SLOWEST);
+        let passes = move |at: Vec3| due + scene.passes(at) * SLOWEST;
+        let slowly = Slowly { passes: Arc::new(passes), lets_go: due + (STROKE + HANGS) * SLOWEST, hard: 2.0 };
         Some((scene.plane(), -scene.across * cut.room, slowly))
     }
 
     /// What is to be heard of it now, on a clock on the wall.
     pub fn next_sound(&mut self) -> Option<Sound> {
         let cut = self.0.as_mut()?;
-        let since = cut.since().unwrap_or(-1.0);
+        let since = if cut.landed { cut.since() } else { -LEAD };
         // What is left of it goes up a moment before it is let go at full speed.
         let sounds = [
-            (Sound::Hush, -1.0),
+            (Sound::Hush, -LEAD),
             (Sound::Sever, 0.0),
             (Sound::Part, STROKE + HANGS),
             (Sound::Destroyed, STROKE + HANGS + SLIDES - 0.08),
@@ -232,16 +313,31 @@ impl Finish {
         self.0.as_ref().map_or(0.0, |cut| ((1.0 - cut.speed()) / (1.0 - SLOW)).clamp(0.0, 1.0))
     }
 
-    /// Seconds of the fight from when it lands until what is left goes up.
-    pub fn bursts_after() -> f32 {
-        (STROKE + HANGS) * SLOWEST + (SLIDES - 0.08) * SLOW
+    /// Seconds of the fight from now, as it lands, until what is left goes up.
+    pub fn bursts_after(&self) -> f32 {
+        let since = self.0.as_ref().map_or(0.0, Cut::since);
+        (STROKE + HANGS - since) * SLOWEST + (SLIDES - 0.08) * SLOW
     }
 
     /// What the arm of this mech does, if it is the one that strikes. `turn` is how the mech stands.
     pub fn swing(&self, by: usize, turn: Quat) -> Option<Swing> {
-        let cut = self.0.as_ref().filter(|cut| cut.of.by == by && cut.staged() > 0.25)?;
+        let cut = self.0.as_ref().filter(|cut| cut.of.by == by && cut.back() < 0.75)?;
         let own = |way: Vec3| turn.inverse() * way;
-        Some(Swing::Sever { ahead: own(cut.scene.ahead), across: own(cut.scene.across), done: cut.stroke() })
+        let since = cut.since();
+        Some(Swing::Sever {
+            ahead: own(cut.scene.ahead),
+            across: own(cut.scene.across),
+            done: swung(since),
+            body: swung(since + LEADS),
+            firm: eased(cut.clock / cut.lead),
+        })
+    }
+
+    /// How many times faster than everything else the body of whoever strikes moves: as fast as on a clock on the wall, or
+    /// its weight would hold it back until long after the blade is through.
+    pub fn quickens(&self, by: usize) -> f32 {
+        let cut = self.0.as_ref().filter(|cut| cut.of.by == by);
+        cut.map_or(1.0, |cut| 1.0 / cut.speed().max(0.01))
     }
 
     /// How much of their thrust the engines of this mech keep: with all of it nobody would see the cut for the flames.
@@ -251,31 +347,32 @@ impl Finish {
 
     /// How many times faster than everything else the light of whoever is cut down goes out.
     pub fn fades(&self, victim: usize) -> f32 {
-        self.0.as_ref().filter(|cut| cut.of.victim == victim && cut.landed.is_some()).map_or(1.0, |_| 1.0 / SLOWEST)
+        self.0.as_ref().filter(|cut| cut.of.victim == victim && cut.landed).map_or(1.0, |_| 1.0 / SLOWEST)
     }
 
     /// How many times faster than everything else the light goes out that a blade leaves in the air. It would hang there
     /// for seconds, right in front of the cut.
     pub fn clears(&self, by: usize) -> f32 {
-        self.0.as_ref().filter(|cut| cut.of.by == by && cut.landed.is_some()).map_or(1.0, |cut| (0.6 / cut.speed()).max(1.0))
+        self.0.as_ref().filter(|cut| cut.of.by == by && cut.landed).map_or(1.0, |cut| (0.6 / cut.speed()).max(1.0))
     }
 
-    /// The way that a blade points which starts here, so that it goes through what it cuts along the cut and nowhere else.
-    pub fn guides(&self, by: usize, root: Vec3, way: Vec3) -> Option<Vec3> {
-        let cut = self.0.as_ref().filter(|cut| cut.of.by == by && cut.since().is_some_and(|since| since < STROKE + HANGS))?;
+    /// The way that a blade points which starts here, so that it goes through what it cuts along the cut and nowhere else,
+    /// and how surely it is held to that.
+    pub fn guides(&self, by: usize, root: Vec3, way: Vec3) -> Option<(Vec3, f32)> {
+        let cut = self.0.as_ref().filter(|cut| cut.of.by == by && cut.held() > 0.0)?;
         let plane = cut.scene.plane();
         let at = root + way * APART.0;
-        Some((at - plane.out * plane.off(at) - root).normalize_or(way))
+        Some(((at - plane.out * plane.off(at) * cut.held() - root).normalize_or(way), cut.held()))
     }
 
     /// Where the blade is in what it cuts, while it is.
     pub fn front(&self) -> Option<(Vec3, Vec3)> {
         let cut = self.0.as_ref()?;
-        let since = cut.since().filter(|since| *since < STROKE)?;
-        let angle = severs_at(eased(since / STROKE));
-        let far = cut.scene.middle.distance(cut.scene.from + Vec3::Y * SHOULDER);
+        let since = Some(cut.since()).filter(|since| cut.landed && *since < STROKE)?;
+        let (angle, shoulder) = (severs_at(swung(since)), cut.scene.shoulder(since));
+        let far = cut.scene.middle.distance(shoulder);
         let on = |angle: f32| cut.scene.ahead * angle.cos() + cut.scene.across * angle.sin();
-        (angle.abs() < 0.45).then(|| (cut.scene.from + Vec3::Y * SHOULDER + on(angle) * far, on(angle - 1.57)))
+        (angle.abs() < 0.45).then(|| (shoulder + on(angle) * far, on(angle - 1.57)))
     }
 }
 
@@ -306,8 +403,10 @@ pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, 
         finish.0 = Some(Cut {
             of: coming.cut,
             clock: 0.0,
+            waited: 0.0,
+            lead: LEAD,
             ahead,
-            landed: None,
+            landed: false,
             tick: sim.world.tick,
             scene,
             views: None,
@@ -317,7 +416,7 @@ pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, 
     }
     let Some(cut) = &mut finish.0 else { return };
     // What passed on a clock on the wall, unless it was paused.
-    cut.clock += time.delta_secs() / time.effective_speed().max(0.01);
+    cut.goes_on(time.delta_secs() / time.effective_speed().max(0.01));
     if cut.is_over() || sim.world.tick < cut.tick {
         finish.0 = None;
         time.set_relative_speed(1.0);
@@ -327,7 +426,7 @@ pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, 
     time.set_relative_speed(cut.speed());
     let share = cut.staged();
     // At their speeds a mech is meters further on in each tick. Whoever is cut down waits where the blade goes through.
-    if let Some(shown) = shown.0.get_mut(cut.of.victim).filter(|_| cut.landed.is_none()) {
+    if let Some(shown) = shown.0.get_mut(cut.of.victim).filter(|_| !cut.landed) {
         shown.position = shown.position.lerp(cut.of.at, share);
         shown.velocity *= 1.0 - share;
     }
@@ -335,14 +434,14 @@ pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, 
     if let Some(shown) = shown.0.get_mut(cut.of.by) {
         shown.position = shown.position.lerp(cut.place(), share);
         shown.velocity *= 1.0 - share;
-        let turn = Quat::from_rotation_y(shown.body_yaw).slerp(Quat::from_rotation_y(cut.scene.yaw()), share);
+        let turn = Quat::from_rotation_y(shown.body_yaw).slerp(Quat::from_rotation_y(cut.yaw()), share);
         shown.body_yaw = turn.to_euler(EulerRot::YXZ).0;
     }
 }
 
 /// The fire and smoke that the two brought with them is gone before the blade lands.
 pub fn clear(finish: Res<Finish>, mut fx: ResMut<Fx>, time: Res<Time<Virtual>>) {
-    let Some(cut) = finish.0.as_ref().filter(|cut| cut.since().is_none_or(|since| since < STROKE + HANGS)) else { return };
+    let Some(cut) = finish.0.as_ref().filter(|cut| cut.since() < STROKE + HANGS) else { return };
     let real = time.delta_secs() / time.effective_speed().max(0.01);
     fx.hurry(cut.scene.middle, 55.0, real * 4.0);
 }
@@ -358,27 +457,27 @@ pub fn watch(
     let (scene, into) = (cut.scene, eased(cut.clock / 0.4));
     if cut.views.is_none() {
         let eye = place_to_look(&scene, &loose);
-        cut.views = Some((eye, Vec3::ZERO));
+        let stays = Leaves { beyond: scene.from, ..default() };
+        cut.views = Some((eye, stays));
         let aside = scene.right() * cut.far_side();
-        let beyond = |far: f32| scene.from + scene.ahead.with_y(0.0) * (APART.0 + far) + aside * far * 0.5;
-        // Not right behind what comes apart, or it could not be told what is whose.
-        let clear = |at: &Vec3| {
-            let (one, other) = (scene.middle - eye, *at + Vec3::Y * MIDDLE - eye);
-            is_clear(&loose, *at + Vec3::Y * MIDDLE, 4.0) && one.with_y(0.0).angle_between(other.with_y(0.0)) > 0.3
+        // Not to right behind what comes apart, or it could not be told what is whose.
+        let clear = |leaves: &Leaves| {
+            let (one, other) = (scene.middle - eye, leaves.beyond + Vec3::Y * MIDDLE - eye);
+            let free = |past: f32| is_clear(&loose, leaves.at(scene.from, past) + Vec3::Y * MIDDLE, 4.0);
+            [0.25, 0.5, 0.75, 1.0].into_iter().all(free) && one.angle_between(other) > 0.3
         };
-        let stops = [24.0, 30.0, 17.0, 11.0].map(beyond).into_iter().find(clear);
-        cut.views = Some((eye, stops.unwrap_or(scene.from - scene.ahead.with_y(0.0) * 4.0)));
+        cut.views = Some((eye, Leaves::all(&scene, aside).find(clear).unwrap_or(stays)));
         let free = |far: &f32| is_clear(&loose, scene.middle - scene.across.with_y(0.0) * *far, 1.0);
         cut.room = [6.0, 9.0, 12.0, 15.0].iter().take_while(|far| free(far)).count() as f32 / 4.0;
     }
     let Some((eye, _)) = cut.views else { return };
-    let since = cut.since().unwrap_or(0.0);
+    let since = cut.since();
     let back = 1.0 - cut.back();
     // First both of them, and then only what comes apart.
     let closer = eased((since - STROKE) / 0.9);
     let at = scene.middle - scene.ahead * 5.0 * (1.0 - closer) - Vec3::Y * 1.0;
     // It drifts round a little, or it would look like a still.
-    let round = Quat::from_rotation_y((cut.clock - LEAD) * 0.06);
+    let round = Quat::from_rotation_y(since * 0.06);
     let eye = at + round * (eye - scene.middle + scene.ahead * 5.0) * (1.0 - 0.2 * closer);
     let there = Transform::from_translation(eye).looking_at(at, Vec3::Y);
     let share = into * back;
@@ -433,8 +532,19 @@ pub fn surprised(finish: &mut Finish, foresees: &Foresees, sim: &Sim, shown: &Sh
     let (Some(at), Some(from)) = (shown.0.get(victim), shown.0.get(by)) else { return };
     let of = CutDown { victim, by, strike: sim.world.mechs[by].blade.strike, at: at.position, from: from.position };
     let scene = Scene::of(&of);
-    finish.0 =
-        Some(Cut { of, clock: 0.0, ahead: 0.0, landed: None, tick: sim.world.tick, scene, views: None, heard: 1, room: 1.0 });
+    finish.0 = Some(Cut {
+        of,
+        clock: 0.0,
+        waited: 0.0,
+        lead: SHORT,
+        ahead: 0.0,
+        landed: false,
+        tick: sim.world.tick,
+        scene,
+        views: None,
+        heard: 1,
+        room: 1.0,
+    });
 }
 
 #[cfg(test)]
@@ -454,24 +564,87 @@ mod tests {
             assert!(
                 scene.plane().off(scene.middle).abs() < 1e-3 && scene.plane().off(scene.from + Vec3::Y * SHOULDER).abs() < 0.01
             );
-            assert!((scene.passes(scene.middle) - 0.5).abs() < 0.01);
-            assert!(
-                scene.passes(scene.middle + scene.across * 4.0) < 0.47 && scene.passes(scene.middle - scene.across * 4.0) > 0.53
-            );
+            let [first, middle, last] = [4.0, 0.0, -4.0].map(|aside| scene.passes(scene.middle + scene.across * aside));
+            assert!(LATE < first && first < middle && middle < last && last < STROKE, "{first} {middle} {last}");
+            assert!((swung(middle) - 0.5).abs() < 0.01);
+        }
+    }
+
+    fn begun(strike: Strike) -> Cut {
+        let of = cut(strike);
+        Cut {
+            of,
+            clock: 0.0,
+            waited: 0.0,
+            lead: LEAD,
+            ahead: 0.16,
+            landed: false,
+            tick: 0,
+            scene: Scene::of(&of),
+            views: None,
+            heard: 0,
+            room: 1.0,
         }
     }
 
     #[test]
+    fn whoever_strikes_never_stops_until_they_are_past_what_they_cut() {
+        let scene = begun(Strike::Lunge).scene;
+        for leaves in Leaves::all(&scene, -scene.right()) {
+            let mut cut = begun(Strike::Lunge);
+            cut.views = Some((scene.middle + scene.right() * FAR, leaves));
+            // They come up from far behind.
+            let start = scene.from - scene.ahead * 60.0;
+            let (mut steps, mut last) = (Vec::new(), None);
+            while cut.since() < 1.2 {
+                let at = start.lerp(cut.place(), cut.staged());
+                if let Some(last) = last.replace(at) {
+                    steps.push((cut.since(), (at - last).length() * 60.0));
+                }
+                let off = (at - cut.of.at).length();
+                assert!(off > 8.0, "not through it: {off} m at {}, {leaves:?}", cut.since());
+                cut.landed |= cut.since() >= 0.03;
+                cut.goes_on(1.0 / 60.0);
+            }
+            assert!(steps[4..].iter().all(|(_, speed)| *speed > 7.0), "{leaves:?} {steps:?}");
+            // Nor does anything jerk them.
+            assert!(steps.windows(2).all(|two| (two[1].1 - two[0].1).abs() < 25.0), "{leaves:?} {steps:?}");
+        }
+    }
+
+    #[test]
+    fn the_blade_is_on_its_way_before_it_lands_and_the_body_ahead_of_it() {
+        let on = |since: f32| swung(since + 0.01) - swung(since);
+        assert!(on(-0.45) < 0.0 && on(0.0) > 0.0 && swung(LEAD + 0.1) > 0.99);
+        assert!((0..=30).all(|step| swung(step as f32 / 60.0 + LEADS) > swung(step as f32 / 60.0)));
+        // From one side to the other.
+        for (strike, side) in [(Strike::Lunge, -1.0), (Strike::Sweep, 1.0)] {
+            let mut cut = begun(strike);
+            let turned = |cut: &mut Cut, clock: f32| {
+                cut.clock = clock;
+                (cut.yaw() - cut.scene.yaw()) * side
+            };
+            assert!(turned(&mut cut, LEAD - DRAWS - LEADS) > 0.4 && turned(&mut cut, LEAD + STROKE) < -0.4);
+        }
+    }
+
+    #[test]
+    fn a_blade_that_is_late_is_waited_for() {
+        let mut cut = begun(Strike::Lunge);
+        (0..60).for_each(|_| cut.goes_on(1.0 / 60.0));
+        assert!((cut.since() - LATE).abs() < 1e-3 && !cut.is_over());
+        (0..60).for_each(|_| cut.goes_on(1.0 / 60.0));
+        assert!(cut.is_over(), "but not for good");
+    }
+
+    #[test]
     fn each_of_its_sounds_is_heard_once_and_when_it_is_due() {
-        let of = cut(Strike::Sweep);
-        let scene = Scene::of(&of);
-        let cut = Cut { of, clock: 0.0, ahead: 0.16, landed: None, tick: 0, scene, views: None, heard: 0, room: 1.0 };
-        let mut finish = Finish(Some(cut));
+        let mut finish = Finish(Some(begun(Strike::Sweep)));
         assert_eq!((finish.next_sound(), finish.next_sound()), (Some(Sound::Hush), None));
         let mut heard = Vec::new();
         for step in 0..200 {
             let cut = finish.0.as_mut().unwrap();
-            (cut.landed, cut.clock) = (Some(LEAD), LEAD + step as f32 / 60.0);
+            (cut.landed, cut.clock) = (true, LEAD + step as f32 / 60.0);
             heard.extend(finish.next_sound().map(|sound| (sound, step)));
         }
         let [(Sound::Sever, 0), (Sound::Part, parts), (Sound::Destroyed, bursts)] = heard[..] else { panic!("{heard:?}") };
@@ -480,13 +653,11 @@ mod tests {
 
     #[test]
     fn time_is_slowest_while_the_blade_goes_through_and_then_comes_back() {
-        let of = cut(Strike::Lunge);
-        let mut cut =
-            Cut { of, clock: 0.0, ahead: 0.16, landed: None, tick: 0, scene: Scene::of(&of), views: None, heard: 0, room: 1.0 };
+        let mut cut = begun(Strike::Lunge);
         assert!((0.2..0.4).contains(&cut.speed()) && !cut.is_over());
-        cut.landed = Some(0.6);
+        cut.landed = true;
         let speed = |cut: &mut Cut, since: f32| {
-            cut.clock = 0.6 + since;
+            cut.clock = LEAD + since;
             cut.speed()
         };
         assert_eq!((speed(&mut cut, 0.0), speed(&mut cut, STROKE)), (SLOWEST, SLOWEST));

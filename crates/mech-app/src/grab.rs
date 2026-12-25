@@ -14,6 +14,8 @@ const FREE: Vec3 = Vec3::new(1.8, 3.2, 5.2);
 /// The ring, as it closes and as it is shut.
 const CLOSES: Vec3 = Vec3::new(7.0, 0.7, 0.35);
 const SHUT: Vec3 = Vec3::new(9.0, 8.0, 6.0);
+/// What a trigger does for whoever holds somebody.
+pub const THROWS: &str = "FIRE TO THROW";
 /// Seconds before a grab from which on it stretches out its arms, and from which on whom it is about to hit is warned.
 const REACHES: f32 = 0.55;
 const WARNS: f32 = 0.7;
@@ -83,7 +85,7 @@ pub fn warning(world: &World) -> Option<(&'static str, bool)> {
 
 /// What a trigger does now, while the player holds somebody.
 pub fn hint(mech: &Mech) -> Option<&'static str> {
-    mech.grab.holds().map(|_| "FIRE TO THROW")
+    mech.grab.holds().map(|_| THROWS)
 }
 
 /// The ring that shuts on the player, `ahead` seconds after the last tick. The thin one stands where it will be shut.
@@ -111,12 +113,12 @@ fn strike(mut happened: MessageReader<Happened>, shown: Res<Shown>, mut combat: 
         match event.kind {
             EventKind::Grabbed { at, .. } => {
                 let at = vec3(at);
-                combat.explode(at, 2.2, HOT * 0.7);
-                combat.surge(at, mech.velocity * 0.5, 44.0, HOT, 4.0e8);
+                combat.explode(at, 1.2, HOT * 0.5);
+                combat.surge(at, mech.velocity * 0.5, 44.0, HOT, 2.0e8);
             }
             EventKind::Smashed { at, way, heavy, .. } => {
                 let (at, way) = (vec3(at), vec3(way));
-                combat.explode(at, if heavy { 2.4 } else { 1.3 }, HOT * 0.6);
+                combat.explode(at, if heavy { 1.8 } else { 0.7 }, HOT * 0.5);
                 if heavy {
                     combat.surge(at + way * 6.0, way * 30.0, 40.0, HOT * 0.8, 3.0e8);
                 }
@@ -170,13 +172,17 @@ mod tests {
     fn whoever_is_grabbed_is_told_when_to_dash_and_the_ring_is_there() {
         let mut tuning = crate::nerve::tuning(true);
         tuning.grab_on = Fp::ONE;
-        let mut sim = Sim::new(default(), Fight::Duel, tuning, &[default(); 2]);
+        // With nothing to run into.
+        let mut sim = Sim::new(Place::FrozenSea, Fight::Duel, tuning, &[default(); 2]);
         assert_eq!(warning(&sim.world), None);
         let mut said = Vec::new();
-        for tick in 0..400 {
+        for _ in 0..900 {
             let (me, them) = (sim.world.mechs[0].middle(), sim.world.mechs[1].middle());
-            let look = |way: mech_sim::Vec3Fp| Input { yaw: mech_sim::yaw_of(way.flat()), ..Input::default() };
-            let buttons = if tick % 100 < 56 { Buttons::AFTERBURNER } else { Buttons::default() };
+            let look = |way: mech_sim::Vec3Fp| Input { yaw: mech_sim::math::yaw_of(way.flat()), ..Input::default() };
+            // It charges as far as it goes, and lets go.
+            let rival = &sim.world.mechs[1];
+            let charges = rival.burn_ticks == 0 && rival.charge < Fp::ONE && !rival.grab.busy();
+            let buttons = if charges { Buttons::AFTERBURNER } else { Buttons::default() };
             sim.world.step(&[look(them - me), Input { buttons, ..look(me - them) }]);
             if let Some((words, _)) = warning(&sim.world)
                 && said.last() != Some(&words)
@@ -193,15 +199,18 @@ mod tests {
     #[test]
     #[ignore = "a tool: cargo test -p mech-app --release scripted_grabs -- --ignored --nocapture"]
     fn when_scripted_grabs_happen() {
-        let run = |place: Place, level: Level| {
+        // The first is who plays in a scripted run.
+        let seeds = 900..901_u32;
+        let ticks = 7_200;
+        let run = |place: Place, level: Level, seed: u32| {
             let mut tuning = crate::nerve::tuning(false);
             let always = mech_sim::fp_int(100);
             (tuning.grab_on, tuning.grab_bot, tuning.normal_grabs, tuning.easy_grabs) = (Fp::ONE, always, always, always);
             let mut sim = Sim::new(place, Fight::Duel, tuning, &[default(); 2]).at(level);
             sim.world.ruins.breaks = place == Place::Colony;
-            let mut own = Bot::new(900, sim.player().aim_yaw).with_blade(0);
+            let mut own = Bot::new(seed, sim.player().aim_yaw).with_blade(0);
             let mut said = String::new();
-            for _ in 0..7_200 {
+            for _ in 0..ticks {
                 let mut inputs = vec![own.think(&sim.world, PLAYER)];
                 inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
                 sim.world.step(&inputs);
@@ -218,11 +227,14 @@ mod tests {
                     said += &format!("{what} {} {}, ", event.mech, sim.world.tick);
                 }
             }
-            println!("{place:?} {}: {said}", level.name());
+            if !said.is_empty() {
+                println!("{place:?} {} {seed}: {said}", level.name());
+            }
         };
         std::thread::scope(|all| {
             for place in [Place::Colony, Place::Forge, Place::Refinery, Place::Drum] {
-                all.spawn(move || Level::ALL.map(|level| run(place, level)));
+                let seeds = seeds.clone();
+                all.spawn(move || seeds.for_each(|seed| Level::ALL.iter().for_each(|level| run(place, *level, seed))));
             }
         });
     }

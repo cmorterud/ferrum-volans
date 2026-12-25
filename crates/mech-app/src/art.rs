@@ -875,6 +875,8 @@ impl Act {
         d.grips = if threw { 0.0 } else { d.grips };
         toward(&mut d.grips, is(holds), 40.0, 40.0, seconds);
         toward(&mut d.limp, is(held), 26.0, 6.0, seconds);
+        // Fire all round the two would hide what they do to each other.
+        d.thrust = d.thrust.min(1.6 - d.grips);
         if held || holds {
             (self.aiming, d.aim) = (0.0, 0.0);
             // The jolt of whatever breaks, for as long as both hang in it.
@@ -1408,7 +1410,7 @@ fn pose(
                 EventKind::Jumped => spray.dust(&body, fx, 16, 26.0, 0.3),
                 EventKind::HitWall { .. } => spray.touch_down(&body, fx, 1.0),
                 // In the flame of somebody else's engines, or thrown back by one.
-                EventKind::Singed { by, .. } | EventKind::Blasted { by, .. } if sim.world.is_mech(by) => {
+                EventKind::Singed { by, .. } | EventKind::Blasted { by, .. } if sim.world.is_mech(by) && !mech.grab.busy() => {
                     let way = shown.position - vec3(sim.world.mechs[by].position);
                     let hard = if matches!(event.kind, EventKind::Blasted { .. }) { 1.0 } else { 0.4 };
                     spray.singe(&body, fx, way.normalize_or(Vec3::Y), hard);

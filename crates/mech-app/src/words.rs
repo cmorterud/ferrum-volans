@@ -85,6 +85,10 @@ impl Words {
             return;
         }
         self.state.pass(state(sim), &TELLS, seconds);
+        // Nobody can be thrown who is gone.
+        if self.state.words == grab::THROWS && sim.player().grab.holds().is_none() {
+            self.state = default();
+        }
         let (warning, now) = warning(sim);
         self.warning.pass(warning, &WARNS, seconds);
         // It is too late to dodge what has just struck.

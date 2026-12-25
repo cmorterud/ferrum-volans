@@ -62,6 +62,13 @@ const KICK_SWING: f32 = 15.0;
 const KICK_SETTLES: f32 = 0.42;
 /// Radians the view tips up for each metre it is thrown back.
 const KICK_TIPS: f32 = 0.0045;
+/// How much closer behind two that hold on to each other, how far above their feet, and how far to the side, to see past the
+/// one to the other and to what they are about to hit. And how much of its lag and how many degrees of the view that takes.
+const GRAPPLE_BACK: f32 = 0.35;
+const GRAPPLE_UP: f32 = 13.0;
+const GRAPPLE_SIDE: f32 = 15.0;
+const GRAPPLE_LAG: f32 = 0.8;
+const GRAPPLE_FOV: f32 = 12.0;
 /// Meters that it goes back and up while a move is being decided on.
 const LIFTS: Vec2 = Vec2::new(30.0, 20.0);
 
@@ -100,6 +107,8 @@ struct Chase {
     over: f32,
     /// How far it has come down since there is something right over the mech.
     under: f32,
+    /// How much closer it is because the player holds somebody, or is held, 0 to 1.
+    grapple: f32,
     /// How far it has moved to the side to see past the mech, 0 to 1.
     aside: f32,
 }
@@ -407,8 +416,6 @@ fn follow(
     let aside = match (coil, mech.beam.is_some()) {
         // The great shot is as wide as a street.
         _ if sim.world.mission.as_ref().is_some_and(|mission| mission.shot.braces()) => 2.6,
-        // Past its shoulder there is who it holds, and what they are about to be driven into.
-        _ if mech.grab.holds().is_some() => 1.5,
         (_, false) => 0.0,
         // Only half the way while it is wound, which can take as long as the pilot likes.
         (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,
@@ -431,7 +438,14 @@ fn follow(
         (_, true) => (OVER_DOME, Vec2::X * ASIDE),
         _ => (CLOSE_UP + (OVER_HEAD - CLOSE_UP) * chase.over, Vec2::X * ASIDE),
     };
+    let grapples = mech.grab.holds().is_some() || mech.grab.held_by().is_some();
+    chase.grapple += (f32::from(u8::from(grapples)) - chase.grapple) * ease(if grapples { 9.0 } else { 3.0 });
+    let grapple = chase.grapple;
+    behind *= 1.0 - GRAPPLE_LAG * grapple;
     let camera_up = view.camera_up + if dome { DOME } else { 0.0 };
+    let camera_up = camera_up + (GRAPPLE_UP - camera_up) * grapple;
+    let camera_back = view.camera_back * (1.0 - GRAPPLE_BACK * grapple);
+    let camera_side = view.camera_side + GRAPPLE_SIDE * grapple;
     // Whoever flies close under something would have the camera in it, or right in their neck.
     let hangs = sim.in_space() && blocked(&sim, &wrecks, chest, shown.position + Vec3::Y * (camera_up + CLEAR));
     chase.under += (f32::from(u8::from(hangs)) - chase.under) * ease(if hangs { 14.0 } else { 3.0 });
@@ -442,7 +456,7 @@ fn follow(
         let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
             + Vec3::Y * (up + chase.dip)
-            + look * Vec3::new(view.camera_side + past.x, past.y, view.camera_back + kick) * share;
+            + look * Vec3::new(camera_side + past.x, past.y, camera_back + kick) * share;
         // Up and back, to look down on a move that is being decided on.
         at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;
         at.y = at.y.max(floor + CLEAR);
@@ -469,7 +483,7 @@ fn follow(
     let tipped = Quat::from_rotation_x(kick * KICK_TIPS);
     transform.rotation = look * tipped * Quat::from_rotation_z(chase.roll - chase.swing * view.dash_swing.to_radians()) * shake;
     if let Projection::Perspective(perspective) = &mut *projection {
-        perspective.fov = (chase.fov + chase.punch * view.gun_kick).to_radians();
+        perspective.fov = (chase.fov - GRAPPLE_FOV * grapple + chase.punch * view.gun_kick).to_radians();
     }
     sky.translation = at;
 }

@@ -667,7 +667,7 @@ tuning! {
         grab_escapes = "45", "0" ..= "100" by "5" "%", "ESCAPE: how many rings the bot gets out by";
         normal_grabs = "25", "0" ..= "100" by "5" "%", "NORMAL: how many of the bot's launches are for that";
         normal_escapes = "25", "0" ..= "100" by "5" "%", "NORMAL: how many rings the bot gets out by";
-        easy_grabs = "10", "0" ..= "100" by "5" "%", "EASY: how many of the bot's launches are for that";
+        easy_grabs = "5", "0" ..= "100" by "5" "%", "EASY: how many of the bot's launches are for that";
         easy_escapes = "10", "0" ..= "100" by "5" "%", "EASY: how many rings the bot gets out by";
         grab_shield = "70", "0" ..= "100" by "5" "%", "GRAB: how much of a blast the one it holds keeps off it";
     }

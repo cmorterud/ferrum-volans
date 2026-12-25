@@ -408,7 +408,7 @@ fn fights_with_and_without() {
 }
 
 /// How somebody in the first mech gets on in battles and in the missions, where everybody else plays as well as
-/// they can. `cargo test -p mech-sim --test nerve -- --ignored --nocapture larger`
+/// they can. `cargo test -p mech-sim --test nerve -- --ignored --nocapture larger`, with ONLY=on for one of them
 #[test]
 #[ignore = "prints how a player does in battles and in the mission, to tune by"]
 fn larger_fights_for_a_player() {
@@ -438,7 +438,11 @@ fn larger_fights_for_a_player() {
         ("on, others get all of it", on(), nothing, Level::Hard),
         ("on", on(), nothing, Level::Normal),
         ("on, player forgets the reprisal", on(), Buttons::REPRISAL, Level::Normal),
+        ("on, and they grab each other", Tuning { grab_on: Fp::ONE, ..on() }, nothing, Level::Normal),
     ] {
+        if std::env::var("ONLY").is_ok_and(|only| only != name) {
+            continue;
+        }
         let battle = |_| World::for_battle(Place::Colony.arena(), tuning, [&side, &side], 15);
         println!("battle, {name}: {}", all(&battle, forgets, rewards));
         for kind in MissionKind::ALL {

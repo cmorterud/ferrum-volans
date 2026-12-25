@@ -449,6 +449,8 @@ impl Director {
             EventKind::Burst { weapon, at, .. } => vec![there(sounds_of(weapon).1, at)],
             // Ten of these a second while it stands in molten metal.
             EventKind::Burned { .. } | EventKind::Singed { .. } => vec![place(Sound::Armor).level(0.4).pitch(0.6)],
+            // What somebody is driven through has sounds of its own.
+            EventKind::Blasted { .. } if world.mechs.get(event.mech).is_some_and(|mech| mech.grab.busy()) => Vec::new(),
             EventKind::Blasted { .. } => vec![place(Sound::Armor).level(0.5)],
             EventKind::Shocked { .. } => vec![place(Sound::Shock).level(1.2)],
             // From where it went by, sharper the nearer that was.

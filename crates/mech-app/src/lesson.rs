@@ -756,7 +756,9 @@ mod tests {
     use mech_sim::{Loadout, Place};
 
     fn flight(own: Loadout) -> Sim {
-        Sim::new(Place::Colony, Fight::Lesson, default(), &[own, default()])
+        // As whoever plays has it.
+        let tuning = mech_sim::Tuning { grab_on: mech_sim::Fp::ONE, ..crate::nerve::tuning(true) };
+        Sim::new(Place::Colony, Fight::Lesson, tuning, &[own, default()])
     }
 
     fn now(sim: &Sim) -> Option<Move> {

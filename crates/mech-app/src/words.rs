@@ -86,6 +86,10 @@ impl Words {
         self.state.pass(state(sim), &TELLS, seconds);
         let (warning, now) = warning(sim);
         self.warning.pass(warning, &WARNS, seconds);
+        // It is too late to dodge what has just struck.
+        if warning.is_empty() && sim.player().stagger_ticks > 0 {
+            self.warning = default();
+        }
         // It keeps its color for as long as it rests.
         self.now = if warning.is_empty() { self.now } else { now };
         self.steep.pass(too_steep(sim).unwrap_or_default(), &EXPLAINS, seconds);

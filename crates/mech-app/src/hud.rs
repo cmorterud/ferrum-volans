@@ -282,6 +282,30 @@ mod tests {
     use crate::bindings::Key;
 
     #[test]
+    fn f1_brings_the_keys_and_the_frame_times_and_puts_them_away() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Sim::new(default(), Fight::Duel, default(), &[default(); 2]))
+            .add_systems(Update, shown_or_not);
+        let hidden = [Piece::Help, Piece::Frames].map(|piece| app.world_mut().spawn((piece, Visibility::Hidden)).id());
+        let hint = app.world_mut().spawn((Piece::Hint, Visibility::Inherited)).id();
+        let mut after = |press: bool| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            if press {
+                keys.press(KeyCode::F1);
+            }
+            app.update();
+            [hidden[0], hidden[1], hint].map(|piece| *app.world().get::<Visibility>(piece).unwrap() != Visibility::Hidden)
+        };
+        assert_eq!(after(false), [false, false, true]);
+        assert_eq!(after(true), [true, true, false], "whoever has found them needs no hint");
+        assert_eq!(after(false), [true, true, false]);
+        assert_eq!(after(true), [false, false, false]);
+        assert_eq!(after(false), [false, false, false]);
+    }
+
+    #[test]
     fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
         let mut keys = Bindings::default();
         let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, &keys));

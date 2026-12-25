@@ -16,6 +16,7 @@ use crate::firebrand::{self, Edges};
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
@@ -1656,6 +1657,7 @@ pub(crate) fn draw(
         draw_particle(particle, view, &mut glow, &mut smoke);
     }
     commit::draw(&plan, shown.player().position, view, &mut glow);
+    lesson::draw(&sim, fixed.overstep_fraction(), view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));
     for (Batch(glows), mesh) in &batches {

@@ -194,7 +194,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level" | "rival" | "target", ..) => {}
+                ("arena" | "enemy" | "fight" | "level" | "rival" | "target" | "flown", ..) => {}
                 ("keys", ..) if value.is_table() => {
                     let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
                     *self.bindings = bindings;
@@ -286,6 +286,8 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
             knobs.take(&table, &options).iter().for_each(|trouble| warn!("{}: {trouble}", path.display()));
             let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
             menu.level = options.level.or(level).unwrap_or(menu.level);
+            // Whoever has never seen the offer sees it once, new or not.
+            menu.flown = table.get("flown").and_then(|flown| flown.as_bool()).unwrap_or(false);
             if !options.straight() {
                 let target = table.get("target").and_then(|name| name.as_str()).and_then(Target::named);
                 menu.target = target.unwrap_or(menu.target);
@@ -311,6 +313,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("fight".into(), fight.name().into());
     table.insert("level".into(), menu.level.name().into());
     table.insert("target".into(), menu.target.name().into());
+    table.insert("flown".into(), menu.flown.into());
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
     }
@@ -363,6 +366,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("ferrum-volans-{}-settings", std::process::id()));
         let mut first = world(&folder);
         first.run_system_once(load).unwrap();
+        assert!(!std::mem::replace(&mut first.resource_mut::<Menu>().flown, true), "nobody has flown before the first start");
         let turn_all = |mut knobs: Knobs| ALL.iter().for_each(|(setting, _)| knobs.turn(*setting, 1));
         first.run_system_once(turn_all).unwrap();
         first.resource_mut::<Menu>().place = Place::Shipfall;
@@ -388,7 +392,7 @@ mod tests {
         }
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
-        assert_eq!((menu.rival, menu.target), (Some(Ace::Odile), Target::Stands));
+        assert_eq!((menu.rival, menu.target, menu.flown), (Some(Ace::Odile), Target::Stands, true));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }

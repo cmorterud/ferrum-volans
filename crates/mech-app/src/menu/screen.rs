@@ -131,6 +131,7 @@ pub fn build(mut commands: Commands, pictures: Res<Pictures>) {
 #[derive(Clone, PartialEq)]
 struct Shows {
     page: Page,
+    flown: bool,
     home: Page,
     /// The way to the fight is what there is to see, and whether it may be cut short.
     flies: Option<bool>,
@@ -152,7 +153,7 @@ struct Shows {
 
 impl Shows {
     fn rows(&self) -> &'static [Row] {
-        self.page.rows(self.fight)
+        self.page.rows(self.fight, self.flown)
     }
 }
 
@@ -192,6 +193,7 @@ fn draw(
 ) {
     let now = menu.page.filter(|_| !editor.is_open()).map(|page| Shows {
         page,
+        flown: menu.flown,
         home: menu.home,
         flies: (page == Page::Starting && menu.flying).then(|| menu.is_live()),
         row: menu.row,
@@ -235,6 +237,7 @@ fn draw(
             Page::Settings => settings_page(page, letters, &shows),
             Page::Keys => keys_page(page, letters, &shows),
             Page::Pause => pause(page, letters, &shows),
+            Page::Flown => flown(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
         }
     });
@@ -265,7 +268,7 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 90.0)],
         Page::Keys => vec![left(0.95, 160.0)],
-        Page::Pause => vec![left(0.94, 72.0)],
+        Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
         Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
@@ -303,6 +306,7 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         },
         Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
         Fight::Practice => format!("Practice range, with the {} as the target", shows.designs[1]),
+        Fight::Lesson => "First flight".into(),
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
     };
@@ -316,10 +320,28 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     });
 }
 
+/// What there is to do for whoever knows all the moves.
+fn flown(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    page.spawn(column(10.0)).with_children(|top| {
+        top.spawn((words("WELL FLOWN", BONE, 0.0), letters.name(118.0)));
+        top.spawn((words("Those are the moves. Next is somebody who shoots back.", FAINT, 0.05), letters.plain(24.0)));
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        rows(low, letters, shows, 0.08);
+        foot(low, letters, shows);
+    });
+}
+
 /// What a row is called on the pages that are plain lists, and what it is for.
 fn called(row: Row, shows: &Shows) -> (&'static str, String) {
     let [own, rival] = &shows.designs;
     match row {
+        Row::FirstFlight if shows.flown => ("First flight", "Learn each move by flying it. About three minutes".into()),
+        Row::FirstFlight => {
+            ("First flight", "New here? Learn each move by flying it. About three minutes, and you can skip any".into())
+        }
+        Row::FirstDuel => ("First duel", "One enemy, at its easiest, right here".into()),
+        Row::SkipMove => ("Skip this move", "On to the next one".into()),
         Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
         Row::Missions => ("Missions", "Set pieces, one mech against all that waits there".into()),
         Row::Hangar if shows.page == Page::Mission => ("Hangar", format!("Your mech is the {own}. Tab or Y goes there too")),
@@ -327,6 +349,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Settings => ("Settings", "Sound, controls and picture".into()),
         Row::Quit => ("Quit", "Back to the desktop".into()),
         Row::Resume => ("Resume", "Go on where you stopped".into()),
+        Row::Restart if shows.page == Page::Flown => ("Fly again", "All of it, from the beginning".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Keys => ("", "Pick your own key for everything in a fight".into()),
@@ -382,7 +405,9 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let row = shows.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
     let keys = match shows.page {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
+        Page::Pause if shows.now == Fight::Lesson => "Enter or A  pick        Esc or B  resume",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
+        Page::Flown => "Enter or A  pick        Esc or B  main menu",
         Page::Deploy | Page::Mission => {
             "Arrows, wheel, or mouse at a side  see more        Enter or A  pick        Start  launch at once        Esc or B  back"
         }
@@ -418,6 +443,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                     Fight::Duel => ("Duel", "One enemy in a full mech".into()),
                     Fight::Battle { full, light } => ("Battle", format!("{full} mechs, {light} light a side")),
                     Fight::Practice => ("Practice", "It never attacks".into()),
+                    Fight::Lesson => ("First flight", "Learn the moves".into()),
                     Fight::Roam => ("No enemy", "Free roam: look around".into()),
                     Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
                 };
@@ -946,6 +972,7 @@ mod tests {
     fn every_row_of_a_plain_list_has_a_name() {
         let shows = |page| Shows {
             page,
+            flown: true,
             home: Page::Title,
             flies: None,
             row: 0,
@@ -960,8 +987,9 @@ mod tests {
             settings: Vec::new(),
             keys: None,
         };
-        for (page, fight) in [(Page::Title, Fight::Duel), (Page::Pause, Fight::Duel), (Page::Pause, Fight::Practice)] {
-            for row in page.rows(fight) {
+        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson].map(|fight| (Page::Pause, fight));
+        for (page, fight) in paused.into_iter().chain([(Page::Title, Fight::Duel), (Page::Flown, Fight::Lesson)]) {
+            for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }
@@ -974,7 +1002,7 @@ mod tests {
         app.init_resource::<Time<Real>>()
             .insert_resource(Menu { page: Some(Page::Deploy), fight: Fight::Duel, ..default() })
             .add_systems(Update, light);
-        let row = Page::Deploy.rows(Fight::Duel).iter().position(|row| *row == Row::Rival).unwrap();
+        let row = Page::Deploy.rows(Fight::Duel, true).iter().position(|row| *row == Row::Rival).unwrap();
         for choice in 0..RIVALS.len() {
             app.world_mut().spawn(Part::new(On::Choice(row, choice), 0.0));
         }

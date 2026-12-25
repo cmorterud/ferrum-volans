@@ -41,6 +41,7 @@ mod hewn;
 mod hud;
 mod interface;
 mod lens;
+mod lesson;
 mod letters;
 mod liftoff;
 mod light;
@@ -166,10 +167,10 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -222,6 +223,7 @@ impl Options {
                     options.target = target.ok_or("--practice needs what the target does: moves or stands")?;
                     options.fight = sim::Fight::Practice;
                 }
+                "--first-flight" => (options.fight, options.arena) = (sim::Fight::Lesson, mech_sim::Place::Colony),
                 "--battle" => options.fight = sim::Fight::BATTLE,
                 "--battle-of" => {
                     let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
@@ -290,7 +292,8 @@ impl Options {
             }
         }
         if !options.fight.fits(options.arena) {
-            return Err(format!("there is no room for a battle in the {}", options.arena.name()));
+            let what = if options.fight == sim::Fight::Lesson { "first flight" } else { "room for a battle" };
+            return Err(format!("there is no {what} in the {}", options.arena.name()));
         }
         if options.profile {
             if options.autotest.is_some() || options.only_shots || options.plain || options.keep_up {
@@ -404,7 +407,7 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin),
+            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,
@@ -449,6 +452,8 @@ mod tests {
         assert!(read("--battle").unwrap().straight());
         let practice = read("--practice stands --arena drum").unwrap();
         assert_eq!((practice.fight, practice.target), (sim::Fight::Practice, mech_sim::Target::Stands));
+        let first = read("--first-flight --autotest 9").unwrap();
+        assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         for wrong in [
             "--set",
@@ -470,6 +475,7 @@ mod tests {
             "--autotest 1 --shots out --every 0",
             "--practice",
             "--practice colony",
+            "--first-flight --arena drum",
             "--battle-of 0x5",
             "--battle-of 9x200",
             "--battle-of 3",
@@ -490,6 +496,7 @@ mod tests {
         let flight = |line: &str| read(line).unwrap().flight.unwrap();
         assert_eq!(flight("--tour out --flight glacier"), (mech_sim::Place::Glacier, sim::Fight::Duel));
         assert_eq!(flight("--tour out --flight colony-battle"), (mech_sim::Place::Colony, sim::Fight::BATTLE));
+        assert_eq!(flight("--tour out --flight first-flight").1, sim::Fight::Lesson);
         assert_eq!(flight("--tour out --flight perigee").0, mech_sim::Place::Gravamen);
         for wrong in ["1920", "0x10", "-1x10", "99999x10", "x"] {
             assert!(read(&format!("--autotest 1 --no-window {wrong}")).is_err(), "{wrong}");

@@ -6,7 +6,8 @@
 use crate::arena::Arena;
 use crate::level::Level;
 use crate::loadout::Loadout;
-use crate::math::{Fp, approach, ticks};
+use crate::math::{Fp, Vec3Fp, approach, fp_int, ticks, yaw_of};
+use crate::mech::{Mech, forward};
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
@@ -20,8 +21,14 @@ pub enum Target {
     Stands,
 }
 
-/// Whose range it is.
+/// Whose range it is, and what they practice on.
 const PUPIL: usize = 0;
+const TARGET: usize = 1;
+/// Ticks that a target which was sent away would stay away for, longer than any that was destroyed.
+const AWAY: u16 = 1_200;
+/// How far from anything that stands around an open place is, and how far from the edge.
+const ROOM: Fp = fp_int(16);
+const EDGE: Fp = fp_int(60);
 
 impl Target {
     pub const ALL: [Self; 2] = [Self::Moves, Self::Stands];
@@ -68,6 +75,57 @@ impl World {
     /// Whether it doesn't even move.
     pub(crate) fn stands_there(&self, mech: usize) -> bool {
         self.practice == Some(Target::Stands) && mech != PUPIL
+    }
+
+    /// A place on open ground about this far from whoever practices and in plain sight of them, as near as there is one to
+    /// the way that they look.
+    pub fn open_place(&self, far: Fp) -> Option<Vec3Fp> {
+        /// An eighth of a right angle.
+        const STEP: u16 = 0x0800;
+        let mech = &self.mechs[PUPIL];
+        let half = self.arena.half - EDGE;
+        let open = |at: Vec3Fp| {
+            let stands = |solid: &crate::arena::Solid| (solid.nearest(at.flat()) - at.flat()).length() < ROOM;
+            at.x.abs() < half
+                && at.z.abs() < half
+                && !self.arena.standing(&self.props).any(|(solid, _)| stands(solid))
+                && self.in_sight(mech.middle(), at + Vec3Fp::up(fp_int(10)))
+        };
+        let turns = (0..=16).flat_map(|step: u16| [step * STEP, (step * STEP).wrapping_neg()]);
+        let places = turns.flat_map(|turn| [20, 16, 25, 12].map(|share| (turn, far * share / 20)));
+        let at = |(turn, far): (u16, Fp)| {
+            let flat = mech.position.flat() + forward(mech.aim_yaw.wrapping_add(turn)).scaled(far);
+            Vec3Fp::ZERO.with_flat(flat)
+        };
+        places.map(at).find(|at| open(*at))
+    }
+
+    /// Keeps the target out of it, until [`World::bring_target`].
+    pub fn send_target_away(&mut self) {
+        if self.practice.is_some() {
+            let kills = self.mechs[TARGET].kills;
+            let loadout = self.mechs[TARGET].loadout;
+            let (at, yaw) = self.arena.spawns[TARGET];
+            self.mechs[TARGET] = Mech { kills, down_ticks: AWAY, ..Mech::with_loadout(at, yaw, &self.tuning, loadout) };
+        }
+    }
+
+    /// Whether it was sent away, and not destroyed.
+    pub fn target_is_away(&self) -> bool {
+        self.practice.is_some() && self.mechs[TARGET].down_ticks > AWAY / 2
+    }
+
+    /// Lets a target as good as new come down on this place.
+    pub fn bring_target(&mut self, at: Vec3Fp) {
+        if self.practice.is_none() {
+            return;
+        }
+        let yaw = yaw_of((self.mechs[PUPIL].position - at).flat());
+        let old = &self.mechs[TARGET];
+        let fresh = Mech { kills: old.kills, ..Mech::with_loadout(at, yaw, &self.tuning, old.loadout) };
+        self.mechs[TARGET] = fresh;
+        self.drop_in(TARGET);
+        self.tell(TARGET, EventKind::Respawned);
     }
 
     /// Gives back what whoever practices has spent or lost.

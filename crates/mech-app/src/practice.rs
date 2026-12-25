@@ -5,7 +5,7 @@ use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::small;
-use crate::sim::{PLAYER, Sim};
+use crate::sim::{Fight, PLAYER, Sim};
 use bevy::prelude::*;
 use mech_sim::CoreKind;
 
@@ -85,7 +85,7 @@ fn show(
     mut card: Single<&mut Visibility, With<Card>>,
     mut texts: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
-    let on = sim.world.practice.is_some();
+    let on = sim.fight() == Fight::Practice;
     card.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;
@@ -104,7 +104,6 @@ fn show(
 mod tests {
     use super::*;
     use crate::bindings::Key;
-    use crate::sim::Fight;
     use mech_sim::{Fp, Loadout, Slot};
 
     #[test]

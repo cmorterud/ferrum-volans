@@ -298,13 +298,15 @@ fn words(
             Piece::Score if sim.alone() => "free roam".to_string(),
             Piece::Score if sim.fight() == Fight::Practice => format!("practice range: destroyed {}", mech.kills),
             // It has readouts of its own (mission.rs).
-            Piece::Score if sim.world.mission.is_some() => String::new(),
+            Piece::Score if sim.world.mission.is_some() || sim.lesson().is_some() => String::new(),
             Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
                 format!("you {} : {lost} {who}", mech.kills)
             }
+            // It hands out the keys one at a time.
+            Piece::Help if sim.lesson().is_some() => String::new(),
             Piece::Help => help(&mech.loadout, sim.in_space(), sim.world.commits(), &bindings),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,

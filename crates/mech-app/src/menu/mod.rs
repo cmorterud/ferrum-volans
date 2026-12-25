@@ -16,6 +16,7 @@ use crate::controls::Controls;
 use crate::design::{Designs, GARAGE};
 use crate::editor::{self, Editor};
 use crate::hands::{Hands, Held};
+use crate::lesson::Lesson;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::record::Record;
@@ -50,12 +51,16 @@ pub enum Page {
     Keys,
     /// Over a fight that stands still.
     Pause,
+    /// After a first flight.
+    Flown,
     /// The place is being put up.
     Starting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
+    /// Learning the moves one at a time (`lesson.rs`).
+    FirstFlight,
     Deploy,
     Missions,
     /// Which of the missions.
@@ -73,8 +78,12 @@ pub enum Row {
     Target,
     Go,
     Resume,
+    /// Past the move that is being learned.
+    SkipMove,
     Restart,
     Leave,
+    /// Against somebody who fights back, for whoever has just learned how to.
+    FirstDuel,
     /// One of [`settings::ALL`].
     Setting(usize),
     /// The way to the keys.
@@ -112,10 +121,12 @@ const KEYS: [Row; Act::COUNT + 2] = {
 const FIRST_COLUMN: usize = Act::COUNT.div_ceil(2);
 
 impl Page {
-    /// `fight` is the one that is picked, or being fought.
-    pub fn rows(self, fight: Fight) -> &'static [Row] {
+    /// `fight` is the one that is picked, or being fought. `flown` is whether the player has ever been in one: until then
+    /// learning to fly comes first.
+    pub fn rows(self, fight: Fight, flown: bool) -> &'static [Row] {
         match self {
-            Self::Title => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
+            Self::Title if flown => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::FirstFlight, Row::Quit],
+            Self::Title => &[Row::FirstFlight, Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
             Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
             Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
@@ -127,7 +138,10 @@ impl Page {
             Self::Pause if fight == Fight::Practice => {
                 &[Row::Resume, Row::Target, Row::Restart, Row::Hangar, Row::Settings, Row::Leave]
             }
+            // Another mech would have to begin again.
+            Self::Pause if fight == Fight::Lesson => &[Row::Resume, Row::SkipMove, Row::Restart, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
+            Self::Flown => &[Row::FirstDuel, Row::Restart, Row::Leave],
             Self::Starting => &[],
         }
     }
@@ -162,6 +176,8 @@ enum Then {
 pub struct Menu {
     /// None while somebody plays.
     page: Option<Page>,
+    /// Whether the player has ever been in a fight, or at least on the way to one.
+    pub flown: bool,
     /// The page that Back ends at: the title, or the pause of a fight.
     home: Page,
     row: usize,
@@ -219,6 +235,7 @@ impl Default for Menu {
     fn default() -> Self {
         Self {
             page: None,
+            flown: true,
             home: Page::Pause,
             row: 0,
             left_at: 0,
@@ -276,7 +293,8 @@ pub fn plugin(app: &mut App) {
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     (menu.level, menu.target) = (level.unwrap_or(menu.level), target);
-    (menu.rival, menu.flies) = (ace, flies);
+    // Until the settings say otherwise.
+    (menu.rival, menu.flies, menu.flown) = (ace, flies, false);
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -320,7 +338,7 @@ impl Menu {
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
             Fight::Mission(kind) => rival_of(kind).or_else(|| Some(record.next())),
-            Fight::Practice => None,
+            Fight::Practice | Fight::Lesson => None,
             Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
@@ -329,7 +347,7 @@ impl Menu {
 
     /// Lets the player at it.
     fn play(&mut self, controls: &mut Controls) {
-        (self.page, self.home, controls.begin) = (None, Page::Pause, true);
+        (self.page, self.home, self.flown, controls.begin) = (None, Page::Pause, true, true);
     }
 
     pub fn is_open(&self) -> bool {
@@ -350,6 +368,11 @@ impl Menu {
     /// Leaves the fight for the title.
     pub fn leave(&mut self) {
         self.darken(Then::Title);
+    }
+
+    /// Whether it is in the middle of a first flight, or right after one. Another mech would have to begin again.
+    fn learns(&self) -> bool {
+        self.fight == Fight::Lesson && self.home != Page::Title
     }
 
     pub fn page(&self) -> Option<Page> {
@@ -382,7 +405,7 @@ impl Menu {
     }
 
     fn rows(&self) -> &'static [Row] {
-        self.page.map_or(&[], |page| page.rows(self.fight))
+        self.page.map_or(&[], |page| page.rows(self.fight, self.flown))
     }
 
     fn open(&mut self, page: Page) {
@@ -427,9 +450,15 @@ impl Menu {
         }
     }
 
+    /// To where the moves are learned. What was picked for the next fight stays picked, as with a mission.
+    fn first_flight(&mut self) {
+        self.aside = Some(self.picked());
+        self.launch(Place::Colony, Fight::Lesson);
+    }
+
     /// The place and the kind of fight for the next time, which a mission's never are.
     pub fn picked(&self) -> (Place, Fight) {
-        let own = Place::ALL.contains(&self.place).then_some((self.place, self.fight));
+        let own = (Place::ALL.contains(&self.place) && self.fight != Fight::Lesson).then_some((self.place, self.fight));
         self.aside.or(own).unwrap_or_default()
     }
 
@@ -591,6 +620,8 @@ impl Menu {
     fn pick(&mut self, row: usize, knobs: &mut Knobs) {
         let Some(picked) = self.rows().get(row) else { return };
         match picked {
+            Row::FirstFlight => self.first_flight(),
+            Row::FirstDuel => self.first_duel(),
             Row::Deploy => self.turn_page(Page::Deploy),
             Row::Missions => self.brief(MissionKind::Landfall),
             Row::Settings => self.turn_page(Page::Settings),
@@ -607,6 +638,10 @@ impl Menu {
             Row::Target => self.next_target(),
             Row::Go => self.darken(Then::Launch),
             Row::Resume => self.darken(Then::Play),
+            Row::SkipMove => {
+                knobs.sim.skip_move();
+                self.darken(Then::Play);
+            }
             Row::Restart => self.darken(Then::Restart),
             Row::Leave => self.darken(Then::Title),
             Row::Setting(_) => self.turn(row, 1, knobs),
@@ -622,6 +657,12 @@ impl Menu {
                 self.cues.push(Sound::Pick);
             }
         }
+    }
+
+    /// Where they are already, against the bot at its easiest.
+    fn first_duel(&mut self) {
+        (self.aside, self.level, self.rival) = (None, Level::Easy, None);
+        self.launch(Place::Colony, Fight::Duel);
     }
 
     fn turn_page(&mut self, page: Page) {
@@ -642,6 +683,7 @@ impl Menu {
                 self.cues.push(Sound::Back);
             }
             Some(Page::Pause) => self.darken(Then::Play),
+            Some(Page::Flown) => self.darken(Then::Title),
             _ => {}
         }
     }
@@ -686,10 +728,17 @@ fn watch(
     }
     match menu.page {
         None if !controls.playing => {
-            menu.home = Page::Pause;
+            let flown = sim.lesson().is_some_and(Lesson::is_over);
+            menu.home = if flown { Page::Flown } else { Page::Pause };
             menu.left_at = 0;
-            menu.open(Page::Pause);
-            menu.cues.push(Sound::Back);
+            menu.open(menu.home);
+            menu.cues.push(if flown { Sound::Go } else { Sound::Back });
+        }
+        // `controls` lets go of the mouse first.
+        None if sim.lesson().is_some_and(Lesson::is_over) => controls.end = true,
+        None if hands.does(&bindings, Act::NextPlace) && sim.lesson().is_some() => {
+            sim.skip_move();
+            menu.cues.push(Sound::Nudge);
         }
         None if hands.does(&bindings, Act::NextPlace) && sim.world.mission.is_none() => {
             // On to the next that the same fight fits.
@@ -911,12 +960,13 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
             knobs.bindings.clear(Act::all().nth(*which).expect("a row for each"), menu.slot);
             menu.cues.push(Sound::Nudge);
         }
-    } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {
+    } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) && !menu.learns() {
         menu.darken(Then::Hangar);
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
         match menu.page {
             Some(Page::Title) => menu.turn_page(Page::Deploy),
             Some(Page::Deploy | Page::Mission) => menu.darken(Then::Launch),
+            Some(Page::Flown) => menu.first_duel(),
             _ if menu.home == Page::Pause => menu.darken(Then::Play),
             _ => {}
         }
@@ -1015,6 +1065,9 @@ mod tests {
     fn begin(mut controls: ResMut<Controls>) {
         if std::mem::take(&mut controls.begin) {
             controls.playing = true;
+        }
+        if std::mem::take(&mut controls.end) {
+            controls.playing = false;
         }
     }
 
@@ -1174,7 +1227,7 @@ mod tests {
         play.wait(1);
         play.taps([DPadDown, DPadRight, East]);
         assert!(play.is_on() && play.sim().world.level(foe) == Level::Normal);
-        assert!(!Page::Deploy.rows(Fight::Roam).contains(&Row::Level), "with nobody there it means nothing");
+        assert!(!Page::Deploy.rows(Fight::Roam, true).contains(&Row::Level), "with nobody there it means nothing");
     }
 
     #[test]
@@ -1274,6 +1327,56 @@ mod tests {
         play.taps([DPadUp, South]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert!(play.sim().alone() && play.sim().place() == Place::Shipfall);
+    }
+
+    #[test]
+    fn a_first_flight_is_offered_until_there_was_a_fight_and_ends_with_a_way_into_one() {
+        let mut play = Play::new();
+        assert_eq!(play.row(), Row::Deploy, "whoever has flown finds it further down");
+        play.taps([DPadUp, DPadUp]);
+        assert_eq!(play.row(), Row::FirstFlight);
+        (play.app.world_mut().resource_mut::<Menu>().flown, play.app.world_mut().resource_mut::<Menu>().row) = (false, 0);
+        play.app.world_mut().resource_mut::<Menu>().place = Place::Shipfall;
+        play.wait(10);
+        assert_eq!(play.row(), Row::FirstFlight);
+        play.tap(South);
+        play.wait(12);
+        assert!(play.is_on() && play.menu().flown && play.sim().lesson().is_some());
+        assert_eq!((play.sim().place(), play.menu().picked()), (Place::Colony, (Place::Shipfall, Fight::Duel)));
+
+        // One move is skipped with a key and the next in the pause, where nothing leads to the hangar.
+        let now = |play: &Play| play.sim().lesson().unwrap().now();
+        play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyN);
+        play.wait(1);
+        play.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        assert_eq!((now(&play), play.is_on()), (Some(crate::lesson::Move::Dash), true));
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([North, DPadDown]);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Pause), Row::SkipMove));
+        play.tap(South);
+        assert_eq!((now(&play), play.is_on()), (Some(crate::lesson::Move::Climb), true));
+
+        // The end of it opens a page by itself, and that leads to an easy duel, or back to what was picked before.
+        for (button, fight) in [(South, Fight::Duel), (East, Fight::Roam)] {
+            play.app.world_mut().resource_mut::<Menu>().aside = Some((Place::Shipfall, Fight::Duel));
+            let mut sim = play.app.world_mut().resource_mut::<Sim>();
+            (0..8).for_each(|_| sim.skip_move());
+            sim.learn();
+            play.wait(3);
+            assert_eq!((play.menu().page, play.row()), (Some(Page::Flown), Row::FirstDuel));
+            play.tap(button);
+            play.wait(12);
+            assert_eq!(play.sim().fight(), fight);
+            if fight == Fight::Duel {
+                assert!(play.is_on() && play.menu().level == Level::Easy && play.sim().world.level(1) == Level::Easy);
+                play.app.world_mut().resource_mut::<Menu>().first_flight();
+                play.wait(15);
+                assert!(play.is_on() && play.sim().lesson().is_some());
+            } else {
+                assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
+            }
+        }
     }
 
     #[test]

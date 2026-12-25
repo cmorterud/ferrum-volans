@@ -175,3 +175,45 @@ fn a_copy_of_a_range_is_the_same_range() {
     let duel = World::with_loadouts(Place::Colony.arena(), world.tuning, &[Loadout::default(); 2]);
     assert!(!duel.rewards_nerve() && !duel.commits());
 }
+
+#[test]
+fn an_open_place_is_ahead_and_a_target_can_be_sent_away_and_brought_there() {
+    let mut open = 0;
+    for place in Place::ALL {
+        let (mut world, mut bot) = range(place, [Loadout::default(); 2], Target::Stands);
+        for far in [120, 460] {
+            let at = world.open_place(Fp::from_num(far));
+            open += usize::from(at.is_some());
+            let Some(at) = at else { continue };
+            let way = (at - world.mechs[0].position).flat();
+            let gap = way.length().to_num::<f32>() / far as f32;
+            assert!((0.55..1.3).contains(&gap), "{place:?}: {gap} of {far} m");
+        }
+        world.send_target_away();
+        for _ in 0..900 {
+            step(&mut world, &mut bot, Input::default());
+            assert!(!world.mechs[1].alive());
+            // Whoever needs it to stay away says so in every tick.
+            world.send_target_away();
+        }
+        assert!(world.target_is_away());
+        let Some(at) = world.open_place(Fp::from_num(120)) else { continue };
+        world.mechs[1].kills = 2;
+        world.bring_target(at);
+        assert!(world.mechs[1].alive() && !world.target_is_away() && world.mechs[1].kills == 2);
+        assert!(world.events.iter().any(|event| (event.mech, event.kind) == (1, EventKind::Respawned)));
+        (0..240).for_each(|_| drop(step(&mut world, &mut bot, Input::default())));
+        let target = &world.mechs[1];
+        assert!(target.alive() && (target.position - at).flat().length() < 20, "{place:?}: it comes down there");
+    }
+    assert!(open > Place::ALL.len(), "most places have one: {open}");
+    // The colony, where the first flight is, has both.
+    let (world, _) = range(Place::Colony, [Loadout::default(); 2], Target::Stands);
+    assert!([170, 460].iter().all(|far| world.open_place(Fp::from_num(*far)).is_some()));
+
+    let mut duel = World::with_loadouts(Place::Colony.arena(), Tuning::default(), &[Loadout::default(); 2]);
+    let before = duel.checksum();
+    duel.send_target_away();
+    duel.bring_target(duel.arena.spawns[0].0);
+    assert!(duel.checksum() == before && !duel.target_is_away(), "nobody is moved about in a real fight");
+}

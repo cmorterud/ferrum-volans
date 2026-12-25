@@ -234,8 +234,7 @@ pub fn plugin(app: &mut App) {
         let options = app.world().resource::<Options>();
         let steps = match options.flight {
             Some((place, fight)) => {
-                // Without the list of keys over it.
-                let mut steps = vec![Ready, Press(KeyCode::F1), Rest(0.5), Go(place, fight), Begun, Rest(2.6), Shot("arrived")];
+                let mut steps = vec![Ready, Go(place, fight), Begun, Rest(2.6), Shot("arrived")];
                 if fight == Fight::Lesson {
                     // And how it ends, for whoever skips all of it.
                     steps.extend([Press(Escape), Rest(1.0), Shot("lesson-pause"), Press(Escape), Rest(1.0)]);

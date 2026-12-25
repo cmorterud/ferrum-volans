@@ -65,7 +65,8 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
 | Near misses and speed, on and off | F3 | |
 | Sound on and off, volume | M, - and = | |
-| Full screen, vsync, hide the keys | F11, F7, F1 | |
+| Full screen, vsync | F11, F7 | |
+| All the keys and the frame times, on and off | F1 | |
 
 The afterburner goes where you look, up included, and steers slowly. A dash breaks out of
 it, and pulling back brakes hard.
@@ -121,7 +122,7 @@ The line you glide along is easy to lead a shot on.
 
 **Heat** builds up in the engines with every dash and launch, and goes while they rest: slowly in a cruise, fast in a glide.
 From 60 % on they **run hot**: the flame turns pale, and dashes and launches are 15 % faster. A dash into a launch gets them
-there. It never harms them. The thin bar under the energy shows it.
+there. It never harms them.
 
 **Mind your exhaust**, and everybody else's. A launch throws back whoever of the other side is up to 55 m behind it and hurts about
 as much as a bolt from the laser cannon. The start of a dash shoves whoever is within half of that, and the flames after them burn.
@@ -131,6 +132,10 @@ Cruising costs nothing and leaves the aim steady. The afterburner is the fastest
 it takes time to charge and hardly turns.
 
 ## Fight
+
+The screen says little on purpose. A word means that you have to do something now, such as `DODGE`, or that a key won't do what it should,
+such as `OUT OF ENERGY`. What your mech does you see and hear on the mech itself. A mark at the side of the view points at an
+enemy who is out of sight: amber means that a heavy gun there glows for you, and red that its shot is about to hit.
 
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
 lead it by themselves, and missiles home on it. With no lock, shots go to the middle of the view.
@@ -211,11 +216,11 @@ it that way. With it off, a fight plays exactly as it did before there was any o
 
 - **Near misses** fill your nerve, the bracket to the right of the middle. A shot, a beam or a missile counts once, if
   it goes by within 15 m of your armor while you move. A graze counts for most, and so does what would have hurt most.
-- When it is full, the bracket beats, `V` lights up beside it, and embers rise off your mech. V spends all of it on a
+- When it is full, the bracket beats for a moment, `V` lights up beside it, and embers rise off your mech. V spends all of it on a
   **reprisal**: after a third of a second 24 spears open like wings and go for what you are locked on, or share
   themselves out over a crowd. The bot can do the same. Embers on it mean that it is ready, and `REPRISAL: DODGE` that it is coming.
-- **Speed** is the bracket to the left. The faster you fly when you fire, the harder it hits: 20% more at boost speed, up to
-  60% on an afterburner. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
+- **Speed** makes shots harder. The faster you fly when you fire, the harder it hits: 20% more at boost speed, up to
+  60% on an afterburner, where a bracket to the left of the middle shows how much. Such shots trail fire. A dash dodges, and so it can fill your nerve, but it
   breaks the momentum. So dash to fill up, straighten out, and strike.
 - **Ramming** a full mech on an afterburner staggers both, and costs it far more than you. A light one is wrecked.
 - With the [firebrand](#the-firebrand) out, near misses also cool the blade, and a reprisal waits until the guns are back.
@@ -737,6 +742,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   mech bends and turns its arms to do so is only drawn: `mech-art/src/aim.rs` works it out from the place that `World::points_at` gives.
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
+- Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
+  a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
+  mission are in `mission.rs`, and a reminder of a forgotten weapon in `arms.rs`.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only

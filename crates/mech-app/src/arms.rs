@@ -7,6 +7,7 @@ use crate::controls::Controls;
 use crate::hud::small;
 use crate::sim::{PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
+use crate::words::{self, Words};
 use bevy::prelude::*;
 use mech_sim::{CHEST, CoreKind, Slot, Stance, TICKS_PER_SECOND, Weapon};
 
@@ -347,7 +348,7 @@ enum Piece {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, build).add_systems(Update, show.in_set(Draw::Hud));
+    app.add_systems(Startup, build).add_systems(Update, show.after(words::decide).in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
@@ -410,7 +411,7 @@ fn show(
     sim: Res<Sim>,
     controls: Res<Controls>,
     bindings: Res<Bindings>,
-    view: Res<ViewTuning>,
+    (view, words): (Res<ViewTuning>, Res<Words>),
     mut pieces: Query<(
         &Piece,
         Option<&mut Node>,
@@ -433,8 +434,8 @@ fn show(
     if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
         *forgotten = default();
     }
-    // One thing at a time: a reprisal that waits to be let go is worth more than any of these.
-    let patience = if sim.player().nerve_ready() { 0.0 } else { view.weapon_hints };
+    // One thing at a time: a reprisal that waits to be let go is worth more than any of these, and so is a warning.
+    let patience = if sim.player().nerve_ready() || !words.quiet() { 0.0 } else { view.weapon_hints };
     forgotten.pass(&entries, seconds, patience);
     let word = forgotten.word.and_then(|(at, _)| entries[at]);
     for (piece, node, text, ink, fill, edge) in &mut pieces {

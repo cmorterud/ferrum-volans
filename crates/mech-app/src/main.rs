@@ -86,6 +86,7 @@ mod tempest;
 mod tour;
 mod view_tuning;
 mod voyage;
+mod words;
 mod wrecks;
 
 use bevy::prelude::*;
@@ -407,7 +408,7 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
+            (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,

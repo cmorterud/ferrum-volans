@@ -1,5 +1,7 @@
 //! What a pilot sees of their nerve and their speed (`mech_sim::nerve`): two brackets round the middle, the right
-//! one for what near misses have filled, the left one for what speed adds to every shot. And the switch for it all.
+//! one for what near misses have filled, the left one for what speed adds to every shot. That one is only there in a
+//! launch, when it is much: every boost adds a little, and what is always there tells nobody anything. And the switch
+//! for it all.
 
 use crate::Draw;
 use crate::bindings::{Act, Bindings};
@@ -19,6 +21,11 @@ const REACH: f32 = 0.62;
 /// Seconds that a near miss flashes, and that what the switch did stays on the screen.
 const FLASH: f32 = 0.35;
 const SAYS: f32 = 2.2;
+/// The share of the most that speed adds from which on it is shown, and from which on in full.
+const MUCH: [f32; 2] = [0.45, 0.6];
+/// Seconds that a full nerve calls for attention, and that it then takes to settle.
+const CALLS: f32 = 2.5;
+const SETTLES: f32 = 0.8;
 
 /// No other readout has this color.
 const NERVE: Color = Color::srgb(1.0, 0.38, 0.8);
@@ -199,7 +206,15 @@ fn show(
     sim: Res<Sim>,
     feedback: Res<Feedback>,
     mut all: Single<&mut Visibility, (With<Readouts>, Without<Piece>)>,
-    mut pieces: Query<(&Piece, &mut UiTransform, Option<&mut BackgroundColor>, Option<&mut Text>, &mut Visibility)>,
+    mut pieces: Query<(
+        &Piece,
+        &mut UiTransform,
+        Option<&mut BackgroundColor>,
+        Option<&mut Outline>,
+        Option<&mut Text>,
+        &mut Visibility,
+    )>,
+    mut full: Local<f32>,
 ) {
     let mech = sim.player();
     let tuning = &sim.world.tuning;
@@ -214,10 +229,15 @@ fn show(
     }
     let (charge, momentum) = (mech.nerve.charge.to_num::<f32>(), mech.nerve.momentum.to_num::<f32>());
     let ready = mech.nerve_ready();
-    let beat = 0.5 + 0.5 * (time.elapsed_secs() * 9.0).sin();
+    *full = if ready { *full + time.delta_secs() } else { 0.0 };
+    // It may be kept for minutes, and then it only glows.
+    let calls = 1.0 - ((*full - CALLS) / SETTLES).clamp(0.0, 1.0);
+    let beat = 0.5 + 0.5 * calls * (time.elapsed_secs() * 9.0).sin();
+    // A blade gets nothing for its speed.
+    let much = if mech.blade.open() { 0.0 } else { ((momentum - MUCH[0]) / (MUCH[1] - MUCH[0])).clamp(0.0, 1.0) };
     let flash = feedback.flash / FLASH * (0.45 + 0.55 * feedback.close);
     let lit = |piece: usize, share: f32| ((share * PIECES as f32) - piece as f32).clamp(0.0, 1.0);
-    for (piece, mut transform, color, text, mut visibility) in &mut pieces {
+    for (piece, mut transform, color, edge, text, mut visibility) in &mut pieces {
         match *piece {
             Piece::Nerve(index) => {
                 let part = lit(index, charge);
@@ -232,21 +252,23 @@ fn show(
             }
             Piece::Speed(index) => {
                 let bright = SPEED.mix(&Color::WHITE, 0.55 * momentum * momentum).with_alpha(0.6 + 0.4 * momentum);
-                if let Some(mut color) = color {
-                    color.set_if_neq(BackgroundColor(EMPTY.mix(&bright, lit(index, momentum))));
+                let shown = EMPTY.mix(&bright, lit(index, momentum));
+                if let (Some(mut color), Some(mut edge)) = (color, edge) {
+                    color.set_if_neq(BackgroundColor(shown.with_alpha(shown.alpha() * much)));
+                    let faded = EDGE.with_alpha(EDGE.alpha() * much);
+                    if edge.color != faded {
+                        edge.color = faded;
+                    }
                 }
+                visibility.set_if_neq(if much > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
             }
             Piece::NerveName | Piece::Bonus => {
                 let words = match piece {
                     Piece::NerveName if mech.striking() => String::new(),
                     Piece::NerveName => "NERVE".into(),
-                    // In fives, so that it can be read and isn't laid out again each frame.
-                    // The blade has a bonus of its own.
-                    _ if mech.blade.open() => "SPEED".into(),
-                    _ => {
-                        let more = (momentum * tuning.momentum_most.to_num::<f32>() / 5.0).round() * 5.0;
-                        if more < 5.0 { "SPEED".into() } else { format!("+{more:.0}% DAMAGE") }
-                    }
+                    _ if much == 0.0 => String::new(),
+                    // In tens, so that it can be read and isn't laid out again each frame.
+                    _ => format!("+{:.0}% DAMAGE", (momentum * tuning.momentum_most.to_num::<f32>() / 10.0).round() * 10.0),
                 };
                 if let Some(mut text) = text {
                     text.set_if_neq(Text(words));

@@ -38,6 +38,9 @@ const FAR: Fp = fp_int(460);
 const COMES: Fp = fp_int(120);
 /// Whoever is nearer than this has no room for a move.
 const ROOM: Fp = fp_int(70);
+/// Metres from the ground to the middle of a light, and from there to its ring.
+const HIGH: f32 = 26.0;
+const WIDE: f32 = 22.0;
 /// How near to a light is through it, in metres.
 const THROUGH: f32 = 30.0;
 /// Ticks that a dash and a climb have to be held for, and how full a launch has to be.
@@ -282,7 +285,11 @@ impl Lesson {
         let mech = &world.mechs[PLAYER];
         let own = || world.events.iter().filter(|event| event.mech == PLAYER).map(|event| event.kind);
         let any = |is: &dyn Fn(EventKind) -> bool| own().any(is);
-        if self.light.is_some_and(|(at, _)| vec3(at).distance(vec3(mech.position)) < THROUGH) {
+        let through = |at: Vec3Fp| {
+            let gap = vec3(mech.middle()) - vec3(at);
+            gap.xz().length() < THROUGH && gap.y < HIGH + WIDE + 12.0
+        };
+        if self.light.is_some_and(|(at, _)| through(at)) {
             self.light = None;
             self.done[1] |= doing == Move::Skate;
         }
@@ -319,6 +326,7 @@ impl Lesson {
             }
             Move::Fire => {
                 done[0] |= mech.locked;
+                self.hint = mech.blade.open().then_some("Put the firebrand away first.");
                 for (index, slot) in GUNS.into_iter().enumerate() {
                     let (was, is) = (self.weapons[slot.mount()], mech.weapons[slot.mount()]);
                     let goes = is.wait > was.wait || is.left > was.left || is.windup > was.windup;
@@ -468,9 +476,6 @@ fn look_toward(yaw: u16, pitch: i16, way: Option<Vec3>) -> Input {
 
 /// The light to fly to: a ring that stands across the way there, and a beam over it that shows from afar.
 pub fn draw(sim: &Sim, part: f32, view: &Transform, glow: &mut Quads) {
-    /// Metres from the ground to the middle of it, and from there to the ring.
-    const HIGH: f32 = 26.0;
-    const WIDE: f32 = 22.0;
     const LIGHT: Vec3 = Vec3::new(2.4, 1.05, 0.25);
     let Some((at, from)) = sim.lesson().and_then(|lesson| lesson.light) else { return };
     let (foot, from) = (vec3(at), vec3(from));
@@ -664,11 +669,13 @@ fn show(
             Piece::Does(at) if at < asks.len() => (asks[at].does.clone(), look(at).2),
             Piece::Key(_) | Piece::Does(_) => continue,
             Piece::Skip => {
-                let how = match hands {
-                    Some(bindings) => bindings.label(Act::NextPlace).unwrap_or("ESC"),
-                    None => "START",
+                // Without a key for it, the pause has it.
+                let how = match hands.map(|bindings| bindings.label(Act::NextPlace)) {
+                    Some(Some(key)) => format!("{key}  skip this move"),
+                    Some(None) => "ESC  pause, and skip".into(),
+                    None => "START  pause, and skip".into(),
                 };
-                (format!("{how}  skip this move"), FAINT.with_alpha(0.6))
+                (how, FAINT.with_alpha(0.6))
             }
         };
         if text.0 != words {
@@ -713,7 +720,7 @@ fn mark(
     let (mut place, mut visibility) = mark.into_inner();
     let (camera, view, projection) = *camera;
     let lesson = sim.lesson().filter(|lesson| lesson.now().is_some());
-    let light = lesson.and_then(|lesson| lesson.light).map(|(at, _)| vec3(at) + Vec3::Y * 26.0);
+    let light = lesson.and_then(|lesson| lesson.light).map(|(at, _)| vec3(at) + Vec3::Y * HIGH);
     let there = lesson.is_some() && sim.world.mechs[RIVAL].alive();
     let goal = light.or_else(|| shown.0.get(RIVAL).filter(|_| there).map(|target| target.position + Vec3::Y * 12.0));
     let (Some(goal), Some(size), Projection::Perspective(lens)) = (goal, camera.logical_viewport_size(), projection) else {

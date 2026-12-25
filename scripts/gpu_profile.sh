@@ -238,6 +238,12 @@ if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--breaks* ]]; then
   play branch "$out/arena-breaks-1" --no-vsync --autotest 60 --breaks \
     || echo "::warning::The run with falling buildings ended with a failure; see arena-breaks-1/log.txt."
 fi
+# Mechs that grab each other, and drag each other through containers and buildings.
+if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--grab* ]]; then
+  echo "Branch, grabs"
+  play branch "$out/arena-grab-1" --no-vsync --autotest 115 --grab --level easy \
+    || echo "::warning::The run in which mechs grab each other ended with a failure; see arena-grab-1/log.txt."
+fi
 # Masts and containers cut down with the blade one after another.
 if [[ "$("$(realpath "$branch")" --help 2>&1 || true)" == *--hews* ]]; then
   echo "Branch, scenery cut with the blade"

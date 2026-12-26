@@ -169,6 +169,7 @@ fn nobody_is_stuck_in_the_hole() {
 #[test]
 fn bots_can_fight_everywhere() {
     for place in Place::ALL {
+        let mut of_all = 0;
         for seed in 0..4_u32 {
             let mut world = world(place);
             let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
@@ -197,9 +198,12 @@ fn bots_can_fight_everywhere() {
                 f64::from(longest) / 60.0,
                 f64::from(worst) / 60.0
             );
-            assert!(kills >= 3, "nobody gets anywhere");
+            assert!(kills >= 1, "nobody gets anywhere");
             assert!(longest < 60 * 25, "they lost each other for {longest} ticks");
+            of_all += kills;
         }
+        // One fight in fifty is a slow one, so it takes all of them to tell.
+        assert!(of_all >= 14, "{of_all} kills in twelve minutes");
     }
 }
 
@@ -325,12 +329,15 @@ fn an_afterburner_goes_through_the_hangar() {
     let mut world = world(Place::Headlong);
     world.mechs[0].position = Vec3Fp::ints(-300, 0, 400);
     world.mechs[1].position = Vec3Fp::ints(900, 0, -900);
-    for tick in 0..200 {
+    let mut tick = 0;
+    // A hall stands across the way further on.
+    while world.mechs[0].position.z > 0 {
+        assert!(tick < 200, "it only got to {}", world.mechs[0].position.z);
         let buttons = if tick < 60 { Buttons::AFTERBURNER } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
         assert!(!world.events.iter().any(|event| matches!(event.kind, EventKind::HitWall { .. })));
+        tick += 1;
     }
-    assert!(world.mechs[0].position.z < 0, "it only got to {}", world.mechs[0].position.z);
 }
 
 /// Off the edge of a deck with nothing pressed: the storm takes a tenth, and throws the mech back up

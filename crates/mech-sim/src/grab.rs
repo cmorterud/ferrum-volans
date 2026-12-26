@@ -175,7 +175,7 @@ impl Mech {
 
 /// How fast and how readily a mech with another in its hands flies.
 pub(crate) fn burdened(own: &Tuning, game: &Tuning) -> Tuning {
-    Tuning { burn_speed: game.grab_speed, burn_turn: game.grab_turn, burn_weakest: fp_int(100), heat_push: Fp::ZERO, ..*own }
+    Tuning { burn_speed: game.grab_speed, burn_turn: game.grab_turn, heat_push: Fp::ZERO, ..*own }
 }
 
 /// Numbers with which a body that is pushed along goes through whatever breaks.
@@ -549,7 +549,9 @@ impl World {
         }
         let (all, done) = (velocity.per_tick().flat(), (self.mechs[victim].position - was).flat());
         let lacks = all - done;
-        let hard = lacks.length() > (all.length() * 2 / 5).max(Fp::lit("0.8"));
+        // It may have gone most of its way before it met the wall, so what became of its speed counts as well.
+        let lost = (velocity - going).per_tick().flat();
+        let hard = lacks.length().max(lost.length()) > (all.length() * 2 / 5).max(Fp::lit("0.8"));
         if !hard {
             self.mechs[victim].grab.scrapes |= lacks.length() > Fp::lit("0.3");
             return met;

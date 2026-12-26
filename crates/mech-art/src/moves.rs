@@ -179,6 +179,59 @@ impl Spray {
         }
     }
 
+    /// A full launch goes faster than the air can make room for: a cone of pressed vapor snaps open round the mech, and is
+    /// left behind. No fire in it, so that it doesn't hide where the mech goes.
+    pub fn tear(&mut self, m: &Mech, fx: &mut Fx, way: Vec3, power: f32) {
+        let middle = m.at + Vec3::Y * 9.0;
+        // How far ahead of the mech each ring of it stands, how wide it gets, and how long it takes to.
+        for (ahead, wide, life, hide) in [(0.0, 36.0, 0.42, 0.26), (-18.0, 78.0, 0.66, 0.2)] {
+            fx.puff(Puff {
+                velocity: way,
+                hide: hide * power,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Ring, middle + way * ahead, life, Vec2::new(5.0, wide), Vec3::splat(1.15) * power)
+            });
+        }
+        let (side, up) = way.any_orthonormal_pair();
+        for i in 0..18 {
+            let a = i as f32 * TAU / 18.0;
+            let out = side * a.cos() + up * a.sin();
+            let life = self.dice.range(0.3, 0.6);
+            fx.puff(Puff {
+                velocity: out * self.dice.range(45.0, 80.0) + way * self.velocity.length() * 0.35,
+                drag: 3.0,
+                hide: 0.2 * power,
+                seed: self.dice.unit(),
+                ..self.puff(Kind::Smoke, middle + out * 7.0 - way * 4.0, life, Vec2::new(1.5, 7.0), Vec3::splat(1.0))
+            });
+        }
+    }
+
+    /// One step of a full launch low over the ground: what lies there is torn up on both sides behind it.
+    pub fn drag_along(&mut self, m: &Mech, fx: &mut Fx, power: f32) {
+        if !self.near_floor(m, 16.0) {
+            return;
+        }
+        let ahead = self.velocity.with_y(0.0).normalize_or_zero();
+        let out = Vec3::new(-ahead.z, 0.0, ahead.x);
+        let gone = self.velocity.length() * STEP;
+        for side in [-1.0, 1.0] {
+            let at = m.at.with_y(self.floor + 1.0) - ahead * self.dice.range(4.0, 4.0 + gone) + out * side * 4.0;
+            let life = self.dice.range(0.5, 1.0);
+            let size = Vec2::new(1.6, self.dice.range(5.0, 9.0));
+            fx.puff(loosened(
+                self.wet,
+                Puff {
+                    velocity: out * side * self.dice.range(24.0, 52.0) + ahead * 30.0 + Vec3::Y * self.dice.range(4.0, 16.0),
+                    drag: 2.2,
+                    hide: 0.4 * power,
+                    seed: self.dice.unit(),
+                    ..self.puff(Kind::Smoke, at, life, size, DUST)
+                },
+            ));
+        }
+    }
+
     /// The start of a dash: every nozzle that points the right way kicks, and what it blows goes the way that nozzle
     /// points. With less `power` it is the smaller one of a dash that turns back. [`Spray::engines`] draws the jets.
     pub fn dodge(&mut self, m: &Mech, fx: &mut Fx, way: Vec3, power: f32) {

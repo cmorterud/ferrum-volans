@@ -419,7 +419,13 @@ fn hold(
             EventKind::Jumped => pose.squat.speed -= 9.0 * view.squat,
             EventKind::Vaulted => pose.squat.speed -= 6.0 * view.squat,
             // The engines go before the body does: it whips back, then catches up.
-            EventKind::Afterburner { .. } | EventKind::WellTimed => pose.lean_forward.speed -= 5.0 * view.lean,
+            // The harder they go, the further.
+            EventKind::Afterburner { charge } => {
+                let hard = charge.to_num::<f32>().powi(2);
+                pose.lean_forward.speed -= (4.4 + 3.6 * hard) * view.lean;
+                pose.squat.speed -= 6.0 * hard * view.squat;
+            }
+            EventKind::WellTimed => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::QuickBoost { .. } => {
                 pose.lean_forward.speed += quick.z * 3.0 * view.lean;
                 pose.lean_right.speed -= quick.x * 3.0 * view.lean;

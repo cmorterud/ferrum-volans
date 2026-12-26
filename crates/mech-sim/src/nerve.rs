@@ -312,7 +312,7 @@ impl World {
         if ahead(by) < BOOSTING || self.mechs[by].nerve.dashed || cuts || self.is_harmless(by) {
             return;
         }
-        let share = (closing / self.tuning.burn_speed.max(Fp::ONE)).min(Fp::ONE);
+        let share = (closing / mul(self.tuning.burn_speed, Fp::lit("0.85")).max(Fp::ONE)).min(Fp::ONE);
         let damage = mul(self.tuning.ram_damage, share);
         let at = (self.mechs[by].middle() + self.mechs[victim].middle()).scaled(Fp::lit("0.5"));
         self.tell(by, EventKind::Rammed { other: victim, at, speed: closing });
@@ -328,7 +328,7 @@ impl World {
 
 /// The momentum that a mech which keeps this speed has.
 fn momentum_at(speed: Fp, game: &Tuning) -> Fp {
-    let (walk, boost, burn) = (game.walk_speed, game.boost_speed, mul(game.burn_speed, Fp::lit("0.8")));
+    let (walk, boost, burn) = (game.walk_speed, game.boost_speed, mul(game.burn_speed, Fp::lit("0.68")));
     if speed <= boost {
         mul(BOOSTING, ((speed - walk) / (boost - walk).max(Fp::ONE)).clamp(Fp::ZERO, Fp::ONE))
     } else {

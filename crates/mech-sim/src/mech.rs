@@ -706,6 +706,11 @@ impl Mech {
         }
     }
 
+    /// How hard one throws it round. Harder out of a full launch, or that would hardly be over when the burst is.
+    pub(crate) fn quick_kick(&self, tuning: &Tuning) -> Fp {
+        tuning.quick_accel.max(self.velocity.length() * 16)
+    }
+
     /// Starts one on a press, and fires it once its wind-up is over.
     /// `push` is the way it is told to fly, if it does.
     fn quick_boost(
@@ -819,10 +824,40 @@ impl Mech {
         self.spend(cost, tuning, event);
     }
 
-    /// What share of a full launch this charge is worth.
+    /// What share of a full launch's time this charge burns.
     fn burn_strength(&self, tuning: &Tuning) -> Fp {
         let weakest = tuning.burn_weakest / 100;
         weakest + mul(Fp::ONE - weakest, self.charge)
+    }
+
+    /// How far it was wound up past what a tap has, squared: the last bit of a charge is worth the most.
+    pub fn full_wind(&self, tuning: &Tuning) -> Fp {
+        let least = tuning.burn_least_charge / 100;
+        let share = ((self.charge - least) / (Fp::ONE - least).max(Fp::DELTA)).clamp(Fp::ZERO, Fp::ONE);
+        mul(share, share)
+    }
+
+    /// How much of the surge that a full charge kicks off with there is right now, from 0 to 1. A tap never has any.
+    pub fn surge(&self, tuning: &Tuning) -> Fp {
+        /// Up to this share of its burn left, all of it is there. Then it goes.
+        const WHOLE: Fp = Fp::lit("0.6");
+        // Tanks keep it burning for as long as they last, and nothing surges that long.
+        if tuning.dash_holds == 0 || self.burn_ticks == 0 || self.fed() || self.grab.busy() {
+            return Fp::ZERO;
+        }
+        let whole = ticks(mul(tuning.burn_time, self.burn_strength(tuning))).max(1);
+        let left = (Fp::from_num(self.burn_ticks) / Fp::from_num(whole) / WHOLE).min(Fp::ONE);
+        mul(self.full_wind(tuning), left)
+    }
+
+    /// How fast a launch with this charge is, this far into its burn.
+    pub(crate) fn launch_speed(&self, tuning: &Tuning) -> Fp {
+        if tuning.dash_holds == 0 {
+            return mul(tuning.burn_speed, self.burn_strength(tuning));
+        }
+        let tap = tuning.burn_tap / 100;
+        let steady = mul(tuning.burn_speed, tap + mul(Fp::ONE - tap, self.full_wind(tuning)));
+        mul(steady, Fp::ONE + mul(tuning.burn_surge / 100, self.surge(tuning)))
     }
 
     /// Flies where it was launched, turning slowly to the aim. Up and down count too.
@@ -847,7 +882,7 @@ impl Mech {
             self.burn_ticks = 0;
             self.coasting = false;
         }
-        let mut speed = mul(tuning.burn_speed, self.burn_strength(tuning));
+        let mut speed = self.launch_speed(tuning);
         let (level, rise) = cos_sin(self.burn_pitch as u16);
         let mut step = per_tick(tuning.burn_accel);
         if self.burst_ticks > 0 {
@@ -911,7 +946,7 @@ impl Mech {
             }
             self.grounded &= self.quick_rise <= 0;
             let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
-            let next = heading.approach(self.quick_direction.scaled(speed), per_tick(tuning.quick_accel));
+            let next = heading.approach(self.quick_direction.scaled(speed), per_tick(self.quick_kick(tuning)));
             self.velocity = self.velocity.with_flat(next);
             return;
         }
@@ -955,7 +990,8 @@ impl Mech {
         self.coasting &= extra;
         let braking = stick == Vec2Fp::ZERO || speed > top;
         let mut rate = if extra {
-            if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake }
+            // The faster it still is, the harder it digs in to stop, or a full launch would hardly be over in time.
+            if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake.max((speed - fp_int(150)) * 5) }
         } else if self.braced() {
             tuning.burn_brace_brake
         } else if braking {
@@ -1023,7 +1059,7 @@ impl Mech {
             // A quick boost goes its way: a level one stops a fall or a climb for as long as it burns.
             let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
             self.flung |= self.quick_rise != 0;
-            approach(vertical, mul(self.quick_rise, speed), per_tick(tuning.quick_accel))
+            approach(vertical, mul(self.quick_rise, speed), per_tick(self.quick_kick(tuning)))
         } else if self.climbs() {
             self.climb(vertical, tuning, event)
         } else if self.hovering {

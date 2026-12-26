@@ -396,6 +396,7 @@ impl World {
         };
         let at = middle + Vec3Fp::ZERO.with_flat(flat.scaled(ahead));
         self.blast_props(at, wide, swing.damage * 2, index, None);
+        self.cut_landmarks(index, flat, swing.reach);
         if stroke == Stroke::Sweep {
             let ahead = |to: Vec3Fp| to.y.abs() < fp_int(16) && to.flat().normalized().dot(flat) >= SWEEPS;
             self.sweep_away(middle, swing.reach, side, ahead);

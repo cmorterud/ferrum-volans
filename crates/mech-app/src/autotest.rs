@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_sim::math::yaw_of;
-use mech_sim::{Buttons, EventKind, Fp, Input, Prop, PropKind, Solid, Vec2Fp, Vec3Fp, World, fp_int};
+use mech_sim::{Buttons, EventKind, Fate, Footing, Fp, Input, Prop, PropKind, Solid, Vec2Fp, Vec3Fp, World, fp_int};
 
 /// The script's length in ticks.
 pub const SCRIPT: u32 = 1_200;
@@ -126,6 +126,50 @@ pub fn wreck(world: &World, wreck: &mut Wreck) -> Input {
     // While it watches, it goes round to the side of what falls away from it.
     let (sideways, forward) = if wreck.fell.is_some() { (-127, 0) } else { (part(ahead.dot(right)), part(ahead.dot(on_way))) };
     Input { move_right: sideways, move_forward: forward, yaw, pitch: pitch as i16, buttons }
+}
+
+/// For a run with `--breaks --topples`: goes from one of the great towers and bridges to the next, and brings each down.
+pub fn topple(world: &World, wreck: &mut Wreck) -> Input {
+    /// How far off it stands, and the ticks that it takes over one at most.
+    const FAR: Fp = fp_int(170);
+    // Not to their twins.
+    let marks: Vec<_> = world.arena.landmarks.iter().step_by(2).collect();
+    let mech = &world.mechs[0];
+    let Some(mark) = marks.get(wreck.on) else { return Input { yaw: mech.aim_yaw, ..Input::default() } };
+    let gone = world.wear(wreck.on * 2).footing >= Footing::Falls;
+    match wreck.fell {
+        None if gone => wreck.fell = Some(world.tick),
+        Some(fell) if world.tick > fell + WATCHES => *wreck = Wreck { on: wreck.on + 1, fell: None },
+        _ => {}
+    }
+    // Of a bridge it shoots at a leg, if that has any.
+    let block = if mark.fate == Fate::Drops { mark.blocks.last() } else { mark.blocks.first() }.expect("it is made of something");
+    let foot = block.min.y;
+    let middle = if wreck.fell.is_some() { world.lies(wreck.on * 2) + Vec3Fp::up(fp_int(20)) } else { block.middle() };
+    let aim = if wreck.fell.is_some() { middle } else { Vec3Fp { y: middle.y.min(foot + fp_int(30)), ..middle } };
+    let to = aim - mech.middle();
+    let far = to.flat().length();
+    let pitch = (to.y.to_num::<f32>().atan2(far.to_num())) / std::f32::consts::TAU * 65_536.0;
+    let ahead = if far > FAR + fp_int(20) { 127 } else { -127 * i8::from(far < FAR - fp_int(30)) };
+    // From somewhat above, to see the ground.
+    let low = mech.position.y < foot + fp_int(60);
+    let mut buttons =
+        if low || mech.velocity.length() < 12 && far > FAR + fp_int(40) { Buttons::JUMP } else { Buttons::default() };
+    if wreck.fell.is_none() && far < FAR + fp_int(40) {
+        buttons = buttons.with(Buttons::RIGHT_HAND).with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+    }
+    let right = if wreck.fell.is_some() { 127 } else { 0 };
+    Input { move_right: right, move_forward: ahead, yaw: yaw_of(to.flat()), pitch: pitch as i16, buttons }
+}
+
+/// Where the rival has to be then: on the other side of it, where it will land.
+pub fn stands_under(world: &World, wreck: &Wreck) -> Option<Vec3Fp> {
+    let mark = world.arena.landmarks.get(wreck.on * 2).filter(|_| wreck.fell.is_none())?;
+    let base = &mark.blocks[0];
+    let way = base.middle().flat() - world.mechs[0].position.flat();
+    let near = way.length() < 260 && way.length() > 100;
+    let out = if mark.fate == Fate::Drops { Fp::ZERO } else { mark.height() * 3 / 5 };
+    near.then(|| Vec3Fp::up(base.min.y).with_flat(base.middle().flat() + way.normalized().scaled(out)))
 }
 
 /// For a run with `--hews`: goes from one thing that a blade cuts to the next, the largest and masts above all, and cuts it down.

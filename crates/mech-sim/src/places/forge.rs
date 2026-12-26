@@ -203,4 +203,6 @@ pub(crate) fn forge() -> Arena {
         .in_place(Place::Forge)
         .with_melts(melts)
         .with_props(props::both_sides(STACKS, LOOSE))
+        // The chimneys, and the runners over the channels.
+        .with_landmarks(&[(284, 362, 0), (-540, 200, 0), (-560, 480, 0), (640, 420, 0)], &[(60, 180, 42), (500, 260, 42)])
 }

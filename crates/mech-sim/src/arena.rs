@@ -10,6 +10,7 @@ use crate::props::{self, Prop, PropState};
 use crate::space::Space;
 use crate::storm::Storm;
 use crate::surge::Surge;
+use crate::topple::Landmark;
 use crate::vents::Vent;
 
 /// A block nothing passes through.
@@ -293,6 +294,10 @@ pub struct Arena {
     pub hulks: Vec<Hulk>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
     props: Vec<Prop>,
+    /// The great things that can be brought down, as they stood when the fight began.
+    pub landmarks: Vec<Landmark>,
+    /// Blocks that no hole is blasted into.
+    pub(crate) firm: Vec<Solid>,
     /// Each side's starting place and the way it faces.
     pub spawns: [(Vec3Fp, u16); 2],
     grid: Grid,
@@ -379,6 +384,8 @@ impl Arena {
             space: None,
             hulks: Vec::new(),
             props: Vec::new(),
+            landmarks: Vec::new(),
+            firm: Vec::new(),
             spawns,
             grid,
         }
@@ -457,6 +464,23 @@ impl Arena {
         Self { solids, ..self }.with_props(props)
     }
 
+    /// The same arena without these blocks, and with these in it that nothing breaks.
+    pub(crate) fn with_changed(mut self, gone: &[Solid], new: &[Solid], ice: bool) -> Self {
+        let (metal, frozen) = self.solids.split_at(self.first_ice);
+        let kept = |solids: &[Solid]| solids.iter().filter(|solid| !gone.contains(solid)).copied().collect::<Vec<_>>();
+        let (mut metal, mut frozen) = (kept(metal), kept(frozen));
+        if ice {
+            frozen.extend(new)
+        } else {
+            metal.extend(new)
+        }
+        self.firm.extend(new);
+        self.first_ice = metal.len();
+        metal.extend(frozen);
+        let props = std::mem::take(&mut self.props);
+        Self { solids: metal, ..self }.with_props(props)
+    }
+
     pub fn props(&self) -> &[Prop] {
         &self.props
     }
@@ -529,7 +553,9 @@ impl Arena {
         let mut solids = NEAR_SIDE.to_vec();
         solids.extend(NEAR_SIDE.iter().map(Solid::across_the_middle));
         let spawns = [(Vec3Fp::ints(0, 0, 440), 0), (Vec3Fp::ints(0, 0, -440), 0x8000)];
-        Self::new(fp_int(1000), fp_int(450), solids, spawns).with_props(props::colony())
+        Self::new(fp_int(1000), fp_int(450), solids, spawns)
+            .with_props(props::colony())
+            .with_landmarks(&[(110, 40, 0), (170, 640, 0), (-540, 520, 0)], &[(-240, 150, 42), (0, 560, 80)])
     }
 
     /// A bare floor, for tests and measurements.

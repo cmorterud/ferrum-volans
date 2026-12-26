@@ -69,6 +69,33 @@ impl Dust {
         }
     }
 
+    /// The same of something as large as a tower, `half` as wide each way: a wall of dust goes out from under both of its sides and
+    /// its end, and what stands over it for a while hides where it lies.
+    pub fn flatten(&mut self, fx: &mut Fx, from: Vec3, to: Vec3, half: f32) {
+        let along = (to - from).normalize_or(Vec3::X);
+        let side = along.cross(Vec3::Y);
+        let count = (from.distance(to) / 7.0).clamp(10.0, 26.0) as u32;
+        for index in 0..count {
+            let share = (index as f32 + self.dice.unit()) / count as f32;
+            let at = from.lerp(to, share) + Vec3::Y * 4.0;
+            // Its top comes down faster than its foot.
+            let hard = 0.45 + 0.55 * share;
+            for way in [side, -side] {
+                let fast = way * self.dice.range(70.0, 125.0) * hard + along * 24.0 * share + self.dice.ball() * 10.0;
+                let fast = fast.with_y(self.dice.range(3.0, 12.0));
+                self.puff(fx, at + way * half, fast, Vec2::new(14.0, 50.0), 3.2, 1.3);
+            }
+            let up = self.dice.ball() * 16.0 + Vec3::Y * self.dice.range(14.0, 46.0) * hard;
+            let aside = side * half * self.dice.range(-0.8, 0.8);
+            self.puff(fx, at + aside, up, Vec2::new(20.0, 62.0), 4.8, 1.0);
+        }
+        for index in 0..8 {
+            let out = along + side * (index as f32 / 3.5 - 1.0);
+            let fast = (out * self.dice.range(60.0, 110.0)).with_y(self.dice.range(4.0, 14.0));
+            self.puff(fx, to + out * 4.0 + Vec3::Y * 4.0, fast, Vec2::new(14.0, 48.0), 3.2, 1.3);
+        }
+    }
+
     /// A wall of dust that shoots out along both sides of a box that has just landed, and what stands over it for a while.
     pub fn slam(&mut self, fx: &mut Fx, min: Vec3, max: Vec3) {
         let size = (max - min).with_y(0.0);

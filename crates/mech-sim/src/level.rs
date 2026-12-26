@@ -38,6 +38,8 @@ pub(crate) struct Habits {
     /// Percent of its launches that are for grabbing somebody, and of the rings on it that it gets out by.
     pub grabs: u16,
     pub escapes: u16,
+    /// Percent of the times when something great would fall on its enemy that it brings it down.
+    pub topples: u16,
 }
 
 impl Level {
@@ -76,6 +78,7 @@ impl Level {
                 flank: tuning.easy_flank.to_num(),
                 grabs: tuning.easy_grabs.to_num(),
                 escapes: tuning.easy_escapes.to_num(),
+                topples: tuning.easy_topples.to_num(),
             },
             Self::Normal => Habits {
                 aim: tuning.normal_aim,
@@ -91,6 +94,7 @@ impl Level {
                 flank: tuning.normal_flank.to_num(),
                 grabs: tuning.normal_grabs.to_num(),
                 escapes: tuning.normal_escapes.to_num(),
+                topples: tuning.normal_topples.to_num(),
             },
             Self::Hard => Habits {
                 aim: tuning.bot_aim,
@@ -106,6 +110,7 @@ impl Level {
                 flank: tuning.blade_flank.to_num(),
                 grabs: tuning.grab_bot.to_num(),
                 escapes: tuning.grab_escapes.to_num(),
+                topples: tuning.topple_bot.to_num(),
             },
         }
     }

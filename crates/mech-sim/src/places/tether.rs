@@ -191,7 +191,8 @@ pub(crate) fn tether() -> Arena {
     let spawns = [(Vec3Fp::ints(0, 0, 440), 0), (Vec3Fp::ints(0, 0, -440), 0x8000)];
     let mut arena = Arena::new(fp_int(1000), fp_int(450), solids, spawns)
         .in_place(Place::Tether)
-        .with_props(props::both_sides(STACKS, LOOSE));
+        .with_props(props::both_sides(STACKS, LOOSE))
+        .with_landmarks(&[(480, 180, 14)], &[(320, 330, 80), (-640, 420, 80), (640, 600, 80)]);
     (arena.ground, arena.surge) = (Stuff::Water, Some(Surge { first: 1_080 }));
     arena
 }

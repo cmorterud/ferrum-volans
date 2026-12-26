@@ -379,6 +379,29 @@ On the colony the **buildings** break as well. The ground never does.
 - There are at most 60 holes in a fight, and light mechs make none. The section `walls` in [F2](#tune-it) has how much a wall takes
   and how hard a building lands: `wall_armor` and `crush_damage` are the two to begin with.
 
+### Bring it down
+
+A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony, the cloud
+refinery, the star forge, the drum city, the tether and the starship: four on the starship and up to twenty elsewhere, the
+same on either side of the middle. The glacier, the frozen sea, the wreck field, the space drift and the missions have none.
+**Amber corners** of light round the foot and amber lamps on top say which. Aim at one and the lane that it would fall on
+lights up, red if somebody is in it.
+
+- What a full mech fires into any part of one adds up, and great weapons count for the most: two shells, a rail gun's one shot or
+  two seconds of a beam cannon bring a tower down, a laser cannon needs five bolts, and rifles and missiles a while.
+  Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
+- A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
+  nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
+- One stroke of a blade, a great sword or two hammers fells either at once. So does an enemy whom you
+  [drag or throw](#grab-and-drag) into it.
+- It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
+  staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
+  of the lane** to the side. Getting out in the last moment pays nerve.
+- It knocks over the next one, if that stands in its way. What is left lies there for the rest of the fight, as cover.
+
+The section `topple` in [F2](#tune-it) has all of it, and `topple_on` at 0 takes it out. Scripted runs leave it out unless they are
+told `--topples`: `--autotest 60 --topples --arena colony --shots DIR --every 1` shows it.
+
 ## Battles
 
 `cargo run --release -- --battle` skips the menu and starts one. There are three full mechs and fifteen light ones on
@@ -717,7 +740,8 @@ cargo run --release -- --autotest 30 --no-vsync
 `--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
-hold in any other scripted run.
+hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
+that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
@@ -863,6 +887,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   body lies back for it. `aim_engine` in `mech-art/src/mech.rs` swings each engine as far toward it as its mount lets it,
   `mech-art/src/puffers.rs` finds a place for the thrusters on any shoulder, and `Spray::engines` in `mech-art/src/moves.rs`
   draws the jets, brighter the better a nozzle points.
+- What can be brought down whole is a `Landmark` (`mech-sim/src/topple.rs`, all of it): some of an arena's blocks, and whether they
+  topple or drop. `Arena::with_landmarks` picks them, by where they stand. `mech-app/src/topple.rs` moves their models along
+  with `World::wear` and `Ruins::toppling`, whole, so any arena whose blocks have a model each can have them, and draws the marks
+  on the ground. A test holds each of them to have room to fall most ways.
 - Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
@@ -881,6 +909,7 @@ cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how 
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
 cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins
+cargo test --release -p mech-sim --test topple -- --ignored --nocapture   # how often towers come down on somebody, and what that does to who wins
 cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 

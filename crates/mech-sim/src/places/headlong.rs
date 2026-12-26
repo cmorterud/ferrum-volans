@@ -197,4 +197,5 @@ pub(crate) fn headlong() -> Arena {
         .in_place(Place::Headlong)
         .with_lanes(lanes)
         .with_props(props::both_sides(STACKS, LOOSE))
+        .with_landmarks(&[], &[(0, 300, 104), (0, 660, 130)])
 }

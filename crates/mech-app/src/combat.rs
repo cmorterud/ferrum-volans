@@ -27,6 +27,7 @@ use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
+use crate::topple::{self, Lanes};
 use crate::view_tuning::ViewTuning;
 use crate::{pack, plasma};
 use bevy::asset::RenderAssetUsages;
@@ -1415,6 +1416,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
+    lanes: Res<Lanes>,
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
@@ -1665,6 +1667,7 @@ pub(crate) fn draw(
         draw_particle(particle, view, &mut glow, &mut smoke);
     }
     commit::draw(&plan, shown.player().position, view, &mut glow);
+    topple::draw(&sim.world, &lanes, now, view, &mut glow);
     lesson::draw(&sim, fixed.overstep_fraction(), view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));

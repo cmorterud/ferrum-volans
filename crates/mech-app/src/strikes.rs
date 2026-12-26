@@ -667,6 +667,18 @@ fn strike(
                 scars.clear_box(min, max);
                 broken.push((min, max));
             }
+            EventKind::LandmarkFalls { landmark, .. } => {
+                for block in &sim.world.arena.landmarks[landmark].blocks {
+                    let (min, max) = corners(block);
+                    scars.clear_box(min - NEAR, max + NEAR);
+                    broken.push((min, max));
+                }
+            }
+            // What lies there now is new.
+            EventKind::LandmarkFell { landmark } => {
+                let at = vec3(sim.world.lies(landmark));
+                broken.push((at, at));
+            }
             EventKind::Destroyed { .. } | EventKind::Respawned => {
                 // What comes back is a new machine.
                 for (entity, _, body) in bodies.iter().filter(|(_, drawn, _)| drawn.mech == event.mech) {

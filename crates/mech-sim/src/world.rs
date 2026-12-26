@@ -474,6 +474,19 @@ pub enum EventKind {
         low: Fp,
         takes: u16,
     },
+    /// Half of what it takes to bring down one of [`Arena::landmarks`]: it leans now, the way it was hit.
+    LandmarkCracks {
+        landmark: usize,
+    },
+    /// That was the rest. It lands in so many ticks: see [`Ruins::toppling`].
+    LandmarkFalls {
+        landmark: usize,
+        takes: u16,
+    },
+    /// It has landed, and lies where [`World::wear`] says.
+    LandmarkFell {
+        landmark: usize,
+    },
     /// It has landed, and crushed what was under it.
     WallFell {
         block: Solid,
@@ -580,6 +593,7 @@ impl World {
         self.beams.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        self.mind_landmarks();
         self.slow_the_rival();
         let ordered = self.hold_to_it(inputs);
         let (raw, inputs) = (inputs, ordered.as_ref().map_or(inputs, |(own, _)| own));
@@ -670,6 +684,7 @@ impl World {
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.land_buildings();
+        self.topple();
         self.strike_the_fallen();
         self.burn();
         self.spread_the_fire();
@@ -748,6 +763,7 @@ impl World {
             "cores" => cores,
             "nerve" => self.rewards_nerve(),
             "walls" => self.ruins.breaks,
+            "topple" => self.topples(),
             "commit" => self.commits(),
             "grab" => self.tuning.grab_on > 0,
             "practice" => self.practice.is_some(),

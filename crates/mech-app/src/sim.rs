@@ -520,6 +520,11 @@ pub fn plugin(app: &mut App) {
         let always = mech_sim::fp_int(100);
         (tuning.grab_bot, tuning.normal_grabs, tuning.easy_grabs) = (always, always, always);
     }
+    tuning.topple_on = grab::switch(options.topples || !options.as_new());
+    if options.topples {
+        let always = mech_sim::fp_int(100);
+        (tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (always, always, always);
+    }
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())

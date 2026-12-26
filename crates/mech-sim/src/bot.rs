@@ -73,6 +73,9 @@ pub struct Bot {
     /// The ring that it has made up its mind about, and in how many ticks from now it dashes. None is not at all.
     ring: u16,
     strains_in: Option<u16>,
+    /// Ticks that it goes on shooting at what would fall on its target, and until it thinks of that again.
+    fells: u16,
+    fells_rest: u16,
     /// What only an ace has on their mind.
     pub(crate) mind: Mind,
 }
@@ -112,6 +115,8 @@ impl Bot {
             takes: 0,
             ring: 0,
             strains_in: None,
+            fells: 0,
+            fells_rest: 0,
             mind: Mind::default(),
         }
     }
@@ -219,6 +224,9 @@ impl Bot {
             }
             Self::spend_core(world, me, far, &mut input);
             self.strike_back(world, me, far, habits, &mut input);
+        }
+        if fights && !sight && world.topples() && !self.holds_fire(world, me) {
+            self.bring_down(world, me, foe, habits, &mut input);
         }
         if mech.winds() {
             // The afterburner would cost it what is in the coil, and out of sight there is nothing to let it go at.
@@ -498,7 +506,16 @@ impl Bot {
     fn dodge(&mut self, world: &World, me: usize, habits: &Habits, input: &mut Input) {
         if self.dodge_in > 0 {
             self.dodge_in -= 1;
-            if self.dodge_in == 0 && world.is_ringed(me) {
+            if self.dodge_in == 0
+                && let Some((one, _)) = world.comes_down_on(me)
+            {
+                // To the nearer side of where it falls.
+                let own = one.lane.own(world.mechs[me].position.flat());
+                let (way, aim) = (one.lane.way(), forward(self.yaw));
+                let out = Vec2Fp::new(-way.z, way.x).scaled(if own.z < 0 { Fp::NEG_ONE } else { Fp::ONE });
+                let push = |share: Fp| (share * 127).to_num::<i8>();
+                self.burst(&world.tuning, (push(out.dot(Vec2Fp::new(-aim.z, aim.x))), push(out.dot(aim))), 22, input);
+            } else if self.dodge_in == 0 && world.is_ringed(me) {
                 // Out of the open side of the fan.
                 let ahead = if self.roll(100) < 50 { 127 } else { -127 };
                 self.burst(&world.tuning, (self.strafe * 30, ahead), 12, input);
@@ -747,6 +764,38 @@ impl Bot {
     }
 }
 
+impl Bot {
+    /// Its target hides behind something that would fall on them: it shoots at that.
+    fn bring_down(&mut self, world: &World, me: usize, foe: usize, habits: &Habits, input: &mut Input) {
+        self.fells = self.fells.saturating_sub(1);
+        self.fells_rest = self.fells_rest.saturating_sub(1);
+        if self.fells == 0 && (self.fells_rest > 0 || self.lost_ticks < 12) {
+            return;
+        }
+        let falls = world.in_the_way(me, world.unit(foe).middle());
+        if !falls.is_some_and(|(_, lane)| world.is_in_lane(foe, &lane)) {
+            return;
+        }
+        if self.fells == 0 {
+            // Once for each time that they hide there.
+            self.fells_rest = 150;
+            if self.roll(100) >= habits.topples {
+                return;
+            }
+            self.fells = 120;
+        }
+        let mech = &world.mechs[me];
+        for slot in [Slot::RightHand, Slot::LeftHand] {
+            let (weapon, state) = (mech.loadout.weapon(slot), &mech.weapons[slot.mount()]);
+            // What is wound up, drawn or swung is meant for somebody.
+            let shoots = weapon.points() && !matches!(weapon, Weapon::Coil | Weapon::Harpoon | Weapon::Ward);
+            if shoots && (state.wait == 0 || mech.beam.is_some()) {
+                input.buttons = input.buttons.with(slot.button());
+            }
+        }
+    }
+}
+
 /// How long to hold a climb that took this long before one began with a burst.
 fn rises(tuning: &Tuning, ticks: u16) -> u16 {
     if tuning.dash_holds > 0 { ticks * 2 / 5 } else { ticks }
@@ -930,6 +979,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
     let side = world.side(me);
     crate::beam::nearly_on(world, me)
         || world.about_to_fall_on(me)
+        || world.comes_down_on(me).is_some_and(|(_, left)| left < Fp::lit("0.75"))
         || crate::fixtures::nearly_on(world, me)
         || world.about_to_leap_at(me)
         || world.about_to_be_cut(me)

@@ -404,7 +404,7 @@ impl World {
     }
 
     /// Down it comes, whatever it still took.
-    pub(crate) fn fell(&mut self, by: usize, landmark: usize, way: Vec2Fp) {
+    pub fn fell(&mut self, by: usize, landmark: usize, way: Vec2Fp) {
         let lane = self.would_fall(by, landmark, way);
         let mark = self.arena.landmarks[landmark].clone();
         let all = self.arena.landmarks.len();

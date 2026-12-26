@@ -182,6 +182,49 @@ fn every_landmark_has_room_to_fall_most_ways() {
     }
 }
 
+/// Whoever stays in the lane that is shown is hit, wherever that is.
+#[test]
+fn every_landmark_strikes_whoever_stays_in_its_lane() {
+    let mut missed = Vec::new();
+    let mut struck = 0;
+    for place in Place::ALL {
+        let whole = World::new(place.arena(), Tuning { topple_on: Fp::ONE, ..Tuning::default() }, 2);
+        for landmark in 0..whole.arena.landmarks.len() {
+            for turn in 0..8u16 {
+                let mut world = whole.clone();
+                let lane = world.would_fall(0, landmark, mech_sim::mech::forward(turn * 0x2000));
+                let at = lane.from + lane.way().scaled(lane.long * 3 / 5);
+                world.mechs[1].position = Vec3Fp::up(lane.low).with_flat(at);
+                // Somewhere in the clouds, or beside what holds it up.
+                for _ in 0..30 {
+                    step(&mut world, Buttons::default());
+                }
+                // It bends toward somebody nearly in its way.
+                let lane = world.would_fall(0, landmark, mech_sim::mech::forward(turn * 0x2000));
+                if !world.is_in_lane(1, &lane) || !world.mechs[1].grounded {
+                    continue;
+                }
+                let armor = world.mechs[1].armor;
+                world.fell(0, landmark, mech_sim::mech::forward(turn * 0x2000));
+                for _ in 0..300 {
+                    step(&mut world, Buttons::default());
+                }
+                struck += 1;
+                if world.mechs[1].armor > armor - world.tuning.topple_damage / 2 {
+                    missed.push(format!("{} {landmark} {turn}: {:?} {lane:?}", place.name(), world.mechs[1].position));
+                }
+            }
+        }
+    }
+    println!("{struck} struck");
+    assert!(
+        missed.is_empty() && struck > 200,
+        "{struck}, but not {}: {:#?}",
+        missed.len(),
+        missed.iter().take(8).collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn with_the_switch_off_nothing_changes_and_two_worlds_with_it_on_agree() {
     let run = |on: bool, zeroed: bool| {

@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::loose::Loose;
 use mech_art::severed::{Breakable, Drop, Goes, Standing, block, lump};
-use mech_sim::{EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, World};
+use mech_sim::{EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, Vec3Fp, World};
 
 /// What the colony's walls turn into.
 pub const DUST: Vec3 = Vec3::new(0.46, 0.45, 0.44);
@@ -32,16 +32,22 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Only the colony's buildings can be drawn with holes in them so far.
-fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>) {
+fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>, mut spot: Local<Vec3Fp>) {
     let so = sim.place() == Place::Colony && (options.breaks || options.grab || options.topples || !options.as_new());
     if sim.world.ruins.breaks != so {
         sim.world.ruins.breaks = so;
     }
-    if let Some(wreck) = controls.wrecks.as_ref().filter(|_| options.topples)
-        && let Some(at) = autotest::stands_under(&sim.world, wreck)
-        && (at - sim.world.mechs[1].position).flat().length() > 50
-    {
-        sim.world.mechs[1].position = at;
+    if let Some(wreck) = controls.wrecks.as_ref().filter(|_| options.topples) {
+        let rival = sim.world.mechs[1].position;
+        if let Some(at) = autotest::stands_under(&sim.world, wreck) {
+            *spot = at;
+            if (at - rival).flat().length() > 50 {
+                sim.world.mechs[1].position = at;
+            }
+        } else if !sim.world.ruins.toppling.is_empty() {
+            // It would dodge.
+            sim.world.mechs[1].position = Vec3Fp { y: rival.y, ..*spot };
+        }
     }
     if (options.breaks || options.hews) && sim.world.tuning.bot_moves > 0 {
         // The rival only watches: see autotest::wreck and autotest::hew.

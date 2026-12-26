@@ -377,10 +377,11 @@ On the colony the **buildings** break as well. The ground never does.
 
 ### Bring it down
 
-A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony,
-the cloud refinery, the star forge, the drum city, the tether and the starship: four on the starship and up to twenty elsewhere, the same on either side
-of the middle. The glacier, the frozen sea, the wreck field, the space drift and the missions have none. **Amber corners** of light round the foot and amber lamps on
-top say which. Aim at one and the lane that it would fall on lights up, red if somebody is in it.
+A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony, the cloud
+refinery, the star forge, the drum city, the tether and the starship: four on the starship and up to twenty elsewhere, the
+same on either side of the middle. The glacier, the frozen sea, the wreck field, the space drift and the missions have none.
+**Amber corners** of light round the foot and amber lamps on top say which. Aim at one and the lane that it would fall on
+lights up, red if somebody is in it.
 
 - What a full mech fires into any part of one adds up, and great weapons count for the most: two shells, a rail gun's one shot or
   two seconds of a beam cannon bring a tower down, a laser cannon needs five bolts, and rifles and missiles a while.
@@ -735,7 +736,8 @@ cargo run --release -- --autotest 30 --no-vsync
 `--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
-hold in any other scripted run.
+hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
+that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.

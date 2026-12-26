@@ -12,10 +12,15 @@ use crate::dust::Dust;
 use crate::look::art_shows;
 use crate::sim::{Happened, PLAYER, Sim, step, vec3};
 use crate::{Draw, ruins};
+use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::loose::Loose;
 use mech_art::models::Rehearsal;
+use mech_art::severed::{Inside, Insides};
 use mech_sim::{EventKind, Fate, Footing, Fp, Landmark, Place, STANDS_OUT, Strip, Toppling, Vec3Fp, Wear, World};
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -147,13 +152,49 @@ fn about(at: Vec3, turn: Quat, by: Vec3) -> Transform {
 #[derive(Default)]
 struct Moved {
     models: Vec<(Entity, Transform, bool)>,
+    foot: Option<Entity>,
     footing: Footing,
     since: f32,
+}
+
+/// What a tower breaks off from, seen from below: the models are open there, because nobody sees them from below while they stand.
+fn broken_foot(size: Vec2) -> Mesh {
+    const PARTS: usize = 8;
+    let mut dice = Dice(size.x.to_bits() ^ size.y.to_bits().rotate_left(9));
+    let mut corners = Vec::new();
+    for index in 0..(PARTS + 1) * (PARTS + 1) {
+        let (x, z) = (index % (PARTS + 1), index / (PARTS + 1));
+        let inside = (1..PARTS).contains(&x) && (1..PARTS).contains(&z);
+        let up = if inside { dice.range(0.0, 0.09) * size.min_element() } else { 0.0 };
+        corners.push(Vec3::new((x as f32 / PARTS as f32 - 0.5) * size.x, up, (z as f32 / PARTS as f32 - 0.5) * size.y));
+    }
+    let index = (0..PARTS * PARTS).flat_map(|cell| {
+        let at = (cell / PARTS * (PARTS + 1) + cell % PARTS) as u32;
+        let next = at + PARTS as u32 + 1;
+        [at, at + 1, next, at + 1, next + 1, next]
+    });
+    let uv: Vec<[f32; 2]> = corners.iter().map(|at| [at.x, at.z]).collect();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; corners.len()])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, corners)
+        .with_inserted_indices(Indices::U32(index.collect()))
+        .with_duplicated_vertices()
+        .with_computed_flat_normals()
+}
+
+/// What `stand` makes for a tower that comes down.
+#[derive(SystemParam)]
+struct Feet<'w, 's> {
+    commands: Commands<'w, 's>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    insides: Res<'w, Insides>,
 }
 
 /// Puts the models where they are by now, and back again when all is whole.
 #[allow(clippy::type_complexity)]
 fn stand(
+    mut feet: Feet,
     sim: Res<Sim>,
     root: Res<Root>,
     time: Res<Time>,
@@ -176,6 +217,9 @@ fn stand(
                     *place = *built;
                 }
             }
+            if let Some(foot) = moved.foot {
+                feet.commands.entity(foot).try_despawn();
+            }
         }
         stays
     });
@@ -186,12 +230,23 @@ fn stand(
         }
         let one = all.entry(landmark).or_insert_with(|| {
             // The models of a block all stand at the middle of its foot.
-            let feet: Vec<Vec3> = mark.blocks.iter().map(|block| vec3(block.middle()).with_y(vec3(block.min).y)).collect();
+            let feet_of: Vec<Vec3> = mark.blocks.iter().map(|block| vec3(block.middle()).with_y(vec3(block.min).y)).collect();
             let own = models.iter().filter_map(|(model, place)| {
-                let block = feet.iter().position(|foot| foot.distance_squared(place.translation) < 0.01)?;
+                let block = feet_of.iter().position(|foot| foot.distance_squared(place.translation) < 0.01)?;
                 Some((model, *place, mark.fate == Fate::Drops && block > 0))
             });
-            Moved { models: own.collect(), ..default() }
+            let mut models: Vec<_> = own.collect();
+            let foot = (mark.fate == Fate::Topples).then(|| {
+                let size = vec3(mark.blocks[0].max - mark.blocks[0].min);
+                let mesh = feet.meshes.add(broken_foot(Vec2::new(size.x, size.z) * 0.97));
+                let place = Transform::from_translation(feet_of[0] + Vec3::Y * 0.2);
+                let paint = MeshMaterial3d(feet.insides.of(Inside::Rubble));
+                let foot =
+                    feet.commands.spawn((Mesh3d(mesh), paint, place, MeshTag::new(0), NotShadowCaster, ChildOf(root.0))).id();
+                models.push((foot, place, false));
+                foot
+            });
+            Moved { models, foot, ..default() }
         });
         one.since += time.delta_secs();
         if one.footing != wear.footing {

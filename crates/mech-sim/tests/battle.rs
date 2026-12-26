@@ -88,7 +88,7 @@ fn a_battle_is_the_same_every_time_and_from_a_copy() {
         its_bots.step(&mut copy);
     }
     assert_eq!(world.checksum(), copy.checksum());
-    assert_eq!(format!("{:016x}", world.checksum()), "9ea96ee6cf61a7ba");
+    assert_eq!(format!("{:016x}", world.checksum()), "19a59c0b5b4b9854");
 }
 
 #[test]
@@ -228,26 +228,29 @@ fn the_hole_in_the_drum_pulls_a_light_mech_along() {
 
 #[test]
 fn light_mechs_go_to_the_enemy_spread_out_and_never_dash() {
-    let mut world = battle(3, 15);
-    let mut bots = Bots::new(&world, 2);
     let mut nearest = f64::MAX;
     let (mut crowded, mut counted) = (0, 0);
-    for tick in 0..60 * 60 {
-        let speed = world.tuning.troop_speed + Fp::ONE;
-        bots.step(&mut world);
-        let all = troops(&world);
-        for (index, one) in all.iter().enumerate().filter(|(_, one)| one.alive() && one.grounded) {
-            // Hits and full mechs shove it, but nothing it does itself is faster than that.
-            let shoved = world.events.iter().any(|event| event.mech == world.mechs.len() + index);
-            let going = one.velocity.flat().length();
-            assert!(going < speed || shoved || going < fp_int(130), "tick {tick}: {going} m/s by itself");
-            if tick > 600 && tick % 60 == 0 {
-                counted += 1;
-                let near = |other: &&Troop| (other.position - one.position).length() < 9;
-                crowded += all.iter().filter(|other| other.alive()).filter(near).count() - 1;
-            }
-            for other in all.iter().filter(|other| other.alive() && other.side != one.side) {
-                nearest = nearest.min((other.position - one.position).length().to_num());
+    // How crowded it gets differs a lot from one battle to the next.
+    let battles = (1..=4).map(|seed| (battle(3, 15), seed));
+    for (mut world, seed) in battles {
+        let mut bots = Bots::new(&world, seed);
+        for tick in 0..60 * 60 {
+            let speed = world.tuning.troop_speed + Fp::ONE;
+            bots.step(&mut world);
+            let all = troops(&world);
+            for (index, one) in all.iter().enumerate().filter(|(_, one)| one.alive() && one.grounded) {
+                // Hits and full mechs shove it, but nothing it does itself is faster than that.
+                let shoved = world.events.iter().any(|event| event.mech == world.mechs.len() + index);
+                let going = one.velocity.flat().length();
+                assert!(going < speed || shoved || going < fp_int(130), "tick {tick}: {going} m/s by itself");
+                if tick > 600 && tick % 60 == 0 {
+                    counted += 1;
+                    let near = |other: &&Troop| (other.position - one.position).length() < 9;
+                    crowded += all.iter().filter(|other| other.alive()).filter(near).count() - 1;
+                }
+                for other in all.iter().filter(|other| other.alive() && other.side != one.side) {
+                    nearest = nearest.min((other.position - one.position).length().to_num());
+                }
             }
         }
     }

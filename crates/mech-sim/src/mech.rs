@@ -708,6 +708,9 @@ impl Mech {
 
     /// How hard one throws it round. Harder out of a full launch, or that would hardly be over when the burst is.
     pub(crate) fn quick_kick(&self, tuning: &Tuning) -> Fp {
+        if tuning.dash_holds == 0 {
+            return tuning.quick_accel;
+        }
         tuning.quick_accel.max(self.velocity.length() * 16)
     }
 
@@ -991,7 +994,13 @@ impl Mech {
         let braking = stick == Vec2Fp::ZERO || speed > top;
         let mut rate = if extra {
             // The faster it still is, the harder it digs in to stop, or a full launch would hardly be over in time.
-            if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake.max((speed - fp_int(150)) * 5) }
+            if self.coasting {
+                tuning.burn_coast_brake
+            } else if tuning.dash_holds == 0 {
+                tuning.quick_brake
+            } else {
+                tuning.quick_brake.max((speed - fp_int(150)) * 5)
+            }
         } else if self.braced() {
             tuning.burn_brace_brake
         } else if braking {

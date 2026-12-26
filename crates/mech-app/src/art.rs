@@ -541,6 +541,8 @@ struct Act {
     climb: f32,
     /// How far it is bent back in somebody's hands, or how far round it has turned since it was thrown, in radians.
     flung: f32,
+    /// How far it is pressed down onto its back, from 0 to 1.
+    lies: f32,
     /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
     drags: (Quat, f32),
     /// Seconds that the spines on its back stay open because they have fired, and how far.
@@ -858,12 +860,17 @@ impl Act {
     }
 }
 
+/// How much lower the middle of a mech is that lies on its back, in meters.
+const SINKS: f32 = 4.5;
+
 impl Act {
     /// Its arms go out for whom it is about to hit and shut round them. Whoever is held is bent back over their own engines, and
     /// goes head over heels once they are thrown.
     fn grapple(&mut self, mech: &mech_sim::Mech, reaches: f32, seconds: f32) {
         /// Radians a second.
         const TUMBLES: f32 = 6.5;
+        /// How far back whoever is dragged along the ground lies, in radians.
+        const LIES: f32 = 1.15;
         let d = &mut self.drive;
         let is = |so: bool| if so { 1.0 } else { 0.0 };
         let (holds, thrown) = (mech.grab.holds().is_some(), mech.grab.thrown());
@@ -882,6 +889,9 @@ impl Act {
             // The jolt of whatever breaks, for as long as both hang in it.
             d.shake += if mech.grab.still > 0 { 2.2 } else { 0.5 };
         }
+        // Onto their back, so that is what leaves the furrow.
+        let lies = held && mech.grounded && mech.grab.scrapes;
+        toward(&mut self.lies, is(lies), 16.0, 7.0, seconds);
         if thrown && !mech.grounded {
             self.flung += TUMBLES * seconds;
         } else {
@@ -890,7 +900,7 @@ impl Act {
             if self.flung > round / 2.0 {
                 self.flung -= round;
             }
-            toward(&mut self.flung, if held { 0.3 } else { 0.0 }, 10.0, 10.0, seconds);
+            toward(&mut self.flung, if held { 0.3 + (LIES - 0.3) * self.lies } else { 0.0 }, 10.0, 10.0, seconds);
         }
     }
 
@@ -1356,11 +1366,12 @@ fn pose(
             act.drive.finisher = None;
         }
         body.drive = act.drive;
-        body.grounded = mech.grounded;
+        // On its back it stands on nothing.
+        body.grounded = mech.grounded && act.lies < 0.2;
         body.turn = turn;
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
-        body.at = shown.position + middle - body.turn * middle;
+        body.at = shown.position + middle - body.turn * middle - Vec3::Y * SINKS * act.lies;
         (body.going, body.weightless) = (shown.velocity, sim.in_space());
         if body.on_four() {
             body.ground = ground_near(&sim, shown.position);

@@ -316,6 +316,15 @@ fn stuff(sim: &Sim, block: Option<&(Vec3, Vec3)>) -> Stuff {
     if prop.is_some_and(|prop| is_ice(sim, prop.kind)) { Stuff::Ice } else { Stuff::Metal }
 }
 
+/// What a mech is on that stands or lies here, and how high that is. Nothing over open air, or on something that
+/// walks.
+pub fn underfoot(sim: &Sim, at: Vec3) -> Option<(Surface, Vec3)> {
+    let at = at.with_y(art::floor_under(sim, at));
+    let solids: Vec<_> = sim.world.solids().map(corners).collect();
+    let (surface, out) = surface_at(at, Vec3::NEG_Y, &solids, sim.world.arena.floor.to_num(), |block| stuff(sim, block))?;
+    (out == Vec3::Y).then_some((surface, at))
+}
+
 /// Where a shot was when it touched a mech's cylinder, from where the mech stands now. The mech
 /// moved during that tick, and the shot met it part of the way through.
 fn from_feet(at: Vec3, now: Vec3, velocity: Vec3) -> Vec3 {

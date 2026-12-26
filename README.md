@@ -269,16 +269,20 @@ clean hit are all it takes. At the very end your mech stretches out its arms and
 
 - **You drive.** For up to 1.8 seconds the two of you fly as one, faster than you could turn alone, and where you look. What is in
   the way breaks on their back: containers, masts, low walls, fuel tanks, and on the colony whole buildings. The harder the thing,
-  the more it hurts them. A tank goes off in their face, and they shield you from most of it. Along the ground they leave sparks and armor.
+  the more it hurts them. A tank goes off in their face, and they shield you from most of it.
+- **The ground grinds armor off them**, 90 a second, and they leave a glowing furrow that cools behind you, with whatever breaks out of
+  it: plates, ice, or sheets of water. Steer down hard and it is a crash.
 - What doesn't break ends it with a **crash**, which hurts most. They stagger, and you bounce off.
 - **Any weapon key throws them** where you look. They go on through whatever breaks, knock over whoever they hit, and crash into
-  the rest. If you do nothing, they fly straight on when your burn is over.
+  the rest, or skid along the ground on their back until they are slow. The gun on that key fires after them. If you do nothing, they
+  fly straight on when your burn is over.
 - Your guns are silent for as long as you hold somebody, and so are theirs. A dash lets go of them at once, and takes you out of
   the way of whatever else comes.
 
 It works the other way round just as well. You get out of it in one of two ways:
 
-- **Before:** `DODGE` and a red ring say that somebody is about to have you. A dash slips their hands, and is worth as much nerve as
+- **Before:** quick beeps, a ring that closes and a mark on the side they come from tell of them, as with a missile. A dash to the side gets
+  you out of the way from then on, and on `DODGE` any dash does. A dash slips their hands, and is worth as much nerve as
   the closest near miss. Their launch is spent on nothing.
 - **After:** a ring shuts on your mech, about every half a second. **Dash just as it shuts** and you tear loose, and it is they who
   stagger. Too early, and that ring is lost and turns grey. So hammering on the key never gets you out, and one good press does.

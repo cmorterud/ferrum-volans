@@ -20,6 +20,7 @@ use crate::math::{
 };
 use crate::mech::{Buttons, HEIGHT, Input, Mech, PRESS_REMEMBERED, RADIUS, look};
 use crate::props::{Ground, PropKind};
+use crate::threat::Threat;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
 use crate::world::{Checksum, Event, EventKind, World};
@@ -241,6 +242,15 @@ impl World {
             .filter(|by| *by != me)
             .filter_map(|by| Some((by, self.rushes(by, me)?)))
             .min_by_key(|(_, left)| *left)
+    }
+
+    /// The same as something to warn of. It has committed once a dash gets out of it whichever way that goes: before that
+    /// only one to the side does.
+    pub fn grab_threat(&self, me: usize) -> Option<Threat> {
+        /// Seconds, with those that it takes to press a key.
+        const NOW: Fp = Fp::lit("0.5");
+        let (by, seconds) = self.grab_comes(me)?;
+        Some(Threat { way: self.mechs[by].middle() - self.mechs[me].middle(), seconds, committed: seconds < NOW })
     }
 
     /// The ring on this mech, if somebody holds it.
@@ -469,9 +479,7 @@ impl World {
         mech.velocity = going;
         mech.body_yaw = turn_toward(mech.body_yaw, toward, turn_per_tick(fp_int(900)));
         mech.grab.scrapes |= scrapes;
-        if mech.grab.scrapes && self.tick.is_multiple_of(6) {
-            self.batter(victim, by, game.grab_grind / 10);
-        }
+        self.grind(victim, by);
         match met {
             Met::Nothing => {}
             Met::Broke => {
@@ -484,6 +492,13 @@ impl World {
         }
         if !self.mechs[victim].alive() {
             self.let_go(by, victim);
+        }
+    }
+
+    /// The ground or a wall takes armor off whoever is dragged along it, or skids over it after a throw.
+    fn grind(&mut self, victim: usize, by: usize) {
+        if self.mechs[victim].grab.scrapes && self.tick.is_multiple_of(6) {
+            self.batter(victim, by, self.tuning.grab_grind / 10);
         }
     }
 
@@ -686,6 +701,7 @@ impl World {
             going.y -= per_tick(own.gravity);
         }
         let met = self.push_along(victim, by, going, false);
+        self.grind(victim, by);
         self.bowl_over(victim, by);
         let mech = &mut self.mechs[victim];
         if !mech.alive() {

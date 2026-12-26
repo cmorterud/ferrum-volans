@@ -255,6 +255,43 @@ fn a_thrown_one_rights_itself_with_a_dash_but_not_at_once() {
 }
 
 #[test]
+fn whoever_was_thrown_loses_armor_for_as_long_as_they_skid() {
+    let mut world = grabbed(vec![], vec![]);
+    // No trigger, or its gun would fire after them as well.
+    assert!(until(&mut world, 200, HANDS_OFF, |kind| matches!(kind, EventKind::Threw { .. })).is_some());
+    let (mut skids, first) = (0, world.mechs[1].armor);
+    let mut left = first;
+    while world.mechs[1].grab.thrown() {
+        world.step(&HANDS_OFF(&world, 0));
+        let grab = &world.mechs[1].grab;
+        skids += u32::from(grab.scrapes);
+        assert!(world.mechs[1].armor == left || grab.scrapes, "only the ground does that");
+        left = world.mechs[1].armor;
+    }
+    assert!(skids > 20 && left < first - fp_int(25), "{skids} {first} {left}");
+}
+
+#[test]
+fn somebody_who_comes_to_grab_is_told_of_in_time_for_any_dash() {
+    // Aside and ahead, a moment after the word.
+    for (right, ahead) in [(127, 0), (-127, 0), (0, 127)] {
+        let mut world = facing(320, vec![], vec![]);
+        let (mut told, mut heard) = (0, false);
+        for tick in 0..260 {
+            let mine = if tick < LAUNCH { with(Buttons::AFTERBURNER, 0) } else { still(0) };
+            let threat = world.grab_threat(1);
+            heard |= threat.is_some_and(|threat| !threat.committed && threat.way.z > 0);
+            told += u32::from(told > 0 || threat.is_some_and(|threat| threat.committed));
+            let dashes = (15..19).contains(&told);
+            let theirs = Input { move_right: right, move_forward: ahead, ..with(Buttons::QUICK_BOOST, 0x8000) };
+            world.step(&[mine, if dashes { theirs } else { still(0x8000) }]);
+            assert!(!world.mechs[1].grab.busy(), "{right} {ahead}");
+        }
+        assert!(told > 0 && heard);
+    }
+}
+
+#[test]
 fn the_one_in_front_takes_the_blast_of_a_tank() {
     let tank = Prop { kind: PropKind::Tank, solid: Solid { min: Vec3Fp::ints(-5, 0, -330), max: Vec3Fp::ints(5, 14, -320) } };
     let mut world = grabbed(vec![], vec![tank]);

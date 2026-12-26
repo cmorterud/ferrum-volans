@@ -5,7 +5,11 @@
 use crate::Draw;
 use crate::combat::{Combat, Quads, spark};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
+use crate::strikes;
 use bevy::prelude::*;
+use mech_art::impacts::Surface;
+use mech_art::loose::{Loose, Thing};
+use mech_art::scars::{Mark, Scar, Scars};
 use mech_sim::{Event, EventKind, Fp, Grip, Mech, TICKS_PER_SECOND, World};
 
 /// Hot metal, and what a dash that breaks free throws off.
@@ -16,9 +20,8 @@ const CLOSES: Vec3 = Vec3::new(7.0, 0.7, 0.35);
 const SHUT: Vec3 = Vec3::new(9.0, 8.0, 6.0);
 /// What a trigger does for whoever holds somebody.
 pub const THROWS: &str = "FIRE TO THROW";
-/// Seconds before a grab from which on it stretches out its arms, and from which on whom it is about to hit is warned.
+/// Seconds before a grab from which on it stretches out its arms.
 const REACHES: f32 = 0.55;
-const WARNS: f32 = 0.7;
 /// How long it takes to press a key once it is called for, in ticks.
 const HAND: i32 = 9;
 
@@ -79,8 +82,7 @@ pub fn warning(world: &World) -> Option<(&'static str, bool)> {
             ("DASH AS THE RING SHUTS", false)
         });
     }
-    let (_, left) = world.grab_comes(PLAYER)?;
-    (left < Fp::from_num(WARNS)).then_some(("DODGE", true))
+    world.grab_threat(PLAYER)?.committed.then_some(("DODGE", true))
 }
 
 /// What a trigger does now, while the player holds somebody.
@@ -139,26 +141,117 @@ fn strike(mut happened: MessageReader<Happened>, shown: Res<Shown>, mut combat: 
     }
 }
 
-/// Somebody's back leaves sparks along the ground.
-fn scrape(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut combat: ResMut<Combat>, mut owed: Local<f32>) {
+/// How hard somebody grinds along something, from 0 to a little over 1: that is how fast they go.
+fn grinds(mech: &Mech) -> f32 {
+    if !mech.grab.scrapes || mech.grab.still > 0 { 0.0 } else { (mech.velocity.length().to_num::<f32>() / 270.0).min(1.3) }
+}
+
+/// How the view rumbles for as long as the player drags somebody along the ground, or is dragged.
+pub fn rumbles(world: &World) -> f32 {
+    let me = &world.mechs[PLAYER];
+    let who = me.grab.holds().or(me.grab.busy().then_some(PLAYER));
+    who.map_or(0.0, |who| 0.42 * grinds(&world.mechs[who]).sqrt())
+}
+
+/// What somebody's back does to the ground: a furrow that glows and cools, what breaks out of it, sparks, and dust. Ice
+/// breaks white, and water stands up on both sides.
+fn scrape(
+    (time, sim, shown): (Res<Time>, Res<Sim>, Res<Shown>),
+    (mut combat, mut scars, mut loose): (ResMut<Combat>, ResMut<Scars>, ResMut<Loose>),
+    mut owed: Local<f32>,
+    mut furrows: Local<Vec<Option<Vec3>>>,
+) {
     /// Seconds from one handful to the next.
     const EVERY: f32 = 1.0 / 60.0;
+    /// Half as wide as a back, in meters.
+    const WIDE: f32 = 3.2;
+    const DUST: Vec3 = Vec3::new(0.42, 0.4, 0.37);
+    const SNOW: Vec3 = Vec3::new(0.78, 0.87, 0.96);
+    const FOAM: Vec3 = Vec3::new(0.95, 0.98, 1.0);
     *owed = (*owed + time.delta_secs()).min(0.06);
-    while *owed >= EVERY {
-        *owed -= EVERY;
-        for (mech, shown) in sim.world.mechs.iter().zip(&shown.0).filter(|(mech, _)| mech.grab.scrapes) {
-            let feet = shown.position - shown.velocity * *owed + Vec3::Y * 0.6;
-            for _ in 0..4 {
+    let steps = (*owed / EVERY) as u32;
+    *owed -= steps as f32 * EVERY;
+    // Not as hot as what a beam melts: it starts out orange.
+    let born = (time.elapsed_secs_wrapped() - 1.4).max(0.0);
+    furrows.resize(sim.world.mechs.len(), None);
+    for ((mech, shown), furrow) in sim.world.mechs.iter().zip(&shown.0).zip(&mut *furrows) {
+        let hard = grinds(mech);
+        if hard == 0.0 {
+            *furrow = None;
+            continue;
+        }
+        // Along a wall it is only sparks.
+        let under = if mech.grounded { strikes::underfoot(&sim, shown.position) } else { None };
+        let (surface, at) = under.unwrap_or((Surface::Plating, shown.position + Vec3::Y * 0.6));
+        let way = shown.velocity.with_y(0.0).normalize_or(Vec3::NEG_Z);
+        let side = way.cross(Vec3::Y);
+        let (icy, wet) = (surface == Surface::Ice, surface == Surface::Water);
+        for step in 0..steps {
+            let at = at - shown.velocity * (step as f32 * EVERY) + Vec3::Y * 0.6;
+            for _ in 0..if wet {
+                0
+            } else if icy {
+                2
+            } else {
+                7
+            } {
                 let away = combat.scatter();
-                let velocity = shown.velocity * (0.5 + 0.2 * combat.dice()) + away * 26.0 + Vec3::Y * 24.0;
-                let life = 0.45 + 0.2 * combat.dice();
-                combat.add(spark(feet + away * 2.5 * Vec3::new(1.0, 0.0, 1.0), velocity, life, 0.4, HOT * 1.3));
+                let velocity = shown.velocity * (0.35 + 0.4 * combat.dice()) + away * 30.0 * hard + Vec3::Y * 26.0 * hard;
+                let (life, thick) = (0.45 + 0.3 * combat.dice(), 0.3 + 0.25 * hard);
+                combat.add(spark(at + side * away.x * WIDE, velocity, life, thick, HOT * (0.7 + 0.9 * hard)));
             }
-            if mech.grab.still == 0 && combat.dice() > 0.2 {
-                combat.puff(feet, shown.velocity * 0.25 + Vec3::Y * 8.0, 0.9, (2.5, 8.0), Vec3::splat(0.4), 0.3);
+            // It is thrown out to both sides, and stands behind them like a wake.
+            for turn in [side, -side] {
+                let (color, up, size, solid) = match surface {
+                    Surface::Water => (FOAM, 34.0, (2.0, 9.0), 0.55),
+                    Surface::Ice => (SNOW, 20.0, (1.8, 9.0), 0.5),
+                    _ => (DUST, 10.0, (1.6, 8.0), 0.34),
+                };
+                let up = up * hard * (0.6 + 0.6 * combat.dice());
+                let velocity = shown.velocity * 0.22 + turn * (12.0 + 16.0 * combat.dice()) * hard + Vec3::Y * up;
+                let life = 0.7 + 0.5 * combat.dice();
+                combat.puff(at + turn * WIDE, velocity, life, size, color, solid);
             }
         }
+        if under.is_none() || wet {
+            *furrow = None;
+            continue;
+        }
+        if !icy {
+            combat.flash(at + Vec3::Y * 3.0, Vec3::new(1.0, 0.5, 0.2), 3.5e7 * hard, 0.05);
+        }
+        let from = furrow.filter(|from| from.y == at.y && from.distance(at) < 60.0);
+        for at in along(from, at) {
+            *furrow = Some(at);
+            let seed = 0.5 + 0.49 * combat.scatter().x;
+            // It cuts less deep as it gets slower.
+            let reach = REACH * (0.55 + 0.45 * hard.min(1.0)) * (0.9 + 0.2 * seed);
+            scars.add(Scar { at, out: Vec3::Y, way, reach, mark: Mark::Beam, seed, born });
+            let turn = if combat.dice() < 0.5 { side } else { -side };
+            let thing = if icy {
+                Thing::Splinter
+            } else if surface == Surface::Deck {
+                Thing::Chunk
+            } else {
+                Thing::Shard
+            };
+            let out = turn * (10.0 + 26.0 * combat.dice()) + Vec3::Y * (14.0 + 22.0 * combat.dice());
+            let velocity = shown.velocity * (0.15 + 0.3 * combat.dice()) + out * hard;
+            let size = 0.7 + 1.1 * combat.dice();
+            loose.throw(thing, at + turn * WIDE + Vec3::Y * 1.5, velocity, size, !icy && seed > 0.6, time.elapsed_secs());
+        }
     }
+}
+
+/// How far a mark of the furrow reaches, in meters, and how far it is to the next. So they run into one.
+const REACH: f32 = 11.0;
+const APART: f32 = 5.0;
+
+/// Where marks are missing since the last one.
+fn along(from: Option<Vec3>, to: Vec3) -> Vec<Vec3> {
+    let Some(from) = from else { return vec![to] };
+    let far = from.distance(to);
+    (1..=(far / APART) as u32).map(|step| from + (to - from) * (step as f32 * APART / far)).collect()
 }
 
 #[cfg(test)]

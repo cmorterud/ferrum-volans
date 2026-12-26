@@ -550,6 +550,8 @@ struct Act {
     fans: f32,
     /// Seconds since the afterburner was let go.
     burned: f32,
+    /// Whether this launch has torn through the air yet.
+    torn: bool,
     /// The last strike with the blade, and seconds since it was over.
     struck: Option<(Strike, f32)>,
     /// How its blade last met another, and seconds since then.
@@ -859,6 +861,9 @@ impl Act {
         toward(&mut self.climb, if burning { rise } else { nose }, 9.0, 5.0, seconds);
     }
 }
+
+/// Meters a second at which a full launch tears through the air.
+const TEARS: f32 = 420.0;
 
 /// How much lower the middle of a mech is that lies on its back, in meters.
 const SINKS: f32 = 4.5;
@@ -1397,6 +1402,7 @@ fn pose(
         for event in happened.iter().filter(|event| event.mech == *index) {
             match event.kind {
                 EventKind::Afterburner { charge } => {
+                    act.torn = false;
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
                 EventKind::BurnsAstern => spray.blast(&body, fx, engines.exhaust, 0.9),
@@ -1429,6 +1435,13 @@ fn pose(
                 _ => {}
             }
         }
+        // A full launch tears through the air a moment later, and drags the dust along under it.
+        let surge: f32 = mech.surge(&sim.world.tuning_of(*index)).to_num();
+        let fast = shown.velocity.length();
+        if surge > 0.35 && fast > TEARS && !act.torn {
+            act.torn = true;
+            spray.tear(&body, fx, shown.velocity / fast, surge);
+        }
         // The one that all four come down in is dressed by the landing itself.
         for (at, hard) in body.footfalls().into_iter().filter(|_| *posed) {
             spray.tread(fx, at, hard);
@@ -1438,6 +1451,9 @@ fn pose(
                 spray.charge(&body, fx, mech.charge.to_num());
             }
             spray.wake(&body, fx);
+            if surge > 0.2 {
+                spray.drag_along(&body, fx, surge);
+            }
             spray.sparks(&body, fx, body.drive.damage);
             let speed = over.xz().length();
             if mech.grounded && !mech.loadout.floats() && speed > 35.0 {

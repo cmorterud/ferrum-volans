@@ -73,6 +73,8 @@ view_tuning! {
     camera_follow = 4.5, 1.0 ..= 60.0 by 0.5 "/s", "WEIGHT: how tightly the camera keeps up. Lower lets the mech pull away";
     camera_most_lag = 48.0, 0.0 ..= 80.0 by 1.0 "m", "WEIGHT: the furthest the mech can pull away";
     camera_catch_up = 0.35, 0.0 ..= 1.0 by 0.05 "", "WEIGHT: share of that it wins back once the mech keeps its speed";
+    surge_lag = 45.0, 0.0 ..= 150.0 by 5.0 "% more", "WEIGHT: how much further a full launch pulls away from the camera. A tap doesn't";
+    surge_fov = 8.0, 0.0 ..= 30.0 by 1.0 "deg", "Extra on top of that while a full launch surges";
     burn_flame = 0.9, 0.0 ..= 1.4 by 0.05 "x", "Flame an afterburner keeps after its launch";
     camera_roll = 2.5, 0.0 ..= 15.0 by 0.5 "deg", "Tilt when moving sideways at boost speed";
     dash_swing = 5.0, 0.0 ..= 15.0 by 0.5 "deg", "DASH: how far the view tips when a dash throws the mech to one side. 0 leaves that out";

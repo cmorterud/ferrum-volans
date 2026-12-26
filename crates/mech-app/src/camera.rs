@@ -93,6 +93,8 @@ struct Chase {
     glide: f32,
     /// The mech's velocity in the frame before.
     going: Vec3,
+    /// How much of the surge of a full launch is felt, from 0 to 1.
+    surge: f32,
     /// 0 to 1. The shake is its square, so small knocks barely show.
     trauma: f32,
     /// A dip on landing, and its speed.
@@ -312,6 +314,9 @@ fn follow(
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
     // same at any frame rate and doesn't quiver when frames vary.
+    let surge = mech.surge(&tuning).to_num::<f32>();
+    chase.surge += (surge - chase.surge) * ease(if surge > chase.surge { 14.0 } else { 2.5 });
+    let most_lag = view.camera_most_lag * (1.0 + view.surge_lag / 100.0 * chase.surge);
     let moved = shown.position - chase.last;
     chase.last = shown.position;
     if moved.length() > 60.0 {
@@ -322,18 +327,19 @@ fn follow(
         let rise = if sim.in_space() { 0.75 } else { 0.45 };
         let settles = moved * Vec3::new(1.0, rise, 1.0) / seconds / view.camera_follow;
         chase.lag = settles + (chase.lag - settles) * (-view.camera_follow * seconds).exp();
-        chase.held += (reined_in(chase.lag, view.camera_most_lag) - chase.held) * ease(NOTICES);
+        chase.held += (reined_in(chase.lag, most_lag) - chase.held) * ease(NOTICES);
     }
     // So a launch or a dodge leaves the camera behind, and then it hauls itself back to its usual distance.
-    let mut behind = reined_in(chase.lag, view.camera_most_lag) - chase.held * view.camera_catch_up;
+    let mut behind = reined_in(chase.lag, most_lag) - chase.held * view.camera_catch_up;
 
     // Wider with speed: up to boost speed, then on up to the afterburner's.
     let speed = shown.velocity.length();
     let (boost, burn) = (tuning.boost_speed.to_num::<f32>(), tuning.burn_speed.to_num::<f32>());
     let charge = if mech.charging { mech.charge.to_num::<f32>() } else { 0.0 };
     let astern = sim.world.burns_astern(PLAYER).to_num::<f32>();
-    let beyond = ((speed - boost) / (burn - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
-    let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge;
+    let beyond = ((speed - boost) / (burn * 0.85 - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
+    let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge
+        + view.surge_fov * surge;
     if chase.fov == 0.0 {
         chase.fov = wide;
         chase.share = 1.0;
@@ -364,7 +370,7 @@ fn follow(
     let rumble = if mech.grab.holds().is_some() {
         0.45
     } else if mech.burn_ticks > 0 || mech.grab.busy() {
-        0.36
+        0.36 + 0.2 * surge
     } else if mech.dash_ticks > 0 {
         0.24
     } else {

@@ -220,7 +220,15 @@ impl Director {
             EventKind::Vaulted => vec![place(Sound::QuickBoost).level(0.9).pitch(0.9)],
             EventKind::Reversed { .. } => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Afterburner { charge } => {
-                vec![place(Sound::Launch).level(0.65 + 0.35 * float(charge)).pitch(1.2 - 0.2 * float(charge))]
+                let charge = float(charge);
+                let mut all = vec![place(Sound::Launch).level(0.65 + 0.35 * charge).pitch(1.2 - 0.2 * charge)];
+                // A full one hits like a great gun and tears the air as it goes. A tap has none of that.
+                let hard = float(wound_up(world, event.mech));
+                if hard > 0.3 {
+                    all.push(place(Sound::BigBlast).level(0.7 * hard).pitch(0.75));
+                    all.push(place(Sound::Rail).level(0.5 * hard).pitch(0.6));
+                }
+                all
             }
             // Both engines swing round and light at once.
             EventKind::BurnsAstern => vec![place(Sound::Launch).pitch(0.85), place(Sound::QuickBoost).level(0.8).pitch(0.6)],
@@ -1067,6 +1075,11 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         }
     }
     loudest
+}
+
+/// How far past a tap the launch was wound up that a mech is in, from 0 to 1.
+fn wound_up(world: &World, index: usize) -> Fp {
+    world.mechs[index].full_wind(&world.tuning_of(index))
 }
 
 /// What a mech's engines are doing.

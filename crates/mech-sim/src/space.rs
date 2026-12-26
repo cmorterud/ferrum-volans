@@ -220,7 +220,7 @@ impl Mech {
         let going = self.velocity;
         if self.quick_ticks > 0 {
             let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
-            self.velocity = toward(going, self.dash_way().scaled(speed), per_tick(tuning.quick_accel));
+            self.velocity = toward(going, self.dash_way().scaled(speed), per_tick(self.quick_kick(tuning)));
             return;
         }
         if self.dash_ticks > 0 {

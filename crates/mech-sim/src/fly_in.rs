@@ -1,7 +1,7 @@
 //! How a mech comes into a fight that it flew to: down on its afterburner, and to a halt where it would have stood.
 //! Only whoever shows the flight there asks for it. A fight without one starts with everybody on their feet.
 
-use crate::math::{Fp, Vec3Fp, fp_int, mul};
+use crate::math::{Fp, Vec3Fp, fp_int};
 use crate::mech::{Input, forward, look};
 use crate::world::World;
 
@@ -97,11 +97,11 @@ impl World {
     }
 
     fn put_in_flight(&mut self, mech: usize, from: Vec3Fp, way: i16) {
-        let speed = mul(self.tuning_of(mech).burn_speed, self.tuning_of(mech).burn_weakest / 100);
+        let tuning = self.tuning_of(mech);
         let mech = &mut self.mechs[mech];
         mech.position = mech.position + from;
-        mech.velocity = look(mech.aim_yaw, way).scaled(speed);
         (mech.grounded, mech.coasting, mech.boosting) = (false, true, true);
         (mech.burn_ticks, mech.charge, mech.burn_yaw, mech.burn_pitch) = (BURNS, Fp::ZERO, mech.aim_yaw, way);
+        mech.velocity = look(mech.aim_yaw, way).scaled(mech.launch_speed(&tuning));
     }
 }

@@ -1,6 +1,6 @@
 //! The same inputs must give the same bits: on a second run, from a copy, and on every machine.
 
-use mech_sim::{Arena, Bot, Buttons, Input, Mech, PropState, Slot, Tuning, World, fp_int};
+use mech_sim::{Arena, Bot, Buttons, Fp, Input, Mech, PropState, Slot, Tuning, World, fp_int};
 
 /// A minute of two mechs doing everything there is to do.
 fn input(tick: u32, mech: u32) -> Input {
@@ -37,8 +37,17 @@ fn bare_colony() -> World {
     World::new(Arena::new(half, ceiling, solids, spawns), the_old_dash(), 2)
 }
 
+/// With the weaker afterburner of that time.
 fn the_old_dash() -> Tuning {
-    Tuning { dash_holds: fp_int(0), aim_limits: fp_int(0), ..Tuning::default() }
+    Tuning {
+        dash_holds: fp_int(0),
+        aim_limits: fp_int(0),
+        burn_speed: fp_int(340),
+        burn_accel: fp_int(1_500),
+        burn_time: Fp::lit("1.3"),
+        burn_weakest: fp_int(55),
+        ..Tuning::default()
+    }
 }
 
 fn play(world: &mut World, ticks: u32) {
@@ -81,13 +90,13 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "1f478a2dc5c558d6");
+    assert_eq!(format!("{:016x}", world.checksum()), "7aa35c11ab2b0fee");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "cdbd30b77826d0bd");
+    assert_eq!(fight(colony()), "36239f5994af0ebd");
 }
 
 #[test]

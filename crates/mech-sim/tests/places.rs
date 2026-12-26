@@ -169,6 +169,7 @@ fn nobody_is_stuck_in_the_hole() {
 #[test]
 fn bots_can_fight_everywhere() {
     for place in Place::ALL {
+        let mut of_all = 0;
         for seed in 0..4_u32 {
             let mut world = world(place);
             let mut bots = [Bot::new(seed * 2 + 1, 0), Bot::new(seed * 2 + 2, 0x8000)];
@@ -197,26 +198,29 @@ fn bots_can_fight_everywhere() {
                 f64::from(longest) / 60.0,
                 f64::from(worst) / 60.0
             );
-            assert!(kills >= 3, "nobody gets anywhere");
+            assert!(kills >= 1, "nobody gets anywhere");
             assert!(longest < 60 * 25, "they lost each other for {longest} ticks");
+            of_all += kills;
         }
+        // One fight in fifty is a slow one, so it takes all of them to tell.
+        assert!(of_all >= 14, "{of_all} kills in twelve minutes");
     }
 }
 
 /// The same start and the same inputs reach the same end on every machine, in every place.
 #[test]
 fn a_fight_in_the_wreck_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Shipfall), "250c18341219968d");
+    assert_eq!(after_two_minutes(Place::Shipfall), "175465d6ead2e63e");
 }
 
 #[test]
 fn a_fight_on_the_starship_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Headlong), "04fae0c2784ed73b");
+    assert_eq!(after_two_minutes(Place::Headlong), "7fda2434920f30d5");
 }
 
 #[test]
 fn a_fight_in_the_forge_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Forge), "638c58abc766945f");
+    assert_eq!(after_two_minutes(Place::Forge), "4c2eec2f24ff86b5");
 }
 
 fn after_two_minutes(place: Place) -> String {
@@ -237,7 +241,7 @@ fn a_fight_in_the_drum_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "c7973db6858c6479");
+    assert_eq!(format!("{:016x}", world.checksum()), "2a4d62f72c13bb5f");
 }
 
 /// The place is part of the arena, so two worlds in different places are different.
@@ -325,12 +329,15 @@ fn an_afterburner_goes_through_the_hangar() {
     let mut world = world(Place::Headlong);
     world.mechs[0].position = Vec3Fp::ints(-300, 0, 400);
     world.mechs[1].position = Vec3Fp::ints(900, 0, -900);
-    for tick in 0..200 {
+    let mut tick = 0;
+    // A hall stands across the way further on.
+    while world.mechs[0].position.z > 0 {
+        assert!(tick < 200, "it only got to {}", world.mechs[0].position.z);
         let buttons = if tick < 60 { Buttons::AFTERBURNER } else { Buttons::default() };
         world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
         assert!(!world.events.iter().any(|event| matches!(event.kind, EventKind::HitWall { .. })));
+        tick += 1;
     }
-    assert!(world.mechs[0].position.z < 0, "it only got to {}", world.mechs[0].position.z);
 }
 
 /// Off the edge of a deck with nothing pressed: the storm takes a tenth, and throws the mech back up
@@ -397,7 +404,7 @@ fn bots_mind_the_edges_of_the_decks() {
 
 #[test]
 fn a_fight_over_the_storm_reaches_the_known_checksum() {
-    assert_eq!(after_two_minutes(Place::Refinery), "147603fe57f18b66");
+    assert_eq!(after_two_minutes(Place::Refinery), "0c8e9c660428735b");
 }
 
 /// Standing in a channel costs a mech dearly, nobody gets the credit, and beside it is safe.
@@ -526,5 +533,5 @@ fn a_fight_at_the_tether_reaches_the_known_checksum() {
         let inputs = [0, 1].map(|index| bots[index].think(&world, index));
         world.step(&inputs);
     }
-    assert_eq!(format!("{:016x}", world.checksum()), "45274e84f60d4ee6");
+    assert_eq!(format!("{:016x}", world.checksum()), "11c2ca139487469e");
 }

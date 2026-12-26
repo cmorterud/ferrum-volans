@@ -91,6 +91,8 @@ tuning! {
         dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
         dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
         chain_time = "0.55", "0.05" ..= "5" by "0.05" "s", "CHAIN: a full charge of the afterburner, wound up in a held dash";
+        burn_tap = "61", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows slowly at first, and most in the last bit of the charge";
+        burn_surge = "40", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
         burst_window = "0.13", "0" ..= "1" by "0.0167" "s", "BURST: let go of a charge this soon after it is full, or half of that before, and the launch is a burst. 0 is never";
         burst_speed = "118", "100" ..= "200" by "1" "% of the usual", "BURST: how fast it launches";
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
@@ -141,10 +143,10 @@ tuning! {
         burn_least_charge = "35", "0" ..= "100" by "5" "% of full", "AFTERBURNER: let go sooner and it waits for this much";
         burn_brace_speed = "14", "0" ..= "100" by "2" "m/s", "AFTERBURNER: top speed while charging";
         burn_brace_brake = "130", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how hard charging digs in";
-        burn_speed = "340", "50" ..= "600" by "10" "m/s", "AFTERBURNER: speed on a full charge";
-        burn_accel = "1500", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
+        burn_speed = "400", "50" ..= "900" by "10" "m/s", "AFTERBURNER: speed on a full charge";
+        burn_accel = "2400", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
         burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
-        burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: speed and time of an empty charge";
+        burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: how long an empty charge burns. With the old dash its speed, too";
         burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
         burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after, and after a held dash";
         burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";

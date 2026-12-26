@@ -594,7 +594,7 @@ tuning! {
     topple {
         topple_on = "0", "0" ..= "1" by "1" "", "LANDMARKS: 1 lets the great towers and bridges be brought down whole, 0 leaves that out";
         topple_armor = "2200", "50" ..= "20000" by "50" "armor", "LANDMARKS: what one takes. Great weapons do two or three times their damage to it, light ones half";
-        topple_time = "0.19", "0.05" ..= "1" by "0.01" "s", "LANDMARKS: how long one takes to fall, times the root of its height in metres";
+        topple_time = "0.16", "0.05" ..= "1" by "0.01" "s", "LANDMARKS: how long one takes to fall, times the root of its height in metres";
         topple_bends = "28", "0" ..= "90" by "1" "deg", "LANDMARKS: how far from the way of the shot it still goes for an enemy";
         topple_damage = "950", "0" ..= "5000" by "10" "armor", "LANDMARKS: damage to whoever is under one";
         topple_impact = "160", "0" ..= "500" by "5" "impact", "LANDMARKS: how far that goes toward a stagger";

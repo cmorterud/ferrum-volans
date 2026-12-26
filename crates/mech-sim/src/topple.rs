@@ -131,7 +131,7 @@ impl Toppling {
 /// Slowly at first, so that everybody sees which way it goes.
 fn tilt(share: Fp) -> u16 {
     let lean = mul(Fp::lit("0.06"), share) + mul(Fp::lit("0.94"), mul(share, mul(share, share)));
-    (i64::from(lean.to_bits()) * RIGHT_ANGLE >> 16) as u16
+    ((i64::from(lean.to_bits()) * RIGHT_ANGLE) >> 16) as u16
 }
 
 impl Weapon {
@@ -327,18 +327,31 @@ impl World {
         self.lands(mark, lane)
     }
 
-    /// The same lane at the height of most of the ground under it.
+    /// The same lane at the height that it comes to lie at: on the highest thing under it that isn't higher than its foot. If
+    /// all that would hold it up is under its near half it tips over the edge of that, and goes on down.
     fn lands(&self, mark: &Landmark, lane: Strip) -> Strip {
+        const STEPS: i32 = 12;
         let arena = &self.arena;
-        let ground = |at: Vec2Fp| {
-            let tops = arena.solids.iter().filter(|solid| solid.max.y <= lane.foot && solid.nearest(at) == at);
-            let tops = tops.filter(|solid| !mark.blocks.contains(solid));
+        let (way, reach) = (lane.way(), lane.long + lane.thick + lane.half);
+        let under = |solid: &&Solid| {
+            let gap = solid.nearest(lane.from) - lane.from;
+            solid.max.y <= lane.foot && gap.x.abs() < reach && gap.z.abs() < reach && !mark.blocks.contains(solid)
+        };
+        let under: Vec<&Solid> = arena.solids.iter().filter(under).collect();
+        let ground = |step: i32| {
+            let middle = lane.from + way.scaled(lane.long * (step * 2 + 1) / (STEPS * 2));
+            let aside = Vec2Fp::new(-way.z, way.x).scaled(lane.half * 3 / 4);
+            let over = [middle, middle - aside, middle + aside];
+            let tops = under.iter().filter(|solid| over.iter().any(|at| solid.nearest(*at) == *at));
             tops.map(|solid| solid.max.y).max().unwrap_or(arena.floor).max(arena.floor)
         };
-        let places = (0..8).map(|step| ground(lane.from + lane.way().scaled(lane.long * (step * 2 + 1) / 16)));
-        let places: Vec<Fp> = places.collect();
+        let places: Vec<Fp> = (0..STEPS).map(ground).collect();
+        let near = |from: usize| places[from..].iter().copied().max().unwrap_or(arena.floor);
+        let (low, beyond) = (near(0), near(STEPS as usize / 2));
         let often = |height: &Fp| places.iter().filter(|other| *other == height).count();
-        Strip { low: places.iter().copied().max_by_key(|height| (often(height), *height)).unwrap_or(arena.floor), ..lane }
+        // What drops lies on most of what is under it, and breaks its back over the rest.
+        let most = || places.iter().copied().max_by_key(|height| (often(height), *height)).unwrap_or(arena.floor);
+        Strip { low: if mark.fate == Fate::Drops { most() } else { low.min(beyond) }, ..lane }
     }
 
     /// Whether nothing stands in this lane that would hold up what falls. Another landmark doesn't: that falls as well.
@@ -349,7 +362,8 @@ impl World {
             return false;
         }
         let high = |solid: &&Solid| {
-            solid.max.y > lane.low + CRUSHED && self.arena.landmark_of(solid).is_none_or(|of| of != landmark && !self.is_up(of))
+            solid.max.y > lane.low.max(lane.foot) + CRUSHED
+                && self.arena.landmark_of(solid).is_none_or(|of| of != landmark && !self.is_up(of))
         };
         let high: Vec<&Solid> = self.arena.solids.iter().filter(high).collect();
         !pieces(lane, Fp::ZERO, lane.long, lane.half).any(|piece| {
@@ -448,7 +462,8 @@ impl World {
 
     fn stands_under(&self, lane: &Strip, unit: usize) -> bool {
         let unit = self.unit(unit);
-        unit.alive && unit.position.y < lane.low + lane.thick && lane.holds(unit.position.flat(), unit.size.radius)
+        let high = unit.position.y < lane.low + lane.thick && unit.position.y + unit.size.height > lane.low;
+        unit.alive && high && lane.holds(unit.position.flat(), unit.size.radius)
     }
 
     /// Strikes whoever is between where its front was and where it is now. Those on the ground come last.
@@ -583,6 +598,7 @@ impl World {
             let then = unit.position.flat() + unit.velocity.flat().scaled(soon.min(Fp::ONE / 2));
             // Its weight is felt beside it too, but that is not worth a warning.
             unit.position.y < one.lane.low + one.lane.thick
+                && unit.position.y + unit.size.height > one.lane.low
                 && !one.struck.contains(&(index as u8))
                 && (one.lane.holds(unit.position.flat(), unit.size.radius) && one.lane.holds(then, unit.size.radius))
         });

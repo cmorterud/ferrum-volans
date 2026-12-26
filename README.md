@@ -377,8 +377,9 @@ On the colony the **buildings** break as well. The ground never does.
 
 ### Bring it down
 
-A few great towers and bridges can be brought down whole, on whoever is under them. So far they are on the colony: six towers and
-four bridges, three and two on either side of the middle. **Amber corners** of light round the foot and amber lamps on
+A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony,
+the cloud refinery, the star forge, the drum city, the tether and the starship: six to seventeen an arena, the same on either side
+of the middle. The glacier, the frozen sea, the wreck field, the space drift and the missions have none. **Amber corners** of light round the foot and amber lamps on
 top say which. Aim at one and the lane that it would fall on lights up, red if somebody is in it.
 
 - What a full mech fires into any part of one adds up, and great weapons count for the most: two shells, a rail gun's one shot or
@@ -388,7 +389,7 @@ top say which. Aim at one and the lane that it would fall on lights up, red if s
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
 - One stroke of a blade, a great sword or two hammers fells either at once. So does an enemy whom you
   [drag or throw](#grab-and-drag) into it.
-- It takes two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
+- It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.
 - It knocks over the next one, if that stands in its way. What is left lies there for the rest of the fight, as cover.

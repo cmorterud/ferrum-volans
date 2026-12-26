@@ -71,7 +71,7 @@ pub struct Controls {
     /// It goes straight to the fight, and for its blade.
     blades: bool,
     /// It goes from building to building and shoots them down.
-    wrecks: Option<autotest::Wreck>,
+    pub wrecks: Option<autotest::Wreck>,
     /// It leaves out the script, as the two are after each other from the start.
     grabs: bool,
     /// For a run with `--hews`.
@@ -146,7 +146,7 @@ impl Controls {
         }
         if self.scripted {
             let input = if let Some(on) = &mut self.wrecks {
-                autotest::wreck(world, on)
+                if world.topples() { autotest::topple(world, on) } else { autotest::wreck(world, on) }
             } else if let Some(watches) = &mut self.hews {
                 autotest::hew(world, watches)
             } else if let Some(mission) = &world.mission {

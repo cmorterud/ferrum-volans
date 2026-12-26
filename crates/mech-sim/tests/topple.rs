@@ -177,7 +177,7 @@ fn every_landmark_has_room_to_fall_most_ways() {
             });
             let goes = goes.count();
             println!("{} {index}: {:?}, {goes} of 32 ways", place.name(), mark.blocks[0].middle().flat());
-            assert!(goes >= 12, "{} {index}: only {goes}", place.name());
+            assert!(goes >= 15, "{} {index}: only {goes}", place.name());
         }
     }
 }

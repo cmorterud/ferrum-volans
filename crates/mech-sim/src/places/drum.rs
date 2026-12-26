@@ -212,4 +212,8 @@ pub(crate) fn drum() -> Arena {
         .in_place(Place::Drum)
         .breached(breach)
         .with_props(props::both_sides(STACKS, LOOSE))
+        .with_landmarks(
+            &[(105, 240, 34), (510, 105, 30), (-240, 375, 34), (-510, 240, 30), (780, 240, 34), (-645, 105, 30), (-375, 510, 30)],
+            &[(0, 645, 104), (352, 172, 30), (-352, 172, 30)],
+        )
 }

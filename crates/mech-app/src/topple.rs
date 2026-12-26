@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::loose::Loose;
 use mech_art::models::Rehearsal;
-use mech_sim::{EventKind, Fate, Footing, Fp, Landmark, STANDS_OUT, Strip, TICKS_PER_SECOND, Toppling, Vec3Fp, Wear, World};
+use mech_sim::{EventKind, Fate, Footing, Fp, Landmark, Place, STANDS_OUT, Strip, Toppling, Vec3Fp, Wear, World};
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -26,6 +26,9 @@ const WORN: Vec3 = Vec3::new(4.6, 0.55, 0.12);
 const DANGER: Vec3 = Vec3::new(6.5, 0.7, 0.3);
 /// How far one leans that has cracked.
 const LEAN: f32 = 0.03;
+/// How much wider than what falls its lane is drawn, on each side. The ground kicks there as well, and whoever shoots at a tower
+/// would see nothing of a lane that is only as wide as that.
+const WIDER: f32 = 14.0;
 /// How far off the player may be to be shown what would come of a shot, in metres.
 const SHOWN: f32 = 520.0;
 
@@ -207,6 +210,15 @@ fn stand(
     }
 }
 
+/// What the ground throws up: spray where it is water, and soot in the foundry.
+fn tint(place: Place) -> Vec3 {
+    match place {
+        Place::Tether => Vec3::new(0.62, 0.6, 0.6),
+        Place::Forge => Vec3::new(0.3, 0.25, 0.23),
+        _ => ruins::DUST,
+    }
+}
+
 /// Dust where its foot was, and all along it where it lands.
 fn raise_dust(
     mut happened: MessageReader<Happened>,
@@ -214,8 +226,10 @@ fn raise_dust(
     mut dust: Local<Option<Dust>>,
     mut fx: ResMut<Fx>,
     mut loose: ResMut<Loose>,
+    mut combat: ResMut<Combat>,
 ) {
     let dust = dust.get_or_insert_with(|| Dust { tint: ruins::DUST, dice: Dice(97) });
+    dust.tint = tint(sim.place());
     for Happened(event) in happened.read() {
         let (EventKind::LandmarkCracks { landmark }
         | EventKind::LandmarkFalls { landmark, .. }
@@ -230,7 +244,9 @@ fn raise_dust(
             EventKind::LandmarkFell { .. } => {
                 info!("a landmark lies at {:.0}, at tick {}", vec3(sim.world.lies(landmark)), sim.world.tick);
                 let low: f32 = wear.low.to_num();
-                if mark.fate == Fate::Drops {
+                if sim.world.arena.storm.is_some_and(|storm| wear.low < storm.top) {
+                    // The clouds close over it.
+                } else if mark.fate == Fate::Drops {
                     dust.slam(&mut fx, min.with_y(low), max.with_y(low + max.y - min.y));
                     for share in [0.1, 0.3, 0.5, 0.7, 0.9] {
                         dust.debris(&fx, &mut loose, min.lerp(max, share).with_y(low + 6.0), 6, 44.0, 3.4);
@@ -238,7 +254,14 @@ fn raise_dust(
                 } else {
                     let lane = mark.lane(wear.yaw);
                     let along = |share: f32| corner(&lane, share, 0.0, low);
-                    dust.crash(&mut fx, &mut loose, along(0.0), along(1.0), 2.2 * lane.half.to_num::<f32>());
+                    dust.flatten(&mut fx, along(0.0), along(1.0), lane.half.to_num());
+                    for share in [0.2, 0.4, 0.6, 0.8] {
+                        dust.debris(&fx, &mut loose, along(share) + Vec3::Y * 5.0, 5, 50.0, 3.6);
+                    }
+                    // The blow goes out through the ground.
+                    for share in [0.3, 0.65, 0.95] {
+                        combat.surge(along(share) + Vec3::Y * 4.0, Vec3::ZERO, 60.0, LAMP * 0.5, 3.0e8);
+                    }
                     dust.debris(&fx, &mut loose, along(1.0) + Vec3::Y * 5.0, 12, 60.0, 4.2);
                 }
             }
@@ -285,7 +308,7 @@ fn glint(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>, mut owed: L
                 combat.add(spark(at, velocity, life, 0.4, WORN * 1.3));
             }
             if falls {
-                combat.puff(at, out * 20.0 + Vec3::Y * 9.0, 1.4, (4.0, 17.0), ruins::DUST * 0.8, 0.4);
+                combat.puff(at, out * 20.0 + Vec3::Y * 9.0, 1.4, (4.0, 17.0), tint(sim.place()) * 0.8, 0.4);
             }
         }
     }
@@ -311,40 +334,54 @@ pub fn warns(world: &World) -> bool {
 /// A place on a lane: how much of the way along it, and how much of half its width to the side.
 fn corner(lane: &Strip, along: f32, side: f32, low: f32) -> Vec3 {
     let way = Vec3::new(lane.way().x.to_num(), 0.0, lane.way().z.to_num());
-    let from = Vec3::new(lane.from.x.to_num(), low + 0.6, lane.from.z.to_num());
-    from + way * along * lane.long.to_num::<f32>() + Vec3::new(-way.z, 0.0, way.x) * side * lane.half.to_num::<f32>()
+    let from = Vec3::new(lane.from.x.to_num(), low + 0.8, lane.from.z.to_num());
+    from + way * along * lane.long.to_num::<f32>() + Vec3::new(-way.z, 0.0, way.x) * side * (lane.half.to_num::<f32>() + WIDER)
 }
 
-/// A line on the ground.
-fn line(a: Vec3, b: Vec3, half: f32, color: Vec3, glow: &mut Quads) {
-    let across = (b - a).cross(Vec3::Y).normalize_or_zero() * half;
+/// A line of light on the ground. It is seen from nearly level with it and from far off, so it stands up toward the viewer, and
+/// never gets too thin.
+fn line(a: Vec3, b: Vec3, half: f32, color: Vec3, view: &Transform, glow: &mut Quads) {
+    const LONG: f32 = 24.0;
+    let count = (a.distance(b) / LONG).ceil().max(1.0);
     let color = color.extend(1.0);
-    glow.quad([a - across, a + across, b + across, b - across], (0.5, 0.5), (color, color));
+    for index in 0..count as u32 {
+        let [from, to] = [index, index + 1].map(|step| a.lerp(b, step as f32 / count));
+        let half = half.max(view.translation.distance((from + to) / 2.0) * 0.0045);
+        glow.stripe(from, to, (half, half), (0.5, 0.5), view, (color, color));
+    }
 }
 
 /// Its edges, and arrows that run along it the way that it falls.
-fn draw_lane(lane: &Strip, drops: bool, color: Vec3, runs: f32, glow: &mut Quads) {
+fn draw_lane(lane: &Strip, drops: bool, color: Vec3, runs: f32, view: &Transform, glow: &mut Quads) {
     let low: f32 = lane.low.to_num();
-    let (long, half) = (lane.long.to_num::<f32>(), lane.half.to_num::<f32>());
+    let (long, half) = (lane.long.to_num::<f32>(), lane.half.to_num::<f32>() + WIDER);
     let at = |along: f32, side: f32| corner(lane, along, side, low);
     for side in [-1.0, 1.0] {
-        line(at(0.0, side), at(1.0, side), 0.7, color, glow);
+        line(at(0.0, side), at(1.0, side), 0.7, color, view, glow);
     }
-    line(at(1.0, -1.0), at(1.0, 1.0), 1.1, color, glow);
+    line(at(1.0, -1.0), at(1.0, 1.0), 1.0, color, view, glow);
     if drops {
-        line(at(0.0, -1.0), at(0.0, 1.0), 1.1, color, glow);
+        line(at(0.0, -1.0), at(0.0, 1.0), 1.0, color, view, glow);
         return;
     }
-    let count = (long / 24.0).round().max(2.0);
+    let count = (long / 26.0).round().max(2.0);
     for index in 0..count as u32 {
         let along = (index as f32 + runs.fract()) / count;
         // They come out of its foot, and go out at its end.
         let shows = (along * 5.0).min((1.0 - along) * 5.0).clamp(0.0, 1.0);
-        let back = half * 0.45 / long;
+        let back = half * 0.6 / long;
         for side in [-1.0, 1.0] {
-            line(at((along - back).max(0.0), side * 0.55), at(along, 0.0), 0.9, color * 0.7 * shows, glow);
+            line(at((along - back).max(0.0), side * 0.6), at(along, 0.0), 0.9, color * 0.8 * shows, view, glow);
         }
     }
+}
+
+/// Light on the ground of a lane, from one edge of it to this far from its middle, as a share of its half.
+fn fill(lane: &Strip, side: f32, inner: f32, color: Vec3, glow: &mut Quads) {
+    let low: f32 = lane.low.to_num();
+    let at = |along: f32, side: f32| corner(lane, along, side, low);
+    let color = color.extend(1.0);
+    glow.quad([at(0.0, side), at(0.0, side * inner), at(1.0, side * inner), at(1.0, side)], (0.5, 0.5), (color, color));
 }
 
 /// All the marks on the ground. `now` is in seconds.
@@ -368,13 +405,14 @@ pub fn draw(world: &World, lanes: &Lanes, now: f32, view: &Transform, glow: &mut
         let feet = if mark.fate == Fate::Drops { &mark.blocks[1..] } else { &mark.blocks[..1] };
         for foot in feet {
             let (min, max) = (vec3(foot.min), vec3(foot.max));
-            let middle = ((min + max) / 2.0).with_y(min.y + 0.6);
+            let middle = ((min + max) / 2.0).with_y(min.y + 0.8);
             let out = (max - min).with_y(0.0) / 2.0 + Vec3::new(3.0, 0.0, 3.0);
             for (x, z) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)] {
                 let at = middle + out * Vec3::new(x, 0.0, z);
                 let long = (out.x.min(out.z) * 0.55).min(12.0);
-                line(at, at - Vec3::X * x * long, 1.0, color, glow);
-                line(at, at - Vec3::Z * z * long, 1.0, color, glow);
+                line(at, at - Vec3::X * x * long, 0.8, color, view, glow);
+                line(at, at - Vec3::Z * z * long, 0.8, color, view, glow);
+                line(at, at + Vec3::Y * 7.0, 0.8, color, view, glow);
             }
         }
         // And a lamp on each corner of its top, to be seen from far off.
@@ -392,20 +430,16 @@ pub fn draw(world: &World, lanes: &Lanes, now: f32, view: &Transform, glow: &mut
     {
         let color = if *falls_on { WORN * (1.0 + 0.35 * (now * 11.0).sin()) } else { LAMP * 0.45 };
         let drops = world.arena.landmarks[*landmark].fate == Fate::Drops;
-        draw_lane(lane, drops, color * lanes.shows, now * if *falls_on { 1.6 } else { 0.8 }, glow);
+        draw_lane(lane, drops, color * lanes.shows, now * if *falls_on { 1.6 } else { 0.8 }, view, glow);
     }
     for one in &world.ruins.toppling {
         let gone = 1.0 - f32::from(one.left) / f32::from(one.takes);
         let drops = world.arena.landmarks[one.landmark].fate == Fate::Drops;
         let beats = 0.8 + 0.2 * (gone * gone * 60.0).sin();
-        draw_lane(&one.lane, drops, DANGER * (0.45 + 0.75 * gone) * beats, now * (1.5 + 2.0 * gone), glow);
-        // Its shadow, so to say: where it will be fills from both edges.
-        let low: f32 = one.lane.low.to_num();
+        draw_lane(&one.lane, drops, DANGER * (0.45 + 0.75 * gone) * beats, now * (1.5 + 2.0 * gone), view, glow);
+        // It fills from both edges, and is full when the thing lands.
         for side in [-1.0, 1.0] {
-            let inner = side * (1.0 - gone);
-            let at = |along: f32, side: f32| corner(&one.lane, along, side, low);
-            let (rim, core) = ((DANGER * 0.16 * gone).extend(1.0), (DANGER * 0.05 * gone).extend(1.0));
-            glow.quad([at(0.0, side), at(1.0, side), at(1.0, inner), at(0.0, inner)], (0.5, 0.5), (rim, core));
+            fill(&one.lane, side, 1.0 - gone, DANGER * (0.05 + 0.1 * gone), glow);
         }
     }
 }
@@ -475,12 +509,13 @@ mod tests {
     #[ignore = "a tool: cargo test -p mech-app --release scripted_falls -- --ignored --nocapture"]
     fn when_scripted_falls_happen() {
         use crate::sim::Fight;
-        use mech_sim::{Bot, Level, Place, fp_int};
-        let run = |place: Place, level: Level| {
+        use mech_sim::{Bot, Level, fp_int};
+        let run = |place: Place, level: Level, design: &str| {
+            let own_mech = crate::design::Design::find(design).unwrap().loadout;
             let mut tuning = crate::nerve::tuning(false);
             let always = fp_int(100);
             (tuning.topple_on, tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (Fp::ONE, always, always, always);
-            let mut sim = Sim::new(place, Fight::Duel, tuning, &[default(); 2]).at(level);
+            let mut sim = Sim::new(place, Fight::Duel, tuning, &[own_mech, default()]).at(level);
             sim.world.ruins.breaks = place == Place::Colony;
             // Who plays in a scripted run, once the script is over.
             let mut own: Option<Bot> = None;
@@ -509,11 +544,15 @@ mod tests {
                     }
                 }
             }
-            println!("{place:?} {}: {said}", level.name());
+            println!("{place:?} {} {design}: {said}", level.name());
         };
         std::thread::scope(|all| {
             for place in Place::ALL.into_iter().filter(|place| !place.arena().landmarks.is_empty()) {
-                all.spawn(move || Level::ALL.iter().for_each(|level| run(place, *level)));
+                all.spawn(move || {
+                    for design in ["standard", "gunsmith", "kestrel", "hermit", "lamplighter"] {
+                        Level::ALL.iter().for_each(|level| run(place, *level, design));
+                    }
+                });
             }
         });
     }

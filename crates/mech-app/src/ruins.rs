@@ -4,7 +4,9 @@
 //! Scripted runs leave the buildings whole unless they are asked with `--breaks`, so that they stay the same runs.
 
 use crate::art::Root;
+use crate::autotest;
 use crate::combat::Combat;
+use crate::controls::Controls;
 use crate::dust::Dust;
 use crate::look::art_shows;
 use crate::sim::{Happened, Sim, vec3};
@@ -30,10 +32,16 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Only the colony's buildings can be drawn with holes in them so far.
-fn allow(mut sim: ResMut<Sim>, options: Res<Options>) {
-    let so = sim.place() == Place::Colony && (options.breaks || options.grab || !options.as_new());
+fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>) {
+    let so = sim.place() == Place::Colony && (options.breaks || options.grab || options.topples || !options.as_new());
     if sim.world.ruins.breaks != so {
         sim.world.ruins.breaks = so;
+    }
+    if let Some(wreck) = controls.wrecks.as_ref().filter(|_| options.topples)
+        && let Some(at) = autotest::stands_under(&sim.world, wreck)
+        && (at - sim.world.mechs[1].position).flat().length() > 50
+    {
+        sim.world.mechs[1].position = at;
     }
     if (options.breaks || options.hews) && sim.world.tuning.bot_moves > 0 {
         // The rival only watches: see autotest::wreck and autotest::hew.

@@ -378,7 +378,7 @@ On the colony the **buildings** break as well. The ground never does.
 ### Bring it down
 
 A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony,
-the cloud refinery, the star forge, the drum city, the tether and the starship: six to seventeen an arena, the same on either side
+the cloud refinery, the star forge, the drum city, the tether and the starship: four on the starship and up to twenty elsewhere, the same on either side
 of the middle. The glacier, the frozen sea, the wreck field, the space drift and the missions have none. **Amber corners** of light round the foot and amber lamps on
 top say which. Aim at one and the lane that it would fall on lights up, red if somebody is in it.
 

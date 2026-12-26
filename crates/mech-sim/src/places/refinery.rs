@@ -215,7 +215,15 @@ pub(crate) fn refinery() -> Arena {
     let arena = Arena::new(fp_int(1000), fp_int(620), solids, spawns);
     // The three cracking towers knock each other over, and three of the bridges go down into the clouds.
     arena.over_a_storm(Place::Refinery, STORM).with_props(props::both_sides(STACKS, LOOSE)).with_landmarks(
-        &[(-640, 420, DECK), (-592, 420, DECK), (-544, 420, DECK), (-428, 232, DECK)],
+        &[
+            (-640, 420, DECK),
+            (-592, 420, DECK),
+            (-544, 420, DECK),
+            (-428, 232, DECK),
+            (160, 0, DECK),
+            (162, 116, DECK),
+            (470, 304, 190),
+        ],
         &[(-305, 500, 140), (-595, 150, 140), (630, 250, 180)],
     )
 }

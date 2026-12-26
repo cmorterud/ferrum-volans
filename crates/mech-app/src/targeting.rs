@@ -413,7 +413,9 @@ fn place_warnings(
     mut marks: Query<(&Mark, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
     mut texts: Query<(&Mark, &mut Text, &mut TextColor)>,
 ) {
-    let coming = sim.world.threats(PLAYER);
+    // Somebody who comes to grab the player is marked like a missile, and first.
+    let grabs = sim.world.grab_threat(PLAYER);
+    let coming: Vec<_> = grabs.into_iter().chain(sim.world.threats(PLAYER)).collect();
     for (mark, mut transform, mut color, mut visibility) in &mut marks {
         let Mark::Missile(index) = mark else { continue };
         let Some(threat) = coming.get(*index) else {
@@ -424,7 +426,7 @@ fn place_warnings(
         // They close in on the middle as they come.
         let near = (1.0 - threat.seconds.to_num::<f32>() / 2.5).clamp(0.0, 1.0);
         *transform = around(bearing(*view, vec3(threat.way)), RING - 60.0 * near);
-        transform.scale = Vec2::new(1.0 + 0.8 * near, 1.0 + near);
+        transform.scale = Vec2::new(1.0 + 0.8 * near, 1.0 + near) * if grabs.is_some() && *index == 0 { 1.6 } else { 1.0 };
         color.0 = if threat.committed { RED } else { AMBER.with_alpha(0.45 + 0.5 * near) };
     }
     for (mark, mut text, mut color) in &mut texts {

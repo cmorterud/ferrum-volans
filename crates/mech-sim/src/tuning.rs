@@ -659,7 +659,7 @@ tuning! {
         grab_reels = "0.7", "0" ..= "5" by "0.05" "s", "ESCAPE: how long the other one staggers then";
         grab_rest = "4", "0" ..= "30" by "0.5" "s", "GRAB: how long nobody gets hold of the same one again";
         grab_damage = "160", "0" ..= "2000" by "10" "armor", "GRAB: damage of the hit";
-        grab_grind = "90", "0" ..= "2000" by "10" "armor/s", "GRAB: damage of being dragged along the ground or a wall";
+        grab_grind = "90", "0" ..= "2000" by "10" "armor/s", "GRAB: damage of being dragged along the ground or a wall, or skidding over it after a throw";
         grab_smash = "45", "0" ..= "2000" by "5" "armor", "GRAB: damage of going through a container. Half of it for a mast, twice for a low wall";
         grab_wall = "150", "0" ..= "2000" by "10" "armor", "GRAB: damage of going through a building";
         grab_crash = "340", "0" ..= "2000" by "10" "armor", "GRAB: damage of ending up against something that holds, or somebody";

@@ -306,6 +306,9 @@ fn follow(
     // Engines at full power right in front of it, and air that is as hard as a road at this speed.
     chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
 
+    // The ground goes by under somebody's back.
+    chase.trauma = chase.trauma.max(grab::rumbles(&sim.world));
+
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
     // same at any frame rate and doesn't quiver when frames vary.
     let moved = shown.position - chase.last;

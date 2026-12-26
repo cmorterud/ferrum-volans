@@ -711,7 +711,13 @@ impl Director {
             let plays_before = plays.len();
             plays.extend(scraped.flat_map(|mech| {
                 let at = ears.offset(mech.position);
-                [Play::at(Sound::Rend, at).level(0.55).pitch(0.55), Play::at(Sound::Crackle, at).level(0.8).pitch(0.7)]
+                // Deeper and louder the faster it goes.
+                let hard = (mech.velocity.length().to_num::<f32>() / 270.0).min(1.2);
+                [
+                    Play::at(Sound::Rend, at).level(0.3 + 0.4 * hard).pitch(0.75 - 0.25 * hard),
+                    Play::at(Sound::Crumple, at).level(0.45 * hard).pitch(0.4),
+                    Play::at(Sound::Crackle, at).level(0.3 + 0.5 * hard).pitch(0.7),
+                ]
             }));
             if plays.len() > plays_before {
                 self.next_scrape = 0.14;
@@ -792,11 +798,15 @@ impl Director {
         self.surge(world, ears, &mut plays);
         self.ship_goes(world, &mut plays);
 
-        let threats = world.threats(self.me);
+        // Whoever comes to grab this one is told of like a missile.
+        let grabs = world.grab_threat(self.me);
+        let threats: Vec<_> = grabs.into_iter().chain(world.threats(self.me)).collect();
         self.dodge_wait -= seconds;
         self.next_warning -= seconds;
         let alarm = world.alarm(self.me);
-        let now = threats.iter().any(|threat| threat.dodge_now()) || alarm.is_some_and(|alarm| alarm.now);
+        let now = grabs.is_some_and(|grabs| grabs.committed)
+            || threats.iter().any(|threat| threat.dodge_now())
+            || alarm.is_some_and(|alarm| alarm.now);
         if now || world.blade_after(self.me).is_some() {
             if self.dodge_wait <= 0.0 {
                 plays.push(Play::here(Sound::Dodge));

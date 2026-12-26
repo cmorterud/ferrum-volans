@@ -80,6 +80,7 @@ impl World {
         let walls = through.iter().filter(|(share, prop)| prop.is_none() && *share > 0).map(|(share, _)| *share).take(MARKS);
         let ground = (end < Fp::ONE).then_some(end);
         for share in walls.chain(ground) {
+            self.wear_down(index, Weapon::Rail, damage, from + line.scaled(share) + way.scaled(Fp::ONE / 2), way);
             self.tell(index, EventKind::Burst { id, weapon: Weapon::Rail, at: from + line.scaled(share) });
         }
         let damage = self.sped_up(index, damage);

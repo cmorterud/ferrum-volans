@@ -233,7 +233,7 @@ impl World {
     }
 
     /// What stood on a roof that is gone goes to pieces.
-    fn drop_what_stood_there(&mut self, by: usize, way: Vec3Fp) {
+    pub(crate) fn drop_what_stood_there(&mut self, by: usize, way: Vec3Fp) {
         let arena = self.arena.clone();
         for (index, prop) in arena.props().iter().enumerate() {
             let foot = prop.solid.min.y;

@@ -9,6 +9,7 @@ use crate::collapse::Falling;
 use crate::combat::Weapon;
 use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
 use crate::mech::HEIGHT;
+use crate::topple::{Toppling, Wear};
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
 
@@ -33,6 +34,10 @@ pub struct Ruins {
     pub holes: Vec<Solid>,
     /// What came loose and has not landed yet.
     pub falling: Vec<Falling>,
+    /// How each of the arena's landmarks is doing, by its place in [`Arena::landmarks`]. Empty until one is hit.
+    pub wear: Vec<Wear>,
+    /// Those of them that are on their way down.
+    pub toppling: Vec<Toppling>,
     /// Places that have been hit, but not enough yet, and the damage there.
     worn: Vec<(Vec3Fp, Fp)>,
     /// The solids as they were when all was whole. Empty until something breaks.
@@ -50,6 +55,8 @@ impl Ruins {
             sum.fp(*damage);
         }
         self.falling.iter().for_each(|falling| falling.add_to(sum));
+        self.wear.iter().for_each(|wear| wear.add_to(sum));
+        self.toppling.iter().for_each(|one| one.add_to(sum));
     }
 }
 
@@ -116,7 +123,7 @@ impl Arena {
 
     /// Whether this is a building, and not a part of the ground.
     pub(crate) fn breaks(&self, solid: &Solid) -> bool {
-        solid.max.y > LOW
+        solid.max.y > LOW && !self.firm.contains(solid)
     }
 
     /// The same arena with a hole in whatever it goes through.
@@ -133,14 +140,17 @@ impl World {
     /// Something struck a wall with so much damage. One heavy shot blasts a hole there, and lighter ones do once enough of them
     /// have landed in the same place.
     pub(crate) fn break_wall(&mut self, by: usize, weapon: Weapon, damage: Fp, at: Vec3Fp, way: Vec3Fp) {
+        let way = way.normalized();
+        // A step into the wall, to know which one it is.
+        let inside = at + way.scaled(Fp::ONE / 2);
+        if self.wear_down(by, weapon, damage, inside, way) {
+            return;
+        }
         // Those of light mechs are far too many, and too light.
         if !self.ruins.breaks || self.ruins.holes.len() >= MOST || !self.is_mech(by) || damage <= 0 {
             return;
         }
         let (wide, deep, more) = weapon.breaks();
-        let way = way.normalized();
-        // A step into the wall, to know which one it is.
-        let inside = at + way.scaled(Fp::ONE / 2);
         let is_in = |solid: &Solid| solid.closest(inside) == inside;
         let Some(struck) =
             (0..self.arena.solids.len()).find(|index| self.arena.gives_way(*index) && is_in(&self.arena.solids[*index]))
@@ -175,6 +185,10 @@ impl World {
     /// Somebody is driven into this block with all of an afterburner behind them, and says whether that made a hole. One who
     /// goes on through needs a larger one than one who is stopped by it.
     pub(crate) fn drive_through(&mut self, by: usize, block: usize, at: Vec3Fp, way: Vec3Fp, through: bool) -> bool {
+        if let Some(landmark) = self.arena.landmark_of(&self.arena.solids[block]).filter(|_| self.topples()) {
+            self.fell(by, landmark, way.flat().normalized());
+            return true;
+        }
         let breaks = self.ruins.breaks && self.ruins.holes.len() < MOST && self.arena.gives_way(block);
         if breaks {
             self.open_wall(by, block, at, way, if through { (11, 11) } else { (8, 6) });

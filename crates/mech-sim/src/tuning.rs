@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, moving, props, ice, space, bot, levels, commit, grab, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
     /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
@@ -590,6 +590,20 @@ tuning! {
         crush_damage = "700", "0" ..= "5000" by "10" "armor", "BUILDINGS: damage to whoever is under one that comes down";
         crush_impact = "110", "0" ..= "500" by "5" "impact", "BUILDINGS: how far that goes toward a stagger";
         crush_push = "70", "0" ..= "200" by "5" "m/s", "BUILDINGS: how hard it throws whoever is under it";
+    }
+    topple {
+        topple_on = "0", "0" ..= "1" by "1" "", "LANDMARKS: 1 lets the great towers and bridges be brought down whole, 0 leaves that out";
+        topple_armor = "2200", "50" ..= "20000" by "50" "armor", "LANDMARKS: what one takes. Great weapons do two or three times their damage to it, light ones half";
+        topple_time = "0.19", "0.05" ..= "1" by "0.01" "s", "LANDMARKS: how long one takes to fall, times the root of its height in metres";
+        topple_bends = "28", "0" ..= "90" by "1" "deg", "LANDMARKS: how far from the way of the shot it still goes for an enemy";
+        topple_damage = "950", "0" ..= "5000" by "10" "armor", "LANDMARKS: damage to whoever is under one";
+        topple_impact = "160", "0" ..= "500" by "5" "impact", "LANDMARKS: how far that goes toward a stagger";
+        topple_push = "85", "0" ..= "200" by "5" "m/s", "LANDMARKS: how hard it throws them aside";
+        topple_shock = "240", "0" ..= "5000" by "10" "armor", "LANDMARKS: damage to whoever is on the ground right beside it";
+        topple_reach = "28", "0" ..= "120" by "1" "m", "LANDMARKS: how far that goes";
+        topple_bot = "70", "0" ..= "100" by "5" "%", "LANDMARKS: how often the bot shoots at one that would fall on somebody";
+        normal_topples = "40", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_topples = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
     ice {
         crust_armor = "300", "1" ..= "5000" by "10" "armor", "THIN ICE: what breaks a plate of it";

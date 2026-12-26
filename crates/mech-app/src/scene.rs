@@ -9,7 +9,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use mech_sim::{Place, Stuff};
+use mech_sim::{Footing, Place, Stuff};
 
 /// Moves with the camera, so it is always infinitely far off.
 #[derive(Component)]
@@ -74,7 +74,10 @@ fn build_arena(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let place = sim.place();
-    let holes = sim.world.ruins.holes.len();
+    // Every hole, and whatever great has come loose, and has landed.
+    let ruins = &sim.world.ruins;
+    let fell = |footing: Footing| ruins.wear.iter().filter(|wear| wear.footing >= footing).count();
+    let holes = ruins.holes.len() + fell(Footing::Falls) + fell(Footing::Lies);
     if let Some((of, broken, old)) = *built {
         // The art draws its own holes, so these wait until somebody looks.
         if of == place && (broken == holes || look.shown == Style::Art) {

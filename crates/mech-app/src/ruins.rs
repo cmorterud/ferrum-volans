@@ -16,7 +16,7 @@ use mech_art::severed::{Breakable, Drop, Goes, Standing, block, lump};
 use mech_sim::{EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, World};
 
 /// What the colony's walls turn into.
-const DUST: Vec3 = Vec3::new(0.46, 0.45, 0.44);
+pub const DUST: Vec3 = Vec3::new(0.46, 0.45, 0.44);
 
 /// Which of the arena's blocks this is, by its place in the list that the arena began with.
 #[derive(Component)]

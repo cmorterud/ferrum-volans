@@ -1,0 +1,520 @@
+//! Towers that topple and bridges that drop, as they are drawn. What comes down, which way and when, the simulation says
+//! (`mech_sim::topple`). Here their models go along with it, and marks on the ground say the rest without a word: amber
+//! corners round the foot of whatever can be brought down, the lane it would fall on while the player aims at it, and that
+//! lane in full while it falls.
+//!
+//! All of it follows from the state of the fight and not from its events, so that a fight that starts over, or goes on from
+//! somewhere else, looks right as well. Only dust, sparks and shaking come from events.
+
+use crate::art::Root;
+use crate::combat::{Combat, Quads, spark};
+use crate::dust::Dust;
+use crate::look::art_shows;
+use crate::sim::{Happened, PLAYER, Sim, step, vec3};
+use crate::{Draw, ruins};
+use bevy::prelude::*;
+use mech_art::fx::{Dice, Fx};
+use mech_art::loose::Loose;
+use mech_art::models::Rehearsal;
+use mech_sim::{EventKind, Fate, Footing, Fp, Landmark, STANDS_OUT, Strip, TICKS_PER_SECOND, Toppling, Vec3Fp, Wear, World};
+use std::collections::BTreeMap;
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+/// The marks of what can be brought down, of what is about to come down, and of what comes down on somebody.
+const LAMP: Vec3 = Vec3::new(2.6, 1.25, 0.18);
+const WORN: Vec3 = Vec3::new(4.6, 0.55, 0.12);
+const DANGER: Vec3 = Vec3::new(6.5, 0.7, 0.3);
+/// How far one leans that has cracked.
+const LEAN: f32 = 0.03;
+/// How far off the player may be to be shown what would come of a shot, in metres.
+const SHOWN: f32 = 520.0;
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Lanes>().add_systems(FixedUpdate, foresee.after(step)).add_systems(
+        Update,
+        ((stand.run_if(resource_exists::<Root>), raise_dust.run_if(art_shows)).chain(), glint)
+            .after(Draw::Camera)
+            .before(Draw::Effects),
+    );
+}
+
+/// The lane under what the player aims at.
+#[derive(Resource, Default)]
+pub struct Lanes {
+    /// Which landmark, where it would land, and whether there is somebody to land on.
+    aimed: Option<(usize, Strip, bool)>,
+    /// How much of it shows, from 0 to 1.
+    shows: f32,
+}
+
+/// Works out what a shot would bring down now.
+fn foresee(sim: Res<Sim>, mut lanes: ResMut<Lanes>) {
+    let world = &sim.world;
+    let mech = sim.player();
+    let aimed = (world.topples() && mech.alive() && !mech.commit.poised).then(|| {
+        let locked = mech.lock_target.filter(|_| mech.locked).map(|foe| world.unit(foe.into()).middle());
+        let far = Fp::from_num(SHOWN);
+        world.in_the_way(
+            PLAYER,
+            locked.unwrap_or_else(|| mech.middle() + mech_sim::mech::look(mech.aim_yaw, mech.aim_pitch).scaled(far)),
+        )
+    });
+    let near = |(landmark, _): &(usize, Strip)| {
+        let gap = vec3(world.arena.landmarks[*landmark].blocks[0].middle() - mech.middle());
+        gap.with_y(0.0).length() < SHOWN
+    };
+    match aimed.flatten().filter(near) {
+        Some((landmark, lane)) => {
+            let side = world.side(PLAYER);
+            let falls_on = (0..world.crowd()).any(|unit| world.side(unit) != side && world.is_in_lane(unit, &lane));
+            lanes.aimed = Some((landmark, lane, falls_on));
+            lanes.shows = (lanes.shows + 0.12).min(1.0);
+        }
+        None => lanes.shows = (lanes.shows - 0.07).max(0.0),
+    }
+}
+
+fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let share = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
+fn radians(yaw: u16) -> f32 {
+    f32::from(yaw) / 65_536.0 * TAU
+}
+
+/// How far something great has moved from where it was built, `part` of the way from the last tick to the next and `since`
+/// seconds after it cracked, came loose or landed. The second is for whatever holds up what drops.
+fn moved(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, part: f32, since: f32) -> [Transform; 2] {
+    let base = vec3(mark.blocks[0].middle()).with_y(vec3(mark.blocks[0].min).y);
+    if mark.fate == Fate::Drops {
+        let deep = base.y - wear.low.to_num::<f32>();
+        let down = match wear.footing {
+            Footing::Stands => 0.0,
+            Footing::Cracked => 0.7 * smooth(0.0, 0.25, since),
+            Footing::Falls => falls.map_or(0.0, |one| {
+                let gone = f32::from(one.takes - one.left) - 1.0 + part;
+                // It hangs there for a moment.
+                let share = ((gone / f32::from(one.takes) - 0.2) / 0.8).clamp(0.0, 1.0);
+                0.7 + (deep - 0.7) * share * share
+            }),
+            Footing::Lies => deep,
+        };
+        // One end goes first, and both are down at the end.
+        let long = vec3(mark.blocks[0].max - mark.blocks[0].min);
+        let axis = if long.x > long.z { Vec3::Z } else { Vec3::X };
+        let tips = 0.055 * (down / deep.max(1.0) * std::f32::consts::PI).sin().max(0.0);
+        let deck = about(base, Quat::from_axis_angle(axis, tips), Vec3::NEG_Y * down);
+        // Its legs give way under it, into the ground.
+        return [deck, Transform::from_translation(Vec3::NEG_Y * down)];
+    }
+    let way = Quat::from_rotation_y(radians(wear.yaw)) * Vec3::NEG_Z;
+    let lean = LEAN * smooth(0.0, 0.3, since) * (1.0 + 0.5 * (-since * 4.0).exp() * (since * 16.0).sin());
+    let (tilt, turned) = match wear.footing {
+        Footing::Stands => (0.0, 0.0),
+        Footing::Cracked => (lean, 0.0),
+        Footing::Falls => falls.map_or((0.0, 0.0), |one| {
+            let gone = one.takes - one.left;
+            let [was, is] = [gone.saturating_sub(1), gone].map(|ticks| radians(one.tilt_at(ticks)));
+            let tilt = was + (is - was) * part;
+            (tilt.max(LEAN), smooth(0.0, 0.55, tilt / FRAC_PI_2))
+        }),
+        // It springs back from the ground a little, for all its weight.
+        Footing::Lies => (FRAC_PI_2 - 0.03 * (-since * 5.0).exp() * (since * 9.0).sin().abs(), 1.0),
+    };
+    // It comes to lie on one of its sides.
+    let turn = i32::from(wear.yaw.wrapping_add(0x2000) & 0x3FFF) - 0x2000;
+    let turn = turn as f32 / 65_536.0 * TAU * turned;
+    let lane = mark.lane(wear.yaw);
+    let edge = Vec3::new(lane.from.x.to_num(), base.y, lane.from.z.to_num());
+    // What it lies on gives way under it.
+    let sinks = base.y - wear.low.to_num::<f32>() + (1.0 - STANDS_OUT.to_num::<f32>()) * lane.thick.to_num::<f32>();
+    let down = sinks * smooth(0.55, 1.0, tilt / FRAC_PI_2);
+    let over = about(edge, Quat::from_axis_angle(Vec3::Y.cross(way).normalize(), tilt), Vec3::NEG_Y * down);
+    let whole = over * about(base, Quat::from_rotation_y(turn), Vec3::ZERO);
+    [whole, whole]
+}
+
+/// Turned round this place, and then moved.
+fn about(at: Vec3, turn: Quat, by: Vec3) -> Transform {
+    Transform { translation: at - turn * at + by, rotation: turn, scale: Vec3::ONE }
+}
+
+/// The models of one that has moved, each with the place it was built at and whether it holds up the rest.
+#[derive(Default)]
+struct Moved {
+    models: Vec<(Entity, Transform, bool)>,
+    footing: Footing,
+    since: f32,
+}
+
+/// Puts the models where they are by now, and back again when all is whole.
+#[allow(clippy::type_complexity)]
+fn stand(
+    sim: Res<Sim>,
+    root: Res<Root>,
+    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    mut models: Query<(Entity, &mut Transform), (With<Mesh3d>, Without<Rehearsal>)>,
+    mut all: Local<(Option<Entity>, BTreeMap<usize, Moved>)>,
+) {
+    let (of, all) = &mut *all;
+    if *of != Some(root.0) {
+        // What stood there is gone.
+        *of = Some(root.0);
+        all.clear();
+    }
+    let world = &sim.world;
+    all.retain(|landmark, moved| {
+        let stays = world.wear(*landmark).footing != Footing::Stands;
+        if !stays {
+            for (model, built, _) in &moved.models {
+                if let Ok((_, mut place)) = models.get_mut(*model) {
+                    *place = *built;
+                }
+            }
+        }
+        stays
+    });
+    for (landmark, mark) in world.arena.landmarks.iter().enumerate() {
+        let wear = world.wear(landmark);
+        if wear.footing == Footing::Stands {
+            continue;
+        }
+        let one = all.entry(landmark).or_insert_with(|| {
+            // The models of a block all stand at the middle of its foot.
+            let feet: Vec<Vec3> = mark.blocks.iter().map(|block| vec3(block.middle()).with_y(vec3(block.min).y)).collect();
+            let own = models.iter().filter_map(|(model, place)| {
+                let block = feet.iter().position(|foot| foot.distance_squared(place.translation) < 0.01)?;
+                Some((model, *place, mark.fate == Fate::Drops && block > 0))
+            });
+            Moved { models: own.collect(), ..default() }
+        });
+        one.since += time.delta_secs();
+        if one.footing != wear.footing {
+            (one.footing, one.since) = (wear.footing, 0.0);
+        } else if wear.footing != Footing::Falls && one.since > 3.0 {
+            // It is at rest.
+            continue;
+        }
+        let falls = world.ruins.toppling.iter().find(|falls| falls.landmark == landmark);
+        let [whole, legs] = moved(mark, &wear, falls, fixed.overstep_fraction(), one.since);
+        for (model, built, leg) in &one.models {
+            if let Ok((_, mut place)) = models.get_mut(*model) {
+                *place = if *leg { legs } else { whole } * *built;
+            }
+        }
+    }
+}
+
+/// Dust where its foot was, and all along it where it lands.
+fn raise_dust(
+    mut happened: MessageReader<Happened>,
+    sim: Res<Sim>,
+    mut dust: Local<Option<Dust>>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+) {
+    let dust = dust.get_or_insert_with(|| Dust { tint: ruins::DUST, dice: Dice(97) });
+    for Happened(event) in happened.read() {
+        let (EventKind::LandmarkCracks { landmark }
+        | EventKind::LandmarkFalls { landmark, .. }
+        | EventKind::LandmarkFell { landmark }) = event.kind
+        else {
+            continue;
+        };
+        let mark = &sim.world.arena.landmarks[landmark];
+        let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
+        let wear = sim.world.wear(landmark);
+        match event.kind {
+            EventKind::LandmarkFell { .. } => {
+                info!("a landmark lies at {:.0}, at tick {}", vec3(sim.world.lies(landmark)), sim.world.tick);
+                let low: f32 = wear.low.to_num();
+                if mark.fate == Fate::Drops {
+                    dust.slam(&mut fx, min.with_y(low), max.with_y(low + max.y - min.y));
+                    for share in [0.1, 0.3, 0.5, 0.7, 0.9] {
+                        dust.debris(&fx, &mut loose, min.lerp(max, share).with_y(low + 6.0), 6, 44.0, 3.4);
+                    }
+                } else {
+                    let lane = mark.lane(wear.yaw);
+                    let along = |share: f32| corner(&lane, share, 0.0, low);
+                    dust.crash(&mut fx, &mut loose, along(0.0), along(1.0), 2.2 * lane.half.to_num::<f32>());
+                    dust.debris(&fx, &mut loose, along(1.0) + Vec3::Y * 5.0, 12, 60.0, 4.2);
+                }
+            }
+            kind => {
+                let cracks = matches!(kind, EventKind::LandmarkCracks { .. });
+                let what = if cracks { "cracks" } else { "falls" };
+                info!("a landmark {what} at {:.0}, at tick {}", (min + max) / 2.0, sim.world.tick);
+                let high = if mark.fate == Fate::Drops { max.y } else { min.y + if cracks { 12.0 } else { 34.0 } };
+                dust.come_down(&mut fx, min, max.with_y(high));
+                dust.debris(&fx, &mut loose, ((min + max) / 2.0).with_y(min.y + 5.0), if cracks { 6 } else { 14 }, 40.0, 3.0);
+            }
+        }
+    }
+}
+
+/// Sparks and dust out of the foot of one that has cracked, and of one that is on its way.
+fn glint(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>, mut owed: Local<f32>) {
+    /// Seconds from one handful to the next.
+    const EVERY: f32 = 1.0 / 30.0;
+    *owed = (*owed + time.delta_secs()).min(0.1);
+    while *owed >= EVERY {
+        *owed -= EVERY;
+        for (landmark, mark) in sim.world.arena.landmarks.iter().enumerate() {
+            let footing = sim.world.wear(landmark).footing;
+            let falls = footing == Footing::Falls;
+            if !(falls || footing == Footing::Cracked && combat.dice() < 0.2) {
+                continue;
+            }
+            let block = if mark.fate == Fate::Drops { mark.blocks.last() } else { mark.blocks.first() };
+            let Some(block) = block else { continue };
+            let (min, max) = (vec3(block.min), vec3(block.max));
+            let (along, side) = (combat.dice(), (combat.dice() * 4.0) as u32);
+            let at = match side {
+                0 => Vec3::new(min.x + (max.x - min.x) * along, 0.0, min.z),
+                1 => Vec3::new(min.x + (max.x - min.x) * along, 0.0, max.z),
+                2 => Vec3::new(min.x, 0.0, min.z + (max.z - min.z) * along),
+                _ => Vec3::new(max.x, 0.0, min.z + (max.z - min.z) * along),
+            };
+            let at = at.with_y(min.y + 1.0 + 9.0 * combat.dice());
+            let out = (at - (min + max) / 2.0).with_y(0.0).normalize_or(Vec3::X);
+            for _ in 0..if falls { 5 } else { 3 } {
+                let velocity = out * (14.0 + 22.0 * combat.dice()) + combat.scatter() * 16.0 + Vec3::Y * 10.0;
+                let life = 0.5 + 0.4 * combat.dice();
+                combat.add(spark(at, velocity, life, 0.4, WORN * 1.3));
+            }
+            if falls {
+                combat.puff(at, out * 20.0 + Vec3::Y * 9.0, 1.4, (4.0, 17.0), ruins::DUST * 0.8, 0.4);
+            }
+        }
+    }
+}
+
+/// How hard it is felt, somewhere.
+pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
+    let near = |at: Vec3Fp, reach: f32| (1.0 - vec3(at).with_y(from.y).distance(from) / reach).max(0.0).sqrt();
+    let stood = |landmark: usize| world.arena.landmarks[landmark].blocks[0].middle();
+    match *kind {
+        EventKind::LandmarkCracks { landmark } => 0.3 * near(stood(landmark), 300.0),
+        EventKind::LandmarkFalls { landmark, .. } => 0.4 * near(stood(landmark), 380.0),
+        EventKind::LandmarkFell { landmark } => 1.1 * near(world.lies(landmark), 560.0),
+        _ => 0.0,
+    }
+}
+
+/// Seconds until something great lands on the player, if it will.
+pub fn warns(world: &World) -> bool {
+    world.comes_down_on(PLAYER).is_some_and(|(_, left)| left < Fp::lit("1.2"))
+}
+
+/// A place on a lane: how much of the way along it, and how much of half its width to the side.
+fn corner(lane: &Strip, along: f32, side: f32, low: f32) -> Vec3 {
+    let way = Vec3::new(lane.way().x.to_num(), 0.0, lane.way().z.to_num());
+    let from = Vec3::new(lane.from.x.to_num(), low + 0.6, lane.from.z.to_num());
+    from + way * along * lane.long.to_num::<f32>() + Vec3::new(-way.z, 0.0, way.x) * side * lane.half.to_num::<f32>()
+}
+
+/// A line on the ground.
+fn line(a: Vec3, b: Vec3, half: f32, color: Vec3, glow: &mut Quads) {
+    let across = (b - a).cross(Vec3::Y).normalize_or_zero() * half;
+    let color = color.extend(1.0);
+    glow.quad([a - across, a + across, b + across, b - across], (0.5, 0.5), (color, color));
+}
+
+/// Its edges, and arrows that run along it the way that it falls.
+fn draw_lane(lane: &Strip, drops: bool, color: Vec3, runs: f32, glow: &mut Quads) {
+    let low: f32 = lane.low.to_num();
+    let (long, half) = (lane.long.to_num::<f32>(), lane.half.to_num::<f32>());
+    let at = |along: f32, side: f32| corner(lane, along, side, low);
+    for side in [-1.0, 1.0] {
+        line(at(0.0, side), at(1.0, side), 0.7, color, glow);
+    }
+    line(at(1.0, -1.0), at(1.0, 1.0), 1.1, color, glow);
+    if drops {
+        line(at(0.0, -1.0), at(0.0, 1.0), 1.1, color, glow);
+        return;
+    }
+    let count = (long / 24.0).round().max(2.0);
+    for index in 0..count as u32 {
+        let along = (index as f32 + runs.fract()) / count;
+        // They come out of its foot, and go out at its end.
+        let shows = (along * 5.0).min((1.0 - along) * 5.0).clamp(0.0, 1.0);
+        let back = half * 0.45 / long;
+        for side in [-1.0, 1.0] {
+            line(at((along - back).max(0.0), side * 0.55), at(along, 0.0), 0.9, color * 0.7 * shows, glow);
+        }
+    }
+}
+
+/// All the marks on the ground. `now` is in seconds.
+pub fn draw(world: &World, lanes: &Lanes, now: f32, view: &Transform, glow: &mut Quads) {
+    if !world.topples() {
+        return;
+    }
+    let half = world.tuning.topple_armor / 2;
+    for (landmark, mark) in world.arena.landmarks.iter().enumerate() {
+        let wear = world.wear(landmark);
+        if !matches!(wear.footing, Footing::Stands | Footing::Cracked) {
+            continue;
+        }
+        let cracked = wear.footing == Footing::Cracked;
+        let worn = (wear.damage.min(half) / half.max(Fp::ONE)).to_num::<f32>();
+        // It flickers like a lamp with a broken wire once it has cracked.
+        let beats =
+            if cracked { 0.6 + 0.4 * (now * 17.0).sin() * (now * 7.3).sin().signum() } else { 0.8 + 0.2 * (now * 2.4).sin() };
+        let color = LAMP.lerp(WORN, worn) * beats;
+        // Whatever stands on the ground gets them, which of a bridge is its legs.
+        let feet = if mark.fate == Fate::Drops { &mark.blocks[1..] } else { &mark.blocks[..1] };
+        for foot in feet {
+            let (min, max) = (vec3(foot.min), vec3(foot.max));
+            let middle = ((min + max) / 2.0).with_y(min.y + 0.6);
+            let out = (max - min).with_y(0.0) / 2.0 + Vec3::new(3.0, 0.0, 3.0);
+            for (x, z) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)] {
+                let at = middle + out * Vec3::new(x, 0.0, z);
+                let long = (out.x.min(out.z) * 0.55).min(12.0);
+                line(at, at - Vec3::X * x * long, 1.0, color, glow);
+                line(at, at - Vec3::Z * z * long, 1.0, color, glow);
+            }
+        }
+        // And a lamp on each corner of its top, to be seen from far off.
+        let top = mark.blocks.iter().max_by_key(|block| block.max.y).expect("it is made of something");
+        let (min, max) = (vec3(top.min), vec3(top.max));
+        for (x, z) in [(min.x, min.z), (min.x, max.z), (max.x, max.z), (max.x, min.z)] {
+            let at = Vec3::new(x, max.y + 1.0, z);
+            let size = 2.2f32.max(view.translation.distance(at) * 0.004);
+            glow.spot(at, size, view, (color * 1.4).extend(1.0));
+        }
+    }
+    if let Some((landmark, lane, falls_on)) = &lanes.aimed
+        && lanes.shows > 0.0
+        && matches!(world.wear(*landmark).footing, Footing::Stands | Footing::Cracked)
+    {
+        let color = if *falls_on { WORN * (1.0 + 0.35 * (now * 11.0).sin()) } else { LAMP * 0.45 };
+        let drops = world.arena.landmarks[*landmark].fate == Fate::Drops;
+        draw_lane(lane, drops, color * lanes.shows, now * if *falls_on { 1.6 } else { 0.8 }, glow);
+    }
+    for one in &world.ruins.toppling {
+        let gone = 1.0 - f32::from(one.left) / f32::from(one.takes);
+        let drops = world.arena.landmarks[one.landmark].fate == Fate::Drops;
+        let beats = 0.8 + 0.2 * (gone * gone * 60.0).sin();
+        draw_lane(&one.lane, drops, DANGER * (0.45 + 0.75 * gone) * beats, now * (1.5 + 2.0 * gone), glow);
+        // Its shadow, so to say: where it will be fills from both edges.
+        let low: f32 = one.lane.low.to_num();
+        for side in [-1.0, 1.0] {
+            let inner = side * (1.0 - gone);
+            let at = |along: f32, side: f32| corner(&one.lane, along, side, low);
+            let (rim, core) = ((DANGER * 0.16 * gone).extend(1.0), (DANGER * 0.05 * gone).extend(1.0));
+            glow.quad([at(0.0, side), at(1.0, side), at(1.0, inner), at(0.0, inner)], (0.5, 0.5), (rim, core));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mech_sim::{Arena, Tuning};
+
+    fn tower() -> (World, Landmark) {
+        let world = World::new(Arena::colony(), Tuning { topple_on: Fp::ONE, ..default() }, 2);
+        let mark = world.arena.landmarks[0].clone();
+        (world, mark)
+    }
+
+    /// Its model ends up where the simulation says that it lies.
+    #[test]
+    fn a_tower_that_fell_lies_in_its_lane() {
+        let (_, mark) = tower();
+        let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
+        for yaw in (0..64).map(|turn| turn * 0x400) {
+            let wear = Wear { yaw, footing: Footing::Lies, ..default() };
+            let [whole, _] = moved(&mark, &wear, None, 0.0, 10.0);
+            let lane = mark.lane(yaw);
+            let mut far: f32 = 0.0;
+            for corner in 0..8 {
+                let pick = |bit: usize, low: f32, high: f32| if corner >> bit & 1 == 0 { low } else { high };
+                let at = whole * Vec3::new(pick(0, min.x, max.x), pick(1, min.y, max.y), pick(2, min.z, max.z));
+                let own = lane.own(mech_sim::Vec2Fp::new(Fp::from_num(at.x), Fp::from_num(at.z)));
+                assert!((-0.5..=lane.long.to_num::<f32>() + 0.5).contains(&own.x.to_num::<f32>()), "{yaw}: {own:?}");
+                assert!((own.z.to_num::<f32>().abs() - lane.half.to_num::<f32>()).abs() < 0.5, "{yaw}: {own:?}");
+                far = far.max(at.y);
+            }
+            assert!((far - (max.x - min.x) * 0.6).abs() < 0.3, "{far}");
+        }
+    }
+
+    /// Nothing about the way there jumps.
+    #[test]
+    fn it_gets_there_without_a_jerk() {
+        let (mut world, _) = tower();
+        let top = |world: &World, part: f32, since: f32| {
+            let mark = &world.arena.landmarks[0];
+            let falls = world.ruins.toppling.first();
+            let at = vec3(mark.blocks[0].max);
+            moved(mark, &world.wear(0), falls, part, since)[0] * at
+        };
+        // One who is thrown at it.
+        let shell = |world: &mut World| {
+            world.mechs[0].position = Vec3Fp::ints(200, 0, 40);
+            let held = mech_sim::Buttons::RIGHT_HAND;
+            world.step(&[mech_sim::Input { yaw: 0x4000, buttons: held, ..default() }, default()]);
+        };
+        let mut was = top(&world, 0.0, 9.0);
+        let mut fell = false;
+        for tick in 0..2400 {
+            shell(&mut world);
+            fell |= world.wear(0).footing == Footing::Lies;
+            let is = top(&world, 1.0, 9.0);
+            assert!(is.distance(was) < 6.0, "{tick}: {was} to {is}, {:?}", world.wear(0));
+            was = is;
+        }
+        assert!(fell && was.y < 25.0, "{was}");
+    }
+
+    #[test]
+    #[ignore = "a tool: cargo test -p mech-app --release scripted_falls -- --ignored --nocapture"]
+    fn when_scripted_falls_happen() {
+        use crate::sim::Fight;
+        use mech_sim::{Bot, Level, Place, fp_int};
+        let run = |place: Place, level: Level| {
+            let mut tuning = crate::nerve::tuning(false);
+            let always = fp_int(100);
+            (tuning.topple_on, tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (Fp::ONE, always, always, always);
+            let mut sim = Sim::new(place, Fight::Duel, tuning, &[default(); 2]).at(level);
+            sim.world.ruins.breaks = place == Place::Colony;
+            // Who plays in a scripted run, once the script is over.
+            let mut own: Option<Bot> = None;
+            let mut said = String::new();
+            for tick in 0..10_800 {
+                let first = if tick < crate::autotest::SCRIPT {
+                    crate::autotest::script(tick)
+                } else {
+                    let yaw = sim.world.mechs[PLAYER].aim_yaw;
+                    own.get_or_insert_with(|| Bot::new(900, yaw).with_blade(0)).think(&sim.world, PLAYER)
+                };
+                let mut inputs = vec![first];
+                inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+                sim.world.step(&inputs);
+                for event in &sim.world.events {
+                    match event.kind {
+                        EventKind::LandmarkCracks { landmark } => said += &format!(" cracks {landmark} {tick},"),
+                        EventKind::LandmarkFalls { landmark, .. } => {
+                            said += &format!("\n   {} FELLS {landmark} {tick},", event.mech)
+                        }
+                        EventKind::LandmarkFell { landmark } => said += &format!(" lands {landmark} {tick},"),
+                        EventKind::Blasted { damage, .. } if damage == tuning.topple_damage => {
+                            said += &format!(" CRUSHES {} {tick},", event.mech);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            println!("{place:?} {}: {said}", level.name());
+        };
+        std::thread::scope(|all| {
+            for place in Place::ALL.into_iter().filter(|place| !place.arena().landmarks.is_empty()) {
+                all.spawn(move || Level::ALL.iter().for_each(|level| run(place, *level)));
+            }
+        });
+    }
+}

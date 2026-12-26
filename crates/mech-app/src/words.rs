@@ -8,6 +8,7 @@
 use crate::Draw;
 use crate::grab;
 use crate::sim::{PLAYER, Sim};
+use crate::topple;
 use bevy::prelude::*;
 use mech_sim::{Slot, Steep, Stroke, Surge, Threat, Weapon};
 
@@ -172,6 +173,8 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
         grabbed
     } else if sim.world.reprisal_at(PLAYER) {
         ("REPRISAL: DODGE", true)
+    } else if topple::warns(&sim.world) {
+        ("DODGE", true)
     } else if let Some((stroke, true)) = reaped {
         (if stroke.is_jumped() { "JUMP" } else { "DODGE" }, true)
     } else if sim.world.threats(PLAYER).first().is_some_and(Threat::dodge_now) || alarm.is_some_and(|alarm| alarm.now && !sweeps)

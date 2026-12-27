@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [bolt_ons]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -144,7 +144,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons",
+        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons",
     ]
     if "mech" in what:
         import mech
@@ -267,6 +267,10 @@ if __name__ == "__main__":
         import cape
         reset()
         export(cape.build_parts(), out / "cape.glb", 14.0, 12, 0.12, apart=True)
+    if "keep" in what:
+        import keep
+        reset()
+        export(keep.build_parts(), out / "keep.glb", 14.0, 12, 0.12, apart=True)
     if "gravamen" in what:
         import gravamen
         reset()

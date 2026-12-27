@@ -28,7 +28,8 @@ def blocks():
         for numbers in re.findall(r"block\(([^)]*)\)", text):
             _, _, wide, deep, bottom, top = (eval(n, {}, known) for n in numbers.split(","))
             found[wide, deep, top - bottom] = bottom
-    return sorted(found)
+    # Those of what can be taken apart are in keep.py.
+    return sorted(size for size in found if size not in ((260, 90, 90), (14, 152, 12)))
 
 
 def finish(p):

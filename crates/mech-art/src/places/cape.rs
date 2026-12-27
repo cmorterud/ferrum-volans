@@ -165,6 +165,90 @@ pub struct Weather {
     pub player: Vec3,
 }
 
+/// How many parts of the fortress go dark on their own: what each of the three dynamos feeds, and the lighthouse.
+pub const QUARTERS: usize = 4;
+/// Which of them is the lighthouse.
+pub const LIGHT: usize = 3;
+
+/// How bright the windows and lamps of each part of the fortress are, from 0 to 1. The game says so.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Fed(pub [f32; QUARTERS]);
+
+impl Default for Fed {
+    fn default() -> Self {
+        Self([1.0; QUARTERS])
+    }
+}
+
+/// The paints of each part that shine, with how bright they are while they are fed.
+#[derive(Resource)]
+pub(crate) struct Lit {
+    paints: Vec<(usize, Handle<ColonyMaterial>, LinearRgba)>,
+    last: Fed,
+}
+
+/// Which part of the fortress something belongs to that stands here. Like `quarter` in the simulation's beacon.rs.
+fn part_of(at: Vec3) -> usize {
+    match (is_of_the_light(at), at.z > -5_990.0, at.x < 0.0) {
+        (true, ..) => LIGHT,
+        (_, true, true) => 0,
+        (_, true, false) => 1,
+        _ => 2,
+    }
+}
+
+/// Whether something that stands here is a part of the lighthouse.
+fn is_of_the_light(at: Vec3) -> bool {
+    at.x.abs() < 1.0 && (at.z + 6_680.0).abs() < 1.0 || is_the_girder(at)
+}
+
+fn is_the_girder(at: Vec3) -> bool {
+    at.x.abs() < 1.0 && at.y > 300.0 && at.z > -6_890.0
+}
+
+/// A model that goes over with the lighthouse, by which piece of it that is.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tower {
+    /// Its lower part, all the way up to its neck.
+    Shaft,
+    /// The neck, which carries the lamp.
+    Neck,
+    /// What it hangs on from behind.
+    Girder,
+}
+
+impl Tower {
+    /// Which piece a block is, by its size and where it stands.
+    fn of(block: &Block) -> Option<Self> {
+        let at = block.stand().translation;
+        if is_the_girder(at) {
+            return Some(Self::Girder);
+        }
+        match block.size().x {
+            110.0 if is_of_the_light(at) => Some(Self::Shaft),
+            60.0 if is_of_the_light(at) => Some(Self::Neck),
+            _ => None,
+        }
+    }
+}
+
+/// Lets the windows and lamps of the fortress be as bright as they are fed.
+pub(crate) fn feed(fed: Option<Res<Fed>>, lit: Option<ResMut<Lit>>, mut materials: ResMut<Assets<ColonyMaterial>>) {
+    let (Some(fed), Some(mut lit)) = (fed, lit) else { return };
+    if lit.last == *fed {
+        return;
+    }
+    let last = std::mem::replace(&mut lit.last, *fed);
+    for (part, paint, full) in &lit.paints {
+        let bright = fed.0[*part];
+        if bright != last.0[*part]
+            && let Some(mut material) = materials.get_mut(paint)
+        {
+            material.base.emissive = LinearRgba::rgb(full.red * bright, full.green * bright, full.blue * bright);
+        }
+    }
+}
+
 /// The sea, what of the arena it can mirror, and the wake: where, when and how strong.
 #[derive(Component)]
 pub(crate) struct Sea {
@@ -174,6 +258,7 @@ pub(crate) struct Sea {
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, blocks: &[Block]) -> Backdrop {
     commands.init_resource::<Weather>();
+    commands.insert_resource(Fed::default());
     let textures = &scenery.workshop.models.textures;
     let (storm, waves) = (textures.own("storm.jpg"), textures.own("waves.png"));
     let settings = Settings {
@@ -208,9 +293,10 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
     let rock = scenery.frost.add(surfaces::sea_rock(&scenery.workshop.models.textures, &scenery.workshop.scars));
     let [slab, foot]: [Handle<ColonyMaterial>; 2] = ["keep", "keep_dark"].map(|name| scenery.workshop.paint(name));
+    let mut paints = Vec::new();
     for (index, block) in blocks.iter().enumerate() {
         let size = block.size();
-        if stand(scenery, commands, parent, &part_name(size), block.stand()) {
+        if stand_fed(scenery, commands, parent, block, &mut paints) {
             continue;
         }
         let at = Transform::from_translation(((block.min + block.max) / 2.0).with_y(block.min.y));
@@ -230,6 +316,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
         edges(scenery, commands, parent, block);
     }
+    commands.insert_resource(Lit { paints, last: Fed::default() });
     let range = scenery.workshop.later(range);
     commands.spawn((Mesh3d(range), MeshMaterial3d(rock), NoFrustumCulling, NotShadowCaster, NotShadowReceiver, ChildOf(parent)));
 
@@ -269,6 +356,45 @@ fn lights(commands: &mut Commands, parent: Entity) {
         Transform::default().looking_to(-Vec3::new(0.3, 0.5, 0.85), Vec3::Y),
         ChildOf(parent),
     ));
+}
+
+/// Puts up a block of the fortress with lamps and windows that go dark with its part of it, and says whether there is a model
+/// for it.
+fn stand_fed(
+    scenery: &mut Scenery,
+    commands: &mut Commands,
+    parent: Entity,
+    block: &Block,
+    paints: &mut Vec<(usize, Handle<ColonyMaterial>, LinearRgba)>,
+) -> bool {
+    let at = block.stand();
+    // What stands out at sea has power of its own.
+    if at.translation.z > -4_800.0 {
+        return stand(scenery, commands, parent, &part_name(block.size()), at);
+    }
+    let Some(pieces) = scenery.workshop.pieces(&part_name(block.size())) else { return false };
+    let (part, tower) = (part_of(at.translation), Tower::of(block));
+    for (mesh, slot) in pieces {
+        let shines = matches!(slot.as_str(), "keep_lit" | "lamp");
+        let paint = if shines {
+            let paint = scenery.workshop.own_paint(&slot, &format!("part {part} of the fortress"));
+            if !paints.iter().any(|(_, known, _)| *known == paint) {
+                let full = scenery.workshop.shines(&paint);
+                paints.push((part, paint.clone(), full));
+            }
+            paint
+        } else {
+            scenery.workshop.paint(&slot)
+        };
+        let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        if matches!(slot.as_str(), "decal" | "lamp") {
+            piece.insert(NotShadowCaster);
+        }
+        if let Some(tower) = tower {
+            piece.insert(tower);
+        }
+    }
+    true
 }
 
 /// Puts up one of the place's own models, and says whether there is one by that name.

@@ -2,6 +2,7 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
+use crate::beacon;
 use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::entrance;
@@ -203,6 +204,7 @@ pub fn follow(
             _ => 0.0,
         };
         chase.trauma += grab::shakes(event);
+        chase.trauma += beacon::shakes(&sim.world, event, shown.position);
         chase.trauma += halyard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);

@@ -187,7 +187,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
     match kind {
         MissionKind::Landfall => Briefing {
             name: "Landfall",
-            about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then break its generators and put out its light.",
+            about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then put it in the dark, quarter by quarter, and bring its lighthouse down across it.",
         },
         MissionKind::Perigee => Briefing {
             name: "Perigee",

@@ -7,6 +7,7 @@
 use crate::Draw;
 use crate::aces;
 use crate::animate::{Engines, MechEngines};
+use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::combat::Sides;
@@ -245,6 +246,7 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
+    commands.run_system_cached(beacon::dress);
     commands.run_system_cached(light::rehearse);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
@@ -1841,8 +1843,14 @@ mod tests {
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");
         let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);
+        let keep = names("keep.glb");
         for name in built.map(|block| places::cape::part_name(block.size())) {
-            assert!(cape.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
+            let name = format!("\"{name}\"");
+            assert!(cape.contains(&name) || keep.contains(&name), "art/blender/cape.py or keep.py has to make {name}");
+        }
+        for name in ["dynamo_petal", "brace", "gate"] {
+            let name = format!("\"{name}\"");
+            assert!(cape.contains(&name) || keep.contains(&name), "art/blender/cape.py or keep.py has to make {name}");
         }
         let world = mech_sim::World::for_mission(mech_sim::MissionKind::Blowout, default(), default(), default());
         let city = blocks(&world.arena).into_iter().filter(places::bulkhead::is_built).chain(outrush::tops(&world));

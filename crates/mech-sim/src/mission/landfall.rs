@@ -1,9 +1,10 @@
-//! Landfall: across the open sea to a fortress on a cape, and into it.
+//! Landfall: across the open sea to a fortress on a cape, and into it, to bring its lighthouse down across it. How it is
+//! taken apart is in beacon.rs.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
 use crate::arena::Place;
+use crate::beacon::Keep;
 use crate::fixtures::FixtureKind;
-use crate::math::Vec3Fp;
 use crate::places::cape;
 
 pub(super) const PLAN: Plan = Plan {
@@ -13,14 +14,17 @@ pub(super) const PLAN: Plan = Plan {
     line: cape::SHORE,
     start: (cape::START, 0),
     light: 10,
-    rival: (Vec3Fp::ints(0, 96, -6_540), 0x8000),
+    rival: (cape::RIVAL, 0x8000),
     // Guns look out over the sea.
     fixtures: || cape::fixtures().into_iter().map(|(kind, at)| (kind, at, 0x8000)).collect(),
+    begins: |world| world.mission.as_mut().expect("it has begun").keep = Some(Keep::default()),
     ..USUAL
 };
 
 const GOALS: &[Goal] = &[
     Goal { objective: Objective::Reach(cape::SHORE), order: "CROSS THE WATER", tanks: true, ..PLAIN },
-    Goal { objective: Objective::Destroy(FixtureKind::Generator), order: "DESTROY THE GENERATORS", lands: true, ..PLAIN },
-    Goal { objective: Objective::Destroy(FixtureKind::Lamp), order: "PUT OUT THE LIGHT", rival: Some(150), ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Dynamo), order: "HIT THE DYNAMOS WHEN THEY OPEN", lands: true, ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Brace), order: "BURN ITS BRACES IN ITS LIGHT", ..PLAIN },
+    Goal { objective: Objective::Beat(50), order: "DRIVE OFF ITS GUARDIAN", rival: Some(60), ..PLAIN },
+    Goal { objective: Objective::Destroy(FixtureKind::Hinge), order: "CUT IT LOOSE", ..PLAIN },
 ];

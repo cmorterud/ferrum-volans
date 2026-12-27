@@ -69,6 +69,14 @@ pub struct Scenery<'w> {
     /// The rocket on its way up.
     #[allow(dead_code, reason = "for the missions to come")]
     pub ascent: Res<'w, Ascent>,
+    fixed: Res<'w, Time<Fixed>>,
+}
+
+impl Scenery<'_> {
+    /// How far this frame is from the last tick to the next.
+    pub fn part(&self) -> f32 {
+        self.fixed.overstep_fraction()
+    }
 }
 
 /// One picture of the camera.
@@ -227,13 +235,12 @@ fn skip(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut sim:
 
 fn show(
     scenery: Scenery,
-    fixed: Res<Time<Fixed>>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
     let stage = &scenery.sim.stage;
     let Some(playing) = &stage.playing else { return };
-    let since = seconds(stage.tick - playing.from) + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
+    let since = seconds(stage.tick - playing.from) + scenery.part() / TICKS_PER_SECOND as f32;
     let share = playing.share(since);
     if share <= 0.0 {
         return;

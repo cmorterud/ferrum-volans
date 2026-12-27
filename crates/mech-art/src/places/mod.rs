@@ -86,6 +86,8 @@ impl Place {
             let end = assets.load(format!("{}/models/bulkhead.glb", crate::ROOT));
             return Own { models: city.models.into_iter().chain([end]).collect(), ..city };
         }
+        // What of the fortress is taken apart has a file of its own.
+        let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
@@ -106,7 +108,7 @@ impl Place {
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
         };
         Own {
-            models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
+            models: models.into_iter().chain(more).map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
             pictures: pictures.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect(),
         }
     }

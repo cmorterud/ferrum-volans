@@ -2,8 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
+    LIGHT_SPLASHES, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning,
+    Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -179,6 +180,9 @@ pub struct Director {
     ring: f32,
     /// How often the ship that blows up has been heard to.
     booms: u32,
+    /// How far the lighthouse of a fortress has fallen, in ticks, and whether its light has found the player.
+    falls: u32,
+    found: bool,
 }
 
 impl Director {
@@ -199,6 +203,8 @@ impl Director {
             surge: Current::Quiet,
             ring: 0.0,
             booms: 0,
+            falls: 0,
+            found: false,
         }
     }
 
@@ -272,6 +278,25 @@ impl Director {
                     .map(|(sound, pitch)| Play::at(sound, ears.offset(MOUTH).map(|part| part * 0.3)).level(1.3).pitch(pitch))
                     .into()
             }
+            // A leaf as heavy as a ship comes down in one go.
+            EventKind::GateFell => {
+                let at = Vec3Fp::ints(0, 20, -5_028);
+                vec![
+                    huge(ears, at, Sound::GatesClose).level(1.5).pitch(0.4),
+                    huge(ears, at, Sound::Crash).level(1.3).pitch(0.4),
+                    huge(ears, at, Sound::FuelTank).level(0.9).pitch(0.5),
+                ]
+            }
+            // It fills for as long as there is to get away from it.
+            EventKind::DynamoGathers => {
+                let whole = float(world.tuning.dynamo_gathers).max(0.1);
+                vec![place(Sound::Gather).level(1.2), place(Sound::CannonCharge).pitch((0.27 / whole).clamp(0.2, 2.0))]
+            }
+            EventKind::DynamoStrikes => vec![
+                place(Sound::Discharge).level(1.4),
+                place(Sound::Thunder).level(0.9).pitch(0.8),
+                place(Sound::GatesOpen).pitch(0.7),
+            ],
             EventKind::DoorsClose { place } => {
                 let at = ears.offset(MOUTH).map(|part| part * 0.35);
                 if place + 1 < mech_sim::GAPS.len() {
@@ -530,6 +555,22 @@ impl Director {
                         Play::here(Sound::Destroyed).level(1.2).pitch(0.6),
                         Play::here(Sound::Pour).level(1.2).pitch(0.7),
                         Play::here(Sound::Crumple).pitch(0.4),
+                    ],
+                    FixtureKind::Dynamo => vec![
+                        place(Sound::FuelTank).level(1.3).pitch(0.8),
+                        place(Sound::Discharge).level(1.1).pitch(0.7),
+                        place(Sound::Crumple).pitch(0.6),
+                    ],
+                    // It groans as it goes, all the way up to the lamp.
+                    FixtureKind::Brace => vec![
+                        place(Sound::Snap).level(1.4).pitch(0.4),
+                        huge(ears, fixture.position, Sound::Crumple).level(1.4).pitch(0.3),
+                        huge(ears, fixture.position, Sound::Crash).level(0.9).pitch(0.4),
+                    ],
+                    FixtureKind::Hinge => vec![
+                        place(Sound::Snap).level(1.5).pitch(0.32),
+                        place(Sound::BigBlast).pitch(0.6),
+                        huge(ears, fixture.position, Sound::Crumple).level(1.5).pitch(0.22),
                     ],
                     FixtureKind::Generator => vec![place(Sound::FuelTank).level(1.2), place(Sound::Discharge).level(0.8)],
                     FixtureKind::Drive => vec![place(Sound::FuelTank).level(1.4).pitch(0.6), place(Sound::Discharge).pitch(0.7)],
@@ -840,6 +881,7 @@ impl Director {
         self.pour = pour;
         self.surge(world, ears, &mut plays);
         self.ship_goes(world, &mut plays);
+        self.light_falls(world, ears, &mut plays);
 
         // Whoever comes to grab this one is told of like a missile.
         let grabs = world.grab_threat(self.me);
@@ -901,6 +943,41 @@ impl Director {
         plays.push(Play::here(Sound::FuelTank).level(level).pitch(pitch));
         if breaks || due % 5 == 0 {
             plays.push(Play::here(Sound::Crumple).level(level * 0.8).pitch(0.3));
+        }
+    }
+
+    /// The lighthouse groans as it goes over, breaks at its neck, lies down on its own fortress, and its lamp goes into the water.
+    fn light_falls(&mut self, world: &World, ears: &Ears, plays: &mut Vec<Play>) {
+        let Some(ticks) = world.light_falls() else {
+            self.falls = 0;
+            // Long before that, a horn sounds over the water as the light finds whoever comes.
+            let found = world.keep().is_some() && world.tick >= LIGHT_FINDS;
+            if found && !self.found && world.tick < LIGHT_FINDS + 60 {
+                plays.extend([Play::here(Sound::Bell).level(1.2).pitch(0.4), Play::here(Sound::LockedBy).level(0.8).pitch(0.7)]);
+            }
+            self.found = found;
+            return;
+        };
+        let last = std::mem::replace(&mut self.falls, ticks);
+        let due = |at: u32| last < at && at <= ticks;
+        let at = |z: i32| Vec3Fp::ints(0, 60, z);
+        let mut some = |z: i32, sounds: &[(Sound, f32, f32)]| {
+            plays.extend(sounds.iter().map(|&(sound, level, pitch)| huge(ears, at(z), sound).level(level).pitch(pitch)));
+        };
+        if due(100) {
+            some(-6_600, &[(Sound::Crumple, 1.3, 0.24), (Sound::Rubble, 0.8, 0.4)]);
+        }
+        if due(200) {
+            some(-6_600, &[(Sound::Crumple, 1.5, 0.2), (Sound::Snap, 1.2, 0.34)]);
+        }
+        if due(LIGHT_BREAKS) {
+            some(-6_500, &[(Sound::Destroyed, 1.5, 0.5), (Sound::Snap, 1.5, 0.3)]);
+        }
+        if due(LIGHT_LANDS) {
+            some(-6_300, &[(Sound::BigBlast, 1.6, 0.32), (Sound::Crash, 1.7, 0.26), (Sound::Rubble, 1.6, 0.32)]);
+        }
+        if due(LIGHT_SPLASHES) {
+            some(-5_880, &[(Sound::Vent, 1.6, 0.4), (Sound::Crash, 1.2, 0.36), (Sound::Sear, 1.2, 0.5)]);
         }
     }
 

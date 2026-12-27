@@ -8,6 +8,7 @@
 mod aces;
 mod arcs;
 pub mod arena;
+mod beacon;
 mod beam;
 mod blade;
 mod blaze;
@@ -80,6 +81,7 @@ mod world;
 
 pub use aces::{Ace, Rival};
 pub use arena::{Arena, Place, Solid, Stuff};
+pub use beacon::{DYNAMOS, Dynamo, Keep, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, quarter};
 pub use beam::{BITE, Beam};
 pub use blade::{Blade, Stance, Strike};
 pub use blaze::{Blaze, GROANS, SHAKES, hangs_at};

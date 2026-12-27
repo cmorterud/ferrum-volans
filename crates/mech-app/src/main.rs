@@ -13,6 +13,7 @@ mod art;
 mod autotest;
 mod barrage;
 mod battle;
+mod beacon;
 mod bindings;
 
 mod camera;
@@ -425,6 +426,7 @@ fn main() {
                 (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin, grab::plugin, topple::plugin),
                 (
                     fortress::plugin,
+                    beacon::plugin,
                     mission::plugin,
                     descent::plugin,
                     great_cannon::plugin,

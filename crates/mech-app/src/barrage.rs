@@ -3,6 +3,7 @@
 //! mesh that everything else that glows is in.
 
 use crate::Draw;
+use crate::beacon;
 use crate::combat::{Combat, Quads, side};
 use crate::look::art_shows;
 use crate::sim::{PLAYER, Sim, Team, step, vec3};
@@ -16,7 +17,7 @@ use std::f32::consts::TAU;
 
 /// Seconds a beam takes to close once it has burned.
 const CLOSES: f32 = 0.16;
-const LAMP: Vec3 = Vec3::new(5.0, 3.5, 1.7);
+pub const LAMP: Vec3 = Vec3::new(5.0, 3.5, 1.7);
 
 /// The beams as they were one tick ago, to draw between, and those that have just gone out.
 #[derive(Resource, Default)]
@@ -360,6 +361,7 @@ fn tell_the_sea(
         let share = ((view.translation - beam.from).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
         (beam.from + way * share).distance_squared(view.translation)
     };
+    beams.extend(beacon::mirrored(&sim.world, fixed.overstep_fraction(), weather.player));
     beams.sort_by(|a, b| off(a).total_cmp(&off(b)));
     weather.beams = beams;
 }

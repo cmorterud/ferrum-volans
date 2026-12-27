@@ -337,6 +337,11 @@ pub enum EventKind {
     GoalReached {
         goal: usize,
     },
+    /// The great leaf of a gate came down behind this mech.
+    GateFell,
+    /// This dynamo begins to gather, and strikes at whoever is near it.
+    DynamoGathers,
+    DynamoStrikes,
     /// The tanks that fed its afterburner fell off this mech.
     TanksDropped,
     /// This section of the place broke away, by its place in [`World::sections`].
@@ -705,6 +710,7 @@ impl World {
         self.go_up();
         self.go_to_pieces();
         self.fire_guns();
+        self.run_the_keep();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
         self.judge();
@@ -745,6 +751,7 @@ impl World {
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),
             "gale" => self.gale().is_some(),
+            "keep" => self.keep().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),

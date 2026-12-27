@@ -820,6 +820,19 @@ tuning! {
         house_armor = "700", "1" ..= "20000" by "50" "armor", "HOUSES: what a low one takes";
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
     }
+    keep {
+        dynamo_armor = "420", "10" ..= "20000" by "10" "armor", "DYNAMOS: what one takes with its shell up";
+        dynamo_shell = "12", "0" ..= "100" by "2" "%", "DYNAMOS: how much of a shot gets through the shell";
+        dynamo_hears = "430", "50" ..= "2000" by "10" "m", "DYNAMOS: how near somebody has to be for one to wake";
+        dynamo_gathers = "1.7", "0.2" ..= "20" by "0.1" "s", "DYNAMOS: how long one gathers before it strikes. That is the warning";
+        dynamo_reach = "130", "10" ..= "1000" by "5" "m", "DYNAMOS: how far that reaches, to every side";
+        dynamo_damage = "320", "0" ..= "5000" by "10" "armor", "DYNAMOS: what it does";
+        dynamo_opens = "3.6", "0.2" ..= "30" by "0.1" "s", "DYNAMOS: how long the shell is up after that";
+        dynamo_rests = "1.8", "0" ..= "30" by "0.1" "s", "DYNAMOS: how long it is shut before it gathers again";
+        lamp_rests = "3.5", "0" ..= "60" by "0.5" "s", "THE LAMP: from one beam to the next once it has nothing else left";
+        brace_armor = "900", "10" ..= "20000" by "50" "armor", "BRACES: what the foot of one takes. The lamp's beam burns through one";
+        hinge_armor = "1200", "10" ..= "20000" by "50" "armor", "THE HINGE: what the last thing that holds the lighthouse takes";
+    }
     blaze {
         duel_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival";
         duel_player = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player";

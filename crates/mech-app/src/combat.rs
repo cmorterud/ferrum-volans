@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
+use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
@@ -1668,6 +1669,7 @@ pub(crate) fn draw(
     }
     commit::draw(&plan, shown.player().position, view, &mut glow);
     topple::draw(&sim.world, &lanes, now, view, &mut glow);
+    beacon::draw(&sim.world, fixed.overstep_fraction(), shown.player().position, view, &mut glow);
     lesson::draw(&sim, fixed.overstep_fraction(), view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));

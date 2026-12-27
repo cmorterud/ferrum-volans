@@ -121,7 +121,7 @@ impl Strip {
         Vec2Fp::new(gap.dot(way), gap.dot(Vec2Fp::new(-way.z, way.x)))
     }
 
-    fn holds(&self, at: Vec2Fp, room: Fp) -> bool {
+    pub(crate) fn holds(&self, at: Vec2Fp, room: Fp) -> bool {
         let own = self.own(at);
         own.x > -room && own.x < self.long + room && own.z.abs() < self.half + room
     }
@@ -259,19 +259,24 @@ impl Arena {
     /// The same arena in which these can be brought down. Towers are where they stand, with all that stands on each other
     /// there from this height up. Bridges are the same for what drops, and what holds it up is found from that. Each has
     /// a twin half way round the middle.
-    pub(crate) fn with_landmarks(mut self, towers: &[(i32, i32, i32)], bridges: &[(i32, i32, i32)]) -> Self {
+    pub(crate) fn with_landmarks(self, towers: &[(i32, i32, i32)], bridges: &[(i32, i32, i32)]) -> Self {
         let twins = |near: &[(i32, i32, i32)]| near.iter().flat_map(|&(x, z, y)| [(x, z, y), (-x, -z, y)]).collect::<Vec<_>>();
+        self.with_these_landmarks(&twins(towers), &twins(bridges))
+    }
+
+    /// The same in a place where nothing has a twin.
+    pub(crate) fn with_these_landmarks(mut self, towers: &[(i32, i32, i32)], bridges: &[(i32, i32, i32)]) -> Self {
         let there = |solid: &Solid, x: i32, z: i32| {
             let at = Vec2Fp::new(fp_int(x), fp_int(z));
             solid.nearest(at) == at
         };
-        for (x, z, foot) in twins(towers) {
+        for &(x, z, foot) in towers {
             let mut blocks: Vec<Solid> =
                 self.solids.iter().filter(|solid| there(solid, x, z) && solid.min.y >= foot).copied().collect();
             blocks.sort_by_key(|block| block.min.y);
             self.add_landmark(blocks, Fate::Topples);
         }
-        for (x, z, foot) in twins(bridges) {
+        for &(x, z, foot) in bridges {
             let deck = self.solids.iter().find(|solid| there(solid, x, z) && solid.min.y == foot).copied();
             let mut blocks: Vec<Solid> = deck.into_iter().collect();
             let legs = |solid: &&Solid| deck.is_some_and(|deck| solid.max.y == deck.min.y && solid.overlaps_from_above(&deck));

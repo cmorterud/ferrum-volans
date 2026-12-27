@@ -91,6 +91,9 @@ impl Pilot {
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
                 let near = near.min_by_key(|(_, fixture)| (fixture.position - mech.position).length());
                 match near {
+                    Some((index, fixture)) if kind == FixtureKind::Hinge && mech.position.y < fixture.position.y => {
+                        self.get_onto_the_cliff(world, first + index)
+                    }
                     Some((index, fixture)) => {
                         // Over open space to the ship first.
                         let far = world.rocket().is_some() && (fixture.position - mech.position).length() > 620;
@@ -194,6 +197,29 @@ impl Pilot {
                 }
             }
         }
+    }
+
+    /// Up between the lighthouse and the cliff behind it.
+    fn get_onto_the_cliff(&mut self, world: &World, target: usize) -> Input {
+        let mech = &world.mechs[0];
+        let hinge = world.unit(target).position;
+        let side = if mech.position.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
+        let foot = hinge.flat() + Vec2Fp::new(side * 90, fp_int(62));
+        let way = foot - mech.position.flat();
+        let whole = world.tuning_of(0).energy_max;
+        self.climbs = if self.climbs { mech.energy > whole / 10 } else { mech.energy > whole * 4 / 5 };
+        let near = way.length() < 60;
+        let look = if near { hinge.flat() - mech.position.flat() } else { way };
+        self.yaw = turn_toward(self.yaw, yaw_of(look), turn_per_tick(fp_int(240)));
+        let mut input = Input { yaw: self.yaw, ..Input::default() };
+        if way.length() > 12 {
+            input = steer(input, way);
+        }
+        // Over the bastion that it stands on, as well.
+        if self.climbs && (near || mech.position.y < 160) && !(mech.grounded && world.tick.is_multiple_of(4)) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+        input
     }
 
     /// Up beside the rocket, and in over the deck at this height.

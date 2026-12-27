@@ -14,6 +14,7 @@ mod liftoff;
 mod perigee;
 
 use crate::arena::Place;
+use crate::beacon::Keep;
 use crate::blaze::Blaze;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
@@ -194,6 +195,8 @@ pub struct Mission {
     pub(crate) blaze: Option<Blaze>,
     /// The air on its way out, if the place has lost its wall.
     pub(crate) gale: Option<Gale>,
+    /// How the fortress is doing, if it is one.
+    pub(crate) keep: Option<Keep>,
     /// How the rocket is doing, if there is one.
     pub launch: Option<Launch>,
     /// How much of the station is cut, if it is one.
@@ -265,11 +268,33 @@ impl Mission {
         (guns.clone().filter(|fixture| !fixture.standing()).count(), guns.count())
     }
 
+    /// Guns that don't shoot any more, because they are gone or because nothing feeds them.
+    pub fn guns_silent(&self) -> usize {
+        let guns = self.fixtures.iter().filter(|fixture| fixture.kind.is_gun() && fixture.kind != FixtureKind::Lamp);
+        guns.filter(|fixture| !fixture.standing() || fixture.shut).count()
+    }
+
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, quiet, dice } =
-            self;
+        let Self {
+            kind,
+            goal,
+            since,
+            outcome,
+            ended,
+            fixtures,
+            rays: _,
+            fall,
+            shot,
+            blaze,
+            gale,
+            keep,
+            launch,
+            rend,
+            quiet,
+            dice,
+        } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -285,6 +310,9 @@ impl Mission {
         if let Some(gale) = gale {
             gale.add_to(sum);
         }
+        if let Some(keep) = keep {
+            keep.add_to(sum);
+        }
         if let Some(launch) = launch {
             launch.add_to(sum);
         }
@@ -295,7 +323,7 @@ impl Mission {
 }
 
 /// So long that it stays away until it is called.
-const AWAY: u16 = 600;
+pub(crate) const AWAY: u16 = 600;
 
 impl World {
     /// A mission from its beginning. The player's mech is the first of [`World::mechs`].
@@ -326,6 +354,7 @@ impl World {
             shot: GreatShot::default(),
             blaze: None,
             gale: None,
+            keep: None,
             launch: None,
             rend: None,
             quiet: 90,

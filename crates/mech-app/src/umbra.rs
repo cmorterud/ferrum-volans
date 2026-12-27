@@ -390,7 +390,10 @@ pub fn moment(world: &World) -> Option<Shot> {
         Objective::Reach(_) if gnomon.shots == 0 && gnomon.phase == GnomonPhase::Gathers && gnomon.left <= LOOKS => {
             shot("the first shot", FIRST, [0.0, 1.3], Plays::HandsOff, first_shot)
         }
-        Objective::Bore if world.tick < gnomon.since? + 60 => shot("they come", COMING, [0.0; 2], Plays::HandsOff, they_come),
+        Objective::Bore if world.tick < gnomon.since? + 60 => {
+            let view = Box::new(they_come(vec3(gnomon.ship_at(0, world.tick)?)));
+            Some(Shot { name: "they come", lasts: COMING, blends: [0.0; 2], plays: Plays::HandsOff, view })
+        }
         Objective::Fire if burns(world).is_some_and(|(since, _)| since < 20) => {
             shot("it passes", PASSES, [0.0; 2], Plays::On, it_passes)
         }

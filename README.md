@@ -851,7 +851,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   it needs no screen, and with `--hangar` it only shows the pages of the hangar.
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
-  can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+  can't cope with. Without a graphics card it takes some hours, best with `--no-window 480x270`; `--flight NAME` beside it
+  leaves only the ways from that fight to all others and back.
 - Life far from the fight is data: `mech-app/src/background/` has it for each arena, and a mission has its own as `background`
   in its `Show`. A `Scene` says from which goal until which it goes on, and has `Traffic` (ships, trucks, trains, columns of
   mechs along a way), `War` (two far-off sides that trade fire) and `Lights` (which go out one after the other when it ends).

@@ -130,7 +130,7 @@ fn moorings() -> impl Iterator<Item = (Vec3, Vec3)> {
     TUGS.into_iter().flat_map(both).map(move |[at, fast]| (axis + at, (at - fast).normalize()))
 }
 
-/// How long their lines are. Both are.
+/// How long each of their lines is.
 const LINE: f32 = 980.0;
 
 /// A tug that pulls with all it has, with a line behind it that has lamps on it.

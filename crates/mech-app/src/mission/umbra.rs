@@ -53,7 +53,7 @@ fn scenes() -> Vec<Scene> {
         size: [size; 2],
         ..default()
     };
-    let (ours, theirs) = (Vec3::new(-4_300.0, 3_150.0, -2_700.0), Vec3::new(3_300.0, 3_700.0, -5_000.0));
+    let (ours, theirs) = (Vec3::new(-4_500.0, 2_300.0, -3_300.0), Vec3::new(3_300.0, 2_900.0, -5_600.0));
     let line = |middle: Vec3, facing: Vec3| {
         vec![
             ship(models::battleship, middle, facing, 1.7),
@@ -68,7 +68,7 @@ fn scenes() -> Vec<Scene> {
     let side = |middle: Vec3| (middle, Vec3::new(750.0, 420.0, 1_500.0));
     let war = War {
         sides: [side(ours), side(theirs)],
-        bursts: 60,
+        bursts: 48,
         speed: 1_700.0,
         wide: 17.0,
         beams: 4,

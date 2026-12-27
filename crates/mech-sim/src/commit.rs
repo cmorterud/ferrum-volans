@@ -225,6 +225,8 @@ impl World {
         let from = run.saturating_sub(pull) + 1;
         let pulls = commit.age >= from && !(lets_go && commit.age >= from + pull);
         let strikes = mech.blade.strike.is_some();
+        // Held any longer it would be a heavy one.
+        let pulls = pulls && !(strikes && tuning.weighs_strikes());
         if commit.brakes > ticks(tuning.commit_after) && commit.age > from + pull && !strikes {
             mech.commit = Commit::default();
             mech.coasting = true;

@@ -19,6 +19,7 @@ mod battle;
 mod bindings;
 
 mod camera;
+mod campaign;
 mod candlemas;
 mod cinema;
 mod combat;
@@ -457,7 +458,7 @@ fn main() -> AppExit {
             ),
             (props::plugin, props_art::plugin, background::plugin),
             (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
-            (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
+            (hud::plugin, arms::plugin, record::plugin, campaign::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             (frame_stats::plugin, report::plugin),
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

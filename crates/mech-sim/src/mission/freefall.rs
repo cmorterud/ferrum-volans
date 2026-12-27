@@ -5,7 +5,9 @@
 use super::{Goal, Objective, Outcome, PLAIN, Plan, USUAL};
 use crate::aces::Ace;
 use crate::arena::Place;
+use crate::drop::FLIES;
 use crate::fixtures::FixtureKind;
+use crate::math::Fp;
 use crate::places::cantonment;
 use crate::world::World;
 
@@ -39,5 +41,14 @@ const GOALS: &[Goal] = &[
         lasts: Some(|tuning| tuning.start_time),
         ..PLAIN
     },
-    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(560), ..PLAIN },
+    Goal {
+        objective: Objective::Hold,
+        order: "LOOK UP. IT WON'T GET FAR",
+        gap: Some(130),
+        lasts: Some(|_| Fp::from_num(FLIES) / 60),
+        mends: false,
+        ..PLAIN
+    },
+    // Out of the fire of it.
+    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(50), ..PLAIN },
 ];

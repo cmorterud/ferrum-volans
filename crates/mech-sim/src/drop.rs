@@ -543,7 +543,7 @@ impl World {
             drop.starts = Some(tick);
             self.tell(0, EventKind::OnTheDrop(Moment::CarrierStarts));
         }
-        if matches!(goal, Some(Objective::Beat(_))) && drop.lifts.is_none() {
+        if goal == Some(Objective::Hold) && drop.lifts.is_none() {
             drop.lifts = Some(tick);
             for engine in mission.fixtures.iter_mut().filter(|fixture| fixture.kind == FixtureKind::Lifter) {
                 (engine.armor, engine.shut) = (Fp::ZERO, true);

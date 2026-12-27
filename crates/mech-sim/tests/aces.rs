@@ -618,3 +618,76 @@ fn mission_table() {
         }
     }
 }
+
+/// One go at a mission by the simple pilot, as the game has it: with its own rival, near misses and grabs on.
+fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
+    let on = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, topple_on: Fp::ONE, ..tuning() };
+    let mut world = World::for_mission(kind, on, Loadout::default(), Loadout::default());
+    let ace = kind.ace();
+    world.set_rewards(1, Level::Normal);
+    world.set_mission_level(level);
+    world.set_level(1, if kind.is_a_duel() { level } else { ace.in_a_mission(level) });
+    if kind.is_a_duel() {
+        world.cast(1, ace, &brings(ace)[..1], 0);
+    } else {
+        world.expect(1..2, ace, &brings(ace), kind.form().unwrap_or(seed % 3), 0);
+    }
+    world.mechs[0].position.x += fp_int((seed % 9) as i32 * 11 - 44);
+    let eager = if kind == MissionKind::Breakaway { 100 } else { 0 };
+    let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000).with_blade(eager));
+    while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 5 {
+        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        world.step(&inputs);
+    }
+    world
+}
+
+/// `cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture`, with `ONLY=landfall`, `COUNT=120` or
+/// `SET=gun_holds=0.6` in front.
+#[test]
+#[ignore = "prints how often a simple pilot wins each mission on each level"]
+fn level_table() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let count: u32 = std::env::var("COUNT").ok().and_then(|count| count.parse().ok()).unwrap_or(60);
+    for kind in MissionKind::ALL.into_iter().filter(|kind| kind.name().contains(&only)) {
+        for level in Level::ALL {
+            let part = |part: u32| (0..count).filter(move |seed| seed % 4 == part).map(move |seed| go_at(kind, level, seed));
+            let runs: Vec<World> = std::thread::scope(|scope| {
+                let all: Vec<_> = (0..4).map(|at| scope.spawn(move || part(at).collect::<Vec<_>>())).collect();
+                all.into_iter().flat_map(|one| one.join().unwrap()).collect()
+            });
+            let missions: Vec<_> = runs.into_iter().map(|world| world.mission.unwrap()).collect();
+            let mut won: Vec<u32> =
+                missions.iter().filter(|run| run.outcome == Some(Outcome::Won)).map(|run| run.ended / 60).collect();
+            won.sort_unstable();
+            let mut lost_in = vec![0; kind.goals().len()];
+            missions.iter().filter(|run| run.outcome != Some(Outcome::Won)).for_each(|run| lost_in[run.goal] += 1);
+            let middle = won.get(won.len() / 2).copied().unwrap_or(0);
+            println!(
+                "{} on {}: won {} of {count}, {middle} s in the middle, lost in {lost_in:?}",
+                kind.name(),
+                level.name(),
+                won.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn an_easier_mission_hurts_less_and_in_a_duel_the_level_is_only_how_well_the_rival_plays() {
+    let left = |kind: MissionKind, level: Level| {
+        let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
+        world.set_mission_level(level);
+        let (whole, mut rival) = (world.mechs[0].armor, Bot::new(5, 0x8000));
+        while world.mechs[0].armor * 10 > whole * 9 {
+            let inputs = [Input::default(), rival.think(&world, 1)];
+            world.step(&inputs);
+        }
+        world.mechs[0].armor
+    };
+    let on_every = |kind| Level::ALL.map(|level| left(kind, level));
+    let [easy, normal, hard] = on_every(MissionKind::Landfall);
+    assert!(easy > normal && normal > hard, "{easy} {normal} {hard}");
+    let [easy, normal, hard] = on_every(MissionKind::Flashover);
+    assert!(easy == normal && normal == hard, "{easy} {normal} {hard}");
+}

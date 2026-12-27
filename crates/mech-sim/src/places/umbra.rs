@@ -140,6 +140,12 @@ const WRECKS: &[Float] = &[
 /// The carrier that the light mechs come out of. It floats level, and nothing burns it away.
 const CARRIER_AT: [i32; 3] = [-760, -170, 900];
 
+/// Whoever is only one of many comes out of the end of its hangar. The rival has their own way here.
+pub(crate) fn door(to: Vec3Fp) -> Option<Vec3Fp> {
+    let [x, up, z] = CARRIER_AT;
+    ((to - RIVAL).length() > 60).then(|| Vec3Fp::ints(x, LEVEL + up - 34, z - 190))
+}
+
 /// Where the mission begins: right behind the first of the wrecks.
 pub(crate) const START: Vec3Fp = Vec3Fp::ints(10, LEVEL - 6, 4_190);
 /// Where the other side comes from: past the last of the wrecks but a few.

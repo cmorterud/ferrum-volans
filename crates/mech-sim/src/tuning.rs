@@ -885,7 +885,7 @@ tuning! {
         gnomon_holds = "0.8", "0" ..= "5" by "0.1" "s", "THE GNOMON: how much of that its aim stands still for";
         gnomon_burns = "1.2", "0.2" ..= "10" by "0.1" "s", "THE GNOMON: how long it burns";
         gnomon_hurts = "30", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the player";
-        gnomon_rival = "24", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the rival";
+        gnomon_rival = "36", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the rival";
         gnomon_wreck = "2", "1" ..= "20" by "1" "shots", "THE GNOMON: how many a large wreck keeps from somebody before it comes apart";
         gnomon_duel = "9", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests during the duel";
         gnomon_bore = "10", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests before the way down its barrel";

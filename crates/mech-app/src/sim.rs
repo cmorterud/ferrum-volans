@@ -103,7 +103,7 @@ impl Fight {
 
     /// Whether there is a level to pick for it.
     pub fn has_levels(self) -> bool {
-        matches!(self, Self::Duel | Self::Battle { .. })
+        matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_))
     }
 
     /// Whether it can be fought there.
@@ -171,15 +171,6 @@ pub struct Sim {
     pub coming: Option<Coming>,
     /// What the camera shows of a mission by itself.
     pub stage: Stage,
-}
-
-/// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
-pub fn rival_of(kind: MissionKind) -> Option<Ace> {
-    match kind {
-        MissionKind::Flashover => Some(Ace::Marrow),
-        MissionKind::Breakaway => Some(Ace::Anneke),
-        _ => None,
-    }
 }
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
@@ -260,7 +251,10 @@ impl Sim {
     /// The same with this ace, who has been beaten so many times before. In a duel they are there in the bot's place
     /// from the start. In a battle and in a mission they turn up in the middle of it, once.
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
-        let own = if let Fight::Mission(kind) = self.fight { rival_of(kind) } else { None };
+        let own = match self.fight {
+            Fight::Mission(kind) if kind.is_a_duel() => Some(kind.ace()),
+            _ => None,
+        };
         let Some(ace) = own.or(ace) else { return self };
         self.guest = Some((ace, beaten));
         let mechs = aces::loadouts(ace, self.player().loadout);
@@ -281,12 +275,9 @@ impl Sim {
                 let (first, full) = (self.fight.lead(1), usize::from(full));
                 self.world.expect(first + usize::from(full > 1)..first + full, ace, &mechs, beaten, TURNS_UP);
             }
-            Fight::Mission(_) => {
-                self.world.expect(1..2, ace, &mechs, beaten, 0);
-                // Whoever rains fire from above or from afar makes a coast full of guns harder, and an ace is not meant to.
-                if matches!(ace, Ace::Merrin | Ace::Odile | Ace::Volans | Ace::Penitent) {
-                    self.world.set_level(1, Level::Normal);
-                }
+            Fight::Mission(kind) => {
+                self.world.expect(1..2, ace, &mechs, kind.form().unwrap_or(beaten), 0);
+                self.set_level(self.level);
             }
             Fight::Practice | Fight::Lesson | Fight::Roam => {}
         }
@@ -315,15 +306,21 @@ impl Sim {
     }
 
     /// Takes effect at once, in the middle of a fight too. In a battle it goes for both sides, or friends would win it by
-    /// themselves, but every other friend is a level better. It also decides how much of the enemy's fire the player gets. Of the missions only one that is a duel has
-    /// levels: in the others everybody plays as well as they can.
+    /// themselves, but every other friend is a level better. It also decides how much of the enemy's fire the player gets, and in
+    /// a mission how much that hurts.
     pub fn set_level(&mut self, level: Level) {
         self.level = level;
-        let duel = matches!(self.fight, Fight::Mission(kind) if rival_of(kind).is_some());
-        if matches!(self.fight, Fight::Battle { .. }) {
-            self.world.cover(PLAYER, level);
+        self.world.set_mission_level(level);
+        match self.fight {
+            Fight::Battle { .. } => self.world.cover(PLAYER, level),
+            Fight::Mission(kind) if !kind.is_a_duel() => {
+                let rival = self.guest.map_or(level, |(ace, _)| ace.in_a_mission(level));
+                self.world.set_level(self.fight.lead(1), rival);
+                return;
+            }
+            _ => {}
         }
-        if duel || self.fight.has_levels() {
+        if self.fight.has_levels() {
             for mech in (0..self.world.mechs.len()).filter(|mech| *mech != PLAYER) {
                 let Role { side, place } = self.fight.role(mech);
                 let better = side == 0 && place % 2 == 1;
@@ -736,12 +733,21 @@ mod tests {
         let mut battle = Sim::new(default(), Fight::BATTLE, default(), &[default(); 2]).at(Level::Easy);
         battle.restart();
         assert_eq!(battle.world.level(PLAYER), Level::Hard);
-        let levels: Vec<Level> = (1..6).map(|mech| battle.world.level(mech)).collect();
-        assert_eq!(levels, [Level::Normal, Level::Easy, Level::Easy, Level::Easy, Level::Easy], "one friend is better");
+        let others: Vec<Level> = (1..6).map(|mech| battle.world.level(mech)).collect();
+        assert_eq!(others, [Level::Normal, Level::Easy, Level::Easy, Level::Easy, Level::Easy], "one friend is better");
         assert!(battle.world.depth(PLAYER).is_some(), "the player is spared some of the fire");
         let kind = MissionKind::Landfall;
         let mission = Sim::new(kind.place(), Fight::Mission(kind), default(), &[default(); 2]).at(Level::Easy);
-        assert!((0..mission.world.mechs.len()).all(|mech| mission.world.level(mech) == Level::Hard));
+        assert_eq!(levels(&mission), [Level::Hard, Level::Easy]);
+        assert_eq!(mission.world.mission.as_ref().unwrap().level, Level::Easy);
+        // Somebody who fires from afar never does it as well as they could, on top of all the guns.
+        let on = |level: Level| {
+            let mut mission = Sim::new(kind.place(), Fight::Mission(kind), default(), &[default(); 2]).at(level);
+            mission = mission.against(Some(Ace::Odile), 0);
+            mission.restart();
+            levels(&mission)[1]
+        };
+        assert_eq!(Level::ALL.map(on), [Level::Easy, Level::Normal, Level::Normal]);
         assert!(sim.world.depth(PLAYER).is_none() && mission.world.depth(PLAYER).is_none());
     }
 

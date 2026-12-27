@@ -14,6 +14,7 @@ mod liftoff;
 mod perigee;
 mod umbra;
 
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::blaze::Blaze;
 use crate::fall::Fall;
@@ -22,8 +23,9 @@ use crate::gale::Gale;
 use crate::gnomon::Gnomon;
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
+use crate::level::Level;
 use crate::loadout::Loadout;
-use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
 use crate::places::{gravamen, spaceport};
 use crate::rend::Rend;
 use crate::tuning::Tuning;
@@ -143,6 +145,12 @@ struct Plan {
     light: usize,
     /// Where the other side's full mech appears.
     rival: (Vec3Fp, u16),
+    /// Who that is.
+    ace: Ace,
+    /// Which of their mechs they come in, if it is always the same one: 0 is the first.
+    form: Option<u32>,
+    /// Percent of all that hits the player which still counts, on easy and on normal. On hard it is all of it.
+    counts: [i32; 2],
     /// What stands there, and which way each looks.
     fixtures: fn() -> Vec<(FixtureKind, Vec3Fp, u16)>,
     /// How high the place is at first, in kilometres, if it falls.
@@ -167,6 +175,9 @@ const USUAL: Plan = Plan {
     start: (Vec3Fp::ZERO, 0),
     light: 0,
     rival: (Vec3Fp::ZERO, 0),
+    ace: Ace::Marrow,
+    form: None,
+    counts: [50, 75],
     fixtures: Vec::new,
     height: None,
     begins: |_| {},
@@ -185,6 +196,8 @@ pub enum Outcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mission {
     pub kind: MissionKind,
+    /// How hard it is on the player, by [`World::set_mission_level`].
+    pub level: Level,
     /// Which of its goals is the one to do now.
     pub goal: usize,
     /// The tick that goal began in.
@@ -255,6 +268,21 @@ impl MissionKind {
         self.plan().goals
     }
 
+    /// Who turns up in it, or whom it is a duel with.
+    pub fn ace(self) -> Ace {
+        self.plan().ace
+    }
+
+    /// Which of their mechs that one comes in, if it doesn't depend on how often they were beaten.
+    pub fn form(self) -> Option<u32> {
+        self.plan().form
+    }
+
+    /// Whether the rival is there from the first moment to the last, and doesn't only turn up.
+    pub fn is_a_duel(self) -> bool {
+        self.goals()[0].rival.is_some()
+    }
+
     /// The line where the run in is over.
     pub(crate) fn line(self) -> i32 {
         self.plan().line
@@ -289,6 +317,7 @@ impl Mission {
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
         let Self {
             kind,
+            level,
             goal,
             since,
             outcome,
@@ -308,6 +337,9 @@ impl Mission {
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
+        }
+        if *level != Level::Hard {
+            sum.add(*level as i64);
         }
         fixtures.iter().for_each(|fixture| fixture.add_to(sum));
         if let Some(fall) = fall {
@@ -354,6 +386,7 @@ impl World {
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         world.mission = Some(Mission {
             kind,
+            level: Level::Hard,
             goal: 0,
             since: 0,
             outcome: None,
@@ -378,6 +411,25 @@ impl World {
         world.blow_out();
         world.events.clear();
         world
+    }
+
+    /// How hard this mission is on the player. How well the rival plays is up to [`World::set_level`]. Can be changed at any
+    /// time, and does nothing without a mission.
+    pub fn set_mission_level(&mut self, level: Level) {
+        if let Some(mission) = &mut self.mission {
+            mission.level = level;
+        }
+    }
+
+    /// What is left of something that hits the player, on this mission's level.
+    pub(crate) fn counted(&self, damage: Fp) -> Fp {
+        let Some(mission) = &self.mission else { return damage };
+        let [easy, normal] = mission.kind.plan().counts;
+        match mission.level {
+            Level::Easy => mul(damage, fp_int(easy) / 100),
+            Level::Normal => mul(damage, fp_int(normal) / 100),
+            Level::Hard => damage,
+        }
     }
 
     /// Keeps everybody out of it whose time has not come.

@@ -3,6 +3,7 @@
 //! What the cannon does, and what saves from it, is in `gnomon.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::gnomon::Gnomon;
 use crate::places::umbra;
@@ -15,6 +16,9 @@ pub(super) const PLAN: Plan = Plan {
     start: (umbra::START, 0),
     light: 9,
     rival: (umbra::RIVAL, 0x8000),
+    ace: Ace::Odile,
+    // The one with the guns of a battleship.
+    form: Some(2),
     begins: |world| {
         let gnomon = Gnomon::new(&world.arena, &world.tuning);
         world.mission.as_mut().expect("just made").gnomon = Some(gnomon);

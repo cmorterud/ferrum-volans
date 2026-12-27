@@ -148,29 +148,54 @@ fn a_bridge_drops_with_whoever_is_on_it_onto_whoever_is_under_it() {
     assert!(world.arena.solids.iter().any(|solid| solid.min.y == 0 && solid.min.x == deck.min.x && solid.max.x == deck.max.x));
 }
 
-/// Draws the blade, and sweeps with it from here until something comes down.
-fn cut(world: &mut World, at: Vec3Fp) {
-    step(world, Buttons::BLADE);
-    for tick in 0..200 {
+/// Draws the blade here, and strikes once. The mech is on its way then.
+fn strike(world: &mut World, at: Vec3Fp, yaw: u16) {
+    for tick in 0..60 {
         (world.mechs[0].position, world.mechs[0].velocity) = (at, Vec3Fp::ZERO);
-        step(world, if tick % 40 == 39 { Buttons::SHOULDERS } else { Buttons::default() });
-        if told(world, |kind| matches!(kind, EventKind::LandmarkFalls { .. })) {
-            return;
-        }
+        let buttons = if tick == 0 { Buttons::BLADE } else { Buttons::default() };
+        world.step(&[Input { yaw, buttons, ..Input::default() }, Input::default()]);
     }
-    panic!("it still stands");
+    world.step(&[Input { yaw, buttons: Buttons::SHOULDERS, ..Input::default() }, Input::default()]);
+}
+
+fn beside_the_tower(high: i32) -> World {
+    let mut world = tower_ready();
+    let block = world.arena.landmarks[TOWER].blocks[0];
+    let at = Vec3Fp { x: block.max.x + fp_int(30), y: fp_int(high), z: block.middle().z };
+    // Nobody is in front.
+    world.mechs[1].position = Vec3Fp::ints(300, 0, 300);
+    strike(&mut world, at, 0x4000);
+    world
 }
 
 #[test]
-fn a_blade_cuts_a_tower_in_two_and_only_what_is_over_the_cut_comes_down() {
+fn a_blade_goes_all_along_a_tower_and_what_is_over_the_cut_comes_down() {
     for high in [0, 60] {
-        let mut world = tower_ready();
+        let mut world = beside_the_tower(high);
         let whole = world.arena.landmarks[TOWER].clone();
         let block = whole.blocks[0];
         let count = world.arena.solids.len();
-        let at = Vec3Fp { x: block.max.x + fp_int(10), y: fp_int(high), z: block.middle().z };
-        cut(&mut world, at);
-        let height = world.wear(TOWER).cut.expect("it was cut").y;
+        let rip = world.rips(0).expect("it goes for the tower").clone();
+        // From one edge of the wall to the other one.
+        let [from, to] = rip.line;
+        assert_eq!((from.x, to.x), (block.max.x, block.max.x));
+        assert_eq!((from.z.min(to.z), from.z.max(to.z)), (block.min.z, block.max.z));
+        let mut ran = 0;
+        while let Some(rip) = world.rips(0) {
+            let (runs, along) = (rip.runs(), rip.along(fp_int(rip.age().into())));
+            if runs && along >= 0 && along <= (to - from).length() {
+                ran += 1;
+                let gap = world.mechs[0].position.x - block.max.x;
+                assert!((gap - fp_int(16)).abs() <= 2, "a blade reaches it from {gap} m");
+                assert_eq!(world.wear(TOWER).footing, Footing::Stands);
+            }
+            step(&mut world, Buttons::default());
+            assert!(ran < 90);
+        }
+        assert!(ran > 8, "{ran}");
+        assert!(told(&world, |kind| matches!(kind, EventKind::LandmarkFalls { landmark: TOWER, .. })));
+        assert_eq!(world.wear(TOWER).cut, Some([from, to]));
+        let height = world.wear(TOWER).stump().unwrap();
         assert!(height >= 12 && (height - fp_int(high)).abs() <= 14, "{height}");
         // The rest stands, and still stops shots.
         let stump = world.arena.solids.iter().find(|solid| solid.min == block.min && solid.max.x == block.max.x).copied();
@@ -187,33 +212,99 @@ fn a_blade_cuts_a_tower_in_two_and_only_what_is_over_the_cut_comes_down() {
         assert_eq!(world.mechs[1].armor, armor - world.tuning.topple_damage);
         assert!(world.arena.solids.contains(&stump.unwrap()));
         assert!(world.arena.solids.len() > count, "what came down lies there");
-        // Nothing is left to cut.
-        for _ in 0..90 {
-            step(&mut world, Buttons::SHOULDERS);
-        }
-        assert!(world.ruins.toppling.is_empty());
     }
 }
 
 #[test]
-fn a_blade_cuts_a_bridge_where_it_strikes() {
+fn a_dash_or_a_stagger_ends_it_and_the_tower_stands() {
+    for dash in [true, false] {
+        let mut world = beside_the_tower(0);
+        while !world.rips(0).expect("it is on its way").runs() {
+            step(&mut world, Buttons::default());
+        }
+        if !dash {
+            world.mechs[0].stagger_ticks = 30;
+        }
+        step(&mut world, if dash { Buttons::QUICK_BOOST } else { Buttons::default() });
+        step(&mut world, Buttons::default());
+        assert!(world.rips(0).is_none(), "dash: {dash}");
+        for _ in 0..120 {
+            step(&mut world, Buttons::default());
+        }
+        assert_eq!(world.wear(TOWER).footing, Footing::Stands);
+    }
+}
+
+#[test]
+fn an_enemy_in_front_comes_before_a_tower() {
+    let mut world = tower_ready();
+    let block = world.arena.landmarks[TOWER].blocks[0];
+    let at = Vec3Fp { x: block.max.x + fp_int(40), y: Fp::ZERO, z: block.middle().z };
+    world.mechs[1].position = at - Vec3Fp::ints(22, 0, 0);
+    strike(&mut world, at, 0x4000);
+    assert!(world.rips(0).is_none() && world.mechs[0].blade.strike.is_some());
+}
+
+#[test]
+fn a_blade_goes_across_a_bridge_where_it_strikes() {
     let mut world = world("solstice");
     let deck = world.arena.landmarks[BRIDGE].blocks[0];
-    let at = Vec3Fp { x: deck.max.x - fp_int(60), y: deck.max.y, z: deck.max.z + fp_int(8) };
-    world.mechs[1].position = Vec3Fp::ints(0, 0, -300);
+    let at = Vec3Fp { x: deck.max.x - fp_int(60), y: deck.max.y, z: deck.max.z + fp_int(20) };
+    world.mechs[1].position = Vec3Fp::ints(0, 0, 300);
     // It looks along -z, over the edge.
-    world.step(&[Input { buttons: Buttons::BLADE, ..Input::default() }, Input::default()]);
-    for tick in 0..200 {
-        (world.mechs[0].position, world.mechs[0].velocity) = (at, Vec3Fp::ZERO);
-        let buttons = if tick % 40 == 39 { Buttons::SHOULDERS } else { Buttons::default() };
-        world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+    strike(&mut world, at, 0);
+    assert!(world.rips(0).is_some_and(|rip| rip.into.y < 0), "{:?}", world.rips(0));
+    for _ in 0..200 {
+        world.step(&[Input::default(), Input::default()]);
         if world.wear(BRIDGE).footing == Footing::Falls {
             break;
         }
     }
-    let cut = world.wear(BRIDGE).cut.expect("it was cut");
-    assert!((cut.x - at.x).abs() < 12, "{cut:?}");
+    let [from, to] = world.wear(BRIDGE).cut.expect("it was cut");
+    assert!((from.x - at.x).abs() < 12 && from.x == to.x, "{from:?}");
+    assert_eq!((from.z, to.z), (deck.max.z, deck.min.z));
     assert!(!world.arena.solids.contains(&deck));
+}
+
+/// From how many sides and heights each of them can be cut.
+#[test]
+fn a_blade_can_go_through_every_landmark() {
+    let mut never = Vec::new();
+    for place in Place::ALL {
+        let whole = World::new(place.arena(), Tuning { topple_on: Fp::ONE, ..Tuning::default() }, 1);
+        for (landmark, mark) in whole.arena.landmarks.iter().enumerate() {
+            let block = mark.blocks[0];
+            let size = block.max - block.min;
+            let mut goes = Vec::new();
+            for (yaw, x, z) in [(0u16, 0, 1), (0x4000, 1, 0), (0x8000, 0, -1), (0xC000, -1, 0)] {
+                for high in [2, 30, 60, 90] {
+                    let mut world = whole.clone();
+                    let base = if mark.fate == Fate::Drops { block.max.y } else { block.min.y };
+                    let off =
+                        Vec3Fp { x: (size.x / 2 + fp_int(28)) * x, y: base + fp_int(high), z: (size.z / 2 + fp_int(28)) * z };
+                    let at = off + Vec3Fp::ZERO.with_flat(block.middle().flat());
+                    for tick in 0..40 {
+                        (world.mechs[0].position, world.mechs[0].velocity) = (at, Vec3Fp::ZERO);
+                        let buttons = if tick == 0 { Buttons::BLADE } else { Buttons::default() };
+                        world.step(&[Input { yaw, buttons, ..Input::default() }]);
+                    }
+                    world.step(&[Input { yaw, buttons: Buttons::SHOULDERS, ..Input::default() }]);
+                    if world.rips(0).is_some_and(|rip| rip.landmark == landmark) {
+                        for _ in 0..200 {
+                            world.step(&[Input { yaw, ..Input::default() }]);
+                        }
+                        assert!(world.wear(landmark).cut.is_some(), "{} {landmark}", place.name());
+                        goes.push((yaw >> 14, high));
+                    }
+                }
+            }
+            println!("{} {landmark} {:?}: {goes:?}", place.name(), mark.fate);
+            if goes.is_empty() {
+                never.push((place.name(), landmark));
+            }
+        }
+    }
+    assert!(never.is_empty(), "{never:?}");
 }
 
 #[test]

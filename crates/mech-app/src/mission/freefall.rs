@@ -4,6 +4,7 @@ use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, goals};
 use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::freefall;
+use crate::radio::{call, script::freefall as lines};
 use bevy::prelude::*;
 use mech_art::background::{Group, Path, Traffic, models};
 use mech_sim::{Objective, TICKS_PER_SECOND, World};
@@ -25,6 +26,15 @@ pub(super) const SHOW: Show = Show {
         _ => goals(now, me),
     },
     background: scenes,
+    radio: &[
+        call(|now| now.at(0, 0.6), lines::FALLING),
+        call(|now| now.at(0, 14.0), lines::FLAK).waits(12.0),
+        call(|now| now.at(2, 0.0), lines::DOWN),
+        call(|now| now.world.drop().is_some_and(|drop| drop.alarm.is_some()), lines::ALARM).waits(14.0),
+        call(|now| now.rival(1.0), lines::MARROW_LANDS),
+        call(|now| now.beaten, lines::MARROW_LEAVES).waits(15.0),
+        call(|now| now.won(2.0), lines::WON).waits(20.0),
+    ],
     moment: freefall::shot,
     ends: |sim| freefall::ends(&sim.world),
     ..SHOWN

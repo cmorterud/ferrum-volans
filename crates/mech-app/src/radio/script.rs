@@ -42,7 +42,6 @@ const fn line(says: &'static str) -> Line {
 }
 
 /// The drop from orbit, onto a base that is asleep.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod freefall {
     use super::*;
     const MARROW: Ace = Ace::Marrow;
@@ -63,7 +62,7 @@ pub mod freefall {
         rival(MARROW, "Good. Best night I've had since the peace."),
         registrar("That was Marrow. First name on the list, and not crossed out."),
     ];
-    pub const WON: &[Line] = &[registrar("Forty mechs that nobody has to fight. I like that number.")];
+    pub const WON: &[Line] = &[registrar("Thirty mechs that nobody has to fight. I like that number.")];
 }
 
 /// Across the sea to a lighthouse that is a gun.

@@ -523,7 +523,7 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use super::script::{freefall, last_light, rearguard, umbra};
+    use super::script::{last_light, rearguard, umbra};
     use super::*;
     use crate::sim::Fight;
     use mech_sim::{Bot, Level, Pilot};
@@ -532,7 +532,8 @@ mod tests {
     const TICK: f32 = 1.0 / SECOND;
 
     /// Everybody whom each mission is about. The ones that aren't built yet are looked over by their words alone.
-    const CAST: [(MissionKind, Ace); 7] = [
+    const CAST: [(MissionKind, Ace); 8] = [
+        (MissionKind::Freefall, Ace::Marrow),
         (MissionKind::Landfall, Ace::Odile),
         (MissionKind::Perigee, Ace::Volans),
         (MissionKind::Flashover, Ace::Marrow),
@@ -644,10 +645,7 @@ mod tests {
 
     #[test]
     fn a_line_can_be_read_in_one_glance() {
-        let unbuilt: [&[Line]; 12] = [
-            freefall::FALLING,
-            freefall::MARROW_LANDS,
-            freefall::MARROW_LEAVES,
+        let unbuilt: [&[Line]; 9] = [
             umbra::FIRST_SHOT,
             umbra::CROSSFIRE,
             umbra::BARREL,

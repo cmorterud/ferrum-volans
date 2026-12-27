@@ -191,7 +191,7 @@ fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<M
 mod tests {
     use super::*;
 
-    const KIND: MissionKind = MissionKind::Landfall;
+    const KIND: MissionKind = ACTS[0][0];
 
     fn best(level: Level, seconds: u32, unbeaten: bool) -> Best {
         Best { level, seconds, unbeaten }

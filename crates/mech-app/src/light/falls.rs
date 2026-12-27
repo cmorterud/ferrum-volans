@@ -85,6 +85,8 @@ pub struct Topple {
     /// The way it goes over, how far it has, how fast, and how far it can.
     way: Vec3,
     tilt: f32,
+    /// How far it turns meanwhile, to the left.
+    twist: f32,
     speed: f32,
     most: f32,
     landed: bool,
@@ -216,8 +218,11 @@ impl Fall {
         if (around.way_out)(frame.translation + way * 7.0 + Vec3::Y * 3.0).is_some() {
             way = -way;
         }
+        // It twists as it goes, onto its back or its front, whichever is nearer: on its side it would hardly look down.
+        let own = frame.rotation.inverse() * way;
+        let back = if own.z >= 0.0 { 1.0_f32 } else { -1.0 };
+        let twist = (own.x * back).atan2(own.z * back);
         // On its nose it lies flatter than on its engines.
-        let back = way.dot(frame.rotation * Vec3::Z);
         let most = 1.52 - 0.2 * back.max(0.0);
         if build.kind == TroopKind::Lancer {
             // The lance is too long to end up on its point, so it comes to lie along the ground.
@@ -229,6 +234,7 @@ impl Fall {
             turn: frame.rotation,
             spin: Vec3::Y.cross(way) * dice.range(0.8, 1.8) + dice.ball() * 0.5,
             way,
+            twist,
             tilt: 0.04,
             speed: 0.45 + 0.7 * blow.power.min(1.2),
             most,
@@ -304,7 +310,8 @@ impl Topple {
                 self.speed = if self.speed > 0.35 { self.speed * -0.28 } else { 0.0 };
             }
             let over = Quat::from_axis_angle(Vec3::Y.cross(self.way), self.tilt);
-            let mut stance = pose.at(Transform::from_translation(self.at).with_rotation(over * self.turn), build);
+            let twist = Quat::from_rotation_y(self.twist * smooth(1.2 * self.tilt / self.most));
+            let mut stance = pose.at(Transform::from_translation(self.at).with_rotation(over * twist * self.turn), build);
             lay(&mut stance, build, (around.floor)(self.at), smooth(self.tilt / self.most));
             stance
         };
@@ -510,7 +517,7 @@ mod tests {
             // Nothing is left hanging in the air.
             if let (Fall::Topple(topple), true) = (fall, age > 2.5) {
                 let high = stance.0[slot::HULL].translation.y;
-                assert!(topple.landed && high < 4.2, "its hips are still {high} m up");
+                assert!(topple.landed && high < 3.4, "its hips are still {high} m up");
             }
             if let (Fall::Burst(burst), true) = (fall, age > 7.0) {
                 for piece in &burst.pieces {

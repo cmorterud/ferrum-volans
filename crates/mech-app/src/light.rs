@@ -509,6 +509,18 @@ fn muster(
     }
 }
 
+/// The height of what lies right below a wreck or a piece of one. What only stands next to it doesn't count.
+fn floor_below(sim: &Sim, at: Vec3) -> f32 {
+    const REACH: f32 = 0.4;
+    let boxes = sim.world.solids().map(|solid| (vec3(solid.min), vec3(solid.max)));
+    let under = boxes.filter(|(min, max)| {
+        let along = at.x > min.x - REACH && at.x < max.x + REACH;
+        let across = at.z > min.z - REACH && at.z < max.z + REACH;
+        max.y <= at.y + 1.0 && along && across
+    });
+    under.map(|(_, max)| max.y).fold(sim.world.arena.floor.to_num(), f32::max)
+}
+
 /// How far up a lancer's target is from its lance, in radians.
 fn nod(sim: &Sim, troop: &Troop) -> f32 {
     const MOST: f32 = 0.55;
@@ -572,7 +584,7 @@ fn pose(
             _ => {}
         }
     }
-    let floor = |at: Vec3| art::floor_under(sim, at);
+    let floor = |at: Vec3| floor_below(sim, at);
     let way_out = |at: Vec3| ground.loose.way_out(at);
     let around = Around { floor: &floor, way_out: &way_out, weightless: sim.in_space() };
     for (of, by, way) in dead {

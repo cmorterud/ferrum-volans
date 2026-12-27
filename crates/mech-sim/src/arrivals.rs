@@ -103,6 +103,14 @@ impl World {
         takes
     }
 
+    /// Has somebody fly on from where they are to where they are to stand, about so fast.
+    pub(crate) fn set_down(&mut self, unit: usize, to: Vec3Fp, fast: Fp) {
+        let from = self.unit(unit).position;
+        let takes = ((from - to).length() / fast * 60).to_num::<i32>().max(SHORTEST) as u16;
+        self.arrivals.retain(|arrival| arrival.unit != unit);
+        self.arrivals.push(Arrival { unit, from, to, speed: Vec3Fp::ZERO, began: self.tick, takes, upright: false });
+    }
+
     /// Has a full mech that was just put at its start in the middle of a mission come there from far off.
     pub(crate) fn arrive(&mut self, mech: usize, yaw: u16) {
         /// What it keeps of its speed in open space.

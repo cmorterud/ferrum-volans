@@ -85,10 +85,12 @@ view_tuning! {
     light_rays = 1.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: rays out of blasts and off the sun. 0 leaves them out";
     bent_air = 0.0, 0.0 ..= 3.0 by 0.25 "x", "AIR: how far blasts and hot engines bend it. 0 leaves that out";
     speed_blur = 1.0, 0.0 ..= 3.0 by 0.25 "x", "SPEED: how much the edges of the picture smear in an afterburner or a dash. 0 leaves that out";
+    background = 1.0, 0.0 ..= 1.0 by 1.0 "", "What goes on far off: ships, traffic, the war. 0 leaves it out";
     lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";
     lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
     lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";
     volume = 0.8, 0.0 ..= 1.0 by 0.05 "x", "SOUND: how loud the game is. Also the - and = keys, and M mutes";
+    music_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: music, next to the rest. 0 is none";
     engine_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: engines, next to the rest";
     warning_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: lock and missile warnings, next to the rest";
     squat = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far a landing bends the knees";

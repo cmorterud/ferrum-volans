@@ -4,9 +4,10 @@ use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, clock, distance,
 use crate::liftoff;
 use crate::sim::vec3;
 use bevy::prelude::*;
-use mech_sim::{DECKS, Fixture, FixtureKind, Objective, TICKS_PER_SECOND, World};
+use mech_sim::{Fixture, FixtureKind, Objective, TICKS_PER_SECOND, World};
 
 pub(super) const SHOW: Show = Show {
+    par: 210,
     left: until,
     state: height,
     bar: |world| {
@@ -15,15 +16,23 @@ pub(super) const SHOW: Show = Show {
     },
     tally: |now| format!("Rocket's hull   {:.0}%\n{}", hull(&now.sim.world).unwrap_or(0.0) * 100.0, guns(now)),
     marks: |now, me| match now.objective() {
-        // The siege guns, for as long as there are any.
-        Some(Objective::Hold) => {
-            let there = |fixture: &&Fixture| fixture.kind == FixtureKind::Breaker && fixture.standing() && !fixture.shut;
-            now.mission.fixtures.iter().filter(there).map(|fixture| vec3(fixture.muzzle())).collect()
+        // All that comes for the rocket, for as long as there is any of it.
+        Some(Objective::Hold) => comes(now).map(|fixture| vec3(fixture.muzzle())).collect(),
+        // Ahead of it, where whoever flies there meets it.
+        Some(Objective::Catch) => {
+            let world = &now.sim.world;
+            let far = world.way_to_go().map_or(0.0, |way| way.to_num::<f32>());
+            world.way_to_the_rocket().map(|way| me + vec3(way) * far).into_iter().collect()
         }
-        Some(Objective::Board) => vec![deck(DECKS[0], me)],
         Some(Objective::Climb(height)) => vec![deck(height, me)],
         _ => goals(now, me),
     },
+    cries: |world| {
+        let launch = world.rocket()?;
+        let since = |tick: Option<u32>| tick.map_or(u32::MAX, |tick| world.tick - tick);
+        (launch.caught.is_none() && since(launch.missed) < 240).then_some("IT THROTTLES BACK. LAST CHANCE")
+    },
+    moment: liftoff::shot,
     ends: |sim| liftoff::ends(&sim.world),
     is_outside: liftoff::is_outside,
     ..SHOWN
@@ -34,20 +43,32 @@ fn hull(world: &World) -> Option<f32> {
     world.rocket().map(|launch| (launch.hull / launch.whole).to_num())
 }
 
+/// What has come for the rocket and can be shot at.
+fn comes<'a>(now: &'a Now) -> impl Iterator<Item = &'a Fixture> {
+    let kinds = [FixtureKind::Breaker, FixtureKind::Raider, FixtureKind::Spotter];
+    now.mission.fixtures.iter().filter(move |fixture| kinds.contains(&fixture.kind) && fixture.standing() && !fixture.shut)
+}
+
 /// How long until the rocket does something, and what.
 fn until(now: &Now) -> Said {
     let world = &now.sim.world;
-    let lifted = world.rocket().is_some_and(|launch| launch.lifted.is_some());
+    let Some(launch) = world.rocket() else { return default() };
     let seconds = world.time_to_go().map(|ticks| ticks.div_ceil(TICKS_PER_SECOND as u32));
     match (now.objective(), seconds, world.way_to_go()) {
-        (Some(Objective::Hold), Some(left), _) if !lifted => {
-            (format!("engines light in {}", clock(left)), if left <= 10 { GOLD } else { PALE })
+        (Some(Objective::Hold), Some(_), _) if launch.lifted.is_none() => {
+            let left = world.until_liftoff().div_ceil(TICKS_PER_SECOND as u32);
+            let hint = if comes(now).any(Fixture::exposed) { "   IT IS OPEN: HIT IT NOW" } else { "" };
+            let color = if left <= 10 || !hint.is_empty() { GOLD } else { PALE };
+            (format!("lift-off in {}{hint}", clock(left)), color)
         }
         (Some(Objective::Hold), Some(left), _) => (format!("boosters burn for {}", clock(left)), PALE),
-        (Some(Objective::Board), Some(0), _) => ("it only waits for you".into(), PALE),
-        (Some(Objective::Board), Some(left), _) => (format!("full thrust in {}", clock(left)), PALE),
+        (Some(Objective::Catch), _, Some(way)) => {
+            let burns = now.sim.player().burn_ticks > 0;
+            let how = if burns { "tanks feed your afterburner" } else { "wind up the afterburner and fly at the mark" };
+            (format!("{} away   {how}", distance(way.to_num())), if burns { PALE } else { GOLD })
+        }
         (Some(Objective::Climb(_)), Some(left), Some(way)) if way == 0 => {
-            (format!("set down on the deck   {}", clock(left)), PALE)
+            (format!("get in over the deck   {}", clock(left)), PALE)
         }
         (Some(Objective::Climb(_)), Some(left), Some(way)) => {
             let color = if left <= 5 { LOST } else { PALE };
@@ -60,7 +81,7 @@ fn until(now: &Now) -> Said {
 fn height(now: &Now) -> Said {
     let world = &now.sim.world;
     let Some(launch) = world.rocket().filter(|launch| launch.lifted.is_some()) else { return default() };
-    let height = launch.height(world.tick).to_num::<f32>();
+    let height = launch.height().to_num::<f32>();
     (if height < 10.0 { format!("{height:.1} km up") } else { format!("{height:.0} km up") }, PALE)
 }
 

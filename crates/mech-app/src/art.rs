@@ -28,6 +28,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::outrush;
 use crate::props_art;
+use crate::rip;
 use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use crate::view_tuning::ViewTuning;
@@ -1352,9 +1353,10 @@ fn pose(
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
         }
         let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb + act.flung);
-        let stands = halyard::stands(&sim.world, *index);
+        let ripping = sim.world.rips(*index);
+        let stands = halyard::stands(&sim.world, *index).or_else(|| rip::stands(&sim.world, *index));
         if let Some(stands) = stands {
-            act.drive.swing = Swing::Drag;
+            act.drive.swing = if ripping.is_some_and(|ripping| !rip::goes_down(ripping)) { Swing::Rip } else { Swing::Drag };
             act.drags.0 = if act.drags.1 < 0.05 { stands } else { act.drags.0.slerp(stands, 1.0 - (-12.0 * seconds).exp()) };
         }
         toward(&mut act.drags.1, if stands.is_some() { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);

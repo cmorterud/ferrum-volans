@@ -245,8 +245,8 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 - it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to
   its shots.
 
-**normal** is what the game starts with. **hard** is the bot as good as it gets. A [battle](#battles) has the
-three levels too, a mission is always on hard. In both, speed and reprisals do for the bots what they do on normal.
+**normal** is what the game starts with. **hard** is the bot as good as it gets. A [battle](#battles) and a [mission](#missions)
+have the three levels too. In both, speed and reprisals do for the bots what they do on normal.
 
 ### Near misses and speed
 
@@ -394,8 +394,8 @@ where you can look at them, but they stay locked until you have beaten that one 
 `--mech volans` and `--mech penitent` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
 fists and what happens at half its armor are its own.
 
-One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
-minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
+One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half
+minute. In a battle it is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
 ### What breaks
 
@@ -430,10 +430,13 @@ lights up, red if somebody is in it.
   Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
 - A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
-- One stroke of a **blade or a great sword cuts either in two** at once, along the line that it takes. What is over the cut slides
-  off a tower and falls the same way, and the stump stands there with its edge glowing, as cover. Fly up to cut it higher: less
-  comes down, from further up. A bridge breaks where it was cut. A pair of hammers fells either whole, and so does an enemy whom
-  you [drag or throw](#grab-and-drag) into it.
+- The **[firebrand](#the-firebrand) goes right through them**. Strike within 50 m of one with no enemy in front of you: your mech
+  goes to the end of the wall and flies along it with the blade buried in there, and leaves a line of melting metal. As the blade
+  comes out, what is over the line slides off a tower and falls, and the stump stands there with its edge glowing, as cover. Fly
+  up to cut it higher: less comes down, from further up. A bridge is cut across and breaks there. It takes less than a second and a
+  half and you can look round meanwhile. A dash breaks it off, and so does whoever makes you stagger.
+- A **great sword** cuts either in two with one stroke. A pair of hammers fells either whole, and so does an enemy whom you
+  [drag or throw](#grab-and-drag) into it.
 - It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.
@@ -477,6 +480,9 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock` and `--mission breakaway`. What to do
 is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
+
+How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
+and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -880,7 +886,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
-  goal or can be lost by. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
+  goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
@@ -962,6 +968,7 @@ cargo run --release -p mech-sound --example render -- sounds   # every sound, th
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
+cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture   # how often a simple pilot wins each mission on each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
 cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins

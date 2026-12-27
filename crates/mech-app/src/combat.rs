@@ -24,6 +24,7 @@ use crate::lines::{self, Lines};
 use crate::look::{self, Style};
 use crate::passing::Passing;
 use crate::quills;
+use crate::rip::{self, Seams};
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
@@ -1417,7 +1418,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
-    lanes: Res<Lanes>,
+    (lanes, seams): (Res<Lanes>, Res<Seams>),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
@@ -1632,6 +1633,7 @@ pub(crate) fn draw(
     let swords = swords.map(|(drawn, body)| (drawn.mech, body.at, body.fists(), body.greatsword()));
     greatsword::draw((&wakes, &sim), swords, |unit| sides.right_hand(unit).hot, view, &mut glow);
     firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
+    rip::draw(&seams, now, view, &mut glow);
     lines::draw(&lines, |unit| sides.right_hand(unit).hot, now, view, &mut glow, &mut smoke);
     tempest::draw(&tempest, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     if sim.world.has_great_shot() {

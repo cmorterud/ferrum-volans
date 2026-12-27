@@ -2,6 +2,7 @@
 //! taken apart is in beacon.rs.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::beacon::Keep;
 use crate::fixtures::FixtureKind;
@@ -15,6 +16,7 @@ pub(super) const PLAN: Plan = Plan {
     start: (cape::START, 0),
     light: 10,
     rival: (cape::RIVAL, 0x8000),
+    ace: Ace::Odile,
     // Guns look out over the sea.
     fixtures: || cape::fixtures().into_iter().map(|(kind, at)| (kind, at, 0x8000)).collect(),
     begins: |world| world.mission.as_mut().expect("it has begun").keep = Some(Keep::default()),

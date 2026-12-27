@@ -43,6 +43,7 @@ mod hands;
 mod heed;
 mod hewn;
 mod hud;
+mod inbound;
 mod interface;
 mod lens;
 mod lesson;
@@ -74,6 +75,7 @@ mod quills;
 mod record;
 mod rehearse;
 mod resolution;
+mod rip;
 mod roam;
 mod ruins;
 mod scene;
@@ -418,6 +420,7 @@ fn main() {
             (
                 combat::plugin,
                 firebrand::plugin,
+                rip::plugin,
                 greatsword::plugin,
                 tempest::plugin,
                 cuts::plugin,
@@ -428,6 +431,7 @@ fn main() {
                     fortress::plugin,
                     beacon::plugin,
                     mission::plugin,
+                    inbound::plugin,
                     descent::plugin,
                     great_cannon::plugin,
                     candlemas::plugin,

@@ -162,7 +162,11 @@ impl Shows {
 /// What a level is called, and what it is like in this kind of fight.
 fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static str) {
     let battle = matches!(fight, Fight::Battle { .. });
+    let mission = matches!(fight, Fight::Mission(kind) if !kind.is_a_duel());
     match level {
+        Level::Easy if mission => ("Easy", "Mission: easy", "Hits cost you much less, so there is time to look round"),
+        Level::Normal if mission => ("Normal", "Mission: normal", "You can take a few hits, but not all of them"),
+        Level::Hard if mission => ("Hard", "Mission: hard", "Every hit counts in full"),
         Level::Easy if battle => ("Easy", "Bots: easy", "Few of them aim at you, and they often miss"),
         Level::Normal if battle => ("Normal", "Bots: normal", "Some of them aim at you, and more the deeper in you go"),
         Level::Hard if battle => ("Hard", "Bots: hard", "They aim well, and only at the edge are you spared the most of it"),
@@ -501,6 +505,7 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
             plate(plates, letters, Press::Row(1), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
             let go = Part::new(On::Row(2), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
             plate(plates, letters, Press::Row(2), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
+            how_well(plates, letters, shows);
         });
         foot(low, letters, shows);
     });
@@ -603,7 +608,8 @@ fn how_well(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows)
     let row = shows.rows().iter().position(|row| *row == Row::Level).expect("it has levels");
     let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
     let name = level(shows.level, shows.fight).0;
-    plate(plates, letters, Press::Row(row), part, [name, "How well they play"], [FAINT, BONE], 176.0);
+    let about = if matches!(shows.fight, Fight::Mission(_)) { "How hard it is" } else { "How well they play" };
+    plate(plates, letters, Press::Row(row), part, [name, about], [FAINT, BONE], 176.0);
 }
 
 fn what_it_does(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
@@ -997,7 +1003,8 @@ mod tests {
             settings: Vec::new(),
             keys: None,
         };
-        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson].map(|fight| (Page::Pause, fight));
+        let mission = Fight::Mission(MissionKind::Landfall);
+        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson, mission].map(|fight| (Page::Pause, fight));
         for (page, fight) in paused.into_iter().chain([(Page::Title, Fight::Duel), (Page::Flown, Fight::Lesson)]) {
             for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));

@@ -335,7 +335,7 @@ fn nobody_beats_the_rival_before_the_tower_falls() {
     assert!(world.mechs[1].alive());
     let most = world.tuning_of(1).armor_max;
     // Whatever hits them until then.
-    world.mechs[1].armor = most * 41 / 100;
+    world.mechs[1].armor = most / 100 * 41;
     until(&mut world, |event| matches!(event, EventKind::TowerFalls));
     assert!(world.mechs[1].alive());
 }

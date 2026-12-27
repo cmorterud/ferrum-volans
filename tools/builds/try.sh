@@ -41,7 +41,8 @@ case "$system" in
     spctl --assess --type execute --verbose "$app" || true
     ;;
   windows)
-    unzip -q "$archive" -d "$there"
+    # The one that comes with Windows.
+    "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$there")"
     program="$there/ferrum volans/ferrum volans.exe"
     data="$(cygpath "$LOCALAPPDATA")/ferrum volans"
     grep -qia "vcruntime140" "$program" && fail "It needs a package of Microsoft's that not everybody has."

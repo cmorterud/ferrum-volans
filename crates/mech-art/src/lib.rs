@@ -5,6 +5,7 @@
 //! into the program, so it runs from anywhere.
 
 pub mod aim;
+pub mod background;
 pub mod blade;
 pub mod cleave;
 pub mod cloak;
@@ -91,7 +92,7 @@ impl Plugin for ArtPlugin {
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
-            "shaders/voyage.wesl" "shaders/lens.wesl"
+            "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
         ] {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
@@ -121,6 +122,7 @@ impl Plugin for ArtPlugin {
         ))
         .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
+        .add_plugins(MaterialPlugin::<background::BackgroundMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
         .add_plugins((places::outskirts::plugin, places::fireball::materials, places::halyard::materials))

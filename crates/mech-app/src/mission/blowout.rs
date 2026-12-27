@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use mech_sim::{Course, Objective, Stretch};
 
 pub(super) const SHOW: Show = Show {
+    par: 110,
     warns: |now| match outrush::warning(&now.sim.world) {
         Some((said, grave)) => (said, if grave { LOST } else { GOLD }),
         None => default(),

@@ -3,6 +3,7 @@
 //! The wind and the cables are in `gale.rs`, the tower that falls across the avenue in `tower.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::gale::{Gale, Stretch};
@@ -16,6 +17,7 @@ pub(super) const PLAN: Plan = Plan {
     start: (bulkhead::START, 0),
     light: 6,
     rival: (bulkhead::RIVAL, 0x8000),
+    ace: Ace::Penitent,
     fixtures: bulkhead::fixtures,
     begins: |world| {
         let gale = Gale::new(world.first_fixture());

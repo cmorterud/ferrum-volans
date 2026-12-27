@@ -3,6 +3,7 @@
 //! How it falls is in `fall.rs`, and the last shot in `great_shot.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::math::fp_int;
@@ -16,6 +17,7 @@ pub(super) const PLAN: Plan = Plan {
     start: (gravamen::START, 0),
     light: 8,
     rival: (gravamen::RIVAL, 0x8000),
+    ace: Ace::Volans,
     fixtures: gravamen::fixtures,
     height: Some(420),
     // It is down.

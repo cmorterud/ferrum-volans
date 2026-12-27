@@ -1208,6 +1208,7 @@ impl World {
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
+        let damage = if victim == 0 { self.counted(damage) } else { damage };
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
             return;

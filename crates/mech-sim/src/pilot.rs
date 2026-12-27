@@ -69,6 +69,9 @@ impl Pilot {
         if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
+        if let Some(input) = world.answers_the_fall(self.seed % 8 != 0 || world.plunge().is_some_and(|plunge| plunge.missed > 0)) {
+            return input;
+        }
         if world.blades_only() {
             return self.bot.think(world, 0);
         }
@@ -84,7 +87,7 @@ impl Pilot {
             Objective::Take(_) => self.overtake(world),
             Objective::Sever(first, end) => self.cut_through(world, first, end),
             _ if world.giant.is_some() => self.bring_down(world),
-            Objective::Enter | Objective::GetClear => Input::default(),
+            Objective::Enter | Objective::GetClear | Objective::Choose => Input::default(),
             Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();

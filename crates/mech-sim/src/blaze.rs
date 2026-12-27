@@ -137,11 +137,12 @@ impl World {
     /// Whether there is nothing to fight with here but blades, which never go out.
     pub fn blades_only(&self) -> bool {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
+            || self.plunge().is_some_and(crate::Plunge::is_bare)
     }
 
     /// Whether one rival is all that there is to this mission, or what it comes down to.
     pub(crate) fn is_a_duel(&self) -> bool {
-        self.blades_only() || self.rend().is_some_and(|rend| rend.parted.is_some())
+        self.blades_only() || self.plunge().is_some() || self.rend().is_some_and(|rend| rend.parted.is_some())
     }
 
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.

@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
-    /// blaze, gale, launch or rend.
+    /// blaze, gale, launch, rend or plunge.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -853,6 +853,18 @@ tuning! {
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
         wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
+    }
+    plunge {
+        plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";
+        plunge_shut = "18", "1" ..= "500" by "5" "% of normal", "THE FALL: and at any other time";
+        plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
+        plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
+        plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
+        plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
+        plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";
+        plunge_burn = "60", "0" ..= "20000" by "5" "armor/s", "THE FIRE AROUND THEM: what it does to whoever is deep in it";
+        pass_window = "0.7", "0.05" ..= "1.6" by "0.05" "s", "THE LAST PASS: how long before they meet a strike goes in";
+        pass_costs = "260", "0" ..= "5000" by "10" "armor", "THE LAST PASS: what it costs to have missed it. It never ends the player";
     }
 }
 

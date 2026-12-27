@@ -595,6 +595,8 @@ impl World {
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
         self.mind_landmarks();
         self.slow_the_rival();
+        let led = self.take_the_sticks(inputs);
+        let inputs = led.as_deref().unwrap_or(inputs);
         let ordered = self.hold_to_it(inputs);
         let (raw, inputs) = (inputs, ordered.as_ref().map_or(inputs, |(own, _)| own));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
@@ -696,6 +698,7 @@ impl World {
         self.blow_out();
         self.go_up();
         self.go_to_pieces();
+        self.plunge_on(inputs, &before);
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.fight(inputs, &presses, &before);
@@ -738,6 +741,7 @@ impl World {
             "gale" => self.gale().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "plunge" => self.plunge().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

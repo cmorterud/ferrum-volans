@@ -78,7 +78,7 @@ struct Skill {
 impl Skill {
     /// The further on, the harder.
     fn of(world: &World, me: usize) -> Self {
-        let hall = world.blaze().map_or(0, |blaze| blaze.hall) as u16;
+        let hall = world.blaze().map_or(world.fury(), |blaze| blaze.hall) as u16;
         if me == 0 {
             // Somebody who plays: patient, and not very quick.
             return Self { circles: (35, 70), rests: (30, 40), strikes: 2, steps: 34, parries: 12, sees: 65, rounds: 60 };

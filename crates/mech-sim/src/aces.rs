@@ -191,11 +191,13 @@ impl World {
 
     /// Counts a defeat of an ace, and says how long they stay away. Nothing if nobody known flies this mech.
     pub(crate) fn beat(&mut self, mech: usize) -> Option<u16> {
+        // The last one doesn't get away.
+        let last = self.plunge().is_some();
         let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none())?;
         rival.beaten += 1;
         rival.leaves = LEAVES;
         rival.arrives = ARRIVAL;
-        Some(RETURNS)
+        (!last).then_some(RETURNS)
     }
 
     /// Whoever was beaten goes up and away from the middle of the fight. Nothing is in their way: they are out of it.

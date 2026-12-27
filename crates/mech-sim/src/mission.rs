@@ -16,7 +16,8 @@ use crate::launch::{self, Launch, Step};
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
 use crate::places::candlemas::{self, HALLS};
-use crate::places::{bulkhead, cape, gravamen, halyard, outskirts, spaceport};
+use crate::places::{bulkhead, cape, gravamen, halyard, karman, outskirts, spaceport};
+use crate::plunge::Plunge;
 use crate::rend::Rend;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
@@ -38,6 +39,8 @@ pub enum MissionKind {
     Aftershock,
     /// Along the arm of a space station with a blade in it, and then a duel on what that cuts loose.
     Breakaway,
+    /// The last duel, on the way down through the burning air.
+    LastLight,
 }
 
 /// What has to be done.
@@ -64,6 +67,8 @@ pub enum Objective {
     /// Get into the fortress that walks, and then well away from it.
     Enter,
     GetClear,
+    /// Answer the last order.
+    Choose,
 }
 
 /// A time that can be tuned.
@@ -161,6 +166,8 @@ pub struct Mission {
     pub launch: Option<Launch>,
     /// How much of the station is cut, if it is one.
     pub(crate) rend: Option<Rend>,
+    /// How far down the last duel is, if it is that.
+    pub(crate) plunge: Option<Plunge>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
@@ -282,6 +289,14 @@ const BREAKAWAY: &[Goal] = &[
     Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT THERE", ..PLAIN },
 ];
 
+/// Its two halves, the end of it, and what comes after.
+const LAST_LIGHT: &[Goal] = &[
+    fight(50, "THEY STAND OPEN WHEN THEIR NEEDLES ARE OUT"),
+    fight(8, "NO GUNS LEFT. FINISH IT WITH THE BLADE"),
+    fight(0, "ONE LAST PASS. STRIKE AS YOU MEET"),
+    Goal { objective: Objective::Choose, order: "THE WAR IS OVER", mends: false, ..PLAIN },
+];
+
 /// Fights and ways out by turns. What a hall is worth to the rival is a quarter of all armor.
 const FLASHOVER: &[Goal] = &[
     fight(75, "DRIVE THEM BACK"),
@@ -322,8 +337,16 @@ const BLOWOUT: &[Goal] = &[
 ];
 
 impl MissionKind {
-    pub const ALL: [Self; 7] =
-        [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Liftoff, Self::Aftershock, Self::Breakaway];
+    pub const ALL: [Self; 8] = [
+        Self::Landfall,
+        Self::Perigee,
+        Self::Flashover,
+        Self::Blowout,
+        Self::Liftoff,
+        Self::Aftershock,
+        Self::Breakaway,
+        Self::LastLight,
+    ];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -335,6 +358,7 @@ impl MissionKind {
             Self::Liftoff => "liftoff",
             Self::Aftershock => "aftershock",
             Self::Breakaway => "breakaway",
+            Self::LastLight => "last-light",
         }
     }
 
@@ -355,6 +379,7 @@ impl MissionKind {
             Self::Liftoff => LIFTOFF,
             Self::Aftershock => AFTERSHOCK,
             Self::Breakaway => BREAKAWAY,
+            Self::LastLight => LAST_LIGHT,
         }
     }
 
@@ -366,7 +391,7 @@ impl MissionKind {
             Self::Flashover => HALLS[0].to,
             Self::Blowout => bulkhead::WALL,
             // There is no run in.
-            Self::Liftoff | Self::Breakaway => 10_000,
+            Self::Liftoff | Self::Breakaway | Self::LastLight => 10_000,
             Self::Aftershock => outskirts::LINE,
         }
     }
@@ -431,6 +456,14 @@ impl MissionKind {
                 fixtures: halyard::fixtures(),
                 height: None,
             },
+            Self::LastLight => Plan {
+                place: Place::Karman,
+                start: (karman::START, 0),
+                light: 0,
+                rival: (karman::RIVAL, 0x8000),
+                fixtures: Vec::new(),
+                height: None,
+            },
         }
     }
 }
@@ -461,7 +494,7 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, quiet, dice } =
+        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, plunge, quiet, dice } =
             self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
@@ -483,6 +516,9 @@ impl Mission {
         }
         if let Some(rend) = rend {
             rend.add_to(sum);
+        }
+        if let Some(plunge) = plunge {
+            plunge.add_to(sum);
         }
     }
 }
@@ -530,6 +566,7 @@ impl World {
             blaze: (kind == MissionKind::Flashover).then(|| Blaze::new(&tuning)),
             gale,
             rend: (kind == MissionKind::Breakaway).then(|| Rend::new(&tuning)),
+            plunge: (kind == MissionKind::LastLight).then(Plunge::new),
             quiet: 90,
             dice: 4_241,
         });
@@ -595,6 +632,7 @@ impl World {
                 let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
                 aboard && me.grounded && launch::over(mission, self.tick, &self.tuning)
             }
+            Objective::Choose => self.has_answered(),
             Objective::Climb(height) => {
                 let there = self.rocket().is_some_and(|launch| launch.aboard(me.position, height));
                 there && me.grounded || launch::over(mission, self.tick, &self.tuning)
@@ -705,7 +743,8 @@ impl World {
         let mission = self.mission.as_ref()?;
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
-            Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold | Objective::Board => None,
+            Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
+            Objective::Board | Objective::Choose => None,
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
             Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),

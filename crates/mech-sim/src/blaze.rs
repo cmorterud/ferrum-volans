@@ -79,7 +79,7 @@ fn enters_at(since: u16) -> (Fp, Fp) {
     // Fast through the hole, and slower and slower after it.
     let at = |ticks: u16| Fp::ONE - mul(Fp::ONE - part(ticks), Fp::ONE - part(ticks));
     let z = from + mul(to - from, at(since));
-    (z, if since == 0 { Fp::ZERO } else { (z - from - mul(to - from, at(since - 1))) * crate::TICKS_PER_SECOND as i32 })
+    (z, if since == 0 { Fp::ZERO } else { (z - from - mul(to - from, at(since - 1))) * crate::TICKS_PER_SECOND })
 }
 
 /// How high the underside of a girder is, so many ticks after it began to groan.

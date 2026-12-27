@@ -9,6 +9,7 @@ use crate::collapse::Falling;
 use crate::combat::Weapon;
 use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
 use crate::mech::HEIGHT;
+use crate::rip::Rip;
 use crate::topple::{Toppling, Wear};
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
@@ -38,6 +39,8 @@ pub struct Ruins {
     pub wear: Vec<Wear>,
     /// Those of them that are on their way down.
     pub toppling: Vec<Toppling>,
+    /// Mechs with their blades in one of them.
+    pub rips: Vec<Rip>,
     /// Places that have been hit, but not enough yet, and the damage there.
     worn: Vec<(Vec3Fp, Fp)>,
     /// The solids as they were when all was whole. Empty until something breaks.
@@ -57,6 +60,7 @@ impl Ruins {
         self.falling.iter().for_each(|falling| falling.add_to(sum));
         self.wear.iter().for_each(|wear| wear.add_to(sum));
         self.toppling.iter().for_each(|one| one.add_to(sum));
+        self.rips.iter().for_each(|rip| rip.add_to(sum));
     }
 }
 

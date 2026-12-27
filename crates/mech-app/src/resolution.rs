@@ -19,7 +19,8 @@ use bevy::window::PrimaryWindow;
 use std::time::{Duration, Instant};
 
 /// The most pixels the 3D picture has, and what F6 changes to next.
-const MOST: [(f32, &str); 3] = [(1920.0 * 1200.0, "balanced"), (f32::INFINITY, "every pixel"), (1600.0 * 900.0, "fastest")];
+const MOST: [(f32, &str); 4] =
+    [(1920.0 * 1200.0, "balanced"), (f32::INFINITY, "every pixel"), (1600.0 * 900.0, "fastest"), (1280.0 * 720.0, "coarse")];
 
 /// How much of each side is left at each step down.
 const STEPS: [f32; 4] = [1.0, 0.86, 0.73, 0.62];
@@ -57,12 +58,19 @@ pub struct Resolution {
     whole: UVec2,
     /// How much of what is only for show has been taken away, from 0 to 1.
     eased: f32,
+    /// None of that is wanted at all.
+    bare: bool,
 }
 
 impl Resolution {
     /// How much there is room for of what is only for show, from 0 to 1. It goes while frames run late.
     pub fn spare(&self) -> f32 {
-        1.0 - self.eased
+        if self.bare { 0.0 } else { 1.0 - self.eased }
+    }
+
+    /// Whether what is only for show is wanted.
+    pub fn set_extras(&mut self, wanted: bool) {
+        self.bare = !wanted;
     }
 
     /// `took` seconds later. It goes fast and comes back slowly, so that nobody sees it come and go.
@@ -188,7 +196,7 @@ impl Pace {
 
 impl Resolution {
     /// How sharp the picture is asked to be, in words, one for each choice.
-    pub const NAMES: [&str; MOST.len()] = [MOST[0].1, MOST[1].1, MOST[2].1];
+    pub const NAMES: [&str; MOST.len()] = [MOST[0].1, MOST[1].1, MOST[2].1, MOST[3].1];
 
     pub fn chosen(&self) -> usize {
         self.chosen
@@ -213,7 +221,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, (choose, fit, ease).chain().after(bevy::input::InputSystems));
 }
 
-fn build(
+pub fn build(
     mut commands: Commands,
     camera: Single<Entity, With<ChaseCamera>>,
     offscreen: Option<Res<Offscreen>>,

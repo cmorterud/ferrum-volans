@@ -18,6 +18,7 @@ use crate::cinema::Shot;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
+use crate::radio::Call;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -64,6 +65,8 @@ struct Show {
     ends: fn(&Sim) -> Option<f32>,
     /// Whether how it ends is seen from far off, by nobody.
     is_outside: fn(&Sim) -> bool,
+    /// What is said over the radio, and when.
+    radio: &'static [Call],
 }
 
 /// What it shows unless it says otherwise.
@@ -85,6 +88,7 @@ const SHOWN: Show = Show {
     moment: |_| None,
     ends: |_| None,
     is_outside: |_| false,
+    radio: &[],
 };
 
 fn show(kind: MissionKind) -> &'static Show {
@@ -103,6 +107,17 @@ fn show(kind: MissionKind) -> &'static Show {
 /// The one that a mission has the camera show now, if it has one.
 pub fn moment(world: &World) -> Option<Shot> {
     (show(world.mission.as_ref()?.kind).moment)(world)
+}
+
+/// All that is said over the radio in one.
+pub fn calls(kind: MissionKind) -> &'static [Call] {
+    show(kind).radio
+}
+
+/// What a mission says to do this very moment, if it does.
+pub fn cries(world: &World) -> Option<&'static str> {
+    let mission = world.mission.as_ref().filter(|mission| mission.outcome.is_none())?;
+    (show(mission.kind).cries)(world)
 }
 
 /// What there is to go by.

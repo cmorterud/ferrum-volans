@@ -72,6 +72,7 @@ mod profile;
 mod props;
 mod props_art;
 mod quills;
+mod radio;
 mod record;
 mod rehearse;
 mod resolution;
@@ -442,7 +443,16 @@ fn main() {
                 ),
             ),
             (props::plugin, props_art::plugin),
-            (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
+            (
+                words::plugin,
+                radio::plugin,
+                targeting::plugin,
+                battle::plugin,
+                nerve::plugin,
+                heed::plugin,
+                practice::plugin,
+                lesson::plugin,
+            ),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,

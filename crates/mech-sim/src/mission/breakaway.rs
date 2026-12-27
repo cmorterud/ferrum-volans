@@ -3,6 +3,7 @@
 //! How the station is cut is in `rend.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::blade::Stance;
 use crate::math::{Fp, ticks};
@@ -17,6 +18,9 @@ pub(super) const PLAN: Plan = Plan {
     goals: GOALS,
     start: (halyard::START, 0),
     rival: (halyard::RIVAL, 0x8000),
+    ace: Ace::Anneke,
+    // Here the level is how well they play, and nothing else.
+    counts: [100, 100],
     fixtures: halyard::fixtures,
     begins: |world| {
         let rend = Rend::new(&world.tuning);

@@ -20,7 +20,7 @@ use crate::lesson::Lesson;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::record::Record;
-use crate::sim::{Fight, Sim, rival_of};
+use crate::sim::{Fight, Sim};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
@@ -72,7 +72,7 @@ pub enum Row {
     Enemy,
     /// Who it is, for a duel: the bot, or one of the aces.
     Rival,
-    /// How well the bots play, for a duel and a battle.
+    /// How well the bots play, and in a mission how much hurts.
     Level,
     /// What there is to practice on does, on a practice range.
     Target,
@@ -131,7 +131,7 @@ impl Page {
             Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
             Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
-            Self::Mission => &[Row::Mission, Row::Hangar, Row::Go],
+            Self::Mission => &[Row::Mission, Row::Hangar, Row::Go, Row::Level],
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
             Self::Pause if fight.has_levels() => &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
@@ -337,7 +337,7 @@ impl Menu {
             Fight::Duel => self.rival,
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
-            Fight::Mission(kind) => rival_of(kind).or_else(|| Some(record.next())),
+            Fight::Mission(kind) => Some(kind.ace()),
             Fight::Practice | Fight::Lesson => None,
             Fight::Roam => Some(record.next()),
         };
@@ -507,14 +507,9 @@ impl Menu {
     fn step(&mut self, down: i32) {
         let rows = self.rows();
         self.go_to(match self.page {
-            // Launch is what one comes here for.
-            Some(Page::Mission) => {
-                if rows[self.row] == Row::Mission {
-                    2
-                } else {
-                    0
-                }
-            }
+            // Two lines, and launch is what one comes here for.
+            Some(Page::Mission) if rows[self.row] == Row::Mission => 2,
+            Some(Page::Mission) => 0,
             // Three lines: the places, then the fight and the way into it, and then who it is against and how well they
             // play.
             Some(Page::Deploy) => {
@@ -560,7 +555,10 @@ impl Menu {
                 let next = (now + steps).rem_euclid(MissionKind::ALL.len() as i32);
                 self.pick_mission(MissionKind::ALL[next as usize]);
             }
-            Some(Row::Hangar | Row::Go) if self.page == Some(Page::Mission) => self.go_to(if steps > 0 { 2 } else { 1 }),
+            // The three stand side by side.
+            Some(Row::Hangar | Row::Go | Row::Level) if self.page == Some(Page::Mission) => {
+                self.go_to((row as i32 + steps.signum()).clamp(1, 3) as usize);
+            }
             Some(Row::Level) if self.page == Some(Page::Pause) => self.next_level(steps),
             Some(Row::Hangar) if self.page == Some(Page::Deploy) => self.go_to(if steps > 0 { row + 1 } else { row - 1 }),
             // The same as with the fights: through all of them, and on to the level.
@@ -1327,8 +1325,16 @@ mod tests {
 
         play.taps([South, South]);
         assert_eq!(play.row(), Row::Go);
-        play.tap(South);
+        // How hard it is stands beside that, and a step to the side doesn't change it by accident.
+        assert_eq!(play.menu().level, Level::Normal);
+        play.taps([DPadRight, DPadRight]);
+        assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Normal));
+        play.taps([South, South]);
+        assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy), "round from hard");
+        play.taps([DPadLeft, South]);
         assert!(play.is_on() && play.sim().fight() == Fight::Mission(MissionKind::Landfall));
+        assert_eq!(play.sim().world.mission.as_ref().unwrap().level, Level::Easy);
+        assert_eq!(play.sim().world.expected().next().unwrap().ace, Ace::Odile, "always the same one");
         play.controls().playing = false;
         play.wait(1);
         play.taps([DPadUp, South]);

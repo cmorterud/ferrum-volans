@@ -390,7 +390,7 @@ impl World {
     }
 
     /// What is left of something that hits the player, on this mission's level.
-    pub(crate) fn eased(&self, damage: Fp) -> Fp {
+    pub(crate) fn counted(&self, damage: Fp) -> Fp {
         let Some(mission) = &self.mission else { return damage };
         let [easy, normal] = mission.kind.plan().counts;
         match mission.level {

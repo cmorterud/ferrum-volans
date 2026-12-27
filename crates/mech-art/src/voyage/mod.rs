@@ -178,6 +178,10 @@ impl Goal {
             Place::Halyard => {
                 near(below(Kind::Land, 0.72, BLUE, 0.56), Thing::Halyard, turn(0.24, 0.5, 0.0), [30_000.0, 10_500.0, 3_300.0])
             }
+            // Somebody is in front of the last of it, too small to see from there.
+            Place::Karman => {
+                near(below(Kind::Land, 0.88, BLUE, 0.7), Thing::Wrecks, turn(0.12, -0.5, 0.2), [24_000.0, 8_200.0, 1_600.0])
+            }
             Place::Glacier => {
                 let giant = World {
                     toward: Vec3::new(-0.62, 0.2, -1.0).normalize(),

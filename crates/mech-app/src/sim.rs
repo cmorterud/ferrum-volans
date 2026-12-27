@@ -175,6 +175,7 @@ pub fn rival_of(kind: MissionKind) -> Option<Ace> {
     match kind {
         MissionKind::Flashover => Some(Ace::Marrow),
         MissionKind::Breakaway => Some(Ace::Anneke),
+        MissionKind::LastLight => Some(Ace::Volans),
         _ => None,
     }
 }
@@ -267,10 +268,11 @@ impl Sim {
                 self.opens = true;
             }
             // Always in the same mech, since there is nothing to it but how it moves.
-            Fight::Mission(_) if own.is_some() => {
+            Fight::Mission(kind) if own.is_some() => {
                 self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
-                self.opens = true;
+                // The last one opens in its own way.
+                self.opens = kind != MissionKind::LastLight;
             }
             // Not in the place of the one whose design was picked, where there is another.
             Fight::Battle { full, .. } => {

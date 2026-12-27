@@ -102,6 +102,8 @@ const MEETS: Fp = fp_int(7);
 const SHOULDER: Fp = fp_int(9);
 /// A strike this long before it counts has to be over before there is another.
 const EARLY: u16 = 32;
+/// Ticks into a moment that nobody has the stick in from which it can be left out.
+const SEEN: u32 = 40;
 /// How hot it is as each act begins that is fought in.
 const HEAT: [Fp; 4] = [Fp::lit("0.06"), Fp::lit("0.5"), Fp::lit("0.66"), Fp::lit("0.95")];
 /// How much room there is without any fire, and with all of it.
@@ -165,6 +167,33 @@ impl Plunge {
     /// Whether a strike would go in now.
     pub fn is_the_moment(&self, tuning: &Tuning) -> bool {
         self.act == Act::Pass && !self.struck && self.ticks + u32::from(ticks(tuning.pass_window)) >= PARTS + RUSHES
+    }
+
+    /// The place as it was at first, with all of its wreckage.
+    pub fn whole(&self) -> &Arena {
+        &self.places[0]
+    }
+
+    /// Which of the wrecks in that are still there.
+    pub fn standing(&self) -> impl Iterator<Item = bool> {
+        let left = &self.places[self.gone].hulks;
+        self.whole().hulks.iter().map(|hulk| left.iter().any(|one| one.middle == hulk.middle))
+    }
+
+    /// Which way the player is from the rival, in the moments that nobody has the stick in.
+    pub fn line(&self) -> Vec3Fp {
+        self.line
+    }
+
+    /// Whoever has seen it can go on to where there is something to do.
+    fn skip(&mut self) {
+        let to = match self.act {
+            Act::Opens if self.ticks > SEEN => OPENS - 1,
+            // What happens on the way has to happen.
+            Act::Turns if self.ticks > SEEN => if self.ticks < GUNS_GO { GUNS_GO - 1 } else { TURNS - 1 },
+            _ => return,
+        };
+        self.ticks = self.ticks.max(to);
     }
 
     fn begin(&mut self, act: Act, from: [Vec3Fp; 2]) {
@@ -244,6 +273,9 @@ impl World {
             }
         }
         plunge.early = plunge.early.saturating_sub(1);
+        if now.has(Buttons::JUMP) && !was.has(Buttons::JUMP) {
+            plunge.skip();
+        }
         if plunge.act == Act::Order {
             for (held, button) in plunge.held.iter_mut().zip([Buttons::BLADE, Buttons::AFTERBURNER]) {
                 *held = if now.has(button) { *held + 1 } else { held.saturating_sub(4) };

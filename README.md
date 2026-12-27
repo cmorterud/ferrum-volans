@@ -438,7 +438,7 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
-`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock` and `--mission breakaway`. What to do
+`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway` and `--mission last-light`. What to do
 is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
@@ -490,6 +490,13 @@ the last goal, or start over.
   off. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of you on
   it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and whoever is
   still on one that goes is hurt. The firebrand never goes out in here. Once the last piece goes, the mission is lost.
+- **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
+  further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
+  half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
+  out, for a ring round you or a volley, Volans stands **OPEN**: that is the time to hit it. The fire closes in from all sides, and
+  pushes whoever gets into it back to the middle. At half of its armor the heat burns the guns off both of you, and there is
+  nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
+  one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
 
 ## Where you fight
 
@@ -875,6 +882,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   has the sparks, the blasts and the view at the end. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
+- The last duel is `mech-sim/src/plunge.rs`: how far down the two are, what each half of it allows, and the moments in which
+  nobody has the stick, where it moves both of them itself. All of the fire is painted on the sky (`shaders/karman.wesl`), so it
+  is always behind the two and costs no more the more of it there is. `mech-art/src/places/karman.rs` has the light, the wreckage
+  and the thin fire round each mech, and `mech-app/src/plunge.rs` the cameras, the slow time, the words and the end. To balance
+  it: `cargo test --release -p mech-sim --test last_light -- --ignored --nocapture how_it_goes`, with `LEVEL=easy` or
+  `SET="plunge_open=70"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

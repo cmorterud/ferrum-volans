@@ -122,7 +122,7 @@ pub(super) fn materials(app: &mut App) {
 }
 
 /// What a mech tears open: a blunt front, and flames along it and far behind. One meter to each side, toward +z.
-fn cowl(long: f32) -> Mesh {
+pub(super) fn cowl(long: f32) -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=18)
         .map(|ring| {
             let share = ring as f32 / 18.0;
@@ -135,7 +135,7 @@ fn cowl(long: f32) -> Mesh {
 }
 
 /// A pipe round the eye that the fire streams through: one meter wide, and so long before it and behind it.
-fn pipe(before: f32, behind: f32) -> Mesh {
+pub(super) fn pipe(before: f32, behind: f32) -> Mesh {
     let rings: Vec<(f32, f32)> = (0..=20).map(|ring| (ring as f32 / 20.0 * (before + behind) - before, 1.0)).collect();
     tube(&rings, 24, |turn, along| Vec3::new(turn.cos(), turn.sin(), along))
 }

@@ -163,6 +163,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/halyard.jpg"),
             card: include_bytes!("../../assets/places/halyard-card.jpg"),
         },
+        Place::Karman => Showing {
+            name: "The edge of space",
+            about: "The wreckage of a fortress, falling into the air over the night side of a planet.",
+            from: Vec3::new(690.0, 1_270.0, 610.0),
+            to: Vec3::new(-60.0, 1_190.0, 0.0),
+            picture: include_bytes!("../../assets/places/karman.jpg"),
+            card: include_bytes!("../../assets/places/karman-card.jpg"),
+        },
     }
 }
 
@@ -212,6 +220,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",
             about: "Anneke Twice holds a space station, and you have a blade. Fly low along its arm, flat out, and drag the blade through the hull from end to end. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
+        },
+        MissionKind::LastLight => Briefing {
+            name: "Last Light",
+            about: "Volans waits where the air begins, and the two of you fall into it. Hit hard while the needles are out: that is when Volans stands open. The further down, the more it burns, until it takes the guns off you both. Then there is only the blade.",
         },
     }
 }

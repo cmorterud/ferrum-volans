@@ -12,6 +12,7 @@ use crate::hud::small;
 use crate::liftoff;
 use crate::ostinato;
 use crate::outrush;
+use crate::plunge;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -195,6 +196,7 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
     let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
     let after = match sim.world.ship_goes() {
         _ if liftoff::ends(&sim.world).is_some() => liftoff::ends(&sim.world).unwrap_or_default(),
+        _ if plunge::ends(&sim.world).is_some() => plunge::ends(&sim.world).unwrap_or_default(),
         Some(_) => candlemas::ENDS,
         None if sim.world.giant_goes().is_some() && sim.player().alive() => ostinato::ENDS.0,
         None if sim.world.giant_goes().is_some() => ostinato::ENDS.1,
@@ -208,7 +210,7 @@ fn is_over(sim: &Sim, mission: &Mission) -> bool {
 
 /// Whether how it ends is seen from far off, by nobody.
 pub fn is_outside(sim: &Sim) -> bool {
-    candlemas::is_outside(sim) || liftoff::is_outside(sim) || halyard::is_outside(sim)
+    candlemas::is_outside(sim) || liftoff::is_outside(sim) || halyard::is_outside(sim) || plunge::is_outside(sim)
 }
 
 /// The same as a run condition.
@@ -464,7 +466,9 @@ fn weigh(
     let duel = sim.world.duel_with().map(|(_, left)| left.to_num::<f32>());
     let left = rocket.or(duel).filter(|_| running);
     let (bar, color) = &mut *bar;
-    color.set_if_neq(BackgroundColor(if rocket.is_some_and(|left| left > 0.3) { WON } else { LOST }));
+    // It is worth more to hit whoever stands open.
+    let open = plunge::stands_open(&sim.world);
+    color.set_if_neq(BackgroundColor(if open { GOLD } else if rocket.is_some_and(|left| left > 0.3) { WON } else { LOST }));
     let seen = if rocket.is_some() { Visibility::Hidden } else { Visibility::Inherited };
     parts.iter_mut().for_each(|mut part| {
         part.set_if_neq(seen);
@@ -542,7 +546,7 @@ fn mark(
             Some(Objective::Climb(height)) => goals.push(deck(height, shown.player().position)),
             Some(Objective::Sever(..)) => goals.extend(halyard::marks(&sim.world, shown.player().position)),
             // They are locked on already.
-            Some(Objective::Beat(_)) | None => {}
+            Some(Objective::Beat(_) | Objective::Choose) | None => {}
         }
     }
     let (camera, view, projection) = *camera;

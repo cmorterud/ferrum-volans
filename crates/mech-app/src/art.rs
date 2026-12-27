@@ -125,6 +125,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Karman => Place::Karman,
     }
 }
 
@@ -233,7 +234,8 @@ fn build(
         storm: arena.storm.map(|storm| storm.top.to_num()),
         melts: melts(arena),
         high: arena.ceiling.to_num(),
-        hulks: hulks(arena),
+        // In the last duel some may be gone already.
+        hulks: hulks(sim.world.plunge().map_or(arena, mech_sim::Plunge::whole)),
         sections: descent::sections(&sim.world),
         plumes: descent::plumes(&sim.world),
         ship: candlemas::ship(&sim.world),
@@ -1354,6 +1356,7 @@ fn pose(
             act.drive.swing = swing;
         }
         act.drive.thrust *= finish.throttle(*index);
+        act.drive.unarmed = sim.world.plunge().is_some_and(mech_sim::Plunge::is_bare);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;

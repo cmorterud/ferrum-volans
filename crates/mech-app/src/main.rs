@@ -63,6 +63,7 @@ mod panel;
 mod passing;
 mod plain_sky;
 mod plasma;
+mod plunge;
 mod practice;
 mod profile;
 mod props;
@@ -414,6 +415,7 @@ fn main() {
                     liftoff::plugin,
                     ostinato::plugin,
                     halyard::plugin,
+                    plunge::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin),

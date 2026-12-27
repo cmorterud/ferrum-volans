@@ -10,6 +10,7 @@ use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::mission;
 use crate::outrush;
+use crate::plunge;
 use crate::panel;
 use crate::resolution::Backdrop;
 use crate::sim::Sim;
@@ -53,7 +54,7 @@ fn put_away(
     sim: Option<Res<Sim>>,
     finish: Option<Res<Finish>>,
     mut others: Query<
-        (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
+        (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>, Has<plunge::Words>),
         (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
     >,
 ) {
@@ -64,8 +65,8 @@ fn put_away(
     // And only how it ended, once there is no mech left to look at.
     let outside = sim.as_ref().is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim));
     let told = sim.is_some_and(|sim| mission::told(&sim));
-    for (entity, mut node, put, names, verdict) in &mut others {
-        let away = away || (watching && !names) || (outside && !(verdict && told));
+    for (entity, mut node, put, names, verdict, tells) in &mut others {
+        let away = away || (watching && !names) || (outside && !(verdict && told) && !tells);
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

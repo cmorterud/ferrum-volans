@@ -139,7 +139,7 @@ fn moment(world: &World) -> Option<Shot> {
                 let me = scenery.shown.player().position + Vec3::Y * MIDDLE;
                 fills_the_sky(me, heart, since)
             };
-            Some(Shot { name: "face to face", lasts: 5.4, blends: [0.6, 1.2], plays: Plays::HandsOff, view: Box::new(view) })
+            Some(Shot { name: "face to face", lasts: 5.4, blends: [0.35, 1.2], plays: Plays::HandsOff, view: Box::new(view) })
         }
         _ => None,
     }
@@ -172,8 +172,9 @@ fn fills_the_sky(me: Vec3, heart: Vec3, since: f32) -> Frame {
     let away = (me - heart).normalize_or(Vec3::NEG_Z);
     let turn = Quat::from_rotation_y(PI * 0.8 * (1.0 - round));
     // Far off and through a long lens, so that what is behind it looks as large as it is.
-    let eye = me + turn * away * (34.0 + 66.0 * round) - Vec3::Y * 9.0 * round;
-    let at = me.lerp(me - away * 700.0, round);
+    let eye = me + turn * away * (44.0 + 56.0 * round) - Vec3::Y * 9.0 * round;
+    // It only leaves the mech for what is behind that once the two are in one line.
+    let at = me.lerp(me - away * 700.0, round.powi(5));
     Frame { eye, at, lens: 58.0 - 20.0 * round, shakes: 0.12 + 0.2 * round }
 }
 

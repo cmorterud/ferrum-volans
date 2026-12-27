@@ -114,7 +114,7 @@ impl Descent {
         if self.gone.is_empty() {
             return 0.0;
         }
-        smooth((390.0 - self.height) / 230.0) * (1.0 - smooth(self.saved))
+        smooth((385.0 - self.height) / 255.0) * (1.0 - smooth(self.saved))
     }
 
     /// Nothing of the ship's head is left to see.
@@ -348,8 +348,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     // It goes round what falls on, and has to be seen from far ahead of that.
     let bow = scenery.wakes.add(WakeMaterial {
         wake: [
-            Vec4::new(4.6, 1.9, 0.6, 1.3),
-            Vec4::new(1.9, 0.3, 0.06, 420.0),
+            Vec4::new(3.7, 1.45, 0.42, 1.2),
+            Vec4::new(1.5, 0.22, 0.045, 700.0),
             Vec4::new(4.0, 0.5, 0.8, 0.5),
             Vec4::new(0.9, 0.0, 0.0, 0.0),
         ],

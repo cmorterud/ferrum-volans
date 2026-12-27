@@ -735,7 +735,7 @@ impl Director {
             }
             EventKind::LandmarkFalls { landmark, .. } => {
                 // A blade goes through it with a hiss and a long ring, and only then does it begin to groan.
-                if let Some(at) = world.wear(landmark).cut {
+                if let Some([_, at]) = world.wear(landmark).cut {
                     return vec![
                         huge(ears, at, Sound::Sever).level(1.2).pitch(0.7),
                         huge(ears, at, Sound::Crumple).level(1.2).pitch(0.24),
@@ -862,12 +862,14 @@ impl Director {
         self.needles = hung;
         self.next_sear -= seconds;
         let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten());
-        if self.next_sear <= 0.0 && (!world.beams.is_empty() || drags.clone().next().is_some()) {
+        let rips = world.ruins.rips.iter().filter_map(|rip| rip.bites());
+        let mut cuts = drags.map(|drag| world.seams()[drag.seam].at(drag.at)).chain(rips).peekable();
+        if self.next_sear <= 0.0 && (!world.beams.is_empty() || cuts.peek().is_some()) {
             self.next_sear = 0.11;
             let ends = world.beams.iter().filter(|beam| beam.lands && beam.strand % 4 == 0);
             plays.extend(ends.map(|beam| Play::at(Sound::Sear, ears.offset(beam.to))));
             // And metal under a blade that is dragged through it.
-            let cuts = drags.map(|drag| ears.offset(world.seams()[drag.seam].at(drag.at)));
+            let cuts = cuts.map(|at| ears.offset(at));
             plays.extend(
                 cuts.flat_map(|at| [Play::at(Sound::Sear, at).level(1.3).pitch(0.8), Play::at(Sound::Crackle, at).pitch(0.6)]),
             );

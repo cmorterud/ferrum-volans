@@ -143,12 +143,22 @@ impl World {
         (Vec3Fp::up(self.mechs[0].position.y.max(low) - fp_int(30)).with_flat(out.scaled(fp_int(330))), yaw_of(-out))
     }
 
-    /// Takes something off the rocket's hull.
+    /// Where whoever is to be at `to` comes from, if a launch has a place for that: up from below along with the
+    /// rocket, and later out of the gate under the ship.
+    pub(crate) fn door(&self, to: Vec3Fp) -> Option<Vec3Fp> {
+        match self.rocket()?.stage {
+            Stage::Ground => None,
+            Stage::Climb => Some(to + Vec3Fp::up(fp_int(-820)).with_flat(to.flat().normalized().scaled(fp_int(260)))),
+            Stage::Orbit => Some(spaceport::GATE),
+        }
+    }
+
     /// Whether a launch is over, one way or the other: nobody is hurt any more, as the fire has them all.
     pub(crate) fn flight_is_over(&self) -> bool {
         self.mission.as_ref().is_some_and(|mission| mission.launch.is_some() && mission.outcome.is_some())
     }
 
+    /// Takes something off the rocket's hull.
     pub(crate) fn hurt_rocket(&mut self, damage: Fp) {
         if let Some(mission) = &mut self.mission
             && mission.outcome.is_none()
@@ -406,6 +416,9 @@ impl World {
         let low = fp_int(CAUGHT[usize::from(launch.staged.is_some())]);
         let deck = fp_int(launch.lowest());
         for index in 0..self.mechs.len() {
+            if self.arrives(index) {
+                continue;
+            }
             let gravity = self.rigs[index].body.gravity;
             let mech = &mut self.mechs[index];
             if !mech.alive() {
@@ -433,7 +446,7 @@ impl World {
         }
         for unit in self.mechs.len()..self.first_fixture() {
             let there = self.unit(unit);
-            if there.alive && there.position.y < low {
+            if there.alive && there.position.y < low && !self.arrives(unit) {
                 self.hurt(unit, unit, Fp::MAX, Fp::ZERO, Vec2Fp::ZERO);
             }
         }

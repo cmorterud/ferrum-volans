@@ -346,6 +346,14 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, site: Entity, half: f3
         if stand(scenery, commands, site, &part_name(size), block.stand()) {
             continue;
         }
+        // Of the steps that a table of rock is of, it is drawn once: as large as the lowest and as high as the last.
+        let middle = |block: &Block| ((block.min + block.max) / 2.0).with_y(0.0);
+        let same: Vec<&Block> =
+            blocks.iter().filter(|other| is_rock(other) && middle(other).distance(middle(block)) < 1.0).collect();
+        if same.iter().any(|other| other.min.y < block.min.y) {
+            continue;
+        }
+        let size = size.with_y(same.iter().map(|other| other.max.y).fold(size.y, f32::max) - block.min.y);
         let at = Transform::from_translation(((block.min + block.max) / 2.0).with_y(block.min.y));
         let mesh = scenery.workshop.later(move || mesa(size, index as u32 * 7 + 3));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(rock.clone()), at, ChildOf(site)));
@@ -704,12 +712,26 @@ fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Vis
     }
 }
 
-fn billow(ascent: Res<Ascent>, mut clouds: Query<(&Billow, &mut Transform, &mut MeshTag, &mut Visibility)>) {
+/// A cloud as somebody who looks from `eye` sees it. It draws back from them, or they would see it from the inside, where it
+/// is an empty shell.
+fn parted(cloud: Transform, eye: Vec3) -> Transform {
+    const CLEAR: f32 = 0.5;
+    let radius = cloud.scale.x.min(cloud.translation.distance(eye) * CLEAR).max(0.01);
+    cloud.with_scale(Vec3::splat(radius))
+}
+
+fn billow(
+    ascent: Res<Ascent>,
+    camera: Query<&GlobalTransform, crate::voyage::Main>,
+    mut clouds: Query<(&Billow, &mut Transform, &mut MeshTag, &mut Visibility)>,
+) {
+    let eye = camera.single().map_or(Vec3::MAX, GlobalTransform::translation);
+    let ground = Quat::from_rotation_y(-turned(ascent.height)) * (eye + Vec3::Y * ascent.height * 1_000.0);
     for (cloud, mut place, mut tag, mut visibility) in &mut clouds {
         let seen = cloud.at(&ascent);
         visibility.set_if_neq(if seen.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((to, looks)) = seen {
-            *place = to;
+            *place = parted(to, ground);
             tag.set_if_neq(MeshTag::new(looks));
         }
     }

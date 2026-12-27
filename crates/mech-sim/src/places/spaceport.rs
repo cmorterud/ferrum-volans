@@ -40,24 +40,42 @@ pub(crate) const ABOARD: i32 = 150;
 
 /// booster
 const BOOSTER: &[Solid] = &[
-    block(0, 0, 64, 28, 52, 408),
-    block(0, 0, 28, 64, 52, 408),
+    block(0, 0, 64, 26, 52, 408),
+    block(0, 0, 26, 64, 52, 408),
     block(0, 0, 48, 48, 52, 408),
-    block(0, 0, 40, 40, 408, 446),
-    block(0, 0, 18, 18, 446, 474),
+    // Its nose.
+    block(0, 0, 60, 24, 408, 424),
+    block(0, 0, 24, 60, 408, 424),
+    block(0, 0, 46, 46, 408, 424),
+    block(0, 0, 50, 20, 424, 440),
+    block(0, 0, 20, 50, 424, 440),
+    block(0, 0, 38, 38, 424, 440),
+    block(0, 0, 34, 14, 440, 454),
+    block(0, 0, 14, 34, 440, 454),
+    block(0, 0, 26, 26, 440, 454),
+    block(0, 0, 12, 12, 454, 474),
 ];
 
 /// skirt
 const SKIRT: &[Solid] = &[
-    block(0, 100, 210, 90, 138, 150),
-    block(0, -100, 210, 90, 138, 150),
-    block(100, 0, 90, 110, 138, 150),
-    block(-100, 0, 90, 110, 138, 150),
-    block(124, 76, 38, 42, 138, 150),
-    block(-124, 76, 38, 42, 138, 150),
-    block(124, -76, 38, 42, 138, 150),
-    block(-124, -76, 38, 42, 138, 150),
-    // Cover on it, on each side.
+    // Eight sides, in steps that nobody's feet notice. It is drawn as one plate, and goes round what stands on it.
+    block(0, 0, 290, 210, 138, 150),
+    block(0, 0, 276, 224, 138, 150),
+    block(0, 0, 264, 236, 138, 150),
+    block(0, 0, 250, 250, 138, 150),
+    block(0, 0, 236, 264, 138, 150),
+    block(0, 0, 224, 276, 138, 150),
+    block(0, 0, 210, 290, 138, 150),
+    // The longest struts between the boosters.
+    block(78, 0, 4, 92, 224, 228),
+    block(-78, 0, 4, 92, 224, 228),
+    block(0, 78, 92, 4, 224, 228),
+    block(0, -78, 92, 4, 224, 228),
+    block(78, 0, 4, 92, 334, 338),
+    block(-78, 0, 4, 92, 334, 338),
+    block(0, 78, 92, 4, 334, 338),
+    block(0, -78, 92, 4, 334, 338),
+    // Cover on it, on each side. These are the last.
     block(0, 128, 34, 8, 150, 162),
     block(0, -128, 34, 8, 150, 162),
     block(128, 0, 8, 34, 150, 162),
@@ -66,13 +84,25 @@ const SKIRT: &[Solid] = &[
 
 /// core
 const CORE: &[Solid] = &[
-    block(0, 0, 110, 46, 48, 568),
-    block(0, 0, 46, 110, 48, 568),
-    block(0, 0, 84, 84, 48, 568),
+    block(0, 0, 110, 46, 48, 528),
+    block(0, 0, 46, 110, 48, 528),
+    block(0, 0, 84, 84, 48, 528),
+    // Where it narrows to what stands on it.
+    block(0, 0, 106, 44, 528, 545),
+    block(0, 0, 44, 106, 528, 545),
+    block(0, 0, 80, 80, 528, 545),
+    block(0, 0, 102, 42, 545, 562),
+    block(0, 0, 42, 102, 545, 562),
+    block(0, 0, 78, 78, 545, 562),
+    block(0, 0, 96, 40, 562, 568),
+    block(0, 0, 40, 96, 562, 568),
+    block(0, 0, 72, 72, 562, 568),
     // The deck over the boosters.
-    block(0, 0, 230, 110, 482, 496),
-    block(0, 0, 110, 230, 482, 496),
-    block(0, 0, 178, 178, 482, 496),
+    block(0, 0, 230, 178, 482, 496),
+    block(0, 0, 218, 190, 482, 496),
+    block(0, 0, 204, 204, 482, 496),
+    block(0, 0, 190, 218, 482, 496),
+    block(0, 0, 178, 230, 482, 496),
     block(0, 100, 30, 8, 496, 508),
     block(0, -100, 30, 8, 496, 508),
     block(100, 0, 8, 30, 496, 508),
@@ -81,19 +111,38 @@ const CORE: &[Solid] = &[
 
 /// upper
 const UPPER: &[Solid] = &[
-    block(0, 0, 90, 38, 568, 880),
-    block(0, 0, 38, 90, 568, 880),
-    block(0, 0, 70, 70, 568, 880),
+    block(0, 0, 90, 36, 568, 880),
+    block(0, 0, 36, 90, 568, 880),
+    block(0, 0, 68, 68, 568, 880),
     // Its own deck.
-    block(0, 0, 210, 100, 700, 714),
-    block(0, 0, 100, 210, 700, 714),
-    block(0, 0, 162, 162, 700, 714),
-    // What it carries.
-    block(0, 0, 112, 48, 880, 1_010),
-    block(0, 0, 48, 112, 880, 1_010),
+    block(0, 0, 210, 162, 700, 714),
+    block(0, 0, 198, 174, 700, 714),
+    block(0, 0, 186, 186, 700, 714),
+    block(0, 0, 174, 198, 700, 714),
+    block(0, 0, 162, 210, 700, 714),
+    // What it carries, and its nose.
+    block(0, 0, 112, 46, 880, 1_010),
+    block(0, 0, 46, 112, 880, 1_010),
     block(0, 0, 86, 86, 880, 1_010),
-    block(0, 0, 66, 66, 1_010, 1_056),
-    block(0, 0, 28, 28, 1_056, 1_092),
+    block(0, 0, 102, 42, 1_010, 1_022),
+    block(0, 0, 42, 102, 1_010, 1_022),
+    block(0, 0, 78, 78, 1_010, 1_022),
+    block(0, 0, 94, 38, 1_022, 1_036),
+    block(0, 0, 38, 94, 1_022, 1_036),
+    block(0, 0, 72, 72, 1_022, 1_036),
+    block(0, 0, 82, 34, 1_036, 1_047),
+    block(0, 0, 34, 82, 1_036, 1_047),
+    block(0, 0, 62, 62, 1_036, 1_047),
+    block(0, 0, 70, 28, 1_047, 1_058),
+    block(0, 0, 28, 70, 1_047, 1_058),
+    block(0, 0, 52, 52, 1_047, 1_058),
+    block(0, 0, 56, 22, 1_058, 1_067),
+    block(0, 0, 22, 56, 1_058, 1_067),
+    block(0, 0, 42, 42, 1_058, 1_067),
+    block(0, 0, 42, 16, 1_067, 1_076),
+    block(0, 0, 16, 42, 1_067, 1_076),
+    block(0, 0, 32, 32, 1_067, 1_076),
+    block(0, 0, 18, 18, 1_076, 1_092),
 ];
 
 /// arm
@@ -105,6 +154,13 @@ const BOW: &[Solid] = &[
     block(-250, 0, 180, 170, -60, 70),
     block(180, 0, 300, 160, 100, 160),
     block(150, 0, 360, 150, -150, -90),
+    // The ram at its front end and the guns on that, which the script draws by itself.
+    block(-353, 0, 26, 152, -57, 57),
+    block(-379, 0, 26, 130, -48, 48),
+    block(-404, 0, 24, 84, -30, 30),
+    block(-428, 0, 24, 36, -17, 17),
+    block(-381, 40, 86, 14, 67, 81),
+    block(-381, -40, 86, 14, 67, 81),
 ];
 
 /// waist
@@ -124,6 +180,9 @@ const TAIL: &[Solid] = &[
     block(270, 90, 100, 90, -90, 90),
     block(270, -90, 100, 90, -90, 90),
     block(-40, 0, 300, 440, -30, 10),
+    // Its engines, which the script draws by itself.
+    block(348, 90, 60, 70, -84, 84),
+    block(348, -90, 60, 70, -84, 84),
 ];
 
 /// What every section is of, and so when it goes and comes.
@@ -218,7 +277,8 @@ const SITE: &[Solid] = &[
     block(300, -900, 90, 12, 0, 22),
 ];
 
-/// The edge of the basin that all of this lies in. The cliffs are drawn over these, a little uneven.
+/// The edge of the basin that all of this lies in. The cliffs are drawn in these, a little uneven, and further in the
+/// higher they are: see [`cliffs`].
 const MESAS: &[Solid] = &[
     block(-1_380, -1_060, 240, 520, 0, 250),
     block(-1_400, 60, 200, 900, 0, 330),
@@ -229,6 +289,24 @@ const MESAS: &[Solid] = &[
     block(-980, -1_410, 560, 180, 0, 210),
     block(1_000, -1_400, 560, 200, 0, 270),
 ];
+
+/// What stands in the way of one of them: steps that are as far in as its slope and its cliffs are drawn. The first is as
+/// large as it is, and the last as high.
+fn cliffs(mesa: &Solid) -> impl Iterator<Item = Solid> {
+    /// How much of its height each step has, and how far in it is.
+    const STEPS: [(i32, i32); 6] = [(4, 0), (14, 8), (24, 17), (40, 34), (70, 46), (100, 56)];
+    let Solid { min, max } = *mesa;
+    STEPS.into_iter().scan(min.y, move |low, (share, inward)| {
+        let inward = fp_int(inward);
+        let top = max.y / 100 * share;
+        let step = Solid {
+            min: Vec3Fp::new(min.x + inward, *low, min.z + inward),
+            max: Vec3Fp::new(max.x - inward, top, max.z - inward),
+        };
+        *low = top;
+        Some(step)
+    })
+}
 
 const STACKS: &[Stack] = &[
     stack(-300, 190, true, (2, 2, 2)),
@@ -267,6 +345,9 @@ const fn tank(x: i32, z: i32) -> Prop {
 pub(crate) const START: Vec3Fp = Vec3Fp::ints(150, 0, 640);
 /// Where the other side's full mech appears: in front of its ship.
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, SHIP[1] - 260, SHIP[2] + 420);
+
+/// Inside the ship, over the gate that it takes rockets in through. Whoever leaves it comes from there.
+pub(crate) const GATE: Vec3Fp = Vec3Fp::ints(SHIP[0], SHIP[1] - 100, SHIP[2]);
 
 /// The way each of the siege guns comes in, from and to.
 pub(crate) const TRACKS: [(Vec3Fp, Vec3Fp); 3] = [
@@ -318,7 +399,8 @@ pub(crate) fn arena(stage: Stage) -> Arena {
         Stage::Climb => [(Vec3Fp::ints(0, 200, 0), AHEAD), (Vec3Fp::ints(0, 420, -330), BACK)],
         Stage::Orbit => [(Vec3Fp::ints(0, 900, 300), AHEAD), (Vec3Fp::ints(0, SHIP[1] - 220, SHIP[2] + 200), BACK)],
     };
-    let solids = if stage == Stage::Ground { SITE.iter().chain(MESAS).copied().collect() } else { Vec::new() };
+    let solids =
+        if stage == Stage::Ground { SITE.iter().copied().chain(MESAS.iter().flat_map(cliffs)).collect() } else { Vec::new() };
     let arena = Arena::new(fp_int(half), fp_int(ceiling), solids, from).in_place(Place::Spaceport);
     let arena = match stage {
         Stage::Ground => arena,
@@ -333,6 +415,24 @@ pub(crate) fn arena(stage: Stage) -> Arena {
 mod tests {
     use super::*;
     use crate::{Loadout, MissionKind, Tuning, World};
+
+    /// The decks are drawn as squares with their corners cut off, so many metres to each side and with so much cut off:
+    /// `gallery` in art/blender/spaceport.py.
+    #[test]
+    fn a_deck_holds_whoever_stands_anywhere_on_it() {
+        let arena = arena(Stage::Climb);
+        let whole = vec![crate::PropState::default(); arena.props().len()];
+        for (deck, (half, corner)) in DECKS.into_iter().zip([(145, 40), (115, 26), (105, 24)]) {
+            for (x, z) in (-half..=half).flat_map(|x| (-half..=half).map(move |z| (x, z))) {
+                if i32::abs(x) + i32::abs(z) > 2 * half - corner {
+                    continue;
+                }
+                let at = Vec3Fp::ints(x, 0, z).flat();
+                let holds = |solid: &Solid| solid.max.y >= deck && solid.min.y < deck && solid.under(at, crate::mech::RADIUS);
+                assert!(arena.standing(&whole).any(|(solid, _)| holds(solid)), "nothing at {x}, {z} on the deck at {deck}");
+            }
+        }
+    }
 
     #[test]
     fn nothing_that_has_to_go_is_shut_in() {

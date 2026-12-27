@@ -156,7 +156,7 @@ pub fn shot(world: &World) -> Option<Shot> {
         let shakes = if past < 0.0 { 0.3 + 0.3 * since / strikes } else { (-past * 1.1).exp() };
         Frame { eye, at: middle.lerp(gate, then), lens: 66.0 - 24.0 * then, shakes }
     };
-    let lasts = strikes + 3.5;
+    let lasts = strikes + 4.2;
     Some(Shot { name: "the carrier", lasts, blends: [0.0; 2], plays: Plays::HandsOff, view: Box::new(view) })
 }
 

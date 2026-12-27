@@ -379,6 +379,9 @@ impl World {
                 troop.asleep -= u16::from(!troop.sleeps());
                 continue;
             }
+            if self.arrives(me) {
+                continue;
+            }
             battle.make_way(index, first, &units);
             if (self.tick + index as u32).is_multiple_of(LOOK) {
                 battle.look_ahead(index, self);
@@ -537,6 +540,16 @@ impl Battle {
             // Out of the dark behind its side, and not from above.
             troop.position.y = start.y + fp_int(FLOORS[place % FLOORS.len()]);
             troop.velocity = Vec3Fp::ZERO.with_flat(ahead.scaled(COMES_IN));
+        }
+        // Those of a drop come down in shells of their own.
+        if world.mission.is_some() && world.drop().is_none() {
+            // From much further off than in a battle, down to not quite as high.
+            if !world.light_ones_fly() {
+                troop.position.y = start.y + DROP / 2;
+            }
+            if let Some(from) = world.come_flying(first + index, troop.position, yaw, troop.velocity) {
+                troop.position = from;
+            }
         }
         troop.grounded = false;
         troop.asleep = 0;

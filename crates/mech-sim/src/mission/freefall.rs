@@ -37,5 +37,5 @@ const GOALS: &[Goal] = &[
         lasts: Some(|tuning| tuning.start_time),
         ..PLAIN
     },
-    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(620), ..PLAIN },
+    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(560), ..PLAIN },
 ];

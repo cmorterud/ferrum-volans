@@ -231,9 +231,19 @@ pub fn cleave(world: &World) -> Input {
         STRIKES..=22 => Buttons::RIGHT_HAND,
         _ => Buttons::default(),
     };
-    // Then it backs off, to see it fall.
-    let (right, ahead) = if (STRIKES + 30..STRIKES + 85).contains(&at) { (50, -127) } else { (0, 0) };
-    Input { move_right: right, move_forward: ahead, yaw: mech.aim_yaw, pitch: if at > 70 { 0x0500 } else { 0x0100 }, buttons }
+    // Then it backs off and turns round, to see it fall.
+    let (backs, turns) = ((STRIKES + 50..STRIKES + 110).contains(&at), at > STRIKES + 50);
+    let mark = world.arena.landmarks.get(on.max(1) as usize * 2 - 2).filter(|_| turns && world.rips(0).is_none());
+    let to = mark.map_or(mech.aim_yaw, |mark| yaw_of((mark.blocks[0].middle() - mech.position).flat()));
+    let turn = (to.wrapping_sub(mech.aim_yaw) as i16).clamp(-640, 640);
+    let yaw = mech.aim_yaw.wrapping_add_signed(turn);
+    Input {
+        move_right: 0,
+        move_forward: if backs { -127 } else { 0 },
+        yaw,
+        pitch: if at > 70 { 0x0500 } else { 0x0100 },
+        buttons,
+    }
 }
 
 /// For a run with `--hews`: goes from one thing that a blade cuts to the next, the largest and masts above all, and cuts it down.

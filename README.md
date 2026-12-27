@@ -538,7 +538,7 @@ and on **hard** all of it, and the rival plays on that level. In flashover and b
   their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
   comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
   volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
-  city, the mission is lost.
+  city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.
 - **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. Fly
   low along the arm's back on the afterburner with the firebrand out, and the blade goes into the hull by itself and stays there: it
   cuts a trench that glows behind you, and puts out the guns beside it. Let go, or steer away, and you can go on where you left

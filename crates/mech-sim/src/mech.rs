@@ -711,7 +711,8 @@ impl Mech {
         if tuning.dash_holds == 0 {
             return tuning.quick_accel;
         }
-        tuning.quick_accel.max(self.velocity.length() * 16)
+        // No faster than this for the product to fit.
+        tuning.quick_accel.max(self.velocity.length().min(fp_int(2_000)) * 16)
     }
 
     /// Starts one on a press, and fires it once its wind-up is over.

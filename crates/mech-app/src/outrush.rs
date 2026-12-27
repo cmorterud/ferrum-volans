@@ -139,15 +139,16 @@ pub fn shot(world: &World) -> Option<Shot> {
     }
     let rival = world.mechs.get(1).filter(|rival| rival.alive() && !world.arrives(1));
     if goal.objective == Objective::Breach(Stretch::Face) && rival.is_some() {
-        // They are on their way already, and whoever plays flies on toward them.
-        let view: View = Box::new(|scenery, since| {
+        // They are on their way already, and whoever plays flies on toward them. From up the wind, whichever way they turn, so
+        // that what they came through is behind them.
+        let side = if vec3(world.mechs[1].position).x > 0.0 { Vec3::NEG_X } else { Vec3::X };
+        let view: View = Box::new(move |scenery, since| {
             let shown = &scenery.shown.0[1];
-            let ahead = Vec3::new(shown.body_yaw.sin(), 0.0, shown.body_yaw.cos()) * -1.0;
-            let side = ahead.cross(Vec3::Y);
-            let eye = shown.position + ahead * (46.0 - 5.0 * since) + side * (13.0 - 3.0 * since) + Vec3::Y * 4.0;
+            let eye = shown.position + Vec3::Z * (46.0 - 5.0 * since) + side * (13.0 - 3.0 * since) + Vec3::Y * 4.0;
             cinema::Frame { eye, at: shown.position + Vec3::Y * 14.0, lens: 44.0, shakes: 0.3 }
         });
-        return Some(Shot { name: "rival", lasts: 3.0, blends: [0.0, 0.5], plays: Plays::On, view });
+        // It cuts back, because there are houses on the way.
+        return Some(Shot { name: "rival", lasts: 3.0, blends: [0.0, 0.0], plays: Plays::On, view });
     }
     match gale.tower.course {
         Course::Falls(since) if tick < since + 30 => {

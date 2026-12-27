@@ -96,6 +96,15 @@ the card can't keep up.
 
 `cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
+### If it crashes
+
+The game leaves a report in `crashes/`, a text file named after its day: what went wrong, the version, the processor's kind and the
+graphics card, what was being played, and the last 250 lines of the log. Nothing is ever sent. The names of the user and the
+computer are taken out, in the paths of files too. If the program is gone from one moment to the next, as when a driver
+crashes, the next start writes the report from `logs/last-run.log`. Neither folder is in the repository.
+
+`cargo run --release -- --crash 10` crashes after ten seconds, to see one. The code is in `crates/mech-app/src/report.rs`.
+
 ### Your own keys
 
 `Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
@@ -991,3 +1000,17 @@ next to them in `crates/mech-app/assets/fonts`.
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
 starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
+
+## Builds for somebody else
+
+`.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
+how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
+throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
+GitHub account can download them as long as this repository is public.
+
+Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
+folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
+Windows and macOS warn before the first start. The text that goes along says what to click.
+
+`tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
+plays a fight without a window and with one, and makes it crash to read the report.

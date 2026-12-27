@@ -53,9 +53,10 @@ fn sun_at(height: f32) -> Vec3 {
 /// Where it comes up, to the right of straight ahead.
 const SUNRISE: f32 = -0.62;
 
-/// How far round the rocket has turned on its way, which every rocket does early on.
+/// How far round the rocket has turned on its way, which every rocket does early on. Not while somebody on the ground could
+/// see it go round with that.
 fn turned(height: f32) -> f32 {
-    2.05 * smooth(height / 34.0)
+    2.05 * smooth((height - CLOUDS) / 34.0)
 }
 
 fn smooth(x: f32) -> f32 {
@@ -164,6 +165,10 @@ impl Material for AscentMaterial {
 /// What stays behind on the ground.
 #[derive(Component)]
 pub(crate) struct Left;
+
+/// A low wall in front of the pad, so far from the rocket. The blast throws it over when that lifts off.
+#[derive(Component)]
+pub(crate) struct Wall(f32);
 
 /// Everything of one section, which moves when that goes.
 #[derive(Component, Clone, Copy)]
@@ -280,7 +285,7 @@ struct Rising {
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<AscentMaterial>::default())
         .init_resource::<Ascent>()
-        .add_systems(Update, (rise, part, burn, billow).run_if(resource_exists::<Rising>));
+        .add_systems(Update, (rise, part, burn, billow, throw_over).run_if(resource_exists::<Rising>));
 }
 
 /// Whether it is a table of rock at the edge of the basin, which is made when it is put up. What is built has a model.
@@ -343,6 +348,14 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, site: Entity, half: f3
     let rock = scenery.frost.add(surfaces::desert(&scenery.workshop.models.textures, &scenery.workshop.scars));
     for (index, block) in blocks.iter().enumerate() {
         let size = block.size();
+        let away = ((block.min + block.max) / 2.0).with_y(0.0).length();
+        if size.y < 24.0 && away > 500.0 {
+            // A wall against a blast, but not against this one.
+            let wall = commands.spawn((Wall(away), Transform::default(), Visibility::default(), ChildOf(site))).id();
+            if stand(scenery, commands, wall, &part_name(size), block.stand()) {
+                continue;
+            }
+        }
         if stand(scenery, commands, site, &part_name(size), block.stand()) {
             continue;
         }
@@ -709,6 +722,16 @@ fn part(ascent: Res<Ascent>, mut pieces: Query<(&Piece, &mut Transform, &mut Vis
         };
         place.set_if_neq(now);
         visibility.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// The front of the blast goes over the desert, and takes the walls along.
+fn throw_over(ascent: Res<Ascent>, mut walls: Query<(&Wall, &mut Visibility)>) {
+    /// How fast that is, as in crates/mech-sim/src/launch.rs.
+    const FRONT: f32 = 330.0;
+    for (Wall(away), mut seen) in &mut walls {
+        let stands = ascent.lifted.is_none_or(|since| since * FRONT < *away);
+        seen.set_if_neq(if stands { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 

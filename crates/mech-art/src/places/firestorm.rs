@@ -5,7 +5,7 @@
 //! It is made of the same solid balls as the great blasts.
 
 use super::fireball::{Made, looks};
-use super::gravamen::Descent;
+use super::gravamen::{Descent, LEVEL};
 use crate::fx::Dice;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
@@ -15,8 +15,6 @@ use bevy::prelude::*;
 /// How many balls there are, and how far apart along the ship. Together they are as long as the fire is.
 const BALLS: usize = 18;
 const APART: f32 = 62.0;
-/// The height of the ship's axis, as in crates/mech-sim/src/places/gravamen.rs.
-const LEVEL: f32 = 1_100.0;
 /// Where the ship's hall ends. The fire bursts out there, and goes no further.
 const BOW: f32 = -60.0;
 

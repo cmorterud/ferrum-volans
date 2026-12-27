@@ -450,13 +450,15 @@ the last goal, or start over.
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
   side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
   generators, and then put out the lamp, which only opens once they are gone.
-- **perigee**: a ship nine kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, past three
-  bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
-  and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the
-  afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
+- **perigee**: a ship fourteen kilometres long is falling to Earth. Fly in between the two great engines at its stern. They burn
+  by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. Then
+  the ship comes apart, and the only way out is through it: the hull tears open on both sides, burning pieces cross your way, and
+  fire rolls up behind you. At the bow somebody waits who leaves once half of their armor is gone. The ship's head falls on
+  alone, seven kilometres of armor with the reactor inside. Overtake it on the
+  afterburner: a great cannon waits far ahead of it and off to a side, the same one whatever your mech carries. The only way to the reactor is a shaft
   in the middle of the head's face, and the head comes after you. Hold the afterburner, or a dash backwards: with the cannon in
   hand your engines swing round and burn astern, which stays ahead of it and costs nothing. Meanwhile you steer to all
-  sides, and with nothing held you drift back in front of the shaft. The lower it gets, the more of the air burns. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,
+  sides, first in front of the shaft, and with nothing held you drift back there. The lower it gets, the more of the air burns. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,
   and let go once it is full and in the ring. A shot that misses leaves half of the charge.
   The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 - **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
@@ -856,7 +858,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
-  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire of the drives and the sky. `reentry.rs` beside it has what the air does: metal
+  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire of the engines and the sky. `firestorm.rs` beside it is the fire that rolls through the hall. `reentry.rs` beside it has what the air does: metal
   that glows where the wind meets it, flames torn off it, and the fire that streams past the player.
 - The duel of flashover is a mission as well. `mech-sim/src/blaze.rs` has how the halls burn and what comes down when, and
   `fencer.rs` how a bot fights where there is nothing but blades; their numbers are the `[blaze]` part of the tuning.

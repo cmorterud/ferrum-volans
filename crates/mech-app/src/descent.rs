@@ -11,17 +11,17 @@ use mech_art::{
     loose::{Loose, Thing},
     places::{
         fireball,
-        gravamen::{Descent, Plume, Section},
+        gravamen::{Descent, LEVEL, Plume, Section},
     },
 };
 use mech_sim::{Breath, EventKind, FixtureKind, Lies, MissionKind, Outcome, TICKS_PER_SECOND, World};
 use std::f32::consts::PI;
 
 /// Blasts that break out of the ship's head before the great one swallows it, and over how many seconds.
-const LAST_BLASTS: usize = 26;
+const LAST_BLASTS: usize = 34;
 const LAST_SECONDS: f32 = 1.5;
 /// How far the shaft in its face is open in front of the heart, in metres.
-const SHAFT: f32 = 400.0;
+const SHAFT: f32 = 600.0;
 /// Seconds after that until the air no longer burns.
 const CLEARS_IN: f32 = 6.0;
 /// How fast the air goes by that rubs on a mech, in metres a second. It is far less than the ship's fall, so that
@@ -81,12 +81,13 @@ pub fn sections(world: &World) -> Vec<Section> {
             Lies::AsBuilt | Lies::Mirrored => Quat::IDENTITY,
         };
         // Its blocks lie as the ship has them, and the model is turned.
+        let scale: f32 = section.scale().to_num();
         let own = |solid: mech_sim::Solid| {
-            let corners = [solid.min, solid.max].map(|corner| turn.inverse() * (vec3(corner) - at.translation));
+            let corners = [solid.min, solid.max].map(|corner| turn.inverse() * (vec3(corner) - at.translation) / scale);
             (corners[0].min(corners[1]), corners[0].max(corners[1]))
         };
         let blocks = section.solids().map(own).collect();
-        Section { name: section.name, at: at.with_rotation(turn), blocks }
+        Section { name: section.name, at: at.with_rotation(turn).with_scale(Vec3::splat(scale)), blocks }
     };
     world.sections().iter().map(section).collect()
 }
@@ -193,8 +194,8 @@ fn thrown(index: u32, blast: &fireball::Blast) -> Option<(Vec3, f32, Option<Vec3
     let mut dice = Dice(index * 97 + 41);
     // To all sides, but more of them toward whoever set it off.
     let way = (dice.ball().normalize_or(Vec3::Y) + Vec3::new(0.0, 0.15, -0.55)).normalize_or(Vec3::NEG_Z);
-    let far = dice.range(2_600.0, 5_200.0) * (1.0 - (-t * dice.range(0.22, 0.4)).exp());
-    let radius = if index.is_multiple_of(6) { dice.range(80.0, 130.0) } else { dice.range(20.0, 58.0) };
+    let far = dice.range(3_900.0, 7_800.0) * (1.0 - (-t * dice.range(0.22, 0.4)).exp());
+    let radius = if index.is_multiple_of(6) { dice.range(120.0, 190.0) } else { dice.range(28.0, 84.0) };
     // They fall on with everything else, but the air holds them back.
     Some((blast.middle + way * far + Vec3::new(0.0, -4.0, 9.0) * t * t, radius, Some(way)))
 }
@@ -265,19 +266,19 @@ impl Breakup {
     /// The heart goes in one blast that comes out of its shaft, and then others break out of the hull on all sides
     /// until the great one has swallowed it.
     fn last_blasts(&mut self, heart: Vec3, now: f32) {
-        self.blasts.push(Blast { at: heart, size: 520.0, when: now });
+        self.blasts.push(Blast { at: heart, size: 780.0, when: now });
         for step in 1..=4 {
             let far = SHAFT * step as f32 / 3.0;
-            let blast = Blast { at: heart - Vec3::Z * far, size: 180.0 + 40.0 * step as f32, when: now + 0.05 * step as f32 };
+            let blast = Blast { at: heart - Vec3::Z * far, size: 270.0 + 60.0 * step as f32, when: now + 0.05 * step as f32 };
             self.blasts.push(blast);
         }
         for index in 1..LAST_BLASTS {
             let after = LAST_SECONDS * index as f32 / LAST_BLASTS as f32;
             let dice = &mut self.dice;
             // On the skin of the hull, further and further back.
-            let round = dice.ball().with_z(0.0).normalize_or(Vec3::Y) * Vec3::new(720.0, 440.0, 0.0);
-            let at = heart + round + Vec3::Z * (dice.range(-500.0, 0.0) + 900.0 * after);
-            self.blasts.push(Blast { at, size: dice.range(120.0, 260.0), when: now + after });
+            let round = dice.ball().with_z(0.0).normalize_or(Vec3::Y) * Vec3::new(1_080.0, 660.0, 0.0);
+            let at = heart + round + Vec3::Z * (dice.range(-750.0, 0.0) + 2_600.0 * after);
+            self.blasts.push(Blast { at, size: dice.range(180.0, 390.0), when: now + after });
         }
     }
 }
@@ -288,9 +289,8 @@ fn blow_up(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut breakup: ResMu
     const AHEAD: (f32, f32) = (190.0, 1_000.0);
     const WALLS: f32 = 128.0;
     const HIGH: f32 = 200.0;
-    /// From the first of its sections to the bow, and the height of the ship's axis.
+    /// From the bow to the first of its sections.
     const HALL: (f32, f32) = (0.0, 5_000.0);
-    const LEVEL: f32 = 1_100.0;
     let now = time.elapsed_secs();
     let there =
         sim.world.mission.as_ref().is_some_and(|mission| {
@@ -340,17 +340,17 @@ fn shine(look: Res<Look>, descent: Res<Descent>, mut fx: ResMut<Fx>) {
             let mut dice = Dice(index as u32 * 53 + 7);
             let way = dice.ball().normalize_or(Vec3::Y);
             let begins = dice.range(0.0, 0.5);
-            let long = (t - begins).max(0.0) * dice.range(2_600.0, 5_200.0);
+            let long = (t - begins).max(0.0) * dice.range(3_900.0, 7_800.0);
             if long > 0.0 {
                 let color = Vec3::new(5.0, 3.6, 2.2) * strong;
-                fx.streak(blast.middle, blast.middle + way * long.min(4_200.0), dice.range(7.0, 22.0), color);
+                fx.streak(blast.middle, blast.middle + way * long.min(6_300.0), dice.range(10.0, 33.0), color);
             }
         }
     }
     let glow = (t / 0.25).min(1.0) * (-t * 0.55).exp();
     if glow > 0.01 {
-        fx.glow(blast.middle, 2_200.0 + 1_500.0 * t, Vec3::new(1.5, 0.62, 0.2) * glow);
-        fx.glow(blast.middle - Vec3::Z * SHAFT, 900.0, Vec3::new(5.0, 3.6, 2.4) * (-t * 2.2).exp());
+        fx.glow(blast.middle, 3_300.0 + 2_200.0 * t, Vec3::new(1.5, 0.62, 0.2) * glow);
+        fx.glow(blast.middle - Vec3::Z * SHAFT, 1_350.0, Vec3::new(5.0, 3.6, 2.4) * (-t * 2.2).exp());
     }
 }
 
@@ -407,12 +407,12 @@ fn rub(
         let front = section.solids().map(|solid| solid.min.z).min().unwrap_or(section.at.z);
         let tip = vec3(section.at).with_z(front.to_num());
         let flicker = 0.88 + 0.12 * (now * 29.0 + index as f32 * 2.0).sin();
-        fx.glow(tip, 210.0, Vec3::new(2.6, 1.0, 0.28) * burn * flicker);
-        fx.glow(tip, 70.0, Vec3::new(5.0, 3.4, 1.9) * burn * burn * flicker);
+        fx.glow(tip, 315.0, Vec3::new(2.6, 1.0, 0.28) * burn * flicker);
+        fx.glow(tip, 105.0, Vec3::new(5.0, 3.4, 1.9) * burn * burn * flicker);
         for _ in 0..count(SPARKS.1 / 4.0, dice) {
-            let out = dice.ball().with_z(0.0) * 70.0;
+            let out = dice.ball().with_z(0.0) * 105.0;
             let velocity = out * 1.6 + Vec3::Z * dice.range(500.0, 1_100.0);
-            let puff = spark(tip + out + Vec3::Z * dice.range(20.0, 260.0), velocity, dice.range(0.5, 1.4), 3.2, dice);
+            let puff = spark(tip + out + Vec3::Z * dice.range(20.0, 390.0), velocity, dice.range(0.7, 1.9), 4.6, dice);
             fx.puff(puff);
         }
     }

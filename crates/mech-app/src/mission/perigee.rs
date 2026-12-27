@@ -9,6 +9,7 @@ use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::descent::BREAKS_UP;
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
+use mech_art::places::gravamen::LEVEL;
 use mech_sim::{Breath, FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND, World};
 use std::f32::consts::PI;
 
@@ -141,15 +142,14 @@ fn moment(world: &World) -> Option<Shot> {
     }
 }
 
-/// How high the middle of a mech is over its feet, and the ship's axis.
+/// How high the middle of a mech is over its feet.
 const MIDDLE: f32 = 9.0;
-const LEVEL: f32 = 1_100.0;
 
 /// All of the ship from high up on its side, and down along it to its engines and to whoever is about to fly in there.
 fn comes_in(me: Vec3, since: f32) -> Frame {
     let down = smooth(since / 5.0);
-    let eye = Vec3::new(2_900.0, 2_350.0, 4_300.0).lerp(me + Vec3::new(46.0, 12.0, 74.0), down);
-    let at = Vec3::new(0.0, LEVEL - 250.0, 1_300.0).lerp(Vec3::new(0.0, LEVEL + 60.0, 5_600.0), smooth(since / 3.4));
+    let eye = Vec3::new(3_600.0, LEVEL + 1_500.0, 3_600.0).lerp(me + Vec3::new(46.0, 12.0, 74.0), down);
+    let at = Vec3::new(0.0, LEVEL - 400.0, -600.0).lerp(Vec3::new(0.0, LEVEL + 60.0, 5_600.0), smooth(since / 3.4));
     Frame { eye, at, lens: 58.0 - 8.0 * down, shakes: 0.1 + 0.15 * down }
 }
 

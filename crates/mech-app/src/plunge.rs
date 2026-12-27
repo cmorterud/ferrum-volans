@@ -357,7 +357,7 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
         }
         Act::Pass => {
             let on = plunge.rushes().map_or(0.0, |on| on.to_num::<f32>());
-            let from = me + line * (34.0 - 9.0 * on) + side * (11.0 - 3.0 * on) + Vec3::Y * (15.0 - 3.0 * on);
+            let from = me + line * (34.0 - 9.0 * on) + side * (17.0 - 5.0 * on) + Vec3::Y * (15.0 - 3.0 * on);
             Shot { from, to: other + CHEST, wide: 60.0 - 14.0 * smooth(on) }
         }
         // Round whoever is left, and further and further off, until the sun comes up behind them.

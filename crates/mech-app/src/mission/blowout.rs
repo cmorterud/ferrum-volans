@@ -2,9 +2,10 @@
 
 use super::{GOLD, LOST, PALE, SHOWN, Show, distance, goals, left};
 use crate::outrush;
+use crate::radio::{call, script::blowout as lines};
 use crate::sim::{PLAYER, vec3};
 use bevy::prelude::*;
-use mech_sim::{Course, Objective, Stretch};
+use mech_sim::{Course, Objective, Stretch, Vow};
 
 pub(super) const SHOW: Show = Show {
     par: 140,
@@ -42,5 +43,18 @@ pub(super) const SHOW: Show = Show {
     },
     moment: outrush::shot,
     ends: |sim| outrush::is_closing(sim).then_some(outrush::ENDS),
+    radio: &[
+        call(|now| now.at(0, 1.0), lines::QUIET),
+        call(|now| now.at(1, 3.0), lines::THE_WALL),
+        call(|now| now.at(2, 0.0), lines::CABLES),
+        call(|now| now.at(3, 0.0), lines::TWO_CUT),
+        call(|now| now.rival(1.0), lines::PENITENT_COMES),
+        call(|now| (0..now.world.mechs.len()).any(|mech| matches!(now.world.vow(mech), Some(Vow::Breaks(_)))), lines::DRAWS),
+        // While the camera watches it fall.
+        call(|now| now.at(5, 1.0), lines::TOWER_LOOSE),
+        call(|now| now.at(5, 14.0), lines::RAMS),
+        call(|now| now.beaten, lines::PENITENT_BEATEN),
+        call(|now| now.won(3.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };

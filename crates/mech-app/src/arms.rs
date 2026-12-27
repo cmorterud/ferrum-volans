@@ -132,6 +132,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
             let (name, wait, tells) = match slot {
                 Slot::RightHand => ("LUNGE", own.lunge_wait, sim.world.lunge_connects(PLAYER).is_some()),
+                Slot::LeftHand if sim.world.tuning.parries() => ("PARRY", own.sweep_wait, sim.world.could_parry(PLAYER)),
                 Slot::LeftHand => ("SWEEP", own.sweep_wait, sim.world.sweep_connects(PLAYER)),
                 _ => return None,
             };
@@ -143,8 +144,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
             (name, color, full, ready, tells)
         }
-        // Nothing wears it down where only a heavy strike breaks it.
-        Spot::Blade if sim.world.blades_only() && sim.world.tuning.weighs_strikes() => return None,
+        // Nothing wears it down where one that holds isn't any hotter for it.
+        Spot::Blade if sim.world.blades_only() && sim.world.tuning.opens_strikers() => return None,
         // There it is never put away, and all that heats it is what it catches.
         Spot::Blade if sim.world.blades_only() => {
             let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());

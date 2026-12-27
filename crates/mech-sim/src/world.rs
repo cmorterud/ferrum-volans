@@ -151,6 +151,17 @@ pub enum EventKind {
         by: usize,
         at: Vec3Fp,
     },
+    /// This mech threw another's strike aside, and whoever struck reels.
+    Parried {
+        by: usize,
+        at: Vec3Fp,
+    },
+    /// This mech's blade was in the way of a shot, which is gone.
+    ShotParried {
+        id: u32,
+        weapon: Weapon,
+        at: Vec3Fp,
+    },
     /// Its blade got too hot from that, and for a moment nothing is in the way of the next strike.
     GuardBroken {
         by: usize,
@@ -645,7 +656,12 @@ impl World {
                     .vents
                     .iter()
                     .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
-                let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
+                let input = match mech.stagger_ticks {
+                    0 => input,
+                    // Not even a dash gets out of this.
+                    _ if mech.blade.thrown() => Input { buttons: Buttons::default(), ..input },
+                    _ => staggered(input),
+                };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
@@ -752,6 +768,7 @@ impl World {
         let counts = |group: &str| match group {
             "blade" => blades,
             "heavy" => blades && self.tuning.weighs_strikes(),
+            "parry" => blades && self.tuning.parries(),
             "aim" => self.tuning.aim_limits > 0,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased || paid,
@@ -1038,8 +1055,16 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
-                if self.tuning.weighs_strikes() {
-                    let Weight { heavy, loose, held, bare, early } = weight;
+                if self.tuning.opens_strikers() {
+                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early } = weight;
+                    sum.add(
+                        i64::from(*again) << 36
+                            | i64::from(*parries) << 20
+                            | i64::from(*hurries) << 3
+                            | i64::from(*met) << 2
+                            | i64::from(*early_parry) << 1
+                            | i64::from(*reels),
+                    );
                     sum.add(i64::from(*heavy) << 1 | i64::from(*loose));
                     sum.add(i64::from(*held) << 16 | i64::from(*bare));
                     sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));

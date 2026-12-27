@@ -477,6 +477,8 @@ fn rumble(
             EventKind::BladeSwung { .. } => (0.5, 0.8, 0.16),
             EventKind::Clash { .. } => (1.0, 1.0, 0.4),
             EventKind::Blocked { .. } => (0.8, 1.0, 0.2),
+            EventKind::Parried { .. } => (1.0, 1.0, 0.3),
+            EventKind::ShotParried { .. } => (0.1, 0.4, 0.05),
             EventKind::GuardBroken { .. } => (1.0, 1.0, 0.7),
             EventKind::CoreReady => (0.0, 0.5, 0.12),
             EventKind::Core { .. } => (1.0, 1.0, 0.4),

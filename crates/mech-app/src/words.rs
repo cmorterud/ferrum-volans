@@ -118,6 +118,9 @@ fn state(sim: &Sim) -> &'static str {
     let mech = sim.player();
     if !mech.alive() {
         "DESTROYED"
+    } else if sim.world.tuning.parries() && (mech.blade.weight.bare > 0 || sim.world.open_to(PLAYER)) {
+        // The light of the blades says it, and what is round the enemy.
+        ""
     } else if mech.blade.broken() {
         "GUARD BROKEN: DASH OUT"
     } else if mech.blade.lit() && sim.world.open_to(PLAYER) {

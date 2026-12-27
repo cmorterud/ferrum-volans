@@ -1223,8 +1223,12 @@ fn pose(
         let shown = &everybody[*index];
         for event in &happened {
             match event.kind {
-                EventKind::Blocked { .. } if event.mech == *index => act.met = Some((Met::Caught, 0.0)),
-                EventKind::Blocked { by, .. } if by == *index => act.met = Some((Met::Thrown, 0.0)),
+                EventKind::Blocked { .. } | EventKind::Parried { .. } if event.mech == *index => {
+                    act.met = Some((Met::Caught, 0.0))
+                }
+                EventKind::Blocked { by, .. } | EventKind::Parried { by, .. } if by == *index => {
+                    act.met = Some((Met::Thrown, 0.0))
+                }
                 EventKind::Clash { with, .. } if event.mech == *index || with == *index => act.met = Some((Met::Locked, 0.0)),
                 _ => {}
             }

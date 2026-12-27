@@ -167,6 +167,8 @@ pub struct Options {
     pub topples: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
+    /// Blades of which the right button parries, which is a trial too. Whoever plays has a setting for it.
+    pub parry: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
     /// Starts in grey blocks, without loading the art.
@@ -197,7 +199,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -209,6 +211,15 @@ impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
         self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
+    }
+
+    /// The strikes of a blade that somebody asked for.
+    pub fn strikes(&self) -> Option<mech_sim::Strikes> {
+        match (self.parry, self.heavy) {
+            (true, _) => Some(mech_sim::Strikes::Parry),
+            (_, true) => Some(mech_sim::Strikes::Heavy),
+            _ => None,
+        }
     }
 
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
@@ -252,6 +263,7 @@ impl Options {
                 "--grab" => options.grab = true,
                 "--topples" => options.topples = true,
                 "--heavy" => options.heavy = true,
+                "--parry" => options.parry = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
                     let target = args.next().and_then(|name| mech_sim::Target::named(&name));

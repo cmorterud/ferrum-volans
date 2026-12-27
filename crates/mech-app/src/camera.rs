@@ -186,6 +186,9 @@ pub fn follow(
         if let EventKind::Blocked { by: PLAYER, .. } | EventKind::GuardBroken { by: PLAYER } = event.kind {
             chase.trauma += 0.4;
         }
+        if let EventKind::Parried { by: PLAYER, .. } = event.kind {
+            chase.trauma += 0.7;
+        }
         if let EventKind::BrokeAway { section } = event.kind {
             let away = vec3(sim.world.sections()[section].at).distance(shown.position);
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
@@ -235,6 +238,8 @@ pub fn follow(
             EventKind::BladeSwung { .. } => chase.trauma += 0.3,
             EventKind::Clash { .. } => chase.trauma += 0.6,
             EventKind::Blocked { .. } => chase.trauma += 0.45,
+            EventKind::Parried { .. } => chase.trauma += 0.85,
+            EventKind::ShotParried { .. } => chase.trauma += 0.1,
             EventKind::GuardBroken { .. } => chase.trauma += 0.8,
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;

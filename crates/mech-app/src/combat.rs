@@ -613,7 +613,10 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             _ => {}
         }
         // Up to where it ended, which is never where a tick left it.
-        if let EventKind::Hit { id, at, .. } | EventKind::Burst { id, at, .. } | EventKind::Swallowed { id, at } = event.kind
+        if let EventKind::Hit { id, at, .. }
+        | EventKind::Burst { id, at, .. }
+        | EventKind::Swallowed { id, at }
+        | EventKind::ShotParried { id, at, .. } = event.kind
             && let Some(trail) = combat.trails.iter_mut().find(|trail| trail.id == id)
         {
             trail.points.push_back((vec3(at), now));

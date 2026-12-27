@@ -171,7 +171,13 @@ impl World {
     /// What a hit on this mech comes to in a duel of blades, and how much armor it can't cost it yet: the rival holds
     /// out until the hall that they are in has to go.
     pub(crate) fn in_a_duel(&self, victim: usize, by: usize, damage: Fp) -> (Fp, Fp) {
-        let share = if victim == 0 { self.tuning.duel_player } else { self.tuning.duel_rival };
+        let own = &self.tuning;
+        let share = match (own.parries(), victim) {
+            (true, 0) => own.parry_player,
+            (true, _) => own.parry_rival,
+            (false, 0) => own.duel_player,
+            (false, _) => own.duel_rival,
+        };
         let kept = match self.mission.as_ref().and_then(Mission::goal).map(|goal| goal.objective) {
             _ if victim == 0 => 0,
             Some(Objective::Beat(left)) => left,

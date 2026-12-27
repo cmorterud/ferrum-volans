@@ -416,6 +416,10 @@ impl Director {
             EventKind::BladeOut { overheated } => vec![place(Sound::Gutter).level(if overheated { 1.4 } else { 0.7 })],
             EventKind::BladeStowed => vec![place(Sound::GatesClose).level(0.7).pitch(1.2)],
             // The engines are what is heard of a lunge that is about to come.
+            // Where it can be parried, the blade of somebody else is heard to flare up too.
+            EventKind::BladeRaised { strike: Strike::Lunge } if world.warns(event.mech) && !mine => {
+                vec![place(Sound::Crackle).level(1.2).pitch(1.5), place(Sound::Ignite).level(1.2).pitch(1.9)]
+            }
             EventKind::BladeRaised { strike: Strike::Lunge } => vec![place(Sound::Crackle).pitch(1.5)],
             EventKind::BladeRaised { strike: Strike::Sweep } => Vec::new(),
             // The hum of the blade climbs for as long as it is gathered: see `ray`.
@@ -439,6 +443,16 @@ impl Director {
             EventKind::Blocked { at, .. } => {
                 vec![there(Sound::Clash, at).level(0.8).pitch(1.45), there(Sound::Whip, at).level(0.7).pitch(1.3)]
             }
+            // The loudest of them, and it rings.
+            EventKind::Parried { at, .. } => {
+                vec![
+                    there(Sound::Clash, at).level(1.5).pitch(1.1),
+                    there(Sound::Clash, at).level(0.9).pitch(2.1),
+                    there(Sound::Whip, at).pitch(0.8),
+                ]
+            }
+            // Only a tick.
+            EventKind::ShotParried { at, .. } => vec![there(Sound::Clash, at).level(0.35).pitch(2.3)],
             EventKind::GuardBroken { .. } => vec![place(Sound::Rend).pitch(1.3), place(Sound::Gutter).level(1.3).pitch(0.8)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
             // From where the drone is, even one's own.

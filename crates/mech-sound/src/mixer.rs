@@ -3,6 +3,7 @@
 use crate::bank::{Bank, Manner, Sound};
 use crate::dsp::{Noise, Soft, fade, share};
 use crate::engine::{Engine, EngineLevel};
+use crate::music::{MusicLevel, Player, Suite};
 use crate::ray::{Ray, RayLevel};
 use crate::ship::{Ship, ShipLevel};
 use crate::{BANK_RATE, dsp::Cut};
@@ -78,6 +79,9 @@ pub struct Levels {
     pub slow: f32,
     /// How much of the air is gone, from 0 to 1. Whatever is left to hear is dull and far off.
     pub airless: f32,
+    pub music: MusicLevel,
+    /// 1 is as usual, next to the rest.
+    pub music_volume: f32,
 }
 
 impl Default for Levels {
@@ -95,6 +99,8 @@ impl Default for Levels {
             roar: (0.0, [0.0; 3]),
             slow: 0.0,
             airless: 0.0,
+            music: MusicLevel::default(),
+            music_volume: 1.0,
         }
     }
 }
@@ -234,6 +240,8 @@ pub struct Mixer {
     /// Follows `airless`.
     airless: f32,
     air_dull: [Soft; 2],
+    music: Player,
+    music_volume: f32,
 }
 
 /// Noise that goes on, from one side.
@@ -298,7 +306,14 @@ impl Mixer {
             slow_dull: Default::default(),
             airless: 0.0,
             air_dull: Default::default(),
+            music: Player::new(rate),
+            music_volume: 1.0,
         }
+    }
+
+    /// Music that it can play from now on. Until it has some there is none.
+    pub fn score(&mut self, suite: Arc<Suite>) {
+        self.music.shelve(suite);
     }
 
     /// Until it has one, only what goes on is heard.
@@ -408,14 +423,18 @@ impl Mixer {
         let mut menu = [0.0_f32; 2];
         self.clips(&mut menu, &mut 0.0, 1.0, true);
         let menu = menu.map(limit);
+        self.slow += (self.levels.slow - self.slow) * fade(0.09, rate);
+        self.music_volume += (self.levels.music_volume - self.music_volume) * fade(0.03, rate);
+        // It makes way for what is loud, but never goes: a fight is loud from start to end.
+        let room = 1.0 - (0.3 * (self.heard / CEILING).min(1.0) + 0.35 * (1.0 - self.dip)) * self.awake;
+        let music = self.music.next(&self.levels.music, self.slow, room).map(|sample| sample * self.music_volume);
         if self.awake < 0.001 && !self.levels.running {
-            return menu.map(|sample| sample * self.volume);
+            return [0, 1].map(|ear| limit(menu[ear] + music[ear]) * self.volume);
         }
         // Quickly under, slowly back.
         self.dip += (self.dip_to - self.dip) * if self.dip_to < self.dip { fade(0.006, rate) } else { fade(0.05, rate) };
         self.dip_to += (1.0 - self.dip_to) * self.dip_back;
         // The world holds its breath as the player's afterburner fills.
-        self.slow += (self.levels.slow - self.slow) * fade(0.09, rate);
         let hush = (1.0 - 0.35 * self.levels.engines[0].0.charge.powi(2)) * (1.0 - 0.45 * self.slow);
         let under = self.dip * hush;
 
@@ -452,9 +471,8 @@ impl Mixer {
         self.heard += (now - self.heard) * if now > self.heard { fade(0.004, rate) } else { fade(0.18, rate) };
         let hold = CEILING / self.heard.max(CEILING);
         // The volume comes after the limit, so turning it down doesn't change how it sounds.
-        let volume = self.volume * self.awake;
-        let fight = out.map(|sample| limit(sample * hold) * volume);
-        [fight[0] + menu[0] * self.volume, fight[1] + menu[1] * self.volume].map(|sample| sample.clamp(-1.0, 1.0))
+        let fight = out.map(|sample| limit(sample * hold) * self.awake);
+        [0, 1].map(|ear| (limit(fight[ear] + music[ear]) + menu[ear]).clamp(-1.0, 1.0) * self.volume)
     }
 
     fn engines(&mut self, out: &mut [f32; 2], send: &mut f32) {

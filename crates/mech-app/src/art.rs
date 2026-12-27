@@ -1843,6 +1843,12 @@ mod tests {
             let name = name.trim_end_matches("_left");
             assert!(station.contains(&format!("\"{name}\"")), "art/blender/halyard.py has to make {name}");
         }
+        // The wrecks in front of the cannon are those of the drift.
+        let cannon = names("umbra.glb");
+        for hulk in &mech_sim::Place::Umbra.arena().hulks {
+            let there = [&cannon, &drift].iter().any(|made| made.contains(&format!("\"{}\"", hulk.name)));
+            assert!(there, "art/blender/umbra.py has to make {}", hulk.name);
+        }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");
         let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);

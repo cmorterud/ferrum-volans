@@ -3,6 +3,7 @@
 use super::{LOST, PALE, SHOWN, Show, goals, rival};
 use crate::background::{Drive, Scene, When};
 use crate::ostinato;
+use crate::radio::{call, script::aftershock as lines};
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
 use mech_art::background::{Burns, Group, Lights, Path, Traffic, War, models};
@@ -41,6 +42,19 @@ pub(super) const SHOW: Show = Show {
         sim.world.giant_goes().map(|_| if sim.player().alive() { won } else { lost })
     },
     background: scenes,
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.left(0, 2), lines::FIRST_LEG),
+        // The first time that its gun comes out.
+        call(|now| now.at(0, 0.0) && gun(now.world).is_some(), lines::IT_TURNS),
+        call(|now| now.left(0, 1), lines::LAST_LEG),
+        call(|now| now.at(1, 0.0), lines::ON_TOP),
+        call(|now| now.at(2, 0.0), lines::THE_HATCH),
+        call(|now| now.at(3, 0.0), lines::PATIENCE_BEATEN),
+        call(|now| now.at(4, 0.0), lines::FURNACE),
+        call(|now| now.at(5, 0.0), lines::GET_OUT),
+        call(|now| now.won(4.0), lines::WON).waits(20.0),
+    ],
     ..SHOWN
 };
 

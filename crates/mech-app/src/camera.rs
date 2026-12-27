@@ -56,7 +56,7 @@ const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
-/// `CLOSE_UP` in a duel of blades between walls and where the wind makes everybody take cover: whoever has their back to one looks out over their own head.
+/// `CLOSE_UP` in a duel of blades between walls, where the wind makes everybody take cover, and on a rocket: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
 /// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
 const KICK_SWING: f32 = 15.0;
@@ -441,8 +441,9 @@ pub fn follow(
     let head = shown.position + Vec3::Y * OVER_HEAD;
     let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
-    // Out of the wind is right in front of a wall, for whoever looks down it.
-    let over = (sim.world.blades_only() || sim.world.gale().is_some()) && !blocked(&sim, &wrecks, chest, head);
+    // Out of the wind is right in front of a wall, for whoever looks down it, and on a rocket there is always one near.
+    let tight = sim.world.blades_only() || sim.world.gale().is_some() || sim.world.rocket().is_some();
+    let over = tight && !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
         (true, _) => (OVER_COIL, PAST_COIL),
@@ -540,8 +541,11 @@ fn reined_in(lag: Vec3, most: f32) -> Vec3 {
 
 /// Every block, grown by the room kept around the camera.
 fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
-    // Not what is thin enough to pass in front of it for a moment.
-    let thick = sim.world.solids().filter(|solid| (solid.max.x - solid.min.x).max(solid.max.z - solid.min.z) > 5);
+    // Not what is thin enough to pass in front of it for a moment, a strut among that, however long it is.
+    let thick = sim.world.solids().filter(|solid| {
+        let [wide, deep, tall] = [solid.max.x - solid.min.x, solid.max.z - solid.min.z, solid.max.y - solid.min.y];
+        wide.max(deep) > 5 && (tall > 5 || wide.min(deep) > 5)
+    });
     thick.map(|solid| (vec3(solid.min) - CLEAR, vec3(solid.max) + CLEAR))
 }
 

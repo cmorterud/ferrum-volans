@@ -12,6 +12,7 @@ use mech_sim::{MawPhase, Objective, PropKind, World};
 const SHELTERS: usize = 2;
 
 pub(super) const SHOW: Show = Show {
+    par: 150,
     state: |now| {
         let (said, soon) = ostinato::says(&now.sim.world);
         (said, if soon { LOST } else { PALE })

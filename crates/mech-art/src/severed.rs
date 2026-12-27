@@ -194,15 +194,7 @@ impl Cut {
             let drawn = models.map(|(index, mesh)| Drawn { mesh, ..drawn[index].clone() }).collect::<Vec<_>>();
             (drawn, face, skin)
         });
-        Self {
-            models,
-            drawn: [outer.0, inner.0],
-            face: [outer.1, inner.1],
-            skin: [outer.2, inner.2],
-            shadow,
-            bounds,
-            cut,
-        }
+        Self { models, drawn: [outer.0, inner.0], face: [outer.1, inner.1], skin: [outer.2, inner.2], shadow, bounds, cut }
     }
 
     /// What is left on this side of the model with that number.

@@ -1723,12 +1723,23 @@ impl Mech {
         self.fold_lost_arms();
     }
 
-    /// An arm as it is now: the upper one first, then whatever hangs from it and can be seen.
-    pub(crate) fn arm_of(&self, left: bool) -> Vec<Jointed> {
+    /// The entity of an upper arm.
+    pub(crate) fn upper_part(&self, left: bool) -> Option<Entity> {
+        self.nodes.iter().find(|n| n.base == "upper_arm" && n.left == left).map(|n| n.entity)
+    }
+
+    /// An arm as it is now: the upper one first, then whatever hangs from it and can be seen. If its gun hangs on the hips
+    /// while there is something else in the hand, that is apart.
+    pub(crate) fn arm_of(&self, left: bool) -> [Vec<Jointed>; 2] {
         let upper = self.nodes.iter().position(|n| n.base == "upper_arm" && n.left == left);
         let below = |i: &usize| self.nodes[*i].arm == Some(usize::from(left)) && !self.is_away(&self.nodes[*i]);
-        let parts: Vec<usize> = upper.into_iter().chain((0..self.nodes.len()).filter(below)).collect();
-        self.jointed(&parts)
+        let apart = |i: &usize| {
+            let mut up = Some(*i);
+            self.away() > 0.3
+                && std::iter::from_fn(|| up.inspect(|i| up = self.nodes[*i].parent)).any(|i| self.is_gun(&self.nodes[i]))
+        };
+        let (guns, arm): (Vec<_>, Vec<_>) = (0..self.nodes.len()).filter(below).partition(apart);
+        [upper.into_iter().chain(arm).collect::<Vec<_>>(), guns].map(|parts| self.jointed(&parts))
     }
 
     /// From the space of an upper arm's model to the world, and how long it is, down to the elbow.

@@ -220,7 +220,7 @@ fn every_ace_fights_on_with_either_arm_gone() {
                     world.step(&inputs);
                     hurt = (hurt + world.tuning_of(0).armor_max - world.mechs[0].armor).min(fp_int(9_000));
                 }
-                                // Hush does the least, who gets no more than that done with both here, where there is nothing to hide behind.
+                // Hush does the least, who gets no more than that done with both here, where there is nothing to hide behind.
                 assert!(world.mechs[1].lost.any());
                 assert!(hurt > 200, "{} {}, {hand:?}: {hurt}", ace.id(), number + 1);
             }

@@ -429,7 +429,16 @@ fn main() {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin, grab::plugin, topple::plugin, limbs::plugin),
+                (
+                    barrage::plugin,
+                    sever::plugin,
+                    ruins::plugin,
+                    hewn::plugin,
+                    commit::plugin,
+                    grab::plugin,
+                    topple::plugin,
+                    limbs::plugin,
+                ),
                 (
                     fortress::plugin,
                     mission::plugin,

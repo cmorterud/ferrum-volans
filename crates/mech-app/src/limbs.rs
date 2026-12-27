@@ -15,8 +15,9 @@ use mech_art::mech::Mech as Body;
 use mech_art::severed::Chunk;
 use mech_sim::EventKind;
 
-/// Seconds for which what flies off smokes, and for which the stump does.
-const TRAILS: f32 = 2.4;
+/// Seconds for which what flies off smokes and burns, and for which the stump smokes the most.
+const TRAILS: f32 = 2.6;
+const BURNS: f32 = 1.5;
 const SMOKES: f32 = 7.0;
 /// Sparks out of a cable that is still live.
 const LIVE: Vec3 = Vec3::new(2.6, 4.2, 9.0);
@@ -58,6 +59,7 @@ pub fn tear(
         match (stump, gone) {
             (Some(stump), gone) if gone != Some(stump.left) => surgery.put_back(entity, &mut body, stump),
             (None, Some(left)) => {
+                info!("mech {} has lost an arm at tick {}, left: {left}", drawn.mech, sim.world.tick);
                 let blow = blows.iter().find(|(who, side, _)| *who == drawn.mech && *side == left);
                 let going = shown.0.get(drawn.mech).map_or(Vec3::ZERO, |shown| shown.velocity);
                 let blow = blow.map(|(.., way)| Blow { going, way: *way, dice: dice.ball() });
@@ -117,7 +119,12 @@ fn smoke(
             let left = 1.0 - chunk.age / TRAILS;
             let at = place.transform_point(torn.end) - chunk.velocity * time.delta_secs() * combat.dice().abs();
             let velocity = chunk.velocity * 0.2 + combat.scatter() * 3.0 + Vec3::Y * 3.0;
-            combat.puff(at, velocity, 1.1, (0.9, 3.4), Vec3::splat(0.1), 0.4 * left);
+            combat.puff(at, velocity, 1.3, (1.2, 5.0), Vec3::splat(0.07), 0.5 * left);
+            // It burns, so that it is seen from afar.
+            if chunk.age < BURNS {
+                let fire = Particle { kind: Look::Glow, fall: -6.0, to: 0.4, ..spark(at, velocity, 0.3, 2.2, MOLTEN * 0.4) };
+                combat.add(fire);
+            }
             if combat.dice() < left * 1.6 - 1.0 {
                 let velocity = chunk.velocity * 0.5 + combat.scatter() * 24.0;
                 combat.add(Particle { fall: 40.0, ..spark(at, velocity, 0.5, 0.2, MOLTEN) });
@@ -128,9 +135,13 @@ fn smoke(
             let going = shown.0.get(drawn.mech).map_or(Vec3::ZERO, |shown| shown.velocity);
             let (at, out) = stump.end(body);
             let left = 1.0 - age / SMOKES;
-            if left > 0.0 && combat.dice() > 0.0 {
-                let velocity = going * 0.35 + out * 5.0 + combat.scatter() * 2.5 + Vec3::Y * 4.0;
-                combat.puff(at + out * 0.4, velocity, 0.9, (0.6, 2.6), Vec3::splat(0.09), 0.42 * left);
+            // A dark trail tells from afar who has lost one.
+            let lately = left.max(0.0);
+            let velocity = going * 0.62 + out * 4.0 + combat.scatter() * 2.5 + Vec3::Y * 6.0;
+            combat.puff(at + out * 0.4, velocity, 0.8 + 0.6 * lately, (1.1, 5.2), Vec3::splat(0.045), 0.34 + 0.26 * lately);
+            if combat.dice() < lately * 2.2 - 0.8 {
+                let velocity = going * 0.94 + out * 3.0 + combat.scatter() * 2.0 + Vec3::Y * 5.0;
+                combat.add(Particle { kind: Look::Glow, fall: -8.0, to: 0.3, ..spark(at, velocity, 0.28, 1.3, MOLTEN * 0.45) });
             }
             // Often at first.
             let often = if left > 0.0 { 0.06 } else { 0.022 };

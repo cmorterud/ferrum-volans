@@ -22,9 +22,9 @@ use crate::great_cannon;
 use crate::greatsword;
 use crate::halyard;
 use crate::light;
+use crate::limbs;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
-use crate::limbs;
 use crate::menu;
 use crate::outrush;
 use crate::props_art;
@@ -101,7 +101,8 @@ pub fn plugin(app: &mut App) {
                 stand.run_if(menu::on_stage),
                 limbs::tear,
                 place,
-                (blow, pull, pour, surge))
+                (blow, pull, pour, surge),
+            )
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),

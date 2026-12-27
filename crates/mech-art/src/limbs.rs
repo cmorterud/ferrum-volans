@@ -85,8 +85,8 @@ impl Surgery<'_, '_> {
     /// stump is left. What flies off ends up under `root`.
     pub fn tear_off(&mut self, body: Entity, mech: &mut Mech, left: bool, root: Entity, blow: Option<Blow>) {
         let Some((place, long)) = mech.upper_arm(left) else { return };
-        let mut pieces = self.made.of(mech.arm_of(left));
-        let Some(part) = mech.arm_of(left).first().map(|part| part.entity) else { return };
+        let Some(part) = mech.upper_part(left) else { return };
+        let [pieces, gun] = mech.arm_of(left).map(|parts| self.made.of(parts));
         // Never quite straight across.
         let lean = blow.map_or(Vec3::new(0.3, 0.0, -0.2), |blow| blow.dice * 0.4);
         let end = (Vec3::NEG_Y * long * TORN, (Vec3::NEG_Y + lean.with_y(0.0)).normalize());
@@ -95,7 +95,15 @@ impl Surgery<'_, '_> {
         let copy = Copied::of(&pieces[0], &plane, &self.bench.meshes);
         let task = Some(AsyncComputeTaskPool::get().spawn(async move { copy.cut() }));
         let drawn = pieces[0].drawn.clone();
-        let thrown = blow.map(|blow| self.throw(body, &mut pieces, root, plane.at, side_of(mech, left), blow));
+        let side = mech.turn * if left { Vec3::NEG_X } else { Vec3::X };
+        let thrown = blow.map(|blow| {
+            if !gun.is_empty() {
+                // It drops off the hips by itself.
+                let hips = gun[0].place.translation;
+                self.throw(body, &gun, root, hips, side, Blow { way: blow.way * 0.4, dice: -blow.dice, ..blow });
+            }
+            self.throw(body, &pieces, root, plane.at, side, blow)
+        });
         // What stayed on from before is cold.
         let born = self.time.elapsed_secs() - if blow.is_some() { 0.0 } else { 60.0 };
         let own = self.children.get(part).into_iter().flatten();
@@ -105,7 +113,7 @@ impl Surgery<'_, '_> {
         mech.lose(left, true);
     }
 
-    fn throw(&mut self, body: Entity, pieces: &mut [Piece], root: Entity, end: Vec3, side: Vec3, blow: Blow) -> (Entity, Entity) {
+    fn throw(&mut self, body: Entity, pieces: &[Piece], root: Entity, end: Vec3, side: Vec3, blow: Blow) -> (Entity, Entity) {
         let (mut chunk, middle) = Chunk::whole(body, pieces);
         let thing = self.commands.spawn((Transform::from_translation(middle), Visibility::default(), ChildOf(root))).id();
         let mut upper = Entity::PLACEHOLDER;
@@ -138,11 +146,6 @@ impl Surgery<'_, '_> {
         self.commands.entity(body).remove::<Stump>();
         mech.lose(stump.left, false);
     }
-}
-
-/// The way out from the body on that side.
-fn side_of(mech: &Mech, left: bool) -> Vec3 {
-    mech.turn * if left { Vec3::NEG_X } else { Vec3::X }
 }
 
 /// Opens both ends once the upper arm has been cut and all of that is on the graphics card.
@@ -191,7 +194,7 @@ fn open(
                 None => entity.insert(Visibility::Hidden),
             };
         }
-        let part = mech.arm_of(stump.left).first().map(|part| part.entity);
+        let part = mech.upper_part(stump.left);
         // One further down, since whatever is right on the part is told how damaged that is.
         if let Some(mut part) = part.and_then(|part| commands.get_entity(part).ok()) {
             let mut holder = Entity::PLACEHOLDER;

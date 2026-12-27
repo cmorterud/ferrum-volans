@@ -503,7 +503,7 @@ and on **hard** all of it, and the rival plays on that level. In flashover and b
   and so does the mast beside it if you bring that down on it. With each dynamo a part of the base goes dark, guns and all. Then
   two braces hold the lighthouse: stand beside one while the lamp fires at you and its own beam burns through it, or use a blade.
   Nobody sends for more light mechs after that. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
-  falls across its own fortress.
+  falls across its own fortress. All the while warships trade fire with the coast, and trucks flee over the cliff roads.
 - **perigee**: a ship nine kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, past three
   bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
   and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the

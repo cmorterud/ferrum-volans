@@ -222,11 +222,13 @@ mod tests {
             let sim = Sim::new(place, fight, default(), &[default(); 2]);
             let arena = &sim.world.arena;
             let (half, high) = (arena.half.to_num::<f32>() + 20.0, arena.ceiling.to_num::<f32>() + 20.0);
+            // Nobody has anything to do beside the way over the sea to this one.
+            let wide = if place == Place::Cape { 1_320.0 } else { half };
             // Where nobody can stand on it, whatever is behind a building or in a street far off may be there.
             let starts: Vec<Vec3> = arena.spawns.iter().map(|(at, _)| vec3(*at)).collect();
             for (index, scene) in scenes(place, fight).iter().enumerate().filter(|(_, scene)| scene.drive.is_none()) {
                 for at in background::reaches(&scene.group) {
-                    let inside = at.x.abs() < half && at.z.abs() < half && at.y > -5.0 && at.y < high;
+                    let inside = at.x.abs() < wide && at.z.abs() < half && at.y > -5.0 && at.y < high;
                     assert!(!inside, "scene {index} of {} in the {} comes to {at}", fight.name(), place.name());
                     assert!(starts.iter().all(|start| start.distance(at) > 150.0), "scene {index} of {}: {at}", fight.name());
                 }

@@ -135,6 +135,42 @@ const GROUND: &[Solid] = &[
     block(520, -6460, 200, 60, TERRACE, 70),
 ];
 
+/// The roads along the cliffs on both sides, which lead away from here: out of the rock behind the lighthouse, over the gap
+/// beside it on piers, and round behind the headland. Nobody but whoever flees uses them.
+const ROADS: &[Solid] = &[
+    block(-ROAD, -5_990, 24, 1_680, 337, 345),
+    block(ROAD, -5_990, 24, 1_680, 337, 345),
+    block(-1_670, -5_162, 626, 24, 337, 345),
+    block(1_670, -5_162, 626, 24, 337, 345),
+    pier(-ROAD, -6_680),
+    pier(-ROAD, -6_480),
+    pier(-ROAD, -6_280),
+    pier(-ROAD, -6_080),
+    pier(-ROAD, -5_880),
+    pier(-ROAD, -5_680),
+    pier(-ROAD, -5_480),
+    pier(-ROAD, -5_280),
+    pier(-1_540, -5_162),
+    pier(-1_740, -5_162),
+    pier(-1_940, -5_162),
+    pier(1_540, -5_162),
+    pier(1_740, -5_162),
+    pier(1_940, -5_162),
+    pier(ROAD, -6_680),
+    pier(ROAD, -6_480),
+    pier(ROAD, -6_280),
+    pier(ROAD, -6_080),
+    pier(ROAD, -5_880),
+    pier(ROAD, -5_680),
+    pier(ROAD, -5_480),
+    pier(ROAD, -5_280),
+];
+const ROAD: i32 = 1_345;
+
+const fn pier(x: i32, z: i32) -> Solid {
+    block(x, z, 14, 20, 0, 337)
+}
+
 /// Out in the water: forts with a gun on each, rocks, and what is left of ships.
 const SEA: &[Solid] = &[
     fort(-560, 3_300),
@@ -294,7 +330,7 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp)> {
 }
 
 pub(crate) fn cape() -> Arena {
-    let solids = COAST.iter().chain(FORT).chain(GROUND).chain(SEA).copied().collect();
+    let solids = COAST.iter().chain(FORT).chain(GROUND).chain(ROADS).chain(SEA).copied().collect();
     let mut props = props::one_side(STACKS, LOOSE);
     // Lit buoys along the way in, which make the speed plain to see.
     for index in 0..27 {

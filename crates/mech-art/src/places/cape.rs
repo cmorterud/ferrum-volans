@@ -46,7 +46,12 @@ pub fn is_built(block: &Block) -> bool {
     let cliff = size.y > 200.0 && size.x > 200.0;
     let rock = size.x < 100.0 && (size.z - size.x * 0.8).abs() < 0.5;
     let ground = size.x > 700.0 || (size.z == 60.0 && size.y < 28.0);
-    !(cliff || rock || ground)
+    !(cliff || rock || ground || is_road(size))
+}
+
+/// Whether a block of this size is a length of the cliff roads or one of the piers under them.
+fn is_road(size: Vec3) -> bool {
+    size.y == 8.0 || (size.x, size.z) == (14.0, 20.0)
 }
 
 /// The fortress's own paints.
@@ -300,8 +305,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             continue;
         }
         let at = Transform::from_translation(((block.min + block.max) / 2.0).with_y(block.min.y));
-        let cliff = size.y > 200.0;
-        if cliff || size.x < 100.0 {
+        let cliff = size.y > 200.0 && size.x > 200.0;
+        if !is_road(size) && (cliff || size.x < 100.0) {
             let seed = index as u32 + 1;
             let place = at.translation.xz();
             let mesh = scenery.workshop.later(move || if cliff { headland(size, place, seed) } else { crag(size, seed) });
@@ -314,6 +319,9 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         let paint = if size.y > 20.0 { foot.clone() } else { slab.clone() };
         let mesh = scenery.workshop.meshes.add(ground(size));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        if is_road(size) {
+            continue;
+        }
         edges(scenery, commands, parent, block);
     }
     commands.insert_resource(Lit { paints, last: Fed::default() });

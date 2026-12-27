@@ -671,7 +671,7 @@ fn come_apart(
             }
         }
         for share in [0.35, 0.7, 1.0] {
-            combat.surge(foot.lerp(end, share) + Vec3::Y * 8.0, Vec3::ZERO, 210.0, HEART * 0.5, 2.0e9);
+            combat.surge(foot.lerp(end, share) + Vec3::Y * 8.0, Vec3::ZERO, 210.0, HEART * 0.3, 2.5e8);
         }
         // The terrace burns, near where it lies first and then further out.
         for index in 0..18 {

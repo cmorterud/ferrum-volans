@@ -84,7 +84,9 @@ pub struct Plunge {
 /// How long each of the moments lasts that nobody has the stick in, in ticks.
 pub const OPENS: u32 = 330;
 pub const TURNS: u32 = 330;
-pub const FALLS: u32 = 480;
+/// The fire goes out in the first seconds of this one, and the rest is for what is said in the quiet after it.
+pub const FALLS: u32 = 1170;
+const COOLS: u32 = 330;
 /// So many ticks into the turn the last of the wreckage goes, and then the guns.
 pub const WRECKAGE_GOES: u32 = 24;
 pub const GUNS_GO: u32 = 135;
@@ -197,6 +199,8 @@ impl Plunge {
                     TURNS - 1
                 }
             }
+            // Whoever has just struck may still be at that key.
+            Act::Falls if self.ticks > 3 * SEEN => FALLS - 1,
             _ => return,
         };
         self.ticks = self.ticks.max(to);
@@ -420,7 +424,7 @@ impl World {
             Act::Turns => HEAT[1] + mul(HEAT[2] - HEAT[1], share(plunge.ticks, GUNS_GO)),
             Act::Blades => goes(HEAT[2], HEAT[3], Fp::lit("0.5"), Fp::lit("0.08")),
             Act::Pass => Fp::ONE,
-            Act::Falls => Fp::ONE - ease(share(plunge.ticks.saturating_sub(90), FALLS - 150)),
+            Act::Falls => Fp::ONE - ease(share(plunge.ticks.saturating_sub(90), COOLS)),
             Act::Order | Act::Done => Fp::ZERO,
         };
         plunge.heat = if plunge.act >= Act::Falls { want } else { want.clamp(plunge.heat, plunge.heat + FASTEST) };

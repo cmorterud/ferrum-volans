@@ -34,7 +34,7 @@ const CHEST: Vec3 = Vec3::new(0.0, 9.0, 0.0);
 const STREAMS: f32 = 420.0;
 /// Seconds into the first moment that the view goes to the rival, and to the player.
 const TO_RIVAL: f32 = 2.4;
-const TO_PLAYER: f32 = 4.2;
+pub const TO_PLAYER: f32 = 4.2;
 /// The same as the guns are gone: to the player while that happens, and to the rival.
 const LIGHTS_UP: f32 = 1.95;
 const ANSWERS: f32 = 3.7;
@@ -44,7 +44,7 @@ const HOME: f32 = 0.8;
 const SLOW: f32 = 0.42;
 /// Seconds after the answer until the words about how it all ended.
 const LANDS: f32 = 21.0;
-const LEAVES: f32 = 13.0;
+const LEAVES: f32 = 17.0;
 /// How long it takes until the sun is up.
 const SUNRISE: f32 = 11.0;
 
@@ -165,6 +165,16 @@ pub fn ends(world: &World) -> Option<f32> {
         Choice::PowerDown => LANDS,
         Choice::FlyOn => LEAVES,
     })
+}
+
+/// Whether this was the answer, so many seconds ago.
+pub fn answered(world: &World, choice: Choice, seconds: f32) -> bool {
+    world.answered().is_some_and(|(made, ticks)| made == choice && ticks as f32 >= seconds * TICKS_PER_SECOND as f32)
+}
+
+/// Whether this act has been going on for so many seconds.
+pub fn is_at(world: &World, act: Act, since: f32) -> bool {
+    world.plunge().is_some_and(|plunge| plunge.act == act && seconds(plunge, 0.0) >= since)
 }
 
 /// How much their engines burn: nobody's any more once they are told to stop.
@@ -592,7 +602,7 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
         all.spawn(across(70.0)).with_children(|column| {
             column.spawn((Line::Strike, Text::default(), small(44.0), TextColor(PALE)));
         });
-        all.spawn((Answers, across(50.0))).with_children(|column| {
+        all.spawn((Answers, across(45.0))).with_children(|column| {
             column.spawn((Line::Order, Text::default(), small(18.0), TextColor(GOLD)));
             column.spawn((Line::Asks, Text::default(), small(28.0), TextColor(PALE), middle()));
             let row = Node { column_gap: px(70), margin: UiRect::top(px(26)), ..default() };
@@ -645,7 +655,7 @@ fn told(choice: Choice, since: f32) -> (String, f32, String, f32) {
         .iter()
         .find(|(from, to, _)| (*from..*to).contains(&since))
         .map_or_else(Default::default, |(from, to, words)| (words.clone(), shows(*from, *to)));
-    let (from, to) = if choice == Choice::PowerDown { (13.5, LANDS) } else { (9.0, LEAVES) };
+    let (from, to) = if choice == Choice::PowerDown { (16.0, LANDS) } else { (12.4, LEAVES) };
     let last = if since > from { "FERRUM VOLANS" } else { "" };
     (words, strong, last.into(), shows(from, to))
 }
@@ -697,19 +707,16 @@ fn say(
                 if now { (format!("{strike}   STRIKE"), Color::WHITE, 1.0) } else { ("WAIT".into(), GOLD, 0.8) }
             }
             Line::Order if asks => ("TO ALL PILOTS, ON ALL SIDES".into(), GOLD, over(0.2, 1.0, t)),
-            Line::Asks if asks => (
-                "The war is over. This is the last order:\nstand down, and power down your mech.".into(),
-                PALE,
-                over(0.8, 1.8, t),
-            ),
+            Line::Asks if asks => ("This is the last order. Power down your mech.".into(), PALE, over(0.8, 1.8, t)),
             Line::Answer(index) if asks => {
                 let act = [(bindings::Act::Blade, "D-pad down"), (bindings::Act::Afterburner, "right bumper")][*index];
                 (format!("hold {}   {}", key(act.0, act.1), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
             }
             Line::Told => (ended.0.clone(), PALE, ended.1),
             Line::Last => (ended.2.clone(), PALE, ended.3),
-            Line::Skip if matches!(plunge.act, Act::Opens | Act::Turns) && !options.scripted() => {
-                (format!("{}   skip", key(bindings::Act::Jump, "A")), PALE, 0.55 * over(0.7, 1.2, t))
+            Line::Skip if matches!(plunge.act, Act::Opens | Act::Turns | Act::Falls) && !options.scripted() => {
+                let from = if plunge.act == Act::Falls { 2.0 } else { 0.7 };
+                (format!("{}   skip", key(bindings::Act::Jump, "A")), PALE, 0.55 * over(from, from + 0.5, t))
             }
             _ => (String::new(), PALE, 0.0),
         };

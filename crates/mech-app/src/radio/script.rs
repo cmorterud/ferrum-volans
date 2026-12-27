@@ -261,7 +261,6 @@ pub mod rearguard {
 }
 
 /// Two mechs on their way down through the edge of the air.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod last_light {
     use super::*;
     const VOLANS: Ace = Ace::Volans;

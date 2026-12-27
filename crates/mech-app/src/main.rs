@@ -35,6 +35,7 @@ mod fortress;
 mod frame_stats;
 mod gpu_times;
 mod grab;
+mod graphics;
 mod great_cannon;
 mod greatsword;
 mod halyard;
@@ -110,6 +111,8 @@ pub struct Options {
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
+    /// How much the picture may cost, in place of what is saved. A scripted run is drawn as `high` otherwise.
+    pub graphics: Option<graphics::Preset>,
     /// Where the first fight is. Naming one goes straight there, past the menu.
     pub arena: mech_sim::Place,
     arena_named: bool,
@@ -118,6 +121,8 @@ pub struct Options {
     pub film: bool,
     /// With `tour`, goes to the hangar and nowhere else.
     pub hangar: bool,
+    /// The same for the settings.
+    pub settings: bool,
     /// With `tour`, goes from every fight to every other.
     pub fights: bool,
     /// With `tour`, shows the way to this fight and how it begins.
@@ -150,6 +155,8 @@ pub struct Options {
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
+    /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
+    pub heavy: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
     /// Starts in grey blocks, without loading the art.
@@ -175,12 +182,13 @@ fn usage() -> String {
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
+    let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -229,6 +237,7 @@ impl Options {
                 "--hews" => options.hews = true,
                 "--grab" => options.grab = true,
                 "--topples" => options.topples = true,
+                "--heavy" => options.heavy = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
                     let target = args.next().and_then(|name| mech_sim::Target::named(&name));
@@ -261,6 +270,7 @@ impl Options {
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
                 "--hangar" => options.hangar = true,
+                "--settings" => options.settings = true,
                 "--fights" => options.fights = true,
                 "--flight" => {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
@@ -279,6 +289,12 @@ impl Options {
                         .push(set.ok_or("--set needs a number of the F2 panel that isn't the simulation's, as in light_rays=1")?);
                 }
                 "--no-vsync" => options.no_vsync = true,
+                "--graphics" => {
+                    let preset = args.next().and_then(|name| graphics::Preset::named(&name));
+                    let preset =
+                        preset.ok_or_else(|| format!("--graphics needs one of: {}", graphics::Preset::NAMES.join(", ")))?;
+                    options.graphics = Some(preset);
+                }
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
                     options.arena_named = true;
@@ -328,8 +344,10 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if (options.film || options.hangar || options.fights || options.flight.is_some()) && options.tour.is_none() {
-            return Err("--film, --hangar, --fights and --flight only work with --tour".into());
+        if (options.film || options.hangar || options.settings || options.fights || options.flight.is_some())
+            && options.tour.is_none()
+        {
+            return Err("--film, --hangar, --settings, --fights and --flight only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
@@ -388,7 +406,7 @@ fn main() {
             (animate::plugin, light::plugin, art::plugin),
             (
                 (camera::plugin, cinema::plugin),
-                resolution::plugin,
+                (resolution::plugin, graphics::plugin),
                 one_pass::plugin,
                 plain_sky::plugin,
                 roam::plugin,
@@ -460,6 +478,7 @@ mod tests {
         assert!(read("--profile").unwrap().profile);
         assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
         assert!(read("--commit").unwrap().commit && !read("--commit").unwrap().straight());
+        assert_eq!(read("--graphics low").unwrap().graphics, Some(graphics::Preset::Low));
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
         let practice = read("--practice stands --arena drum").unwrap();
@@ -468,6 +487,8 @@ mod tests {
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         for wrong in [
+            "--graphics",
+            "--graphics ultra",
             "--set",
             "--set light_rays",
             "--set no_such_number=1",
@@ -496,6 +517,7 @@ mod tests {
             "--profile --autotest 30",
             "--film",
             "--fights",
+            "--settings",
             "--flight colony",
             "--tour out --flight nowhere",
             "--tour out --flight drift-duel",

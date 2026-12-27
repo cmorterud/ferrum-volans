@@ -62,7 +62,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Hide everything but the picture | H | D-pad down, with the free camera |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
-| Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
+| Sharpness of the 3D picture: balanced, every pixel, fastest, coarse | F6 | |
 | Near misses and speed, on and off | F3 | |
 | Sound on and off, volume | M, - and = | |
 | Full screen, vsync | F11, F7 | |
@@ -77,6 +77,24 @@ carries you over a kilometre, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+
+### Graphics
+
+**Graphics** in the settings is one choice for how much the picture costs, and sets the four lines under it:
+
+| | Sharpness | Shadows | Edges | Extra light |
+| --- | --- | --- | --- | --- |
+| **Low** | coarse, up to 1280x720 | simple | quick | off |
+| **Medium** | fastest, up to 1600x900 | good | smooth | on |
+| **High** | balanced, up to 1920x1200 | full | smooth | on |
+| **Best** | every pixel of the screen | finest | smooth | on |
+
+The first time, it goes by your graphics card: Low for one that is a part of the processor, but High for a Mac or a card of its own.
+Change any of the four and it says `Your own mix`. Extra light is the light of blasts and shots on what is around them, rays of
+light, and the smear of speed. No choice shows less of the fight. On all but every pixel, the picture also gets smaller for a moment while
+the card can't keep up.
+
+`cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
 ### Your own keys
 
@@ -196,6 +214,22 @@ lands: the camera swings round to the two of you, the blade goes through, and th
 strikes swings as they close in and carries on past what they cut, all in one motion. Nothing you
 press in that sixth of a second counts, or it might not come true. Settings, "Finishing cuts", has them at full speed instead.
 Light mechs are always cut at full speed.
+
+**Quick and heavy strikes** are a trial, for duels that are about which strike it is and not about how many clicks. Settings, "Blade
+strikes", turns them on, in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
+
+- **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
+  for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
+- **Hold left click for a heavy strike.** The blade goes up over the head, grows and burns brighter, and its hum climbs. Let go once it
+  flares up, or sooner, and it goes as soon as it can: just under a second after the press. It breaks a guard, half of its damage goes through, and
+  there is time for a quick strike after it. Once it is in the air a quick strike doesn't stop it. Only getting out of its way does.
+- **A quick strike ends a heavy one** that is still being gathered, because whoever gathers has no guard. A dash of your own calls it off.
+- A guard has nothing to wear down any more, so there is no heat from strikes that it catches. A strike does half its damage to somebody
+  whose own blade is out, so that one mistake isn't the end of a duel.
+
+So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
+Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
+`cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.

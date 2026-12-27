@@ -24,6 +24,8 @@
 # GPU_PROFILE_WHAT=effects times the effects that change the whole picture, each alone and all together, next
 # to none of them, in the colony and in a battle. Then it profiles both with all of them on, and takes pictures without and with.
 #
+# GPU_PROFILE_WHAT=graphics times what the settings offer, from low to best, in the colony and in a battle.
+#
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
 #
@@ -198,6 +200,23 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == effects ]]; then
     mkdir -p "$out/pictures/$name"
     # shellcheck disable=SC2086
     play branch "$out/$name-pictures" --autotest 30 --every 15 --from 60 --shots "$out/pictures/$name" $how || true
+  done
+  shrink_pictures
+  exit
+fi
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == graphics ]]; then
+  for round in 1 2; do
+    for preset in low medium high best; do
+      echo "Round $round: branch, graphics on $preset"
+      play branch "$out/arena-$preset-$round" --no-vsync --autotest "$seconds" --graphics "$preset" || echo "::warning::The run ended with a failure; see arena-$preset-$round/log.txt."
+      play branch "$out/arena-battle-$preset-$round" --no-vsync --autotest 60 --battle --graphics "$preset" || echo "::warning::The battle ended with a failure."
+    done
+  done
+  python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
+  for preset in low medium high best; do
+    mkdir -p "$out/pictures/$preset"
+    play branch "$out/$preset-pictures" --autotest 12 --every 60 --from 60 --shots "$out/pictures/$preset" --graphics "$preset" || true
   done
   shrink_pictures
   exit

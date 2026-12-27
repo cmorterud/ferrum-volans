@@ -63,12 +63,19 @@ struct Run {
     fire: [f32; 4],
 }
 
+/// `MASHES=1` has the player only click.
 fn play(mut world: World, seed: u32) -> Run {
+    let mashes = std::env::var("MASHES").is_ok();
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
     let mut run = Run::default();
     let max: f32 = world.rig(0).body.armor_max.to_num();
     while world.mission.as_ref().unwrap().outcome.is_none() {
-        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        let mut inputs = [pilot.think(&world), rival.think(&world, 1)];
+        if mashes {
+            // The same steps, and one click after the other.
+            let click = if world.tick % 8 < 4 { Buttons::RIGHT_HAND } else { Buttons::default() };
+            inputs[0].buttons = inputs[0].buttons.without(Buttons::RIGHT_HAND.with(Buttons::SHOULDERS)).with(click);
+        }
         let left = world.blaze().unwrap().left;
         world.step(&inputs);
         let now = world.tick as f32 / 60.0;

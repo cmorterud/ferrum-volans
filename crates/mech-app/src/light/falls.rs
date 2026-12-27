@@ -7,6 +7,7 @@
 use super::{Build, HIPS, PIECES, Pose, Stance, slot};
 use bevy::prelude::*;
 use mech_art::fx::Dice;
+use mech_sim::TroopKind;
 use std::f32::consts::TAU;
 
 /// Falling as fast as it really would makes them look small. It is the same for all that lies about, see loose.rs.
@@ -135,15 +136,24 @@ fn smooth(share: f32) -> f32 {
     share * share * (3.0 - 2.0 * share)
 }
 
-/// The lowest corner of all that it is made of.
-fn lowest(stance: &Stance, build: &Build) -> f32 {
-    let pieces = stance.0.iter().zip(&build.boxes).filter_map(|(place, bounds)| Some((place, (*bounds)?)));
-    let low = pieces.map(|(place, (low, high))| {
-        // The boxes are a little larger than what is in them.
-        let half = place.rotation.inverse() * Vec3::Y;
-        place.transform_point((low + high) / 2.0).y - (half.abs() * (high - low) / 2.0).element_sum() * 0.88
-    });
-    low.fold(f32::MAX, f32::min)
+/// The lowest corner of a piece.
+fn lowest(place: &Transform, (low, high): (Vec3, Vec3)) -> f32 {
+    // The boxes are a little larger than what is in them.
+    let up = (place.rotation.inverse() * Vec3::Y).abs();
+    place.transform_point((low + high) / 2.0).y - (up * (high - low) / 2.0).element_sum() * 0.88
+}
+
+/// Lays it on the ground at this height. As it goes over, its weight comes off its feet and onto its hull, for a share
+/// of `down`, and whatever else would then be in the ground gives way.
+fn lay(stance: &mut Stance, build: &Build, floor: f32, down: f32) {
+    let low = |stance: &Stance, slot: usize| build.boxes[slot].map_or(f32::MAX, |bounds| lowest(&stance.0[slot], bounds));
+    let hull = low(stance, slot::HULL);
+    let feet = (slot::THIGHS..PIECES).map(|slot| low(stance, slot)).fold(hull, f32::min);
+    let lift = floor - feet.lerp(hull, down);
+    stance.0.iter_mut().for_each(|place| place.translation.y += lift);
+    for slot in slot::GUN..PIECES {
+        stance.0[slot].translation.y += (floor - low(stance, slot)).max(0.0) * down;
+    }
 }
 
 impl Fall {
@@ -208,6 +218,11 @@ impl Fall {
         }
         // On its nose it lies flatter than on its engines.
         let back = way.dot(frame.rotation * Vec3::Z);
+        let most = 1.52 - 0.2 * back.max(0.0);
+        if build.kind == TroopKind::Lancer {
+            // The lance is too long to end up on its point, so it comes to lie along the ground.
+            limp.gun = Quat::from_rotation_x(-most * back + dice.range(-0.12, 0.05));
+        }
         Self::Topple(Topple {
             at: frame.translation,
             velocity: velocity * 0.6 + blow.way.with_y(0.0) * 5.0 * blow.power.min(1.5),
@@ -216,7 +231,7 @@ impl Fall {
             way,
             tilt: 0.04,
             speed: 0.45 + 0.7 * blow.power.min(1.2),
-            most: 1.52 - 0.2 * back.max(0.0),
+            most,
             landed: false,
             age: 0.0,
             fuse: dice.range(1.9, 4.2),
@@ -290,9 +305,7 @@ impl Topple {
             }
             let over = Quat::from_axis_angle(Vec3::Y.cross(self.way), self.tilt);
             let mut stance = pose.at(Transform::from_translation(self.at).with_rotation(over * self.turn), build);
-            // Whatever is lowest is what it lies on.
-            let lift = (around.floor)(self.at) - lowest(&stance, build);
-            stance.0.iter_mut().for_each(|place| place.translation.y += lift);
+            lay(&mut stance, build, (around.floor)(self.at), smooth(self.tilt / self.most));
             stance
         };
         self.puff -= seconds;
@@ -459,7 +472,6 @@ impl Flung {
 mod tests {
     use super::super::{Gait, blocks};
     use super::*;
-    use mech_sim::TroopKind;
 
     fn falls(count: u32, weightless: bool, mut check: impl FnMut(&Fall, &Stance, &Build, f32)) -> [u32; 3] {
         let ground = |at: Vec3| (at.y < 0.0).then_some((Vec3::Y, -at.y));
@@ -491,10 +503,15 @@ mod tests {
     #[test]
     fn all_three_ways_come_up_and_end_on_the_ground() {
         let kinds = falls(120, false, |fall, stance, build, age| {
-            let low = lowest(stance, build);
+            let pieces = stance.0.iter().zip(&build.boxes);
+            let low = pieces.filter_map(|(place, bounds)| Some(lowest(place, (*bounds)?))).fold(f32::MAX, f32::min);
             assert!(low.is_finite() && low > -1.6, "{low} m at {age} s");
             assert!(stance.0.iter().all(|place| place.translation.length() < 400.0));
             // Nothing is left hanging in the air.
+            if let (Fall::Topple(topple), true) = (fall, age > 2.5) {
+                let high = stance.0[slot::HULL].translation.y;
+                assert!(topple.landed && high < 4.2, "its hips are still {high} m up");
+            }
             if let (Fall::Burst(burst), true) = (fall, age > 7.0) {
                 for piece in &burst.pieces {
                     let high = piece.middle.y - piece.height();

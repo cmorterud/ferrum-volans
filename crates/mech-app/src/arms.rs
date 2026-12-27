@@ -399,15 +399,20 @@ fn build(mut commands: Commands) {
             });
         }
     });
-    let word = Node { display: Display::None, ..line(142.0, 9.0) };
-    commands.spawn((Piece::Word, word)).with_children(|word| {
-        word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
-            Piece::WordKey,
-            Text::default(),
-            TextFont { font_size: FontSize::Px(17.0), ..default() },
-            TextColor(DARK),
-        ));
-        word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+    // In a line of its own, because that is what gets put away with everything else, whatever this one does.
+    let word = Node { display: Display::None, column_gap: px(9), align_items: AlignItems::Center, ..default() };
+    let mut row = commands.spawn(line(142.0, 9.0));
+    row.with_children(|row| {
+        let mut word = row.spawn((Piece::Word, word));
+        word.with_children(|word| {
+            word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
+                Piece::WordKey,
+                Text::default(),
+                TextFont { font_size: FontSize::Px(17.0), ..default() },
+                TextColor(DARK),
+            ));
+            word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+        });
     });
 }
 

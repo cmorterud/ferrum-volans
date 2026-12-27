@@ -219,7 +219,7 @@ fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Liftoff => Briefing {
             name: "Liftoff",
-            about: "The Bellwether has to get to orbit, and an army has come to keep it on the ground. Hold the pad until its engines light, get on, and fight on its decks all the way up while the boosters fall away under you. Then break the ship that blocks the way.",
+            about: "The Bellwether has to get to orbit, and an army has come to keep it on the ground. Hold the pad until it lifts off. It leaves without you, so catch it on your afterburner, and fight on its decks all the way up while the boosters fall away under you. Then break the ship that blocks the way.",
         },
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",

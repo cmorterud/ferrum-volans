@@ -141,7 +141,7 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
 fn support(ground: &Ground, at: Vec2Fp, reach: Fp) -> (Fp, Option<usize>) {
     let tops =
         ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
-    let floor = (ground.arena.floor, None);
+    let floor = (ground.floor, None);
     let deck = ground.deck.as_ref().and_then(|deck| deck_top(deck, at, reach, ground.size.radius)).map(|top| (top, None));
     tops.map(|(solid, prop)| (solid.max.y, prop))
         .chain([floor])

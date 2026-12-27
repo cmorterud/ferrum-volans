@@ -166,8 +166,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Moorings => Showing {
             name: "The Moorings",
             about: "The foot of the cable to orbit, on the last evening that anybody holds it.",
-            from: Vec3::new(330.0, 34.0, 420.0),
-            to: Vec3::new(-60.0, 170.0, -200.0),
+            from: Vec3::new(-150.0, 20.0, 460.0),
+            to: Vec3::new(-34.0, 236.0, 0.0),
             picture: include_bytes!("../../assets/places/moorings.jpg"),
             card: include_bytes!("../../assets/places/moorings-card.jpg"),
         },

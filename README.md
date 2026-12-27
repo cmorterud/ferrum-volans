@@ -842,6 +842,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
+- Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
+  long it lasts, whether the player flies on, and where the camera is at every second of it. `cue` there names the missions
+  that have some. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
+  player, and Enter ends it, or Space if they have their hands off. Look at one with `--mission aftershock --autotest 7 --shots
+  FOLDER --every 12 --only-shots`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to

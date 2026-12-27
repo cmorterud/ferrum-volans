@@ -32,6 +32,8 @@ const NEXT: f32 = 0.035;
 const LIGHTS: f32 = 16.0;
 /// How high a line of the settings is.
 const LINE: f32 = 39.0;
+/// How high all the lines of the settings are together. The more there are, the closer they stand.
+const LINES: f32 = 528.0;
 /// The plate of a kind of fight.
 const FIGHT: f32 = 200.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
@@ -615,11 +617,12 @@ fn what_it_does(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sh
 fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     page.spawn((words("SETTINGS", BONE, 0.0), letters.name(84.0)));
     page.spawn(column(22.0)).with_children(|low| {
-        low.spawn(column(3.0)).with_children(|list| {
+        low.spawn(column(2.0)).with_children(|list| {
+            let high = (LINES / (settings::ALL.len() + 1) as f32 - 2.0).min(LINE);
             for (index, ((_, name), reading)) in settings::ALL.iter().zip(&shows.settings).enumerate() {
-                setting(list, letters, index, name, reading, 0.05 + index as f32 * 0.02);
+                setting(list, letters, (index, high), name, reading, 0.05 + index as f32 * 0.02);
             }
-            way_to_keys(list, letters, settings::ALL.len(), 0.28);
+            way_to_keys(list, letters, (settings::ALL.len(), high), 0.28);
             list.spawn(Node { height: px(6), ..default() });
             row_of_words(list, letters, settings::ALL.len() + 1, "Back", 0.3);
         });
@@ -628,11 +631,11 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
 }
 
 /// The line that leads to the page with the keys.
-fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, after: f32) {
+fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, (index, high): (usize, f32), after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
         width: px(640),
-        height: px(LINE),
+        height: px(high),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
         ..default()
@@ -732,11 +735,18 @@ fn line_of_keys(
     );
 }
 
-fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, reading: &Reading, after: f32) {
+fn setting(
+    list: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    (index, high): (usize, f32),
+    name: &str,
+    reading: &Reading,
+    after: f32,
+) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
         width: px(640),
-        height: px(LINE),
+        height: px(high),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
         ..default()

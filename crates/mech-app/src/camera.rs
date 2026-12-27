@@ -56,6 +56,8 @@ const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
+/// How much further off than usual it is when the mech hangs head down under what its blade is in.
+const OFF_A_WALL: f32 = 13.0;
 /// `CLOSE_UP` in a duel of blades between walls, where the wind makes everybody take cover, on a rocket and under a fortress: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
 /// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
@@ -80,6 +82,8 @@ pub struct ChaseCamera;
 pub struct Chase {
     /// How far the mech has pulled away from where the camera thinks it is.
     lag: Vec3,
+    /// Which way it is up from the mech: away from the wall that a blade is dragged through.
+    off: Vec3,
     /// How far it has been pulled away for a while, which the camera starts to make up for.
     held: Vec3,
     last: Vec3,
@@ -461,7 +465,15 @@ pub fn follow(
     let camera_back = view.camera_back * (1.0 - GRAPPLE_BACK * grapple);
     let camera_side = view.camera_side + GRAPPLE_SIDE * grapple;
     // Whoever flies close under something would have the camera in it, or right in their neck.
-    let hangs = sim.in_space() && blocked(&sim, &wrecks, chest, shown.position + Vec3::Y * (camera_up + CLEAR));
+    let wall = halyard::out_of_the_wall(&sim.world, PLAYER);
+    if chase.off == Vec3::ZERO {
+        chase.off = Vec3::Y;
+    }
+    chase.off = chase.off.lerp(wall.unwrap_or(Vec3::Y), ease(if wall.is_some() { 7.0 } else { 4.0 }));
+    let off = chase.off;
+    // As high over its middle as it is over its feet otherwise, and out of the fire.
+    let camera_up = camera_up + OFF_A_WALL * (1.0 - off.y).max(0.0) / 2.0;
+    let hangs = sim.in_space() && blocked(&sim, &wrecks, chest, shown.position + off * (camera_up + CLEAR));
     chase.under += (f32::from(u8::from(hangs)) - chase.under) * ease(if hangs { 14.0 } else { 3.0 });
     let lower = |up: f32| up + (UNDER - up).min(0.0) * chase.under;
     let (close_up, camera_up) = (lower(close_up), lower(camera_up));
@@ -469,7 +481,7 @@ pub fn follow(
     let place = |share: f32| {
         let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
-            + Vec3::Y * (up + chase.dip)
+            + off * (up + chase.dip)
             + look * Vec3::new(camera_side + past.x, past.y, camera_back + kick) * share;
         // Up and back, to look down on a move that is being decided on.
         at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;

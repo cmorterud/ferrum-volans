@@ -14,7 +14,9 @@ struct Rend {
     // How long the line is and how far the strip goes to each side of it, in metres. z is half the width of the cut and
     // w its depth.
     size: vec4<f32>,
-    // Seconds since each of its 64 parts was cut, and less than 0 for one that wasn't.
+    // x is 1 if the line can be seen where it isn't cut yet, and y is the side that it bends to at its end, or 0.
+    line: vec4<f32>,
+    // Seconds since each of its 64 parts was cut, less than 0 for one that wasn't, and far less for one that is gone.
     cut: array<vec4<f32>, 16>,
 }
 
@@ -44,13 +46,13 @@ fn age(along: f32) -> f32 {
     let a = part(i);
     let b = part(i + 1);
     if a < 0.0 && b < 0.0 {
-        return -1.0;
+        return max(a, b);
     }
     let f = fract(x);
     if a < 0.0 || b < 0.0 {
         // Half way into the part that is still whole.
         let into = select(f, 1.0 - f, a < 0.0);
-        return select(max(a, b), -1.0, into > 0.5);
+        return select(max(a, b), min(a, b), into > 0.5);
     }
     return mix(a, b, f);
 }
@@ -87,7 +89,8 @@ fn vertex(v: Vertex) -> Cut {
     let far = clamp((off - edge) / max(rend.size.y - edge, 1.0), 0.0, 1.0);
     let ragged = 0.4 + 1.3 * grain(at * vec2(0.021, 0.09) + 0.3).g;
     var high = (1.0 - far) * (1.0 - far) * 3.4 * ragged - far * 1.6;
-    high = select(-3.0, mix(0.2, high, smoothstep(0.0, 0.5, old)), old >= 0.0);
+    let whole = select(-3.0, 0.35, rend.line.x > 0.5 && old > -2.0);
+    high = select(whole, mix(0.2, high, smoothstep(0.0, 0.5, old)), old >= 0.0);
     let p = to_world * vec4(vert.position + vert.normal * high, 1.0);
     var out: Cut;
     out.world = p.xyz;
@@ -107,11 +110,41 @@ fn heat(t: f32) -> vec3<f32> {
     return red + orange + white;
 }
 
+// The line before it is cut: a conduit with lamps in it that run to where it goes, and arrows before a bend.
+fn conduit(at: vec2<f32>, pixel: f32) -> vec4<f32> {
+    let off = abs(at.y);
+    let soft = max(pixel * 0.7, 0.05);
+    // They run toward the neck.
+    let wave = fract((at.x - globals.time * 170.0) / 260.0);
+    let runs = 0.25 + 1.5 * wave * wave * wave;
+    let dash = 1.0 - smoothstep(2.6 - soft, 2.6 + soft, abs(fract(at.x / 12.0) * 12.0 - 6.0));
+    let lamp = dash * (1.0 - smoothstep(0.7 - soft, 0.7 + soft, off)) * runs;
+    let frame = 1.0 - smoothstep(1.7 - soft, 1.7 + soft, off);
+    var arrow = 0.0;
+    let left = rend.size.x - at.x;
+    if rend.line.y != 0.0 && left < 260.0 {
+        let along = abs(fract(left / 26.0) * 26.0 - 13.0);
+        let tip = at.y * rend.line.y - 11.0 + along;
+        arrow = (1.0 - smoothstep(1.5 - soft, 1.5 + soft, abs(tip))) * (1.0 - smoothstep(10.0, 11.0, along));
+        arrow *= 0.35 + 1.3 * step(0.5, fract(globals.time * 2.2 + left / 104.0));
+    }
+    let light = lamp * vec3(1.6, 5.2, 7.5) + arrow * vec3(8.5, 3.6, 0.6);
+    let shown = max(frame, arrow);
+    return vec4(vec3(0.012, 0.014, 0.018) + light, shown);
+}
+
 @fragment
 fn fragment(in: Cut) -> @location(0) vec4<f32> {
     let old = age(in.at.x);
     if old < 0.0 {
-        discard;
+        if rend.line.x < 0.5 || old < -2.0 {
+            discard;
+        }
+        let there = conduit(in.at, 1.4 * length(view.world_position - in.world) / view.viewport.w);
+        if there.a < 0.5 {
+            discard;
+        }
+        return vec4(there.rgb, 1.0);
     }
     let to_eye = view.world_position - in.world;
     let far = length(to_eye);

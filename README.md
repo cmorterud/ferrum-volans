@@ -809,6 +809,13 @@ NVIDIA T4 (`tools/gpu-runner/README.md`). `gh workflow run mac-profile.yml` does
 Mac, for main, or for a branch with `--ref`. Leave that until after the merge if you can: GitHub runs five Macs at a time
 for us, and every pull request needs one to be merged.
 
+A Linux computer without a graphics card can still tell what a frame costs the processor. `scripts/processor_time.sh` runs
+one build or several by turns with a driver that draws nothing, in any fight or mission:
+
+```bash
+scripts/processor_time.sh ../main/target/release/mech-app target/release/mech-app -- 30 --mission landfall
+```
+
 ## How it is put together
 
 | Path | What it holds |

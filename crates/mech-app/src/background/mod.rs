@@ -75,16 +75,24 @@ pub struct Scene {
     pub group: Group,
     /// For a place that moves, or a front that comes closer. It is told how far the next tick has come, from 0 to 1.
     pub drive: Option<fn(&Sim, f32) -> Drive>,
+    /// It goes by where somebody could get to, though nobody has a reason to.
+    #[cfg_attr(not(test), allow(dead_code, reason = "the tests ask"))]
+    pub nearby: bool,
 }
 
 impl Scene {
     pub fn new(when: When, group: Group) -> Self {
-        Self { when, group, drive: None }
+        Self { when, group, drive: None, nearby: false }
     }
 
     #[allow(dead_code, reason = "for missions in places that move")]
     pub fn driven(self, drive: fn(&Sim, f32) -> Drive) -> Self {
         Self { drive: Some(drive), ..self }
+    }
+
+    /// For places far larger than the fight in them. The tests don't look at it then, so whoever says this has to.
+    pub fn nearby(self) -> Self {
+        Self { nearby: true, ..self }
     }
 }
 
@@ -232,7 +240,9 @@ mod tests {
             let wide = if place == Place::Cape { 1_320.0 } else { half };
             // Where nobody can stand on it, whatever is behind a building or in a street far off may be there.
             let starts: Vec<Vec3> = arena.spawns.iter().map(|(at, _)| vec3(*at)).collect();
-            for (index, scene) in scenes(place, fight).iter().enumerate().filter(|(_, scene)| scene.drive.is_none()) {
+            for (index, scene) in
+                scenes(place, fight).iter().enumerate().filter(|(_, scene)| scene.drive.is_none() && !scene.nearby)
+            {
                 for at in background::reaches(&scene.group) {
                     let inside = at.x.abs() < wide && at.z.abs() < half && at.y > -5.0 && at.y < high;
                     assert!(!inside, "scene {index} of {} in the {} comes to {at}", fight.name(), place.name());

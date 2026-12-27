@@ -116,7 +116,7 @@ fn hot(lamp: bool) -> Vec3 {
 }
 
 /// Places along a line, close together where it goes by the eye.
-fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
+pub(crate) fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
     const STEPS: [f32; 19] = [
         -9_000.0, -3_600.0, -1_500.0, -640.0, -280.0, -130.0, -62.0, -28.0, -10.0, 0.0, 10.0, 28.0, 62.0, 130.0, 280.0, 640.0,
         1_500.0, 3_600.0, 9_000.0,
@@ -129,7 +129,7 @@ fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
 }
 
 /// A band that is never thinner on the screen than `least`, as a share of how far off it is.
-fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glow: &mut Quads) {
+pub(crate) fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glow: &mut Quads) {
     let points: Vec<_> = line
         .iter()
         .map(|at| {

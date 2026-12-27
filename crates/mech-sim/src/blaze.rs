@@ -185,9 +185,18 @@ impl World {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
     }
 
-    /// Whether one rival is all that there is to this mission, or what it comes down to.
+    /// Whether one rival is all that there is to this mission, or what it comes down to for now.
     pub(crate) fn is_a_duel(&self) -> bool {
-        self.blades_only() || self.rend().is_some_and(|rend| rend.parted.is_some()) || self.duels_on_the_cliff()
+        let guarded = || {
+            self.mission
+                .as_ref()
+                .and_then(|mission| mission.goal())
+                .is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
+        };
+        self.blades_only()
+            || self.rend().is_some_and(|rend| rend.parted.is_some())
+            || self.duels_on_the_cliff()
+            || self.giant.is_some() && guarded()
     }
 
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.

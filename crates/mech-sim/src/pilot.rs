@@ -4,6 +4,7 @@
 use crate::blade::Stance;
 use crate::bot::Bot;
 use crate::fixtures::FixtureKind;
+use crate::giant::{Giant, from_under};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, forward, look};
@@ -11,6 +12,7 @@ use crate::mission::{MissionKind, Objective};
 use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
+use crate::props::PropKind;
 use crate::rend::{Drag, next_leg};
 use crate::storm::steer;
 use crate::tell::tell_of;
@@ -321,7 +323,7 @@ impl Pilot {
                 let here = giant.frame.own(feet);
                 let to = if let Some(out) = from_under(here) {
                     out
-                } else if own.y > 10 && here.x * own.x < 0 && here.x.abs() < 100 {
+                } else if own.y > 10 && (here.x < 0) != (own.x < 0) && here.x.abs() < 100 {
                     // On the other side of the keep: over its top.
                     let to = if here.y < 138 { here } else { own + off };
                     Vec3Fp { y: fp_int(146), ..to }
@@ -330,7 +332,7 @@ impl Pilot {
                 };
                 (giant.frame.place(to), lock.muzzle())
             }
-            2 => {
+            3 => {
                 let (hatch, here) = (giant.openings()[0], giant.frame.own(feet));
                 let to = if (hatch - feet).flat().length() < 14 {
                     giant.frame.place(Vec3Fp::ints(0, -115, -90))
@@ -341,7 +343,7 @@ impl Pilot {
                 };
                 (to, hatch)
             }
-            3 => {
+            4 => {
                 let Some(furnace) = nearest(FixtureKind::Furnace) else { return Input::default() };
                 // Round it, against the way it turns.
                 let own = giant.frame.own(feet) - giant.frame.own(furnace.position);
@@ -371,6 +373,9 @@ impl Pilot {
                 }
             }
         };
+        // Away from its great beam: behind the nearest tower if that is near, or else across the way that it comes.
+        let hunted = giant.maw.is_out() && mission.goal == 0 && !self.stubborn;
+        let to = if hunted { self.shelter(world, giant) } else { to };
         // Out from under a shoe before anything else.
         let shoe = giant.spars.iter().find(|spar| {
             spar.broke.is_none() && spar.swing > 0 && spar.swing < 110 && (spar.to - feet).flat().length() < 62 && feet.y < 100
@@ -390,13 +395,13 @@ impl Pilot {
         let (move_right, move_forward) = (stick(push.dot(Vec2Fp::new(-ahead.z, ahead.x))), stick(push.dot(ahead)));
         let mut buttons = Buttons::default();
         // What it shoots at is what it sees.
-        if mission.goal != 2 && mission.goal != 4 && world.in_sight(mech.middle(), look_at) && way.length() < 420 {
+        if mission.goal != 3 && mission.goal != 5 && world.in_sight(mech.middle(), look_at) && way.length() < 420 {
             buttons = buttons.with(Buttons::RIGHT_HAND).with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
         }
         // Most guns glow first, so what counts is whether the plates have left a gap by the time they go off.
         let rig = world.rig(0);
         let tells = |hand: Slot| Some((hand, tell_of(mech.loadout.weapon(hand), &rig.weapons[hand.mount()])?.windup));
-        for (hand, gathers) in [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(tells).filter(|_| mission.goal == 3) {
+        for (hand, gathers) in [Slot::RightHand, Slot::LeftHand].into_iter().filter_map(tells).filter(|_| mission.goal == 4) {
             let (from, turned) = (mech.middle() + mech.velocity.scaled(gathers), giant.spins * i32::from(ticks(gathers)));
             buttons = buttons.without(hand.button());
             if giant.turned_on(turned).first_touch(from, look_at - from).is_none() {
@@ -422,10 +427,34 @@ impl Pilot {
                 buttons = buttons.with(Buttons::QUICK_BOOST);
             }
         }
+        if hunted && giant.maw.burns() && (giant.maw.spot - feet).flat().length() < 70 && world.tick % 24 < 3 {
+            buttons = buttons.with(Buttons::QUICK_BOOST);
+        }
         if up && !(mech.grounded && world.tick.is_multiple_of(4)) {
             buttons = buttons.with(Buttons::JUMP);
         }
         Input { move_right, move_forward, yaw: self.yaw, pitch: self.pitch, buttons }
+    }
+
+    /// Where to go while the main gun of the fortress is out.
+    fn shelter(&self, world: &World, giant: &Giant) -> Vec3Fp {
+        let (feet, port) = (world.mechs[0].position, giant.port());
+        let towers = world.arena.props().iter().zip(&world.props);
+        let towers = towers.filter(|(prop, state)| prop.kind == PropKind::Tower && !state.broken);
+        // Right behind each, as the gun sees it.
+        let behind = towers.map(|(prop, _)| {
+            let middle = prop.solid.middle().flat();
+            let away = (middle - port.flat()).normalized();
+            Vec3Fp::ZERO.with_flat(middle + away.scaled(fp_int(62)))
+        });
+        let nearest = behind.min_by_key(|place| (*place - feet).flat().length());
+        if let Some(place) = nearest.filter(|place| (*place - feet).flat().length() < 260) {
+            return place;
+        }
+        let off = (feet - giant.maw.spot).flat().normalized();
+        let side = if self.seed.is_multiple_of(2) { Fp::ONE } else { Fp::NEG_ONE };
+        let way = off + Vec2Fp::new(-off.z, off.x).scaled(side);
+        feet + Vec3Fp::ZERO.with_flat(way.normalized().scaled(fp_int(80)))
     }
 
     fn cross(&mut self, world: &World) -> Input {
@@ -702,14 +731,6 @@ impl Pilot {
         }
         cost
     }
-}
-
-/// The way out from under the deck of the fortress that walks, for whoever fell off it: up beside it, between two of
-/// its spars. Seen from its deck.
-fn from_under(here: Vec3Fp) -> Option<Vec3Fp> {
-    let between = if here.z < 0 { -85 } else { 85 };
-    (here.y < -10 && here.x.abs() < 172 && here.z.abs() < 260)
-        .then(|| Vec3Fp::new(here.x.signum() * 182, fp_int(12), fp_int(between)))
 }
 
 /// The way out from under the hoops over the line on the arm's back: on through them to the neck.

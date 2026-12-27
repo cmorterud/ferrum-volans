@@ -223,7 +223,7 @@ fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",
-            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, climb it while it tries to shake you off, and drop in through the top. Put out its furnace, and get far away.",
+            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, and hide behind the towers when its main gun looks for you. Climb it while it tries to shake you off, throw Old Patience off the hatch, and drop in through the top. Put out its furnace, and get far away.",
         },
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",

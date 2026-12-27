@@ -6,7 +6,8 @@
 //!
 //! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
 //! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
-//! what one place leaves behind must not be taken for a part of the next.
+//! what one place leaves behind must not be taken for a part of the next. With `--flight NAME` as well only from that one to
+//! all others and back.
 //! With `--campaign` it only goes through the campaign's page, and with `--won NAME` through what comes after a mission or a
 //! hunt that was won.
 //! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
@@ -220,12 +221,13 @@ fn hangar() -> Vec<Step> {
 }
 
 /// From every fight to every other. Every third time it goes by the title, as a player does.
-fn fights() -> Vec<Step> {
+fn fights(only: Option<(Place, Fight)>) -> Vec<Step> {
     let duels = Place::ALL.map(|place| (place, Fight::Duel));
     let missions = MissionKind::ALL.map(|kind| (kind.place(), Fight::Mission(kind)));
     let all: Vec<_> = missions.into_iter().chain([(Place::Colony, Fight::BATTLE)]).chain(duels).collect();
     // There and back from each to all that come after it.
-    let pairs = all.iter().enumerate().flat_map(|(at, one)| all[at + 1..].iter().flat_map(move |other| [*one, *other]));
+    let pairs = all.iter().enumerate().flat_map(|(at, one)| all[at + 1..].iter().map(move |other| [*one, *other]));
+    let pairs = pairs.filter(|pair| only.is_none_or(|only| pair.contains(&only))).flatten();
     let mut steps = vec![Ready];
     for (count, (place, fight)) in pairs.enumerate() {
         steps.extend([Go(place, fight), Begun, Rest(0.6), Wreck, Rest(0.6), Page]);
@@ -272,7 +274,7 @@ pub fn plugin(app: &mut App) {
             None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(4)).collect(),
             None => steps(),
         };
-        let mut steps = if options.fights { fights() } else { steps }.into_iter();
+        let mut steps = if options.fights { fights(options.flight) } else { steps }.into_iter();
         app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
             .add_systems(First, pace)
             .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working).before(crate::mission::again));

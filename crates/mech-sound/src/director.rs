@@ -3,8 +3,8 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
-    LIGHT_SPLASHES, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning,
-    Vec3Fp, Weapon, World, WreckKind, candlemas,
+    LIGHT_SPLASHES, MAW_WARNS, MawPhase, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND, Troop,
+    TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -141,12 +141,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
 fn along(world: &World, unit: usize, ears: &Ears) -> Option<(Offset, f32)> {
     let kind = world.fixtures().get(unit.checked_sub(world.first_fixture())?)?.kind;
     let rays = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == unit);
-    let near = rays.map(|ray| {
-        let (from, to) = (ears.offset(ray.from), ears.offset(ray.to));
-        let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-        let share = (-dot(from, way) / far(&way).max(1.0)).clamp(0.0, 1.0);
-        [0, 1, 2].map(|axis| from[axis] + way[axis] * share)
-    });
+    let near = rays.map(|ray| nearest(ears.offset(ray.from), ears.offset(ray.to)));
     let near = near.min_by(|a, b| far(a).total_cmp(&far(b)))?;
     Some((near, if kind == FixtureKind::Lamp { 1.0 } else { 0.0 }))
 }
@@ -710,6 +705,26 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.2).pitch(0.4),
                 ]
             }
+            // Iron slams shut over the fire.
+            EventKind::FurnaceShuts => vec![
+                place(Sound::Crash).level(1.3).pitch(0.5),
+                place(Sound::BigBlast).level(1.1).pitch(0.6),
+                Play::here(Sound::Whistle).level(0.9).pitch(0.5),
+            ],
+            // Its jaws come apart, it breathes in, and then it burns. The hum that goes with that is in `levels`.
+            EventKind::MawOpens => vec![
+                Play::here(Sound::Whistle).level(0.8).pitch(0.24),
+                huge(ears, port(world), Sound::Vent).level(1.0).pitch(0.4),
+                huge(ears, port(world), Sound::SpinUp).level(0.9).pitch(0.3),
+            ],
+            EventKind::MawFires => {
+                vec![Play::here(Sound::Ray).level(1.4).pitch(0.42), Play::here(Sound::BigBlast).level(1.2).pitch(0.4)]
+            }
+            // The ground goes up behind it.
+            EventKind::MawCarves { at, .. } if world.tick.is_multiple_of(12) => {
+                vec![huge(ears, at, Sound::Blast).level(1.1).pitch(0.5), huge(ears, at, Sound::Rubble).level(0.8).pitch(0.5)]
+            }
+            EventKind::MawCarves { .. } => Vec::new(),
             EventKind::Groans => {
                 vec![Play::here(Sound::Whistle).level(0.7).pitch(0.3), Play::here(Sound::Crumple).level(1.1).pitch(0.27)]
             }
@@ -1111,6 +1126,9 @@ impl Director {
         if let Some((level, at)) = going.min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
+        if let Some((level, at)) = maw(world, ears) {
+            (levels.rays[1], levels.ray_at) = (level, at);
+        }
         levels.roar = roar(world, me, ears);
         // It takes the air in the last hall of the burning ship a while to get out.
         let torn = world.blaze().filter(|_| world.ship_goes().is_none()).map_or(0, |blaze| blaze.torn);
@@ -1136,6 +1154,28 @@ fn ship(world: &World, me: usize) -> ShipLevel {
         (1.0 - at[1] / float(LANE_REACH)).clamp(0.0, 1.0) * (1.0 - beside / 25.0).max(0.0)
     };
     ShipLevel { drive: f32::from(u8::from(!lanes.is_empty())), track: lanes.iter().map(track).fold(0.0, f32::max) }
+}
+
+/// The main gun of the fortress that walks: where its beam leaves it, and what that does and where it comes nearest.
+fn port(world: &World) -> Vec3Fp {
+    world.giant.as_ref().map_or(Vec3Fp::ZERO, |giant| giant.port())
+}
+
+fn maw(world: &World, ears: &Ears) -> Option<(RayLevel, Offset)> {
+    let maw = &world.giant.as_ref()?.maw;
+    let level = match maw.phase {
+        MawPhase::Warns(left) => RayLevel { charge: 1.0 - 0.9 * f32::from(left) / f32::from(MAW_WARNS), burn: 0.0 },
+        MawPhase::Burns(_) => RayLevel { charge: 0.0, burn: 1.0 },
+        _ => return None,
+    };
+    Some((level, nearest(ears.offset(port(world)), ears.offset(maw.ends)).map(|part| part * 0.45)))
+}
+
+/// Where a line comes nearest to the ears.
+fn nearest(from: Offset, to: Offset) -> Offset {
+    let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let share = (-dot(from, way) / far(&way).max(1.0)).clamp(0.0, 1.0);
+    [0, 1, 2].map(|axis| from[axis] + way[axis] * share)
 }
 
 /// What a mech's beam cannon is doing, if it carries one.

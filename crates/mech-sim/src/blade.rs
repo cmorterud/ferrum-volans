@@ -551,7 +551,7 @@ impl World {
             let away = -contact.normalized();
             let at = edge_of(&unit, unit.middle() - Vec3Fp::ZERO.with_flat(away));
             self.mechs[index].blade.cut.push(victim as u8);
-            let damage = mul(damage, self.eased(index, victim, contact));
+            let damage = self.takes_a_stroke(victim).unwrap_or(mul(damage, self.eased(index, victim, contact)));
             self.spoil(victim);
             // It is the way of the blade that throws them, more than where they stand.
             let thrown = if strike == Strike::Lunge { facing } else { away };

@@ -601,13 +601,17 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
   way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 - **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each
-  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them. Every step
-  sends a ring over the ground: be in the air when it gets to you, and never be under a foot. A leg that breaks goes over like a
-  tree, on whatever is beside it. Then the hull comes down on its keel, still crawling. Climb it and break the three locks on its
-  decks. When its lamps blink it is about to heave, and whoever isn't in the air then is thrown off. Drop in through the top. The
-  furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
-  under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
-  the mission is lost.
+  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them: one full volley
+  does it, or one stroke of the firebrand. Every step sends a ring over the ground: be in the air when it gets to you, and never be
+  under a foot. A leg that breaks goes over like a tree, on whatever is beside it. Then the fortress stops, shuts its joints, and
+  opens its main gun on you. The beam comes down beside you and burns a trench through the town to where you are. A tower holds it up
+  until it falls, a dash across its way leaves it behind, and it can't point under its own hull. At the third leg the hull
+  comes down on its keel, still crawling. Climb it and break the three locks on its decks. When its lamps blink it is about to
+  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch: bring them to half
+  their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
+  comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
+  volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
+  city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.
 - **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. You
   come in at full speed with the firebrand out, and the blade goes into the hull by itself and stays there while you dash or
   burn: it cuts a trench that glows behind you, and puts out the guns beside it. The lit line on the hull shows where it goes:
@@ -927,7 +931,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   hunt on the campaign's page, and with `--won blowout` or `--won hunt-hush` it wins that one and shows what comes after.
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
-  can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+  can't cope with. Without a graphics card it takes some hours, best with `--no-window 480x270`; `--flight NAME` beside it
+  leaves only the ways from that fight to all others and back.
 - Life far from the fight is data: `mech-app/src/background/` has it for each arena, and a mission has its own as `background`
   in its `Show`. A `Scene` says from which goal until which it goes on, and has `Traffic` (ships, trucks, trains, columns of
   mechs along a way), `War` (two far-off sides that trade fire) and `Lights` (which go out one after the other when it ends).
@@ -1028,12 +1033,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
   `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
-  each heave does; `places/outskirts.rs` has its blocks as seen from the middle of its main deck, and the town. A mech near its
+  each heave does; `maw.rs` beside it has its main gun, and `places/outskirts.rs` its blocks as seen from the middle of its main deck, and the town. A mech near its
   hull moves in the hull's frame, so its decks are like any others. `mech-app/src/ostinato.rs` tells
-  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, and raises its dust and smoke. The blast it ends in is
+  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, raises its dust and smoke, and has the moments that the camera shows by itself; `maw.rs` there draws
+  the gun's beam and what that does to the town. The blast it ends in is
   `mech-art/src/places/fireball.rs`: solid skins with holes and not see-through clouds, so the largest of them covers the screen
   about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
-  `SET="ankle_armor=3000 heave_damage=100"` in front.
+  `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
   another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also

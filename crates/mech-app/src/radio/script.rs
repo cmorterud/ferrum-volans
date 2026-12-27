@@ -96,12 +96,10 @@ pub mod aftershock {
     ];
     pub const FIRST_LEG: &[Line] = &[registrar("It felt that.")];
     /// It stops for the player.
-    #[allow(dead_code, reason = "the mission is being rebuilt, and this is for its new turn")]
     pub const IT_TURNS: &[Line] = &[registrar("It's turning round. I think you have been noticed.")];
     pub const LAST_LEG: &[Line] = &[registrar("One more leg and it can't walk any further.")];
     pub const ON_TOP: &[Line] = &[rival(PATIENCE, "Up here already? Sit down, young one. Nobody is going anywhere.")];
     pub const THE_HATCH: &[Line] = &[rival(PATIENCE, "I have kept this door for thirty years. Knock properly.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nobody holds the hatch yet")]
     pub const PATIENCE_BEATEN: &[Line] =
         &[rival(PATIENCE, "Well. That was worth waiting for."), registrar("Old Patience, stood down. One line through.")];
     pub const FURNACE: &[Line] = &[registrar("That is its heart. The crew left when you got in. I counted them.")];

@@ -63,6 +63,7 @@ mod ostinato;
 mod cuts;
 mod loading;
 mod look;
+mod maw;
 mod menu;
 mod mission;
 mod nerve;
@@ -490,7 +491,7 @@ fn main() -> AppExit {
                     outrush::plugin,
                     liftoff::plugin,
                     abroad::plugin,
-                    ostinato::plugin,
+                    (ostinato::plugin, maw::plugin),
                     halyard::plugin,
                 ),
             ),

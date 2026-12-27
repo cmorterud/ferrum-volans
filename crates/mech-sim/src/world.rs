@@ -605,7 +605,7 @@ impl World {
         self.mind_landmarks();
         self.slow_the_rival();
         let shut_in = self.shut_in(inputs);
-        let (steers, inputs) = (inputs[0], shut_in.as_deref().unwrap_or(inputs));
+        let (steers, inputs) = (inputs.first().copied(), shut_in.as_deref().unwrap_or(inputs));
         let ordered = self.hold_to_it(inputs);
         let (raw, inputs) = (inputs, ordered.as_ref().map_or(inputs, |(own, _)| own));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
@@ -684,7 +684,7 @@ impl World {
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
-        if shut_in.is_some() {
+        if let Some(steers) = steers.filter(|_| shut_in.is_some()) {
             self.ride_down(steers);
         }
         self.forget_presses(raw);

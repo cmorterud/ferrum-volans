@@ -1380,6 +1380,9 @@ fn pose(
         }
         toward(&mut act.drags.1, if stands.is_some() { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);
         let turn = turn.slerp(act.drags.0, act.drags.1);
+        if let Some(swing) = rip::swings(&sim.world, *index, turn, fixed.overstep_fraction()) {
+            act.drive.swing = swing;
+        }
         if let Some(swing) = finish.swing(*index, turn) {
             act.drive.swing = swing;
         }

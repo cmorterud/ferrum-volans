@@ -588,7 +588,7 @@ pub fn plugin(app: &mut App) {
         (tuning.grab_on, tuning.joust_rest) = (mech_sim::Fp::ONE, mech_sim::Fp::ZERO);
         (tuning.joust_bot, tuning.normal_jousts, tuning.easy_jousts) = (always, always, always);
     }
-    tuning.topple_on = grab::switch(options.topples || !options.as_new());
+    tuning.topple_on = grab::switch(options.topples || options.bursts || !options.as_new());
     if options.topples {
         let always = mech_sim::fp_int(100);
         (tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (always, always, always);

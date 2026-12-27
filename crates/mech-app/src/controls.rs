@@ -76,6 +76,8 @@ pub struct Controls {
     grabs: bool,
     /// For a run with `--hews`.
     hews: Option<(u32, mech_sim::Vec3Fp)>,
+    /// For a run with `--bursts`.
+    bursts: bool,
     /// Plays for the player once a scripted run is through its script.
     stand_in: Option<Bot>,
     /// The same in a mission.
@@ -154,6 +156,8 @@ impl Controls {
         if self.scripted {
             let input = if let Some(on) = &mut self.wrecks {
                 if world.topples() { autotest::topple(world, on) } else { autotest::wreck(world, on) }
+            } else if self.bursts {
+                autotest::burst(world)
             } else if let Some(watches) = &mut self.hews {
                 if world.topples() { autotest::cleave(world) } else { autotest::hew(world, watches) }
             } else if let Some(mission) = &world.mission {
@@ -206,8 +210,10 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let scripted = options.scripted();
     let wrecks = options.breaks.then(default);
+    let bursts = options.bursts;
     let controls = Controls {
         wrecks,
+        bursts,
         hews: options.hews.then(default),
         grabs: options.grab || options.joust,
         ..Controls::new(scripted, options.blades)

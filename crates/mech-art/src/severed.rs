@@ -971,18 +971,35 @@ pub struct Standing<'w, 's> {
     models: Query<
         'w,
         's,
-        (Entity, &'static Mesh3d, &'static Transform, Option<&'static MeshMaterial3d<ColonyMaterial>>),
-        (Without<Rehearsal>, Or<(With<MeshMaterial3d<ColonyMaterial>>, With<Caster>)>),
+        (
+            Entity,
+            &'static Mesh3d,
+            &'static Transform,
+            Option<&'static MeshMaterial3d<ColonyMaterial>>,
+            Option<&'static MeshMaterial3d<FrostMaterial>>,
+        ),
+        (Without<Rehearsal>, Or<(With<MeshMaterial3d<ColonyMaterial>>, With<MeshMaterial3d<FrostMaterial>>, With<Caster>)>),
     >,
     paints: Res<'w, Assets<ColonyMaterial>>,
+}
+
+impl Breakable {
+    /// Whether it is one of the ice's own blocks.
+    pub(crate) fn is_ice(&self) -> bool {
+        matches!(self.drawn.first(), Some(Drawn { paint: Paint::Frost(_), .. }))
+    }
 }
 
 impl Standing<'_, '_> {
     /// The building whose models all stand at this place, which is the middle of its foot.
     pub fn at(&self, foot: Vec3) -> Option<Breakable> {
-        let own: Vec<_> = self.models.iter().filter(|(_, _, place, _)| place.translation.distance_squared(foot) < 0.01).collect();
+        let own: Vec<_> =
+            self.models.iter().filter(|(_, _, place, ..)| place.translation.distance_squared(foot) < 0.01).collect();
         let place = *own.first()?.2;
-        let drawn = own.iter().filter_map(|(_, mesh, _, paint)| {
+        let drawn = own.iter().filter_map(|(_, mesh, _, paint, frost)| {
+            if let Some(frost) = frost {
+                return Some(Drawn { mesh: mesh.0.clone(), paint: Paint::Frost(frost.0.clone()), solid: true, tag: 0 });
+            }
             let paint = &(*paint)?.0;
             let solid = self.paints.get(paint).is_none_or(|paint| paint.base.alpha_mode == AlphaMode::Opaque);
             Some(Drawn { mesh: mesh.0.clone(), paint: Paint::Colony(paint.clone()), solid, tag: 0 })

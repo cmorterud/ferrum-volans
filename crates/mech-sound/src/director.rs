@@ -2,7 +2,7 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
+    Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
     LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND,
     Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
@@ -868,6 +868,20 @@ impl Director {
                     huge(ears, at, Sound::Crumple).level(1.5).pitch(0.24),
                     huge(ears, at, Sound::Rubble).level(1.0).pitch(0.4),
                 ]
+            }
+            // Through the wall and out of it, as fast as that is.
+            EventKind::BurstIn { at, .. } => {
+                vec![huge(ears, at, Sound::Sever).level(1.3).pitch(0.9), huge(ears, at, Sound::Crash).level(1.1).pitch(0.62)]
+            }
+            EventKind::BurstOut { at, .. } => vec![
+                huge(ears, at, Sound::BigBlast).level(1.0).pitch(0.7),
+                huge(ears, at, Sound::Crumple).level(1.2).pitch(0.5),
+                huge(ears, at, Sound::Rubble).level(1.2).pitch(0.6),
+            ],
+            // What only slips grinds, and stops.
+            EventKind::LandmarkFell { landmark } if world.arena.landmarks[landmark].fate == Fate::Slips => {
+                let at = world.lies(landmark);
+                vec![huge(ears, at, Sound::Crash).level(0.7).pitch(0.34), huge(ears, at, Sound::Rubble).level(0.7).pitch(0.42)]
             }
             EventKind::LandmarkFell { landmark } => {
                 let at = world.lies(landmark);

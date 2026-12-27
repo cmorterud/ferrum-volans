@@ -552,6 +552,15 @@ pub enum EventKind {
     LandmarkFell {
         landmark: usize,
     },
+    /// This mech went into a building here with its blade first, and came out of it again.
+    BurstIn {
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    BurstOut {
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
     /// It has landed, and crushed what was under it.
     WallFell {
         block: Solid,
@@ -681,9 +690,11 @@ impl World {
         };
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let grabs = self.before_grabs(inputs);
+        self.begin_bursts();
         self.walk_on();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
+        let through: Vec<Vec<Solid>> = (0..self.mechs.len()).map(|index| self.lets_through(index)).collect();
         let nearer = self.comes_nearer().zip(self.heart());
         let sunk = self.sunk_ground();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
@@ -717,6 +728,7 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
+                ground.through = &through[index];
                 ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
@@ -765,6 +777,7 @@ impl World {
         if let Some(steers) = steers.filter(|_| shut_in.is_some()) {
             self.ride_down(steers);
         }
+        self.finish_bursts();
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));

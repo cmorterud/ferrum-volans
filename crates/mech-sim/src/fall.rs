@@ -71,6 +71,8 @@ impl Fall {
 /// A burning piece of the ship that falls beside its head.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
+    /// The same for one piece all the time that it is about, and less than there are of them.
+    pub id: usize,
     pub at: Vec3Fp,
     /// Half its size.
     pub radius: Fp,
@@ -85,9 +87,10 @@ pub(crate) const SLOWER: u32 = 10 * 60;
 const CROSSES: u32 = 250;
 const SETS_OUT: i32 = 980;
 
-/// The fire that rolls through the ship: where it begins, after so many ticks. How fast it is, and how fast when it has
+/// The fire that rolls through the ship: where it begins, after so many ticks, and how far behind somebody who is still
+/// at the stern by then. How fast it is, and how fast when it has
 /// fallen this far behind, in metres a tick. How far it falls back when it has caught somebody.
-const ROLLS: (i32, u32) = (5_350, 210);
+const ROLLS: (Fp, u32, Fp) = (fp_int(5_350), 210, fp_int(270));
 const ROLLING: (Fp, Fp, Fp) = (Fp::lit("3.3"), Fp::lit("6.4"), fp_int(700));
 const FALLS_BACK: Fp = fp_int(430);
 
@@ -255,10 +258,10 @@ impl World {
             return;
         }
         let at = self.mechs[0].position.z;
-        let (begins, waits) = ROLLS;
+        let (begins, waits, behind) = ROLLS;
         let front = match fall.front {
             None if since < waits => None,
-            None => Some(fp_int(begins)),
+            None => Some(begins.max(at + behind)),
             Some(front) => Some(front - if front - at > ROLLING.2 { ROLLING.1 } else { ROLLING.0 }),
         };
         fall.front = front;
@@ -432,7 +435,7 @@ fn across(index: usize, ticks: u32) -> Option<Chunk> {
     let share = Fp::from_num(ticks) / CROSSES as i32;
     let at = |from: i32, to: i32| fp_int(from) + share * (to - from);
     let middle = Vec3Fp::new(at(from[0], to[0]), at(from[1], to[1]) + fp_int(gravamen::LEVEL), fp_int(z));
-    (ticks <= CROSSES).then_some(Chunk { at: middle, radius: fp_int(34) })
+    (ticks <= CROSSES).then_some(Chunk { id: index, at: middle, radius: fp_int(34) })
 }
 
 /// Where one of the pieces is, so many ticks after the ship broke up. They are thrown out of the yoke and go
@@ -449,7 +452,7 @@ fn chunk(index: u32, ticks: u32) -> Chunk {
     // They sway, so that a gap between two of them is not there for ever.
     let (cos, sin) = cos_sin((ticks * 90 + index * 9_000) as u16);
     let sway = Vec3Fp::new(cos, sin, Fp::ZERO).scaled(mul(share, fp_int(30)));
-    Chunk { at: from + (to - from).scaled(share) + sway, radius: fp_int(20 + (index * 7 % 6) as i32 * 7) }
+    Chunk { id: index as usize, at: from + (to - from).scaled(share) + sway, radius: fp_int(20 + (index * 7 % 6) as i32 * 7) }
 }
 
 /// Whether a piece is in the way of a line, for whoever looks where they go.

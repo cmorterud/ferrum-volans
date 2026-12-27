@@ -7,6 +7,7 @@
 use super::{
     Backdrop, Picture, Scenery,
     fireball::{self, Blast, Shape, swells},
+    firestorm,
     headlong::{Ribbons, StreakMaterial},
     reentry::{self, ScorchMaterial, WakeMaterial},
 };
@@ -91,11 +92,14 @@ pub struct Descent {
     pub height: f32,
     /// Seconds since each of the sections broke away.
     pub gone: Vec<Option<f32>>,
-    /// Which of the drives still burn.
-    pub burns: Vec<bool>,
+    /// How strongly each of the engines burns, from 0 to 1.
+    pub burns: Vec<f32>,
+    /// How far along the ship the fire is that rolls through it from the stern, and where it began.
+    pub front: Option<(f32, f32)>,
     /// How far the fall has been stopped, from 0 to 1.
     pub saved: f32,
-    /// Burning pieces: their middles and half their sizes, and which way each is thrown if it is.
+    /// Burning pieces: their middles and half their sizes, and which way each is thrown if it is. One without a size
+    /// isn't there.
     pub chunks: Vec<(Vec3, f32, Option<Vec3>)>,
     /// The end of the ship's head.
     pub blast: Option<Blast>,
@@ -291,7 +295,7 @@ const FACE: f32 = -3_800.0;
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
         .init_resource::<Descent>()
-        .add_plugins(reentry::materials)
+        .add_plugins((reentry::materials, firestorm::plugin))
         .add_systems(Update, (fall, drift, burn, tumble).run_if(resource_exists::<Falling>));
 }
 
@@ -353,7 +357,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             section: index,
             home: section.at,
             side,
-            wide: if in_the_head(section.name) { 2.0 } else { 1.0 },
+            wide: thrown_wide(section.name),
             head: in_the_head(section.name),
             whole: false,
         };
@@ -441,7 +445,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             piece.insert((Chunk(index), Visibility::Hidden));
         });
     }
-    fireball::raise(scenery, commands, parent, sun(), &BLAST);
+    let made = fireball::raise(scenery, commands, parent, sun(), &BLAST);
+    firestorm::raise(commands, parent, &made);
     reentry::raise(scenery, commands, parent, &clouds);
     put(scenery, commands, parent, "great_cannon", Transform::default(), |piece| {
         piece.insert((GreatCannon, Visibility::Hidden));
@@ -572,6 +577,16 @@ fn in_a_mirror(mesh: &Mesh) -> Mesh {
 /// Whether it is part of what falls on when the rest has broken away.
 fn in_the_head(name: &str) -> bool {
     matches!(name, "hilt" | "shank" | "brow" | "tusk")
+}
+
+/// How much further than others a section is thrown to its side. The hulls go while somebody flies in between them, who has
+/// to see it.
+fn thrown_wide(name: &str) -> f32 {
+    match name {
+        _ if in_the_head(name) => 2.0,
+        "stern" | "stern_left" | "rampart" | "gallery" | "prow" | "prow_left" => 3.6,
+        _ => 1.0,
+    }
 }
 
 /// The boxes of a section that the air burns round, and whether that leaves the middle of their front open.
@@ -815,17 +830,17 @@ fn burn(
             }
             Fire::Drive { drive } => {
                 let flicker = 0.93 + 0.07 * (time.elapsed_secs() * 23.0 + drive as f32 * 2.0).sin();
-                if descent.burns.get(drive).copied().unwrap_or(false) { flicker } else { 0.0 }
+                descent.burns.get(drive).copied().unwrap_or_default() * flicker
             }
             Fire::Chunk(index) => match descent.chunks.get(index) {
-                Some(&(at, radius, thrown)) => {
+                Some(&(at, radius, thrown)) if radius > 0.0 => {
                     place.translation = at;
                     // The fire is behind it, whichever way it goes.
                     place.rotation = thrown.map_or(Quat::IDENTITY, |way| Quat::from_rotation_arc(Vec3::NEG_Z, way));
                     place.scale = Vec3::new(radius, radius, radius * 1.3);
                     0.85
                 }
-                None => 0.0,
+                _ => 0.0,
             },
         };
         tag.set_if_neq(MeshTag::new((strong.clamp(0.0, 1.0) * 1023.0) as u32));
@@ -838,7 +853,7 @@ fn tumble(time: Res<Time>, descent: Res<Descent>, mut chunks: Query<(&Chunk, &mu
     /// Half the size of the model.
     const MODEL: f32 = 17.0;
     for (chunk, mut place, mut visibility) in &mut chunks {
-        let Some(&(at, radius, _)) = descent.chunks.get(chunk.0) else {
+        let Some(&(at, radius, _)) = descent.chunks.get(chunk.0).filter(|(_, radius, _)| *radius > 0.0) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };

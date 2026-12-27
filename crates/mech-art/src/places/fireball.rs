@@ -103,7 +103,17 @@ pub(crate) fn materials(app: &mut App) {
     app.add_plugins(MaterialPlugin::<FireballMaterial>::default()).add_systems(Update, swell);
 }
 
-pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, sun: Vec3, shape: &'static Shape) {
+/// What such balls are made of, and two shapes for them.
+pub(super) type Made = (Handle<FireballMaterial>, [Handle<Mesh>; 2]);
+
+/// Puts one up, and gives what it is made of to whoever has more fire.
+pub(super) fn raise(
+    scenery: &mut Scenery,
+    commands: &mut Commands,
+    parent: Entity,
+    sun: Vec3,
+    shape: &'static Shape,
+) -> Made {
     let (paint, shapes) = balls(scenery, sun);
     for (index, part) in shape.parts().enumerate() {
         commands.spawn((
@@ -119,6 +129,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             ChildOf(parent),
         ));
     }
+    (paint, shapes)
 }
 
 /// Lets it grow, cool and go.
@@ -178,8 +189,7 @@ pub(super) fn looks(heat: f32, torn: f32, number: usize) -> u32 {
     part(heat) | part(torn) << 10 | (number as u32) << 20
 }
 
-/// What such balls are made of, and two shapes for them.
-pub(super) fn balls(scenery: &mut Scenery, sun: Vec3) -> (Handle<FireballMaterial>, [Handle<Mesh>; 2]) {
+pub(super) fn balls(scenery: &mut Scenery, sun: Vec3) -> Made {
     let paint = scenery.fireball.add(FireballMaterial { sun: sun.extend(BUMPS), clouds: scenery.images.add(clouds()) });
     (paint, [3, 11].map(|seed| scenery.workshop.later(move || billows(seed))))
 }

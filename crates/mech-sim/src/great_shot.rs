@@ -272,7 +272,8 @@ impl World {
         /// It isn't all there at once: ticks until it is.
         const BEGINS: u32 = 90;
         let mission = self.mission.as_ref().filter(|_| self.has_great_shot())?;
-        if mission.shot.burning > 0 {
+        // Nor does it while the player can only watch.
+        if mission.shot.burning > 0 || self.spared {
             return Some(Fp::ZERO);
         }
         let lead = self.lead();

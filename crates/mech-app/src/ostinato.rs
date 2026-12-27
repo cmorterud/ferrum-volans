@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::cinema::{self, Plays, Scenery, Shot, smooth};
 use crate::combat::Combat;
 use crate::controls::Controls;
 use crate::dust::Dust;
@@ -274,6 +275,41 @@ pub fn says(world: &World) -> (String, bool) {
     }
     let left = giant.left_to_go().to_num::<f32>();
     (format!("{:.0} m from the city", (left / 10.0).ceil() * 10.0), left < 300.0)
+}
+
+/// What the camera shows of it by itself.
+pub fn shot(world: &World) -> Option<Shot> {
+    let giant = world.giant.as_ref()?;
+    let mission = world.mission.as_ref()?;
+    // The first foot that it lifts, seen from the street that it comes down in.
+    if mission.goal == 0 && world.tick < 200 {
+        let (index, spar) = giant.spars.iter().enumerate().find(|(_, spar)| spar.swing > 0)?;
+        let (lands, to) = (f32::from(spar.swing) / TICKS_PER_SECOND as f32, vec3(spar.to));
+        let view = move |scenery: &Scenery, since: f32| first_foot(scenery, index, to, since, lands);
+        return Some(Shot {
+            name: "the first foot",
+            lasts: lands + 2.6,
+            blends: [0.0; 2],
+            plays: Plays::HandsOff,
+            view: Box::new(view),
+        });
+    }
+    None
+}
+
+/// From between the houses: up at the hull first, then down along the spar with its foot, and what that throws up goes over
+/// the camera.
+fn first_foot(scenery: &Scenery, index: usize, to: Vec3, since: f32, lands: f32) -> cinema::Frame {
+    let foot = scenery.walk.spars.get(index).map_or(to, |[_, shoe]| shoe.translation);
+    let hull = scenery.walk.hull.map_or(to + Vec3::Y * 330.0, |hull| hull.translation);
+    let eye = to + Vec3::new(-to.x.signum() * 52.0, 5.0, 150.0 - 4.0 * since);
+    let down = smooth(since / (lands * 0.8));
+    // Up at it again once the dust is on its way.
+    let up = smooth((since - lands - 0.7) / 1.9);
+    let at = (hull - Vec3::Y * 40.0).lerp(foot + Vec3::Y * 34.0, down).lerp(hull + Vec3::new(0.0, -90.0, 120.0), up * 0.55);
+    let past = since - lands - 0.12;
+    let shakes = if past < 0.0 { 0.12 } else { (-past * 1.5).exp() };
+    cinema::Frame { eye, at, lens: 64.0, shakes }
 }
 
 /// It is about to heave, and the player stands on it.

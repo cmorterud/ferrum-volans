@@ -360,7 +360,7 @@ fn specks(
     mut specks: Query<&mut Transform, (With<Speck>, Without<ChaseCamera>)>,
 ) {
     // The camera out there doesn't fly along with anybody.
-    let apart = mission::is_outside(&sim) || outrush::is_closing(&sim);
+    let apart = mission::is_outside(&sim) || outrush::is_closing(&sim) || sim.stage.now().is_some();
     let velocity = if apart { Vec3::ZERO } else { shown.player().velocity };
     let speed = velocity.length();
     let along = velocity.normalize_or(Vec3::Z);

@@ -66,6 +66,26 @@ fn rooms(p: vec3<f32>) -> vec3<f32> {
     return color * (0.55 + 0.6 * noise(vec2(along, p.y) * 1.3));
 }
 
+// The same cut straight across: rooms on both sides of a corridor, thick walls and columns.
+fn storey(p: vec2<f32>) -> vec3<f32> {
+    let row = i32(floor(p.y / 13.0));
+    let across = fract(p.y / 13.0) * 13.0;
+    let along = p.x / (5.0 + 3.0 * hash(vec2(row, 5))) + hash(vec2(row, 9));
+    let room = vec2(i32(floor(along)), row);
+    let corridor = across > 10.2;
+    let tone = hash(room);
+    var color = mix(vec3(0.05, 0.056, 0.066), vec3(0.2, 0.18, 0.15), tone * tone);
+    // Some of them are full of pipes and machines.
+    if tone > 0.66 && !corridor {
+        color = machine(p * 0.6) * 1.3;
+    }
+    color = mix(color, vec3(0.1, 0.105, 0.115), f32(corridor));
+    let wall = max(step(min(across, abs(across - 10.2)), 0.42), step(fract(along), 0.055) * f32(!corridor));
+    let column = step(max(abs(fract(p.x / 9.0) - 0.5) * 9.0, min(across, 13.0 - across)), 1.1);
+    color = mix(color, vec3(0.36, 0.345, 0.32), max(wall, column));
+    return color * (0.6 + 0.55 * noise(p * 1.3));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let heat = f32(mesh_functions::get_tag(in.instance_index) & 255u) / 255.0;
@@ -98,6 +118,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let grain = noise(in.uv * 0.8) * 0.6 + noise(in.uv * 3.3) * 0.4;
     if which == 2u {
         return vec4(rooms(p) * light + hue(heat * (0.05 + 1.1 * grain * grain)), 1.0);
+    }
+    if which == 5u {
+        // The blade went all the way through it, and the walls and the skin stay hot the longest.
+        let made = storey(in.uv);
+        let shows = 0.35 + 2.4 * dot(made, vec3(0.3, 0.5, 0.2));
+        return vec4(made * light + hue(heat * (0.4 + 0.75 * grain) + in.color.a * heat * 0.5) * shows, 1.0);
     }
     // Broken out of a building, and on its way.
     let color = mix(vec3(0.05), vec3(0.24, 0.23, 0.21), noise(in.uv * 0.9));

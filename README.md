@@ -96,15 +96,6 @@ the card can't keep up.
 
 `cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
-### If it crashes
-
-The game leaves a report in `crashes/`, a text file named after its day: what went wrong, the version, the processor's kind and the
-graphics card, what was being played, and the last 250 lines of the log. Nothing is ever sent. The names of the user and the
-computer are taken out, in the paths of files too. If the program is gone from one moment to the next, as when a driver
-crashes, the next start writes the report from `logs/last-run.log`. Neither folder is in the repository.
-
-`cargo run --release -- --crash 10` crashes after ten seconds, to see one. The code is in `crates/mech-app/src/report.rs`.
-
 ### Your own keys
 
 `Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
@@ -528,13 +519,17 @@ and on **hard** all of it, and the rival plays on that level. In flashover and b
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
   way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 - **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each
-  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them. Every step
-  sends a ring over the ground: be in the air when it gets to you, and never be under a foot. A leg that breaks goes over like a
-  tree, on whatever is beside it. Then the hull comes down on its keel, still crawling. Climb it and break the three locks on its
-  decks. When its lamps blink it is about to heave, and whoever isn't in the air then is thrown off. Drop in through the top. The
-  furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
-  under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
-  the mission is lost.
+  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them: one full volley
+  does it, or one stroke of the firebrand. Every step sends a ring over the ground: be in the air when it gets to you, and never be
+  under a foot. A leg that breaks goes over like a tree, on whatever is beside it. Then the fortress stops, shuts its joints, and
+  opens its main gun on you. The beam comes down beside you and burns a trench through the town to where you are. A tower holds it up
+  until it falls, a dash across its way leaves it behind, and it can't point under its own hull. At the third leg the hull
+  comes down on its keel, still crawling. Climb it and break the three locks on its decks. When its lamps blink it is about to
+  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch: bring them to half
+  their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
+  comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
+  volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
+  city, the mission is lost.
 - **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. Fly
   low along the arm's back on the afterburner with the firebrand out, and the blade goes into the hull by itself and stays there: it
   cuts a trench that glows behind you, and puts out the guns beside it. Let go, or steer away, and you can go on where you left
@@ -922,12 +917,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
   `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
-  each heave does; `places/outskirts.rs` has its blocks as seen from the middle of its main deck, and the town. A mech near its
+  each heave does; `maw.rs` beside it has its main gun, and `places/outskirts.rs` its blocks as seen from the middle of its main deck, and the town. A mech near its
   hull moves in the hull's frame, so its decks are like any others. `mech-app/src/ostinato.rs` tells
-  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, and raises its dust and smoke. The blast it ends in is
+  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, raises its dust and smoke, and has the moments that the camera shows by itself; `maw.rs` there draws
+  the gun's beam and what that does to the town. The blast it ends in is
   `mech-art/src/places/fireball.rs`: solid skins with holes and not see-through clouds, so the largest of them covers the screen
   about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
-  `SET="ankle_armor=3000 heave_damage=100"` in front.
+  `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. Once the arm is free it is the arm that stands still, and
   `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
@@ -989,17 +985,3 @@ next to them in `crates/mech-app/assets/fonts`.
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
 starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
-
-## Builds for somebody else
-
-`.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
-how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
-throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
-GitHub account can download them as long as this repository is public.
-
-Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
-folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
-Windows and macOS warn before the first start. The text that goes along says what to click.
-
-`tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
-plays a fight without a window and with one, and makes it crash to read the report.

@@ -21,6 +21,7 @@ use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::maw::{self, Barrel};
 use crate::passing::Passing;
 use crate::quills;
 use crate::rip::{self, Seams};
@@ -1416,7 +1417,15 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
+    (barrage, barrel, edges, wakes, tempest, lines, plan): (
+        Res<Barrage>,
+        Res<Barrel>,
+        Res<Edges>,
+        Res<Wakes>,
+        Res<Tempest>,
+        Res<Lines>,
+        Res<Plan>,
+    ),
     (lanes, seams): (Res<Lanes>, Res<Seams>),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
@@ -1626,6 +1635,7 @@ pub(crate) fn draw(
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    maw::draw(&barrel, now, view, &mut glow);
     let swords = guns.iter().filter(|(drawn, _)| look.shown == Style::Art && drawn.present);
     let swords =
         swords.filter(|(drawn, _)| sim.world.mechs.get(drawn.mech).is_some_and(|mech| mech.alive() && greatsword::has_one(mech)));

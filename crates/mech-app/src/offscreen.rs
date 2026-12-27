@@ -1,9 +1,7 @@
 //! `--no-window WIDTHxHEIGHT`: draws to an image, for machines with a graphics card and no screen.
 
 use crate::Options;
-use crate::report;
 use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolThreadAssignmentPolicy};
-use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PollType, TextureFormat};
 use bevy::render::renderer::RenderDevice;
@@ -37,9 +35,7 @@ impl Waited {
 
 /// Bevy's usual plugins, with a window or without one.
 pub fn engine(options: &Options, window: Window) -> PluginGroupBuilder {
-    let plugins = DefaultPlugins
-        .set(TaskPoolPlugin { task_pool_options: threads(available_parallelism()) })
-        .set(LogPlugin { custom_layer: report::keep_log, ..default() });
+    let plugins = DefaultPlugins.set(TaskPoolPlugin { task_pool_options: threads(available_parallelism()) });
     if options.no_window.is_none() {
         return plugins.set(WindowPlugin { primary_window: Some(window), ..default() });
     }

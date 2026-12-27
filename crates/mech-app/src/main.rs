@@ -4,8 +4,6 @@
 //! reads it, smooths between its last two ticks, and sends it one input per tick.
 // clippy.toml bans clocks and hash maps for the simulation's sake. This crate is not the simulation.
 #![allow(clippy::disallowed_types)]
-// On Windows a build that is handed to somebody opens no black window next to the game.
-#![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
 
 mod aces;
 mod animate;
@@ -43,7 +41,6 @@ mod halyard;
 mod hands;
 mod heed;
 mod hewn;
-mod home;
 mod hud;
 mod inbound;
 mod interface;
@@ -58,6 +55,7 @@ mod ostinato;
 mod cuts;
 mod loading;
 mod look;
+mod maw;
 mod menu;
 mod mission;
 mod nerve;
@@ -76,7 +74,6 @@ mod props_art;
 mod quills;
 mod record;
 mod rehearse;
-mod report;
 mod resolution;
 mod rip;
 mod roam;
@@ -175,8 +172,6 @@ pub struct Options {
     pub set: Vec<(String, f32)>,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
-    /// Crashes after so many seconds, to see what that leaves behind.
-    pub crash: Option<f32>,
 }
 
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
@@ -193,7 +188,7 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
     )
@@ -317,10 +312,6 @@ impl Options {
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
-                "--crash" => {
-                    let after = args.next().and_then(|value| value.parse().ok());
-                    options.crash = Some(after.ok_or("--crash needs after how many seconds")?);
-                }
                 "--keep-up" => options.keep_up = true,
                 "--blades" => options.blades = true,
                 "--no-window" => {
@@ -383,8 +374,7 @@ enum Draw {
     Hud,
 }
 
-fn main() -> AppExit {
-    home::go();
+fn main() {
     let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
@@ -401,8 +391,6 @@ fn main() -> AppExit {
     if options.profile && options.no_window.is_none() {
         options.no_window = Some(profile::size_last_played(std::fs::read_to_string(frame_stats::FILE).ok().as_deref()));
     }
-    // Somebody who plays sees where the report is. A script only finds it there.
-    report::begin(cfg!(feature = "packaged") && !options.as_new());
     let window = Window {
         title: NAME.into(),
         resolution: (1600, 900).into(),
@@ -448,7 +436,7 @@ fn main() -> AppExit {
                     candlemas::plugin,
                     outrush::plugin,
                     liftoff::plugin,
-                    ostinato::plugin,
+                    (ostinato::plugin, maw::plugin),
                     halyard::plugin,
                 ),
             ),
@@ -456,15 +444,13 @@ fn main() -> AppExit {
             (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
-            (frame_stats::plugin, report::plugin),
+            frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
     app.add_plugins(shut_out::plugin);
-    let exit = app.run();
-    report::end(exit.is_success());
-    exit
+    app.run();
 }
 
 #[cfg(test)]
@@ -505,7 +491,6 @@ mod tests {
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         for wrong in [
-            "--crash",
             "--graphics",
             "--graphics ultra",
             "--set",

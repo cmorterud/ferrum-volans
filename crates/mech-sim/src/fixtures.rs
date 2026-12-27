@@ -357,7 +357,9 @@ impl World {
         let Some(mut mission) = self.mission.take() else { return };
         mission.rays.clear();
         let target = self.unit(0);
-        if target.alive && mission.outcome.is_none() {
+        // All of them leave it to the great one while that is out.
+        let left_to_it = self.giant.as_ref().is_some_and(|giant| giant.maw.is_out());
+        if target.alive && mission.outcome.is_none() && !left_to_it {
             let (line, gap) = (fp_int(mission.kind.line()), mission.goal().and_then(|goal| goal.gap));
             self.order(&mut mission.fixtures, &mut mission.quiet, &mut mission.dice, &target, line, gap);
         }
@@ -521,6 +523,12 @@ impl World {
         fixtures[chosen].take_aim(Vec3Fp::ZERO.with_flat(off), tuning);
     }
 
+    /// What a blade takes off a joint or a lock of the fortress that walks: all there is, with one stroke.
+    pub(crate) fn takes_a_stroke(&self, victim: usize) -> Option<Fp> {
+        let fixture = self.fixtures().get(victim.checked_sub(self.first_fixture())?)?;
+        matches!(fixture.kind, FixtureKind::Ankle | FixtureKind::Lock).then_some(fixture.armor)
+    }
+
     /// Damages a gun, a generator or the lamp.
     pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
         let first = self.first_fixture();
@@ -533,7 +541,19 @@ impl World {
             self.hurt_rocket(damage);
             return;
         }
+        let before = fixture.armor;
         fixture.armor = (fixture.armor - damage).max(Fp::ZERO);
+        if fixture.kind == FixtureKind::Furnace {
+            // It never loses more than a third before it shuts.
+            let third = self.tuning.furnace_armor / 3;
+            let keeps = [third * 2, third].into_iter().find(|keeps| before > *keeps).filter(|keeps| fixture.armor <= *keeps);
+            if let (Some(keeps), Some(giant)) = (keeps, &mut self.giant) {
+                (fixture.armor, fixture.shut) = (keeps, true);
+                giant.flare_up();
+                self.tell(victim, EventKind::FurnaceShuts);
+                return;
+            }
+        }
         if fixture.armor > 0 {
             return;
         }

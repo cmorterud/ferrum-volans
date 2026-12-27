@@ -526,7 +526,7 @@ impl World {
             self.spoil(victim);
             // It is the way of the blade that throws them, more than where they stand.
             let thrown = if strike == Strike::Lunge { facing } else { away };
-            let damage = mul(damage, self.eased(victim));
+            let damage = self.takes_a_stroke(victim).unwrap_or(mul(damage, self.eased(victim)));
             self.sear(victim, index, Weapon::Blade, at, damage, impact, thrown.scaled(push));
             let heavy = victim < self.mechs.len() || !self.is_troop(victim);
             let relief = if heavy { tuning.blade_relief } else { tuning.blade_relief / 4 };

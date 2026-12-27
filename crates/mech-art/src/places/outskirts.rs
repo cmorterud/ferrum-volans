@@ -74,15 +74,47 @@ pub struct Walk {
     /// How far round the wheels at its stern are, in radians, and the plates about its furnace.
     pub wheels: f32,
     pub spin: f32,
+    /// How far those have sunk into the floor, from 0 to 1.
+    pub sunk: f32,
     /// Whether these still shut the way into its hall and the way out.
     pub hatch: bool,
     pub gate: bool,
+    /// Meters that the hatch and the gate have been thrown since they were opened.
+    pub thrown: [f32; 2],
     /// How strong the low and the high sheets of fire from its furnace are, from 0 to 1.
     pub jets: [f32; 2],
+    /// Its main gun, for as long as it has one.
+    pub maw: Option<Aim>,
     /// The places it has stepped on.
     pub steps: Vec<Vec3>,
     /// The blast it ends in.
     pub blast: Option<Blast>,
+}
+
+/// Which way its main gun points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aim {
+    /// From the bow, to the side and then down, as seen from the hull.
+    pub turn: f32,
+    pub down: f32,
+    /// How far the jaws over its muzzle are open, from 0 to 1.
+    pub open: f32,
+}
+
+impl Aim {
+    fn rotation(self) -> Quat {
+        Quat::from_rotation_y(self.turn) * Quat::from_rotation_x(self.down)
+    }
+
+    /// The middle of it, which it turns about, as seen from the middle of the main deck.
+    pub fn pivot(self) -> Vec3 {
+        MAW
+    }
+
+    /// Where its muzzle is, as seen from the middle of the main deck.
+    pub fn muzzle(self) -> Vec3 {
+        MAW + self.rotation() * Vec3::Z * 26.0
+    }
 }
 
 /// Seconds after which its hull is all inside the fire. From then on it isn't drawn.
@@ -124,13 +156,21 @@ pub(crate) enum Limb {
     Gate,
     /// The plates round the furnace, and what burns between them.
     Cage,
+    Plates,
     Jet(usize),
+    /// What the main gun hangs in, the gun, and one of what closes over its muzzle.
+    Yoke,
+    Maw,
+    Jaw(usize),
     Step(usize),
 }
 
 /// As crates/mech-sim/src/places/outskirts.rs has them.
 const SPARS: usize = 6;
 const FURNACE: Vec3 = Vec3::new(0.0, -115.0, 30.0);
+/// The middle of its main gun, as crates/mech-sim/src/maw.rs has it, and how many jaws that has.
+const MAW: Vec3 = Vec3::new(0.0, -66.0, 362.0);
+const JAWS: usize = 6;
 /// Where the wheels turn that haul the spars.
 const WHEEL: Vec3 = Vec3::new(56.0, -72.0, -250.0);
 /// More steps than are seen at once are not kept.
@@ -180,9 +220,10 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         put(scenery, commands, wheel, "wheel", still, Shadow::Both);
     }
     let cage = limb(commands, hull, Limb::Cage, Transform::from_translation(FURNACE));
+    let plates = limb(commands, cage, Limb::Plates, still);
     for third in 0..3 {
         let turn = Transform::from_rotation(Quat::from_rotation_y(-(third as f32) * TAU / 3.0));
-        put(scenery, commands, cage, "plate", turn, Shadow::Both);
+        put(scenery, commands, plates, "plate", turn, Shadow::Both);
     }
     // As the simulation has them, from behind the plates to where the hall ends.
     let fire = scenery.blaze.add(candlemas::blaze(maps));
@@ -201,6 +242,14 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             Visibility::Hidden,
             ChildOf(cage),
         ));
+    }
+    let yoke = limb(commands, hull, Limb::Yoke, Transform::from_translation(MAW));
+    put(scenery, commands, yoke, "yoke", still, Shadow::Both);
+    let maw = limb(commands, hull, Limb::Maw, Transform::from_translation(MAW));
+    put(scenery, commands, maw, "maw", still, Shadow::Both);
+    for index in 0..JAWS {
+        let jaw = limb(commands, maw, Limb::Jaw(index), jaw(index, 0.0));
+        put(scenery, commands, jaw, "jaw", still, Shadow::Both);
     }
     for spar in 0..SPARS {
         for (part, name) in [(Limb::Shaft(spar), "spar"), (Limb::Shoe(spar), "shoe")] {
@@ -275,6 +324,14 @@ fn put(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &st
     true
 }
 
+/// Where one of the jaws is, on the gun.
+fn jaw(index: usize, open: f32) -> Transform {
+    /// How far they open, in radians.
+    const WIDE: f32 = 1.05;
+    let round = Quat::from_rotation_z(index as f32 / JAWS as f32 * TAU);
+    Transform::from_translation(round * Vec3::new(0.0, 15.0, 24.0)).with_rotation(round * Quat::from_rotation_x(-WIDE * open))
+}
+
 /// Moves all that moves.
 fn walk(walk: Res<Walk>, mut limbs: Query<(&Limb, &mut Transform, &mut Visibility, Option<&mut MeshTag>)>) {
     for (limb, mut place, mut visibility, tag) in &mut limbs {
@@ -283,9 +340,24 @@ fn walk(walk: Res<Walk>, mut limbs: Query<(&Limb, &mut Transform, &mut Visibilit
             Limb::Shaft(spar) => (walk.spars.get(spar).map(|spar| spar[0]), true),
             Limb::Shoe(spar) => (walk.spars.get(spar).map(|spar| spar[1]), true),
             Limb::Wheel(side) => (Some(place.with_rotation(Quat::from_rotation_z(walk.wheels * side))), true),
-            Limb::Hatch => (Some(*place), walk.hatch),
-            Limb::Gate => (Some(*place), walk.gate),
+            // One falls down its shaft, turning over, and the other flies out of the bow.
+            Limb::Hatch => {
+                let far = walk.thrown[0];
+                let turn = Quat::from_rotation_z(far * 0.012);
+                let middle = Vec3::new(0.0, 135.0, -90.0);
+                let at = Transform::from_translation(middle - Vec3::Y * far - turn * middle).with_rotation(turn);
+                (Some(at), walk.hatch || far < 130.0)
+            }
+            Limb::Gate => {
+                let far = walk.thrown[1];
+                let turn = Quat::from_rotation_x(far * 0.014);
+                let middle = Vec3::new(0.0, -85.0, 236.0);
+                let at = middle + Vec3::new(0.0, -far * far * 0.0006, far) - turn * middle;
+                (Some(Transform::from_translation(at).with_rotation(turn)), walk.gate || far < 260.0)
+            }
             Limb::Cage => (Some(place.with_rotation(Quat::from_rotation_y(-walk.spin))), true),
+            // A little of them is left to be seen.
+            Limb::Plates => (Some(Transform::from_xyz(0.0, -86.0 * walk.sunk, 0.0)), true),
             Limb::Jet(index) => {
                 let strong = walk.jets[index];
                 if let Some(mut tag) = tag {
@@ -293,6 +365,9 @@ fn walk(walk: Res<Walk>, mut limbs: Query<(&Limb, &mut Transform, &mut Visibilit
                 }
                 (Some(*place), strong > 0.004)
             }
+            Limb::Yoke => (walk.maw.map(|maw| place.with_rotation(Quat::from_rotation_y(maw.turn))), true),
+            Limb::Maw => (walk.maw.map(|maw| place.with_rotation(maw.rotation())), true),
+            Limb::Jaw(index) => (walk.maw.map(|maw| jaw(index, maw.open)), true),
             Limb::Step(index) => (walk.steps.get(index).map(|at| Transform::from_translation(*at)), true),
         };
         visibility.set_if_neq(if shows && at.is_some() { Visibility::Inherited } else { Visibility::Hidden });

@@ -419,6 +419,15 @@ pub enum EventKind {
     /// It is about to heave, and does.
     HeaveComes,
     Heaves,
+    /// Its furnace has taken as much as it does at a time, and shuts behind fire.
+    FurnaceShuts,
+    /// The main gun of the fortress turns on the player, burns, and digs up the ground here, or eats into a tower.
+    MawOpens,
+    MawFires,
+    MawCarves {
+        at: Vec3Fp,
+        held: bool,
+    },
     /// That threw this mech off it.
     ShakenOff,
     /// This mech's blade went into the metal of the station, along this line.
@@ -758,6 +767,7 @@ impl World {
             "gale" => self.gale().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "giant" => self.giant.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

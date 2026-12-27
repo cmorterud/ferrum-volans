@@ -407,7 +407,10 @@ impl World {
         // Once the place has broken up nobody comes any more.
         let whole = !so_far.iter().any(|goal| goal.breaks_up);
         let (lands, rival) = (so_far.iter().any(|goal| goal.lands), so_far.iter().any(|goal| goal.rival.is_some()));
-        let (lands, rival) = (lands && whole, rival && whole);
+        // And whoever was beaten for the last time stays away.
+        let beats = |goal: &Goal| matches!(goal.objective, Objective::Beat(_));
+        let beaten = so_far.iter().any(beats) && !mission.kind.goals()[so_far.len() - 1..].iter().any(beats);
+        let (lands, rival) = (lands && whole, rival && whole && !beaten);
         if !rival && let Some(mech) = self.mechs.get_mut(1) {
             mech.down_ticks = AWAY;
         }
@@ -432,7 +435,9 @@ impl World {
             // Or the hall goes first, and there is another behind it.
             Objective::Beat(left) => {
                 let spent = mission.blaze.as_ref().is_some_and(|blaze| blaze.left == 0 && !blaze.is_last());
-                spent || self.duel_with().is_some_and(|(_, armor)| armor * 100 <= fp_int(left) + Fp::lit("0.05"))
+                // Not before they are here.
+                let here = self.tick > mission.since + u32::from(goals[mission.goal].rival.unwrap_or(0)) + 1;
+                spent || here && self.duel_with().is_some_and(|(_, armor)| armor * 100 <= fp_int(left) + Fp::lit("0.05"))
             }
             Objective::Take(_) | Objective::Enter | Objective::GetClear => self.way_to_go().is_some_and(|way| way == 0),
             Objective::Sever(first, end) => {

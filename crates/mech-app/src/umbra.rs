@@ -491,7 +491,8 @@ mod tests {
     /// As in the game, with the moments in which nobody does anything.
     fn follow(seed: u32) -> String {
         let fight = Fight::Mission(MissionKind::Umbra);
-        let mut sim = Sim::new(Place::Umbra, fight, crate::nerve::tuning(false), &[default(); 2]);
+        let sim = Sim::new(Place::Umbra, fight, crate::nerve::tuning(false), &[default(); 2]);
+        let mut sim = sim.against(Some(MissionKind::Umbra.ace()), 0).at(mech_sim::Level::Normal);
         let (mut pilot, mut goals) = (Pilot::new(seed), Vec::new());
         while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
             let world = &sim.world;

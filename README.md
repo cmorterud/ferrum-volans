@@ -493,6 +493,11 @@ the last goal, or start over.
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
+The missions stand in the order of the campaign, and the page opens on the first that you haven't won yet. Any of them can be
+flown at any time. Under its name stands the best you have done in it: the highest level you won it on, the shortest time, and
+whether you were **fast** and won **without going down**, so without going on from a goal. The time counts what you flew before
+you went on. All of that is kept in `garage/campaign.toml`.
+
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
@@ -772,7 +777,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust, every dash is level, and Space is a jump and a slow climb. `dash_level` at 90 only keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust, every dash is level, and Space is a jump and a slow climb. `dash_level` at 90 only keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. `background` at 0 leaves out what goes on far from the fight. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -843,6 +848,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+- Life far from the fight is data: `mech-app/src/background/` has it for each arena, and a mission has its own as `background`
+  in its `Show`. A `Scene` says from which goal until which it goes on, and has `Traffic` (ships, trucks, trains, columns of
+  mechs along a way), `War` (two far-off sides that trade fire) and `Lights` (which go out one after the other when it ends).
+  The models to pick from are in `mech-art/src/background/models.rs`. All of it is two meshes that the graphics card moves
+  by itself, the simulation knows nothing of it, and tests see to it that none of it comes to where people fight. `--set
+  background=0` leaves it out.
 - While a fight is put up, the flight to it is shown: `mech-art/src/voyage/` has what is flown to and the camera, and
   `mech-app/src/voyage.rs` when it is shown and when it is over. A new place needs a line in `Goal::of`. To see one from the
   menu to the landing: `--tour FOLDER --flight NAME --film`, with an arena, `ARENA-battle` or a mission as its name. Pictures of
@@ -893,7 +904,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
   goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
-  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
+  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
+  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also keeps what the player has done, and sends one
+  `MissionWon` each time a mission is won: how it went, whether it was the first time, and which marks are new. Whatever comes of
+  a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.

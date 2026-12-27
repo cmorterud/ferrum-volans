@@ -12,6 +12,7 @@ use mech_sim::{FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SEC
 const AFTER_GREAT_SHOT: f32 = 8.0;
 
 pub(super) const SHOW: Show = Show {
+    par: 150,
     state: height,
     shot,
     fills: |world| world.has_great_shot().then(|| world.mission.as_ref().map_or(0.0, |mission| mission.shot.charge.to_num())),

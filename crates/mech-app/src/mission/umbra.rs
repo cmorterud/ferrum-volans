@@ -3,12 +3,14 @@
 use super::perigee::key;
 use super::{GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, clock, on_edge, rival};
 use crate::Draw;
+use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
 use crate::sim::{Sim, vec3};
 use crate::umbra;
 use bevy::prelude::*;
-use mech_sim::{BREECH, GnomonPhase, MUZZLE, Objective, SHIPS, TICKS_PER_SECOND, UMBRA_LEVEL, World};
+use mech_art::background::{Burns, Group, Lights, Path, Traffic, War, models};
+use mech_sim::{BREECH, GnomonPhase, MUZZLE, Objective, Outcome, SHIPS, TICKS_PER_SECOND, UMBRA_LEVEL, World};
 
 /// How many ticks before a shot it says so in large letters, if nothing is in its way.
 const LATE: u32 = 150;
@@ -36,8 +38,93 @@ pub(super) const SHOW: Show = Show {
     marks,
     moment: umbra::moment,
     ends: umbra::ends,
+    background: scenes,
+    par: 200,
     ..SHOWN
 };
+
+/// Two fleets fight over what is left of a third. Everybody down here is too small for them, until the end.
+fn scenes() -> Vec<Scene> {
+    let ship = |model: fn() -> models::Shape, at: Vec3, facing: Vec3, size: f32| Traffic {
+        model,
+        path: Path::new([at, at + facing.normalize() * 1_500.0]),
+        speed: 6.0,
+        count: 1,
+        size: [size; 2],
+        ..default()
+    };
+    let (ours, theirs) = (Vec3::new(-4_300.0, 3_150.0, -2_700.0), Vec3::new(3_300.0, 3_700.0, -5_000.0));
+    let line = |middle: Vec3, facing: Vec3| {
+        vec![
+            ship(models::battleship, middle, facing, 1.7),
+            ship(models::cruiser, middle + Vec3::new(500.0, 420.0, 900.0), facing, 1.7),
+            ship(models::cruiser, middle + Vec3::new(-700.0, -260.0, -800.0), facing, 1.7),
+            ship(models::frigate, middle + Vec3::new(300.0, -420.0, 1_600.0), facing, 1.9),
+            ship(models::frigate, middle + Vec3::new(-200.0, 560.0, -1_500.0), facing, 1.9),
+        ]
+    };
+    let mut fleets = line(ours, Vec3::new(0.8, 0.0, -1.0));
+    fleets.extend(line(theirs, Vec3::new(-0.7, 0.0, 1.0)));
+    let side = |middle: Vec3| (middle, Vec3::new(750.0, 420.0, 1_500.0));
+    let war = War {
+        sides: [side(ours), side(theirs)],
+        bursts: 60,
+        speed: 1_700.0,
+        wide: 17.0,
+        beams: 4,
+        blasts: 12,
+        blast: 260.0,
+        ..default()
+    };
+    // The next of the dead, too far out for anybody to hide behind. They turn as they go.
+    let drifts = |at: Vec3, way: Vec3, size: f32| Traffic {
+        model: models::wreck,
+        path: Path::new([at, at + way]),
+        speed: 5.0,
+        count: 1,
+        size: [size; 2],
+        roll: 0.035,
+        ..default()
+    };
+    let dead = vec![
+        drifts(Vec3::new(-5_900.0, 1_500.0, 1_200.0), Vec3::new(300.0, 160.0, -1_900.0), 3.0),
+        drifts(Vec3::new(5_700.0, 300.0, -900.0), Vec3::new(-100.0, 260.0, 2_000.0), 3.4),
+        drifts(Vec3::new(-1_900.0, 2_150.0, -6_300.0), Vec3::new(1_700.0, 100.0, -300.0), 2.6),
+        drifts(Vec3::new(2_600.0, 100.0, -6_100.0), Vec3::new(-1_500.0, 260.0, 200.0), 2.8),
+    ];
+    // Somebody takes them apart by lamplight, war or no war.
+    let camp = |middle: Vec3, count: usize, seed: u32| {
+        let half = Vec3::new(260.0, 90.0, 380.0);
+        Lights::strewn(middle - half, middle + half, count, seed)
+    };
+    let [west, east] = [Vec3::new(-5_700.0, 700.0, 300.0), Vec3::new(5_650.0, 1_250.0, 700.0)];
+    let lamps = |burns: Burns, count: usize, seed: u32| Lights {
+        at: [camp(west, count, seed), camp(east, count, seed + 1)].concat(),
+        wide: 17.0,
+        burns,
+        ..default()
+    };
+    let torches = Lights { color: Vec3::new(1.5, 2.0, 2.6), ..lamps(Burns::Flickers, 5, 31) };
+    let tugs = Traffic {
+        model: models::tug,
+        path: Path {
+            round: true,
+            ..Path::new([west, west + Vec3::new(-500.0, 260.0, -900.0), west + Vec3::new(-900.0, 60.0, 300.0)])
+        },
+        speed: 45.0,
+        gap: 700.0,
+        size: [3.0, 4.0],
+        ..default()
+    };
+    let lights = vec![lamps(Burns::Steady, 26, 11), lamps(Burns::Flashes(2.4, 0.2), 5, 23), torches];
+    let over = |sim: &Sim| !sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won));
+    vec![
+        Scene::new(When::Always, Group { traffic: fleets, ..default() }),
+        // Once their flagship is gone they have had enough.
+        Scene::new(When::If(over), Group { wars: vec![war], ..default() }),
+        Scene::new(When::Always, Group { traffic: [dead, vec![tugs]].concat(), lights, ..default() }),
+    ]
+}
 
 /// Where the beam goes that the player steers.
 #[derive(Component)]

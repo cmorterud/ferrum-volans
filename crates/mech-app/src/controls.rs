@@ -154,7 +154,7 @@ impl Controls {
                 let seed = match mission.kind {
                     MissionKind::Perigee => 29,
                     MissionKind::Breakaway => 16,
-                    MissionKind::Umbra => 6,
+                    MissionKind::Umbra => 1,
                     _ => 1,
                 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)

@@ -19,6 +19,7 @@ use crate::mission::Objective;
 use crate::places::umbra::{self, FIRST_OF_CANNON, LEVEL, MOUTH, SEAT};
 use crate::props::PropKind;
 use crate::space::steer;
+use crate::troops::Troop;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
@@ -415,8 +416,10 @@ impl World {
         }
         let sends = matches!(next, Objective::Reach(_));
         if let Some(battle) = self.battle.as_mut().filter(|_| !sends) {
-            // Nobody comes to help once it is a duel.
-            battle.troops.iter_mut().filter(|troop| !troop.alive()).for_each(|troop| troop.down_ticks = u16::MAX);
+            // Nobody comes to help once it is a duel. After that those who still fly make for the ships that come, while
+            // everybody looks at those.
+            let goes = |troop: &&mut Troop| !troop.alive() || matches!(next, Objective::Bore);
+            battle.troops.iter_mut().filter(goes).for_each(|troop| troop.down_ticks = u16::MAX);
         }
     }
 

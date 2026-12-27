@@ -40,6 +40,7 @@ mod hands;
 mod heed;
 mod hewn;
 mod hud;
+mod inbound;
 mod interface;
 mod lens;
 mod lesson;
@@ -407,6 +408,7 @@ fn main() {
                 (
                     fortress::plugin,
                     mission::plugin,
+                    inbound::plugin,
                     descent::plugin,
                     great_cannon::plugin,
                     candlemas::plugin,

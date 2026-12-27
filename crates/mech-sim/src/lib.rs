@@ -8,6 +8,7 @@
 mod aces;
 mod arcs;
 pub mod arena;
+mod arrivals;
 mod beam;
 mod blade;
 mod blaze;
@@ -79,6 +80,7 @@ mod world;
 
 pub use aces::{Ace, Rival};
 pub use arena::{Arena, Place, Solid, Stuff};
+pub use arrivals::Arrival;
 pub use beam::{BITE, Beam};
 pub use blade::{Blade, Stance, Strike};
 pub use blaze::{Blaze, GROANS, SHAKES, hangs_at};

@@ -418,6 +418,7 @@ impl World {
                         self.drop_in(index);
                     }
                 }
+                self.arrive(index, yaw);
                 self.tell(index, EventKind::Respawned);
             }
             return;

@@ -3,6 +3,7 @@
 //! What the rocket does is in `launch.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::launch::{self, Launch, Step};
@@ -16,6 +17,7 @@ pub(super) const PLAN: Plan = Plan {
     start: (spaceport::START, 0),
     light: 15,
     rival: (spaceport::RIVAL, 0x8000),
+    ace: Ace::Merrin,
     fixtures: spaceport::fixtures,
     begins: set_up_the_rocket,
     goes_on: |world, next| {

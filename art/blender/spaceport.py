@@ -651,8 +651,8 @@ def ship_body(p, blocks, levels, open_ends=("stern", "bow")):
 
 
 def bow(p, blocks):
-    ship_body(p, blocks, None)
-    # The ram at its front end.
+    ship_body(p, blocks[:4], None)
+    # The ram at its front end, which fills the rest of them.
     ring_ = lambda x, w, h: [V(x, w, h), V(x, -w, h), V(x, -w, -h), V(x, w, -h)]
     p.armor([ring_(-338, 82, 62), ring_(-392, 60, 40), ring_(-440, 12, 14)], "grave", 34, 1.0, 0.5, **CALM, caps=(None, "grave_trim"), mats={0: "grave_dark"})
     for s in (1, -1):
@@ -668,7 +668,8 @@ def waist(p, blocks):
 
 
 def tail(p, blocks):
-    ship_body(p, blocks, None)
+    ship_body(p, blocks[:6], None)
+    # Its engines, which fill the rest of them.
     for s in (1, -1):
         for z in (-46, 46):
             with p.at((318, s * 90, z)):

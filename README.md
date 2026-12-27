@@ -201,7 +201,9 @@ breathe, and half a second later the blade catches fire.
   as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.
 - **Left click lunges**: a short wind-up, and the mech flies at the locked enemy, or else at the nearest one within 130 m.
   It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
-  it, and whoever hits nothing is left sliding for a moment.
+  it, and whoever hits nothing is left sliding for a moment. With the blade out the **amber corners snap onto an enemy only while a
+  lunge would get there**, which reckons with how fast you both move and what is in between. Until then there is just how far off
+  they are.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
@@ -562,12 +564,15 @@ you went on. All of that is kept in `garage/campaign.toml`.
   furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
   under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
   the mission is lost.
-- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. Fly
-  low along the arm's back on the afterburner with the firebrand out, and the blade goes into the hull by itself and stays there: it
-  cuts a trench that glows behind you, and puts out the guns beside it. Let go, or steer away, and you can go on where you left
-  off. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of you on
-  it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and whoever is
-  still on one that goes is hurt. The firebrand never goes out in here. Once the last piece goes, the mission is lost.
+- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. You
+  come in at full speed with the firebrand out, and the blade goes into the hull by itself and stays there while you dash or
+  burn: it cuts a trench that glows behind you, and puts out the guns beside it. The lit line on the hull shows where it goes:
+  down the arm's back, along its side, up again under its belly, and down the back to the neck. Over an edge the blade takes you
+  along. Before the four bends there are arrows: look where they point, or you fly straight on and have to come back. What is cut
+  stays cut. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of
+  you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
+  whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
+  goes out in here. Once the last piece goes, the mission is lost.
 
 ## Where you fight
 
@@ -976,10 +981,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
   `SET="ankle_armor=3000 heave_damage=100"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
-  along, what is cut of them, and how the arm goes to pieces. Once the arm is free it is the arm that stands still, and
-  `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
+  along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
+  another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also
+  as it rolls over, and `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
   `shaders/rend.wesl` takes away where it is cut, so cutting makes no new shapes. `mech-app/src/halyard.rs` tells it what is cut, and
-  has the sparks, the blasts and the view at the end. To balance it:
+  has the sparks, the blasts, the moments that are only watched and the view at the end. What goes on around it all is
+  `halyard/life.rs` beside that. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech

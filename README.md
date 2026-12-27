@@ -406,6 +406,8 @@ fists and what happens at half its armor are its own.
 One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half
 minute. In a battle it is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
+Each of them has a theme of their own, which takes over from yours when they turn up.
+
 ### What breaks
 
 What is coloured breaks, and stays broken until a restart:
@@ -802,8 +804,8 @@ cargo run --release -- --autotest 30 --no-vsync
 `--every 2` with it saves one at every second tick, which makes a film of 30 frames a second, and
 `--from 3000` leaves out what comes before that tick.
 `--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
-by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits). A
-mission has such a file without it, too, from the tick of `--from` on.
+by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
+`--sound` puts that down in any other run too, one tick to a picture.
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
 hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
 that has them, and its rival is put where the next one will fall.
@@ -827,6 +829,13 @@ Two runs on GitHub do this without a machine of your own. The `gpu-profile` labe
 NVIDIA T4 (`tools/gpu-runner/README.md`). `gh workflow run mac-profile.yml` does it on the Apple chip of GitHub's free
 Mac, for main, or for a branch with `--ref`. Leave that until after the merge if you can: GitHub runs five Macs at a time
 for us, and every pull request needs one to be merged.
+
+A Linux computer without a graphics card can still tell what a frame costs the processor. `scripts/processor_time.sh` runs
+one build or several by turns with a driver that draws nothing, in any fight or mission:
+
+```bash
+scripts/processor_time.sh ../main/target/release/mech-app target/release/mech-app -- 30 --mission landfall
+```
 
 ## How it is put together
 
@@ -983,6 +992,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
+- **Music** is in `mech-sound/src/music`, and it is made in code as well. `score.rs` has what is played: chords, melodies and
+  drums as patterns, one `Score` for each `Theme`. `band.rs` has the instruments, and `tape.rs` plays a score through once, on a
+  thread of its own while something else loads, into seven layers that fit on top of each other. In a fight `player.rs` only turns
+  those up and down, which costs about 0.4 % of a processor core. What comes in does so on the first beat of a bar, what goes waits for the end of
+  a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
+  nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
+  A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
@@ -992,6 +1008,7 @@ cargo test                                          # the simulation, headless, 
 cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
+cargo run --release -p mech-sound --example music -- music     # the music, from calm to its height; --layers for each part, --fight for a fight to it
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level

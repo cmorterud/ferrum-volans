@@ -90,6 +90,7 @@ view_tuning! {
     lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
     lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";
     volume = 0.8, 0.0 ..= 1.0 by 0.05 "x", "SOUND: how loud the game is. Also the - and = keys, and M mutes";
+    music_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: music, next to the rest. 0 is none";
     engine_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: engines, next to the rest";
     radio_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: voices on the radio, next to the rest";
     radio_size = 1.0, 0.8 ..= 1.8 by 0.1 "x", "How large the words of the radio are";

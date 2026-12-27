@@ -34,7 +34,7 @@ const MOUTH: Vec3 = Vec3::new(0.0, LEVEL, -2_370.0);
 const WIDE: f32 = 110.0;
 const WIDER: f32 = 0.062;
 /// How far it is drawn.
-const LONG: f32 = 11_000.0;
+const LONG: f32 = 17_000.0;
 
 /// Toward the middle of the planet, which is behind the cannon, and the sine of half its width.
 fn planet() -> Vec3 {
@@ -445,11 +445,11 @@ fn light_up(
     {
         paint.base.emissive = emissive;
     }
-    // Right before it fires, the dust in its way begins to shine.
-    let aims = if gloom.fired.is_none_or(|(since, lasts)| since > lasts) {
-        ((gloom.gathered - 0.72) / 0.28).max(0.0) * 0.035
-    } else {
-        0.0
+    // Right before it fires, the dust in its way begins to shine. After its last shot that goes on for a while.
+    let aims = match gloom.fired {
+        Some((since, lasts)) if since <= lasts => 0.0,
+        Some((since, lasts)) if !gloom.ships.is_empty() => 0.3 * (-(since - lasts) / 5.0).exp(),
+        _ => ((gloom.gathered - 0.72) / 0.28).max(0.0) * 0.035,
     };
     let strong = glare.max(aims);
     for (mut place, mut visibility) in &mut flooded {

@@ -69,6 +69,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let out = length(off) / wide;
         if far < 0.0 || out > 1.0 || far > flood.now.y { continue; }
         var dense = pow(1.0 - out * out, 1.8) * 1.5;
+        // Nobody is to see where it ends.
+        dense *= 1.0 - smoothstep(9500.0, 16500.0, far);
         // Dark behind what stands there, which gets wider like the rest.
         if flood.shade.w > 0.0 && far > shade_far {
             let grows = wide / (flood.from_.w + k * shade_far);
@@ -86,5 +88,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let bright = 1.0 - exp(-sum * 0.26);
     let hot = 1.0 - exp(-core * 0.62);
     let color = vec3(1.0, 0.52, 0.2) * bright * 1.25 + vec3(1.0, 0.86, 0.66) * hot * 2.6;
-    return vec4(color * flood.now.x, 1.0);
+    // It adds to what is behind it, and what is thick of it hides that too.
+    return vec4(color * flood.now.x, min(bright * flood.now.x, 1.0) * 0.8);
 }

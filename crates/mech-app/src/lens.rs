@@ -223,8 +223,8 @@ fn lights(place: mech_sim::Place, gloom: &Gloom, eye: Vec3) -> Vec<(Vec3, f32)> 
     // There it is behind the planet, and its light is little next to that of a shot.
     let glare = gloom.glare();
     vec![
-        ((umbra::MOUTH - eye).normalize_or(sun), if eye.z < umbra::MOUTH.z { 0.55 } else { 1.7 } * glare),
-        (sun, 0.4 * (1.0 - glare)),
+        ((umbra::MOUTH - eye).normalize_or(sun), if eye.z < umbra::MOUTH.z { 0.5 } else { 1.35 } * glare),
+        (sun, 0.22 * (1.0 - glare)),
     ]
 }
 

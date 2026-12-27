@@ -351,10 +351,14 @@ fn look_down(
     mut sits: Local<f32>,
     time: Res<Time>,
 ) {
-    // It gets there from where it was.
-    let to = if sim.world.is_seated() && sim.stage.now().is_none() { 1.0 } else { 0.0 };
-    *sits = if to > 0.0 { (*sits + time.delta_secs() / 0.9).min(1.0) } else { 0.0 };
-    if *sits <= 0.0 {
+    if !sim.world.is_seated() {
+        *sits = 0.0;
+        return;
+    }
+    // It gets there from where it was, or it is there when a moment of its own is over.
+    let shows = sim.stage.now().is_some();
+    *sits = if shows { 1.0 } else { (*sits + time.delta_secs() / 0.9).min(1.0) };
+    if shows {
         return;
     }
     let share = smooth(*sits);

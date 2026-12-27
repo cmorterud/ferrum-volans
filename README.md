@@ -807,7 +807,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
   a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
-  mission are in `mission.rs`, and a reminder of a forgotten weapon in `arms.rs`.
+  mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
@@ -837,11 +837,14 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
-- A mission is a `World` made with `World::for_mission`. `mech-sim/src/mission.rs` has what it is made of: a place, a start,
-  what stands there, and goals to reach one after another. Guns and what else a base has are in `mech-sim/src/fixtures.rs`, and count
-  as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
-  and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
-  goals and the end in `mission.rs`.
+- A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
+  `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
+  goal or can be lost by. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
+  at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
+  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
+  what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
+  place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
+  the guns in `fortress.rs` and their beams in `barrage.rs`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to

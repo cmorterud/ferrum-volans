@@ -406,6 +406,8 @@ fists and what happens at half its armor are its own.
 One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half
 minute. In a battle it is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
+Each of them has a theme of their own, which takes over from yours when they turn up.
+
 ### What breaks
 
 What is coloured breaks, and stays broken until a restart:
@@ -526,8 +528,10 @@ you went on. All of that is kept in `garage/campaign.toml`.
   it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
   four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
   the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
-- **liftoff**: a rocket more than a kilometre tall has to get to orbit. An army comes over the desert for it, with siege guns
-  that crawl up to the pad: break them before they are in range. Once the engines light, get on. The thrust holds
+- **liftoff**: a rocket more than a kilometre tall has to get to orbit, and an army comes over the desert for it: first siege guns
+  that crawl up to the pad, then a flight of raiders, then a beam from space that burns its way to the rocket for as long as a
+  spotter shows it where. Hit any of them while they are about to fire, which does three times the damage. The rocket doesn't wait
+  for you: wind up the afterburner and fly at the mark to catch it. If you miss it, it throttles back once. The thrust holds
   everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
   desert falls away. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
@@ -802,6 +806,7 @@ cargo run --release -- --autotest 30 --no-vsync
 `--from 3000` leaves out what comes before that tick.
 `--finishes` slows finishing cuts down in a scripted run too, which it doesn't otherwise, so that two runs stay the same tick
 by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what is heard with them (48000 a second, stereo, 16 bits).
+`--sound` puts that down in any other run too, one tick to a picture.
 `--breaks` has your mech shoot down one building of the colony after another, while its rival stands still. Buildings
 hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
 that has them, and its rival is put where the next one will fall.
@@ -825,6 +830,13 @@ Two runs on GitHub do this without a machine of your own. The `gpu-profile` labe
 NVIDIA T4 (`tools/gpu-runner/README.md`). `gh workflow run mac-profile.yml` does it on the Apple chip of GitHub's free
 Mac, for main, or for a branch with `--ref`. Leave that until after the merge if you can: GitHub runs five Macs at a time
 for us, and every pull request needs one to be merged.
+
+A Linux computer without a graphics card can still tell what a frame costs the processor. `scripts/processor_time.sh` runs
+one build or several by turns with a driver that draws nothing, in any fight or mission:
+
+```bash
+scripts/processor_time.sh ../main/target/release/mech-app target/release/mech-app -- 30 --mission landfall
+```
 
 ## How it is put together
 
@@ -935,7 +947,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and flying. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. To balance it: `cargo test --release -p mech-sim
   --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
 - The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
-  the siege guns and the gunships, with the numbers in the `[launch]` part of the tuning. `mech-app/src/liftoff.rs` tells
+  the chase and all that comes for it, with the numbers in the `[launch]` part of the tuning. `mech-app/src/abroad.rs` draws the war
+  behind it. `mech-app/src/liftoff.rs` has the shots that the camera takes by itself, and tells
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
   `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
@@ -977,6 +990,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
+- **Music** is in `mech-sound/src/music`, and it is made in code as well. `score.rs` has what is played: chords, melodies and
+  drums as patterns, one `Score` for each `Theme`. `band.rs` has the instruments, and `tape.rs` plays a score through once, on a
+  thread of its own while something else loads, into seven layers that fit on top of each other. In a fight `player.rs` only turns
+  those up and down, which costs about 0.4 % of a processor core. What comes in does so on the first beat of a bar, what goes waits for the end of
+  a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
+  nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
+  A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
@@ -986,6 +1006,7 @@ cargo test                                          # the simulation, headless, 
 cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
+cargo run --release -p mech-sound --example music -- music     # the music, from calm to its height; --layers for each part, --fight for a fight to it
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level

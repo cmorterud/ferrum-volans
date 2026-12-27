@@ -65,7 +65,6 @@ pub struct Scenery<'w> {
     /// The fortress that walks.
     pub walk: Res<'w, Walk>,
     /// The rocket on its way up.
-    #[allow(dead_code, reason = "for the missions to come")]
     pub ascent: Res<'w, Ascent>,
 }
 

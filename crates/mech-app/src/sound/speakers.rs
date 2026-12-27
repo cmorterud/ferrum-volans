@@ -4,6 +4,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use mech_sound::music::Suite;
 use mech_sound::{Bank, Levels, Mixer, Play};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -16,6 +17,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 #[expect(clippy::large_enum_variant)]
 enum Tell {
     Bank(Arc<Bank>),
+    Suite(Arc<Suite>),
     Levels(Levels),
     Play(Play),
 }
@@ -88,6 +90,12 @@ impl Speakers {
         self.tell(Tell::Bank(bank));
     }
 
+    /// More music to play. Whoever hands it over has to keep it until nobody else has it: the sound's own thread
+    /// must not be the one that frees it.
+    pub fn score(&self, suite: Arc<Suite>) {
+        self.tell(Tell::Suite(suite));
+    }
+
     pub fn set(&self, levels: Levels) {
         self.tell(Tell::Levels(levels));
     }
@@ -110,6 +118,7 @@ impl Speakers {
 fn hear(mixer: &mut Mixer, tell: Tell) {
     match tell {
         Tell::Bank(bank) => mixer.fill(bank),
+        Tell::Suite(suite) => mixer.score(suite),
         Tell::Levels(levels) => mixer.set(levels),
         Tell::Play(play) => {
             mixer.play(play);

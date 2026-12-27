@@ -133,7 +133,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let strong = burn * burn;
         color *= 1.0 - 0.45 * burn * (0.35 + 0.65 * glow);
         color += vec3(1.0, 0.3, 0.07) * strong * (0.07 + 0.3 * glow + 0.7 * exp(-ahead * 5.0));
-        color += vec3(1.0, 0.42, 0.13) * thread * strong * (0.3 + 0.9 * glow);
+        color += vec3(1.0, 0.42, 0.13) * thread * strong * (0.2 + 0.6 * glow);
     }
     return vec4(color, 1.0);
 }

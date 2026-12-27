@@ -1,6 +1,8 @@
 //! Perigee: how high the ship still is, which of its engines can be hit, the way through it, what the camera shows by
 //! itself, and the great shot at its end.
 
+mod around;
+
 use super::{GOLD, LOST, Now, PALE, Piece, SHOWN, Said, Show, WON, across, clock, goals, on_edge, words};
 use crate::Draw;
 use crate::bindings::Act;
@@ -39,6 +41,7 @@ pub(super) const SHOW: Show = Show {
     },
     warns: engine,
     moment,
+    background: around::scenes,
     ends: |sim| {
         let won = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won));
         won.then_some(AFTER_GREAT_SHOT)

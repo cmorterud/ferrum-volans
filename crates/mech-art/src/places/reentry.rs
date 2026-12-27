@@ -163,12 +163,12 @@ pub(super) fn raise(scenery: &mut super::Scenery, commands: &mut Commands, paren
     let thin = |near: f32| Vec3::new(1.9, 0.3, 0.06).extend(near);
     let close = [hot(2.6), thin(12.0), Vec4::new(1.0, 0.35, 2.2, 0.5), Vec4::new(0.35, 1.0, 0.0, 0.0)];
     let wide = [hot(1.4), thin(16.0), Vec4::new(1.0, 0.45, 1.8, 0.66), Vec4::new(0.12, 1.0, 0.0, 0.0)];
-    put(Near::Mech { strong: 0.8 }, cowl(9.0), close);
+    put(Near::Mech { strong: 1.0 }, cowl(9.0), close);
     put(Near::Mech { strong: 0.55 }, cowl(17.0), wide);
     // Fainter than the rest, or nothing else could be seen through it.
     let past = [
-        hot(0.0) * 0.42,
-        (Vec3::new(1.9, 0.3, 0.06) * 0.42).extend(3.0),
+        hot(0.0) * 0.32,
+        (Vec3::new(1.9, 0.3, 0.06) * 0.32).extend(3.0),
         Vec4::new(2.0, 0.4, 2.6, 0.72),
         Vec4::new(0.0, 0.0, 0.3, 0.0),
     ];

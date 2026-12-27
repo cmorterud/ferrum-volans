@@ -25,7 +25,7 @@ const LOW: Val = Val::Percent(76.0);
 
 /// The line for a side's first mech.
 #[derive(Component)]
-struct Line(usize);
+pub struct Line(usize);
 
 /// Around both lines.
 #[derive(Component)]

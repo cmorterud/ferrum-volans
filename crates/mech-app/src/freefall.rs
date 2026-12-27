@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn what_is_drawn_follows_a_whole_mission() {
         let mut world = World::for_mission(MissionKind::Freefall, default(), default(), default());
-        world.set_level(1, Level::Easy);
+        world.set_mission_level(Level::Easy);
         let (mut pilot, mut rival) = (Pilot::new(1), Bot::new(51, 0x8000));
         let (mut before, mut seen) = (PAD, std::collections::HashSet::new());
         let (mut landed, mut stood) = (0, vec![false; 64]);

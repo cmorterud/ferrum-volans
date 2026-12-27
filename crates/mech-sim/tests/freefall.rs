@@ -9,9 +9,9 @@ use mech_sim::{
 /// With somebody at Marrow's controls who plays at this level.
 fn freefall(mech: Loadout, level: Level) -> World {
     let mut world = World::for_mission(MissionKind::Freefall, Tuning::default(), mech, Loadout::default());
-    world.cast(1, Ace::Marrow, &[Loadout::default()], 0);
+    world.expect(1..2, Ace::Marrow, &[Loadout::default()], 0, 0);
     world.set_level(1, level);
-    world.cover(0, level);
+    world.set_mission_level(level);
     world
 }
 

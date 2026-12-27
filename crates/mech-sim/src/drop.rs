@@ -375,7 +375,7 @@ impl World {
             return;
         }
         drop.waves += 1;
-        let warned = match self.level(1) {
+        let warned = match mission.level {
             Level::Easy => self.tuning.flak_warning + self.tuning.flak_warning / 5,
             Level::Normal => self.tuning.flak_warning,
             Level::Hard => self.tuning.flak_warning - self.tuning.flak_warning / 6,
@@ -468,14 +468,10 @@ impl World {
     fn meet(&mut self, flak: Flak, missed: Fp) {
         let at = self.mechs[0].middle();
         let way = (at - flak.at).normalized();
-        let share = match self.level(1) {
-            Level::Easy => Fp::lit("0.6"),
-            Level::Normal => Fp::ONE,
-            Level::Hard => Fp::lit("1.35"),
-        };
         // The shell takes the worst of it for anybody who isn't good at this yet.
-        let spared = if self.level(1) == Level::Hard { Fp::ZERO } else { self.rigs[0].body.armor_max / 4 };
-        let damage = mul(self.tuning.flak_damage, share).min((self.mechs[0].armor - spared).max(Fp::ZERO));
+        let easier = self.mission.as_ref().is_some_and(|mission| mission.level != Level::Hard);
+        let spared = if easier { self.rigs[0].body.armor_max / 4 } else { Fp::ZERO };
+        let damage = self.tuning.flak_damage.min((self.mechs[0].armor - spared).max(Fp::ZERO));
         if missed > 0 {
             if missed < self.tuning.near_reach && damage > 0 {
                 self.near_miss(0, damage, missed, at - way.scaled(missed), way);
@@ -503,10 +499,10 @@ impl World {
             drop.alarm = Some(tick);
             self.tell(0, EventKind::OnTheDrop(Moment::Alarm));
         }
-        let pace = match self.level(1) {
+        let pace = match mission.level {
             Level::Easy => self.tuning.wake_gap * 3 / 2,
             Level::Normal => self.tuning.wake_gap,
-            Level::Hard => self.tuning.wake_gap / 2,
+            Level::Hard => self.tuning.wake_gap * 4 / 5,
         };
         let begun = mission.since + 90;
         let Some(battle) = &mut self.battle else { return };

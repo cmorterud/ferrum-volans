@@ -3,6 +3,7 @@
 //! The way down, the alarm and the carrier are in `drop.rs`.
 
 use super::{Goal, Objective, Outcome, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::places::cantonment;
@@ -15,6 +16,7 @@ pub(super) const PLAN: Plan = Plan {
     start: (cantonment::TARGET, 0),
     light: cantonment::PARKED,
     rival: (cantonment::RIVAL, 0x8000),
+    ace: Ace::Marrow,
     fixtures: cantonment::fixtures,
     begins: World::begin_the_drop,
     ends: |world, outcome| {

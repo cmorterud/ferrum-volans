@@ -4,6 +4,7 @@
 //! How each of them fights is in `style`. What their mechs are made of is up to whoever puts them in a fight.
 
 use crate::greatsword::Vow;
+use crate::level::Level;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
 use crate::mech::Mech;
@@ -33,6 +34,13 @@ pub enum Ace {
 impl Ace {
     pub const ALL: [Self; 8] =
         [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans, Self::Penitent];
+
+    /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
+    /// guns harder, and an ace is not meant to.
+    pub fn in_a_mission(self, level: Level) -> Level {
+        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent);
+        if from_afar && level == Level::Hard { Level::Normal } else { level }
+    }
 
     /// What picks it, in a file or on the command line. What it is called on the screen is on its mech.
     pub const fn id(self) -> &'static str {

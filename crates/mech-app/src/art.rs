@@ -7,6 +7,7 @@
 use crate::Draw;
 use crate::aces;
 use crate::animate::{Engines, MechEngines};
+use crate::background;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::combat::Sides;
@@ -256,6 +257,7 @@ fn build(
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
     commands.run_system_cached(light::rehearse);
+    commands.run_system_cached(background::dress);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));

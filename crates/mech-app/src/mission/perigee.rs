@@ -12,6 +12,7 @@ use mech_sim::{FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SEC
 const AFTER_GREAT_SHOT: f32 = 8.0;
 
 pub(super) const SHOW: Show = Show {
+    par: 150,
     state: height,
     shot,
     marks: |now, me| {

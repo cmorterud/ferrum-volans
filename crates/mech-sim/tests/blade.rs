@@ -82,6 +82,43 @@ fn drawing_takes_the_guns_away_until_it_is_put_back() {
 }
 
 #[test]
+fn it_can_be_put_away_while_somebody_keeps_striking() {
+    // Whenever in a strike, or between two of them, the press comes.
+    for strike in [Buttons::RIGHT_HAND, Buttons::SHOULDERS] {
+        for press in 20..60 {
+            let mut world = duel(300);
+            draw(&mut world);
+            let orders = |tick| {
+                let away = if tick == press { Buttons::BLADE } else { Buttons::default() };
+                [hold(strike.with(away)), other(0, Buttons::default())]
+            };
+            let events = run(&mut world, 130, orders);
+            assert!(events.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { .. })));
+            assert_eq!(world.mechs[0].blade.stance, Stance::Guns, "{strike:?}, pressed at tick {press}");
+        }
+    }
+}
+
+/// The blade never goes out there, and that once came along into every fight after it.
+#[test]
+fn a_blade_that_lasts_on_the_station_goes_out_in_the_next_fight() {
+    let (mech, first) = (Loadout::default(), Tuning::default());
+    let station = World::for_mission(MissionKind::Breakaway, first, mech, mech);
+    assert!(station.tuning == first);
+    for (kind, stays) in [(MissionKind::Breakaway, true), (MissionKind::Liftoff, false), (MissionKind::Landfall, false)] {
+        let mut world = World::for_mission(kind, station.tuning, mech, mech);
+        for tick in 0..90 {
+            let press = tick == 60 || !stays && tick == 0;
+            let mut inputs = vec![Input::default(); world.mechs.len()];
+            inputs[0] = hold(if press { Buttons::BLADE } else { Buttons::default() });
+            world.step(&inputs);
+            assert!(tick != 59 || world.mechs[0].blade.lit(), "{kind:?}");
+        }
+        assert_eq!(world.mechs[0].blade.lit(), stays, "{kind:?}");
+    }
+}
+
+#[test]
 fn it_is_faster_with_the_blade_out_and_easier_to_hurt() {
     let speed = |blade: bool| {
         let mut world = duel(3_000);

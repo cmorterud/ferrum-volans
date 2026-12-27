@@ -977,8 +977,24 @@ impl World {
                 sum.add(i64::from(aim.0) << 16 | i64::from(aim.1 as u16));
             }
             if *blade != Blade::default() {
-                let Blade { stance, shift, heat, strike, windup, left, wait, way, target, rush, still, reels, rest, cut, step } =
-                    blade;
+                let Blade {
+                    stance,
+                    shift,
+                    heat,
+                    strike,
+                    windup,
+                    left,
+                    wait,
+                    way,
+                    target,
+                    rush,
+                    still,
+                    reels,
+                    rest,
+                    leaves,
+                    cut,
+                    step,
+                } = blade;
                 sum.add(*stance as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
                 sum.add(target.map_or(-1, i64::from));
@@ -991,6 +1007,9 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
+                if *leaves {
+                    sum.add(1);
+                }
             }
             if self.tuning.grab_on > 0 {
                 grab.add_to(&mut sum);

@@ -849,7 +849,7 @@ tuning! {
         tower_damage = "300", "0" ..= "5000" by "10" "armor", "THE TOWER: what being in its way costs";
         lash_damage = "260", "0" ..= "5000" by "10" "armor", "CABLES: what one does to a full mech when it is cut and whips across the street";
         breach_rival = "80", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the rival";
-        breach_player = "45", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the player";
+        breach_player = "50", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the player";
         anchor_armor = "260", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes. One cut of the blade is more";
         ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }

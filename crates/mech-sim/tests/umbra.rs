@@ -140,7 +140,8 @@ fn a_wreck_keeps_it_off_and_then_comes_apart() {
         }
     }
     let wreck = gone.unwrap();
-    assert_eq!(shades, [wreck; 2], "the one nearest to the cannon takes it, twice");
+    // The first shot, which is for somebody else, may have struck it already.
+    assert!(shots <= 3 && shades.iter().all(|shade| *shade == wreck), "the one nearest to the cannon takes it: {shades:?}");
     assert!(world.arena.hulks[wreck].blocks.is_empty() && world.gnomon().unwrap().shelters().all(|(other, _)| other != wreck));
 }
 

@@ -113,16 +113,18 @@ impl Player {
         }
     }
 
-    /// One more to play. It takes the place of the one that was handed over first.
+    /// One more to play. It takes the place of the one that was handed over first, but never of the player's own.
     pub fn shelve(&mut self, suite: Arc<Suite>) {
         if self.now.is_none() {
             self.now = Some(suite.clone());
         }
-        if let Some(same) = self.shelf.iter_mut().flatten().find(|same| same.theme == suite.theme) {
-            *same = suite;
-            return;
-        }
-        self.shelf.rotate_right(1);
+        let place =
+            |fits: &dyn Fn(Option<Theme>) -> bool| self.shelf.iter().rposition(|kept| fits(kept.as_ref().map(|kept| kept.theme)));
+        let place = (place(&|kept| kept == Some(suite.theme)))
+            .or_else(|| place(&|kept| kept.is_none()))
+            .or_else(|| place(&|kept| kept != Some(Theme::default())))
+            .expect("only one of them is the player's own");
+        self.shelf[..=place].rotate_right(1);
         self.shelf[0] = Some(suite);
     }
 
@@ -415,6 +417,22 @@ mod tests {
             let jump = samples.windows(2).skip(2_000).map(|pair| (pair[1][0] - pair[0][0]).abs()).fold(0.0, f32::max);
             assert!(player.at < f64::from(SUITE.bar) && jump < 0.02, "{jump} at {rate}");
         }
+    }
+
+    #[test]
+    fn the_players_own_music_is_never_thrown_out() {
+        let silent = |theme| {
+            let tape = || Tape { samples: vec![[0; 2]; 64], every: 1, level: 1.0 };
+            let (layers, stings) = ((0..LAYERS).map(|_| tape()).collect(), Sting::ALL.map(|_| tape()).into());
+            Arc::new(Suite { theme, bar: 64, beats: 4, layers, stings })
+        };
+        let mut player = Player::new(RATE);
+        for &theme in Theme::ALL {
+            player.shelve(silent(theme));
+            player.shelve(silent(theme));
+            assert!(player.has(theme) && player.has(Theme::default()), "{theme:?}");
+        }
+        assert!(player.has(Theme::Volans) && !player.has(Theme::Marrow));
     }
 
     fn is_whole(suite: &Suite) {

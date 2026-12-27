@@ -363,6 +363,8 @@ fists and what happens at half its armor are its own.
 One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
 minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
+Each of them has a theme of their own, which takes over from yours when they turn up.
+
 ### What breaks
 
 What is coloured breaks, and stays broken until a restart:

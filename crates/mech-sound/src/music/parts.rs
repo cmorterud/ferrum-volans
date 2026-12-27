@@ -139,12 +139,13 @@ impl Hall {
             *at = (*at + 1) % line.len();
         }
         let mut out = [0.0; 8];
-        for index in 0..8 {
+        for (index, out) in out.iter_mut().enumerate() {
             let sample = self.lines[index][self.at[index]];
-            self.dark[index] += self.share * (sample - self.dark[index]);
+            let (dark, low) = (&mut self.dark[index], &mut self.low[index]);
+            *dark += self.share * (sample - *dark);
             // The lowest pitches would only pile up.
-            self.low[index] += 0.009 * (self.dark[index] - self.low[index]);
-            out[index] = (self.dark[index] - 0.8 * self.low[index]) * self.keep[index];
+            *low += 0.009 * (*dark - *low);
+            *out = (*dark - 0.8 * *low) * self.keep[index];
         }
         // Each hears all the others, and nothing grows.
         let mut mixed = out;

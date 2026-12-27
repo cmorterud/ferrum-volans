@@ -278,8 +278,14 @@ impl<'a> Page<'a> {
     }
 
     /// A melody from a bar on.
-    fn sing(&mut self, voice: Voice, bar: u32, notes: &[Note], (up, stretch): (i32, u32), put: Put) {
-        let mut at = bar * self.score.steps;
+    fn sing(&mut self, voice: Voice, bar: u32, notes: &[Note], how: (i32, u32), put: Put) {
+        self.sing_late(voice, bar, 0, notes, how, put);
+    }
+
+    fn sing_late(&mut self, voice: Voice, bar: u32, late: u32, notes: &[Note], (up, stretch): (i32, u32), put: Put) {
+        let mut at = bar * self.score.steps + late;
+        // In a high key it is sung an octave down.
+        let up = if self.score.tonic > 41 { up - 12 } else { up };
         for (note, long) in notes {
             let long = long * stretch;
             if *note != REST && at < self.bars * self.score.steps {
@@ -340,7 +346,8 @@ impl<'a> Page<'a> {
             for (step, letter) in pattern.chars().enumerate() {
                 let Some(index) = letter.to_digit(10) else { continue };
                 let at = (bar * steps) as f32 + step as f32;
-                let accent = if step % 8 == 0 || step % 8 == 3 || step % 8 == 6 { 1.0 } else { 0.55 };
+                let strong = if steps == 12 { step % 6 == 0 } else { [0, 3, 6].contains(&(step % 8)) };
+                let accent = if strong { 1.0 } else { 0.55 };
                 let note = tonic + 12 + chord.tone(index as usize);
                 self.note(Voice::Spiccato, at, note, 1.0, put(0.8 * accent, -0.2, 0.7, 0.3));
                 if step % 2 == 0 {
@@ -353,7 +360,7 @@ impl<'a> Page<'a> {
             }
             let first = (bar * steps) as f32;
             self.hit(Drum::Great, first, put(0.4, 0.0, 0.4, 0.5));
-            self.hit(Drum::Great, first + steps as f32 * 0.625, put(0.24, 0.0, 0.4, 0.5));
+            self.hit(Drum::Great, first + (steps * 5 / 8) as f32, put(0.24, 0.0, 0.4, 0.5));
         }
     }
 
@@ -372,8 +379,8 @@ impl<'a> Page<'a> {
                 let note = tonic + self.score.climb(root, up as usize);
                 let accent = if step % 8 == 0 { 1.0 } else { 0.86 };
                 let (voice, long) = match held {
-                    0 => (Voice::Chug, 1.0 + 0.5 * rest.min(1) as f32),
-                    held => (Voice::Power, 1.0 + held as f32),
+                    0 => (self.score.drive.0, 1.0 + 0.5 * rest.min(1) as f32),
+                    held => (self.score.drive.1, 1.0 + held as f32),
                 };
                 self.note(voice, at, note, long, put(0.8 * accent, 0.0, 1.0, 0.07));
                 self.note(Voice::Bass, at, note - if note > tonic - 2 { 12 } else { 0 }, long, put(0.9 * accent, 0.0, 1.0, 0.0));
@@ -386,7 +393,7 @@ impl<'a> Page<'a> {
         self.beat(Drum::Great, &score.great, put(0.8, 0.06, 0.5, 0.3));
         self.beat(Drum::Tall, &score.tall, put(0.62, 0.45, 0.6, 0.35));
         self.beat(Drum::Snare, &score.snare, put(1.15, 0.05, 0.6, 0.45));
-        self.beat(Drum::Anvil, &score.iron, put(0.42, 0.4, 0.5, 0.5));
+        self.beat(score.metal, &score.iron, put(0.42, 0.4, 0.5, 0.5));
         let steady: String = (0..score.steps).map(|step| if step % 4 == 2 { 'X' } else { 'o' }).collect();
         self.beat(Drum::Shaker, &[&steady], put(0.4, 0.3, 0.8, 0.1));
         for bar in (0..self.bars).step_by(4) {
@@ -408,6 +415,12 @@ impl<'a> Page<'a> {
         self.stabs(8..16, put(0.6, 0.0, 0.8, 0.5));
         self.hold(Voice::Low, 8..16, tonic + 14, put(0.34, 0.0, 0.9, 0.6));
         self.sing(score.tune, 16, score.first, (24, 1), tune);
+        if let Some((late, voice)) = score.echo {
+            let other = Put { pan: 0.45, ..tune.times(0.85) };
+            for (bar, melody) in [(0, score.first), (16, score.first), (24, score.second)] {
+                self.sing_late(voice, bar, late, melody, (24, 1), other);
+            }
+        }
         self.sing(Voice::Trombones, 16, score.first, (12, 1), put(0.5, 0.15, 0.7, 0.4));
         self.hold(Voice::Horns, 16..24, tonic + 19, put(0.26, 0.0, 0.9, 0.5));
         self.roots(16..24, put(0.4, 0.15, 0.7, 0.4));
@@ -442,7 +455,7 @@ impl<'a> Page<'a> {
     fn peak(&mut self) {
         let (score, tonic) = (self.score, self.score.tonic);
         let steps = score.steps;
-        self.hold(Voice::Choir, 0..32, tonic + 31, put(0.62, 0.0, 1.0, 0.5));
+        self.hold(score.body, 0..32, tonic + 31, put(0.62, 0.0, 1.0, 0.5));
         let answer = put(0.42, 0.12, 0.5, 0.35);
         self.sing(score.answer, 8, score.second, (24, 1), answer);
         self.sing(score.answer, 16, score.first, (36, 1), answer);
@@ -601,7 +614,7 @@ fn near(note: i32, around: i32) -> i32 {
     around - 6 + (note - around + 6).rem_euclid(12)
 }
 
-/// How loud it is to an ear, in dB: hardly anything down low, a little more up high. Quiet parts don't count.
+/// How loud it is to an ear, in dB: hardly anything down low, a little more up high. Quiet parts don't count, and great blows do.
 fn weigh(sides: &[Vec<f32>; 2]) -> f32 {
     let mut parts = Vec::new();
     for side in sides {
@@ -626,5 +639,8 @@ fn weigh(sides: &[Vec<f32>; 2]) -> f32 {
     let both: Vec<_> = parts[0].iter().zip(&parts[1]).map(|(left, right)| left + right).collect();
     let mean = both.iter().sum::<f32>() / both.len() as f32;
     let loud: Vec<_> = both.iter().filter(|part| **part > mean * 0.1).collect();
-    10.0 * (loud.iter().copied().sum::<f32>() / loud.len() as f32).max(1e-12).log10() - 0.7
+    let usual = loud.iter().copied().sum::<f32>() / loud.len() as f32;
+    // One great blow in a long silence would be turned up until it hurts.
+    let most = both.iter().fold(0.0_f32, |most, part| most.max(*part));
+    10.0 * usual.max(most * 0.3).max(1e-12).log10() - 0.7
 }

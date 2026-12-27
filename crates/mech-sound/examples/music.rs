@@ -3,6 +3,7 @@
 //!     cargo run --release -p mech-sound --example music -- out
 //!
 //! With `--layers` it writes each layer by itself instead.
+#![allow(clippy::disallowed_types, reason = "it says how long the work takes")]
 
 use mech_sim::{Arena, Bot, Fp, Loadout, TICKS_PER_SECOND, Tuning, World};
 use mech_sound::music::{Conductor, Layer, MusicLevel, Sting, Suite, Theme};

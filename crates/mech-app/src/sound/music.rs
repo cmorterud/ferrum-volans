@@ -24,6 +24,7 @@ pub struct Score {
     heard: bool,
     conductor: Conductor,
     level: MusicLevel,
+    wanted: Theme,
     /// The tick it last listened to, to tell when a fight starts over.
     tick: u32,
     /// What has been worked out, the one that was wanted last at the end.
@@ -42,6 +43,7 @@ impl Score {
             heard,
             conductor: Conductor::new(PLAYER),
             level: MusicLevel::default(),
+            wanted: Theme::default(),
             tick: 0,
             ready: Vec::new(),
             fresh: None,
@@ -60,9 +62,13 @@ impl Score {
 
     /// Sees to it that this theme is there soon.
     fn want(&mut self, theme: Theme, wait: bool) {
+        let before = std::mem::replace(&mut self.wanted, theme);
         if let Some(at) = self.ready.iter().position(|suite| suite.theme == theme) {
-            // Last in line to be thrown out.
+            // Last in line to be thrown out, and the speakers may have thrown it out already.
             self.ready[at..].rotate_left(1);
+            if before != theme {
+                self.fresh = self.ready.last().cloned();
+            }
         } else if self.making.is_none() {
             let (done, making) = channel();
             std::thread::spawn(move || done.send(Suite::new(theme)));
@@ -126,7 +132,8 @@ pub fn conduct(
     score.tick = sim.world.tick;
     if flight.engine().is_some() {
         happened.clear();
-        score.level = MusicLevel { heat: ON_THE_WAY, ..default() };
+        let theme = sim.ace().map_or(Theme::default(), |rival| Theme::of(rival.ace));
+        score.level = MusicLevel { theme, heat: ON_THE_WAY, ..default() };
     } else if on_stage(menu, editor) {
         happened.clear();
         score.conductor.reset();

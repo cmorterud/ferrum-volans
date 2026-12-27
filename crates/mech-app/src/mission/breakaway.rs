@@ -17,5 +17,6 @@ pub(super) const SHOW: Show = Show {
     moment: halyard::shot,
     ends: |sim| sim.world.arm_goes().map(|_| halyard::ENDS),
     is_outside: halyard::is_outside,
+    background: halyard::scenes,
     ..SHOWN
 };

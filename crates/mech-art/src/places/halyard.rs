@@ -108,7 +108,7 @@ impl Rending {
     }
 
     /// Where something is by now that has drifted freely for so long, with the arm rolling meanwhile.
-    fn left_behind(&self, at: Transform, seconds: f32) -> Transform {
+    pub fn left_behind(&self, at: Transform, seconds: f32) -> Transform {
         let turn = self.rolled(0.0) * self.rolled(seconds).inverse();
         let axis = Vec3::Y * LEVEL;
         Transform { translation: axis + turn * (at.translation - axis), rotation: turn * at.rotation, ..at }

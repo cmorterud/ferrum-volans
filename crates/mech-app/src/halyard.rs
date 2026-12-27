@@ -1,6 +1,8 @@
 //! The station that a blade cuts apart, as it is drawn: tells the art what is cut and what has broken away, and throws up
 //! the fire where a blade is in the metal and where a piece of the arm is about to go.
 
+mod life;
+
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::cinema::{Frame, Plays, Shot, View};
@@ -19,6 +21,8 @@ use mech_sim::{
     EventKind, HALYARD_LEVEL as LEVEL, LEGS, Objective, Outcome, PAIRS, Rend, SEAM_PARTS, STAYS, STRAINS, Seam, TICKS_PER_SECOND,
     World, bends, next_leg,
 };
+
+pub use life::scenes;
 
 /// How far behind the blade what it cut goes up.
 const TRAILS: f32 = 110.0;
@@ -205,8 +209,7 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rend
     }
     rending.ends = since_outside(world);
     // One of them goes before that, right under whoever lost.
-    let falls = world.arm_goes().map(|ticks| (ticks as f32 + part) / TICKS_PER_SECOND as f32 - FALLS - 0.5);
-    if let Some(since) = falls.filter(|since| *since > 0.0 && is_won(world)) {
+    if let Some(since) = since_it_falls(world).map(|since| since + part / TICKS_PER_SECOND as f32).filter(|since| *since > 0.0) {
         rending.ends = Some(since.max(rending.ends.unwrap_or_default()));
         for half in 0..2 {
             let gone = &mut rending.gone[last_stand(world) * 2 + half];
@@ -238,8 +241,10 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rend
     rending.stays = STAYS;
 }
 
-fn is_won(world: &World) -> bool {
-    world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
+/// Seconds since the piece that the duel was won on goes, which is below 0 before that.
+fn since_it_falls(world: &World) -> Option<f32> {
+    let won = world.mission.as_ref()?.outcome == Some(Outcome::Won);
+    world.arm_goes().filter(|_| won).map(|ticks| ticks as f32 / TICKS_PER_SECOND as f32 - FALLS - 0.5)
 }
 
 /// The pair of pieces that the duel ended on: the one that is closest to the rival, of those that are left.
@@ -531,10 +536,23 @@ fn spit(
 }
 
 /// In the end what is left of the arm opens along its trench, seen from far off.
-fn split(sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts>, mut went: Local<usize>) {
+fn split(sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts>, mut went: Local<usize>, mut fell: Local<bool>) {
     let world = &sim.world;
     let (Some(since), Some(rend)) = (since_outside(world), world.rend()) else {
         *went = 0;
+        // The one under the rival before that, along both of its ends and its middle.
+        let falls = since_it_falls(world).is_some_and(|since| since > -0.25);
+        if falls && !std::mem::replace(&mut *fell, falls) {
+            let Blasts { waiting, dice, .. } = &mut *blasts;
+            let (middle, half) = extent(world, last_stand(world) * 2);
+            for index in 0..26 {
+                let along = if index % 2 == 0 { (index / 2 % 2) as f32 * 2.0 - 1.0 } else { dice.spread(1.0) };
+                let off = Vec3::new(dice.spread(210.0), half.y * dice.range(0.3, 1.05), along * half.z);
+                let when = fx.now + index as f32 * 0.035 + dice.range(0.0, 0.1);
+                waiting.push((middle.with_x(0.0) + off, dice.range(34.0, 88.0), when));
+            }
+        }
+        *fell = falls;
         return;
     };
     let due = (rend.gone..=PAIRS).filter(|&pair| since > splits_at(pair as f32, rend.gone) - 0.12).count();

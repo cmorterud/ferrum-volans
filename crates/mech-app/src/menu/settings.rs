@@ -49,6 +49,7 @@ pub enum Setting {
 /// In the order of the page, with what each is called. Where a gamepad can't be shaken there is no line for it.
 pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("volume"), "Volume"),
+    (Setting::Number("music_volume"), "Music"),
     (Setting::Number("engine_volume"), "Engines"),
     (Setting::Number("warning_volume"), "Warnings"),
     (Setting::Number("radio_volume"), "Radio"),

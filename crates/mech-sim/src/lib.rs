@@ -109,7 +109,7 @@ pub use heavy::Weight;
 pub use holes::Ruins;
 pub use hulks::Hulk;
 pub use lanes::{Lane, REACH as LANE_REACH};
-pub use launch::{Launch, Step};
+pub use launch::{Launch, Step, TORCH_FADES, TORCH_WARNS};
 pub use level::Level;
 pub use loadout::{CHEST, Item, Loadout, Rig, Slot};
 pub use math::{Fp, Vec2Fp, Vec3Fp, fp_int};

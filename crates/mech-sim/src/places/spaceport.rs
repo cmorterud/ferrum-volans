@@ -6,7 +6,7 @@
 //! go out nothing falls any more, and the ship that is in its way is put in over it.
 
 use crate::arena::{Arena, Place, Solid, block};
-use crate::fixtures::FixtureKind::{self, Breaker, Generator, Gunship, Needle, Rake, Rocket, Scythe};
+use crate::fixtures::FixtureKind::{self, Breaker, Generator, Gunship, Needle, Raider, Rake, Rocket, Scythe};
 use crate::math::{Vec3Fp, fp_int};
 use crate::places::gravamen::{Lies, Section, piece};
 use crate::props::{self, Prop, PropKind, Stack, boxed, stack};
@@ -17,6 +17,8 @@ use crate::space::Space;
 pub(crate) enum Stage {
     /// The rocket is on its pad.
     Ground,
+    /// It has left, and the player is still behind it. The ground sinks.
+    Chase,
     /// It climbs, and only it is there.
     Climb,
     /// Its engines are out, and everybody floats.
@@ -25,6 +27,7 @@ pub(crate) enum Stage {
 
 /// How far play goes to each side of the rocket, and up, in each of them.
 const GROUND: (i32, i32) = (1_500, 1_150);
+const CHASE: (i32, i32) = (1_700, 1_260);
 const CLIMB: (i32, i32) = (430, 1_260);
 const ORBIT: (i32, i32) = (2_700, 2_600);
 
@@ -341,8 +344,8 @@ const fn tank(x: i32, z: i32) -> Prop {
     boxed(PropKind::Tank, x, z, 10, 10, 0, 14)
 }
 
-/// Where the mission begins: on the far side of the rocket from where the attack comes, to see all of it.
-pub(crate) const START: Vec3Fp = Vec3Fp::ints(150, 0, 640);
+/// Where the mission begins: in front of the pad, with the rocket behind and the desert that they come from ahead.
+pub(crate) const START: Vec3Fp = Vec3Fp::ints(70, 0, -350);
 /// Where the other side's full mech appears: in front of its ship.
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, SHIP[1] - 260, SHIP[2] + 420);
 
@@ -350,13 +353,14 @@ pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, SHIP[1] - 260, SHIP[2] + 420);
 pub(crate) const GATE: Vec3Fp = Vec3Fp::ints(SHIP[0], SHIP[1] - 100, SHIP[2]);
 
 /// The way each of the siege guns comes in, from and to.
-pub(crate) const TRACKS: [(Vec3Fp, Vec3Fp); 3] = [
-    (Vec3Fp::ints(-520, 0, -1_460), Vec3Fp::ints(-420, 0, -760)),
-    (Vec3Fp::ints(520, 0, -1_460), Vec3Fp::ints(500, 0, -800)),
-    (Vec3Fp::ints(20, 0, -1_480), Vec3Fp::ints(40, 0, -940)),
-];
+pub(crate) const TRACKS: [(Vec3Fp, Vec3Fp); 2] =
+    [(Vec3Fp::ints(-330, 0, -1_260), Vec3Fp::ints(-300, 0, -960)), (Vec3Fp::ints(420, 0, -1_300), Vec3Fp::ints(380, 0, -1_010))];
 
-/// How many of the fixtures come before the ship's: what stands for the rocket, the siege guns and the gunships.
+/// Where the one hangs that shows the ship in space the way to the rocket.
+pub(crate) const SPOTTER: Vec3Fp = Vec3Fp::ints(690, 250, -760);
+
+/// How many raiders come over the desert, and how many gunships on the way up.
+pub(crate) const RAIDERS: usize = 4;
 pub(crate) const GUNSHIPS: usize = 4;
 
 const AHEAD: u16 = 0;
@@ -367,6 +371,8 @@ const BACK: u16 = 0x8000;
 pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
     let mut all: Vec<_> = [96, 420, 790].map(|y| (Rocket, Vec3Fp::ints(0, y, 0), AHEAD)).to_vec();
     all.extend(TRACKS.map(|(from, _)| (Breaker, from, BACK)));
+    all.extend([(Raider, Vec3Fp::ints(0, -200, 0), AHEAD); RAIDERS]);
+    all.push((FixtureKind::Spotter, Vec3Fp::ints(0, -200, 0), AHEAD));
     all.extend([(Gunship, Vec3Fp::ints(0, -200, 0), AHEAD); GUNSHIPS]);
     let mut put = |kind, x, y, z| all.push((kind, Vec3Fp::ints(SHIP[0] + x, SHIP[1] + y, SHIP[2] + z), BACK));
     put(Generator, -1_010, 70, 40);
@@ -390,13 +396,14 @@ pub(crate) fn arena(stage: Stage) -> Arena {
     props.extend(props::one_side(STACKS, LOOSE));
     let (half, ceiling) = match stage {
         Stage::Ground => GROUND,
+        Stage::Chase => CHASE,
         Stage::Climb => CLIMB,
         Stage::Orbit => ORBIT,
     };
     // Where each side's light mechs come from.
     let from = match stage {
         Stage::Ground => [(Vec3Fp::ints(0, 0, -420), AHEAD), (Vec3Fp::ints(0, 0, -940), BACK)],
-        Stage::Climb => [(Vec3Fp::ints(0, 200, 0), AHEAD), (Vec3Fp::ints(0, 420, -330), BACK)],
+        Stage::Chase | Stage::Climb => [(Vec3Fp::ints(0, 200, 0), AHEAD), (Vec3Fp::ints(0, 420, -330), BACK)],
         Stage::Orbit => [(Vec3Fp::ints(0, 900, 300), AHEAD), (Vec3Fp::ints(0, SHIP[1] - 220, SHIP[2] + 200), BACK)],
     };
     let solids =
@@ -404,6 +411,8 @@ pub(crate) fn arena(stage: Stage) -> Arena {
     let arena = Arena::new(fp_int(half), fp_int(ceiling), solids, from).in_place(Place::Spaceport);
     let arena = match stage {
         Stage::Ground => arena,
+        // Further down than the ground ever is before it is caught or lost.
+        Stage::Chase => arena.with_floor(fp_int(-30_000)),
         // There is nothing under it but its fire.
         Stage::Climb => arena.with_floor(fp_int(-900)),
         Stage::Orbit => arena.in_space(Place::Spaceport, Space { edge: fp_int(300) }, Vec::new()),

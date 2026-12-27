@@ -19,7 +19,7 @@ use crate::beacon::Keep;
 use crate::blaze::Blaze;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
-use crate::gale::Gale;
+use crate::gale::{Gale, Stretch};
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
 use crate::level::Level;
@@ -73,6 +73,8 @@ pub enum Objective {
     /// Get into the fortress that walks, and then well away from it.
     Enter,
     GetClear,
+    /// See out this stretch of a colony's last minutes.
+    Breach(Stretch),
 }
 
 /// A time that can be tuned.
@@ -458,6 +460,7 @@ impl World {
                 mission.rend.as_ref().is_some_and(|rend| (first..end).all(|seam| rend.is_through(seam)))
             }
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
+            Objective::Breach(stretch) => self.is_past(stretch),
             Objective::Catch => self.rocket().is_some_and(|launch| launch.caught.is_some()),
             Objective::Climb(height) => {
                 self.rocket().is_some_and(|launch| launch.aboard(me.position, height))
@@ -552,6 +555,7 @@ impl World {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
             Objective::Catch => self.rocket().map(|launch| launch.away(self.mechs[0].position)),
+            Objective::Breach(stretch) => self.way_past(stretch),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
             Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),

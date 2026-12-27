@@ -68,7 +68,7 @@ impl World {
     /// when they are there. `yaw` is the way they face. Says where they begin. Only a mission does this.
     pub(crate) fn come_flying(&mut self, unit: usize, to: Vec3Fp, yaw: u16, speed: Vec3Fp) -> Option<Vec3Fp> {
         self.mission.as_ref()?;
-        let from = self.door(to).or_else(|| self.way_here(to, yaw))?;
+        let from = self.door(to).or_else(|| self.through_the_hole(to)).or_else(|| self.way_here(to, yaw))?;
         let takes = ((from - to).length() / FAST * 60).to_num::<i32>().max(SHORTEST) as u16;
         self.arrivals.retain(|arrival| arrival.unit != unit);
         self.arrivals.push(Arrival { unit, from, to, speed, began: self.tick, takes });

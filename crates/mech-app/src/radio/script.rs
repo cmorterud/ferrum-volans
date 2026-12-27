@@ -140,7 +140,6 @@ pub mod blowout {
     use super::*;
     const PENITENT: Ace = Ace::Penitent;
 
-    #[allow(dead_code, reason = "the mission is being rebuilt, and has no quiet street yet")]
     pub const QUIET: &[Line] =
         &[registrar("Penitent walked down this street an hour ago."), registrar("People live here. Walk, if you can.")];
     pub const THE_WALL: &[Line] = &[registrar("That was the end wall. The whole city is leaving through it.")];
@@ -149,7 +148,6 @@ pub mod blowout {
     pub const PENITENT_COMES: &[Line] = &[rival(PENITENT, "I broke the wall. I will not tell you it was an order.")];
     /// The sword comes out.
     pub const DRAWS: &[Line] = &[rival(PENITENT, "I swore I would not draw it again. So. That too.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nothing big tears loose yet")]
     pub const TOWER_LOOSE: &[Line] = &[registrar("That building is going your way. You could go with it.")];
     pub const RAMS: &[Line] = &[registrar("Only the rams are left. After that the doors do the rest.")];
     pub const PENITENT_BEATEN: &[Line] = &[rival(PENITENT, "Write it down, Registrar. All of it.")];

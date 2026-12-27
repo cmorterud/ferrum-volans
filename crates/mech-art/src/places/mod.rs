@@ -7,6 +7,7 @@ pub mod candlemas;
 pub mod cape;
 pub mod drift;
 pub mod drum;
+pub mod evening;
 pub mod fireball;
 pub mod forge;
 pub mod frozen_sea;

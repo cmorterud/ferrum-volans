@@ -1088,6 +1088,14 @@ impl Workshop<'_> {
         made
     }
 
+    /// The same paint of a lamp or a window once there is no power. The day still shines on it.
+    pub fn unlit(&mut self, paint: &Handle<ColonyMaterial>) -> Handle<ColonyMaterial> {
+        let mut material = self.colony.get(paint).expect("a paint of ours").clone();
+        material.base.emissive = LinearRgba::rgb(0.02, 0.02, 0.022);
+        material.base.base_color = Color::linear_rgb(0.85, 0.9, 0.95);
+        self.colony.add(material)
+    }
+
     /// The meshes and materials of something breakable, or of a scrap of it.
     pub fn prop(&mut self, name: &str) -> Vec<(Handle<Mesh>, Handle<ColonyMaterial>)> {
         let file = self.gltfs.get(&self.models.props).expect("loaded");

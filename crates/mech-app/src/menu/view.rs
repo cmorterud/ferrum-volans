@@ -215,7 +215,7 @@ fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Blowout => Briefing {
             name: "Blowout",
-            about: "The wall of a colony breaks open, and all of its air wants out. Fight your way up the wind, cut the machine in the hole loose and let the doors fall shut. Look up the wind: what it tears off comes past you. Behind a building it hardly pulls.",
+            about: "It is a quiet evening in a colony, until its wall breaks open and all of its air wants out. Cut the cables of the machine in the hole, face whoever sent it, and ride a falling tower into what holds the doors. Then get back in before they shut. Look up the wind: what it tears off comes past you.",
         },
         MissionKind::Liftoff => Briefing {
             name: "Liftoff",

@@ -209,6 +209,8 @@ pub fn follow(
                 }
             }
             EventKind::TornOff { .. } => 0.4,
+            EventKind::TowerFalls => 0.6,
+            EventKind::TowerStrikes { .. } => 1.2,
             _ => 0.0,
         };
         chase.trauma += grab::shakes(event);

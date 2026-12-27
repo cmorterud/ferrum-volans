@@ -142,7 +142,7 @@ impl Plugin for ArtPlugin {
                 places::drum::pull,
                 places::refinery::burn,
                 places::forge::burn,
-                places::bulkhead::follow,
+                (places::bulkhead::follow, places::evening::go_on),
             ),
         )
         // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in

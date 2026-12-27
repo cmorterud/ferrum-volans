@@ -4,6 +4,7 @@
 use crate::blade::Stance;
 use crate::bot::Bot;
 use crate::fixtures::FixtureKind;
+use crate::gale::Stretch;
 use crate::giant::{Giant, from_under};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
@@ -89,6 +90,7 @@ impl Pilot {
             Objective::Sever(first, end) => self.cut_through(world, first, end),
             _ if world.giant.is_some() => self.bring_down(world),
             Objective::Enter | Objective::GetClear => Input::default(),
+            Objective::Breach(stretch) => self.sit_it_out(world, stretch),
             Objective::Hold | Objective::Catch | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
@@ -172,6 +174,63 @@ impl Pilot {
             go(Vec2Fp::new(Fp::from_num(self.slides), Fp::ZERO));
         } else if far > 340 {
             input.move_forward = 127;
+        }
+        input
+    }
+
+    /// What there is to do at the breach that is no matter of shooting at something that stands.
+    fn sit_it_out(&mut self, world: &World, stretch: Stretch) -> Input {
+        let mech = &world.mechs[0];
+        match stretch {
+            // Down the street at a walk, until there is a wall ahead.
+            Stretch::Quiet => {
+                let ahead = if mech.position.z > fp_int(bulkhead::WALL + 220) { 60 } else { 0 };
+                Input { move_forward: ahead, ..Input::default() }
+            }
+            Stretch::Face => {
+                let input = if world.unit(1).alive { self.bot.fight(world, 0, 1) } else { self.bot.think(world, 0) };
+                self.hold_on(world, input, 1)
+            }
+            Stretch::Ride => self.ride(world),
+            Stretch::Back => self.burn_to(world, Vec3Fp::ints(0, 40, bulkhead::INSIDE + 260), true),
+        }
+    }
+
+    /// Up onto the tower that sails to the hole, and off it again when it gets there.
+    fn ride(&mut self, world: &World) -> Input {
+        let (mech, tower) = (&world.mechs[0], world.tower().expect("only a breach has these goals"));
+        let input = if world.unit(1).alive { self.bot.fight(world, 0, 1) } else { self.bot.think(world, 0) };
+        if !tower.floats() {
+            return self.hold_on(world, input, 1);
+        }
+        let (top, at) = (tower.top(), mech.position);
+        let own = tower.frame.own(at);
+        let aboard = own.y > 26 && own.x.abs() < 26 && own.z.abs() < 80;
+        let mut input = input;
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+        if aboard {
+            // Not over the edge of it.
+            let soon = own.flat() + (mech.velocity.flat() + Vec2Fp::new(Fp::ZERO, tower.speed)).scaled(Fp::lit("0.5"));
+            if soon.x.abs() > 18 || soon.z.abs() > 70 {
+                input.buttons = input.buttons.without(Buttons::QUICK_BOOST);
+                input = steer(input, -own.flat());
+            }
+            return input;
+        }
+        let to = top + Vec3Fp::ZERO.with_flat(Vec2Fp::new(Fp::ZERO, -tower.speed));
+        // From beside it, and in over the edge once it is high enough.
+        let beside = Vec3Fp::new(if at.x < 0 { fp_int(-46) } else { fp_int(46) }, fp_int(12), to.z);
+        if (beside - at).flat().length() > 170 {
+            return self.burn_to(world, beside, true);
+        }
+        let whole = world.tuning_of(0).energy_max;
+        let over = at.y > top.y + fp_int(2);
+        self.climbs =
+            at.y < top.y + fp_int(8) && if self.climbs { mech.energy > whole / 12 } else { mech.energy > whole * 3 / 5 };
+        input.buttons = input.buttons.without(Buttons::QUICK_BOOST).without(Buttons::JUMP);
+        input = steer(input, if over { to } else { beside }.flat() - at.flat());
+        if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
         }
         input
     }

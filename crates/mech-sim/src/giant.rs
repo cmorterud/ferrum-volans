@@ -1091,7 +1091,8 @@ impl World {
 
     fn or_the_giant(&self, first: Option<Touch>, from: Vec3Fp, way: Vec3Fp) -> Option<Touch> {
         let giant = self.giant.as_ref().and_then(|giant| giant.first_touch(from, way));
-        first.into_iter().chain(giant.map(|share| (share, None))).min()
+        let tower = self.tower().and_then(|tower| tower.first_touch(from, way));
+        first.into_iter().chain(giant.into_iter().chain(tower).map(|share| (share, None))).min()
     }
 }
 

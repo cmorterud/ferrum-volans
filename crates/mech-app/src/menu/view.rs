@@ -166,8 +166,8 @@ pub fn showing(place: Place) -> Showing {
         Place::Karman => Showing {
             name: "The edge of space",
             about: "The wreckage of a fortress, falling into the air over the night side of a planet.",
-            from: Vec3::new(690.0, 1_270.0, 610.0),
-            to: Vec3::new(-60.0, 1_190.0, 0.0),
+            from: Vec3::new(860.0, 1_262.0, 510.0),
+            to: Vec3::new(0.0, 1_165.0, 90.0),
             picture: include_bytes!("../../assets/places/karman.jpg"),
             card: include_bytes!("../../assets/places/karman-card.jpg"),
         },

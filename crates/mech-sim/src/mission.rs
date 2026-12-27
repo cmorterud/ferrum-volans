@@ -285,8 +285,24 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, plunge, quiet, dice } =
-            self;
+        let Self {
+            kind,
+            goal,
+            since,
+            outcome,
+            ended,
+            fixtures,
+            rays: _,
+            fall,
+            shot,
+            blaze,
+            gale,
+            launch,
+            rend,
+            plunge,
+            quiet,
+            dice,
+        } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));

@@ -62,7 +62,8 @@ enum Line {
     /// Who that is, and what they say of themselves.
     Name,
     Says,
-    /// When to strike.
+    /// That they are open, and when to strike in the last pass.
+    Open,
     Strike,
     /// What the last order says.
     Order,
@@ -160,6 +161,14 @@ pub fn ends(world: &World) -> Option<f32> {
         Choice::PowerDown => LANDS,
         Choice::FlyOn => LEAVES,
     })
+}
+
+/// How much their engines burn: nobody's any more once they are told to stop.
+pub fn throttle(world: &World) -> f32 {
+    match world.answered() {
+        Some((Choice::PowerDown, ticks)) => 1.0 - over(0.0, 1.6, ticks as f32 / TICKS_PER_SECOND as f32),
+        _ => 1.0,
+    }
 }
 
 /// How hard the air shakes whoever is in it.
@@ -278,6 +287,13 @@ fn usual(view: &ViewTuning, controls: &Controls, me: Vec3) -> Shot {
     Shot { from, to: from + look * Vec3::NEG_Z * 60.0, wide: view.fov }
 }
 
+/// Which side of the line between the two there is less wreckage on as the guns go, 1 or -1.
+fn clearer_side(plunge: &Plunge) -> f32 {
+    let side = vec3(plunge.line()).cross(Vec3::Y);
+    let lies = plunge.whole().hulks.iter().map(|hulk| (vec3(hulk.middle) - MIDDLE).dot(side)).filter(|off| off.abs() < 420.0);
+    if lies.map(|off| off.signum() * (420.0 - off.abs())).sum::<f32>() > 0.0 { -1.0 } else { 1.0 }
+}
+
 /// The view at each moment that nobody has the stick in. `line` is the way from the rival to the player.
 fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32, answered: Option<(Choice, f32)>) -> Shot {
     let line = {
@@ -295,13 +311,15 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
     match plunge.act {
         // Two sparks over all of that, toward the last of the sun.
         Act::Opens if t < TO_RIVAL => {
-            let from = MIDDLE + Vec3::new(930.0 - 24.0 * t, 130.0 - 12.0 * t, 480.0 - 10.0 * t);
-            Shot { from, to: MIDDLE + Vec3::new(-200.0, 20.0, -40.0), wide: 44.0 }
+            // From where nothing is in the way of either of them, and the sun is right between the two.
+            let from = MIDDLE + Vec3::new(0.86, 0.0, 0.51) * (1_090.0 - 34.0 * t) + Vec3::Y * (58.0 - 7.0 * t);
+            Shot { from, to: MIDDLE - Vec3::Y * 22.0, wide: 25.0 }
         }
         Act::Opens if t < TO_PLAYER => {
             let t = t - TO_RIVAL;
-            let from = other + line * (40.0 - 5.0 * t) + side * (-17.0 + 5.0 * t) - Vec3::Y * (1.0 - 2.0 * t);
-            Shot { from, to: other + CHEST * 1.25, wide: 40.0 }
+            // With the last of the sun over one shoulder.
+            let from = other + Vec3::new(0.76 - 0.05 * t, -0.03, 0.65 + 0.03 * t) * (44.0 - 4.0 * t) + Vec3::Y * 5.0;
+            Shot { from, to: other + CHEST * 0.8, wide: 40.0 }
         }
         Act::Opens => {
             let t = t - last;
@@ -310,8 +328,11 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
         }
         // Both of them, as what is left round them burns away.
         Act::Turns if t < LIGHTS_UP => {
-            let from = MIDDLE + side * (250.0 - 14.0 * t) - Vec3::Y * 42.0 + line * 60.0;
-            Shot { from, to: MIDDLE - Vec3::Y * 4.0, wide: 52.0 }
+            // As far off as it takes to have both, from the side with less in the way.
+            let (between, gap) = ((me + other) / 2.0 + CHEST, me.distance(other));
+            let side = side * clearer_side(plunge);
+            let from = between + side * (95.0 + 0.72 * gap - 9.0 * t) - Vec3::Y * 22.0 + line * 0.16 * gap;
+            Shot { from, to: between, wide: 50.0 }
         }
         Act::Turns if t < ANSWERS => {
             let t = t - LIGHTS_UP;
@@ -321,7 +342,8 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
         Act::Turns => {
             let t = t - last;
             let from = other + line * (36.0 - 3.0 * t) - side * (12.0 - 3.0 * t) + Vec3::Y * 3.0;
-            Shot { from, to: other + CHEST * 1.2, wide: 42.0 }.toward(home, comes_home)
+            // The player is on the way from there to where the camera always is, so that this ends with a cut.
+            if comes_home > 0.0 { home } else { Shot { from, to: other + CHEST * 1.2, wide: 42.0 } }
         }
         // From so far off that they are two sparks again, thrown apart.
         Act::Pass if plunge.ticks < THROWN_APART => {
@@ -430,7 +452,8 @@ fn burst(
     if plunge.is_bare() != std::mem::replace(bare, plunge.is_bare()) && plunge.is_bare() {
         for (who, mech) in shown.0.iter().enumerate().take(2) {
             let turn = Quat::from_rotation_y(mech.body_yaw);
-            for (index, off) in [(6.5, 8.0, -4.0), (-6.5, 8.0, -4.0), (5.0, 15.5, 2.0), (-5.0, 15.5, 2.0)].into_iter().enumerate() {
+            for (index, off) in [(6.5, 8.0, -4.0), (-6.5, 8.0, -4.0), (5.0, 15.5, 2.0), (-5.0, 15.5, 2.0)].into_iter().enumerate()
+            {
                 let at = mech.position + turn * Vec3::from(off);
                 blasts.push((at, dice.range(5.0, 8.0), now + index as f32 * 0.07 + who as f32 * 0.03));
                 if art {
@@ -459,15 +482,29 @@ fn burst(
 }
 
 /// Sparks stream off both of them, the more the hotter it is, and the guns glow before they go.
-fn rub(
-    (time, look, sim, shown): (Res<Time>, Res<Look>, Res<Sim>, Res<Shown>),
-    mut embers: ResMut<Embers>,
-    mut fx: ResMut<Fx>,
-) {
+fn rub((time, look, sim, shown): (Res<Time>, Res<Look>, Res<Sim>, Res<Shown>), mut embers: ResMut<Embers>, mut fx: ResMut<Fx>) {
+    /// Seconds from one glint of a mech far off to the next.
+    const GLINTS: f32 = 1.7;
     /// How many a second come off each.
     const SPARKS: f32 = 170.0;
     let Some(plunge) = sim.world.plunge().filter(|_| look.shown == Style::Art) else { return };
     let (heat, now, dice) = (plunge.heat.to_num::<f32>(), fx.now, &mut embers.dice);
+    let far = match plunge.act {
+        Act::Opens => plunge.ticks as f32 / (TICKS_PER_SECOND as f32) < TO_RIVAL,
+        Act::Pass => plunge.ticks < THROWN_APART,
+        _ => false,
+    };
+    if far {
+        // Two lights far off, before anybody can see what they are.
+        for (who, one) in shown.0.iter().enumerate().take(2) {
+            let glint = 0.55 + 0.45 * (now / GLINTS * TAU + who as f32 * 2.0).sin();
+            fx.glow(
+                one.position + CHEST,
+                15.0 + 9.0 * glint,
+                [Vec3::new(2.4, 1.0, 0.4), Vec3::new(1.0, 1.6, 2.8)][who] * (0.5 + glint),
+            );
+        }
+    }
     if heat < 0.08 {
         return;
     }
@@ -493,7 +530,11 @@ fn rub(
             });
         }
         // White-hot for a second, and then they are gone.
-        let glows = if plunge.act == Act::Turns && plunge.ticks < GUNS_GO { over(0.25, 1.0, plunge.ticks as f32 / GUNS_GO as f32) } else { 0.0 };
+        let glows = if plunge.act == Act::Turns && plunge.ticks < GUNS_GO {
+            over(0.25, 1.0, plunge.ticks as f32 / GUNS_GO as f32)
+        } else {
+            0.0
+        };
         if glows > 0.0 {
             let turn = Quat::from_rotation_y(one.body_yaw);
             for off in [(6.5, 8.0, -5.0), (-6.5, 8.0, -5.0), (5.0, 16.0, 2.0), (-5.0, 16.0, 2.0)] {
@@ -525,23 +566,32 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let middle = || TextLayout::justify(Justify::Center);
     commands.spawn((Words, whole, Visibility::Hidden)).with_children(|all| {
         for (top, bottom) in [(px(0), Val::Auto), (Val::Auto, px(0))] {
-            let bar = Node { position_type: PositionType::Absolute, top, bottom, width: percent(100), height: percent(0), ..default() };
+            let bar =
+                Node { position_type: PositionType::Absolute, top, bottom, width: percent(100), height: percent(0), ..default() };
             all.spawn((Bar, bar, BackgroundColor(Color::BLACK)));
         }
-        all.spawn(across(74.0)).with_children(|column| {
+        all.spawn(across(65.0)).with_children(|column| {
             column.spawn((Line::Name, Text::default(), large(58.0), TextColor(PALE)));
             column.spawn((Line::Says, Text::default(), large(27.0), TextColor(PALE)));
+        });
+        all.spawn(across(15.0)).with_children(|column| {
+            column.spawn((Line::Open, Text::default(), small(40.0), TextColor(GOLD)));
         });
         all.spawn(across(70.0)).with_children(|column| {
             column.spawn((Line::Strike, Text::default(), small(44.0), TextColor(PALE)));
         });
-        all.spawn((Answers, across(56.0))).with_children(|column| {
+        all.spawn((Answers, across(50.0))).with_children(|column| {
             column.spawn((Line::Order, Text::default(), small(18.0), TextColor(GOLD)));
             column.spawn((Line::Asks, Text::default(), small(28.0), TextColor(PALE), middle()));
             let row = Node { column_gap: px(70), margin: UiRect::top(px(26)), ..default() };
             column.spawn(row).with_children(|row| {
                 for index in 0..2 {
-                    let one = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(9), ..default() };
+                    let one = Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: px(9),
+                        ..default()
+                    };
                     row.spawn(one).with_children(|one| {
                         one.spawn((Line::Answer(index), Text::default(), small(22.0), TextColor(PALE)));
                         let track = Node { width: px(250), height: px(8), ..default() };
@@ -570,21 +620,19 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
 fn told(choice: Choice, since: f32) -> (String, f32, String, f32) {
     let shows = |from: f32, to: f32| over(from, from + 1.0, since) * (1.0 - over(to - 1.0, to, since));
     // Everybody whom the war had a name for, and nobody of them is a name in it any more.
-    let names = || Ace::ALL.iter().map(|ace| billing(*ace).name.to_uppercase()).chain(["YOU".into()]).collect::<Vec<_>>();
+    let names: Vec<String> = Ace::ALL.iter().map(|ace| billing(*ace).name.to_uppercase()).chain(["YOU".into()]).collect();
+    let names: Vec<String> = names.chunks(3).map(|row| row.join("     ")).collect();
     let parts: &[(f32, f32, String)] = &match choice {
         Choice::PowerDown => [
             (1.5, 5.5, "Engines cold. Weapons cold.\nThe air does the rest.".to_string()),
-            (6.0, 12.5, format!("ALL PILOTS ACCOUNTED FOR\n\n{}\n\nNobody is wanted for anything today.", names().join("   "))),
+            (6.0, 12.5, format!("ALL PILOTS ACCOUNTED FOR\n\n{}\n\nNobody is wanted for anything today.", names.join("\n"))),
         ],
-        Choice::FlyOn => [
-            (1.0, 4.5, "All pilots have powered down.".to_string()),
-            (5.0, 8.5, "All but one.".to_string()),
-        ],
+        Choice::FlyOn => [(1.0, 4.5, "All pilots have powered down.".to_string()), (5.0, 8.5, "All but one.".to_string())],
     };
-    let (words, strong) =
-        parts.iter().find(|(from, to, _)| (*from..*to).contains(&since)).map_or_else(Default::default, |(from, to, words)| {
-            (words.clone(), shows(*from, *to))
-        });
+    let (words, strong) = parts
+        .iter()
+        .find(|(from, to, _)| (*from..*to).contains(&since))
+        .map_or_else(Default::default, |(from, to, words)| (words.clone(), shows(*from, *to)));
     let (from, to) = if choice == Choice::PowerDown { (13.5, LANDS) } else { (9.0, LEAVES) };
     let last = if since > from { "FERRUM VOLANS" } else { "" };
     (words, strong, last.into(), shows(from, to))
@@ -596,7 +644,7 @@ fn say(
     fixed: Res<Time<Fixed>>,
     mut all: Single<&mut Visibility, (With<Words>, Without<Answers>)>,
     mut answers: Single<&mut Visibility, (With<Answers>, Without<Words>)>,
-    mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
+    mut lines: Query<(&Line, &mut Text, &mut TextColor, Option<&mut TextShadow>)>,
     mut bars: Query<(&Held, &mut Node), Without<Bar>>,
     mut black: Query<&mut Node, With<Bar>>,
 ) {
@@ -607,7 +655,11 @@ fn say(
     let t = seconds(plunge, part);
     let key = |act: bindings::Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
     let ace = sim.world.duel_with().and_then(|(rival, _)| sim.world.rival(rival)).map(|rival| billing(rival.ace));
-    let named = if plunge.act == Act::Opens { over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER + 0.3, TO_PLAYER + 0.8, t)) } else { 0.0 };
+    let named = if plunge.act == Act::Opens {
+        over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER + 0.3, TO_PLAYER + 0.8, t))
+    } else {
+        0.0
+    };
     let watched = match plunge.act {
         Act::Opens => 1.0 - over(-HOME, 0.0, t - OPENS as f32 / TICKS_PER_SECOND as f32),
         Act::Turns => over(0.0, 0.5, t) * (1.0 - over(-HOME, 0.0, t - TURNS as f32 / TICKS_PER_SECOND as f32)),
@@ -622,20 +674,22 @@ fn say(
     answers.set_if_neq(if asks { Visibility::Inherited } else { Visibility::Hidden });
     let ended = sim.world.answered().map(|(choice, ticks)| told(choice, (ticks as f32 + part) / TICKS_PER_SECOND as f32));
     let ended = ended.unwrap_or_default();
-    for (line, mut text, mut color) in &mut lines {
+    for (line, mut text, mut color, shadow) in &mut lines {
         let (said, shade, strong) = match line {
             Line::Name if named > 0.0 => (ace.as_ref().map_or(String::new(), |ace| ace.name.to_uppercase()), PALE, named),
             Line::Says if named > 0.0 => (ace.as_ref().map_or(String::new(), |ace| ace.line.into()), PALE, named),
-            Line::Strike if stands_open(&sim.world) => ("OPEN".into(), GOLD, 0.9),
+            Line::Open if stands_open(&sim.world) => ("OPEN".into(), GOLD, 0.9),
             Line::Strike if plunge.rushes().is_some() && !plunge.struck => {
                 let now = plunge.is_the_moment(&sim.world.tuning);
                 let strike = key(bindings::Act::RightHand, "RT");
                 if now { (format!("{strike}   STRIKE"), Color::WHITE, 1.0) } else { ("WAIT".into(), GOLD, 0.8) }
             }
             Line::Order if asks => ("TO ALL PILOTS, ON ALL SIDES".into(), GOLD, over(0.2, 1.0, t)),
-            Line::Asks if asks => {
-                ("The war is over. This is the last order that there will be:\nstand down, and power down your mech.".into(), PALE, over(0.8, 1.8, t))
-            }
+            Line::Asks if asks => (
+                "The war is over. This is the last order:\nstand down, and power down your mech.".into(),
+                PALE,
+                over(0.8, 1.8, t),
+            ),
             Line::Answer(index) if asks => {
                 let act = [(bindings::Act::Blade, "D-pad down"), (bindings::Act::Afterburner, "right bumper")][*index];
                 (format!("hold {}   {}", key(act.0, act.1), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
@@ -647,7 +701,11 @@ fn say(
             }
             _ => (String::new(), PALE, 0.0),
         };
-        text.set_if_neq(Text(said));
+        // Not even its shadow stays.
+        text.set_if_neq(Text(if strong > 0.0 { said } else { String::new() }));
+        if let Some(mut shadow) = shadow {
+            shadow.set_if_neq(TextShadow { color: Color::BLACK.with_alpha(0.8 * strong), ..*shadow });
+        }
         color.set_if_neq(TextColor(shade.with_alpha(shade.alpha() * strong)));
     }
     for (Held(index), mut bar) in &mut bars {
@@ -686,7 +744,8 @@ fn ring(
             (_, None) => wide * (1.0 + 0.05 * (time.elapsed_secs() * 11.0).sin()),
             _ => wide,
         };
-        let to = Node { left: px(at.x - wide / 2.0), top: px(at.y - wide / 2.0), width: px(wide), height: px(wide), ..node.clone() };
+        let to =
+            Node { left: px(at.x - wide / 2.0), top: px(at.y - wide / 2.0), width: px(wide), height: px(wide), ..node.clone() };
         node.set_if_neq(to);
         border.set_if_neq(BorderColor::all(if now { Color::WHITE } else { GOLD.with_alpha(0.85) }));
     }
@@ -732,9 +791,8 @@ mod tests {
                 // Not where it would be looked at from the inside.
                 let own = shot.from - vec3(hulk.middle);
                 let own = Vec3::from(hulk.axes.map(|axis| vec3(axis).dot(own)));
-                let inside = |block: &mech_sim::Solid| {
-                    own.cmpgt(vec3(block.min) - 2.0).all() && own.cmplt(vec3(block.max) + 2.0).all()
-                };
+                let inside =
+                    |block: &mech_sim::Solid| own.cmpgt(vec3(block.min) - 2.0).all() && own.cmplt(vec3(block.max) + 2.0).all();
                 assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?}", hulk.name, plunge.act);
             }
         });

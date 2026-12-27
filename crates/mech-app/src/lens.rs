@@ -35,6 +35,7 @@ use bevy::render::view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffs
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use mech_art::fx::Fx;
 use mech_art::impacts::{Blast, Impacts};
+use mech_art::places::karman::Fall;
 
 const SHOCKS: usize = 2;
 const HEATS: usize = 4;
@@ -135,7 +136,7 @@ fn look_through(
     mut commands: Commands,
     time: Res<Time>,
     (set, look, resolution): (Res<ViewTuning>, Res<Look>, Res<Resolution>),
-    (sim, shown, plan): (Res<Sim>, Res<Shown>, Res<Plan>),
+    (sim, shown, plan, fall): (Res<Sim>, Res<Shown>, Res<Plan>, Res<Fall>),
     (fx, impacts, exhausts): (Res<Fx>, Res<Impacts>, Res<Exhausts>),
     camera: Single<(Entity, &GlobalTransform, &Projection, Option<&mut Lens>), With<ChaseCamera>>,
     mut before: Local<Option<(Vec3, Vec3)>>,
@@ -152,7 +153,7 @@ fn look_through(
         let eye = Eye { from_world: at.affine().inverse().into(), half: Vec2::new(high * wide, high), at: at.translation() };
         now.view = Vec4::new(eye.half.x, eye.half.y, wide, time.elapsed_secs_wrapped() % 60.0);
         bend(&mut now, &eye, set.bent_air * spare, fx.now, impacts.blasts(), &exhausts);
-        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), sim.place());
+        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), fall.shines(art_of(sim.place()).sun()));
         // The camera's own way and not the mech's: the picture shows what that one passes.
         // While time stands still, it is as fast as it was.
         let gone = before.map_or(
@@ -207,7 +208,7 @@ fn bend(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], exhau
     }
 }
 
-fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], place: mech_sim::Place) {
+fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], (sun, shines): (Vec3, f32)) {
     if much <= 0.0 {
         return;
     }
@@ -222,8 +223,8 @@ fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], pla
             lens.count.z += 1;
         }
     };
-    if let Some(sun) = eye.sees_far(art_of(place).sun()) {
-        add(sun, 1.6, 1.3, Vec3::new(1.0, 0.8, 0.52), 0.8);
+    if let Some(sun) = eye.sees_far(sun) {
+        add(sun, 1.6 * shines, 1.3, Vec3::new(1.0, 0.8, 0.52), 0.8);
     }
     let brightest = blasts
         .iter()

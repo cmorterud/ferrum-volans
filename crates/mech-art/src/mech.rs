@@ -2212,7 +2212,8 @@ impl Mech {
     fn is_weapon(&self, n: &Node) -> bool {
         const FANNED: [&str; 3] = [crate::moving::HUB, crate::moving::SPINE, YOKE];
         const GUNS: [&str; 14] = [
-            "gun", "barrel", "lance", "rotary", "leaf", "fan0", "fan1", "rotor", "rack", "tubes", "drum", "drone", "bolt", "great",
+            "gun", "barrel", "lance", "rotary", "leaf", "fan0", "fan1", "rotor", "rack", "tubes", "drum", "drone", "bolt",
+            "great",
         ];
         let any = |names: &[&str]| names.iter().any(|name| n.base.starts_with(name));
         if self.yoked { any(&FANNED) } else { any(&GUNS) }

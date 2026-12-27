@@ -123,7 +123,12 @@ impl Plugin for ArtPlugin {
         .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
-        .add_plugins((places::outskirts::plugin, places::fireball::materials, places::halyard::materials, places::karman::materials))
+        .add_plugins((
+            places::outskirts::plugin,
+            places::fireball::materials,
+            places::halyard::materials,
+            places::karman::materials,
+        ))
         .add_plugins((severed::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()

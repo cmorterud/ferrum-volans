@@ -26,7 +26,7 @@ pub(super) const PICTURES: [Picture; 2] = super::halyard::PICTURES;
 /// Where the sun is as it begins, low over the edge of the planet.
 pub fn sun() -> Vec3 {
     let up = Fall::default().sun_is_up();
-    toward_the_edge(EVENING, up)
+    toward_the_edge(EVENING, up, 0.0)
 }
 
 /// Which way the evening is, and the morning: seen from above, straight over the edge of the planet.
@@ -38,22 +38,27 @@ pub const WIND: Vec3 = Vec3::new(0.15, 0.62, 0.77);
 
 /// Toward the middle of the planet: below, and a little ahead.
 fn planet() -> Vec3 {
-    Vec3::new(0.03, -0.965, -0.26).normalize()
+    Vec3::new(0.03, -0.985, -0.13).normalize()
 }
 
-/// The way to a place this many degrees over the edge of the planet as it is first seen.
-fn toward_the_edge(side: Vec3, over: f32) -> Vec3 {
+/// The way to a place this many degrees over the edge of the planet, as wide as that looks from so far down.
+fn toward_the_edge(side: Vec3, over: f32, low: f32) -> Vec3 {
     let c = planet();
     let out = (side - c * side.dot(c)).normalize();
-    let from_middle = WIDTH.0.asin() + over.to_radians();
+    let from_middle = wide(low).asin() + over.to_radians();
     c * from_middle.cos() + out * from_middle.sin()
 }
 
 /// The sine of half the planet's width, at first and at the end.
-const WIDTH: (f32, f32) = (0.952, 0.988);
+const WIDTH: (f32, f32) = (0.98, 0.994);
+
+fn wide(low: f32) -> f32 {
+    WIDTH.0 + (WIDTH.1 - WIDTH.0) * low
+}
+
 /// How bright the sun is before it goes down, and as the day begins.
-const EVENING_SUN: f32 = 14_000.0;
-const MORNING_SUN: f32 = 9_000.0;
+const EVENING_SUN: f32 = 22_000.0;
+const MORNING_SUN: f32 = 12_000.0;
 
 /// How the fall is going. The game says so in every frame.
 #[derive(Resource, Clone, Debug, Default)]
@@ -80,8 +85,14 @@ impl Fall {
         if self.over > 0.0 { -5.0 + 9.0 * smooth(self.morning) } else { 6.5 - 11.0 * (self.heat / 0.5).min(1.0) }
     }
 
+    /// The way to the sun and how much of its light still comes round the edge, or all of it from where it `stands` if
+    /// nobody falls.
+    pub fn shines(&self, stands: Vec3) -> (Vec3, f32) {
+        if self.there { (self.sun(), 0.6 * smooth((self.sun_is_up() + 1.0) / 3.0)) } else { (stands, 1.0) }
+    }
+
     fn sun(&self) -> Vec3 {
-        toward_the_edge(if self.over > 0.0 { MORNING } else { EVENING }, self.sun_is_up())
+        toward_the_edge(if self.over > 0.0 { MORNING } else { EVENING }, self.sun_is_up(), self.low)
     }
 }
 
@@ -95,7 +106,7 @@ pub fn flame(heat: f32) -> Vec3 {
     let part = |from: f32, to: f32| smooth((heat - from) / (to - from));
     let first = Vec3::new(0.2, 0.22, 1.0).lerp(Vec3::new(0.9, 0.2, 0.75), part(0.16, 0.46));
     let then = first.lerp(Vec3::new(1.0, 0.33, 0.08), part(0.44, 0.72));
-    then.lerp(Vec3::new(1.0, 0.52, 0.17), part(0.78, 1.0))
+    then.lerp(Vec3::new(1.0, 0.41, 0.09), part(0.78, 1.0))
 }
 
 /// Matches `Fall` in karman.wesl.
@@ -150,8 +161,9 @@ pub(crate) struct Wreck {
     /// How far it turns in a second, and how far it is left behind.
     spin: Vec3,
     drifts: Vec3,
-    /// How much of the air burns round it.
+    /// How much of the air burns round it, and how far it reaches from its middle.
     share: f32,
+    reach: f32,
 }
 
 /// The fire of a wreck, which streams with the wind however that turns.
@@ -219,12 +231,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let clouds = scenery.workshop.models.textures.own("descent.jpg");
     let wind = WIND.normalize();
     let sky = scenery.fall.add(FallMaterial {
-        fall: Falling {
-            sun: sun().extend(1.0),
-            planet: planet().extend(WIDTH.0),
-            wind: wind.extend(0.0),
-            air: Vec4::ZERO,
-        },
+        fall: Falling { sun: sun().extend(1.0), planet: planet().extend(WIDTH.0), wind: wind.extend(0.0), air: Vec4::ZERO },
         stars: scenery.sky.stars(),
         land: scenery.workshop.models.textures.own("night.jpg"),
         clouds: clouds.clone(),
@@ -235,11 +242,11 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let mut wake = |wake: [Vec4; 4]| scenery.wakes.add(WakeMaterial { wake, threads: clouds.clone() });
     let dark = Vec3::ZERO;
     let close = [
-        wake([dark.extend(2.8), dark.extend(16.0), Vec4::new(1.0, 0.35, 2.2, 0.52), Vec4::new(0.3, 1.0, 0.0, 0.0)]),
-        wake([dark.extend(1.5), dark.extend(22.0), Vec4::new(1.0, 0.45, 1.8, 0.68), Vec4::new(0.1, 1.0, 0.0, 0.0)]),
+        wake([dark.extend(2.8), dark.extend(16.0), Vec4::new(1.0, 0.35, 2.2, 0.52), Vec4::new(0.3, 1.0, 0.0, 0.14)]),
+        wake([dark.extend(1.5), dark.extend(22.0), Vec4::new(1.0, 0.45, 1.8, 0.68), Vec4::new(0.1, 1.0, 0.0, 0.14)]),
         wake([dark.extend(0.0), dark.extend(3.0), Vec4::new(2.0, 0.4, 2.6, 0.78), Vec4::new(0.0, 0.0, 0.3, 0.0)]),
     ];
-    let wrecks = wake([dark.extend(1.6), dark.extend(170.0), Vec4::new(2.0, 0.6, 1.1, 0.6), Vec4::new(0.35, 0.85, 0.0, 0.0)]);
+    let wrecks = wake([dark.extend(0.2), dark.extend(170.0), Vec4::new(2.0, 0.6, 1.1, 0.6), Vec4::new(0.35, 0.6, 0.0, 0.3)]);
     let mut spawn = |commands: &mut Commands, mesh: Mesh, paint: &Handle<WakeMaterial>, at: Transform, more: (Near,)| {
         commands.spawn((
             more,
@@ -262,7 +269,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
     let fire = scenery.workshop.meshes.add(cowl(5.0));
     let mut dice = Dice(71);
-    let wreck = |scenery: &mut Scenery, commands: &mut Commands, name: &str, wreck: Wreck, reach: f32| {
+    let wreck = |scenery: &mut Scenery, commands: &mut Commands, name: &str, wreck: Wreck| {
         put(scenery, commands, parent, name, wreck.home, |piece| {
             piece.insert(wreck);
         });
@@ -274,7 +281,9 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             Mesh3d(fire.clone()),
             MeshMaterial3d(wrecks.clone()),
             MeshTag::new(0),
-            Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, wind)).with_scale(Vec3::splat(reach)),
+            Transform::from_translation(at)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Z, wind))
+                .with_scale(Vec3::splat(wreck.reach)),
             Visibility::Hidden,
             NotShadowCaster,
             NotShadowReceiver,
@@ -283,14 +292,21 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     };
     for (index, Hulk { name, at }) in arena.hulks.iter().enumerate() {
         let drifts = wind * dice.range(26.0, 44.0) + dice.ball() * 26.0;
-        let one = Wreck { index: Some(index), home: *at, spin: dice.ball() * 0.5, drifts, share: 0.75 };
-        wreck(scenery, commands, name, one, if name.starts_with("lock") { 170.0 } else { across(name) });
+        let one = Wreck { index: Some(index), home: *at, spin: dice.ball() * 0.5, drifts, share: 0.75, reach: across(name) };
+        wreck(scenery, commands, name, one);
     }
     for (name, at, turn, share) in FAR {
         let turn = Quat::from_euler(EulerRot::YXZ, turn.y, turn.x, turn.z);
         let home = Transform::from_translation(MIDDLE + at).with_rotation(turn);
-        let one = Wreck { index: None, home, spin: dice.ball() * 0.018, drifts: wind * dice.range(2.0, 7.0), share };
-        wreck(scenery, commands, name, one, across(name));
+        let one = Wreck {
+            index: None,
+            home,
+            spin: dice.ball() * 0.018,
+            drifts: wind * dice.range(2.0, 7.0),
+            share,
+            reach: across(name),
+        };
+        wreck(scenery, commands, name, one);
     }
 
     let trail = scenery.plasma.add(PlasmaMaterial {
@@ -329,7 +345,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     });
     Backdrop {
         stars: None,
-        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 4_000.0, ..default() },
+        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 6_500.0, ..default() },
         haze: Some(haze(0.0)),
     }
 }
@@ -341,6 +357,7 @@ const MIDDLE: Vec3 = Vec3::new(0.0, 1_200.0, 0.0);
 fn across(name: &str) -> f32 {
     match name {
         "tusk" => 150.0,
+        "lock_a" | "lock_b" | "lock_c" => 170.0,
         "picket" => 26.0,
         "collar" => 210.0,
         "rampart" => 520.0,
@@ -364,7 +381,8 @@ fn lights(commands: &mut Commands, parent: Entity) {
     commands.spawn((
         Light::Sun,
         DirectionalLight { illuminance: EVENING_SUN, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1_500.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1_500.0, ..default() }
+            .build(),
         shadows::layers(),
         Transform::default().looking_to(-sun(), Vec3::Y),
         ChildOf(parent),
@@ -397,7 +415,7 @@ fn fall(
         let there = smooth((fall.sun_is_up() + 9.0) / 5.0);
         sky.fall = Falling {
             sun: fall.sun().extend(there),
-            planet: planet().extend(WIDTH.0 + (WIDTH.1 - WIDTH.0) * fall.low),
+            planet: planet().extend(wide(fall.low)),
             wind: WIND.normalize().extend(fall.heat),
             air: Vec4::new(fall.low, fall.over, fall.seconds, 0.0),
         };
@@ -447,7 +465,8 @@ fn light(fall: Res<Fall>, time: Res<Time>, mut lights: Query<(&Light, &mut Direc
             }
             Light::Moon => {
                 shine.color = Color::srgb(0.56, 0.7, 1.0);
-                shine.illuminance = 1_900.0;
+                // It gives way to the fire, which has more to show.
+                shine.illuminance = 4_600.0 - 2_600.0 * smooth(fall.heat / 0.6);
             }
         }
     }
@@ -466,21 +485,29 @@ fn left_behind(wreck: &Wreck, gone: Option<f32>, seconds: f32) -> Transform {
 }
 
 /// Moves the wreckage, and says how much burns round it.
-fn leave(fall: Res<Fall>, mut wrecks: Query<(&Wreck, Has<Burns>, Option<&mut MeshTag>, &mut Transform, &mut Visibility)>) {
+fn leave(
+    fall: Res<Fall>,
+    views: Query<&Transform, (crate::voyage::Main, Without<Wreck>)>,
+    mut wrecks: Query<(&Wreck, Has<Burns>, Option<&mut MeshTag>, &mut Transform, &mut Visibility)>,
+) {
     if !fall.there {
         return;
     }
+    let eye = views.iter().next().map(|view| view.translation);
     for (wreck, burns, tag, mut place, mut visibility) in &mut wrecks {
         let gone = wreck.index.and_then(|index| fall.gone.get(index).copied().flatten());
         let lost = gone.is_some_and(|gone| gone > LOST) || fall.over > 0.6;
         let at = left_behind(wreck, gone, fall.seconds);
-        let mut shows = !lost;
+        // What is swept past the eye would be all that there is to see, or be seen from the inside.
+        let in_the_way =
+            gone.is_some_and(|gone| gone > 0.4) && eye.is_some_and(|eye| eye.distance(at.translation) < wreck.reach + 30.0);
+        let mut shows = !lost && !in_the_way;
         if burns {
             place.set_if_neq(place.with_translation(at.translation));
             // It flares up as it goes, and then burns away.
             let flares = gone.map_or(0.0, |gone| (gone * 1.6).min(1.0) * (1.0 - gone / LOST).max(0.0));
-            let strong = (wreck.share * smooth((fall.heat - 0.05) / 0.6)).max(flares * 0.9) * (1.0 - fall.over);
-            shows &= strong > 0.02;
+            let strong = (wreck.share * smooth((fall.heat - 0.12) / 0.55)).max(flares * 0.9) * (1.0 - fall.over);
+            shows &= strong > 0.05;
             if let Some(mut tag) = tag {
                 tag.set_if_neq(MeshTag::new((strong.clamp(0.0, 1.0) * 1_023.0) as u32));
             }
@@ -562,7 +589,7 @@ mod tests {
     #[test]
     fn a_wreck_only_leaves_when_it_is_told_to() {
         let home = Transform::from_xyz(100.0, 1_200.0, -40.0);
-        let wreck = Wreck { index: Some(0), home, spin: Vec3::X, drifts: WIND * 30.0, share: 1.0 };
+        let wreck = Wreck { index: Some(0), home, spin: Vec3::X, drifts: WIND * 30.0, share: 1.0, reach: 50.0 };
         assert_eq!(left_behind(&wreck, None, 80.0), home);
         assert_eq!(left_behind(&wreck, Some(0.0), 80.0).translation, home.translation);
         let far = |seconds| left_behind(&wreck, Some(seconds), 80.0).translation.distance(home.translation);
@@ -570,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fire_goes_from_blue_to_white_gold() {
+    fn the_fire_goes_from_blue_to_gold() {
         let (first, last) = (flame(0.05), flame(1.0));
         assert!(first.z > first.x * 2.0 && last.x > last.z * 2.0);
         // Always at most as bright as this, or it would drown what is in front of it.

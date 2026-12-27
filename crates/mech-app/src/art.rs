@@ -1362,7 +1362,7 @@ fn pose(
         if let Some(swing) = finish.swing(*index, turn) {
             act.drive.swing = swing;
         }
-        act.drive.thrust *= finish.throttle(*index);
+        act.drive.thrust *= finish.throttle(*index) * crate::plunge::throttle(&sim.world);
         act.drive.unarmed = sim.world.plunge().is_some_and(mech_sim::Plunge::is_bare);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;

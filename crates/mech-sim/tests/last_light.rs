@@ -5,8 +5,8 @@ mod common;
 
 use common::forms;
 use mech_sim::{
-    Ace, Act, Bot, Buttons, Choice, EventKind, Fp, HOLDS, Input, Level, Loadout, MissionKind, OPENS, Outcome, Pilot, Plunge, TURNS, Tuning,
-    Vec3Fp, Weapon, World, fp_int,
+    Ace, Act, Bot, Buttons, Choice, EventKind, Fp, HOLDS, Input, Level, Loadout, MissionKind, OPENS, Outcome, Pilot, Plunge,
+    TURNS, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 /// With a rival who is this good.
@@ -71,7 +71,9 @@ fn play(mut world: World, seed: u32) -> (Run, World) {
             let who = event.mech.min(1);
             if act == Act::Guns && who == 1 {
                 match event.kind {
-                    EventKind::Hit { weapon, damage, .. } => *run.by.entry(format!("{weapon:?}")).or_default() += damage.to_num::<f32>(),
+                    EventKind::Hit { weapon, damage, .. } => {
+                        *run.by.entry(format!("{weapon:?}")).or_default() += damage.to_num::<f32>()
+                    }
                     EventKind::Blasted { damage, .. } => *run.by.entry("blast".into()).or_default() += damage.to_num::<f32>(),
                     EventKind::Grabbed { .. } => *run.by.entry("grabs".into()).or_default() += 1.0,
                     _ => {}
@@ -262,6 +264,8 @@ fn the_last_order_waits_for_an_answer() {
             world.step(&[Input::default(); 2]);
         }
         let speed = world.mechs[0].velocity.length();
+        // Whoever stands down has nothing left that burns.
+        assert_eq!(world.mechs[0].blade.open(), choice == Choice::FlyOn);
         assert!(if choice == Choice::FlyOn { speed > 150 } else { speed < 10 }, "{choice:?} at {speed} m/s");
     }
 }
@@ -353,6 +357,9 @@ fn how_it_goes() {
     };
     let mut by = std::collections::BTreeMap::<&str, f32>::new();
     all.iter().flat_map(|run| &run.by).for_each(|(weapon, damage)| *by.entry(weapon).or_default() += damage / runs as f32);
-    println!("the rival was hit for {by:.0?}, open for {:.1} s", all.iter().map(|run| run.open).sum::<f32>() / 60.0 / runs as f32);
+    println!(
+        "the rival was hit for {by:.0?}, open for {:.1} s",
+        all.iter().map(|run| run.open).sum::<f32>() / 60.0 / runs as f32
+    );
     println!("won {won} of {runs}; guns {:?}, blades {:?}", lasts(Act::Guns), lasts(Act::Blades));
 }

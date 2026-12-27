@@ -40,7 +40,7 @@ fn chance(n: vec2<f32>) -> vec2<f32> {
 fn flame(heat: f32) -> vec3<f32> {
     let first = mix(vec3(0.2, 0.22, 1.0), vec3(0.9, 0.2, 0.75), smoothstep(0.16, 0.46, heat));
     let then = mix(first, vec3(1.0, 0.33, 0.08), smoothstep(0.44, 0.72, heat));
-    return mix(then, vec3(1.0, 0.52, 0.17), smoothstep(0.78, 1.0, heat));
+    return mix(then, vec3(1.0, 0.41, 0.09), smoothstep(0.78, 1.0, heat));
 }
 
 fn planet_at(q: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
@@ -51,7 +51,7 @@ fn planet_at(q: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     let ahead = cross(side, c);
     let flat = vec2(dot(q, side), dot(q, ahead));
     // It goes by under them, faster the lower they are.
-    let uv = flat * 2.6 + vec2(0.34, 0.4 + fall.air.z * 0.0012);
+    let uv = flat * 3.6 + vec2(0.34, 0.4 + fall.air.z * 0.0012);
     let dx = dpdx(uv);
     let dy = dpdy(uv);
     let map = textureSampleGrad(land, land_sampler, uv, dx, dy).rgb;
@@ -71,21 +71,37 @@ fn planet_at(q: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     let dark = 1.0 - smoothstep(-0.1, 0.06, lit) * fall.sun.w;
     let bright = map.r * map.r;
     let city = bright * bright * (0.3 + 2.4 * near.r * near.r) + bright * 0.025;
-    color += vec3(1.0, 0.58, 0.24) * city * 2.6 * dark * (1.0 - 0.86 * cloud);
-    color += mix(vec3(0.0015, 0.003, 0.0065), vec3(0.016, 0.023, 0.04) * bumps, cloud) * dark;
+    color += vec3(1.0, 0.58, 0.24) * city * 2.4 * (1.0 - 0.7 * fall.wind.w) * dark * (1.0 - 0.86 * cloud);
+    color += mix(vec3(0.003, 0.007, 0.015), vec3(0.04, 0.058, 0.1) * bumps, cloud) * dark;
     // Lightning goes off inside of them, here and there.
     for (var storm = 0; storm < 3; storm++) {
         let beat = globals.time * 0.62 + f32(storm) * 0.37;
         let which = chance(vec2(floor(beat), f32(storm) * 7.0));
-        let off = flat - (which - 0.5) * 0.24;
+        let off = flat - (which - 0.5) * 0.17;
         let since = fract(beat);
         let flash = exp(-since * 9.0) * (0.55 + 0.45 * sin(since * 90.0));
-        color += vec3(0.55, 0.66, 1.0) * flash * exp(-dot(off, off) * 5200.0) * (0.15 + cloud) * 0.9 * dark;
+        color += vec3(0.55, 0.66, 1.0) * flash * exp(-dot(off, off) * 9000.0) * (0.15 + cloud) * 0.9 * dark;
     }
     // More and more air toward its edge.
     let haze = pow(1.0 - facing, 3.0);
     let glow = mix(DAWN, AIR, smoothstep(-0.02, 0.22, lit));
-    return mix(color, glow * day * 0.8 + vec3(0.004, 0.01, 0.024), clamp(haze * 0.9, 0.0, 1.0));
+    return mix(color, glow * day * 0.8 + vec3(0.01, 0.026, 0.058), clamp(haze * 0.9, 0.0, 1.0));
+}
+
+// How much of the day there is where this line passes the edge.
+fn day_at(d: vec3<f32>, b: f32) -> f32 {
+    let level = normalize(d * max(b, 0.0) - fall.planet.xyz);
+    return smoothstep(-0.16, 0.12, dot(level, fall.sun.xyz)) * fall.sun.w;
+}
+
+// The air over the edge at this height, in planet radii.
+fn air_at(d: vec3<f32>, high: f32, day: f32) -> vec3<f32> {
+    // Red lies lowest, and blue over it.
+    let low = mix(DAWN, AIR, smoothstep(0.0, 0.02, high));
+    // The nearer to where the sun is, the more of it.
+    let toward = 0.35 + 0.65 * pow(clamp(dot(d, fall.sun.xyz) * 0.5 + 0.5, 0.0, 1.0), 5.0);
+    let lit = (low * 1.35 * exp(-high * 100.0) + AIR * 0.34 * exp(-high * 15.0)) * day * toward;
+    return lit + vec3(0.05, 0.12, 0.17) * exp(-high * 46.0) * (1.0 - day);
 }
 
 @fragment
@@ -101,20 +117,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let gap = r * r - (1.0 - b * b);
     var color: vec3<f32>;
     if gap > 0.0 && b > 0.0 {
-        color = planet_at((d * (b - sqrt(gap)) - c) / r, d);
+        let q = (d * (b - sqrt(gap)) - c) / r;
+        // Right at its edge there is only air to see, the same as over it.
+        color = mix(planet_at(q, d), air_at(d, 0.0, day_at(d, b)), pow(1.0 - clamp(dot(q, -d), 0.0, 1.0), 9.0));
     } else {
         color = textureSampleLevel(stars, stars_sampler, vec3(d.x, d.y, -d.z), 0.0).rgb * 1.15 * (1.0 - 0.75 * heat);
         // The air over the edge: how high the line passes, in planet radii.
-        let high = select(1.0 / r - 1.0 - b * 1.6, sqrt(max(1.0 - b * b, 0.0)) / r - 1.0, b > 0.0);
-        let level = normalize(d * max(b, 0.0) - c);
-        let day = smoothstep(-0.16, 0.12, dot(level, s)) * fall.sun.w;
+        let high = select(1.0 / r - 1.0 + 1.3 * b * b, sqrt(max(1.0 - b * b, 0.0)) / r - 1.0, b > 0.0);
+        let day = day_at(d, b);
         color *= 1.0 - 0.85 * exp(-high * 60.0) * day;
-        // Red lies lowest, and blue over it.
-        let low = mix(DAWN, AIR, smoothstep(0.0, 0.02, high));
-        // The nearer to where the sun is, the more of it.
-        let toward = 0.35 + 0.65 * pow(clamp(dot(d, s) * 0.5 + 0.5, 0.0, 1.0), 5.0);
-        color += (low * 1.35 * exp(-high * 100.0) + AIR * 0.2 * exp(-high * 17.0)) * day * toward;
-        color += vec3(0.03, 0.075, 0.09) * exp(-high * 70.0) * (1.0 - day);
+        color += air_at(d, high, day);
         // Curtains of polar light on the other side.
         let round = atan2(d.x, -d.z);
         let folds = textureSampleLevel(clouds, clouds_sampler, vec2(round * 2.1 + globals.time * 0.004, 0.3 + globals.time * 0.01), 2.0).b;
@@ -126,7 +138,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color += green * curtain * there * (0.25 + 0.75 * fine) * 0.5 * (1.0 - heat) * (1.0 - 0.8 * day);
         let a = acos(clamp(dot(d, s), -1.0, 1.0));
         let up = smoothstep(-0.004, 0.006, high);
-        color += vec3(1.0, 0.84, 0.64) * fall.sun.w * (smoothstep(0.013, 0.01, a) * 1.8 * up + 0.42 * exp(-a * 20.0) + 0.1 * exp(-a * 4.2));
+        color += vec3(1.0, 0.84, 0.64) * fall.sun.w * (smoothstep(0.013, 0.01, a) * 1.8 * up + 0.3 * exp(-a * 26.0) + 0.09 * exp(-a * 4.6));
     }
     if heat > 0.004 {
         // Fire runs along a tube round the way they fall, from what is ahead and below to what is behind and above.

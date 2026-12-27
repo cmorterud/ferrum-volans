@@ -69,7 +69,9 @@ impl Pilot {
         if mission.kind != MissionKind::Landfall && mission.outcome.is_some() {
             return Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         }
-        if let Some(input) = world.answers_the_fall(self.seed % 8 != 0 || world.plunge().is_some_and(|plunge| plunge.missed > 0)) {
+        if let Some(input) =
+            world.answers_the_fall(!self.seed.is_multiple_of(8) || world.plunge().is_some_and(|plunge| plunge.missed > 0))
+        {
             return input;
         }
         if world.blades_only() {

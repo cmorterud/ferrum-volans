@@ -10,7 +10,7 @@
 //! that whoever watches them sees where the two really are.
 
 use crate::arena::Arena;
-use crate::blade::Strike;
+use crate::blade::{Stance, Strike};
 use crate::combat::Weapon;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, per_tick, ticks, yaw_of};
 use crate::mech::{Buttons, Input};
@@ -190,7 +190,13 @@ impl Plunge {
         let to = match self.act {
             Act::Opens if self.ticks > SEEN => OPENS - 1,
             // What happens on the way has to happen.
-            Act::Turns if self.ticks > SEEN => if self.ticks < GUNS_GO { GUNS_GO - 1 } else { TURNS - 1 },
+            Act::Turns if self.ticks > SEEN => {
+                if self.ticks < GUNS_GO {
+                    GUNS_GO - 1
+                } else {
+                    TURNS - 1
+                }
+            }
             _ => return,
         };
         self.ticks = self.ticks.max(to);
@@ -252,7 +258,15 @@ impl World {
     /// How hard the rival fights with a blade by now, from 0 to 3.
     pub(crate) fn fury(&self) -> usize {
         let left = self.plunge().filter(|plunge| plunge.act == Act::Blades).and_then(|_| self.duel_with());
-        left.map_or(0, |(_, armor)| if armor > Fp::lit("0.36") { 0 } else if armor > Fp::lit("0.22") { 1 } else { 2 })
+        left.map_or(0, |(_, armor)| {
+            if armor > Fp::lit("0.36") {
+                0
+            } else if armor > Fp::lit("0.22") {
+                1
+            } else {
+                2
+            }
+        })
     }
 
     /// While nobody has the stick, what the two do instead of what they were told to.
@@ -451,6 +465,9 @@ impl World {
 
     /// Whoever is left falls on by themselves.
     fn coast(&mut self, plunge: &Plunge) {
+        if plunge.choice == Some(Choice::PowerDown) && self.mechs[0].blade.stance == Stance::Drawn {
+            self.stow_blade(0, self.tuning.blade_stow, false);
+        }
         let away = plunge.choice == Some(Choice::FlyOn);
         let mech = &mut self.mechs[0];
         if away {
@@ -595,10 +612,16 @@ impl World {
         let plunge = self.plunge().filter(|plunge| plunge.leads())?;
         let press = match plunge.act {
             Act::Pass if sharp && plunge.is_the_moment(&self.tuning) => Buttons::RIGHT_HAND,
-            Act::Order => Buttons::BLADE,
+            // It hears it out first.
+            Act::Order if plunge.ticks > 270 => Buttons::BLADE,
             _ => Buttons::default(),
         };
         Some(Input { buttons: press, ..Input::default() })
+    }
+
+    /// Whether the player did what the last order says, so that even their blade goes out.
+    pub(crate) fn is_powered_down(&self) -> bool {
+        self.plunge().is_some_and(|plunge| plunge.choice == Some(Choice::PowerDown))
     }
 
     /// Whether the last order has its answer.
@@ -621,4 +644,3 @@ impl Vec3Fp {
         if self.length() > most { self.normalized().scaled(most) } else { self }
     }
 }
-

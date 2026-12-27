@@ -40,8 +40,8 @@ const fn wreck(name: &'static str, at: [i32; 3], turn: [i32; 3], goes: usize) ->
 /// Off the line between the two, so that they see each other from the start, and with room for a mech between any two.
 const WRECKS: &[Wreck] = &[
     // Two of the horns of its head, one over the other's shoulder.
-    wreck("tusk", [-360, 90, -70], [24, 18, 14], 3),
-    wreck("tusk", [350, -90, 80], [128, -26, 22], 2),
+    wreck("tusk", [-330, 200, -60], [24, 18, 14], 3),
+    wreck("tusk", [330, -230, 60], [128, -26, 22], 2),
     // Doors out of its hull, to fly through.
     wreck("lock_c", [150, 150, -210], [205, 16, -14], 2),
     wreck("lock_b", [-148, -231, 226], [93, 15, 23], 3),

@@ -885,6 +885,7 @@ tuning! {
         plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
         plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
         plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
+        plunge_wears = "150", "0" ..= "500" by "5" "% more", "THE FALL: how much sooner a guard breaks once all of the air burns";
         plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";
         plunge_burn = "60", "0" ..= "20000" by "5" "armor/s", "THE FIRE AROUND THEM: what it does to whoever is deep in it";
         pass_window = "0.7", "0.05" ..= "1.6" by "0.05" "s", "THE LAST PASS: how long before they meet a strike goes in";

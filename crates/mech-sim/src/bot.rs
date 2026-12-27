@@ -188,7 +188,7 @@ impl Bot {
         let mut manner = Manner::of(ace, world.turn(me) == Turn::Turned, &world.tuning);
         if self.is_busy() {
             // Not coming in at all.
-            manner.comes_in = world.arena.half * 4;
+            manner.comes_in = world.arena.half.min(fp_int(4_000)) * 4;
         }
         let manner = &manner;
         let (moves, fights) = (tuning.bot_moves > 0 && !world.stands_there(me), tuning.bot_fights > 0 && !world.is_harmless(me));

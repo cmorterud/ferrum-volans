@@ -142,6 +142,7 @@ impl Stage {
         self.playing = self.playing.take().filter(|playing| seconds(tick - playing.from) < playing.ends());
         if let Some(shot) = cue.filter(|shot| self.playing.is_none() && !self.seen.contains(&shot.name)) {
             debug_assert!(shot.lasts <= LONGEST && shot.blends.iter().sum::<f32>() <= shot.lasts, "{}", shot.name);
+            info!("shows {:?} from tick {tick} on", shot.name);
             self.seen.push(shot.name);
             self.playing = Some(Playing { shot, from: tick, cut: None });
         }

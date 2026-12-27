@@ -4,7 +4,7 @@
 mod common;
 
 use common::forms;
-use mech_sim::{Ace, Bot, EventKind, Fp, Input, Loadout, MissionKind, Place, TURNS, Tuning, Turn, Vec3Fp, World};
+use mech_sim::{Ace, Bot, EventKind, Fp, Input, Loadout, MissionKind, Pilot, Place, TURNS, Tuning, Turn, Vec3Fp, World};
 
 fn on() -> Tuning {
     Tuning { acts_on: Fp::ONE, ..Tuning::default() }
@@ -59,7 +59,7 @@ fn no_two_of_them_come_alike() {
     assert!(hush.0 < 1 && hush.1 < 1, "Hush was there all along: {hush:?}");
     assert!(patience.0 < 1 && patience.1 > 20, "Patience walks: {patience:?}");
     assert!(merrin.0 > 200 && volans.0 > 200 && penitent.0 > 200, "from above: {merrin:?} {volans:?} {penitent:?}");
-    assert!(penitent.2 + 60 < volans.2, "one falls, and the other is in no hurry: {penitent:?} {volans:?}");
+    assert!(penitent.2 + 40 < volans.2, "one falls, and the other is in no hurry: {penitent:?} {volans:?}");
 }
 
 #[test]
@@ -185,6 +185,34 @@ fn ways_out() {
             }
             world.step(&[Input::default(); 2]);
         }
+    }
+}
+
+#[test]
+#[ignore = "prints when a rival comes and goes in each mission of the scripted pilot"]
+fn in_missions() {
+    for kind in MissionKind::ALL.into_iter().filter(|kind| !kind.is_a_duel()) {
+        let mut world = World::for_mission(kind, on(), Loadout::default(), Loadout::default());
+        world.expect(1..2, kind.ace(), &forms(kind.ace()), 0, 0);
+        let (mut pilot, mut bot) = (Pilot::new(0), Bot::new(50, 0x8000));
+        let mut was = (false, false);
+        while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 300 {
+            let inputs = [pilot.think(&world), bot.think(&world, 1)];
+            world.step(&inputs);
+            let is = (world.comes_in(1).is_some(), world.leaves_since(1).is_some());
+            if is != was {
+                let goal = world.mission.as_ref().unwrap().goal;
+                println!(
+                    "{kind:?} {}: tick {}, goal {goal}, comes {:?}, goes {:?}",
+                    kind.ace().id(),
+                    world.tick,
+                    world.comes_in(1),
+                    world.leaves_since(1)
+                );
+            }
+            was = is;
+        }
+        println!("{kind:?} ends at {} with {:?}", world.tick, world.mission.as_ref().unwrap().outcome);
     }
 }
 

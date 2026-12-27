@@ -133,7 +133,7 @@ const RETURNS: u16 = 330;
 /// They come down from this high, this fast, and take so long over it and what comes after.
 const DROP: Fp = fp_int(150);
 const FALLS: Fp = fp_int(80);
-const ARRIVAL: u16 = 170;
+pub(crate) const ARRIVAL: u16 = 170;
 
 impl World {
     /// Puts an ace at the controls of a mech, which becomes the next of `forms` that they haven't been beaten in.

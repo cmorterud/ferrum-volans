@@ -5,7 +5,7 @@
 //! are, and goes up and away. The one duel of a mission has a course of its own, and so nothing changes in the middle
 //! of that. How each of them fights is in `style.rs`.
 
-use crate::aces::{Ace, LEAVES};
+use crate::aces::{ARRIVAL, Ace, LEAVES};
 use crate::arrivals::{Path, WAYS};
 use crate::greatsword::{BREAKS, Vow};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
@@ -108,7 +108,9 @@ impl World {
     /// Ticks until a rival who is on the way is there, or since then if it is less than nothing. Nothing once they fight.
     pub fn comes_in(&self, mech: usize) -> Option<i32> {
         let rival = self.rival(mech).filter(|rival| self.comes_and_goes() && rival.arrives > 0 && self.mechs[mech].alive())?;
-        Some(i32::from(rival.arrives) - i32::from(rival.ace.looks()))
+        // In open space they come as anybody does.
+        let looks = if self.arena.space.is_some() { ARRIVAL } else { rival.ace.looks() };
+        Some(i32::from(rival.arrives) - i32::from(looks))
     }
 
     /// Where this mech stands when it is put back into the fight, and the way it faces then.

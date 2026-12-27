@@ -15,7 +15,7 @@ use crate::scene::Sky;
 use crate::sim::{self, Fight, Happened, PLAYER, Shown, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::prelude::*;
-use mech_sim::{Ace, Fp, Rival, TICKS_PER_SECOND, Vec3Fp, fp_int};
+use mech_sim::{Ace, Fp, Outcome, Rival, TICKS_PER_SECOND, Vec3Fp, fp_int};
 
 /// Ticks that somebody who has come is still looked at.
 pub const STAYS: i32 = 58;
@@ -61,10 +61,11 @@ fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut
         return;
     };
     let world = &mut sim.world;
+    let duels = world.mission.is_none();
     let half = world.tuning_of(mech).armor_max / 2 - Fp::ONE;
     match world.tick.saturating_sub(*since) {
         // Near enough for the player to see it.
-        1 => {
+        1 if duels => {
             let (at, _) = world.start_of(mech);
             let way = (world.start_of(PLAYER).0 - at).flat().normalized();
             world.mechs[PLAYER].position = at + Vec3Fp::ZERO.with_flat(way.scaled(fp_int(90)));
@@ -283,6 +284,8 @@ fn entrance(sim: &Sim, ace: Ace, start: Vec3, ahead: Vec3) -> impl Fn(Vec3, f32)
     let hangs = if ace == Ace::Merrin { Vec3::Y * 34.0 } else { Vec3::ZERO };
     let moments: &[f32] = if ace == Ace::Anneke { &[0.0] } else { &[-1.0, 0.0, 0.6] };
     let own = stand.clear(sim, moments, |stand, t| comes(ace, stand, start + hangs, t));
+    // Without any ground there is nothing to skid, walk or fall on.
+    let own = own.filter(|_| !sim.in_space());
     // Both of those look across the whole arena.
     let own = own.filter(|stand| {
         let to = stand.player + Vec3::Y * CHEST;
@@ -310,7 +313,9 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
     if !matches!(sim.fight(), Fight::Duel | Fight::Mission(_)) || sim.watching().is_some() {
         return None;
     }
-    if sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some()) || !sim.player().alive() {
+    // Whoever was all that was left to beat is still seen off.
+    let outcome = sim.world.mission.as_ref().and_then(|mission| mission.outcome);
+    if outcome == Some(Outcome::Lost) || !sim.player().alive() {
         return None;
     }
     let rival = sim.ace()?;

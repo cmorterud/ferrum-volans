@@ -64,10 +64,12 @@ impl Manner {
         match ace {
             None => plain,
             // From now on they are the one who comes close.
-            Some(Ace::Odile) if turned => Self { range: fp_int(150), comes_in: fp_int(200), turns: 45, climbs: 15, ..plain },
+            Some(Ace::Odile) if turned => {
+                Self { range: fp_int(200), comes_in: fp_int(260), turns: 45, climbs: 15, gap: 110, ..plain }
+            }
             Some(Ace::Merrin) if turned => Self { range: fp_int(95), comes_in: fp_int(300), climbs: 0, ..plain },
             Some(Ace::Patience) if turned => {
-                Self { range: fp_int(60), comes_in: Fp::MAX / 2, climbs: 0, slides: 0, dodges: 0, waits: 2, gap: 40, ..plain }
+                Self { range: fp_int(60), comes_in: Fp::MAX / 2, climbs: 0, slides: 0, dodges: 0, waits: 2, gap: 65, ..plain }
             }
             Some(Ace::Volans) if turned => {
                 Self { range: STEPS_DOWN, comes_in: fp_int(230), breaks_off: false, climbs: 0, slides: 0, gap: 25, ..plain }

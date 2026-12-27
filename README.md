@@ -387,9 +387,27 @@ There are eight rivals with a name. For a duel, pick one in the row under the fi
 | **Penitent** | Walks straight at you with folded hands and strikes with its fists: go sideways from one, jump when it brings both down. The great sword on its back is sealed. At half its armor the seals burst and it draws, and from then on it comes running, for three blows in a row. The blade flashes before each. Jump over the sweep, step aside from the cleave and the split it tears in the ground. Then it stands with its sword down for two seconds: that is the moment | Black and rust, a coat of iron plates |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
-look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
-their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten. The first of Anneke's is a copy
-of yours. `--beaten 2` with `--ace` shows the third.
+look at them, which any button cuts short, and there is one in a mission when its rival turns up. A beaten ace isn't destroyed. They
+get away, and come back in the next of their three mechs, in your next session too: `garage/record.toml` keeps how often each was
+beaten. The first of Anneke's is a copy of yours. `--beaten 2` with `--ace` shows the third.
+
+**Each comes, changes and leaves in a way of their own.** When half of their armor is gone they stand still for a second, which is
+yours, and then fight in another way:
+
+| | Comes | From half armor on | Leaves |
+| --- | --- | --- | --- |
+| **Marrow** | Low and fast, and skids to a halt before you | Charges in twos, and rests longer after them | Charges once more, over your head |
+| **Odile Tarn** | Far off, through a long lens | Comes close and stays there | Backs away and looks at you all the while |
+| **Hush** | Was there before you were | Hides for half as long | Is gone when the smoke is |
+| **Anneke Twice** | Where you stood a moment ago | Gives every shot back twice | Takes each step twice |
+| **Merrin Gale** | Hangs over you in lightning, and never lands | Stoops within reach for half of the time | Straight up |
+| **Old Patience** | On foot | Shoots first, and walks faster | Turns round and walks away |
+| **Volans** | Slowly, on their feet | Comes to you | Rises without bending a knee |
+| **Penitent** | Falls like a stone | Draws the sword | Seals it again |
+
+`acts_on` at 0 in [F2](#tune-it) leaves all of that out. Scripted runs do unless they are told `--acts`, which also has the rival lose
+half of their armor soon and then the rest: `--ace merrin --acts --autotest 9 --shots DIR --every 6` shows all three. Battles, where
+an ace is one of many, have the ways but not the looks, and Flashover and Breakaway have a story of their own.
 
 The third is a signature mech in their own colors, mostly with other weapons on its shoulders: Marrow comes in the Thumbsplitter,
 Odile in the Hermit, Hush in the Wrecklight, Anneke in the Fiddler, Merrin in the Man-o'-War and Old Patience in the Ammonite.
@@ -905,6 +923,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   when it shoots. Nobody's manner is the plain bot, to the last bit. For another ace add one to `Ace`, a manner, mechs in
   `designs/aces` and a `Billing` in `mech-app/src/aces.rs`. The tests in `mech-sim/tests/aces.rs` then hold it to what all of
   them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
+  How they come, change and leave is in `mech-sim/src/acts.rs`, the looks at that in `mech-app/src/entrance.rs`, and the dust and
+  lightning in `mech-app/src/flourish.rs`. A mission that shows its rival arrive by itself calls that shot `rival`.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before

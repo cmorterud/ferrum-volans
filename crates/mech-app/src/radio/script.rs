@@ -239,7 +239,6 @@ pub mod perigee {
 }
 
 /// The last stand under the cable.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod rearguard {
     use super::*;
     const MARROW: Ace = Ace::Marrow;
@@ -249,11 +248,13 @@ pub mod rearguard {
         line("Front row's yours, pilot. We'll try to keep up."),
     ];
     pub const SURGE: &[Line] = &[line("Tide's coming. Keep them on the flats!")];
+    /// Three machines wade in, and everybody else goes back.
     pub const FIRST_POINT_LOST: &[Line] = &[line("We're falling back. Save us a place.")];
-    pub const TOWER: &[Line] = &[line("If that tower was lying down, they'd have to climb it.")];
+    /// The siege guns have a tower and a bridge over them.
+    pub const TOWER: &[Line] = &[line("Big guns, in cover. Make it fall on them.")];
     /// Full mechs break the line.
     pub const LOSING: &[Line] = &[registrar("I have nothing left to send. I'm sorry.")];
-    pub const MARROW_COMES: &[Line] = &[friend(MARROW, "The shortest way is through them.")];
+    /// Once their name is off the screen, and what they always say with it.
     pub const ONE_ARM: &[Line] = &[friend(MARROW, "One arm. Still my good one.")];
     pub const LAST_LIFT: &[Line] = &[line("Last lift's loading. There's a space on it. It's yours.")];
     pub const WON: &[Line] =

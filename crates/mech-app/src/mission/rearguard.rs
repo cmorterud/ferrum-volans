@@ -2,6 +2,7 @@
 
 use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, guns, left};
 use crate::background::{Drive, Scene, When};
+use crate::radio::{call, script::rearguard as lines};
 use crate::rearguard;
 use crate::sim::Sim;
 use crate::sim::vec3;
@@ -23,6 +24,18 @@ pub(super) const SHOW: Show = Show {
     ends: rearguard::ends,
     is_outside: rearguard::is_outside,
     background: scenes,
+    radio: &[
+        call(|now| now.at(0, 0.4), lines::BEGINS),
+        call(|now| now.at(1, 0.0), lines::SURGE),
+        call(|now| now.at(2, 5.0), lines::FIRST_POINT_LOST),
+        call(|now| now.at(3, 1.0), lines::TOWER),
+        call(|now| now.at(4, 1.5), lines::LOSING),
+        call(|now| now.rival(1.0) && now.at(5, 3.0), lines::ONE_ARM).waits(12.0),
+        call(|now| now.at(6, 0.0), lines::LAST_LIFT),
+        // On the way up, and before the words about how it went.
+        call(|now| now.won(1.0), lines::WON).waits(6.0),
+        call(|now| now.won(9.6), lines::THE_LIFT).waits(6.0),
+    ],
     ..SHOWN
 };
 

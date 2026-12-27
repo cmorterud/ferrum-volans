@@ -532,7 +532,7 @@ mod tests {
     const TICK: f32 = 1.0 / SECOND;
 
     /// Everybody whom each mission is about. The ones that aren't built yet are looked over by their words alone.
-    const CAST: [(MissionKind, Ace); 7] = [
+    const CAST: [(MissionKind, Ace); 8] = [
         (MissionKind::Landfall, Ace::Odile),
         (MissionKind::Perigee, Ace::Volans),
         (MissionKind::Flashover, Ace::Marrow),
@@ -540,6 +540,7 @@ mod tests {
         (MissionKind::Liftoff, Ace::Merrin),
         (MissionKind::Aftershock, Ace::Patience),
         (MissionKind::Breakaway, Ace::Anneke),
+        (MissionKind::Rearguard, Ace::Marrow),
     ];
 
     /// One flight of a mission by the scripted pilot.

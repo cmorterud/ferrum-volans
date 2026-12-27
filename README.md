@@ -96,6 +96,15 @@ the card can't keep up.
 
 `cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
+### If it crashes
+
+The game leaves a report in `crashes/`, a text file named after its day: what went wrong, the version, the processor's kind and the
+graphics card, what was being played, and the last 250 lines of the log. Nothing is ever sent. The names of the user and the
+computer are taken out, in the paths of files too. If the program is gone from one moment to the next, as when a driver
+crashes, the next start writes the report from `logs/last-run.log`. Neither folder is in the repository.
+
+`cargo run --release -- --crash 10` crashes after ten seconds, to see one. The code is in `crates/mech-app/src/report.rs`.
+
 ### Your own keys
 
 `Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
@@ -245,8 +254,8 @@ the list. `--level easy` names one at the start. It fires nearly as much on all 
 - it takes some seconds to think of the reprisal it has ready. That one does far less than yours, and speed adds nothing to
   its shots.
 
-**normal** is what the game starts with. **hard** is the bot as good as it gets. A [battle](#battles) has the
-three levels too, a mission is always on hard. In both, speed and reprisals do for the bots what they do on normal.
+**normal** is what the game starts with. **hard** is the bot as good as it gets. A [battle](#battles) and a [mission](#missions)
+have the three levels too. In both, speed and reprisals do for the bots what they do on normal.
 
 ### Near misses and speed
 
@@ -394,8 +403,8 @@ where you can look at them, but they stay locked until you have beaten that one 
 `--mech volans` and `--mech penitent` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
 fists and what happens at half its armor are its own.
 
-One of them also turns up in every mission, in place of the rival, and in about every other battle, some time after the first half
-minute. It is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
+One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half
+minute. In a battle it is a different one as you win and as they are beaten. Their name is over their mark, and once they are beaten they stay away until the next one.
 
 ### What breaks
 
@@ -480,6 +489,9 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock` and `--mission breakaway`. What to do
 is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
+
+How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
+and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -887,7 +899,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
-  goal or can be lost by. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
+  goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
@@ -966,6 +978,7 @@ cargo run --release -p mech-sound --example render -- sounds   # every sound, th
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
+cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture   # how often a simple pilot wins each mission on each level
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
 cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins
@@ -984,3 +997,17 @@ next to them in `crates/mech-app/assets/fonts`.
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
 starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
+
+## Builds for somebody else
+
+`.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
+how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
+throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
+GitHub account can download them as long as this repository is public.
+
+Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
+folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
+Windows and macOS warn before the first start. The text that goes along says what to click.
+
+`tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
+plays a fight without a window and with one, and makes it crash to read the report.

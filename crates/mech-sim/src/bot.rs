@@ -1,6 +1,7 @@
 //! Drives a mech the way a person does: it looks at the world, turns its aim no faster than its
 //! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
 
+use crate::acts::Turn;
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
 use crate::duelist::Duelist;
@@ -184,7 +185,7 @@ impl Bot {
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
         let ace = world.rival(me).map(|rival| rival.ace);
-        let mut manner = Manner::of(ace, &world.tuning);
+        let mut manner = Manner::of(ace, world.turn(me) == Turn::Turned, &world.tuning);
         if self.is_busy() {
             // Not coming in at all.
             manner.comes_in = world.arena.half * 4;

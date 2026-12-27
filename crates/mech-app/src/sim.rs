@@ -3,6 +3,7 @@
 use crate::aces;
 use crate::cinema::Stage;
 use crate::design::{self, Designs};
+use crate::entrance;
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
 use crate::halyard;
@@ -301,8 +302,20 @@ impl Sim {
 
     /// The mech of the ace who is being looked at as they arrive, and how much of that is over, from 0 to 1.
     pub fn watching(&self) -> Option<(usize, f32)> {
-        let over = self.world.tick as f32 / OPENING as f32;
-        (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
+        let (mech, tick) = (self.fight.lead(1), self.world.tick as f32);
+        // Some take longer to get there than others.
+        let whole = match self.world.comes_in(mech) {
+            Some(left) => tick + (left + entrance::STAYS) as f32,
+            None if self.world.comes_and_goes() && self.world.rival(mech).is_some() => 0.0,
+            None => OPENING as f32,
+        };
+        let over = tick / whole.max(0.1);
+        (self.opens && (0.0..1.0).contains(&over)).then_some((mech, over))
+    }
+
+    /// How often the ace of this fight had been beaten before it.
+    pub fn beaten_before(&self) -> u32 {
+        self.guest.map_or(0, |(_, beaten)| beaten)
     }
 
     /// Takes effect at once, in the middle of a fight too. In a battle it goes for both sides, or friends would win it by
@@ -526,6 +539,7 @@ pub fn plugin(app: &mut App) {
         let always = mech_sim::fp_int(100);
         (tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (always, always, always);
     }
+    tuning.acts_on = grab::switch(options.acts || !options.as_new());
     // A trial: whoever plays has a setting for it.
     tuning.heavy_on = grab::switch(options.heavy);
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
@@ -569,7 +583,8 @@ pub fn step(
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
     if !controls.idle {
-        sim.stage.direct(&sim.world, sim.coming.is_none());
+        let own = entrance::cue(sim);
+        sim.stage.direct(&sim.world, own, sim.coming.is_none());
     }
     // Nor does a mission hurt whoever only watches.
     sim.world.spared = sim.stage.now().is_some();
@@ -581,10 +596,23 @@ pub fn step(
     if hands_off || sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
+        // But whoever is being looked at has some way to go yet.
+        for (index, bot) in sim.bots.iter_mut().enumerate() {
+            if sim.world.comes_in(index + 1).is_some() {
+                inputs[index + 1] = bot.think(&sim.world, index + 1);
+            }
+        }
     } else {
         inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     }
     sim.world.step(&inputs);
+    if hands_off && entrance::is_on(sim) {
+        // Nobody falls out of the air because they had to look at somebody.
+        let (was, mech) = (&sim.before[PLAYER], &mut sim.world.mechs[PLAYER]);
+        if mech.alive() && !mech.grounded && !was.grounded {
+            (mech.position, mech.velocity) = (was.position, was.velocity);
+        }
+    }
     if let Some(lesson) = &mut sim.lesson {
         lesson.follow(&mut sim.world);
     }

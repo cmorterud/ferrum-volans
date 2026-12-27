@@ -29,6 +29,7 @@ mod effects;
 mod entrance;
 mod finish;
 mod firebrand;
+mod flourish;
 mod foresee;
 mod fortress;
 mod frame_stats;
@@ -156,6 +157,8 @@ pub struct Options {
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
+    /// Lets every rival come and leave in their own way in a scripted run too.
+    pub acts: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
@@ -186,7 +189,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--acts] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
@@ -238,6 +241,7 @@ impl Options {
                 "--hews" => options.hews = true,
                 "--grab" => options.grab = true,
                 "--topples" => options.topples = true,
+                "--acts" => options.acts = true,
                 "--heavy" => options.heavy = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
@@ -441,7 +445,7 @@ fn main() {
             ),
             (props::plugin, props_art::plugin),
             (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
-            (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
+            (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin, flourish::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             frame_stats::plugin,
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

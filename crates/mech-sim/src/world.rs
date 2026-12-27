@@ -333,6 +333,10 @@ pub enum EventKind {
     Withdrew {
         by: usize,
     },
+    /// Half of the armor of this mech is gone. It is a rival's, who fights in another way from now on.
+    Turned,
+    /// And this one of a rival who was beaten sets off, a while after that.
+    TakesOff,
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
@@ -784,6 +788,7 @@ impl World {
             "nerve" => self.rewards_nerve(),
             "walls" => self.ruins.breaks,
             "topple" => self.topples(),
+            "acts" => self.acts() && !self.rivals.is_empty(),
             "commit" => self.commits(),
             "grab" => self.tuning.grab_on > 0,
             "practice" => self.practice.is_some(),

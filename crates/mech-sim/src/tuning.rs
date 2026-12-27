@@ -631,6 +631,9 @@ tuning! {
         normal_topples = "40", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_topples = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
+    acts {
+        acts_on = "0", "0" ..= "1" by "1" "", "RIVALS: 1 lets each come and leave in their own way, and fight in another one once half of their armor is gone. 0: they all fall from the sky and fly off";
+    }
     ice {
         crust_armor = "300", "1" ..= "5000" by "10" "armor", "THIN ICE: what breaks a plate of it";
         crust_holds = "1.7", "0.1" ..= "30" by "0.1" "s", "THIN ICE: how long a plate bears a mech, all in all. A light one, twice as long";

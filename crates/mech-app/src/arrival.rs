@@ -1,10 +1,11 @@
 //! The name of a mech that has one, in large letters for a moment as it arrives: at the start of a fight, and
-//! whenever it comes back. A mech without a name comes without a word. An ace has a line to go with theirs, and it is
-//! said when they get away.
+//! whenever it comes back. A mech without a name comes without a word. An ace has a line to go with theirs,
+//! another for when half of their armor is gone, and one for when they get away.
 
 use crate::Draw;
 use crate::aces::{billing, spoils};
 use crate::design::Designs;
+use crate::entrance;
 use crate::sim::{Fight, Happened, Sim};
 use bevy::prelude::*;
 use mech_sim::{Ace, EventKind, TICKS_PER_SECOND};
@@ -12,6 +13,10 @@ use mech_sim::{Ace, EventKind, TICKS_PER_SECOND};
 /// How long it is there, and how much of that it takes to fade, in ticks.
 const STAYS: u32 = 4 * TICKS_PER_SECOND as u32;
 const FADES: u32 = TICKS_PER_SECOND as u32;
+/// Ticks before they are there that whoever makes an entrance is named.
+const NAMED: i32 = 8;
+/// Until when a last word stays, if there is something else to say after it.
+const SAYS: u32 = 2 * TICKS_PER_SECOND as u32;
 const COLORS: [Color; 2] = [Color::srgb(0.93, 0.92, 0.86), Color::srgb(1.0, 0.45, 0.32)];
 
 /// Over what else there is to read, and out of the way of an ace who is being looked at.
@@ -35,7 +40,8 @@ pub struct Names;
 struct Arrived {
     at: [Option<u32>; 2],
     last: u32,
-    /// And that an ace got away at.
+    /// And that an ace changed at, and got away at.
+    turned: Option<u32>,
     left: Option<u32>,
     /// It was the first time, and it left something behind that can be worn.
     won: bool,
@@ -77,7 +83,7 @@ fn announce(
 ) {
     let now = sim.world.tick;
     let top = match sim.fight() {
-        _ if sim.watching().is_some() => LOW,
+        _ if sim.watching().is_some() || entrance::is_on(&sim) => LOW,
         Fight::Battle { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
         _ => TOP,
@@ -85,11 +91,15 @@ fn announce(
     names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
-        arrived.left = None;
+        (arrived.turned, arrived.left) = (None, None);
         arrived.who = None;
     }
     arrived.last = now;
     for Happened(event) in happened.read() {
+        // Penitent changes in its own way.
+        if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes() {
+            arrived.turned = Some(now);
+        }
         if matches!(event.kind, EventKind::Withdrew { .. }) {
             arrived.left = Some(now);
             arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
@@ -105,6 +115,10 @@ fn announce(
             arrived.at[side] = Some(now);
         }
     }
+    // Whoever makes an entrance is named once there is somebody to see.
+    if let Some(left) = sim.ace().and_then(|rival| sim.world.comes_in(rival.mech)) {
+        arrived.at[1] = if left > NAMED { None } else { arrived.at[1].or(Some(now)) };
+    }
     // Whoever has got away for good is still named for a moment.
     if let Some(rival) = sim.ace() {
         arrived.who = Some(rival.ace);
@@ -112,12 +126,23 @@ fn announce(
         arrived.who = None;
     }
     let ace = arrived.who.map(billing);
+    // In a mission they say what they have to say over the radio.
+    let speaks = sim.world.comes_and_goes() && sim.world.mission.is_none();
     // The newest thing there is to say of an ace has both lines, since the player knows their own name.
     let said = match (&ace, arrived.at[1], arrived.left) {
         (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {
-            let won = if arrived.won { ". Its parts are in your hangar" } else { "" };
-            Some((left, [String::new(), format!("{} gets away{won}", ace.name)]))
+            let words = if !speaks {
+                let won = if arrived.won { ". Its parts are in your hangar" } else { "" };
+                [String::new(), format!("{} gets away{won}", ace.name)]
+            } else if arrived.won && now > left + SAYS {
+                [String::new(), format!("The parts of {} are in your hangar", ace.name)]
+            } else {
+                [ace.name.to_uppercase(), ace.leaves.into()]
+            };
+            Some((left, words))
         }
+        // No name over that, since the fight goes on.
+        (Some(ace), at, _) if speaks && arrived.turned > at => arrived.turned.map(|at| (at, [String::new(), ace.turns.into()])),
         (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
         _ => None,
     };

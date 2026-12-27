@@ -128,11 +128,12 @@ pub struct Stage {
 
 impl Stage {
     /// Before each tick: ends what is over and begins what is due. Not while time is slow for something else, which would be
-    /// lost: `free` says that nothing is.
-    pub fn direct(&mut self, world: &World, free: bool) {
+    /// lost: `free` says that nothing is. `rival` is a look at a rival on their way in or out, for when the mission has nothing
+    /// to show itself.
+    pub fn direct(&mut self, world: &World, rival: Option<Shot>, free: bool) {
         let commit = &world.mechs[PLAYER].commit;
         let free = free && !commit.poised && !commit.under_way();
-        self.follow(world.tick, mission::moment(world).filter(|_| free));
+        self.follow(world.tick, mission::moment(world).or(rival).filter(|_| free));
     }
 
     fn follow(&mut self, tick: u32, cue: Option<Shot>) {

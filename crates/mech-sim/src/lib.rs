@@ -6,6 +6,7 @@
 //! what rollback needs if online play ever comes.
 
 mod aces;
+mod acts;
 mod arcs;
 pub mod arena;
 mod arrivals;
@@ -81,6 +82,7 @@ mod ward;
 mod world;
 
 pub use aces::{Ace, Rival};
+pub use acts::{TURNS, Turn};
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use arrivals::Arrival;
 pub use beam::{BITE, Beam};

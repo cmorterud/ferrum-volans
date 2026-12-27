@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Ace, Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step,
+    Strike, Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -545,7 +545,21 @@ impl Director {
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             // The blast that would have been the end of it, and the engines that take it away.
+            EventKind::Withdrew { .. } if world.comes_and_goes() => {
+                vec![place(Sound::BigBlast), place(Sound::Crumple).pitch(0.7)]
+            }
             EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],
+            // Something in it gives, and something else wakes up.
+            EventKind::Turned => vec![
+                place(Sound::Crumple).level(1.1).pitch(0.8),
+                place(Sound::Vent).level(1.2).pitch(0.7),
+                place(Sound::CoreReady).pitch(0.7),
+            ],
+            // What a storm has of its own is thunder.
+            EventKind::TakesOff if world.rival(event.mech).is_some_and(|rival| rival.ace == Ace::Merrin) => {
+                vec![place(Sound::Launch).level(1.2), place(Sound::Thunder).level(1.2).pitch(0.8)]
+            }
+            EventKind::TakesOff => vec![place(Sound::Launch).level(1.2).pitch(0.85)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::GoalReached { .. } => {
                 let mut plays = vec![Play::here(Sound::PowerUp)];

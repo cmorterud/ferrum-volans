@@ -17,6 +17,7 @@ use crate::look::{Look, Style};
 use crate::resolution::Resolution;
 use crate::sim::{Shown, Sim};
 use crate::view_tuning::ViewTuning;
+use bevy::anti_alias::fxaa::fxaa;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping, tonemapping};
@@ -83,7 +84,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(Render, (pick_steps.in_set(RenderSystems::Prepare), make_room.in_set(RenderSystems::PrepareResources)))
         .add_systems(
             Core3d,
-            (tonemapping.run_if(not(ready)), finish.run_if(ready)).chain().after(bloom).in_set(Core3dSystems::PostProcess),
+            (tonemapping.run_if(not(ready)), finish.run_if(ready))
+                .chain()
+                .after(bloom)
+                .before(fxaa)
+                .in_set(Core3dSystems::PostProcess),
         );
 }
 

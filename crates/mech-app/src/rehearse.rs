@@ -102,12 +102,13 @@ type Known<M> = (AssetId<Mesh>, AssetId<M>, Option<Vec<usize>>, bool, bool);
 /// One of each kind that there is, whether it shows or not, and wherever it is.
 fn all<M: Material>(
     mut commands: Commands,
-    root: Res<Root>,
+    (root, loading): (Res<Root>, Res<Loading>),
     things: Query<Drawn<M>, Without<Rehearsal>>,
-    mut known: Local<(Option<Entity>, HashSet<Known<M>>)>,
+    mut known: Local<(Option<(Entity, u32)>, HashSet<Known<M>>)>,
 ) {
-    if known.0 != Some(root.0) {
-        *known = (Some(root.0), HashSet::default());
+    let round = Some((root.0, loading.rounds));
+    if known.0 != round {
+        *known = (round, HashSet::default());
     }
     for (mesh, paint, layers, no_shadow, no_shade) in &things {
         // What a model covers is drawn on no layer.

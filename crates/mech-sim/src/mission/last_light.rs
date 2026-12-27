@@ -3,6 +3,7 @@
 //! How the fall goes is in `plunge.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::places::karman;
 use crate::plunge::Plunge;
@@ -13,6 +14,9 @@ pub(super) const PLAN: Plan = Plan {
     goals: GOALS,
     start: (karman::START, 0),
     rival: (karman::RIVAL, 0x8000),
+    ace: Ace::Volans,
+    // Here the level is how well they play, and nothing else.
+    counts: [100, 100],
     begins: |world| world.mission.as_mut().expect("just made").plunge = Some(Plunge::new()),
     ..USUAL
 };

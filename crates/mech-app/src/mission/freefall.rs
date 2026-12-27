@@ -1,14 +1,20 @@
 //! Freefall: how far down it still is, how many of them are awake, and how much the rival can take before they leave.
 
-use super::{Bar, GOLD, LOST, PALE, SHOWN, Show, goals};
+use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, goals};
+use crate::bindings::Act;
 use crate::freefall;
-use mech_sim::{Objective, World};
+use bevy::prelude::*;
+use mech_sim::{Objective, TICKS_PER_SECOND, World};
+
+/// Seconds into the mission until which it says how a shell is steered.
+const TEACHES: i32 = 17;
 
 pub(super) const SHOW: Show = Show {
     state: |now| {
         let (said, soon) = freefall::says(&now.sim.world).unwrap_or_default();
         (said, if soon { GOLD } else { PALE })
     },
+    warns: keys,
     bar: patience,
     tally: |now| {
         let troops = now.sim.world.battle.iter().flat_map(|battle| &battle.troops);
@@ -31,4 +37,18 @@ fn patience(world: &World) -> Option<Bar> {
     let share = rival.armor.to_num::<f32>() / world.tuning_of(1).armor_max.to_num::<f32>();
     let until = until as f32 / 100.0;
     Some(Bar { left: ((share - until) / (1.0 - until)).clamp(0.0, 1.0), whose: "", color: LOST, parted: false })
+}
+
+/// What the keys do in the shell, since nothing of it is as in a fight.
+fn keys(now: &Now) -> Said {
+    let world = &now.sim.world;
+    let key = |act: Act, pad: &'static str| if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") };
+    if world.can_break_out() {
+        return (format!("{}   break out", key(Act::Jump, "LB")), GOLD);
+    }
+    if !world.in_the_shell() || world.tick > (TEACHES * TICKS_PER_SECOND) as u32 {
+        return default();
+    }
+    let moves = if now.controls.on_pad { "left stick".into() } else { now.bindings.moves() };
+    (format!("{moves}   steer        {}   jerk it aside", key(Act::Dash, "LT")), PALE)
 }

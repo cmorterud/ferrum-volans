@@ -257,6 +257,8 @@ fn place_lock(
     let mech = sim.player();
     // Once a mission is over its words stand where these would be.
     let fights = mech.alive() && sim.world.mission.as_ref().is_none_or(|mission| mission.outcome.is_none());
+    // And nobody aims at anything from inside a shell.
+    let fights = fights && !sim.world.in_the_shell();
     let target = enemy(&sim).filter(|_| fights);
     let fooled = sim.world.fooled(PLAYER).map(vec3);
     let spot = target.and_then(|target| {

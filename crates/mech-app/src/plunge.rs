@@ -362,7 +362,9 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
             let back = Quat::from_rotation_y(turn) * -morning;
             let far = 34.0 + 34.0 * over(1.0, 8.0, after) - 14.0 * over(8.0, 12.0, after);
             let from = me + back * far + Vec3::Y * (2.0 + 7.0 * over(0.0, 8.0, after)) + back.cross(Vec3::Y) * 9.0;
-            let near = Shot { from, to: me + CHEST + morning * 20.0, wide: 46.0 };
+            // They are in the upper half by the time that there is something to read in the lower one.
+            let down = 9.0 * over(5.0, 8.5, after);
+            let near = Shot { from, to: me + CHEST + morning * 20.0 - Vec3::Y * down, wide: 46.0 };
             match answered {
                 // It falls out of the picture, and what is left is the day.
                 Some((Choice::PowerDown, since)) => {

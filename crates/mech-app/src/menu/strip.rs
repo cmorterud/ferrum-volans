@@ -521,7 +521,8 @@ mod tests {
         page.wait(90);
         assert_eq!(page.at(), 0.0);
         page.mouse(1420.0, 330.0);
-        page.wait(180);
+        // However many missions there are to go past.
+        page.wait(480);
         assert!((page.at() - CARDS.most(1272.0)).abs() < 1.0, "{}", page.at());
         // An arrow is stronger, and brings the chosen one back.
         (page.menu().by_keys, page.menu().mouse_sleeps) = (true, true);

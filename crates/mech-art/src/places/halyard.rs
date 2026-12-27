@@ -45,6 +45,10 @@ pub struct Seam {
     pub from: Vec3,
     pub to: Vec3,
     pub out: Vec3,
+    /// Whether it is a leg of the long line, which can be seen on the hull before it is cut.
+    pub leg: bool,
+    /// Which side the next leg bends to at its end: -1 or 1, or 0 if it goes there by itself.
+    pub bend: f32,
 }
 
 /// How many parts a line is cut in.
@@ -53,7 +57,8 @@ pub const PARTS: usize = 64;
 /// How far the station is cut apart. The game says so in every frame.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Rending {
-    /// For each line, how many seconds ago each part of it was cut. Less than 0 for one that wasn't.
+    /// For each line, how many seconds ago each part of it was cut. Less than 0 for one that wasn't, and far less for one
+    /// that isn't there any more.
     pub cut: Vec<[f32; PARTS]>,
     /// Seconds since the arm came free.
     pub parted: Option<f32>,
@@ -73,15 +78,49 @@ impl Rending {
         let way = Vec3::new(0.05, -0.1, -1.0) * (17.0 * t + 0.5 * t * t + 80.0 * (1.0 - (-t * 0.8).exp()));
         let turn = Quat::from_scaled_axis(Vec3::new(-0.0042, 0.0016, 0.003) * t * (t / (t + 4.0)));
         let neck = Vec3::new(0.0, LEVEL, -300.0);
-        Transform { translation: neck + way - turn * neck, rotation: turn, ..default() }
+        self.left_behind(Transform { translation: neck + way - turn * neck, rotation: turn, ..default() }, t)
     }
 
     /// How far the sky has turned.
     pub fn sky(&self) -> Quat {
         let t = self.parted.unwrap_or_default();
-        Quat::from_axis_angle(Vec3::new(0.86, 0.12, 0.5).normalize(), 0.011 * t * (t / (t + 9.0)))
+        self.rolled(0.0) * Quat::from_axis_angle(Vec3::new(0.86, 0.12, 0.5).normalize(), 0.011 * t * (t / (t + 9.0)))
+    }
+
+    /// How far everything else has gone round the arm so many seconds ago. It is the arm that rolls over, half a turn each
+    /// time that one of these pieces tears off it, but whoever is on it sees all the rest go round.
+    pub fn rolled(&self, ago: f32) -> Quat {
+        let turned = |pair: &usize| {
+            let since = self.gone.get(pair * 2).copied().flatten()?;
+            // In the end all of them go.
+            let own = self.ends.is_none_or(|ends| since > ends);
+            let part = ((since - ago - ROLLS.0) / ROLLS.1).clamp(0.0, 1.0);
+            own.then_some(part * part * (3.0 - 2.0 * part))
+        };
+        let turns: f32 = TIPS_IT.iter().filter_map(turned).sum();
+        Quat::from_axis_angle(ROUND, turns * PI)
+    }
+
+    /// How fast that is right now, in radians a second about the arm.
+    pub fn rolls(&self) -> Vec3 {
+        const STEP: f32 = 0.05;
+        (self.rolled(0.0) * self.rolled(STEP).inverse()).to_scaled_axis() / STEP
+    }
+
+    /// Where something is by now that has drifted freely for so long, with the arm rolling meanwhile.
+    pub fn left_behind(&self, at: Transform, seconds: f32) -> Transform {
+        let turn = self.rolled(0.0) * self.rolled(seconds).inverse();
+        let axis = Vec3::Y * LEVEL;
+        Transform { translation: axis + turn * (at.translation - axis), rotation: turn * at.rotation, ..at }
     }
 }
+
+/// The pieces that the arm rolls over with when they go.
+const TIPS_IT: [usize; 2] = [0, 3];
+/// How long after that it begins to, and how long that takes.
+const ROLLS: (f32, f32) = (0.5, 8.0);
+/// What it rolls about, which is almost its own axis.
+const ROUND: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 
 /// The height of the arm's axis, as in crates/mech-sim/src/places/halyard.rs.
 const LEVEL: f32 = 1_500.0;
@@ -145,6 +184,7 @@ impl Material for NightMaterial {
 struct Rend {
     sun: Vec4,
     size: Vec4,
+    line: Vec4,
     cut: [Vec4; PARTS / 4],
 }
 
@@ -195,9 +235,12 @@ pub(crate) struct Piece {
 #[derive(Component, Clone, Copy)]
 pub struct Moored(pub Transform);
 
-/// The trench along a line, by the line's place in the list.
+/// The trench along a line, by the line's place in the list, and whether that is a leg of the long one.
 #[derive(Component, Clone, Copy)]
-pub(crate) struct Trench(usize);
+pub(crate) struct Trench {
+    line: usize,
+    leg: bool,
+}
 
 /// The sun, and what the planet throws back.
 #[derive(Component)]
@@ -238,14 +281,19 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let maps = scenery.workshop.models.textures.own("descent.jpg");
     for (index, seam) in arena.seams.iter().enumerate() {
         // Half the width of the strip and of the cut, and how deep that is.
-        let (strip, wide, deep) = if index == 0 { (15.6, 7.0, 30.0) } else { (24.0, 8.5, 26.0) };
+        let (strip, wide, deep) = if seam.leg { (15.6, 7.0, 30.0) } else { (24.0, 8.5, 26.0) };
         let long = seam.from.distance(seam.to);
         let paint = scenery.rend.add(RendMaterial {
-            rend: Rend { sun: sun().extend(3.0), size: Vec4::new(long, strip, wide, deep), cut: [Vec4::splat(-1.0); PARTS / 4] },
+            rend: Rend {
+                sun: sun().extend(3.0),
+                size: Vec4::new(long, strip, wide, deep),
+                line: Vec4::new(f32::from(u8::from(seam.leg)), seam.bend, 0.0, 0.0),
+                cut: [Vec4::splat(-1.0); PARTS / 4],
+            },
             maps: maps.clone(),
         });
         commands.spawn((
-            Trench(index),
+            Trench { line: index, leg: seam.leg },
             Mesh3d(scenery.workshop.meshes.add(strip_of(long, strip))),
             MeshMaterial3d(paint),
             // Its x goes along the line, and its y out of the wall.
@@ -382,7 +430,7 @@ fn drift(
             _ if piece.section >= stays => station * piece.home,
             Some(seconds) => {
                 let last = rending.ends.is_some_and(|ends| seconds < ends);
-                adrift(piece, seconds.min(LOST), if last { HARD } else { 1.0 })
+                rending.left_behind(adrift(piece, seconds.min(LOST), if last { HARD } else { 1.0 }), seconds)
             }
             None => piece.home,
         };
@@ -402,9 +450,10 @@ fn tear(
     mut trenches: Query<(&Trench, &MeshMaterial3d<RendMaterial>, &mut Visibility)>,
 ) {
     for (trench, paint, mut visibility) in &mut trenches {
-        let cut = rending.cut.get(trench.0);
+        let cut = rending.cut.get(trench.line);
         // Nothing holds together any more what the four round the neck were in.
-        let there = (trench.0 == 0 || rending.parted.is_none()) && cut.is_some_and(|cut| cut.iter().any(|age| *age >= 0.0));
+        let there = (trench.leg || rending.parted.is_none())
+            && cut.is_some_and(|cut| cut.iter().any(|age| *age >= 0.0 || trench.leg && *age > -2.0));
         visibility.set_if_neq(if there { Visibility::Inherited } else { Visibility::Hidden });
         if let (true, Some(cut), Some(mut paint)) = (there, cut, paints.get_mut(&paint.0)) {
             for (all, own) in paint.rend.cut.iter_mut().zip(cut.as_chunks::<4>().0) {
@@ -457,5 +506,20 @@ mod tests {
         }
         assert!((3_000.0..12_000.0).contains(&last), "{last}");
         assert!(at(110.0).sky().angle_between(Quat::IDENTITY) < 1.4);
+    }
+
+    #[test]
+    fn the_arm_rolls_over_when_its_crown_goes_and_the_planet_is_above_it() {
+        let after =
+            |seconds: f32| Rending { parted: Some(17.0 + seconds), gone: vec![Some(seconds), Some(seconds), None], ..default() };
+        assert!((after(0.0).sky() * planet()).y < -0.8 && (after(9.0).sky() * planet()).y > 0.8);
+        assert_eq!(after(0.2).rolls(), Vec3::ZERO);
+        assert!((0.4..0.8).contains(&after(4.5).rolls().length()), "{}", after(4.5).rolls());
+        // The station is still where it was, but the arm sees it from its other side.
+        let hub = Vec3::new(0.0, LEVEL + 400.0, -1_440.0);
+        assert!(after(9.0).station().transform_point(hub).y < LEVEL);
+        // Nothing of that comes of what goes to pieces in the end.
+        let ends = Rending { ends: Some(12.0), ..after(9.0) };
+        assert_eq!(ends.rolls(), Vec3::ZERO);
     }
 }

@@ -21,6 +21,7 @@ pub(super) const SHOW: Show = Show {
         };
         now.sim.world.giant.iter().map(|giant| vec3(giant.openings()[opening])).collect()
     },
+    moment: ostinato::shot,
     ends: |sim| {
         let (won, lost) = ostinato::ENDS;
         sim.world.giant_goes().map(|_| if sim.player().alive() { won } else { lost })

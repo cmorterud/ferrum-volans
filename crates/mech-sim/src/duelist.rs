@@ -16,6 +16,12 @@ pub(crate) struct Duelist {
     patience: u16,
     /// Ticks for which it still tries to get round a guard, before it strikes at it all the same.
     round: u16,
+    /// Ticks for which it holds on to a heavy strike.
+    holds: u16,
+    /// Ticks until it strikes at the opening that it sees, if it has thought about that one, and whether it will.
+    opening: Option<(u16, bool)>,
+    /// How much the other one has been striking of late.
+    busy: u16,
 }
 
 /// Whether anybody near by has drawn on this mech.
@@ -105,11 +111,27 @@ impl Bot {
             input.move_forward = 127;
             input.move_right /= if far > 60 { 2 } else { 4 };
         }
+        if mech.blade.strike.is_some() && self.duelist.holds > 0 {
+            self.duelist.holds -= 1;
+            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+        }
+        let takes = self.takes_an_opening(world, target, habits);
+        let strikes = world.mechs.get(target).is_some_and(|other| other.blade.strike.is_some() && !other.blade.gathers());
+        self.duelist.busy = if strikes { (self.duelist.busy + 5).min(400) } else { self.duelist.busy.saturating_sub(1) };
         if mech.blade.strike.is_some() || mech.blade.wait > 0 {
             // Against another blade it waits a little longer now and then, or they would only ever strike together.
             let fences = world.mechs.get(target).is_some_and(|other| other.blade.lit());
             let most = habits.hesitate * 2 + if fences { FENCES } else { 0 };
             (self.duelist.patience, self.duelist.round) = (self.roll(most.max(1)), 0);
+            return;
+        }
+        self.duelist.holds = 0;
+        if takes && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            return;
+        }
+        // What it hasn't seen in time it doesn't strike at by luck.
+        if world.mechs.get(target).is_some_and(|other| other.blade.gathers()) {
             return;
         }
         let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
@@ -121,12 +143,23 @@ impl Bot {
         if self.duelist.patience > 0 || self.lull > 0 {
             self.duelist.patience = self.duelist.patience.saturating_sub(1);
             // A guard that broke is too good a chance to think about for long.
-            if world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
+            if !own.weighs_strikes() && world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
                 self.duelist.patience = 0;
             }
             return;
         }
         if sight && far < 70 && self.goes_round(world, me, target, habits, dash && !dodging, input) {
+            return;
+        }
+        let guarded = own.weighs_strikes() && world.guards(target, me);
+        if guarded && self.duelist.busy > 100 && self.roll(100) < habits.sees {
+            // Somebody who only keeps striking runs into its guard by themselves.
+            self.duelist.patience = 20 + self.roll(40);
+            return;
+        }
+        if guarded && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && self.roll(100) < habits.heaves {
+            self.duelist.holds = world.hold_for_heavy(me) + self.roll(20);
+            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
         let side = world.side(me);
@@ -137,6 +170,22 @@ impl Bot {
         } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
         }
+    }
+
+    /// Whether it strikes now because the other one has no guard, or gathers a heavy strike. It takes a person's time to see that.
+    fn takes_an_opening(&mut self, world: &World, target: usize, habits: &Habits) -> bool {
+        let blade = world.mechs.get(target).map(|other| &other.blade).filter(|_| world.tuning.weighs_strikes());
+        let Some(blade) = blade.filter(|blade| blade.is_bare() || blade.gathers()) else {
+            self.duelist.opening = None;
+            return false;
+        };
+        let often = if blade.gathers() { habits.stops } else { habits.sees };
+        let (left, takes) = match self.duelist.opening {
+            Some(opening) => opening,
+            None => (12 + self.roll(14), self.roll(100) < often),
+        };
+        self.duelist.opening = Some((left.saturating_sub(1), takes));
+        takes && left == 0
     }
 
     /// Whether it is on its way round a guard, and waits with its strike for that.

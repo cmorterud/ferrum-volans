@@ -197,6 +197,22 @@ strikes swings as they close in and carries on past what they cut, all in one mo
 press in that sixth of a second counts, or it might not come true. Settings, "Finishing cuts", has them at full speed instead.
 Light mechs are always cut at full speed.
 
+**Quick and heavy strikes** are a trial, for duels that are about which strike it is and not about how many clicks. Settings, "Blade
+strikes", turns them on, in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
+
+- **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
+  for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
+- **Hold left click for a heavy strike.** The blade goes up over the head, grows and burns brighter, and its hum climbs. Let go once it
+  flares up, or sooner, and it goes as soon as it can: just under a second after the press. It breaks a guard, half of its damage goes through, and
+  there is time for a quick strike after it. Once it is in the air a quick strike doesn't stop it. Only getting out of its way does.
+- **A quick strike ends a heavy one** that is still being gathered, because whoever gathers has no guard. A dash of your own calls it off.
+- A guard has nothing to wear down any more, so there is no heat from strikes that it catches. A strike does half its damage to somebody
+  whose own blade is out, so that one mistake isn't the end of a duel.
+
+So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
+Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
+`cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
+
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
 
@@ -856,8 +872,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.
 - Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
-  long it lasts, whether the player flies on, and where the camera is at every second of it. `cue` there names the missions
-  that have some. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
+  long it lasts, whether the player flies on, and where the camera is at every second of it. The mission's `Show`
+  names it as its `moment`. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
   player, and Enter ends it, or Space if they have their hands off. Look at one with `--mission aftershock --autotest 7 --shots
   FOLDER --every 12 --only-shots`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its

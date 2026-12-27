@@ -17,6 +17,7 @@ use crate::grab;
 use crate::great_shot;
 use crate::greatsword::Stroke;
 use crate::harpoon::Line;
+use crate::heavy::Weight;
 use crate::holes::Ruins;
 use crate::lanes::Ride;
 use crate::level::Level;
@@ -141,6 +142,9 @@ pub enum EventKind {
     BladeSwung {
         strike: Strike,
     },
+    /// Its strike turned into a heavy one that it gathers for as long as it is held, and then it let go of that.
+    Gathers,
+    LetsGo,
     /// This mech's blade caught another's strike at this place, and both slid back.
     Blocked {
         by: usize,
@@ -648,6 +652,7 @@ impl World {
                         Some(great_shot::burdened(&rig.body))
                     }
                     None if mech.grab.busy() => Some(grab::burdened(&rig.body, &self.tuning)),
+                    None if mech.blade.gathers() => mech.weighed_down(&rig.body),
                     None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
                 };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
@@ -732,6 +737,7 @@ impl World {
         let paid = self.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "blade" => blades,
+            "heavy" => blades && self.tuning.weighs_strikes(),
             "aim" => self.tuning.aim_limits > 0,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased || paid,
@@ -1004,6 +1010,7 @@ impl World {
                     leaves,
                     cut,
                     step,
+                    weight,
                 } = blade;
                 sum.add(*stance as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
@@ -1017,6 +1024,12 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
+                if self.tuning.weighs_strikes() {
+                    let Weight { heavy, loose, held, bare, early } = weight;
+                    sum.add(i64::from(*heavy) << 1 | i64::from(*loose));
+                    sum.add(i64::from(*held) << 16 | i64::from(*bare));
+                    sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));
+                }
                 if *leaves {
                     sum.add(1);
                 }

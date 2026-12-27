@@ -33,6 +33,8 @@ pub enum Inside {
     Rooms,
     Rubble,
     Ice,
+    /// A building that was cut across, seen from above.
+    Storey,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -67,7 +69,7 @@ impl Material for CutMaterial {
 
 /// One material of each kind, for all cuts there are.
 #[derive(Resource)]
-pub struct Insides([Handle<CutMaterial>; 5]);
+pub struct Insides([Handle<CutMaterial>; 6]);
 
 impl Insides {
     pub fn of(&self, inside: Inside) -> Handle<CutMaterial> {
@@ -78,7 +80,7 @@ impl Insides {
 impl FromWorld for Insides {
     fn from_world(world: &mut World) -> Self {
         let mut all = world.resource_mut::<Assets<CutMaterial>>();
-        Self([0.0, 1.0, 2.0, 3.0, 4.0].map(|kind| all.add(CutMaterial { kind: Vec4::new(kind, 0.0, 0.0, 0.0) })))
+        Self([0.0, 1.0, 2.0, 3.0, 4.0, 5.0].map(|kind| all.add(CutMaterial { kind: Vec4::new(kind, 0.0, 0.0, 0.0) })))
     }
 }
 
@@ -284,10 +286,10 @@ pub struct Bench<'w> {
     pub meshes: ResMut<'w, Assets<Mesh>>,
     plain: ResMut<'w, Assets<StandardMaterial>>,
     shapes: ResMut<'w, Shapes>,
-    insides: Res<'w, Insides>,
+    pub insides: Res<'w, Insides>,
 }
 
-fn put_up(commands: &mut Commands, bench: &mut Bench, parent: Entity, drawn: &[Drawn], shadow: Option<&Handle<Mesh>>) {
+pub(crate) fn put_up(commands: &mut Commands, bench: &mut Bench, parent: Entity, drawn: &[Drawn], shadow: Option<&Handle<Mesh>>) {
     for Drawn { mesh, paint, tag, .. } in drawn {
         // Its shadow is a simple shape of its own, as everywhere.
         let one = (Mesh3d(mesh.clone()), MeshTag::new(*tag), NotShadowCaster, ChildOf(parent));
@@ -429,7 +431,7 @@ impl Copied {
     fn cut(self) -> Option<Done> {
         let from = stopwatch();
         let models: Vec<_> = self.meshes.iter().map(|(mesh, solid)| (mesh, *solid)).collect();
-        let halves = slice::halve(&models, &self.plane, true)?;
+        let halves = slice::halve(&models, &self.plane, 1.0)?;
         let shadows = halves.each_ref().map(|half| {
             let solid = half.models.iter().filter(|(index, _)| self.meshes[*index].1);
             shadows::simple(solid.map(|(_, mesh)| mesh).chain(&half.face))
@@ -850,17 +852,17 @@ const POSTS: usize = 12_000;
 
 /// New models on their way to the graphics card, a few in each frame. Whatever is made of them waits until all are there.
 #[derive(Default)]
-struct Post(Vec<(Handle<Mesh>, Mesh)>);
+pub(crate) struct Post(Vec<(Handle<Mesh>, Mesh)>);
 
 impl Post {
-    fn add(&mut self, meshes: &Assets<Mesh>, mesh: Mesh) -> Handle<Mesh> {
+    pub(crate) fn add(&mut self, meshes: &Assets<Mesh>, mesh: Mesh) -> Handle<Mesh> {
         let handle = meshes.reserve_handle();
         self.0.push((handle.clone(), mesh));
         handle
     }
 
     /// Whether everything is there. `sent` counts what has gone in this frame.
-    fn send(&mut self, meshes: &mut Assets<Mesh>, sent: &mut usize) -> bool {
+    pub(crate) fn send(&mut self, meshes: &mut Assets<Mesh>, sent: &mut usize) -> bool {
         while *sent < POSTS
             && let Some((handle, mesh)) = self.0.pop()
         {
@@ -1251,7 +1253,7 @@ fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32, times: usize) -> Vec<Bl
             let at = (low + high) / 2.0 + (high - low) * dice.ball() * 0.2;
             let plane = Plane::new(at, out + dice.ball() * 0.6);
             let list: Vec<_> = block.models.iter().map(|(_, mesh)| (mesh, true)).collect();
-            let Some(halves) = slice::halve(&list, &plane, false) else {
+            let Some(halves) = slice::halve(&list, &plane, 0.0) else {
                 next.push(block);
                 continue;
             };

@@ -550,7 +550,7 @@ impl World {
                 self.take_down(prop, way, index, true);
             }
         }
-        self.cut_landmarks(index, way.flat().normalized(), reach);
+        self.strike_landmarks(index, way.flat().normalized(), reach, true);
     }
 
     /// Two mechs that strike at each other cut neither: the blades catch, and throw both back.

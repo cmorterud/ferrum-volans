@@ -520,6 +520,8 @@ pub struct World {
     pub practice: Option<Target>,
     /// The fortress that walks, where there is one.
     pub giant: Option<Giant>,
+    /// Nothing hurts the player for now: they watch something else, and can't see what comes at them.
+    pub spared: bool,
     /// How each of the arena's props is doing, in the arena's order.
     pub props: Vec<PropState>,
     /// Whether shots blast holes into buildings, and what has become of those.
@@ -566,6 +568,7 @@ impl World {
             mission: None,
             practice: None,
             giant: None,
+            spared: false,
             props,
             ruins: Ruins::default(),
             projectiles: Vec::new(),
@@ -861,6 +864,9 @@ impl World {
         }
         // What is left of the buildings follows from the holes, in their order.
         self.ruins.add_to(&mut sum);
+        if self.spared {
+            sum.add(1);
+        }
         if let Some(battle) = &self.battle {
             battle.add_to(&mut sum);
         }

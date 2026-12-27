@@ -396,8 +396,10 @@ lights up, red if somebody is in it.
   Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
 - A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
-- One stroke of a blade, a great sword or two hammers fells either at once. So does an enemy whom you
-  [drag or throw](#grab-and-drag) into it.
+- One stroke of a **blade or a great sword cuts either in two** at once, along the line that it takes. What is over the cut slides
+  off a tower and falls the same way, and the stump stands there with its edge glowing, as cover. Fly up to cut it higher: less
+  comes down, from further up. A bridge breaks where it was cut. A pair of hammers fells either whole, and so does an enemy whom
+  you [drag or throw](#grab-and-drag) into it.
 - It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.
@@ -747,6 +749,7 @@ by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what 
 hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
 that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
+With `--topples` as well it is put before one great tower or bridge after another, and cuts those.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
@@ -842,6 +845,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   as units after the light mechs, from `World::first_fixture`. Its place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests
   and for `--mission landfall --autotest 120`. The app draws the guns in `fortress.rs`, their beams in `barrage.rs`, and the
   goals and the end in `mission.rs`.
+- Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
+  long it lasts, whether the player flies on, and where the camera is at every second of it. `cue` there names the missions
+  that have some. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
+  player, and Enter ends it, or Space if they have their hands off. Look at one with `--mission aftershock --autotest 7 --shots
+  FOLDER --every 12 --only-shots`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to

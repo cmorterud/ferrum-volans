@@ -148,6 +148,74 @@ fn a_bridge_drops_with_whoever_is_on_it_onto_whoever_is_under_it() {
     assert!(world.arena.solids.iter().any(|solid| solid.min.y == 0 && solid.min.x == deck.min.x && solid.max.x == deck.max.x));
 }
 
+/// Draws the blade, and sweeps with it from here until something comes down.
+fn cut(world: &mut World, at: Vec3Fp) {
+    step(world, Buttons::BLADE);
+    for tick in 0..200 {
+        (world.mechs[0].position, world.mechs[0].velocity) = (at, Vec3Fp::ZERO);
+        step(world, if tick % 40 == 39 { Buttons::SHOULDERS } else { Buttons::default() });
+        if told(world, |kind| matches!(kind, EventKind::LandmarkFalls { .. })) {
+            return;
+        }
+    }
+    panic!("it still stands");
+}
+
+#[test]
+fn a_blade_cuts_a_tower_in_two_and_only_what_is_over_the_cut_comes_down() {
+    for high in [0, 60] {
+        let mut world = tower_ready();
+        let whole = world.arena.landmarks[TOWER].clone();
+        let block = whole.blocks[0];
+        let count = world.arena.solids.len();
+        let at = Vec3Fp { x: block.max.x + fp_int(10), y: fp_int(high), z: block.middle().z };
+        cut(&mut world, at);
+        let height = world.wear(TOWER).cut.expect("it was cut").y;
+        assert!(height >= 12 && (height - fp_int(high)).abs() <= 14, "{height}");
+        // The rest stands, and still stops shots.
+        let stump = world.arena.solids.iter().find(|solid| solid.min == block.min && solid.max.x == block.max.x).copied();
+        assert_eq!((stump.unwrap().max.y, world.arena.solids.len()), (height, count));
+        let one = world.ruins.toppling[0].clone();
+        assert_eq!((one.lane.foot, one.lane.long), (height, whole.height() - height));
+        assert!(one.takes > 100, "{}", one.takes);
+        world.mechs[1].position = Vec3Fp::ZERO.with_flat(one.lane.from + one.lane.way().scaled(one.lane.long / 2));
+        let armor = world.mechs[1].armor;
+        for _ in 0..one.takes {
+            step(&mut world, Buttons::default());
+        }
+        assert_eq!(world.wear(TOWER).footing, Footing::Lies);
+        assert_eq!(world.mechs[1].armor, armor - world.tuning.topple_damage);
+        assert!(world.arena.solids.contains(&stump.unwrap()));
+        assert!(world.arena.solids.len() > count, "what came down lies there");
+        // Nothing is left to cut.
+        for _ in 0..90 {
+            step(&mut world, Buttons::SHOULDERS);
+        }
+        assert!(world.ruins.toppling.is_empty());
+    }
+}
+
+#[test]
+fn a_blade_cuts_a_bridge_where_it_strikes() {
+    let mut world = world("solstice");
+    let deck = world.arena.landmarks[BRIDGE].blocks[0];
+    let at = Vec3Fp { x: deck.max.x - fp_int(60), y: deck.max.y, z: deck.max.z + fp_int(8) };
+    world.mechs[1].position = Vec3Fp::ints(0, 0, -300);
+    // It looks along -z, over the edge.
+    world.step(&[Input { buttons: Buttons::BLADE, ..Input::default() }, Input::default()]);
+    for tick in 0..200 {
+        (world.mechs[0].position, world.mechs[0].velocity) = (at, Vec3Fp::ZERO);
+        let buttons = if tick % 40 == 39 { Buttons::SHOULDERS } else { Buttons::default() };
+        world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+        if world.wear(BRIDGE).footing == Footing::Falls {
+            break;
+        }
+    }
+    let cut = world.wear(BRIDGE).cut.expect("it was cut");
+    assert!((cut.x - at.x).abs() < 12, "{cut:?}");
+    assert!(!world.arena.solids.contains(&deck));
+}
+
 #[test]
 fn whoever_is_thrown_into_a_tower_brings_it_down_with_them() {
     let mut world = tower_ready();

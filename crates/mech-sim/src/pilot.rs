@@ -8,8 +8,10 @@ use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
 use crate::mech::{Buttons, Input, forward, look};
 use crate::mission::{MissionKind, Objective};
+use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
+use crate::rend::{Drag, next_leg};
 use crate::storm::steer;
 use crate::tell::tell_of;
 use crate::world::World;
@@ -436,13 +438,23 @@ impl Pilot {
             return Input { buttons, ..still };
         }
         let at = mech.middle();
+        let winds = first < LEGS;
+        if winds && let Some(drag) = rend.drags[0] {
+            return self.wind_along(world, drag);
+        }
         let chosen =
             usize::try_from(self.course.0 - 1).ok().filter(|seam| (first..end).contains(seam) && !rend.is_through(*seam));
         let (seam, ahead) = match chosen {
             Some(seam) => (seam, self.course.1 > 0),
+            None if winds => {
+                // Where it got to.
+                let Some(next) = rend.goes_on_at() else { return still };
+                self.slides = 0;
+                (next, true)
+            }
             None => {
                 // Which side of the neck it begins at is up to it.
-                let fresh = end - first > 1 && (first..end).all(|seam| rend.cut[seam] == 0);
+                let fresh = (first..end).all(|seam| rend.cut[seam] == 0);
                 let own = first + self.seed as usize / 2 % (end - first);
                 let open = (first..end)
                     .filter(|seam| !fresh || *seam == own)
@@ -455,8 +467,15 @@ impl Pilot {
             }
         };
         self.course = (seam as i32 + 1, i32::from(ahead));
-        let (from, way) = seams[seam].way_in(ahead);
+        let (mut from, way) = seams[seam].way_in(ahead);
+        if winds {
+            from = from + way.scaled(mul(rend.whole_from(seam), seams[seam].length()));
+        }
         let gap = from - at;
+        if winds && mech.burn_ticks > 0 && gap.dot(way) > -60 && (gap - way.scaled(gap.dot(way))).length() < 45 {
+            // On its way there already.
+            self.slides = 1;
+        }
         if self.slides == 0 {
             let slow = seam == 0 || mech.velocity.length() < 40;
             if gap.length() < NEAR && slow && mech.energy > world.tuning_of(0).energy_max / 2 {
@@ -466,7 +485,11 @@ impl Pilot {
             }
         }
         if self.slides == 0 {
-            let to = if seam == 0 { from } else { round_the_neck(at, from) };
+            let to = if winds {
+                round_the_arm(at, from)
+            } else {
+                from_under_the_hoops(at).unwrap_or_else(|| round_the_neck(at, from))
+            };
             let way = world.arena.feel_ahead(&world.props, at, to, fp_int(60), 0);
             // Slower as it gets there.
             let share = (gap.length() / 90).clamp(Fp::lit("0.3"), Fp::ONE);
@@ -480,19 +503,32 @@ impl Pilot {
         // Over the end of it, or off it.
         let far = -gap.dot(way);
         let aside = (-gap - way.scaled(far)).length();
-        if far > (seams[seam].to - seams[seam].from).length() + fp_int(150) || aside > 70 {
+        if far > seams[seam].length() + fp_int(150) || aside > 70 {
             self.course = (0, 0);
             return still;
         }
-        if seam == 0 {
+        if winds {
             // The long one is for the afterburner.
             let course = self.course;
-            let input = self.burn_to(world, at + way.scaled(fp_int(500)), false);
+            let input = self.burn_to(world, mech.position + way.scaled(fp_int(500)), false);
             (self.slides, self.course) = (1, course);
             return input;
         }
         let input = crate::space::steer(still, way);
         Input { buttons: input.buttons.with(Buttons::QUICK_BOOST), ..input }
+    }
+
+    /// Its blade is in the long line: it looks along that, and to where it goes on in time for the bend.
+    fn wind_along(&mut self, world: &World, drag: Drag) -> Input {
+        /// How long before a bend it looks there, in metres.
+        const SEES: Fp = fp_int(170);
+        let seam = &world.seams()[drag.seam];
+        let left = if drag.ahead { seam.length() - drag.at } else { drag.at };
+        let next = next_leg(drag.seam, drag.ahead).filter(|_| left < SEES);
+        let way = next.map_or(seam.heads(drag.ahead), |next| world.seams()[next].heads(drag.ahead));
+        // Whatever comes after this, it looks for the way back anew.
+        self.course = (0, 0);
+        self.burn_to(world, world.mechs[0].position + way.scaled(fp_int(500)), false)
     }
 
     /// Through the ship from the stern to the bow.
@@ -658,20 +694,39 @@ fn from_under(here: Vec3Fp) -> Option<Vec3Fp> {
         .then(|| Vec3Fp::new(here.x.signum() * 182, fp_int(12), fp_int(between)))
 }
 
+/// The way out from under the hoops over the line on the arm's back: on through them to the neck.
+fn from_under_the_hoops(at: Vec3Fp) -> Option<Vec3Fp> {
+    let high = at.y - fp_int(halyard::LEVEL);
+    let under = at.x.abs() < 44 && high > 160 && high < 262 && at.z > 130;
+    under.then(|| Vec3Fp::ints(0, halyard::LEVEL + 205, 0).with_flat(Vec2Fp::new(Fp::ZERO, at.z - fp_int(120))))
+}
+
+/// Where to fly to next to get to a place beside the station's arm: out from it, and then round its corners.
+fn round_the_arm(from: Vec3Fp, to: Vec3Fp) -> Vec3Fp {
+    /// Half of its width and height with room for a mech, but for the panels on it.
+    const WIDE: Fp = fp_int(300);
+    const HIGH: Fp = fp_int(200);
+    round_a_block(from, to, WIDE, HIGH)
+}
+
 /// Where to fly to next to get to a place beside the station's neck: out over the arm's back or side first, and then
 /// round the corners of it.
 fn round_the_neck(from: Vec3Fp, to: Vec3Fp) -> Vec3Fp {
     /// The neck and its collars, seen along the arm.
     const WIDE: Fp = fp_int(374);
     const HIGH: Fp = fp_int(274);
+    round_a_block(from, to, WIDE, HIGH)
+}
+
+fn round_a_block(from: Vec3Fp, to: Vec3Fp, wide: Fp, high: Fp) -> Vec3Fp {
     let level = Vec3Fp::ints(0, halyard::LEVEL, 0);
     let (at, goal) = (from - level, to - level);
-    let within = |at: Vec3Fp| at.x.abs() < WIDE && at.y.abs() < HIGH;
+    let within = |at: Vec3Fp| at.x.abs() < wide && at.y.abs() < high;
     if within(at) {
         // The shorter way out of there, and not further along yet.
         let sign = |value: Fp| if value < 0 { Fp::NEG_ONE } else { Fp::ONE };
-        let (up, aside) = (sign(at.y) * (HIGH + fp_int(36)), sign(at.x) * (WIDE + fp_int(36)));
-        let out = if HIGH - at.y.abs() < WIDE - at.x.abs() { Vec3Fp { y: up, ..at } } else { Vec3Fp { x: aside, ..at } };
+        let (up, aside) = (sign(at.y) * (high + fp_int(36)), sign(at.x) * (wide + fp_int(36)));
+        let out = if high - at.y.abs() < wide - at.x.abs() { Vec3Fp { y: up, ..at } } else { Vec3Fp { x: aside, ..at } };
         return level + out;
     }
     let clear = |from: Vec3Fp, to: Vec3Fp| (1..12).all(|step| !within(from + (to - from).scaled(Fp::from_num(step) / 12)));
@@ -679,7 +734,7 @@ fn round_the_neck(from: Vec3Fp, to: Vec3Fp) -> Vec3Fp {
         return to;
     }
     let corners = [(1, 1), (1, -1), (-1, -1), (-1, 1)];
-    let corners = corners.map(|(x, y)| Vec3Fp { x: (WIDE + fp_int(50)) * x, y: (HIGH + fp_int(50)) * y, z: goal.z });
+    let corners = corners.map(|(x, y)| Vec3Fp { x: (wide + fp_int(50)) * x, y: (high + fp_int(50)) * y, z: goal.z });
     let open = corners.into_iter().filter(|corner| clear(at, *corner) && (*corner - at).length() > 30);
     open.min_by_key(|corner| (*corner - at).length() + (goal - *corner).length()).map_or(to, |corner| level + corner)
 }

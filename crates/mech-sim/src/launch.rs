@@ -319,6 +319,7 @@ impl World {
         if step != Step::LiftsOff {
             launch.hull = (launch.hull + self.tuning.rocket_repair).min(launch.whole);
         }
+        let before = launch.stage;
         match step {
             Step::Raids => launch.raided = Some(tick),
             Step::Torches => (launch.torched, launch.torch) = (Some(tick), Some(COMES_DOWN)),
@@ -331,7 +332,10 @@ impl World {
             Step::Floats => (launch.floats, launch.stage) = (Some(tick), Stage::Orbit),
         }
         let launch = &*launch;
-        self.arena = launch.arenas[launch.stage as usize].clone();
+        if launch.stage != before {
+            // What was cut or fell is left behind with the site.
+            (self.arena, self.ruins) = (launch.arenas[launch.stage as usize].clone(), Default::default());
+        }
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.shut = !is_open(index, launch) && index != 0;
         }

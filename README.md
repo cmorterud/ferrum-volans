@@ -210,6 +210,15 @@ breathe, and half a second later the blade catches fire.
   way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
   float apart. It also goes through parts of the place that hold against everything else: the bare ribs of the wreck, which
   bring the beam on top of them down as well, the barrels of great turrets and the refinery's burning chimneys. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
+- **Launch into a building with it out, and you burst through.** On the afterburner the blade swings by itself at whatever is in
+  the way, a fifth of a second before you get there: it goes across the wall, the building opens along the cut, and you come out
+  on the other side as fast as you went in. A slim one topples away to the side, a wide one slips a few metres and stands there
+  with a hole through it, and what holds up something else stays where it is. Masts, containers and light mechs on the way are cut
+  as well. You are lifted over the edge of a deck. This works on every building of every arena, on the
+  glacier's ice and on the wrecks of the Drift, however they are tilted.
+  Only the waves of the frozen sea hold, which are all of one piece. In missions the city of Aftershock, the yards behind
+  Landfall's wall and the buildings around Liftoff's pad give way; fortress walls, gates and the ships that you are inside of
+  hold. A full mech in front of the building comes first.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
@@ -814,6 +823,7 @@ hold in any other scripted run. With `--topples` it goes from one great tower or
 that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 With `--topples` as well it is put before one great tower or bridge after another, and cuts those.
+`--bursts` launches it at one kind of building of the arena after another with its blade out, four seconds for each.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.

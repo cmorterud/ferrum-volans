@@ -50,7 +50,11 @@ pub fn advance(
         ground.break_out(at, start + size.height, next + size.height, *velocity);
         ground.break_up(at, start + size.height, next + size.height, *velocity);
         for (solid, _) in ground.arena.standing(ground.props) {
-            if solid.min.y >= start + size.height && next + size.height > solid.min.y && solid.under(at, size.radius) {
+            if !ground.through.contains(solid)
+                && solid.min.y >= start + size.height
+                && next + size.height > solid.min.y
+                && solid.under(at, size.radius)
+            {
                 next = solid.min.y - size.height;
                 velocity.y = Fp::ZERO;
             }
@@ -111,7 +115,7 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
     for pass in 1..=8 {
         let least = if pass > 2 { SETTLED } else { Fp::ZERO };
         let mut furthest = Fp::ZERO;
-        for solid in &ground.arena.solids {
+        for solid in ground.arena.solids.iter().filter(|solid| !ground.through.contains(solid)) {
             furthest = furthest.max(push_out(solid, size, position.y, step_height, least, &mut at, &mut heading));
         }
         for (index, prop) in ground.arena.props().iter().enumerate() {
@@ -139,8 +143,8 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
 /// The highest top no higher than `reach` under a body standing at `at`, and which prop that is
 /// if it is one. Of several as high, one that doesn't break.
 fn support(ground: &Ground, at: Vec2Fp, reach: Fp) -> (Fp, Option<usize>) {
-    let tops =
-        ground.arena.standing(ground.props).filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
+    let stand = ground.arena.standing(ground.props).filter(|(solid, _)| !ground.through.contains(solid));
+    let tops = stand.filter(|(solid, _)| solid.max.y <= reach && solid.under(at, ground.size.radius));
     let floor = (ground.floor, None);
     let deck = ground.deck.as_ref().and_then(|deck| deck_top(deck, at, reach, ground.size.radius)).map(|top| (top, None));
     tops.map(|(solid, prop)| (solid.max.y, prop))

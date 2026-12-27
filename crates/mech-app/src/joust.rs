@@ -112,13 +112,27 @@ fn beside(sim: &Sim, middle: Vec3, along: Vec3, near: Vec3) -> Option<Vec3> {
     let places = [(1.0, -5.5), (0.75, -4.0), (1.0, 7.0), (0.7, 12.0)];
     places.iter().flat_map(|(far, up)| [right, -right].map(|side| side * far * AWAY + Vec3::Y * *up)).find_map(|to| {
         let eye = middle + to;
-        let eye = if sim.in_space() { eye } else { eye.with_y(eye.y.max(floor)) };
-        clear_view(sim, middle, middle, eye).then_some(eye - middle)
+        let to = if sim.in_space() { to } else { eye.with_y(eye.y.max(floor)) - middle };
+        // Both of them have to be seen, and still when it has gone round them.
+        let sees = |since: f32, who: f32| {
+            let at = middle + along.with_y(0.0).normalize_or_zero() * who * 12.0;
+            clear_view(sim, at, middle, middle + rounds(to, since))
+        };
+        [0.0, 1.0].iter().all(|since| [-1.0, 0.0, 1.0].iter().all(|who| sees(*since, *who))).then_some(to)
     })
 }
 
 /// How far to the side that is, in meters.
 const AWAY: f32 = 48.0;
+
+/// Where the camera is from the two, so many seconds after it set out for `to`: it goes round them, and closer.
+fn rounds(to: Vec3, since: f32) -> Vec3 {
+    /// How much closer it comes as the ring shuts, and how far it goes round them, in radians a second.
+    const CLOSER: f32 = 0.24;
+    const ROUND: f32 = 0.2;
+    let near = 1.0 - CLOSER * (since / 1.1).min(1.0);
+    Quat::from_rotation_y(ROUND * since) * to * Vec3::new(near, 1.0, near)
+}
 
 /// The view goes to the side of the two for as long as they hold each other, and comes back as one of them flies off. Nobody can
 /// hurt either of them meanwhile. Between walls it stays where it was.
@@ -129,9 +143,6 @@ fn watch(
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
-    /// How much closer it comes as the ring shuts, and how far it goes round them, in radians a second.
-    const CLOSER: f32 = 0.24;
-    const ROUND: f32 = 0.2;
     const LENS: f32 = 48.0;
     let seconds = time.delta_secs();
     let (mut camera, mut projection) = camera.into_inner();
@@ -162,8 +173,7 @@ fn watch(
     if sim.stage.now().is_some() {
         return;
     }
-    let near = 1.0 - CLOSER * (now.since / 1.1).min(1.0);
-    let eye = now.at + Quat::from_rotation_y(ROUND * (now.since - 0.5)) * now.eye * Vec3::new(near, 1.0, near);
+    let eye = now.at + rounds(now.eye, now.since);
     let force = 0.03 * force * force;
     let clock = time.elapsed_secs();
     let shake =

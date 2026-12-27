@@ -6,6 +6,7 @@ use crate::Options;
 use crate::bindings::Bindings;
 use crate::controls::Controls;
 use crate::editor::Editor;
+use crate::graphics::{Edges, Graphics, Preset, Shadows};
 use crate::look::{Look, Style};
 use crate::nerve;
 use crate::offscreen::Offscreen;
@@ -14,6 +15,7 @@ use crate::sim::{Fight, Sim};
 use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
 use mech_sim::{Ace, Level, Place, Target};
 use std::io::ErrorKind;
@@ -32,13 +34,18 @@ pub enum Setting {
     Cuts,
     /// Whether a strike can be a heavy one: a trial.
     Heavy,
-    Detail,
+    /// All of the picture's costs at once.
+    Graphics,
     Sharpness,
+    Shadows,
+    Edges,
+    Extras,
+    Detail,
     FullScreen,
     Vsync,
 }
 
-/// In the order of the page, with what each is called.
+/// In the order of the page, with what each is called. Where a gamepad can't be shaken there is no line for it.
 pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("volume"), "Volume"),
     (Setting::Number("engine_volume"), "Engines"),
@@ -52,11 +59,26 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Cuts, "Finishing cuts"),
     (Setting::Heavy, "Blade strikes"),
     (Setting::Number("shake"), "Camera shake"),
-    (Setting::Detail, "Look"),
+    #[cfg(not(target_os = "macos"))]
+    (Setting::Number("rumble"), "Gamepad rumble"),
+    (Setting::Graphics, "Graphics"),
     (Setting::Sharpness, "Sharpness"),
+    (Setting::Shadows, "Shadows"),
+    (Setting::Edges, "Edges"),
+    (Setting::Extras, "Extra light"),
+    (Setting::Detail, "Look"),
     (Setting::FullScreen, "Screen"),
     (Setting::Vsync, "Vertical sync"),
 ];
+
+/// The first line about the picture, which begins the second column.
+pub const PICTURE: usize = {
+    let mut at = 0;
+    while !matches!(ALL[at].0, Setting::Graphics) {
+        at += 1;
+    }
+    at
+};
 
 /// A setting as it stands: in words, and as a share of the most it can be if it is an amount.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +93,7 @@ pub struct Knobs<'w, 's> {
     view: ResMut<'w, ViewTuning>,
     look: ResMut<'w, Look>,
     resolution: ResMut<'w, Resolution>,
+    graphics: ResMut<'w, Graphics>,
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
@@ -110,6 +133,14 @@ impl Knobs<'_, '_> {
             Setting::Heavy => "Quick only",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
+            Setting::Graphics => match Preset::of(&self.graphics, self.resolution.chosen()) {
+                Some(preset) => return Reading { words: capital(Preset::NAMES[preset as usize]), share: None },
+                None => "Your own mix",
+            },
+            Setting::Shadows => return Reading { words: capital(Shadows::NAMES[self.graphics.shadows as usize]), share: None },
+            Setting::Edges => return Reading { words: capital(Edges::NAMES[self.graphics.edges as usize]), share: None },
+            Setting::Extras if self.graphics.extras => "On",
+            Setting::Extras => "Off",
             Setting::Sharpness => return Reading { words: capital(Resolution::NAMES[self.resolution.chosen()]), share: None },
             Setting::FullScreen if window.is_some_and(|window| window.mode != WindowMode::Windowed) => "Full screen",
             Setting::FullScreen => "Window",
@@ -139,6 +170,19 @@ impl Knobs<'_, '_> {
                 self.sim.world.set_heavy(on);
             }
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
+            Setting::Graphics => {
+                let most = Preset::ALL.len() as i32;
+                // Out of a mix it goes to the nearest end.
+                let next = match Preset::of(&self.graphics, self.resolution.chosen()) {
+                    Some(preset) => (preset as i32 + steps).rem_euclid(most),
+                    None if steps < 0 => most - 1,
+                    None => 0,
+                };
+                self.set_graphics(Preset::ALL[next as usize]);
+            }
+            Setting::Shadows => self.graphics.shadows = after(&Shadows::ALL, self.graphics.shadows, steps),
+            Setting::Edges => self.graphics.edges = after(&Edges::ALL, self.graphics.edges, steps),
+            Setting::Extras => self.graphics.extras = !self.graphics.extras,
             Setting::Sharpness => {
                 let next = (self.resolution.chosen() as i32 + steps).rem_euclid(Resolution::NAMES.len() as i32);
                 self.resolution.choose(next as usize);
@@ -156,6 +200,11 @@ impl Knobs<'_, '_> {
                 }
             }
         }
+    }
+
+    fn set_graphics(&mut self, preset: Preset) {
+        *self.graphics = preset.graphics();
+        self.resolution.choose(preset.sharpness());
     }
 
     /// Sets an amount to a share of the most it can be, for a click on its bar.
@@ -180,6 +229,11 @@ impl Knobs<'_, '_> {
                 Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
                 Setting::Heavy => ("heavy_strikes", self.sim.world.tuning.weighs_strikes().into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
+                // The lines that it sets say it all.
+                Setting::Graphics => continue,
+                Setting::Shadows => ("shadows", Shadows::NAMES[self.graphics.shadows as usize].into()),
+                Setting::Edges => ("edges", Edges::NAMES[self.graphics.edges as usize].into()),
+                Setting::Extras => ("extra_light", self.graphics.extras.into()),
                 Setting::Sharpness => ("sharpness", Resolution::NAMES[self.resolution.chosen()].into()),
                 Setting::FullScreen | Setting::Vsync => {
                     let Ok(window) = self.window.single() else { continue };
@@ -220,6 +274,17 @@ impl Knobs<'_, '_> {
                 ("detailed", Some(on), _) => {
                     self.look.wanted = if on && !options.plain { Style::Art } else { Style::Plain };
                 }
+                // Named on the command line, all four of them are.
+                ("sharpness" | "shadows" | "edges" | "extra_light", ..) if options.graphics.is_some() => {}
+                ("shadows", ..) => match Shadows::NAMES.iter().position(|known| value.as_str() == Some(known)) {
+                    Some(which) => self.graphics.shadows = Shadows::ALL[which],
+                    None => trouble.push(format!("shadows is one of: {}", Shadows::NAMES.join(", "))),
+                },
+                ("edges", ..) => match Edges::NAMES.iter().position(|known| value.as_str() == Some(known)) {
+                    Some(which) => self.graphics.edges = Edges::ALL[which],
+                    None => trouble.push(format!("edges is one of: {}", Edges::NAMES.join(", "))),
+                },
+                ("extra_light", Some(on), _) => self.graphics.extras = on,
                 ("sharpness", ..) => match Resolution::NAMES.iter().position(|known| value.as_str() == Some(known)) {
                     Some(which) => self.resolution.choose(which),
                     None => trouble.push(format!("sharpness is one of: {}", Resolution::NAMES.join(", "))),
@@ -240,6 +305,12 @@ impl Knobs<'_, '_> {
         }
         trouble
     }
+}
+
+/// The one so many places on, round and round.
+fn after<T: Copy + PartialEq>(all: &[T], now: T, steps: i32) -> T {
+    let at = all.iter().position(|one| *one == now).unwrap_or(0) as i32;
+    all[(at + steps).rem_euclid(all.len() as i32) as usize]
 }
 
 /// The name as the list of settings has it, or nothing it could have.
@@ -287,7 +358,13 @@ impl Kept {
 }
 
 /// At the start, after the tuning panel has read its own file.
-pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut menu: ResMut<Menu>) {
+pub fn load(
+    options: Res<Options>,
+    card: Option<Res<RenderAdapterInfo>>,
+    mut kept: ResMut<Kept>,
+    mut knobs: Knobs,
+    mut menu: ResMut<Menu>,
+) {
     let Some(path) = &kept.path else { return };
     let read = match std::fs::read_to_string(path) {
         Ok(text) => text.parse::<toml::Table>().map_err(|why| why.to_string()),
@@ -296,6 +373,12 @@ pub fn load(options: Res<Options>, mut kept: ResMut<Kept>, mut knobs: Knobs, mut
     };
     match read {
         Ok(table) => {
+            // What nobody has said yet goes by the card.
+            if let (Some(card), None) = (card, options.graphics) {
+                let preset = Preset::for_card(&card);
+                info!("on this card the graphics start at {}", Preset::NAMES[preset as usize]);
+                knobs.set_graphics(preset);
+            }
             knobs.take(&table, &options).iter().for_each(|trouble| warn!("{}: {trouble}", path.display()));
             let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
             menu.level = options.level.or(level).unwrap_or(menu.level);
@@ -363,6 +446,7 @@ mod tests {
         world.insert_resource(Look { wanted: Style::Art, shown: Style::Plain });
         world.init_resource::<ViewTuning>();
         world.init_resource::<Resolution>();
+        world.init_resource::<Graphics>();
         world.init_resource::<Bindings>();
         world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();
@@ -380,7 +464,13 @@ mod tests {
         let mut first = world(&folder);
         first.run_system_once(load).unwrap();
         assert!(!std::mem::replace(&mut first.resource_mut::<Menu>().flown, true), "nobody has flown before the first start");
-        let turn_all = |mut knobs: Knobs| ALL.iter().for_each(|(setting, _)| knobs.turn(*setting, 1));
+        // Down, if it is at its most already.
+        let turn_all = |mut knobs: Knobs| {
+            for (setting, _) in ALL {
+                let full = knobs.read(*setting).share == Some(1.0);
+                knobs.turn(*setting, if full { -1 } else { 1 });
+            }
+        };
         first.run_system_once(turn_all).unwrap();
         first.resource_mut::<Menu>().place = Place::Shipfall;
         first.resource_mut::<Menu>().fight = Fight::Roam;
@@ -411,14 +501,32 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_of_graphics_sets_its_lines_and_a_change_to_one_of_them_makes_it_a_mix() {
+        let mut world = world(Path::new("nowhere"));
+        let mut turn = |setting: Setting, steps: i32| {
+            let turned = move |mut knobs: Knobs| {
+                knobs.turn(setting, steps);
+                [Setting::Graphics, Setting::Sharpness, Setting::Shadows, Setting::Edges, Setting::Extras]
+                    .map(|setting| knobs.read(setting).words)
+            };
+            world.run_system_once(turned).unwrap()
+        };
+        assert_eq!(turn(Setting::Graphics, 1), ["Best", "Every pixel", "Finest", "Smooth", "On"]);
+        assert_eq!(turn(Setting::Graphics, 1), ["Low", "Coarse", "Simple", "Quick", "Off"]);
+        assert_eq!(turn(Setting::Extras, 1)[0], "Your own mix");
+        assert_eq!(turn(Setting::Graphics, 1)[0], "Low");
+        assert_eq!(turn(Setting::Graphics, 2), ["High", "Balanced", "Full", "Smooth", "On"]);
+    }
+
+    #[test]
     fn a_bad_file_is_reported_and_the_rest_of_it_used() {
         let mut world = world(Path::new("nowhere"));
         let table: toml::Table =
-            "fight = \"duel\"\nlevel = \"hard\"\nvolume = 0.3\nwings = 2\nkeys = { wing = [\"Q\"] }\nsharpness = \"very\"\nvsync = \"no\"\nfov = 90"
+            "fight = \"duel\"\nlevel = \"hard\"\nvolume = 0.3\nwings = 2\nkeys = { wing = [\"Q\"] }\nsharpness = \"very\"\nshadows = \"none\"\nvsync = \"no\"\nfov = 90"
                 .parse()
                 .unwrap();
         let take = move |mut knobs: Knobs, options: Res<Options>| knobs.take(&table, &options).len();
-        assert_eq!(world.run_system_once(take).unwrap(), 5);
+        assert_eq!(world.run_system_once(take).unwrap(), 6);
         assert_eq!(world.resource::<ViewTuning>().volume, 0.3);
         assert_eq!(world.resource::<ViewTuning>().fov, ViewTuning::default().fov);
     }

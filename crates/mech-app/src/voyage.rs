@@ -53,7 +53,7 @@ const UNUSED: UVec2 = UVec2::new(16, 9);
 
 /// The flight's camera.
 #[derive(Component)]
-struct Eye;
+pub struct Eye;
 
 /// Its picture, as it lies on the screen over that of the fight.
 #[derive(Component)]
@@ -74,7 +74,7 @@ struct Picture(Handle<Image>);
 pub struct Flight {
     now: Option<Now>,
     /// It has been drawn once where nobody saw it, so everything that it needs is prepared.
-    rehearsed: bool,
+    rehearsed: Option<u32>,
     /// How much of the screen the brightness covers, from 0 to 1, and what color it has.
     glare: f32,
     bright: Color,
@@ -245,10 +245,12 @@ fn board(
     let gone = flight.now.as_ref().is_some_and(|now| if now.rehearsal { bound || loading.ready } else { !bound });
     if gone && let Some(last) = flight.now.take() {
         commands.entity(last.root).despawn();
-        flight.rehearsed |= last.rehearsal && loading.ready;
+        if last.rehearsal && loading.ready {
+            flight.rehearsed = Some(loading.rounds);
+        }
         menu.flying = false;
     }
-    let rehearses = !flight.rehearsed && place.is_some() && !loading.ready && look.wanted == Style::Art;
+    let rehearses = flight.rehearsed != Some(loading.rounds) && place.is_some() && !loading.ready && look.wanted == Style::Art;
     if flight.now.is_none() && (bound || rehearses) {
         let mut crew = wing(&designs, sim.fight());
         // Counted, so that all of them are asked for and load at once.

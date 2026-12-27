@@ -62,7 +62,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Hide everything but the picture | H | D-pad down, with the free camera |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
-| Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
+| Sharpness of the 3D picture: balanced, every pixel, fastest, coarse | F6 | |
 | Near misses and speed, on and off | F3 | |
 | Sound on and off, volume | M, - and = | |
 | Full screen, vsync | F11, F7 | |
@@ -77,6 +77,24 @@ carries you over a kilometre, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+
+### Graphics
+
+**Graphics** in the settings is one choice for how much the picture costs, and sets the four lines under it:
+
+| | Sharpness | Shadows | Edges | Extra light |
+| --- | --- | --- | --- | --- |
+| **Low** | coarse, up to 1280x720 | simple | quick | off |
+| **Medium** | fastest, up to 1600x900 | good | smooth | on |
+| **High** | balanced, up to 1920x1200 | full | smooth | on |
+| **Best** | every pixel of the screen | finest | smooth | on |
+
+The first time, it goes by your graphics card: Low for one that is a part of the processor, but High for a Mac or a card of its own.
+Change any of the four and it says `Your own mix`. Extra light is the light of blasts and shots on what is around them, rays of
+light, and the smear of speed. No choice shows less of the fight. On all but every pixel, the picture also gets smaller for a moment while
+the card can't keep up.
+
+`cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
 ### Your own keys
 
@@ -412,10 +430,13 @@ lights up, red if somebody is in it.
   Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
 - A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
-- One stroke of a **blade or a great sword cuts either in two** at once, along the line that it takes. What is over the cut slides
-  off a tower and falls the same way, and the stump stands there with its edge glowing, as cover. Fly up to cut it higher: less
-  comes down, from further up. A bridge breaks where it was cut. A pair of hammers fells either whole, and so does an enemy whom
-  you [drag or throw](#grab-and-drag) into it.
+- The **[firebrand](#the-firebrand) goes right through them**. Strike within 50 m of one with no enemy in front of you: your mech
+  goes to the end of the wall and flies along it with the blade buried in there, and leaves a line of melting metal. As the blade
+  comes out, what is over the line slides off a tower and falls, and the stump stands there with its edge glowing, as cover. Fly
+  up to cut it higher: less comes down, from further up. A bridge is cut across and breaks there. It takes less than a second and a
+  half and you can look round meanwhile. A dash breaks it off, and so does whoever makes you stagger.
+- A **great sword** cuts either in two with one stroke. A pair of hammers fells either whole, and so does an enemy whom you
+  [drag or throw](#grab-and-drag) into it.
 - It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.

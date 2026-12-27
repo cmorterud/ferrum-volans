@@ -24,6 +24,9 @@
 # GPU_PROFILE_WHAT=effects times the effects that change the whole picture, each alone and all together, next
 # to none of them, in the colony and in a battle. Then it profiles both with all of them on, and takes pictures without and with.
 #
+# GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
+# ones in GPU_PROFILE_ARENAS, or else the speeding starship.
+#
 # With every arena that comes to about 50 minutes, and the workflow gives up after 60: whoever adds a run here has to
 # look at both.
 #
@@ -195,6 +198,33 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == effects ]]; then
     mkdir -p "$out/pictures/$name"
     # shellcheck disable=SC2086
     play branch "$out/$name-pictures" --autotest 30 --every 15 --from 60 --shots "$out/pictures/$name" $how || true
+  done
+  shrink_pictures
+  exit
+fi
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == background ]]; then
+  places="${GPU_PROFILE_ARENAS:-headlong}"
+  missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' ' ' || true)
+  for round in 1 2 3; do
+    for place in $places; do
+      how="--arena $place"
+      if [[ " $missions " == *" $place "* ]]; then how="--mission $place"; fi
+      for amount in 0 1; do
+        echo "Round $round: branch, $place, background $amount"
+        # shellcheck disable=SC2086 # These are several options.
+        play branch "$out/arena-$place-background-$amount-$round" --no-vsync --autotest "$seconds" $how --set "background=$amount" \
+          || echo "::warning::The run ended with a failure; see arena-$place-background-$amount-$round/log.txt."
+      done
+    done
+  done
+  python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
+  for place in $places; do
+    how="--arena $place"
+    if [[ " $missions " == *" $place "* ]]; then how="--mission $place"; fi
+    mkdir -p "$out/pictures/$place"
+    # shellcheck disable=SC2086
+    play branch "$out/$place-pictures" --autotest 30 --shots "$out/pictures/$place" $how || true
   done
   shrink_pictures
   exit

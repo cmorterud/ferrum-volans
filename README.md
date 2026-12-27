@@ -430,11 +430,11 @@ On the colony the **buildings** break as well. The ground never does.
 
 ### Enemies that lose an arm
 
-An enemy mech that is down to 40% of its armor **loses an arm**, and the gun in it. It is the arm that has been hit the most, so where
-you aim decides which gun you get rid of. The mech staggers for half a second and fights on with what it has left, a little lighter.
+An enemy mech that is down to 40% of its armor **loses an arm**, and the gun in it. It is the arm that has been hit the most.
+The mech staggers for half a second and fights on with what it has left, a little lighter.
 
-- A weapon that takes both hands stays in the right one, and takes half as long again to load. The left arm goes then, and so it does from a mech that has its
-  [firebrand](#the-firebrand) out. Whoever has lost the right one can't draw it any more.
+- A weapon that takes both hands stays in the right one, and takes half as long again to load. The left arm goes then,
+  and so it does from a mech that has its [firebrand](#the-firebrand) out. Whoever has lost the right one can't draw it any more.
 - Only one arm goes, and only from a full mech. It never happens to you.
 - Whoever comes back has both arms again.
 

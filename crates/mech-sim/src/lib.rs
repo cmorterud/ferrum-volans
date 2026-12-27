@@ -82,7 +82,7 @@ pub use aces::{Ace, Rival};
 pub use arena::{Arena, Place, Solid, Stuff};
 pub use beam::{BITE, Beam};
 pub use blade::{Blade, Stance, Strike};
-pub use blaze::{Blaze, GROANS, SHAKES, hangs_at};
+pub use blaze::{Blaze, ENTERS, GROANS, KICKS, SHAKES, hangs_at};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use collapse::Falling;

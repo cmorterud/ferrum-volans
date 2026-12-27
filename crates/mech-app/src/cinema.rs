@@ -62,7 +62,6 @@ pub type View = Box<dyn Fn(&Scenery, f32) -> Frame + Send + Sync>;
 #[derive(SystemParam)]
 pub struct Scenery<'w> {
     pub sim: Res<'w, Sim>,
-    #[allow(dead_code, reason = "for the missions to come")]
     pub shown: Res<'w, Shown>,
     /// The fortress that walks.
     pub walk: Res<'w, Walk>,

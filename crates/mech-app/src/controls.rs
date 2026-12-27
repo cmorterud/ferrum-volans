@@ -132,6 +132,13 @@ impl Controls {
         self.yaw = (self.yaw + turn).rem_euclid(TAU);
     }
 
+    /// The same, but for who flies in a scripted mission.
+    #[cfg(test)]
+    pub fn flown_by(mut self, seed: u32) -> Self {
+        self.pilot = Some(Pilot::new(seed));
+        self
+    }
+
     /// The input for one tick.
     pub fn take(&mut self, world: &World) -> Input {
         if world.mechs[PLAYER].commit.poised {
@@ -154,6 +161,7 @@ impl Controls {
                 let seed = match mission.kind {
                     MissionKind::Perigee => 29,
                     MissionKind::Breakaway => 16,
+                    MissionKind::Flashover => 4,
                     _ => 1,
                 };
                 self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)

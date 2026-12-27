@@ -22,10 +22,12 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "keep", "keep_dark", "keep_pale", "keep_trim",
                                 "grave", "grave_dark", "grave_pale", "grave_trim",
                                 "candle", "candle_dark", "candle_deck", "candle_trim",
+                                "candle_box_a", "candle_box_b", "candle_box_c", "candle_box_d",
                                 "rocket", "rocket_dark", "rocket_band", "site", "site_dark", "site_trim",
                                 "warden", "warden_dark", "warden_band",
                                 "tread", "tread_dark", "tread_pale", "tread_trim",
                                 "yard", "yard_dark", "yard_pale", "yard_trim")}
+PAINT |= {i for name, i in kit.SLOT.items() if "@" in name}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 

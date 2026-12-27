@@ -223,6 +223,9 @@ impl World {
                 continue;
             }
             let from_middle = mech.position.flat();
+            let gap = self.mission.as_ref().and_then(|mission| mission.blaze.as_ref()).is_some_and(|blaze| blaze.torn > 0);
+            // There is a way out of a burning ship, and it is the shortest.
+            let from_middle = if gap { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { from_middle };
             let out = if from_middle == Vec2Fp::ZERO { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { from_middle.normalized() };
             let step = per_tick(THRUST);
             let flat = mech.velocity.flat().approach(out.scaled(AWAY), step);

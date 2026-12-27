@@ -13,6 +13,7 @@ pub(super) const SHOW: Show = Show {
         Some(at) => vec![vec3(at) + Vec3::Y * 9.0],
         None => goals(now, me),
     },
+    moment: candlemas::shot,
     ends: |sim| sim.world.ship_goes().map(|_| candlemas::ENDS),
     is_outside: candlemas::is_outside,
     ..SHOWN

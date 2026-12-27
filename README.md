@@ -481,6 +481,8 @@ the last goal, or start over.
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
+  Marrow cuts their own way in through the first gate, and in the middle of the last duel the side of the ship tears off: from
+  then on there is a planet where the wall was, but no way out.
 - **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out
   through the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air
   the wind has all of you, on your feet about a third, and behind a building hardly any, and it blows a light mech further than
@@ -876,7 +878,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   that glows where the wind meets it, flames torn off it, and the fire that streams past the player.
 - The duel of flashover is a mission as well. `mech-sim/src/blaze.rs` has how the halls burn and what comes down when, and
   `fencer.rs` how a bot fights where there is nothing but blades; their numbers are the `[blaze]` part of the tuning.
-  `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
+  `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is, and has the three moments that the
+  camera shows by itself. What goes on around the two, and how the last hall opens, is in `candlemas/aboard.rs`: the crew, the lifts,
+  the boats and the ship that was with them. Each hall has its own paint (`TONES`) and its own light (`MOODS`). All of the fire, smoke and embers is one
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
 - The wind of blowout is in `mech-sim/src/gale.rs`: how hard it pulls where (`flow`), what it does to whoever is in it (`carry`),

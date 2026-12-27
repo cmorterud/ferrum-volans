@@ -1807,8 +1807,22 @@ mod tests {
         }
         // Its halls hold all of their blocks, and a test in `candlemas.rs` looks at the rest.
         let ship = names("candlemas.glb");
-        for name in ["hall_boats", "hall_engines", "hall_well", "hall_window", "bulkhead", "leaf", "girder", "plate_a", "plate_b"]
-        {
+        let halls = [
+            "hall_boats",
+            "hall_hold",
+            "hall_well",
+            "hall_window",
+            "bulkhead_0",
+            "bulkhead_1",
+            "bulkhead_2",
+            "bulkhead_3",
+            "leaf",
+            "girder",
+            "plate_a",
+            "plate_b",
+        ];
+        let aboard = ["side_low_a", "side_low_b", "side_high_a", "side_high_b", "cab", "runner", "pod", "escort"];
+        for name in halls.into_iter().chain(aboard) {
             assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
         }
         let site = names("spaceport.glb");

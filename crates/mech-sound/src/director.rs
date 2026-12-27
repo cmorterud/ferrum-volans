@@ -578,6 +578,21 @@ impl Director {
             EventKind::HallGoes { .. } => {
                 vec![Play::here(Sound::FuelTank).level(1.3).pitch(0.42), Play::here(Sound::Crumple).level(1.1).pitch(0.36)]
             }
+            EventKind::KickedIn => {
+                let at = ears.offset(world.mechs[event.mech].position).map(|part| part * 0.5);
+                vec![
+                    Play::at(Sound::FuelTank, at).level(1.1).pitch(0.6),
+                    Play::at(Sound::Crash, at).level(1.3).pitch(0.5),
+                    Play::at(Sound::Crumple, at).level(1.1).pitch(0.55),
+                ]
+            }
+            // It tears from one end to the other, and then all of its air goes.
+            EventKind::SideGoes => vec![
+                Play::here(Sound::Snap).level(1.4).pitch(0.35),
+                Play::here(Sound::FuelTank).level(1.4).pitch(0.33),
+                Play::here(Sound::Crumple).level(1.3).pitch(0.3),
+                Play::here(Sound::Vent).level(1.4).pitch(0.28),
+            ],
             EventKind::GivesWay { loose } | EventKind::CameDown { loose } => {
                 let prop = candlemas::prop_of(loose);
                 let at = ears.offset(world.arena.props()[prop].solid.middle()).map(|part| part * 0.7);
@@ -961,6 +976,9 @@ impl Director {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
         levels.roar = roar(world, me, ears);
+        // It takes the air in the last hall of the burning ship a while to get out.
+        let torn = world.blaze().filter(|_| world.ship_goes().is_none()).map_or(0, |blaze| blaze.torn);
+        levels.airless = ((torn as f32 / TICKS_PER_SECOND as f32 - 1.0) / 8.0).clamp(0.0, 1.0);
         levels
     }
 }
@@ -1057,6 +1075,14 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.16 + 0.5 * (1.0 - away.max(0.0) / 240.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, at);
+        }
+        // And then its air, as it leaves on the other side.
+        let leaves = 0.9 * (1.0 - blaze.torn as f32 / (11.0 * TICKS_PER_SECOND as f32)).max(0.0);
+        if blaze.torn > 0 && leaves > loudest.0 {
+            loudest = (
+                leaves,
+                ears.offset(Vec3Fp { x: Fp::from_num(candlemas::WALL), z: world.mechs[0].position.z, y: Fp::from_num(40) }),
+            );
         }
     }
     // The engines of a rocket: from its foot, and once it has left the ground through its hull. There is less and less

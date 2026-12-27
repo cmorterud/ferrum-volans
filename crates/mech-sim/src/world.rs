@@ -2,6 +2,7 @@
 
 use crate::aces::Rival;
 use crate::arena::{Arena, Solid};
+use crate::arrivals::Arrival;
 use crate::beam::Beam;
 use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
@@ -538,6 +539,8 @@ pub struct World {
     pub marked: Vec<Marked>,
     /// Every beam that burnt in the last step. Worked out anew each time, like `events`.
     pub beams: Vec<Beam>,
+    /// Who is on the way into a mission. See [`World::arrivals`].
+    pub(crate) arrivals: Vec<Arrival>,
     pub(crate) next_id: u32,
     /// What each mech makes of `tuning`, worked out again at the start of every step.
     pub(crate) rigs: Vec<Rig>,
@@ -577,6 +580,7 @@ impl World {
             drones: Vec::new(),
             marked: Vec::new(),
             beams: Vec::new(),
+            arrivals: Vec::new(),
             next_id: 0,
             rigs: Vec::new(),
             events: Vec::new(),
@@ -623,9 +627,14 @@ impl World {
             if mech.alive() && mech.grab.hangs() {
                 // In somebody's hands, or thrown: see [`World::carry`].
                 mech.hang_on(input, &self.rigs[index].body);
+            } else if mech.alive() && self.arrivals.iter().any(|arrival| arrival.unit == index) {
+                // Still on the way here: see [`World::fly_them_in`].
+                mech.read_buttons(input, &self.rigs[index].body);
             } else if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
                 mech.hang(input, &self.rigs[index].body);
+            } else if let Some(rip) = self.ruins.rips.iter_mut().find(|rip| usize::from(rip.by) == index && mech.alive()) {
+                mech.rip_along(rip, input, &self.rigs[index].body);
             } else if mech.alive() {
                 self.arena
                     .vents
@@ -696,6 +705,7 @@ impl World {
         self.strike_the_fallen();
         self.burn();
         self.spread_the_fire();
+        self.fly_them_in(inputs);
         self.march();
         self.earth(&before);
         self.fall();
@@ -706,6 +716,7 @@ impl World {
         self.go_to_pieces();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
+        self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
         self.judge();
         self.restock();
@@ -788,6 +799,7 @@ impl World {
             self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
+        self.arrivals.iter().for_each(|arrival| arrival.add_to(&mut sum));
         self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
         for projectile in &self.projectiles {

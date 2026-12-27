@@ -1005,6 +1005,7 @@ mod tests {
                 .init_resource::<ViewTuning>()
                 .init_resource::<Bindings>()
                 .init_resource::<Resolution>()
+                .init_resource::<crate::graphics::Graphics>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<ButtonInput<MouseButton>>()
                 .add_systems(Update, (systems(), begin).chain());

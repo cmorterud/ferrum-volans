@@ -28,6 +28,8 @@ const CRUSHED: Fp = fp_int(14);
 const RIGHT_ANGLE: i64 = 0x4000;
 /// How much of its thickness still stands out of the ground once it lies there.
 pub const STANDS_OUT: Fp = Fp::lit("0.6");
+/// How much higher than the middle of a cut the line is where a blade went in: it goes down the way that the tower falls.
+pub(crate) const NEAR: Fp = fp_int(4);
 /// How much of a tower at least stands under a cut and comes down from over it, and how far that slides before it goes over.
 const STUMP: Fp = fp_int(12);
 const TOP: Fp = fp_int(18);
@@ -64,8 +66,16 @@ pub struct Wear {
     pub footing: Footing,
     /// The height that it lies at, once it has fallen.
     pub low: Fp,
-    /// Where a blade went through it. A tower stands up to there, and a bridge breaks in two there.
-    pub cut: Option<Vec3Fp>,
+    /// The line on its outside along which a blade went through it. A tower stands up to there, and a bridge breaks in two
+    /// there.
+    pub cut: Option<[Vec3Fp; 2]>,
+}
+
+impl Wear {
+    /// How high a tower still stands under its cut.
+    pub fn stump(&self) -> Option<Fp> {
+        self.cut.map(|[from, to]| (from.y + to.y) / 2 - NEAR)
+    }
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -168,8 +178,8 @@ impl Landmark {
 
     /// What comes down of it: all, or what is over the cut.
     pub fn loose(&self, wear: &Wear) -> Self {
-        match wear.cut {
-            Some(cut) if self.fate == Fate::Topples => self.over(cut.y),
+        match wear.stump() {
+            Some(height) if self.fate == Fate::Topples => self.over(height),
             _ => self.clone(),
         }
     }
@@ -188,7 +198,7 @@ impl Landmark {
     }
 
     /// The height that a blade cuts a tower at that is swung at this one, if it is tall enough to be cut at all.
-    fn cut_at(&self, height: Fp) -> Option<Fp> {
+    pub(crate) fn cut_at(&self, height: Fp) -> Option<Fp> {
         let (low, high) = (self.foot() + STUMP, self.foot() + self.height() - TOP);
         (low < high).then(|| height.clamp(low, high))
     }
@@ -313,7 +323,7 @@ impl World {
         Vec3Fp::up(wear.low).with_flat(base.flat() + forward(wear.yaw).scaled(out))
     }
 
-    fn is_up(&self, landmark: usize) -> bool {
+    pub(crate) fn is_up(&self, landmark: usize) -> bool {
         matches!(self.wear(landmark).footing, Footing::Stands | Footing::Cracked)
     }
 
@@ -453,10 +463,11 @@ impl World {
     }
 
     /// Down comes all of it, or what is over a cut.
-    fn loosen(&mut self, by: usize, landmark: usize, way: Vec2Fp, cut: Option<Vec3Fp>) {
+    pub(crate) fn loosen(&mut self, by: usize, landmark: usize, way: Vec2Fp, cut: Option<[Vec3Fp; 2]>) {
         let whole = self.arena.landmarks[landmark].clone();
-        let mark = whole.loose(&Wear { cut, ..Wear::default() });
-        let stays = cut.filter(|_| mark.fate == Fate::Topples).map_or(Vec::new(), |cut| whole.under(cut.y));
+        let worn = Wear { cut, ..Wear::default() };
+        let mark = whole.loose(&worn);
+        let stays = worn.stump().filter(|_| mark.fate == Fate::Topples).map_or(Vec::new(), |height| whole.under(height));
         let lane = self.goes_down(by, landmark, &mark, way);
         let all = self.arena.landmarks.len();
         self.ruins.wear.resize(all, Wear::default());
@@ -626,8 +637,8 @@ impl World {
         self.arena = Arc::new(Arena::clone(&self.arena).with_changed(&[], &wreck, mark.ice));
     }
 
-    /// One stroke of a blade, a great sword or two hammers is enough for any of them, and it goes down this way. What has an
-    /// edge cuts it in two there, and hammers fell it whole.
+    /// One stroke of a great sword or two hammers is enough for any of them, and it goes down this way. The sword cuts it in
+    /// two there, and hammers fell it whole. For a blade see `rip.rs`.
     pub(crate) fn strike_landmarks(&mut self, index: usize, way: Vec2Fp, reach: Fp, cuts: bool) {
         if !self.topples() {
             return;
@@ -636,17 +647,14 @@ impl World {
         let (middle, facing) = (mech.middle(), forward(mech.body_yaw));
         for landmark in 0..self.arena.landmarks.len() {
             let mark = &self.arena.landmarks[landmark];
-            let near = |block: &Solid| {
+            let near = |(part, block): (usize, &Solid)| {
                 let at = block.closest(middle);
                 let gap = at - middle;
                 let close = gap.x.abs().max(gap.y.abs()).max(gap.z.abs()) < reach && gap.length() < reach;
-                (close && gap.flat().normalized().dot(facing) > Fp::ONE / 2).then_some(at)
+                (close && gap.flat().normalized().dot(facing) > Fp::ONE / 2).then_some(part)
             };
-            let Some(at) = mark.blocks.iter().find_map(near).filter(|_| self.is_up(landmark)) else { continue };
-            let cut = match mark.fate {
-                Fate::Topples => mark.cut_at(middle.y).map(|y| Vec3Fp { y, ..at }),
-                Fate::Drops => Some(at),
-            };
+            let Some(part) = mark.blocks.iter().enumerate().find_map(near).filter(|_| self.is_up(landmark)) else { continue };
+            let cut = mark.cut_from(part, middle).map(|(line, _)| line);
             self.loosen(index, landmark, way, cut.filter(|_| cuts));
         }
     }
@@ -697,7 +705,7 @@ impl Wear {
         sum.fp(damage);
         sum.fp(low);
         if let Some(cut) = cut {
-            [cut.x, cut.y, cut.z].into_iter().for_each(|value| sum.fp(value));
+            cut.into_iter().for_each(|end| sum.vec3(end));
         }
         sum.add(i64::from(yaw) << 8 | footing as i64);
     }

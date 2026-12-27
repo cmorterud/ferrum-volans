@@ -276,6 +276,8 @@ impl Sim {
                 self.before.clone_from(&self.world.mechs);
                 // Some have their own way to show that.
                 self.opens = mission::moment(&self.world).is_none();
+                // Before anything is drawn, or the fight would show for a frame first.
+                self.stage.direct(&self.world, true);
             }
             // Not in the place of the one whose design was picked, where there is another.
             Fight::Battle { full, .. } => {

@@ -764,6 +764,7 @@ pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::Fight;
     use mech_sim::MissionKind;
 
     #[test]
@@ -774,6 +775,14 @@ mod tests {
             (0..200).map(|ticks| comes_down(candlemas::prop_of(0), prop, ticks, 0.0, false).unwrap().translation.y).collect();
         assert_eq!((heights[0], heights[199]), (UP, 0.0));
         assert!(heights.windows(2).all(|pair| pair[1] <= pair[0] + 0.01 && pair[0] - pair[1] < 2.6), "{heights:?}");
+    }
+
+    /// Without a frame of the fight before it.
+    #[test]
+    fn it_begins_with_the_gate() {
+        let kind = MissionKind::Flashover;
+        let sim = Sim::new(kind.place(), Fight::Mission(kind), default(), &[default(); 2]).against(None, 0);
+        assert_eq!(sim.stage.now(), Some("the gate"));
     }
 
     #[test]
@@ -801,7 +810,7 @@ mod tests {
     fn when_scripted_duels_end() {
         use crate::controls::Controls;
         use crate::foresee::Foresees;
-        use crate::sim::{Fight, step};
+        use crate::sim::step;
         let run = |seed: u32| {
             let mut app = App::new();
             let kind = MissionKind::Flashover;

@@ -240,7 +240,7 @@ impl Bot {
         }
         if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
-            return world.keeps_to_the_wreck(me, input);
+            return world.keeps_to_the_dark(me, world.keeps_to_the_wreck(me, input));
         }
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }

@@ -11,12 +11,13 @@ use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::Gale;
 use crate::giant::{self, Giant};
+use crate::gnomon::Gnomon;
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, ticks};
 use crate::places::candlemas::{self, HALLS};
-use crate::places::{bulkhead, cape, gravamen, halyard, outskirts, spaceport};
+use crate::places::{bulkhead, cape, gravamen, halyard, outskirts, spaceport, umbra};
 use crate::rend::Rend;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
@@ -38,6 +39,8 @@ pub enum MissionKind {
     Aftershock,
     /// Along the arm of a space station with a blade in it, and then a duel on what that cuts loose.
     Breakaway,
+    /// Through a dead fleet toward the cannon that killed it, from one shadow to the next, and then at that cannon.
+    Umbra,
 }
 
 /// What has to be done.
@@ -64,6 +67,10 @@ pub enum Objective {
     /// Get into the fortress that walks, and then well away from it.
     Enter,
     GetClear,
+    /// Fly down the barrel of the cannon, get to where it is aimed from, and fire it.
+    Bore,
+    Seat,
+    Fire,
 }
 
 /// A time that can be tuned.
@@ -161,6 +168,8 @@ pub struct Mission {
     pub launch: Option<Launch>,
     /// How much of the station is cut, if it is one.
     pub(crate) rend: Option<Rend>,
+    /// The cannon at the end of the dead fleet, if this is where it is.
+    pub(crate) gnomon: Option<Gnomon>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
@@ -282,6 +291,15 @@ const BREAKAWAY: &[Goal] = &[
     Goal { objective: Objective::Beat(0), order: "IT IS ADRIFT. END IT THERE", ..PLAIN },
 ];
 
+const UMBRA: &[Goal] = &[
+    Goal { objective: Objective::Reach(umbra::HALFWAY), order: "CROSS THE DEAD FLEET", ..PLAIN },
+    Goal { objective: Objective::Reach(umbra::ACROSS), order: "KEEP TO THE SHADOWS", lands: true, ..PLAIN },
+    Goal { objective: Objective::Beat(0), order: "BRING DOWN THE HERMIT", rival: Some(50), ..PLAIN },
+    Goal { objective: Objective::Bore, order: "FLY DOWN THE BARREL", tanks: true, ..PLAIN },
+    Goal { objective: Objective::Seat, order: "TAKE THE CANNON", mends: false, ..PLAIN },
+    Goal { objective: Objective::Fire, order: "FIRE IT ONCE", ..PLAIN },
+];
+
 /// Fights and ways out by turns. What a hall is worth to the rival is a quarter of all armor.
 const FLASHOVER: &[Goal] = &[
     fight(75, "DRIVE THEM BACK"),
@@ -322,8 +340,16 @@ const BLOWOUT: &[Goal] = &[
 ];
 
 impl MissionKind {
-    pub const ALL: [Self; 7] =
-        [Self::Landfall, Self::Perigee, Self::Flashover, Self::Blowout, Self::Liftoff, Self::Aftershock, Self::Breakaway];
+    pub const ALL: [Self; 8] = [
+        Self::Landfall,
+        Self::Perigee,
+        Self::Flashover,
+        Self::Blowout,
+        Self::Liftoff,
+        Self::Aftershock,
+        Self::Breakaway,
+        Self::Umbra,
+    ];
 
     /// What the command line and the screen call it.
     pub fn name(self) -> &'static str {
@@ -335,6 +361,7 @@ impl MissionKind {
             Self::Liftoff => "liftoff",
             Self::Aftershock => "aftershock",
             Self::Breakaway => "breakaway",
+            Self::Umbra => "umbra",
         }
     }
 
@@ -355,6 +382,7 @@ impl MissionKind {
             Self::Liftoff => LIFTOFF,
             Self::Aftershock => AFTERSHOCK,
             Self::Breakaway => BREAKAWAY,
+            Self::Umbra => UMBRA,
         }
     }
 
@@ -366,7 +394,7 @@ impl MissionKind {
             Self::Flashover => HALLS[0].to,
             Self::Blowout => bulkhead::WALL,
             // There is no run in.
-            Self::Liftoff | Self::Breakaway => 10_000,
+            Self::Liftoff | Self::Breakaway | Self::Umbra => 10_000,
             Self::Aftershock => outskirts::LINE,
         }
     }
@@ -431,6 +459,14 @@ impl MissionKind {
                 fixtures: halyard::fixtures(),
                 height: None,
             },
+            Self::Umbra => Plan {
+                place: Place::Umbra,
+                start: (umbra::START, 0),
+                light: 9,
+                rival: (umbra::RIVAL, 0x8000),
+                fixtures: Vec::new(),
+                height: None,
+            },
         }
     }
 }
@@ -461,8 +497,24 @@ impl Mission {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { kind, goal, since, outcome, ended, fixtures, rays: _, fall, shot, blaze, gale, launch, rend, quiet, dice } =
-            self;
+        let Self {
+            kind,
+            goal,
+            since,
+            outcome,
+            ended,
+            fixtures,
+            rays: _,
+            fall,
+            shot,
+            blaze,
+            gale,
+            launch,
+            rend,
+            gnomon,
+            quiet,
+            dice,
+        } = self;
         sum.add((*kind as i64) << 16 | (*goal as i64) << 8 | outcome.map_or(0, |outcome| outcome as i64 + 1));
         for value in [*since, *ended, u32::from(*quiet), *dice] {
             sum.add(i64::from(value));
@@ -483,6 +535,9 @@ impl Mission {
         }
         if let Some(rend) = rend {
             rend.add_to(sum);
+        }
+        if let Some(gnomon) = gnomon {
+            gnomon.add_to(sum);
         }
     }
 }
@@ -516,6 +571,7 @@ impl World {
         world.giant = (kind == MissionKind::Aftershock).then(|| Giant::new(&mut fixtures, 2));
         let fall = plan.height.zip(first.falls).map(|(height, (to, time))| Fall::new(fp_int(height), to, time(&tuning).to_num()));
         let gale = (kind == MissionKind::Blowout).then(|| Gale::new(world.first_fixture()));
+        let gnomon = (kind == MissionKind::Umbra).then(|| Gnomon::new(&world.arena, &tuning));
         world.mission = Some(Mission {
             kind,
             goal: 0,
@@ -530,6 +586,7 @@ impl World {
             blaze: (kind == MissionKind::Flashover).then(|| Blaze::new(&tuning)),
             gale,
             rend: (kind == MissionKind::Breakaway).then(|| Rend::new(&tuning)),
+            gnomon,
             quiet: 90,
             dice: 4_241,
         });
@@ -590,6 +647,9 @@ impl World {
             Objective::Sever(first, end) => {
                 mission.rend.as_ref().is_some_and(|rend| (first..end).all(|seam| rend.is_through(seam)))
             }
+            Objective::Bore => self.is_through_the_bore(),
+            Objective::Seat => self.is_at_the_seat(),
+            Objective::Fire => self.has_fired_it(),
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Board => {
                 let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
@@ -604,7 +664,8 @@ impl World {
         let out_of_time = mission.fall.is_some_and(|fall| fall.left == 0)
             || mission.blaze.as_ref().is_some_and(|blaze| blaze.is_last() && blaze.left == 0)
             || self.giant.as_ref().is_some_and(|giant| giant.arrived() || giant.fuse == Some(0))
-            || self.is_all_gone();
+            || self.is_all_gone()
+            || self.is_outgunned();
         let too_late = out_of_time && !reached;
         if !me.alive() || too_late {
             if self.giant.as_ref().is_some_and(|giant| giant.fuse == Some(0)) {
@@ -657,6 +718,7 @@ impl World {
                 }
             }
         }
+        self.begins_for_the_cannon(next.objective);
         if matches!(next.objective, Objective::Beat(_)) {
             self.part_the_arm();
         }
@@ -706,6 +768,7 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold | Objective::Board => None,
+            Objective::Bore | Objective::Seat | Objective::Fire => None,
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
             Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),

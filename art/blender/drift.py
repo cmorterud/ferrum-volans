@@ -19,7 +19,7 @@ SOURCE = Path(__file__).parents[2] / "crates/mech-sim/src/places/drift.rs"
 def wrecks():
     """The blocks of each wreck by its name: middle x and y, wide, deep, bottom and top."""
     found = {}
-    for name, body in re.findall(r"/// (\w+)\nconst [A-Z]+: &\[Solid\] = &\[(.*?)\];", SOURCE.read_text(), re.S):
+    for name, body in re.findall(r"/// (\w+)\n(?:pub\(super\) )?const [A-Z]+: &\[Solid\] = &\[(.*?)\];", SOURCE.read_text(), re.S):
         numbers = re.findall(r"block\(([^)]*)\)", body)
         found[name] = [(x, -z, w, d, low, high) for x, z, w, d, low, high in (map(int, n.split(",")) for n in numbers)]
     return found

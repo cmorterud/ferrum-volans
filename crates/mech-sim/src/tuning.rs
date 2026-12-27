@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
-    /// blaze, gale, launch or rend.
+    /// blaze, gale, launch, rend or gnomon.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -853,6 +853,21 @@ tuning! {
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
         wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
+    }
+    gnomon {
+        gnomon_first = "4.5", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long until it takes aim for the first time";
+        gnomon_rests = "5.4", "1" ..= "60" by "0.2" "s", "THE GNOMON: how long it rests after a shot";
+        gnomon_gathers = "3.2", "0.5" ..= "20" by "0.2" "s", "THE GNOMON: how long it gathers for the next one";
+        gnomon_holds = "0.8", "0" ..= "5" by "0.1" "s", "THE GNOMON: how much of that its aim stands still for";
+        gnomon_burns = "1.2", "0.2" ..= "10" by "0.1" "s", "THE GNOMON: how long it burns";
+        gnomon_hurts = "30", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the player";
+        gnomon_rival = "24", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the rival";
+        gnomon_wreck = "2", "1" ..= "20" by "1" "shots", "THE GNOMON: how many a large wreck keeps from somebody before it comes apart";
+        gnomon_duel = "9", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests during the duel";
+        gnomon_bore = "8.5", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests before the way down its barrel";
+        seat_time = "45", "5" ..= "300" by "1" "s", "AT THE GNOMON: how long until the ships fire";
+        seat_charge = "2.6", "0.2" ..= "20" by "0.2" "s", "AT THE GNOMON: how long the trigger is held for a full charge";
+        seat_burns = "4.6", "0.5" ..= "20" by "0.2" "s", "AT THE GNOMON: how long it burns, and can be dragged across the ships";
     }
 }
 

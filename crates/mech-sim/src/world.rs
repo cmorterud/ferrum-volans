@@ -326,6 +326,11 @@ pub enum EventKind {
     /// It was thrown, and is in control again.
     Righted,
     Staggered,
+    /// An arm of this mech was torn off, and the gun in it, by something that went this way.
+    LostArm {
+        left: bool,
+        way: Vec3Fp,
+    },
     Destroyed {
         by: usize,
     },
@@ -786,6 +791,7 @@ impl World {
             "topple" => self.topples(),
             "commit" => self.commits(),
             "grab" => self.tuning.grab_on > 0,
+            "limb" => self.tuning.limb_on > 0,
             "practice" => self.practice.is_some(),
             _ => true,
         };
@@ -947,6 +953,7 @@ impl World {
                 grab,
                 wards,
                 moving,
+                lost,
                 beam,
                 loadout,
                 quick_pressed,
@@ -1050,6 +1057,9 @@ impl World {
                 sum.fp(*shut);
                 sum.fp(*shed);
                 sum.add(i64::from(*shuts) << 32 | i64::from(*aimed) << 16 | i64::from(*spring));
+            }
+            if lost.any() {
+                sum.add(i64::from(lost.right) << 1 | i64::from(lost.left));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             sights.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

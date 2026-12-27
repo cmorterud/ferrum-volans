@@ -507,6 +507,12 @@ impl Director {
             EventKind::Slipped { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.8)],
             EventKind::Righted => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
+            // A blast in the shoulder, and metal that gives.
+            EventKind::LostArm { .. } => vec![
+                place(Sound::BigBlast).level(0.8).pitch(1.25),
+                place(Sound::Crumple).level(1.2).pitch(1.1),
+                place(Sound::Snap).level(1.1).pitch(0.7),
+            ],
             // The roar of the exhaust, and what it does to the armor.
             EventKind::Backwash { .. } => vec![place(Sound::Launch).level(1.3).pitch(0.6), place(Sound::Armor).pitch(0.7)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],

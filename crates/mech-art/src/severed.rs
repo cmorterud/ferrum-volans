@@ -2,7 +2,8 @@
 //! cut beside the game. Then they slide apart, fall, and lie there until they are gone.
 //!
 //! A mech is up to 60 pieces on joints. The plane goes through some of them, and leaves the rest whole. What still hangs together is
-//! found by following the joints: an arm that is cut off falls by itself.
+//! found by following the joints: an arm that is cut off falls by itself. An arm that is torn off a mech that fights on is in
+//! limbs.rs.
 
 use crate::{
     cloak::ClothMaterial,
@@ -151,11 +152,11 @@ fn corners((low, high): (Vec3, Vec3)) -> [Vec3; 8] {
 }
 
 /// A piece that the plane goes through, once it has been cut.
-struct Done {
-    halves: [Half; 2],
+pub(crate) struct Done {
+    pub halves: [Half; 2],
     shadows: [Option<Mesh>; 2],
     /// Milliseconds that it took.
-    took: f32,
+    pub took: f32,
 }
 
 enum Work {
@@ -168,13 +169,52 @@ enum Work {
 }
 
 /// The halves of a piece, on their way to the graphics card.
-struct Cut {
-    drawn: [Vec<Drawn>; 2],
-    face: [Option<Handle<Mesh>>; 2],
-    skin: [Option<Handle<Mesh>>; 2],
-    shadow: [Option<Handle<Mesh>>; 2],
+pub(crate) struct Cut {
+    /// Which of the models each of the `drawn` ones is a half of.
+    models: [Vec<usize>; 2],
+    pub drawn: [Vec<Drawn>; 2],
+    pub face: [Option<Handle<Mesh>>; 2],
+    pub skin: [Option<Handle<Mesh>>; 2],
+    pub shadow: [Option<Handle<Mesh>>; 2],
     bounds: [(Vec3, Vec3); 2],
-    cut: Option<(Vec3, f32)>,
+    pub cut: Option<(Vec3, f32)>,
+}
+
+impl Cut {
+    /// Sends the halves of what was `drawn` like this off to the graphics card.
+    pub fn of(Done { halves, shadows, .. }: Done, drawn: &[Drawn], post: &mut Post, meshes: &Assets<Mesh>) -> Self {
+        let mut add = |mesh: Option<Mesh>| mesh.map(|mesh| post.add(meshes, mesh));
+        let cut = halves[0].cut;
+        let bounds = halves.each_ref().map(|half| half.bounds);
+        let models = halves.each_ref().map(|half| half.models.iter().map(|(index, _)| *index).collect());
+        let shadow = shadows.map(&mut add);
+        let [outer, inner] = halves.map(|half| {
+            let (face, skin) = (add(half.face), add(half.skin));
+            let models = half.models.into_iter().map(|(index, mesh)| (index, add(Some(mesh)).expect("there is one")));
+            let drawn = models.map(|(index, mesh)| Drawn { mesh, ..drawn[index].clone() }).collect::<Vec<_>>();
+            (drawn, face, skin)
+        });
+        Self {
+            models,
+            drawn: [outer.0, inner.0],
+            face: [outer.1, inner.1],
+            skin: [outer.2, inner.2],
+            shadow,
+            bounds,
+            cut,
+        }
+    }
+
+    /// What is left on this side of the model with that number.
+    pub fn half_of(&self, side: usize, index: usize) -> Option<Handle<Mesh>> {
+        self.models[side].iter().position(|own| *own == index).map(|at| self.drawn[side][at].mesh.clone())
+    }
+
+    /// What shows where it was cut, on this side: which model, what it is, and how much slower than usual it cools.
+    pub fn open(&self, side: usize, inside: Inside) -> impl Iterator<Item = (&Handle<Mesh>, Inside, f32)> {
+        let looks = [(&self.face[side], inside, 1.4), (&self.skin[side], Inside::Skin, 1.0)];
+        looks.into_iter().filter_map(|(mesh, inside, lasts)| Some((mesh.as_ref()?, inside, lasts)))
+    }
 }
 
 /// Something that is being cut in two. It hangs in the air as it was until it falls apart.
@@ -250,6 +290,38 @@ pub struct Chunk {
 }
 
 impl Chunk {
+    /// A rigid thing that weighs this much and has these outermost points, seen from its middle.
+    fn new(of: Entity, mass: f32, points: &[Vec3]) -> Self {
+        let points = furthest(points);
+        let reach = points.iter().fold(Vec3::splat(0.4), |reach, at| reach.max(at.abs()));
+        let square = reach * reach;
+        // As a box would be, but less stubborn, because most of a mech is near its middle.
+        let stubborn = Vec3::new(square.y + square.z, square.x + square.z, square.x + square.y) / 3.0 * 0.7;
+        Self {
+            of,
+            velocity: Vec3::ZERO,
+            spin: Vec3::ZERO,
+            mass,
+            turns: stubborn.recip() / mass,
+            points,
+            free: 0.0,
+            rooted: false,
+            struck: None,
+            face: None,
+            side: 0,
+            age: 0.0,
+            still: 0.0,
+        }
+    }
+
+    /// These pieces as one thing, and where in the world its middle is.
+    pub(crate) fn whole(of: Entity, pieces: &[Piece]) -> (Self, Vec3) {
+        let mass: f32 = pieces.iter().map(Piece::bulk).sum();
+        let middle = pieces.iter().map(|piece| piece.middle() * piece.bulk()).sum::<Vec3>() / mass;
+        let points: Vec<_> = pieces.iter().flat_map(Piece::corners).map(|at| at - middle).collect();
+        (Self::new(of, mass, &points), middle)
+    }
+
     pub fn mass(&self) -> f32 {
         self.mass
     }
@@ -315,31 +387,14 @@ pub struct Made<'w, 's> {
     drawn: Query<'w, 's, (&'static Mesh3d, &'static MeshMaterial3d<BattleMaterial>, &'static MeshTag)>,
     casters: Query<'w, 's, &'static Mesh3d, With<Caster>>,
     cloths: Query<'w, 's, &'static MeshMaterial3d<ClothMaterial>>,
+    /// Where it was cut before.
+    opened: Query<'w, 's, (&'static Mesh3d, &'static MeshMaterial3d<CutMaterial>, &'static Hot)>,
     paints: Res<'w, Assets<BattleMaterial>>,
 }
 
 impl Made<'_, '_> {
     pub fn pieces(&self, mech: &Mech, meshes: &mut Assets<Mesh>) -> Vec<Piece> {
-        let piece = |part: Jointed| {
-            let own = || self.children.get(part.entity).into_iter().flatten();
-            let drawn = own().filter_map(|child| self.drawn.get(*child).ok()).map(|(mesh, paint, tag)| Drawn {
-                mesh: mesh.0.clone(),
-                paint: Paint::Battle(paint.0.clone()),
-                // Lamps and markings are only skin.
-                solid: self.paints.get(&paint.0).is_none_or(|paint| !matches!(paint.extension.settings.kind, 2 | 4)),
-                // Without the flash of the blow that was too much, which would stay.
-                tag: tag.value & 0xff00_ffff,
-            });
-            Piece {
-                place: part.place,
-                parent: part.parent,
-                joint: part.at,
-                drawn: drawn.collect(),
-                shadow: own().find_map(|child| self.casters.get(*child).ok()).map(|mesh| mesh.0.clone()),
-                bounds: part.bounds.unwrap_or((Vec3::splat(-0.2), Vec3::splat(0.2))),
-                soft: false,
-            }
-        };
+        let mut pieces = self.of(mech.joints());
         let cloth = |(entity, sheet): (Entity, Hanging)| {
             let paint = self.cloths.get(entity).ok()?;
             Some(Piece {
@@ -352,9 +407,40 @@ impl Made<'_, '_> {
                 soft: true,
             })
         };
-        let mut pieces: Vec<_> = mech.joints().into_iter().map(piece).collect();
         pieces.extend(mech.cloths().into_iter().filter_map(cloth));
         pieces
+    }
+
+    /// These parts of a mech.
+    pub(crate) fn of(&self, parts: Vec<Jointed>) -> Vec<Piece> {
+        let piece = |part: Jointed| {
+            let own = || self.children.get(part.entity).into_iter().flatten();
+            let drawn = own().filter_map(|child| self.drawn.get(*child).ok()).map(|(mesh, paint, tag)| Drawn {
+                mesh: mesh.0.clone(),
+                paint: Paint::Battle(paint.0.clone()),
+                // Lamps and markings are only skin.
+                solid: self.paints.get(&paint.0).is_none_or(|paint| !matches!(paint.extension.settings.kind, 2 | 4)),
+                // Without the flash of the blow that was too much, which would stay.
+                tag: tag.value & 0xff00_ffff,
+            });
+            let inner = own().filter_map(|child| self.children.get(*child).ok()).flatten();
+            let opened = inner.filter_map(|child| self.opened.get(*child).ok()).map(|(mesh, paint, hot)| Drawn {
+                mesh: mesh.0.clone(),
+                paint: Paint::Open(paint.0.clone(), hot.born),
+                solid: false,
+                tag: 0,
+            });
+            Piece {
+                place: part.place,
+                parent: part.parent,
+                joint: part.at,
+                drawn: drawn.chain(opened).collect(),
+                shadow: own().find_map(|child| self.casters.get(*child).ok()).map(|mesh| mesh.0.clone()),
+                bounds: part.bounds.unwrap_or((Vec3::splat(-0.2), Vec3::splat(0.2))),
+                soft: false,
+            }
+        };
+        parts.into_iter().map(piece).collect()
     }
 }
 
@@ -422,13 +508,24 @@ pub(crate) fn stopwatch() -> std::time::Instant {
 }
 
 /// Everything that a task needs of one piece.
-struct Copied {
+pub(crate) struct Copied {
     meshes: Vec<(Mesh, bool)>,
     plane: Plane,
 }
 
 impl Copied {
-    fn cut(self) -> Option<Done> {
+    /// `plane` is in the world, as the piece is.
+    pub fn of(piece: &Piece, plane: &Plane, meshes: &Assets<Mesh>) -> Self {
+        let own = piece.drawn.iter().map(|drawn| (meshes.get(&drawn.mesh).cloned(), drawn.solid));
+        let own = own.map(|(mesh, solid)| (mesh.unwrap_or_else(|| Mesh::from(Triangle3d::default())), solid));
+        Self { meshes: own.collect(), plane: plane.within(&piece.place) }
+    }
+
+    fn triangles(&self) -> usize {
+        self.meshes.iter().map(|(mesh, _)| slice::triangles(mesh)).sum()
+    }
+
+    pub fn cut(self) -> Option<Done> {
         let from = stopwatch();
         let models: Vec<_> = self.meshes.iter().map(|(mesh, solid)| (mesh, *solid)).collect();
         let halves = slice::halve(&models, &self.plane, 1.0)?;
@@ -469,46 +566,25 @@ pub fn sever(mut commands: Commands, time: Res<Time>, mut bench: Bench, mut all:
                     if copied > A_FRAME {
                         continue;
                     }
-                    let meshes = piece.drawn.iter().map(|drawn| (bench.meshes.get(&drawn.mesh).cloned(), drawn.solid));
-                    let meshes: Vec<_> =
-                        meshes.map(|(mesh, solid)| (mesh.unwrap_or_else(|| Mesh::from(Triangle3d::default())), solid)).collect();
-                    let triangles: usize = meshes.iter().map(|(mesh, _)| slice::triangles(mesh)).sum();
-                    copied += triangles;
-                    severing.took.triangles += triangles;
+                    let copy = Copied::of(piece, &plane, &bench.meshes);
+                    copied += copy.triangles();
+                    severing.took.triangles += copy.triangles();
                     severing.took.pieces += 1;
-                    let copied = Copied { meshes, plane: plane.within(&piece.place) };
-                    *work = Work::Running(AsyncComputeTaskPool::get().spawn(async move { copied.cut() }));
+                    *work = Work::Running(AsyncComputeTaskPool::get().spawn(async move { copy.cut() }));
                 }
                 Work::Running(task) => {
                     let Some(done) = block_on(poll_once(task)) else {
                         busy = true;
                         continue;
                     };
-                    let Some(Done { halves, shadows, took }) = done else {
+                    let Some(done) = done else {
                         // Its box was on both sides and it was not.
                         *work = Work::Whole(usize::from(plane.off(piece.middle()) < 0.0));
                         continue;
                     };
-                    severing.took.beside += took;
-                    severing.took.longest = severing.took.longest.max(took);
-                    let mut add = |mesh: Option<Mesh>| mesh.map(|mesh| severing.post.add(&bench.meshes, mesh));
-                    let cut = halves[0].cut;
-                    let bounds = halves.each_ref().map(|half| half.bounds);
-                    let shadow = shadows.map(&mut add);
-                    let [outer, inner] = halves.map(|half| {
-                        let (face, skin) = (add(half.face), add(half.skin));
-                        let models = half.models.into_iter().map(|(index, mesh)| (index, add(Some(mesh)).expect("there is one")));
-                        let drawn = models.map(|(index, mesh)| Drawn { mesh, ..piece.drawn[index].clone() }).collect::<Vec<_>>();
-                        (drawn, face, skin)
-                    });
-                    *work = Work::Cut(Box::new(Cut {
-                        drawn: [outer.0, inner.0],
-                        face: [outer.1, inner.1],
-                        skin: [outer.2, inner.2],
-                        shadow,
-                        bounds,
-                        cut,
-                    }));
+                    severing.took.beside += done.took;
+                    severing.took.longest = severing.took.longest.max(done.took);
+                    *work = Work::Cut(Box::new(Cut::of(done, &piece.drawn, &mut severing.post, &bench.meshes)));
                 }
                 _ => {}
             }
@@ -621,11 +697,7 @@ fn fall_apart(
         }
         middle /= mass;
         total += mass;
-        let points = furthest(&points.iter().map(|at| at - middle).collect::<Vec<_>>());
-        let reach = points.iter().fold(Vec3::splat(0.4), |reach, at| reach.max(at.abs()));
-        let square = reach * reach;
-        // As a box would be, but less stubborn, because most of a mech is near its middle.
-        let stubborn = Vec3::new(square.y + square.z, square.x + square.z, square.x + square.y) / 3.0 * 0.7;
+        let points: Vec<_> = points.iter().map(|at| at - middle).collect();
         let chunk = commands.spawn((Transform::from_translation(middle), Visibility::default(), ChildOf(root))).id();
         for &(index, side) in &group {
             let (piece, entity, work) = &pieces[index];
@@ -634,9 +706,7 @@ fn fall_apart(
                 Work::Cut(cut) => {
                     let half = commands.spawn((place, Visibility::default(), ChildOf(chunk))).id();
                     put_up(commands, bench, half, &cut.drawn[side], cut.shadow[side].as_ref());
-                    let looks = [(&cut.face[side], severing.inside, 1.4), (&cut.skin[side], Inside::Skin, 1.0)];
-                    for (mesh, inside, lasts) in looks {
-                        let Some(mesh) = mesh else { continue };
+                    for (mesh, inside, lasts) in cut.open(side, severing.inside) {
                         let paint = MeshMaterial3d(bench.insides.of(inside));
                         // It glows from where the blade has already been.
                         let at = cut.cut.map_or(place.translation + middle, |(at, _)| piece.place.transform_point(at));
@@ -667,21 +737,9 @@ fn fall_apart(
             let at = (low + high) / 2.0;
             (at - plane.out * plane.off(at) - middle, -away, low.distance(high) * 0.32)
         });
-        commands.entity(chunk).insert(Chunk {
-            of: owner,
-            velocity,
-            spin,
-            mass,
-            turns: stubborn.recip() / mass,
-            points,
-            free,
-            rooted: severing.rooted && side == 1,
-            struck: None,
-            face,
-            side,
-            age: 0.0,
-            still: 0.0,
-        });
+        let rooted = severing.rooted && side == 1;
+        let whole = Chunk::new(owner, mass, &points);
+        commands.entity(chunk).insert(Chunk { velocity, spin, free, rooted, face, side, ..whole });
     }
     for (_, entity, work) in pieces {
         if matches!(work, Work::Cut(_)) {

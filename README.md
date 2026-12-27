@@ -532,8 +532,10 @@ you went on. All of that is kept in `garage/campaign.toml`.
   it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
   four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
   the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
-- **liftoff**: a rocket more than a kilometre tall has to get to orbit. An army comes over the desert for it, with siege guns
-  that crawl up to the pad: break them before they are in range. Once the engines light, get on. The thrust holds
+- **liftoff**: a rocket more than a kilometre tall has to get to orbit, and an army comes over the desert for it: first siege guns
+  that crawl up to the pad, then a flight of raiders, then a beam from space that burns its way to the rocket for as long as a
+  spotter shows it where. Hit any of them while they are about to fire, which does three times the damage. The rocket doesn't wait
+  for you: wind up the afterburner and fly at the mark to catch it. If you miss it, it throttles back once. The thrust holds
   everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
   desert falls away. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
@@ -952,7 +954,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and flying. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. To balance it: `cargo test --release -p mech-sim
   --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
 - The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
-  the siege guns and the gunships, with the numbers in the `[launch]` part of the tuning. `mech-app/src/liftoff.rs` tells
+  the chase and all that comes for it, with the numbers in the `[launch]` part of the tuning. `mech-app/src/abroad.rs` draws the war
+  behind it. `mech-app/src/liftoff.rs` has the shots that the camera takes by itself, and tells
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
   `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and

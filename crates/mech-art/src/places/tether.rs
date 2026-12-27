@@ -3,8 +3,14 @@
 //! The water is one shader of its own, tether.wesl. It mirrors the sky from a picture, and what stands
 //! in the arena as plain boxes, so it needs no second picture of the scene.
 
-use super::{Backdrop, Block, Scenery};
-use crate::{fx::Dice, heavens, models::block_name, shadows, surfaces::ColonyMaterial};
+use super::{Backdrop, Block, Picture, Scenery};
+use crate::{
+    fx::Dice,
+    heavens,
+    models::block_name,
+    shadows,
+    surfaces::{ColonyMaterial, Kind},
+};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -16,6 +22,8 @@ use bevy::{
     shader::ShaderRef,
 };
 use std::f32::consts::{PI, TAU};
+
+pub const PICTURES: [Picture; 2] = [("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)];
 
 /// Where it is seen: near the horizon, to the left of the foot from where a fight starts.
 pub fn sun() -> Vec3 {
@@ -46,6 +54,8 @@ pub struct Surging {
     pub gathers: f32,
     /// How far it has run from the middle, in meters.
     pub runs: Option<f32>,
+    /// How far out of the air whoever looks at it is, from 0 to 1. The sky is black there.
+    pub leaves: f32,
 }
 
 // These match tether.wesl.
@@ -155,6 +165,7 @@ pub(super) fn sky_of(dusk: Handle<Image>, waves: Handle<Image>, sun: Vec3) -> Te
 /// What the materials are told anew in every frame.
 #[derive(Component)]
 pub(crate) enum Tide {
+    Sky,
     Water,
     /// The ring that runs out over the water.
     Ring,
@@ -196,7 +207,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let ring = material(Part::Curtain, plain.clone());
     let leap = material(Part::Curtain, plain.clone());
     let strand = material(Part::Strand, plain);
-    heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
+    let sky = heavens::spawn(commands, parent, &mut scenery.workshop.meshes, sky);
+    commands.entity(sky).insert(Tide::Sky);
     lights(commands, parent);
 
     let still = (NotShadowCaster, NotShadowReceiver, ChildOf(parent));
@@ -238,7 +250,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     }
     // The town is made of the colony's houses.
     scenery.workshop.arena(commands, parent, colony.into_iter());
-    climbers(scenery, commands, parent);
+    climbers(scenery, commands, parent, half);
     beyond(scenery, commands, parent, half);
 
     let sun = sun();
@@ -322,10 +334,14 @@ fn stand(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &
 }
 
 /// Cars on all four sides of the cable, some up and some down.
-fn climbers(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
+fn climbers(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: f32) {
     let Some(pieces) = scenery.workshop.pieces("climber") else { return };
     let mut dice = Dice(31);
     for index in 0..10 {
+        // Where there is a lift that somebody can get on, that goes up on this side.
+        if half > 1_000.0 && index % 4 == 0 {
+            continue;
+        }
         let side = Quat::from_rotation_y(index as f32 * PI / 2.0);
         // Two sides are for going up, and two for coming down.
         let speed = if index % 2 == 0 { 58.0 } else { -44.0 };
@@ -347,7 +363,8 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
     let mut lights = Vec::new();
     for side in 0..4 {
         let turn = quarter(side as f32);
-        for step in -6..=6 {
+        let steps = (half / 150.0) as i32;
+        for step in -steps..=steps {
             let along = step as f32 * 150.0;
             let at =
                 |along: f32, y: f32, out: f32| Transform::from_translation(turn * Vec3::new(along, y, out)).with_rotation(turn);
@@ -371,8 +388,11 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
     }
     // Cranes stand together, over quays.
     for (x, z, turns, count) in
-        [(-700.0, -1_650.0, 0.0, 4), (1_450.0, -1_250.0, 1.0, 5), (-1_700.0, 700.0, 1.0, 4), (500.0, 1_750.0, 0.0, 5)]
+        [(-700.0, -1_650.0_f32, 0.0, 4), (1_450.0_f32, -1_250.0, 1.0, 5), (-1_700.0, 700.0, 1.0, 4), (500.0, 1_750.0, 0.0, 5)]
     {
+        // As far out as there is room for them.
+        let out = (half - 1_000.0).max(0.0);
+        let (x, z): (f32, f32) = if turns == 0.0 { (x, z + out * z.signum()) } else { (x + out * x.signum(), z) };
         for index in 0..count {
             let turn = quarter(turns);
             let scale = 1.5;
@@ -409,7 +429,8 @@ fn beyond(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, half: 
         let at = Vec3::new(bearing.sin() * far, -4.0, -bearing.cos() * far);
         // Not in front of the sun, and not on the railway.
         let toward = at.normalize().dot(sun().with_y(0.0).normalize());
-        if toward > 0.985 || at.z.abs() < 110.0 * scale {
+        let inside = half > 1_000.0 && at.x.abs().max(at.z.abs()) < half + 160.0 * scale;
+        if inside || toward > 0.985 || at.z.abs() < 110.0 * scale {
             continue;
         }
         let stretch = Vec3::new(scale, scale * dice.range(0.8, 1.7), scale);
@@ -492,7 +513,9 @@ pub(crate) fn flow(
     near.resize(MECHS, Vec4::splat(-1_000.0));
     for (tide, material, mut place) in &mut parts {
         let (surge, scale) = match tide {
-            Tide::Water | Tide::Strand => (Vec4::new(radius, runs, surging.gathers, 0.0), Vec3::ONE),
+            // It is as large as it is, and as dark as that is high.
+            Tide::Sky => (Vec4::new(0.0, 0.0, 0.0, surging.leaves), place.scale),
+            Tide::Water | Tide::Strand => (Vec4::new(radius, runs, surging.gathers, surging.leaves), Vec3::ONE),
             Tide::Ring => (Vec4::new(radius, runs, 0.0, 0.0), Vec3::new(radius, RING, radius).max(Vec3::ZERO) * runs.ceil()),
             Tide::Leap => {
                 let strong = surging.gathers.max(1.0 - radius.abs() / 90.0);

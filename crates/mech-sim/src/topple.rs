@@ -305,7 +305,8 @@ impl Arena {
 impl World {
     /// Whether great things can be brought down here.
     pub fn topples(&self) -> bool {
-        self.tuning.topple_on > 0 && !self.arena.landmarks.is_empty()
+        // In the last stand nothing else stops a siege gun.
+        (self.tuning.topple_on > 0 || self.stand.is_some()) && !self.arena.landmarks.is_empty()
     }
 
     /// What has become of a landmark.

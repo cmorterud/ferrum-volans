@@ -62,11 +62,15 @@ fn put_away(
     // Only who it is, while an ace arrives.
     let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
     // And only how it ended, once there is no mech left to look at.
-    let outside =
-        sim.as_ref().is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim) || sim.stage.has_the_screen());
+    let outside = sim.as_ref().is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim));
+    let filmed = sim.as_ref().is_some_and(|sim| sim.stage.has_the_screen());
+    let joined = sim.as_ref().is_some_and(|sim| sim.brings_a_friend());
     let told = sim.is_some_and(|sim| mission::told(&sim));
     for (entity, mut node, put, names, verdict) in &mut others {
-        let away = away || (watching && !names) || (outside && !(verdict && told));
+        let away = away
+            || (watching && !names)
+            || (outside && !(verdict && told))
+            || (filmed && !(names && joined) && !(verdict && told));
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

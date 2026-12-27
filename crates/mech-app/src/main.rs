@@ -57,6 +57,7 @@ mod liftoff;
 mod light;
 mod lines;
 mod ostinato;
+mod rearguard;
 
 mod cuts;
 mod loading;
@@ -458,6 +459,7 @@ fn main() -> AppExit {
                     abroad::plugin,
                     ostinato::plugin,
                     halyard::plugin,
+                    rearguard::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

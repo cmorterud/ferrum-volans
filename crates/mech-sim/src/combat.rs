@@ -1199,12 +1199,13 @@ impl World {
             self.feed_core(by, damage);
             return;
         }
-        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) {
+        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift())) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let duel =
             if self.blades_only() { Some(self.in_a_duel(victim, by, damage)) } else { self.on_the_station(victim, damage) };
+        let duel = duel.or_else(|| self.holds_on(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let damage = if victim == 0 { self.counted(damage) } else { damage };

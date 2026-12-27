@@ -59,12 +59,12 @@ impl Material for HeavensMaterial {
 }
 
 /// Puts the sky round the camera, further off than anything else.
-pub fn spawn<M: Material>(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, material: Handle<M>) {
+pub fn spawn<M: Material>(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, material: Handle<M>) -> Entity {
     /// Within the camera's reach, and past the last of the scenery.
     const FAR: f32 = 60_000.0;
     // Seen from inside.
     let ball = meshes.add(Sphere::new(1.0).mesh().ico(4).expect("few enough triangles"));
-    commands.spawn((
+    let sky = commands.spawn((
         Mesh3d(ball),
         MeshMaterial3d(material),
         Transform::from_scale(Vec3::new(-FAR, FAR, FAR)),
@@ -74,6 +74,7 @@ pub fn spawn<M: Material>(commands: &mut Commands, parent: Entity, meshes: &mut 
         NotShadowReceiver,
         ChildOf(parent),
     ));
+    sky.id()
 }
 
 /// A picture of the light from every side, for metal and ice to reflect. `light` gives the

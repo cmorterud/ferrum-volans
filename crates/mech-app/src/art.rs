@@ -28,6 +28,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::outrush;
 use crate::props_art;
+use crate::rearguard;
 use crate::rip;
 use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
@@ -127,6 +128,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Moorings => Place::Moorings,
     }
 }
 
@@ -247,6 +249,7 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
+    commands.run_system_cached(rearguard::dress);
     commands.run_system_cached(light::rehearse);
     commands.run_system_cached(background::dress);
     scenery.workshop.rehearse(&mut commands, root);

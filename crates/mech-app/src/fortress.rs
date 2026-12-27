@@ -88,6 +88,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Ankle => (19.0, 43.0),
         FixtureKind::Lock => (12.0, 29.0),
         FixtureKind::Furnace => (30.0, 100.0),
+        FixtureKind::Mast => (5.0, 52.0),
+        FixtureKind::Stay => (8.0, 16.0),
     }
 }
 
@@ -132,7 +134,7 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
     // What a gun stood on in space drifts away with the rest.
     let grounded = !sim.in_space();
     for (of, fixture) in sim.world.fixtures().iter().enumerate() {
-        let base = grounded && !is_on_the_ship(&sim, fixture);
+        let base = grounded && !is_on_the_ship(&sim, fixture) && sim.world.last_stand().is_none();
         let parts: &[(&str, Moves, bool)] = match fixture.kind {
             FixtureKind::Needle => &[("gun_base", Along, base), ("needle", Points, false)],
             FixtureKind::Scythe => &[("gun_base", Along, base), ("scythe", Points, false)],
@@ -150,6 +152,8 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Ankle => &[("ankle", Along, false)],
             FixtureKind::Lock => &[("lock", Along, false)],
             FixtureKind::Furnace => &[("furnace", Along, false)],
+            FixtureKind::Mast => &[("mast", Round, false)],
+            FixtureKind::Stay => &[("stay", Along, false)],
             // It is a part of what the place is made of.
             FixtureKind::Rocket => &[],
         };
@@ -232,6 +236,11 @@ fn point(
                 // These lie where they came down, which is not for long.
                 FixtureKind::Raider | FixtureKind::Spotter => on_the_ground && !fixture.shut && foot.y > -30.0,
                 FixtureKind::Breaker => fixture.standing() && on_the_ground,
+                // It goes with what it held up.
+                FixtureKind::Stay => {
+                    let before = sim.world.fixtures()[..piece.of].iter().filter(|other| other.kind == FixtureKind::Stay);
+                    fixture.standing() && sim.world.over_the_gun(before.count()).is_some_and(|(_, stands)| stands)
+                }
                 _ => {
                     let there = outrush::has_come(&air) && halyard::carries(&rending, &sim.world, foot);
                     (fixture.standing() || piece.stays) && there
@@ -289,6 +298,8 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Ankle => (3.4, 9, 6.0),
             FixtureKind::Lock => (2.2, 6, 5.0),
             FixtureKind::Furnace => (5.0, 14, 12.0),
+            FixtureKind::Mast => (1.8, 7, 2.0),
+            FixtureKind::Stay => (1.6, 6, 5.0),
             _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
         let up = match fixture.kind {

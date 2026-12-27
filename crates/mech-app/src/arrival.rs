@@ -3,7 +3,8 @@
 //! said when they get away.
 
 use crate::Draw;
-use crate::aces::{billing, spoils};
+use crate::aces::{billing, for_us, spoils};
+use crate::battle::OURS;
 use crate::design::Designs;
 use crate::sim::{Fight, Happened, Sim};
 use bevy::prelude::*;
@@ -76,8 +77,9 @@ fn announce(
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
+    let is_a_friend = sim.brings_a_friend();
     let top = match sim.fight() {
-        _ if sim.watching().is_some() => LOW,
+        _ if sim.watching().is_some() || is_a_friend && sim.stage.has_the_screen() => LOW,
         Fight::Battle { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
         _ => TOP,
@@ -94,7 +96,11 @@ fn announce(
             arrived.left = Some(now);
             arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
         }
-        if !matches!(event.kind, EventKind::Respawned) {
+        // A friend is named once they have come down, and nobody has to ask who that was.
+        if matches!(event.kind, EventKind::Slams { .. }) && is_a_friend {
+            arrived.at[1] = Some(now);
+        }
+        if !matches!(event.kind, EventKind::Respawned) || sim.world.rival(event.mech).is_some() && is_a_friend {
             continue;
         }
         // An ace may come in place of any of them.
@@ -111,14 +117,16 @@ fn announce(
     } else if arrived.left.is_none_or(|left| left + STAYS < now) {
         arrived.who = None;
     }
-    let ace = arrived.who.map(billing);
+    let ace = arrived.who.map(|who| (who, billing(who)));
     // The newest thing there is to say of an ace has both lines, since the player knows their own name.
     let said = match (&ace, arrived.at[1], arrived.left) {
-        (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {
+        (Some((_, ace)), at, Some(left)) if at.is_none_or(|at| at < left) => {
             let won = if arrived.won { ". Its parts are in your hangar" } else { "" };
             Some((left, [String::new(), format!("{} gets away{won}", ace.name)]))
         }
-        (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
+        (Some((who, ace)), Some(at), _) => {
+            Some((at, [ace.name.to_uppercase(), if is_a_friend { for_us(*who) } else { ace.line }.into()]))
+        }
         _ => None,
     };
     let left_of = |at: u32| (at + STAYS).saturating_sub(now);
@@ -135,7 +143,8 @@ fn announce(
             text.0 = words;
         }
         let solid = (left as f32 / FADES as f32).min(1.0);
-        color.set_if_neq(TextColor(COLORS[whose].with_alpha(solid)));
+        let color_of = if is_a_friend { OURS } else { COLORS[whose] };
+        color.set_if_neq(TextColor(color_of.with_alpha(solid)));
         shadow.color = Color::linear_rgba(0.0, 0.0, 0.0, 0.8 * solid);
     }
 }

@@ -190,10 +190,12 @@ mod tests {
         let mut came = 0;
         for seed in seeds {
             let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
-            let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
+            let mut pilot = Pilot::new(seed);
+            let mut bots: Vec<Bot> = (1..world.mechs.len() as u32).map(|mech| Bot::new(seed + 50 * mech, 0x8000)).collect();
             let mut before: Vec<Option<Vec3Fp>> = Vec::new();
             while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 240 * 60 {
-                let inputs = [pilot.think(&world), rival.think(&world, 1)];
+                let mut inputs = vec![pilot.think(&world)];
+                inputs.extend(bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index + 1)));
                 world.step(&inputs);
                 let me = world.mechs[0].middle();
                 let new = |unit: usize| world.events.iter().any(|event| (event.mech, event.kind) == (unit, EventKind::Respawned));
@@ -242,6 +244,11 @@ mod tests {
     #[test]
     fn nor_in_the_fortress_that_falls() {
         assert!(everybody_flies_in(MissionKind::Perigee, 0..4, 700) > 60);
+    }
+
+    #[test]
+    fn nor_under_the_cable() {
+        assert!(everybody_flies_in(MissionKind::Rearguard, 0..3, 700) > 60);
     }
 
     #[test]

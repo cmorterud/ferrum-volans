@@ -151,7 +151,7 @@ impl Goal {
                 let goal = near(star, Thing::Foundry, turn(0.25, 0.45, 0.2), [24_000.0, 7_600.0, 1_300.0]);
                 Self { sun: Vec3::new(-0.5, 0.35, 0.45).normalize(), ..goal }
             }
-            Place::Tether => {
+            Place::Tether | Place::Moorings => {
                 let sea = World {
                     toward: Vec3::new(-0.2, -0.85, -1.0).normalize(),
                     wide: [0.66, 0.72, 0.8],

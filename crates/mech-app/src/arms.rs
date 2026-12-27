@@ -436,7 +436,8 @@ fn show(
         flash[at] = if ready && !before[at] { FLASH } else { (flash[at] - seconds).max(0.0) };
         before[at] = ready;
     }
-    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
+    let over = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
+    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() || over || sim.stage.has_the_screen() {
         *forgotten = default();
     }
     // One thing at a time: a reprisal that waits to be let go is worth more than any of these, and so is a warning.

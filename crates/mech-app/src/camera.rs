@@ -17,7 +17,7 @@ use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks::{self, Wreck};
-use crate::{candlemas, ostinato, ruins, topple};
+use crate::{candlemas, ostinato, rearguard, ruins, topple};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -208,6 +208,7 @@ pub fn follow(
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
+        chase.trauma += rearguard::shakes(&event.kind, shown.position);
         match event.kind {
             // The player's own shots tell, from further off the less.
             EventKind::Hit { weapon, damage, by: PLAYER, .. } if !steady(weapon) => {

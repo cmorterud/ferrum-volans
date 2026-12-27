@@ -5,8 +5,8 @@
 use crate::math::{Fp, Vec3Fp, fp_int};
 use crate::world::{EventKind, World};
 
-/// Ticks from one surge to the next.
-const EVERY: u32 = 1_560;
+/// Ticks from one surge to the next in a fight that has nothing else to say about it.
+pub(crate) const EVERY: u32 = 1_560;
 /// For this many ticks before, it gathers at the foot of the cable. Long enough to get off the water.
 const WARNING: u32 = 180;
 /// How far the ring runs in a tick, in metres: 300 m/s, a little slower than an afterburner.
@@ -21,6 +21,8 @@ const DAMAGE: Fp = fp_int(240);
 pub struct Surge {
     /// The tick of the first.
     pub first: u32,
+    /// Ticks from one to the next.
+    pub every: u32,
 }
 
 /// What it is doing.
@@ -42,7 +44,7 @@ impl Surge {
     pub fn current(&self, tick: u32) -> Current {
         // Counted from when it begins to gather, which is never before the game starts.
         let Some(since) = (tick + WARNING).checked_sub(self.first) else { return Current::Quiet };
-        match since % EVERY {
+        match since % self.every {
             now if now < WARNING => Current::Gathers(Fp::from_num(now) / WARNING as i32),
             now if now < WARNING + LASTS => Current::Runs(fp_int((now - WARNING) as i32 * STRIDE)),
             _ => Current::Quiet,
@@ -54,7 +56,7 @@ impl Surge {
     pub fn arrives(&self, tick: u32, at: Vec3Fp, velocity: Vec3Fp) -> Option<i32> {
         let front = match self.current(tick) {
             Current::Quiet => return None,
-            Current::Gathers(_) => fp_int(-(((WARNING - (tick + WARNING - self.first) % EVERY) as i32) * STRIDE)),
+            Current::Gathers(_) => fp_int(-(((WARNING - (tick + WARNING - self.first) % self.every) as i32) * STRIDE)),
             Current::Runs(front) => front,
         };
         let from_middle = at.flat();
@@ -74,9 +76,14 @@ impl Surge {
         }
     }
 
+    /// The tick in which the next ring sets out.
+    pub fn next(&self, tick: u32) -> u32 {
+        self.first + tick.saturating_sub(self.first).div_ceil(self.every) * self.every
+    }
+
     /// Which one this is, counted from the start.
     pub(crate) fn number(&self, tick: u32) -> u32 {
-        (tick + WARNING).saturating_sub(self.first) / EVERY
+        (tick + WARNING).saturating_sub(self.first) / self.every
     }
 }
 
@@ -86,6 +93,7 @@ impl World {
     pub(crate) fn earth(&mut self, before: &[Vec3Fp]) {
         let Some(surge) = self.arena.surge else { return };
         let Current::Runs(front) = surge.current(self.tick) else { return };
+        self.drown(front, before);
         let limit = self.tuning.stagger_limit;
         for (victim, before) in before.iter().enumerate().take(self.mechs.len()) {
             let mech = &self.mechs[victim];
@@ -108,7 +116,7 @@ impl World {
 mod tests {
     use super::*;
 
-    const SURGE: Surge = Surge { first: 600 };
+    const SURGE: Surge = Surge { first: 600, every: EVERY };
 
     #[test]
     fn it_gathers_runs_out_and_rests() {

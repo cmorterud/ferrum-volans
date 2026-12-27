@@ -32,6 +32,7 @@ use crate::practice::Target;
 use crate::props::{Ground, PropKind, PropState};
 use crate::rend;
 use crate::salvo::Marked;
+use crate::stand::{FRIEND, Stand};
 use crate::troops::Battle;
 use crate::tuning::Tuning;
 use crate::units::Size;
@@ -443,6 +444,15 @@ pub enum EventKind {
     GiantBlew {
         at: Vec3Fp,
     },
+    /// A surge got into a crawler that had lost its mast.
+    CrawlerBlew {
+        crawler: usize,
+        at: Vec3Fp,
+    },
+    /// This mech came down with both hammers in the ground.
+    Slams {
+        at: Vec3Fp,
+    },
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     /// Its engines swing round and burn astern, to stay ahead of what falls.
@@ -528,6 +538,8 @@ pub struct World {
     pub practice: Option<Target>,
     /// The fortress that walks, where there is one.
     pub giant: Option<Giant>,
+    /// How a last stand goes, in the mission that is one.
+    pub(crate) stand: Option<Stand>,
     /// Nothing hurts the player for now: they watch something else, and can't see what comes at them.
     pub spared: bool,
     /// How each of the arena's props is doing, in the arena's order.
@@ -576,6 +588,7 @@ impl World {
             mission: None,
             practice: None,
             giant: None,
+            stand: None,
             spared: false,
             props,
             ruins: Ruins::default(),
@@ -624,6 +637,9 @@ impl World {
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let grabs = self.before_grabs(inputs);
         self.walk_on();
+        self.roll_on();
+        let swept = (!self.mechs.is_empty()).then(|| self.swept_along(inputs[0]));
+        let stands = self.has_just_landed();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let nearer = self.comes_nearer().zip(self.heart());
@@ -646,9 +662,13 @@ impl World {
                     .iter()
                     .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
+                let input = swept.filter(|_| index == 0 && mech.stagger_ticks == 0).unwrap_or(input);
+                let input = if stands && index == FRIEND { still(input) } else { input };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
+                let carried = self.stand.as_ref().map(|stand| stand.carry(&mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
+                ground.deck = ground.deck.or_else(|| self.stand.as_ref().and_then(|stand| stand.footing(mech.position)));
                 ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
@@ -688,6 +708,7 @@ impl World {
                     giant.push_out(Size::MECH, &mut mech.position, &mut mech.velocity);
                     mech.velocity = mech.velocity + flow;
                 }
+                mech.velocity = mech.velocity + carried.unwrap_or_default();
                 // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
                 mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
@@ -719,6 +740,7 @@ impl World {
         self.burn_down();
         self.blow_out();
         self.go_up();
+        self.stand_fast();
         self.go_to_pieces();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
@@ -764,6 +786,7 @@ impl World {
             "gale" => self.gale().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "stand" => self.stand.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),
@@ -890,6 +913,9 @@ impl World {
         }
         if let Some(giant) = &self.giant {
             giant.add_to(&mut sum);
+        }
+        if let Some(stand) = &self.stand {
+            stand.add_to(&mut sum);
         }
         if let Some(target) = self.practice {
             sum.add(target as i64);
@@ -1128,6 +1154,11 @@ impl World {
 /// What a reeling mech makes of its orders: only a quick boost still works.
 fn staggered(input: Input) -> Input {
     Input { buttons: Buttons(input.buttons.0 & Buttons::QUICK_BOOST.0), ..input }
+}
+
+/// They only look around.
+fn still(input: Input) -> Input {
+    Input { yaw: input.yaw, pitch: input.pitch, ..Input::default() }
 }
 
 /// FNV-1a, a byte at a time. Small, and pinned here so that no library update can change it.

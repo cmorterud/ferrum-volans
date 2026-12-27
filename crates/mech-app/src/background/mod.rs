@@ -104,7 +104,7 @@ fn fill(place: Place) -> Vec3 {
         // By day.
         Place::Drum | Place::Bulkhead => Vec3::new(0.5, 0.5, 0.46),
         Place::Spaceport => Vec3::new(0.42, 0.42, 0.45),
-        Place::Refinery | Place::Cape | Place::Outskirts | Place::Tether => Vec3::new(0.2, 0.19, 0.24),
+        Place::Refinery | Place::Cape | Place::Outskirts | Place::Tether | Place::Moorings => Vec3::new(0.2, 0.19, 0.24),
         Place::Headlong => Vec3::new(0.13, 0.17, 0.25),
         _ => Vec3::new(0.09, 0.11, 0.16),
     }

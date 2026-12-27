@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
-    /// blaze, gale, launch or rend.
+    /// blaze, gale, launch, rend or stand.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -875,6 +875,22 @@ tuning! {
         gunship_damage = "210", "0" ..= "5000" by "10" "armor", "GUNSHIPS: damage of their sweeping beam";
         gunship_bite = "120", "0" ..= "20000" by "10" "armor", "GUNSHIPS: what one beam takes off the rocket";
         backwash_damage = "150", "0" ..= "5000" by "10" "armor", "EXHAUST: what falling off the rocket costs. It throws you back up";
+    }
+    stand {
+        stand_charge = "24", "5" ..= "120" by "1" "s", "THE CHARGE: how long it goes on if nobody gets through";
+        stand_breaks = "7", "1" ..= "100" by "1" "", "THE CHARGE: how many of them the player has to break for it to be over sooner";
+        stand_crawl = "26", "0" ..= "100" by "1" "m/s", "CRAWLERS: how fast they wade in";
+        stand_mast = "620", "10" ..= "20000" by "20" "armor", "CRAWLERS: what the mast on one takes";
+        stand_cuts = "2.5", "0" ..= "50" by "0.5" "% per s", "CRAWLERS: what one takes off the cable once it is there";
+        stand_blast = "160", "0" ..= "5000" by "10" "armor", "CRAWLERS: damage to whoever is beside one that blows up";
+        stand_repair = "350", "0" ..= "20000" by "50" "armor", "CRAWLERS: what the player gets back for each";
+        stand_stay = "700", "10" ..= "20000" by "20" "armor", "SIEGE GUNS: what holds up the tower over one takes";
+        stand_bite = "13", "0" ..= "100" by "1" "%", "SIEGE GUNS: what one beam takes off the cable";
+        stand_line = "26", "5" ..= "120" by "1" "s", "THE LINE: how long it holds at most";
+        stand_slam = "1600", "0" ..= "5000" by "10" "armor", "THE FRIEND: what coming down beside somebody does to them";
+        stand_shared = "40", "1" ..= "500" by "5" "% of normal", "THE FRIEND: what a hit does to the player while there are two of them";
+        stand_waits = "26", "5" ..= "300" by "1" "s", "THE LIFT: how long until the cable starts to give";
+        stand_frays = "2.5", "0" ..= "50" by "0.5" "% per s", "THE LIFT: how fast it does";
     }
     rend {
         rend_speed = "230", "110" ..= "400" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at least";

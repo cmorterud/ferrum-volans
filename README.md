@@ -396,10 +396,13 @@ lights up, red if somebody is in it.
   Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
 - A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
-- One stroke of a **blade or a great sword cuts either in two** at once, along the line that it takes. What is over the cut slides
-  off a tower and falls the same way, and the stump stands there with its edge glowing, as cover. Fly up to cut it higher: less
-  comes down, from further up. A bridge breaks where it was cut. A pair of hammers fells either whole, and so does an enemy whom
-  you [drag or throw](#grab-and-drag) into it.
+- The **[firebrand](#the-firebrand) goes right through them**. Strike within 50 m of one with no enemy in front of you: your mech
+  goes to the end of the wall and flies along it with the blade buried in there, and leaves a line of melting metal. As the blade
+  comes out, what is over the line slides off a tower and falls, and the stump stands there with its edge glowing, as cover. Fly
+  up to cut it higher: less comes down, from further up. A bridge is cut across and breaks there. It takes less than a second and a
+  half and you can look round meanwhile. A dash breaks it off, and so does whoever makes you stagger.
+- A **great sword** cuts either in two with one stroke. A pair of hammers fells either whole, and so does an enemy whom you
+  [drag or throw](#grab-and-drag) into it.
 - It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.

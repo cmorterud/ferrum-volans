@@ -11,6 +11,7 @@ use crate::liftoff;
 use crate::menu;
 use crate::mission;
 use crate::outrush;
+use crate::rip;
 use crate::roam;
 use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
@@ -310,7 +311,7 @@ pub fn follow(
     chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
 
     // The ground goes by under somebody's back.
-    chase.trauma = chase.trauma.max(grab::rumbles(&sim.world));
+    chase.trauma = chase.trauma.max(grab::rumbles(&sim.world)).max(rip::rumbles(&sim.world));
 
     // The lag a thing following at this rate settles to, worked out exactly, so that it is the
     // same at any frame rate and doesn't quiver when frames vary.

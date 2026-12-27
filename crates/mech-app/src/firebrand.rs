@@ -9,6 +9,7 @@ use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, clear_of, spark
 use crate::cuts;
 use crate::finish::Finish;
 use crate::look::{Look, Style};
+use crate::rip;
 use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{blade::Swing, mech::Mech as Body};
@@ -158,6 +159,7 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
         }
         Swing::Guard => Vec3::new(-0.7, 0.66, -0.28),
         Swing::Drag => Vec3::new(0.1, -0.86, 0.5),
+        Swing::Rip => Vec3::new(0.96, -0.06, 0.26),
         Swing::Thrown(done) => Vec3::new(0.1 + 0.5 * done, 0.6, 0.9 * done - 0.6),
         Swing::Cleave(done) => {
             let angle = 2.6 * done - 0.6;
@@ -186,6 +188,7 @@ fn trace(
     mut edges: ResMut<Edges>,
     mut combat: ResMut<Combat>,
     finish: Res<Finish>,
+    fixed: Res<Time<Fixed>>,
 ) {
     let seconds = time.delta_secs();
     let edges = &mut edges.each;
@@ -232,8 +235,10 @@ fn trace(
         // Along the cut that it makes, and as long as it gets.
         let guided = finish.guides(index, root, way);
         let (way, held) = guided.unwrap_or((way, 0.0));
-        edge.drawn_out += (SWEEP - edge.drawn_out) * held;
         let bright = 1.0 - 0.4 * held;
+        // The same while it is in a wall.
+        let (way, ripped) = rip::guides(&sim.world, index, root, way, fixed.overstep_fraction()).unwrap_or((way, 0.0));
+        edge.drawn_out += (SWEEP - edge.drawn_out) * held.max(ripped);
         let carried = shown.0[index].velocity * CARRIED * seconds;
         for stroke in &mut edge.strokes {
             stroke.age += seconds * finish.clears(index);

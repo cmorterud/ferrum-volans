@@ -243,7 +243,8 @@ impl World {
                 }
                 // A strike that has begun is seen through first, and so is a stagger.
                 blade.leaves |= pressed && !endless;
-                let free = blade.strike.is_none();
+                let rips = self.ruins.rips.iter().any(|rip| usize::from(rip.by) == index);
+                let free = blade.strike.is_none() && !rips;
                 if free && blade.heat == Fp::ONE && !endless {
                     self.stow_blade(index, tuning.blade_vent, true);
                 } else if free && (blade.leaves && !staggered || needs_hand) {
@@ -297,7 +298,9 @@ impl World {
         } else {
             None
         };
-        if let (None, 0, Some(strike)) = (blade.strike, blade.wait, wants) {
+        if let (None, 0, Some(strike)) = (blade.strike, blade.wait, wants)
+            && !(self.nobody_near(index, strike) && self.begin_to_rip(index))
+        {
             self.wind_up(index, strike);
         }
         let mech = &mut self.mechs[index];
@@ -327,6 +330,13 @@ impl World {
             }
             mech.blade.end_strike();
         }
+    }
+
+    /// Whether there is no enemy in front that a strike would go after.
+    fn nobody_near(&self, index: usize, strike: Strike) -> bool {
+        let tuning = self.rigs[index].body;
+        let reach = if strike == Strike::Lunge { tuning.lunge_reach } else { tuning.sweep_reach + tuning.sweep_step };
+        self.prey(index, reach).is_none_or(|target| !self.in_front(index, target))
     }
 
     fn wind_up(&mut self, index: usize, strike: Strike) {
@@ -550,7 +560,6 @@ impl World {
                 self.take_down(prop, way, index, true);
             }
         }
-        self.strike_landmarks(index, way.flat().normalized(), reach, true);
     }
 
     /// Two mechs that strike at each other cut neither: the blades catch, and throw both back.

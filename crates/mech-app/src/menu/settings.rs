@@ -32,6 +32,8 @@ pub enum Setting {
     Nerve,
     /// Whether a blade's finishing cut is shown slowly.
     Cuts,
+    /// Whether a strike can be a heavy one: a trial.
+    Heavy,
     /// All of the picture's costs at once.
     Graphics,
     Sharpness,
@@ -53,6 +55,7 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Invert, "Up and down"),
     (Setting::Nerve, "Nerve and speed"),
     (Setting::Cuts, "Finishing cuts"),
+    (Setting::Heavy, "Blade strikes"),
     (Setting::Number("shake"), "Camera shake"),
     #[cfg(not(target_os = "macos"))]
     (Setting::Number("rumble"), "Gamepad rumble"),
@@ -124,6 +127,8 @@ impl Knobs<'_, '_> {
             Setting::Nerve => "Off",
             Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
             Setting::Cuts => "At full speed",
+            Setting::Heavy if self.sim.world.tuning.weighs_strikes() => "Quick and heavy",
+            Setting::Heavy => "Quick only",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
             Setting::Graphics => match Preset::of(&self.graphics, self.resolution.chosen()) {
@@ -158,6 +163,10 @@ impl Knobs<'_, '_> {
                 nerve::switch(&mut self.sim.world, on);
             }
             Setting::Cuts => self.view.slow_cuts = 1.0 - self.view.slow_cuts.round(),
+            Setting::Heavy => {
+                let on = !self.sim.world.tuning.weighs_strikes();
+                self.sim.world.set_heavy(on);
+            }
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
             Setting::Graphics => {
                 let most = Preset::ALL.len() as i32;
@@ -216,6 +225,7 @@ impl Knobs<'_, '_> {
                 Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
                 Setting::Nerve => ("nerve", self.sim.world.tuning.rewards_nerve().into()),
                 Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
+                Setting::Heavy => ("heavy_strikes", self.sim.world.tuning.weighs_strikes().into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
                 // The lines that it sets say it all.
                 Setting::Graphics => continue,
@@ -256,6 +266,7 @@ impl Knobs<'_, '_> {
                 }
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
                 ("slow_cuts", Some(on), _) => self.view.slow_cuts = f32::from(u8::from(on)),
+                ("heavy_strikes", Some(on), _) => self.sim.world.set_heavy(on || options.heavy),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
                 ("detailed", Some(on), _) => {

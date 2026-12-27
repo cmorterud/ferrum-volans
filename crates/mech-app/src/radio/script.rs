@@ -188,11 +188,10 @@ pub mod breakaway {
         registrar("It is empty. I had them count twice."),
     ];
     pub const ANNEKE_SEES: &[Line] = &[rival(ANNEKE, "You cut. I'll watch how.")];
-    pub const NECK: &[Line] = &[rival(ANNEKE, "Straight lines. You always do straight lines.")];
+    pub const NECK: &[Line] = &[rival(ANNEKE, "Over the edge, under, and back up. I have it now.")];
     pub const ADRIFT: &[Line] = &[registrar("The arm is off. That's four kilometers of it, and you're standing on it.")];
     pub const BOTH: &[Line] = &[rival(ANNEKE, "They told us both to stand down. And here we both are.")];
     /// The piece with both of them on it turns over.
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nothing turns over yet")]
     pub const ROLLS: &[Line] = &[rival(ANNEKE, "The sky went first. Now us.")];
     pub const HURT: &[Line] = &[rival(ANNEKE, "I only do what you do. Do something better.")];
     pub const WON: &[Line] =

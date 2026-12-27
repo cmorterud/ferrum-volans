@@ -41,6 +41,8 @@ type Said = (String, Color);
 
 /// All that the screen shows of one mission and not of every other.
 struct Show {
+    /// Seconds that a good flight takes. Whoever wins within them was fast.
+    par: u32,
     /// How far it is or how many are left, under the order.
     left: fn(&Now) -> Said,
     /// How the place itself is doing: how high it is, how long it lasts.
@@ -67,6 +69,7 @@ struct Show {
 
 /// What it shows unless it says otherwise.
 const SHOWN: Show = Show {
+    par: 150,
     left,
     state: |_| default(),
     warns: |_| default(),
@@ -101,6 +104,12 @@ fn show(kind: MissionKind) -> &'static Show {
 /// The one that a mission has the camera show now, if it has one.
 pub fn moment(world: &World) -> Option<Shot> {
     (show(world.mission.as_ref()?.kind).moment)(world)
+}
+
+/// Seconds that a good flight takes. These are guesses, at half as long again as the scripted pilot's middle win takes:
+/// nobody has flown against them yet.
+pub fn par(kind: MissionKind) -> u32 {
+    show(kind).par
 }
 
 /// What there is to go by.

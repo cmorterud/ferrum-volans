@@ -257,7 +257,7 @@ fn fragment(in: Solid) -> @location(0) vec4<f32> {
         let shade = hash(cell.x * 71u + cell.y * 1009u + u32(in.make.w * 977.0));
         let edge = abs(fract(shifted) - 0.5);
         let line = max(smoothstep(0.492 - wide.x, 0.497, edge.x), smoothstep(0.482 - wide.y, 0.493, edge.y));
-        color *= mix((0.72 + 0.5 * shade * shade) * (1.0 - 0.4 * line), 0.86, far);
+        color *= mix((0.84 + 0.26 * shade * shade) * (1.0 - 0.35 * line), 0.9, far);
         if in.make.y > 0.0 && face.y < 0.7 {
             let window = plate * vec2(0.34, 0.28);
             let w = at / window;

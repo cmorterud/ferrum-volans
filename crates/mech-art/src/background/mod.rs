@@ -151,6 +151,8 @@ pub struct Traffic {
     pub gap: f32,
     /// How many there are, or 0 for as many as the way has room for.
     pub count: usize,
+    /// Each is a train of so many, this far one behind the other, and `gap` is from one train to the next.
+    pub train: (usize, f32),
     /// They set out as the group begins, go along the way once and are gone.
     pub once: bool,
     /// How far each may be off the way: to its side, up, and along.
@@ -169,6 +171,7 @@ impl Default for Traffic {
             speed: 15.0,
             gap: 60.0,
             count: 0,
+            train: (1, 0.0),
             once: false,
             spread: Vec3::ZERO,
             size: [1.0, 1.0],
@@ -472,27 +475,34 @@ impl Layout {
         for index in 0..count {
             let dice = &mut self.dice;
             let off = Vec3::new(dice.spread(1.0), dice.spread(1.0), 0.0) * traffic.spread;
-            let behind = index as f32 * gap + dice.spread(1.0) * traffic.spread.z;
+            let head = index as f32 * gap + dice.spread(1.0) * traffic.spread.z;
             let size = dice.range(traffic.size[0], traffic.size[1]);
             // None is quite as bright as the next.
             let (own, shade) = (dice.unit(), dice.range(0.86, 1.14));
-            // One that stands goes no further than its way does.
-            let behind = if traffic.speed == 0.0 { behind.clamp(0.0, long) } else { behind };
-            let route = Vec2::new(route, if traffic.once { behind.max(0.0) } else { behind });
-            let first = self.solids.at.len() as u32;
-            for corner in &shape.solids {
-                self.solids.at.push(corner.at * size + off);
-                self.solids.normal.push(corner.normal);
-                self.solids.route.push(route);
-                self.solids.swing.push(Vec2::new(corner.swing.x, corner.swing.y * size));
-                self.solids.color.push((corner.color * shade).extend(corner.stride * size));
-                self.solids.make.push(Vec4::new(corner.plate * size, corner.windows, corner.glow, own));
+            for car in 0..traffic.train.0 {
+                let behind = head + car as f32 * traffic.train.1;
+                // One that stands goes no further than its way does.
+                let behind = if traffic.speed == 0.0 { behind.clamp(0.0, long) } else { behind };
+                let route = Vec2::new(route, if traffic.once { behind.max(0.0) } else { behind });
+                self.copy(&shape, size, shade, own, off, route);
             }
-            self.solids.index.extend(shape.index.iter().map(|corner| first + corner));
-            for light in &shape.lights {
-                let make = Vec4::new(own, light.beat.x, light.beat.y, 0.0);
-                self.lights.light(light.at * size + off, light.kind, light.size * size, light.color.extend(0.0), route, make);
-            }
+        }
+    }
+
+    fn copy(&mut self, shape: &Shape, size: f32, shade: f32, own: f32, off: Vec3, route: Vec2) {
+        let first = self.solids.at.len() as u32;
+        for corner in &shape.solids {
+            self.solids.at.push(corner.at * size + off);
+            self.solids.normal.push(corner.normal);
+            self.solids.route.push(route);
+            self.solids.swing.push(Vec2::new(corner.swing.x, corner.swing.y * size));
+            self.solids.color.push((corner.color * shade).extend(corner.stride * size));
+            self.solids.make.push(Vec4::new(corner.plate * size, corner.windows, corner.glow, own));
+        }
+        self.solids.index.extend(shape.index.iter().map(|corner| first + corner));
+        for light in &shape.lights {
+            let make = Vec4::new(own, light.beat.x, light.beat.y, 0.0);
+            self.lights.light(light.at * size + off, light.kind, light.size * size, light.color.extend(0.0), route, make);
         }
     }
 

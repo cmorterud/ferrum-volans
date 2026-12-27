@@ -6,7 +6,11 @@
 //! sets off a warning, so it must not look as if it did: it stays out of where people fight. Everything at once has to
 //! be cheap. And what a mission has must change as its goals go by.
 
+mod colony;
+mod drum;
 mod headlong;
+mod refinery;
+mod tether;
 
 use crate::Draw;
 use crate::art::Root;
@@ -85,6 +89,10 @@ impl Scene {
 fn scenes(place: Place, fight: Fight) -> Vec<Scene> {
     match (fight, place) {
         (Fight::Mission(kind), _) => mission::background(kind),
+        (_, Place::Colony) => colony::scenes(),
+        (_, Place::Drum) => drum::scenes(),
+        (_, Place::Tether) => tether::scenes(),
+        (_, Place::Refinery) => refinery::scenes(),
         (_, Place::Headlong) => headlong::scenes(),
         _ => Vec::new(),
     }

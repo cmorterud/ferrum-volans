@@ -418,6 +418,12 @@ impl Director {
             // The engines are what is heard of a lunge that is about to come.
             EventKind::BladeRaised { strike: Strike::Lunge } => vec![place(Sound::Crackle).pitch(1.5)],
             EventKind::BladeRaised { strike: Strike::Sweep } => Vec::new(),
+            // The hum of the blade climbs for as long as it is gathered: see `ray`.
+            EventKind::Gathers => vec![place(Sound::Crackle).pitch(0.7), place(Sound::SpinUp).level(0.8).pitch(1.3)],
+            EventKind::LetsGo => vec![place(Sound::Ignite).level(1.3).pitch(1.5), place(Sound::Whip).pitch(0.7)],
+            EventKind::BladeSwung { strike: Strike::Lunge } if world.mechs[event.mech].blade.weight.heavy => {
+                vec![place(Sound::Launch).level(0.9).pitch(1.2), place(Sound::Slash).level(1.3).pitch(0.6)]
+            }
             EventKind::BladeSwung { strike: Strike::Lunge } => {
                 vec![place(Sound::QuickBoost).level(1.15).pitch(0.8), place(Sound::Slash).pitch(0.8)]
             }
@@ -984,7 +990,8 @@ fn ray(world: &World, index: usize) -> RayLevel {
     let mount = &mech.weapons[hand];
     if mech.blade.lit() && mech.alive() {
         // A lit blade hums like a beam that is held back, and higher as it heats up.
-        return RayLevel { charge: 0.16 + 0.4 * float(mech.blade.heat).powi(2), burn: 0.0 };
+        let gathered = mech.blade.gathered(&world.rig(index).body).map_or(0.0, |done| 0.35 + 0.65 * float(done));
+        return RayLevel { charge: (0.16 + 0.4 * float(mech.blade.heat).powi(2)).max(gathered), burn: 0.0 };
     }
     if mech.alive()
         && let Some(left) = mech.storm(&world.rig(index))

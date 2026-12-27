@@ -7,13 +7,16 @@
 //! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
 //! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
 //! what one place leaves behind must not be taken for a part of the next.
+//! With `--campaign` it only goes through the campaign's page, and with `--won NAME` through what comes after a mission or a
+//! hunt that was won.
 //! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
 use crate::camera::ChaseCamera;
-use crate::menu::Menu;
+use crate::campaign::STOPS;
 use crate::menu::settings::PICTURE;
+use crate::menu::{self, Menu};
 use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
@@ -22,7 +25,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{Event, EventKind, MissionKind, Place, Vec3Fp};
+use mech_sim::{Event, EventKind, MissionKind, Outcome, Place, Vec3Fp};
 use std::time::Duration;
 
 enum Step {
@@ -40,13 +43,16 @@ enum Step {
     Shot(&'static str),
     /// Saves the picture of the place, without what lies on top.
     Card,
-    /// Saves the screen with the place on it, as `deploy-NAME.png`, or `fight-NAME.png` in a fight.
+    /// Saves the screen with the place on it, as `deploy-NAME.png`, as `fight-NAME.png` in a fight, or as
+    /// `campaign-NAME.png` where NAME is the mission.
     Page,
     /// Goes to this fight, and waits until it has begun.
     Go(Place, Fight),
     Begun,
     /// Breaks everything that can be broken.
     Wreck,
+    /// Ends the mission or the hunt that is being fought, as if it had been won.
+    Win,
     /// Leaves the fight for the title.
     Leave,
 }
@@ -54,7 +60,7 @@ enum Step {
 use KeyCode::{
     ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyP, KeyS, KeyT, KeyW, Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Win, Wreck};
 
 /// At the side of the screen, and next to the rivals there.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
@@ -63,18 +69,18 @@ const LOW_RIGHT: Vec2 = Vec2::new(0.985, 0.85);
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
     // Nobody has ever flown, so learning to is offered first.
-    steps.extend([Press(ArrowDown), Rest(0.4)]);
-    steps.extend([Press(ArrowDown), Rest(0.5), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0), Shot("mission")]);
+    steps.extend([Press(ArrowDown), Rest(0.5), Shot("campaign-next"), Press(Enter), Rest(0.6), Ready, Card, Rest(2.0)]);
+    steps.push(Shot("mission"));
     // The mouse at a side of the screen shows the rest of them.
     steps.extend([Mouse(Some(RIGHT)), Rest(0.6), Shot("missions-moving"), Rest(1.5), Shot("missions-to-the-right")]);
     steps.push(Mouse(None));
-    for _ in 1..MissionKind::ALL.len() {
-        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Shot("other-mission")]);
+    for _ in 1..STOPS {
+        steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Page]);
     }
     steps.push(Press(Escape));
     steps.extend([Rest(0.6), Ready]);
-    steps.extend(settings(2));
-    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Press(Enter)]));
+    steps.extend(settings(3));
+    steps.extend((0..2).flat_map(|_| [Press(ArrowUp), Rest(0.3)]).chain([Press(Enter)]));
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
     for _ in Place::ALL {
@@ -126,6 +132,14 @@ fn steps() -> Vec<Step> {
     steps
 }
 
+/// Every stop of the campaign.
+fn campaign() -> Vec<Step> {
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(1.0), Shot("title"), Press(Enter), Rest(0.6), Ready, Rest(2.0)];
+    steps.push(Page);
+    steps.extend((1..STOPS).flat_map(|_| [Press(ArrowRight), Rest(0.6), Ready, Rest(2.0), Page]));
+    steps
+}
+
 /// So many rows down on the title to the settings, through their pages, and back.
 fn settings(down: usize) -> Vec<Step> {
     let mut steps: Vec<_> = (0..down).flat_map(|_| [Press(ArrowDown), Rest(0.5)]).collect();
@@ -145,7 +159,7 @@ fn settings(down: usize) -> Vec<Step> {
 /// Every page of the hangar, and a few things changed on the way.
 fn hangar() -> Vec<Step> {
     let mut steps = vec![Ready, Rest(1.0)];
-    // Past the first flight, the fights and the missions.
+    // Past the first flight, the campaign and the fights.
     steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.4)]));
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
     // One of the finished mechs, a part for it, and a weapon out of one group, each also with all the numbers.
@@ -245,15 +259,23 @@ pub fn plugin(app: &mut App) {
                 }
                 steps
             }
+            None if options.won.is_some() => {
+                let (place, fight) = options.won.expect("just looked at");
+                let mut steps = vec![Ready, Go(place, fight), Begun, Rest(3.0), Win, Rest(8.0), Shot("ended")];
+                steps.extend([Press(Enter), Rest(0.7), Shot("won-early"), Rest(2.0), Shot("won"), Press(Enter)]);
+                steps.extend([Rest(0.8), Ready, Rest(2.0), Shot("after-it")]);
+                steps
+            }
+            None if options.campaign => campaign(),
             None if options.hangar => hangar(),
-            // Past the first flight, the fights, the missions and the hangar.
+            // Past the first flight, the campaign, the fights and the hangar.
             None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(4)).collect(),
             None => steps(),
         };
         let mut steps = if options.fights { fights() } else { steps }.into_iter();
         app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
             .add_systems(First, pace)
-            .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working));
+            .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working).before(crate::mission::again));
     }
 }
 
@@ -338,7 +360,12 @@ fn walk(
         }
         Some(Page) => {
             if !options.film {
-                save(screen(), format!("{}-{}.png", if menu.is_away() { "fight" } else { "deploy" }, sim.place().name()));
+                let name = match menu.page() {
+                    None => format!("fight-{}.png", sim.place().name()),
+                    Some(menu::Page::Mission) => format!("campaign-{}.png", menu.fight.name()),
+                    Some(_) => format!("deploy-{}.png", sim.place().name()),
+                };
+                save(screen(), name);
             }
             true
         }
@@ -356,6 +383,15 @@ fn walk(
                     let kind = EventKind::PropBroken { prop, at: what.solid.middle(), way: Vec3Fp::ZERO, cut: false };
                     happened.write(Happened(Event { mech: 0, kind }));
                 }
+            }
+            true
+        }
+        Some(Win) => {
+            let tick = sim.world.tick;
+            if let Some(mission) = &mut sim.world.mission {
+                (mission.outcome, mission.ended) = (Some(Outcome::Won), tick);
+            } else {
+                happened.write(Happened(Event { mech: 1, kind: EventKind::Withdrew { by: 0 } }));
             }
             true
         }

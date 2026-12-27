@@ -8,7 +8,7 @@ use crate::Draw;
 use crate::NAME;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings, Key};
-use crate::campaign::{self, Best, Mark};
+use crate::campaign::{self, Best, Campaign, Mark, MissionWon};
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
@@ -106,12 +106,16 @@ struct Slides(f32);
 #[derive(Component)]
 struct Marker;
 
+/// A line that is drawn from the left, so many seconds after the page came up.
+#[derive(Component)]
+struct Drawn(f32);
+
 /// A light that runs along while something is being got ready.
 #[derive(Component)]
 struct Runner;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (draw, light, strip::roll, cover).chain().in_set(Draw::Hud));
+    app.add_systems(Update, (draw, light, cross_out, strip::roll, cover).chain().in_set(Draw::Hud));
 }
 
 pub fn build(mut commands: Commands, pictures: Res<Pictures>) {
@@ -142,8 +146,10 @@ struct Shows {
     place: Place,
     fight: Fight,
     level: Level,
-    /// The best that was done in the mission that is picked.
-    best: Option<Best>,
+    /// How far the player is with the campaign, on the pages that say so.
+    board: Option<Board>,
+    /// What was just won.
+    won: Option<MissionWon>,
     target: Target,
     rival: Option<Ace>,
     /// Who is being fought, under a pause, and which of their mechs they have.
@@ -151,9 +157,44 @@ struct Shows {
     /// What is being fought, under a pause.
     now: Fight,
     designs: [String; 2],
+    /// What is written on the player's mech, if anything is.
+    own_name: Option<String>,
     settings: Vec<Reading>,
     /// The keys, which of a row's two is in use, whether it waits for another, and what came of that.
     keys: Option<(Bindings, usize, bool, String)>,
+}
+
+/// All that is on show of the campaign.
+#[derive(Clone, PartialEq)]
+struct Board {
+    /// The best that was done at each stop.
+    best: Vec<Option<Best>>,
+    /// Which stops aren't open yet, and what has to be won for that.
+    waits: Vec<Option<Fight>>,
+    /// In the order of [`campaign::LIST`].
+    crossed_out: Vec<bool>,
+    next: Option<Fight>,
+    over: bool,
+}
+
+impl Board {
+    fn new(campaign: &Campaign) -> Self {
+        Self {
+            best: campaign::route().map(|fight| campaign.best(fight)).collect(),
+            waits: campaign::route().map(|fight| campaign.waits_for(fight)).collect(),
+            crossed_out: campaign::LIST.iter().map(|(ace, _)| campaign.is_crossed_out(*ace)).collect(),
+            next: campaign.next(),
+            over: campaign.is_over(),
+        }
+    }
+
+    fn best(&self, fight: Fight) -> Option<Best> {
+        self.best[campaign::number(fight)?]
+    }
+
+    fn waits_for(&self, fight: Fight) -> Option<Fight> {
+        self.waits[campaign::number(fight)?]
+    }
 }
 
 impl Shows {
@@ -209,12 +250,14 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
-        best: if let Fight::Mission(kind) = menu.fight { knobs.campaign.best(kind) } else { None },
+        board: matches!(page, Page::Title | Page::Mission | Page::Won).then(|| Board::new(&knobs.campaign)),
+        won: menu.won.clone().filter(|_| page == Page::Won),
         target: menu.target,
         rival: menu.rival,
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
         now: knobs.sim.fight(),
         designs: designs.chosen.each_ref().map(|design| design.name.clone()),
+        own_name: designs.chosen[0].marks.name.clone().filter(|name| !name.trim().is_empty()),
         settings: match page {
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),
             _ => Vec::new(),
@@ -248,6 +291,7 @@ fn draw(
             Page::Keys => keys_page(page, letters, &shows),
             Page::Pause => pause(page, letters, &shows),
             Page::Flown => flown(page, letters, &shows),
+            Page::Won => won(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
         }
     });
@@ -264,6 +308,11 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         ];
         Gradient::from(LinearGradient::to_right(stops))
     };
+    // Under the list of names.
+    let right = || {
+        let stops = vec![ColorStop::percent(dark(0.8), 0.0), ColorStop::percent(dark(0.0), 40.0)];
+        Gradient::from(LinearGradient::to_left(stops))
+    };
     let up = |most: f32, until: f32| {
         let stops = vec![
             ColorStop::percent(dark(most), 0.0),
@@ -279,7 +328,9 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Settings => vec![left(0.95, 160.0)],
         Page::Keys => vec![left(0.95, 160.0)],
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
-        Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
+        Page::Won => vec![left(0.94, 72.0), right()],
+        Page::Mission => vec![left(0.88, 66.0), right(), up(0.92, 62.0)],
+        Page::Deploy | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
 
@@ -306,7 +357,7 @@ fn title(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 
 fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let name = match shows.now {
-        Fight::Mission(kind) => view::mission(kind).name,
+        Fight::Mission(_) | Fight::Hunt(_) => view::briefing(shows.now).name,
         _ => view::showing(shows.place).name,
     };
     let against = match shows.now {
@@ -319,6 +370,7 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Fight::Lesson => "First flight".into(),
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
+        Fight::Hunt(_) => "Hunt".into(),
     };
     page.spawn(column(10.0)).with_children(|top| {
         top.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
@@ -353,12 +405,19 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::FirstDuel => ("First duel", "One enemy, at its easiest, right here".into()),
         Row::SkipMove => ("Skip this move", "On to the next one".into()),
         Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
-        Row::Missions => ("Missions", "Set pieces, one mech against all that waits there".into()),
-        Row::Hangar if shows.page == Page::Mission => ("Hangar", format!("Your mech is the {own}. Tab or Y goes there too")),
+        Row::Campaign => ("Campaign", where_it_stands(shows)),
+        Row::Next => match shows.board.as_ref().and_then(|board| board.next) {
+            Some(next) => ("Next mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next))),
+            None => ("Campaign", "Every mission is won on hard. Fly any of them again".into()),
+        },
+        Row::Hangar if matches!(shows.page, Page::Mission | Page::Won) => {
+            ("Hangar", format!("Your mech is the {own}. Tab or Y goes there too"))
+        }
         Row::Hangar => ("Hangar", format!("Build the mechs: yours is the {own}, the bot's is the {rival}")),
         Row::Settings => ("Settings", "Sound, controls and picture".into()),
         Row::Quit => ("Quit", "Back to the desktop".into()),
         Row::Resume => ("Resume", "Go on where you stopped".into()),
+        Row::Restart if shows.page == Page::Won => ("Fly it again", "From the beginning, for the marks that are missing".into()),
         Row::Restart if shows.page == Page::Flown => ("Fly again", "All of it, from the beginning".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
@@ -374,6 +433,21 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             (name, format!("{about}. Enter or A changes it"))
         }
         Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) | Row::Key(_) => ("", String::new()),
+    }
+}
+
+/// How far the campaign is, in one line.
+fn where_it_stands(shows: &Shows) -> String {
+    let Some(board) = &shows.board else { return String::new() };
+    match board.next {
+        None => "Every mission is won on hard".into(),
+        Some(next) if board.over => {
+            format!("Every mission is won. Fly on, on hard: {} is next", view::briefing(next).name)
+        }
+        Some(next) if campaign::number(next) == Some(0) => {
+            "The war is over. Eight pilots won't stop, and you have the list with their names".into()
+        }
+        Some(next) => format!("{}. {} is next", campaign::heading(next), view::briefing(next).name),
     }
 }
 
@@ -417,7 +491,7 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
         Page::Pause if shows.now == Fight::Lesson => "Enter or A  pick        Esc or B  resume",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
-        Page::Flown => "Enter or A  pick        Esc or B  main menu",
+        Page::Flown | Page::Won => "Enter or A  pick        Esc or B  main menu",
         Page::Deploy | Page::Mission => {
             "Arrows, wheel, or mouse at a side  see more        Enter or A  pick        Start  launch at once        Esc or B  back"
         }
@@ -443,7 +517,8 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
             let row = index(Row::Place);
             for (choice, place) in Place::ALL.into_iter().enumerate() {
                 let card = &pictures.places[choice][1];
-                card_of(cards, letters, (row, choice), card, view::showing(place).name, 0.08 + choice as f32 * NEXT);
+                let after = 0.08 + choice as f32 * NEXT;
+                card_of(cards, letters, (row, choice), card, view::showing(place).name, End::Nothing, after);
             }
         });
         low.spawn(line()).with_children(|plates| {
@@ -455,7 +530,7 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
                     Fight::Practice => ("Practice", "It never attacks".into()),
                     Fight::Lesson => ("First flight", "Learn the moves".into()),
                     Fight::Roam => ("No enemy", "Free roam: look around".into()),
-                    Fight::Mission(kind) => ("Mission", view::mission(kind).name.into()),
+                    Fight::Mission(_) | Fight::Hunt(_) => ("Mission", view::briefing(fight).name.into()),
                 };
                 let (press, on) = (Press::Choice(row, choice), On::Choice(row, choice));
                 let part = Part::new(on, 0.16 + choice as f32 * NEXT);
@@ -486,44 +561,250 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
     });
 }
 
-/// What a mission is, and the way into it.
+/// The campaign: what the mission is that is picked, how it went so far, whose name it is about, and the way into it.
 fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pictures: &Pictures) {
-    let Fight::Mission(kind) = shows.fight else { return };
-    let told = view::mission(kind);
-    page.spawn(column(12.0)).with_children(|top| {
-        top.spawn((words("Mission", ORANGE, 0.0), letters.strong(26.0)));
-        top.spawn((words(told.name.to_uppercase(), BONE, 0.03), letters.name(118.0)));
-        let narrow = Node { max_width: px(600), ..default() };
-        top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
-        if let Some(best) = shows.best {
-            top.spawn((words(done(best, kind), ORANGE, 0.12), letters.plain(24.0)));
-        }
+    let (fight, Some(board)) = (shows.fight, &shows.board) else { return };
+    let Some(place) = campaign::number(fight) else { return };
+    let told = view::briefing(fight);
+    page.spawn(beside()).with_children(|top| {
+        top.spawn(column(10.0)).with_children(|top| {
+            let of = MissionKind::ALL.len();
+            let which = if place < of { format!("   {} of {of}", place + 1) } else { String::new() };
+            let act = if place < of { campaign::heading(fight) } else { "Hunt" };
+            top.spawn((words(format!("{act}{which}"), ORANGE, 0.0), letters.strong(26.0)));
+            top.spawn((words(told.name.to_uppercase(), BONE, 0.03), letters.name(104.0)));
+            let narrow = Node { max_width: px(720), ..default() };
+            top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
+            top.spawn(Node { height: px(4), ..default() });
+            match board.waits_for(fight) {
+                Some(first) => {
+                    let opens = format!("Opens once {} is won", view::briefing(first).name);
+                    top.spawn((words(opens, ORANGE, 0.12), letters.strong(24.0)));
+                }
+                None => marks(top, letters, fight, board.best(fight), &[], 0.12),
+            }
+        });
+        names(top, letters, shows, board, whose(fight), None);
     });
-    page.spawn(column(20.0)).with_children(|low| {
+    page.spawn(column(18.0)).with_children(|low| {
         Long::Missions.spawn(low, Node { width: percent(100), ..default() }, |cards| {
-            for (choice, kind) in campaign::order().enumerate() {
-                let picture = view::SHOWN.iter().position(|place| *place == kind.place()).expect("a test looks at all of them");
-                let after = 0.12 + choice as f32 * NEXT;
-                card_of(cards, letters, (0, choice), &pictures.places[picture][1], view::mission(kind).name, after);
+            for (choice, stop) in campaign::route().enumerate() {
+                let picture = view::SHOWN.iter().position(|place| Some(*place) == stop.place());
+                let picture = &pictures.places[picture.expect("a test looks at all of them")][1];
+                stop_of(cards, letters, choice, stop, picture, board);
             }
         });
         low.spawn(Node { column_gap: px(GAP), ..default() }).with_children(|plates| {
             let mech = Part::new(On::Row(1), 0.16).fill(PLATE, PLATE_LIT);
             plate(plates, letters, Press::Row(1), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
-            let go = Part::new(On::Row(2), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
-            plate(plates, letters, Press::Row(2), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
+            let (go, about) = match board.waits_for(fight) {
+                Some(_) => (Part::new(On::Row(2), 0.2).fill(PLATE, PLATE_LIT), "Not open yet"),
+                None => (Part::new(On::Row(2), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE), "From the beginning"),
+            };
+            plate(plates, letters, Press::Row(2), go, ["Launch", about], [BONE, Color::WHITE], 252.0);
             how_well(plates, letters, shows);
         });
         foot(low, letters, shows);
     });
 }
 
-/// What the player has done of a mission.
-fn done(best: Best, kind: MissionKind) -> String {
-    let (minutes, seconds) = (best.seconds / 60, best.seconds % 60);
-    let fast = if best.has(Mark::Fast, kind) { ", fast" } else { "" };
-    let unbeaten = if best.has(Mark::Unbeaten, kind) { ", without going down" } else { "" };
-    format!("Won on {} in {minutes}:{seconds:02}{fast}{unbeaten}", best.level.name())
+/// How a mission or a hunt went that was just won, and what comes after it.
+fn won(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let (Some(won), Some(board)) = (&shows.won, &shows.board) else { return };
+    let crossed = campaign::LIST.iter().find(|(_, by)| won.first && *by == won.fight.name()).map(|(ace, _)| *ace);
+    page.spawn(beside()).with_children(|top| {
+        top.spawn(column(12.0)).with_children(|top| {
+            let what = if matches!(won.fight, Fight::Hunt(_)) { "Hunt complete" } else { "Mission complete" };
+            top.spawn((words(what, ORANGE, 0.0), letters.strong(26.0)));
+            top.spawn((words(view::briefing(won.fight).name.to_uppercase(), BONE, 0.03), letters.name(118.0)));
+            let how = format!("On {} in {}", won.now.level.name(), clock(won.now.seconds));
+            top.spawn((words(how, BONE.with_alpha(0.86), 0.1), letters.plain(24.0)));
+            top.spawn(Node { height: px(14), ..default() });
+            marks(top, letters, won.fight, board.best(won.fight), &won.earned, 0.25);
+            if let Some(hunt) = campaign::HUNTS.iter().find(|hunt| won.first && hunt.opens_with(won.fight)) {
+                top.spawn(Node { height: px(8), ..default() });
+                let opens = format!("{} can be hunted now", hunt.name);
+                top.spawn((words(opens, ORANGE, 0.8), letters.strong(24.0)));
+            }
+        });
+        names(top, letters, shows, board, whose(won.fight), crossed);
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        rows(low, letters, shows, 0.5);
+        foot(low, letters, shows);
+    });
+}
+
+/// Something at the left of the screen, and something at the right.
+fn beside() -> Node {
+    Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() }
+}
+
+/// Whose name a mission or a hunt is about.
+fn whose(fight: Fight) -> Option<Ace> {
+    match fight {
+        Fight::Mission(kind) => Some(kind.ace()),
+        Fight::Hunt(ace) => Some(ace),
+        _ => None,
+    }
+}
+
+/// Minutes and seconds.
+fn clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// The three marks there are to earn, and which of them the player has. Those in `new` are from just now.
+fn marks(under: &mut ChildSpawnerCommands, letters: &Letters, fight: Fight, best: Option<Best>, new: &[Mark], after: f32) {
+    under.spawn(Node { column_gap: px(38), ..default() }).with_children(|line| {
+        for (at, mark) in Mark::ALL.into_iter().enumerate() {
+            let (name, about) = said_of(mark, fight, best);
+            let has = best.is_some_and(|best| best.has(mark, fight));
+            let after = after + at as f32 * if new.is_empty() { NEXT } else { 0.18 };
+            let node = Node { column_gap: px(12), align_items: AlignItems::FlexStart, ..default() };
+            line.spawn(node).with_children(|line| {
+                let color = if has { ORANGE } else { FAINT.with_alpha(0.5) };
+                let square =
+                    Node { width: px(16), height: px(16), margin: UiRect::top(px(8)), border: UiRect::all(px(2)), ..default() };
+                let fill = if has { ORANGE } else { NOTHING };
+                let part = Part::new(On::Never, after).fill(fill, fill).edge(color, color);
+                line.spawn((square, part, BackgroundColor(NOTHING), BorderColor::all(NOTHING)));
+                line.spawn(column(0.0)).with_children(|two| {
+                    let color = if has { BONE } else { FAINT };
+                    let name = if new.contains(&mark) { format!("{name}   new") } else { name.to_string() };
+                    let ink = if new.contains(&mark) { ORANGE } else { color };
+                    two.spawn((words(name.to_uppercase(), ink, after), letters.strong(24.0)));
+                    two.spawn((words(about, FAINT, after), letters.plain(19.0)));
+                });
+            });
+        }
+    });
+}
+
+/// What a mark is called, and how it is earned or was.
+fn said_of(mark: Mark, fight: Fight, best: Option<Best>) -> (&'static str, String) {
+    let within = clock(campaign::par(fight));
+    match (mark, best) {
+        (Mark::Won, None) => ("Win it", "On any level".into()),
+        (Mark::Won, Some(best)) => ("Won", format!("On {}", best.level.name())),
+        (Mark::Fast, None) => ("Fast", format!("Within {within}")),
+        (Mark::Fast, Some(best)) => ("Fast", format!("Within {within}. Your best is {}", clock(best.seconds))),
+        (Mark::Unbeaten, _) => ("Unbeaten", "Without going down once".into()),
+    }
+}
+
+/// The list: who hasn't stood down yet. `about` is whose name this page is about, and `new` who was crossed out just now.
+fn names(
+    beside: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    shows: &Shows,
+    board: &Board,
+    about: Option<Ace>,
+    new: Option<Ace>,
+) {
+    let node =
+        Node { width: px(270), flex_shrink: 0.0, padding: UiRect::left(px(20)), border: UiRect::left(px(2)), ..column(3.0) };
+    let edge = ORANGE.with_alpha(0.7);
+    let part = Part::new(On::Never, 0.1).edge(edge, edge);
+    beside.spawn((node, part, BorderColor::all(NOTHING))).with_children(|list| {
+        list.spawn((words("STAND DOWN", ORANGE, 0.1), letters.strong(21.0), LetterSpacing::Px(1.6)));
+        // The last name only comes onto it once all of the others are off.
+        let last = campaign::LIST.iter().zip(&board.crossed_out).any(|((ace, _), crossed)| *ace == Ace::Volans && *crossed);
+        let own = last.then(|| (None, shows.own_name.as_deref().unwrap_or("You"), false));
+        let all = campaign::LIST.iter().zip(&board.crossed_out).map(|((ace, _), crossed)| {
+            let name = billing(*ace).name;
+            (Some(*ace), name, *crossed)
+        });
+        for (at, (ace, name, crossed)) in all.chain(own).enumerate() {
+            let after = 0.14 + at as f32 * NEXT;
+            let lit = ace.is_none() || ace == about;
+            let ink = match (lit, crossed) {
+                (true, _) => BONE,
+                (false, true) => FAINT.with_alpha(0.42),
+                (false, false) => FAINT.with_alpha(0.7),
+            };
+            list.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|line| {
+                if lit {
+                    let node = Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-22),
+                        top: percent(16),
+                        width: px(6),
+                        height: percent(74),
+                        ..default()
+                    };
+                    let part = Part::new(On::Never, after).fill(ORANGE, ORANGE);
+                    line.spawn((node, part, BackgroundColor(NOTHING)));
+                }
+                line.spawn((words(name.to_uppercase(), ink, after), letters.strong(27.0), LetterSpacing::Px(0.6)));
+                if crossed {
+                    let node = Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-5),
+                        top: percent(52),
+                        width: px(0),
+                        height: px(3),
+                        ..default()
+                    };
+                    let color = if lit { ORANGE } else { ORANGE.with_alpha(0.62) };
+                    line.spawn((Drawn(if ace == new { 1.1 } else { after }), node, BackgroundColor(color)));
+                }
+            });
+        }
+    });
+}
+
+/// Draws the lines through the names.
+fn cross_out(menu: Res<Menu>, mut lines: Query<(&Drawn, &mut Node)>) {
+    for (Drawn(after), mut line) in &mut lines {
+        // A little further than the name is long, at both ends.
+        let width = percent(104.0 * come_in(menu.opened - after));
+        if line.width != width {
+            line.width = width;
+        }
+    }
+}
+
+/// One stop of the campaign, with its act over it.
+fn stop_of(
+    cards: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    choice: usize,
+    stop: Fight,
+    picture: &Handle<Image>,
+    board: &Board,
+) {
+    let after = 0.1 + choice as f32 * NEXT;
+    let heading = campaign::heading(stop);
+    let begins = choice == 0 || campaign::heading(campaign::numbered(choice - 1)) != heading;
+    let node = Node { width: px(CARD), flex_shrink: 0.0, flex_direction: FlexDirection::Column, ..default() };
+    cards.spawn(node).with_children(|stack| {
+        stack.spawn(Node { height: px(27), ..default() }).with_children(|over| {
+            if begins {
+                let whole = TextLayout::no_wrap();
+                over.spawn((words(heading, BONE.with_alpha(0.86), after), letters.strong(19.0), whole));
+            }
+        });
+        let name = match stop {
+            Fight::Mission(_) => format!("{}  {}", choice + 1, view::briefing(stop).name),
+            _ => view::briefing(stop).name.into(),
+        };
+        let has = Mark::ALL.map(|mark| board.best(stop).is_some_and(|best| best.has(mark, stop)));
+        let end = match board.waits_for(stop) {
+            Some(_) => End::Shut,
+            None => End::Marks(has),
+        };
+        card_of(stack, letters, (0, choice), picture, &name, end, after);
+    });
+}
+
+/// What is at the end of the line with a card's name.
+enum End {
+    Nothing,
+    /// A square for each mark, full for those that were earned.
+    Marks([bool; Mark::ALL.len()]),
+    /// It can't be picked yet.
+    Shut,
 }
 
 fn name_of_place(top: &mut ChildSpawnerCommands, letters: &Letters, shown: &view::Showing) {
@@ -541,6 +822,7 @@ fn card_of(
     (row, choice): (usize, usize),
     picture: &Handle<Image>,
     name: &str,
+    end: End,
     after: f32,
 ) {
     let part = Part::new(On::Choice(row, choice), after);
@@ -556,15 +838,38 @@ fn card_of(
         |card| {
             let image = ImageNode { image: picture.clone(), image_mode: NodeImageMode::Stretch, color: NOTHING, ..default() };
             let grey = Color::srgb(0.42, 0.42, 0.44);
-            card.spawn((image, Node { width: px(CARD - 6.0), height: px(138), ..default() }, part.ink(grey, Color::WHITE)));
+            let lit = if matches!(end, End::Shut) { grey } else { Color::WHITE };
             card.spawn((
-                Text::new(name.to_uppercase()),
-                letters.strong(23.0),
-                LetterSpacing::Px(0.6),
-                TextColor(NOTHING),
-                part.ink(FAINT, BONE),
-                Node { margin: UiRect::axes(px(12), px(6)), ..default() },
+                image,
+                Node { width: px(CARD - 6.0), height: px(138), ..default() },
+                part.ink(if matches!(end, End::Shut) { Color::srgb(0.16, 0.16, 0.18) } else { grey }, lit),
             ));
+            let line = Node {
+                margin: UiRect::axes(px(12), px(6)),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                ..default()
+            };
+            card.spawn(line).with_children(|line| {
+                let ink = || (TextColor(NOTHING), part.ink(FAINT, BONE));
+                line.spawn((Text::new(name.to_uppercase()), letters.strong(23.0), LetterSpacing::Px(0.6), ink()));
+                match end {
+                    End::Nothing => {}
+                    End::Shut => {
+                        line.spawn((Text::new("Not open yet"), letters.plain(17.0), ink()));
+                    }
+                    End::Marks(marks) => {
+                        line.spawn(Node { column_gap: px(5), ..default() }).with_children(|line| {
+                            for has in marks {
+                                let square = Node { width: px(10), height: px(10), border: UiRect::all(px(1.5)), ..default() };
+                                let (edge, fill) = if has { (ORANGE, ORANGE) } else { (FAINT.with_alpha(0.4), NOTHING) };
+                                let part = Part::new(On::Never, after).fill(fill, fill).edge(edge, edge);
+                                line.spawn((square, part, BackgroundColor(NOTHING), BorderColor::all(NOTHING)));
+                            }
+                        });
+                    }
+                }
+            });
         },
     );
 }
@@ -623,7 +928,7 @@ fn how_well(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows)
     let row = shows.rows().iter().position(|row| *row == Row::Level).expect("it has levels");
     let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
     let name = level(shows.level, shows.fight).0;
-    let about = if matches!(shows.fight, Fight::Mission(_)) { "How hard it is" } else { "How well they play" };
+    let about = if shows.page == Page::Mission { "How hard it is" } else { "How well they play" };
     plate(plates, letters, Press::Row(row), part, [name, about], [FAINT, BONE], 176.0);
 }
 
@@ -816,7 +1121,10 @@ fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, nam
 fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let shown = view::showing(shows.place);
     let (name, about) = match shows.fight {
-        Fight::Mission(kind) => (view::mission(kind).name, view::mission(kind).about),
+        Fight::Mission(_) | Fight::Hunt(_) => {
+            let told = view::briefing(shows.fight);
+            (told.name, told.about)
+        }
         _ => (shown.name, shown.about),
     };
     page.spawn(Node::default());
@@ -883,7 +1191,7 @@ fn light(
         On::Row(row) => menu.row == row,
         On::Choice(row, choice) => match menu.rows().get(row) {
             Some(Row::Place) => menu.place.index() == choice,
-            Some(Row::Mission) => menu.fight == Fight::Mission(campaign::numbered(choice)),
+            Some(Row::Mission) => menu.fight == campaign::numbered(choice),
             Some(Row::Rival) => menu.rival == RIVALS[choice],
             Some(Row::Key(_)) => menu.row == row && menu.slot == choice,
             Some(Row::Enemy) => menu.fight == Fight::ALL[choice],
@@ -1010,18 +1318,22 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
-            best: None,
+            board: Some(Board::new(&Campaign::default())),
+            won: None,
             target: Target::Moves,
             rival: None,
             against: None,
             now: Fight::Duel,
             designs: ["Kestrel".into(), "Juggernaut".into()],
+            own_name: None,
             settings: Vec::new(),
             keys: None,
         };
         let mission = Fight::Mission(MissionKind::Landfall);
         let paused = [Fight::Duel, Fight::Practice, Fight::Lesson, mission].map(|fight| (Page::Pause, fight));
-        for (page, fight) in paused.into_iter().chain([(Page::Title, Fight::Duel), (Page::Flown, Fight::Lesson)]) {
+        for (page, fight) in
+            paused.into_iter().chain([(Page::Title, Fight::Duel), (Page::Flown, Fight::Lesson), (Page::Won, mission)])
+        {
             for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");

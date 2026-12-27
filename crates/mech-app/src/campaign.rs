@@ -6,9 +6,9 @@
 use crate::Options;
 use crate::design::GARAGE;
 use crate::mission;
-use crate::sim::{Fight, Sim, step};
+use crate::sim::{Fight, Happened, PLAYER, Sim, step};
 use bevy::prelude::*;
-use mech_sim::{Level, MissionKind, Outcome, TICKS_PER_SECOND};
+use mech_sim::{Ace, EventKind, Level, MissionKind, Outcome, Place, TICKS_PER_SECOND};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -22,26 +22,123 @@ pub const ACTS: [&[MissionKind]; 3] = [
     &[MissionKind::Perigee],
 ];
 
-/// All of them, one after the other.
+/// What each act is about, in the order of [`ACTS`].
+const TITLES: [&str; ACTS.len()] = ["Act 1: the ground", "Act 2: the way up", "Act 3: the last weapon"];
+
+/// A fight that nobody has to win: one of the eight in the last and strongest of their mechs, somewhere by themselves.
+pub struct Hunt {
+    pub ace: Ace,
+    pub place: Place,
+    /// The mission that has to be won first, by its [`MissionKind::name`].
+    after: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Seconds that a good fight takes: a guess.
+    par: u32,
+}
+
+pub const HUNTS: [Hunt; 4] = [
+    Hunt {
+        ace: Ace::Hush,
+        place: Place::Glacier,
+        after: "landfall",
+        name: "Hush",
+        about: "One name on the list has never been seen. Somebody hangs out a lamp on the glacier at night, and whoever walks up to it doesn't come back. The lamp is never where Hush is.",
+        par: 120,
+    },
+    Hunt {
+        ace: Ace::Patience,
+        place: Place::FrozenSea,
+        after: "aftershock",
+        name: "Old Patience",
+        about: "Stood down, and out on the ice to wait for you, in no hurry at all. The coil on that back winds up one colossal beam. Once it glows all the way round, be somewhere else.",
+        par: 120,
+    },
+    Hunt {
+        ace: Ace::Merrin,
+        place: Place::Refinery,
+        after: "liftoff",
+        name: "Merrin Gale",
+        about: "Merrin came down once and didn't like it. This time you go up, over the storms, against a mech that has never set foot on anything. Get out from under it.",
+        par: 120,
+    },
+    Hunt {
+        ace: Ace::Penitent,
+        place: Place::Forge,
+        after: "blowout",
+        name: "Penitent",
+        about: "Penitent asks for one more fight, where they make iron and nobody has to watch. Folded hands until half of the armor is gone, and then the sword.",
+        par: 120,
+    },
+];
+
+impl Hunt {
+    /// Whether this is what has to be won first.
+    pub fn opens_with(&self, fight: Fight) -> bool {
+        fight.name() == self.after
+    }
+}
+
+/// The hunt for this one, if there is one.
+pub fn hunt(ace: Ace) -> Option<&'static Hunt> {
+    HUNTS.iter().find(|hunt| hunt.ace == ace)
+}
+
+/// The eight who don't stand down, in the order they are crossed out in, and what has to be won for that, by [`Fight::name`].
+pub const LIST: [(Ace, &str); Ace::ALL.len()] = [
+    (Ace::Patience, "aftershock"),
+    (Ace::Merrin, "liftoff"),
+    (Ace::Penitent, "blowout"),
+    (Ace::Anneke, "breakaway"),
+    (Ace::Odile, "umbra"),
+    (Ace::Marrow, "rearguard"),
+    (Ace::Volans, "last-light"),
+    (Ace::Hush, "hunt-hush"),
+];
+
+/// All of the missions, one after the other.
 pub fn order() -> impl Iterator<Item = MissionKind> {
     ACTS.into_iter().flatten().copied()
 }
 
-/// Where it stands among them.
-pub fn number(kind: MissionKind) -> usize {
-    order().position(|other| other == kind).expect("a test looks for all of them")
+/// How many stops there are on the campaign's page.
+pub const STOPS: usize = MissionKind::ALL.len() + HUNTS.len();
+
+/// Everything on the campaign's page: the missions in their order, and then the hunts.
+pub fn route() -> impl Iterator<Item = Fight> {
+    order().map(Fight::Mission).chain(HUNTS.iter().map(|hunt| Fight::Hunt(hunt.ace)))
+}
+
+/// Where it stands there, if it does.
+pub fn number(fight: Fight) -> Option<usize> {
+    route().position(|other| other == fight)
 }
 
 /// Which one stands there.
-pub fn numbered(number: usize) -> MissionKind {
-    order().nth(number).expect("no more than there are")
+pub fn numbered(number: usize) -> Fight {
+    route().nth(number).expect("no more than there are")
+}
+
+/// What stands over one of them: which act it is in.
+pub fn heading(fight: Fight) -> &'static str {
+    let within = |act: &&[MissionKind]| matches!(fight, Fight::Mission(kind) if act.contains(&kind));
+    ACTS.iter().position(within).map_or("Hunts", |act| TITLES[act])
+}
+
+/// Seconds that a good flight takes.
+pub fn par(fight: Fight) -> u32 {
+    match fight {
+        Fight::Mission(kind) => mission::par(kind),
+        Fight::Hunt(ace) => hunt(ace).map_or(0, |hunt| hunt.par),
+        _ => 0,
+    }
 }
 
 /// What there is to come back for in a mission that is won already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Won,
-    /// Within [`mission::par`].
+    /// Within [`par`].
     Fast,
     /// Without going on from the last goal.
     Unbeaten,
@@ -51,7 +148,7 @@ impl Mark {
     pub const ALL: [Self; 3] = [Self::Won, Self::Fast, Self::Unbeaten];
 }
 
-/// The best that was done in one mission. The marks don't have to be from the same time.
+/// The best that was done in a mission or a hunt. The marks don't have to be from the same time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Best {
     /// The highest level it was won on.
@@ -62,10 +159,10 @@ pub struct Best {
 }
 
 impl Best {
-    pub fn has(&self, mark: Mark, kind: MissionKind) -> bool {
+    pub fn has(&self, mark: Mark, fight: Fight) -> bool {
         match mark {
             Mark::Won => true,
-            Mark::Fast => self.seconds <= mission::par(kind),
+            Mark::Fast => self.seconds <= par(fight),
             Mark::Unbeaten => self.unbeaten,
         }
     }
@@ -76,10 +173,10 @@ impl Best {
     }
 }
 
-/// A mission was won, once for each time that happens. Whatever comes of that goes by this and not by the fight.
+/// A mission or a hunt was won, once for each time that happens. Whatever comes of that goes by this and not by the fight.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct MissionWon {
-    pub kind: MissionKind,
+    pub fight: Fight,
     /// How it went this time.
     pub now: Best,
     /// Whether it was never won before.
@@ -90,10 +187,12 @@ pub struct MissionWon {
 
 #[derive(Resource, Default)]
 pub struct Campaign {
-    /// By [`MissionKind::name`]. Whatever else stands in the file stays there.
+    /// By [`Fight::name`]. Whatever else stands in the file stays there.
     kept: toml::Table,
     /// Where it is kept, if it is.
     file: Option<PathBuf>,
+    /// What was just won, for as long as the fight that it was won in is still there.
+    won: Option<MissionWon>,
 }
 
 impl Campaign {
@@ -105,7 +204,7 @@ impl Campaign {
             Err(why) => Err(why.to_string()),
         };
         match read {
-            Ok(kept) => Self { kept, file: Some(file) },
+            Ok(kept) => Self { kept, file: Some(file), won: None },
             Err(why) => {
                 // Whatever is in there is worth more than what comes now.
                 warn!("{}: {why}. The campaign is not kept until it is mended or gone", file.display());
@@ -118,13 +217,30 @@ impl Campaign {
     #[cfg(test)]
     pub fn with(kind: MissionKind) -> Self {
         let mut campaign = Self::default();
-        campaign.win(kind, Best { level: Level::Normal, seconds: 100, unbeaten: true });
+        campaign.win(Fight::Mission(kind), Best { level: Level::Normal, seconds: 100, unbeaten: true });
+        campaign
+    }
+
+    /// As if this had just been won.
+    #[cfg(test)]
+    pub fn tell(&mut self, fight: Fight) {
+        let now = Best { level: Level::Normal, seconds: 100, unbeaten: true };
+        self.won = Some(MissionWon { fight, now, first: true, earned: Mark::ALL.to_vec() });
+    }
+
+    /// One in which everything before this was won, to show what that looks like.
+    fn up_to(next: Fight) -> Self {
+        let mut campaign = Self::default();
+        for (at, fight) in route().take_while(|fight| *fight != next).enumerate() {
+            let seconds = par(fight) + 40 - 30 * (at as u32 % 3);
+            campaign.win(fight, Best { level: Level::ALL[at % 3], seconds, unbeaten: at % 2 == 0 });
+        }
         campaign
     }
 
     /// The best that was done in it, if it was ever won.
-    pub fn best(&self, kind: MissionKind) -> Option<Best> {
-        let table = self.kept.get(kind.name())?.as_table()?;
+    pub fn best(&self, fight: Fight) -> Option<Best> {
+        let table = self.kept.get(fight.name())?.as_table()?;
         Some(Best {
             level: table.get("level").and_then(|level| level.as_str()).and_then(Level::named).unwrap_or(Level::Easy),
             seconds: table.get("seconds").and_then(|time| time.as_integer()).and_then(|time| time.try_into().ok())?,
@@ -132,18 +248,44 @@ impl Campaign {
         })
     }
 
-    /// The first that was never won, or none once all of them were.
-    pub fn next(&self) -> Option<MissionKind> {
-        order().find(|kind| self.best(*kind).is_none())
+    /// The first mission that was never won. Once all of them were, the first that wasn't won on hard, and then none.
+    pub fn next(&self) -> Option<Fight> {
+        let first = |wanted: Level| {
+            let short = |fight: &Fight| self.best(*fight).is_none_or(|best| (best.level as u8) < wanted as u8);
+            order().map(Fight::Mission).find(short)
+        };
+        first(Level::Easy).or_else(|| first(Level::Hard))
+    }
+
+    /// Whether the last mission was reached and every one was won. From then on the player flies on, on hard.
+    pub fn is_over(&self) -> bool {
+        order().all(|kind| self.best(Fight::Mission(kind)).is_some())
+    }
+
+    /// What has to be won before this one opens, if anything does. Missions are always open.
+    pub fn waits_for(&self, fight: Fight) -> Option<Fight> {
+        let Fight::Hunt(ace) = fight else { return None };
+        let first = Fight::Mission(MissionKind::named(hunt(ace)?.after)?);
+        self.best(first).is_none().then_some(first)
+    }
+
+    /// Whether this name is crossed out.
+    pub fn is_crossed_out(&self, ace: Ace) -> bool {
+        LIST.iter().any(|(other, by)| *other == ace && self.kept.get(*by).is_some_and(toml::Value::is_table))
+    }
+
+    /// What was won in the fight that is still there.
+    pub fn just_won(&self) -> Option<&MissionWon> {
+        self.won.as_ref()
     }
 
     /// Adds this to what was done before, and says what is new.
-    fn win(&mut self, kind: MissionKind, now: Best) -> MissionWon {
-        let before = self.best(kind);
+    fn win(&mut self, fight: Fight, now: Best) -> MissionWon {
+        let before = self.best(fight);
         let best = before.map_or(now, |before| before.and(now));
-        let had = |mark: &Mark| before.is_some_and(|before| before.has(*mark, kind));
-        let earned = Mark::ALL.into_iter().filter(|mark| best.has(*mark, kind) && !had(mark)).collect();
-        let entry = self.kept.entry(kind.name()).or_insert_with(|| toml::Table::new().into());
+        let had = |mark: &Mark| before.is_some_and(|before| before.has(*mark, fight));
+        let earned = Mark::ALL.into_iter().filter(|mark| best.has(*mark, fight) && !had(mark)).collect();
+        let entry = self.kept.entry(fight.name()).or_insert_with(|| toml::Table::new().into());
         if !entry.is_table() {
             *entry = toml::Table::new().into();
         }
@@ -153,7 +295,7 @@ impl Campaign {
             table.insert("unbeaten".into(), best.unbeaten.into());
         }
         self.save();
-        MissionWon { kind, now, first: before.is_none(), earned }
+        MissionWon { fight, now, first: before.is_none(), earned }
     }
 
     fn save(&self) {
@@ -170,21 +312,80 @@ impl Campaign {
     }
 }
 
+/// Seconds from the end of a hunt to the page about it: about as long as they can be seen getting away.
+const GETS_AWAY: u32 = 4;
+
+/// How a hunt is going.
+#[derive(Default)]
+struct Trail {
+    /// How often the player went down.
+    downs: u32,
+    /// The tick in which it was won.
+    won: Option<u32>,
+}
+
 pub fn plugin(app: &mut App) {
-    let as_new = app.world().resource::<Options>().as_new();
-    let campaign = if as_new { Campaign::default() } else { Campaign::kept_in(GARAGE.as_ref()) };
-    app.insert_resource(campaign).add_message::<MissionWon>().add_systems(FixedUpdate, count.after(step));
+    let options = app.world().resource::<Options>();
+    let campaign = match (options.as_new(), options.tour.is_some()) {
+        (false, _) => Campaign::kept_in(GARAGE.as_ref()),
+        (true, true) => Campaign::up_to(options.won.map_or(numbered(3), |(_, fight)| fight)),
+        (true, false) => Campaign::default(),
+    };
+    app.insert_resource(campaign).add_message::<MissionWon>().add_systems(FixedUpdate, (count, follow).chain().after(step));
 }
 
 /// Notices the tick in which a mission is won.
 fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
     let mission = sim.world.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won));
-    if let (Some(mission), false, Fight::Mission(kind)) = (mission, *was, sim.fight()) {
+    if let (Some(mission), false) = (mission, *was) {
         let (again, lost) = sim.went_on();
         let seconds = (mission.ended + lost).div_ceil(TICKS_PER_SECOND as u32);
-        won.write(campaign.win(kind, Best { level: mission.level, seconds, unbeaten: again == 0 }));
+        let told = campaign.win(sim.fight(), Best { level: mission.level, seconds, unbeaten: again == 0 });
+        campaign.won = Some(told.clone());
+        won.write(told);
+    }
+    if mission.is_none() && campaign.won.is_some() && !matches!(sim.fight(), Fight::Hunt(_)) {
+        campaign.won = None;
     }
     *was = mission.is_some();
+}
+
+/// Notices when a hunt is won, and says so once whoever was hunted is out of sight.
+fn follow(
+    sim: Res<Sim>,
+    mut happened: MessageReader<Happened>,
+    mut campaign: ResMut<Campaign>,
+    mut won: MessageWriter<MissionWon>,
+    mut trail: Local<Trail>,
+) {
+    let events = happened.read().map(|Happened(event)| *event);
+    let Fight::Hunt(_) = sim.fight() else {
+        events.for_each(drop);
+        *trail = Trail::default();
+        return;
+    };
+    let now = sim.world.tick;
+    if now <= 1 {
+        // From the beginning, or once more.
+        *trail = Trail::default();
+        if campaign.won.is_some() {
+            campaign.won = None;
+        }
+    }
+    for event in events {
+        match event.kind {
+            EventKind::Withdrew { .. } if trail.won.is_none() => trail.won = Some(now),
+            EventKind::Destroyed { .. } if event.mech == PLAYER && trail.won.is_none() => trail.downs += 1,
+            _ => {}
+        }
+    }
+    let Some(at) = trail.won.filter(|at| campaign.won.is_none() && now >= at + GETS_AWAY * TICKS_PER_SECOND as u32) else {
+        return;
+    };
+    let seconds = at.div_ceil(TICKS_PER_SECOND as u32);
+    let told = campaign.win(sim.fight(), Best { level: sim.level(), seconds, unbeaten: trail.downs == 0 });
+    campaign.won = Some(told.clone());
+    won.write(told);
 }
 
 #[cfg(test)]
@@ -192,6 +393,7 @@ mod tests {
     use super::*;
 
     const KIND: MissionKind = MissionKind::Landfall;
+    const FIGHT: Fight = Fight::Mission(KIND);
 
     fn best(level: Level, seconds: u32, unbeaten: bool) -> Best {
         Best { level, seconds, unbeaten }
@@ -207,33 +409,91 @@ mod tests {
     fn the_best_of_every_win_is_kept_and_only_what_is_new_is_earned() {
         let folder = std::env::temp_dir().join(format!("ferrum-volans-{}-campaign", std::process::id()));
         let mut campaign = Campaign::kept_in(&folder);
-        assert_eq!((campaign.best(KIND), campaign.next()), (None, order().next()));
+        assert_eq!((campaign.best(FIGHT), campaign.next()), (None, order().map(Fight::Mission).next()));
 
-        let slow = mission::par(KIND) + 20;
-        let won = campaign.win(KIND, best(Level::Normal, slow, false));
+        let slow = par(FIGHT) + 20;
+        let won = campaign.win(FIGHT, best(Level::Normal, slow, false));
         assert!(won.first && won.earned == [Mark::Won]);
-        assert_eq!(campaign.next(), order().nth(1));
+        assert_eq!(campaign.next(), order().map(Fight::Mission).nth(1));
         // Better at one thing, and worse at another.
-        let won = campaign.win(KIND, best(Level::Easy, slow - 20, true));
+        let won = campaign.win(FIGHT, best(Level::Easy, slow - 20, true));
         assert!(!won.first && won.earned == [Mark::Fast, Mark::Unbeaten]);
         assert_eq!(won.now.level, Level::Easy);
-        assert!(campaign.win(KIND, best(Level::Hard, slow, false)).earned.is_empty());
+        assert!(campaign.win(FIGHT, best(Level::Hard, slow, false)).earned.is_empty());
 
         let mut read = Campaign::kept_in(&folder);
-        assert_eq!(read.best(KIND), Some(best(Level::Hard, slow - 20, true)));
+        assert_eq!(read.best(FIGHT), Some(best(Level::Hard, slow - 20, true)));
         // What somebody else keeps in there isn't lost with the next win.
         read.kept.insert("story".into(), "told".into());
         for kind in order() {
-            read.win(kind, best(Level::Easy, 900, false));
+            assert!(!read.is_over());
+            read.win(Fight::Mission(kind), best(Level::Easy, 900, false));
         }
         let read = Campaign::kept_in(&folder);
-        assert_eq!((read.next(), read.kept["story"].as_str()), (None, Some("told")));
+        assert_eq!((read.is_over(), read.kept["story"].as_str()), (true, Some("told")));
+        // From then on it is about winning them on hard, and this one was.
+        assert_ne!(read.next(), Some(FIGHT));
+        assert!(read.next().is_some());
 
         // What can't be read is left alone.
         std::fs::write(folder.join(FILE), "landfall = ").unwrap();
-        Campaign::kept_in(&folder).win(KIND, best(Level::Easy, 900, false));
+        Campaign::kept_in(&folder).win(FIGHT, best(Level::Easy, 900, false));
         assert_eq!(std::fs::read_to_string(folder.join(FILE)).unwrap(), "landfall = ");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_hunt_opens_with_its_mission_and_crosses_out_a_name() {
+        let mut campaign = Campaign::default();
+        for hunt in &HUNTS {
+            let fight = Fight::Hunt(hunt.ace);
+            assert_eq!(super::hunt(hunt.ace).map(|hunt| hunt.name), Some(crate::aces::billing(hunt.ace).name));
+            assert!(fight.fits(hunt.place) && Fight::at(fight.name()) == Some((hunt.place, fight)));
+            let first = campaign.waits_for(fight).expect("closed at first");
+            assert!(campaign.waits_for(first).is_none(), "a mission never is");
+            campaign.win(first, best(Level::Easy, 100, false));
+            assert_eq!(campaign.waits_for(fight), None);
+        }
+        assert!(campaign.is_crossed_out(Ace::Patience) && !campaign.is_crossed_out(Ace::Hush));
+        campaign.win(Fight::Hunt(Ace::Hush), best(Level::Easy, 100, false));
+        assert!(campaign.is_crossed_out(Ace::Hush));
+        assert!(Ace::ALL.into_iter().all(|ace| LIST.iter().any(|(other, _)| *other == ace)));
+        assert_eq!(route().count(), STOPS);
+        assert!((0..STOPS).all(|at| number(numbered(at)) == Some(at)));
+        assert_eq!((heading(FIGHT), heading(Fight::Hunt(Ace::Hush))), (TITLES[0], "Hunts"));
+    }
+
+    #[test]
+    fn a_hunt_is_won_once_they_got_away_and_only_a_restart_takes_that_back() {
+        let ace = Ace::Penitent;
+        let mut app = App::new();
+        let sim = Sim::new(hunt(ace).unwrap().place, Fight::Hunt(ace), default(), &[default(); 2]);
+        app.insert_resource(sim.at(Level::Normal).against(Some(ace), 7))
+            .init_resource::<Campaign>()
+            .add_message::<MissionWon>()
+            .add_message::<Happened>()
+            .add_systems(Update, follow);
+        let forms = crate::aces::mechs(ace);
+        let last = forms.last().unwrap().loadout;
+        assert_eq!(app.world().resource::<Sim>().world.mechs[1].loadout, last, "always the last of theirs");
+        let at = |app: &mut App, tick: u32, event: Option<(usize, EventKind)>| {
+            app.world_mut().resource_mut::<Sim>().world.tick = tick;
+            if let Some((mech, kind)) = event {
+                app.world_mut().write_message(Happened(mech_sim::Event { mech, kind }));
+            }
+            app.update();
+            app.world().resource::<Campaign>().just_won().cloned()
+        };
+        assert_eq!(at(&mut app, 1, None), None);
+        assert_eq!(at(&mut app, 300, Some((PLAYER, EventKind::Destroyed { by: 1 }))), None);
+        assert_eq!(at(&mut app, 1_200, Some((1, EventKind::Withdrew { by: PLAYER }))), None, "they can still be seen");
+        assert_eq!(at(&mut app, 1_300, None), None);
+        let won = at(&mut app, 1_500, None).unwrap();
+        assert_eq!((won.fight, won.now, won.first), (Fight::Hunt(ace), best(Level::Normal, 20, false), true));
+        assert_eq!(at(&mut app, 1_501, None), Some(won), "told, and not won once more");
+        app.world_mut().resource_mut::<Sim>().restart();
+        assert_eq!(app.world().resource::<Sim>().world.mechs[1].loadout, last);
+        assert_eq!(at(&mut app, 1, None), None);
     }
 
     #[test]
@@ -255,6 +515,7 @@ mod tests {
         let won = told(&mut app);
         assert_eq!((won.len(), won[0].now), (1, best(Level::Normal, 10, true)));
         assert!(told(&mut app).is_empty(), "only once");
+        assert_eq!(app.world().resource::<Campaign>().just_won(), Some(&won[0]));
 
         // Once more, lost after 20 s and gone on with from 5 s.
         let mut sim = app.world_mut().resource_mut::<Sim>();
@@ -270,5 +531,6 @@ mod tests {
         assert_eq!(told(&mut app)[0].now, best(Level::Normal, 25, false));
         app.world_mut().resource_mut::<Sim>().restart();
         assert_eq!(app.world().resource::<Sim>().went_on(), (0, 0));
+        assert!(told(&mut app).is_empty() && app.world().resource::<Campaign>().just_won().is_none());
     }
 }

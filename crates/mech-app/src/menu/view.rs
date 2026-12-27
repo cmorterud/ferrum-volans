@@ -5,9 +5,10 @@
 use super::{Menu, Page};
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::campaign;
 use crate::editor::{self, Stage};
 use crate::scene::Sky;
-use crate::sim::{Sim, vec3};
+use crate::sim::{Fight, Sim, vec3};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use mech_sim::{MissionKind, Place};
@@ -183,7 +184,22 @@ pub struct Briefing {
     pub about: &'static str,
 }
 
-pub fn mission(kind: MissionKind) -> Briefing {
+/// The same for whatever is on the campaign's page.
+///
+/// # Panics
+/// If it is a fight whose place is to be picked.
+pub fn briefing(fight: Fight) -> Briefing {
+    match fight {
+        Fight::Mission(kind) => mission(kind),
+        Fight::Hunt(ace) => {
+            let hunt = campaign::hunt(ace).expect("only those that are on the page are hunted");
+            Briefing { name: hunt.name, about: hunt.about }
+        }
+        _ => unreachable!("not a part of the campaign"),
+    }
+}
+
+fn mission(kind: MissionKind) -> Briefing {
     match kind {
         MissionKind::Landfall => Briefing {
             name: "Landfall",

@@ -134,6 +134,10 @@ pub struct Options {
     pub fights: bool,
     /// With `tour`, shows the way to this fight and how it begins.
     pub flight: Option<(mech_sim::Place, sim::Fight)>,
+    /// Which fight the tour wins, to show what comes after that.
+    pub won: Option<(mech_sim::Place, sim::Fight)>,
+    /// The tour only goes through the campaign's page.
+    pub campaign: bool,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
     /// What there is to practice on, on a practice range.
@@ -197,7 +201,7 @@ fn usage() -> String {
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -285,6 +289,16 @@ impl Options {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
                     options.flight =
                         Some(fight.ok_or("--flight needs a mission or an arena, or an arena with -battle after its name")?);
+                }
+                "--campaign" => options.campaign = true,
+                "--won" => {
+                    let fight = args.next().and_then(|name| sim::Fight::at(&name)).filter(|(_, fight)| fight.place().is_some());
+                    options.won = Some(fight.ok_or("--won needs a mission, or a hunt such as hunt-hush")?);
+                }
+                "--hunt" => {
+                    let hunt = args.next().and_then(|name| sim::Fight::at(&format!("hunt-{name}")));
+                    let (place, fight) = hunt.ok_or("--hunt needs one of: hush, patience, merrin, penitent")?;
+                    (options.fight, options.arena) = (fight, place);
                 }
                 "--set" => {
                     let set = args.next().unwrap_or_default();

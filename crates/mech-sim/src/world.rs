@@ -626,6 +626,8 @@ impl World {
             } else if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
                 mech.hang(input, &self.rigs[index].body);
+            } else if let Some(rip) = self.ruins.rips.iter_mut().find(|rip| usize::from(rip.by) == index && mech.alive()) {
+                mech.rip_along(rip, input, &self.rigs[index].body);
             } else if mech.alive() {
                 self.arena
                     .vents
@@ -706,6 +708,7 @@ impl World {
         self.go_to_pieces();
         self.fire_guns();
         let presses = Presses { switches, gates, cores, blades, reprisals };
+        self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
         self.judge();
         self.restock();

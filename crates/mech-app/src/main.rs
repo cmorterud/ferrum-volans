@@ -73,6 +73,7 @@ mod quills;
 mod record;
 mod rehearse;
 mod resolution;
+mod rip;
 mod roam;
 mod ruins;
 mod scene;
@@ -417,6 +418,7 @@ fn main() {
             (
                 combat::plugin,
                 firebrand::plugin,
+                rip::plugin,
                 greatsword::plugin,
                 tempest::plugin,
                 cuts::plugin,

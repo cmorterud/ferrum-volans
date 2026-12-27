@@ -77,7 +77,7 @@ const LIFTS: Vec2 = Vec2::new(30.0, 20.0);
 pub struct ChaseCamera;
 
 #[derive(Resource, Default)]
-struct Chase {
+pub struct Chase {
     /// How far the mech has pulled away from where the camera thinks it is.
     lag: Vec3,
     /// How far it has been pulled away for a while, which the camera starts to make up for.
@@ -147,7 +147,7 @@ pub fn draws_depth_first(card: &RenderAdapterInfo) -> bool {
     !Backends::from(card.backend).contains(Backends::METAL)
 }
 
-fn follow(
+pub fn follow(
     time: Res<Time>,
     view: Res<ViewTuning>,
     controls: Res<Controls>,

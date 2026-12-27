@@ -3,9 +3,12 @@
 //! Each is one or more of the arena's blocks, a [`Landmark`]. Whatever a full mech fires into any part of it wears it down.
 //! Half way there it cracks and leans the way it was hit, and in the end it goes that way: away from whoever shot, and so
 //! onto somebody who hides behind it. It bends a little toward an enemy who is nearly in its way, and never falls into something
-//! that would hold it up. A blade fells it with one stroke, and so does somebody who is driven through it. From then on
+//! that would hold it up. Two hammers fell it with one stroke, and so does somebody who is driven through it. From then on
 //! nothing stops shots or mechs where it stood, whoever is in its way on the way down is crushed, and what is left of it lies there
 //! for the rest of the fight, as something to hide behind.
+//!
+//! A blade cuts it in two where it strikes. What is over the cut slides off and goes down in the same way, and what is under it
+//! stands there from then on.
 //!
 //! Elsewhere, holes in walls are in `holes.rs` and what those bring down is in `collapse.rs`. All of this is behind `topple_on`
 //! in the [`Tuning`](crate::Tuning).
@@ -25,6 +28,10 @@ const CRUSHED: Fp = fp_int(14);
 const RIGHT_ANGLE: i64 = 0x4000;
 /// How much of its thickness still stands out of the ground once it lies there.
 pub const STANDS_OUT: Fp = Fp::lit("0.6");
+/// How much of a tower at least stands under a cut and comes down from over it, and how far that slides before it goes over.
+const STUMP: Fp = fp_int(12);
+const TOP: Fp = fp_int(18);
+const SLIDES: Fp = fp_int(7);
 /// Ticks before it lands in which getting out from under it was close.
 const CLOSE: u16 = 40;
 
@@ -44,6 +51,8 @@ pub struct Landmark {
     pub blocks: Vec<Solid>,
     pub fate: Fate,
     pub ice: bool,
+    /// How far it slides before it goes over: only what was cut off does.
+    pub slides: Fp,
 }
 
 /// What has become of one of them.
@@ -55,6 +64,8 @@ pub struct Wear {
     pub footing: Footing,
     /// The height that it lies at, once it has fallen.
     pub low: Fp,
+    /// Where a blade went through it. A tower stands up to there, and a bridge breaks in two there.
+    pub cut: Option<Vec3Fp>,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -155,11 +166,38 @@ impl Landmark {
         self.blocks.iter().map(|block| block.max.y).max().unwrap_or_default() - self.foot()
     }
 
+    /// What comes down of it: all, or what is over the cut.
+    pub fn loose(&self, wear: &Wear) -> Self {
+        match wear.cut {
+            Some(cut) if self.fate == Fate::Topples => self.over(cut.y),
+            _ => self.clone(),
+        }
+    }
+
+    /// What there is of it over this height.
+    fn over(&self, height: Fp) -> Self {
+        let over = self.blocks.iter().filter(|block| block.max.y > height);
+        let blocks = over.map(|block| Solid { min: Vec3Fp { y: block.min.y.max(height), ..block.min }, ..*block });
+        Self { blocks: blocks.collect(), slides: SLIDES, ..self.clone() }
+    }
+
+    /// What still stands under it.
+    fn under(&self, height: Fp) -> Vec<Solid> {
+        let under = self.blocks.iter().filter(|block| block.min.y < height);
+        under.map(|block| Solid { max: Vec3Fp { y: block.max.y.min(height), ..block.max }, ..*block }).collect()
+    }
+
+    /// The height that a blade cuts a tower at that is swung at this one, if it is tall enough to be cut at all.
+    fn cut_at(&self, height: Fp) -> Option<Fp> {
+        let (low, high) = (self.foot() + STUMP, self.foot() + self.height() - TOP);
+        (low < high).then(|| height.clamp(low, high))
+    }
+
     /// The strip that it falls on if it goes this way. It turns as it falls, and lands on one of its sides.
     pub fn lane(&self, yaw: u16) -> Strip {
         let base = &self.blocks[0];
         let (deep, half) = halves(base, yaw);
-        let from = base.middle().flat() + forward(yaw).scaled(deep);
+        let from = base.middle().flat() + forward(yaw).scaled(deep + self.slides);
         Strip { from, yaw, half, long: self.height(), foot: self.foot(), low: Fp::ZERO, thick: deep * 2 }
     }
 
@@ -245,7 +283,7 @@ impl Arena {
 
     fn add_landmark(&mut self, blocks: Vec<Solid>, fate: Fate) {
         let index = self.solids.iter().position(|solid| Some(solid) == blocks.first()).expect("a landmark is made of blocks");
-        self.landmarks.push(Landmark { ice: self.stuff(index) == Stuff::Ice, blocks, fate });
+        self.landmarks.push(Landmark { ice: self.stuff(index) == Stuff::Ice, blocks, fate, slides: Fp::ZERO });
     }
 
     /// The landmark that this block belongs to.
@@ -267,9 +305,11 @@ impl World {
 
     /// The middle of a landmark that fell, where it lies.
     pub fn lies(&self, landmark: usize) -> Vec3Fp {
-        let (mark, wear) = (&self.arena.landmarks[landmark], self.wear(landmark));
+        let wear = self.wear(landmark);
+        let mark = self.arena.landmarks[landmark].loose(&wear);
         let base = mark.blocks[0].middle();
-        let out = if mark.fate == Fate::Drops { Fp::ZERO } else { mark.height() / 2 + mark.lane(wear.yaw).thick / 2 };
+        let out =
+            if mark.fate == Fate::Drops { Fp::ZERO } else { mark.height() / 2 + mark.lane(wear.yaw).thick / 2 + mark.slides };
         Vec3Fp::up(wear.low).with_flat(base.flat() + forward(wear.yaw).scaled(out))
     }
 
@@ -290,7 +330,11 @@ impl World {
 
     /// The way that a landmark goes down if this unit hits it that way now, and the strip that it falls on.
     pub fn would_fall(&self, by: usize, landmark: usize, way: Vec2Fp) -> Strip {
-        let mark = &self.arena.landmarks[landmark];
+        self.goes_down(by, landmark, &self.arena.landmarks[landmark], way)
+    }
+
+    /// The same for what comes loose of it.
+    fn goes_down(&self, by: usize, landmark: usize, mark: &Landmark, way: Vec2Fp) -> Strip {
         let straight = yaw_of(way);
         if mark.fate == Fate::Drops {
             return self.under(mark);
@@ -405,17 +449,28 @@ impl World {
 
     /// Down it comes, whatever it still took.
     pub fn fell(&mut self, by: usize, landmark: usize, way: Vec2Fp) {
-        let lane = self.would_fall(by, landmark, way);
-        let mark = self.arena.landmarks[landmark].clone();
+        self.loosen(by, landmark, way, None);
+    }
+
+    /// Down comes all of it, or what is over a cut.
+    fn loosen(&mut self, by: usize, landmark: usize, way: Vec2Fp, cut: Option<Vec3Fp>) {
+        let whole = self.arena.landmarks[landmark].clone();
+        let mark = whole.loose(&Wear { cut, ..Wear::default() });
+        let stays = cut.filter(|_| mark.fate == Fate::Topples).map_or(Vec::new(), |cut| whole.under(cut.y));
+        let lane = self.goes_down(by, landmark, &mark, way);
         let all = self.arena.landmarks.len();
         self.ruins.wear.resize(all, Wear::default());
         self.ruins.wear[landmark] =
-            Wear { damage: self.tuning.topple_armor, yaw: lane.yaw, footing: Footing::Falls, low: lane.low };
-        self.arena = Arc::new(Arena::clone(&self.arena).with_changed(&mark.blocks, &[], mark.ice));
+            Wear { damage: self.tuning.topple_armor, yaw: lane.yaw, footing: Footing::Falls, low: lane.low, cut };
+        self.arena = Arc::new(Arena::clone(&self.arena).with_changed(&whole.blocks, &stays, mark.ice));
+        let drop = sqrt_wide(wide_mul((lane.foot - lane.low).max(Fp::ZERO), Fp::ONE / 16));
+        let tips = mul(self.tuning.topple_time, sqrt_wide(wide_mul(lane.long, Fp::ONE)));
         let takes = match mark.fate {
-            Fate::Topples => mul(self.tuning.topple_time, sqrt_wide(wide_mul(lane.long, Fp::ONE))),
+            // It slides off first, and what was cut high up has a long way down.
+            Fate::Topples if cut.is_some() => tips.max(Fp::lit("1.2") + drop),
+            Fate::Topples => tips,
             // As anything falls, after a moment.
-            Fate::Drops => Fp::lit("0.35") + sqrt_wide(wide_mul(lane.foot - lane.low, Fp::ONE / 16)),
+            Fate::Drops => Fp::lit("0.35") + drop,
         };
         let takes = ticks(takes).max(2);
         self.tell(by, EventKind::LandmarkFalls { landmark, takes });
@@ -527,7 +582,7 @@ impl World {
     /// It has come down: on those under it, with a blow through the ground to those beside it.
     fn lands_on(&mut self, one: &Toppling) {
         let (lane, by, tuning) = (&one.lane, usize::from(one.by), self.tuning);
-        let mark = self.arena.landmarks[one.landmark].clone();
+        let mark = self.arena.landmarks[one.landmark].loose(&self.wear(one.landmark));
         self.tell(by, EventKind::LandmarkFell { landmark: one.landmark });
         for victim in 0..self.crowd() {
             let known = one.struck.contains(&(victim as u8));
@@ -571,22 +626,28 @@ impl World {
         self.arena = Arc::new(Arena::clone(&self.arena).with_changed(&[], &wreck, mark.ice));
     }
 
-    /// One stroke of a blade, a great sword or two hammers is enough for any of them. It goes down this way.
-    pub(crate) fn cut_landmarks(&mut self, index: usize, way: Vec2Fp, reach: Fp) {
+    /// One stroke of a blade, a great sword or two hammers is enough for any of them, and it goes down this way. What has an
+    /// edge cuts it in two there, and hammers fell it whole.
+    pub(crate) fn strike_landmarks(&mut self, index: usize, way: Vec2Fp, reach: Fp, cuts: bool) {
         if !self.topples() {
             return;
         }
         let mech = &self.mechs[index];
         let (middle, facing) = (mech.middle(), forward(mech.body_yaw));
         for landmark in 0..self.arena.landmarks.len() {
+            let mark = &self.arena.landmarks[landmark];
             let near = |block: &Solid| {
-                let gap = block.closest(middle) - middle;
+                let at = block.closest(middle);
+                let gap = at - middle;
                 let close = gap.x.abs().max(gap.y.abs()).max(gap.z.abs()) < reach && gap.length() < reach;
-                close && gap.flat().normalized().dot(facing) > Fp::ONE / 2
+                (close && gap.flat().normalized().dot(facing) > Fp::ONE / 2).then_some(at)
             };
-            if self.is_up(landmark) && self.arena.landmarks[landmark].blocks.iter().any(near) {
-                self.fell(index, landmark, way);
-            }
+            let Some(at) = mark.blocks.iter().find_map(near).filter(|_| self.is_up(landmark)) else { continue };
+            let cut = match mark.fate {
+                Fate::Topples => mark.cut_at(middle.y).map(|y| Vec3Fp { y, ..at }),
+                Fate::Drops => Some(at),
+            };
+            self.loosen(index, landmark, way, cut.filter(|_| cuts));
         }
     }
 
@@ -632,9 +693,12 @@ fn meets(a: &Solid, b: &Solid) -> bool {
 
 impl Wear {
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { damage, yaw, footing, low } = *self;
+        let Self { damage, yaw, footing, low, cut } = *self;
         sum.fp(damage);
         sum.fp(low);
+        if let Some(cut) = cut {
+            [cut.x, cut.y, cut.z].into_iter().for_each(|value| sum.fp(value));
+        }
         sum.add(i64::from(yaw) << 8 | footing as i64);
     }
 }

@@ -17,6 +17,7 @@ mod bindings;
 
 mod camera;
 mod candlemas;
+mod cinema;
 mod combat;
 mod commit;
 mod controls;
@@ -386,7 +387,7 @@ fn main() {
             (sim::plugin, controls::plugin, scene::plugin),
             (animate::plugin, light::plugin, art::plugin),
             (
-                camera::plugin,
+                (camera::plugin, cinema::plugin),
                 resolution::plugin,
                 one_pass::plugin,
                 plain_sky::plugin,

@@ -75,7 +75,7 @@ impl Bot {
                 // The clicks mean something else now, and there is no braking to charge.
                 let clear = Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND).with(Buttons::AFTERBURNER);
                 input.buttons = input.buttons.without(clear);
-                let endless = own.blade_endless > 0;
+                let endless = world.blades_last();
                 let hot = mech.blade.heat > Fp::lit("0.86") && !endless;
                 // With no guns to go back to, there is nothing for it but to fight on.
                 let beaten = mech.armor < own.armor_max / 5 && far > 90 && !endless;

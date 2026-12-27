@@ -1311,6 +1311,12 @@ mod tests {
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Mission));
         assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        // Each of them has rules of its own, and to look at one must not bring them along into the next.
+        let rules = play.sim().world.tuning;
+        for _ in MissionKind::ALL {
+            play.tap(DPadRight);
+            assert!(play.sim().world.tuning == rules, "{:?}", play.menu().fight);
+        }
         // The arrows go through them at once, and what was picked before stays what it was.
         play.tap(DPadRight);
         assert_eq!((play.menu().place, play.menu().fight), (Place::Gravamen, Fight::Mission(MissionKind::Perigee)));

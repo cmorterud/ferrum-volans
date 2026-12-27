@@ -476,8 +476,9 @@ const GLOWS: f32 = 0.7;
 const RIM: f32 = 0.09;
 
 /// Cuts something made of several models in two: what is on the outer side of the plane, and the rest. Nothing if
-/// it isn't on both sides. If it isn't `hot`, nothing glows, neither the skin nor a line round the cut.
-pub fn halve(models: &[Model], plane: &Plane, hot: bool) -> Option<[Half; 2]> {
+/// it isn't on both sides. The skin and a line round the cut glow, and `hot` is how wide: 1 for a mech, more for a building, and 0 if
+/// nothing does.
+pub fn halve(models: &[Model], plane: &Plane, hot: f32) -> Option<[Half; 2]> {
     let mut lines = Vec::new();
     let mut halves: [Vec<(usize, Solid)>; 2] = default();
     let mut skins: [Option<Solid>; 2] = default();
@@ -491,9 +492,9 @@ pub fn halve(models: &[Model], plane: &Plane, hot: bool) -> Option<[Half; 2]> {
             if side.is_empty() {
                 continue;
             }
-            if hot
+            if hot > 0.0
                 && *solid
-                && let Some(hot) = side.skin(plane, GLOWS)
+                && let Some(hot) = side.skin(plane, GLOWS * hot)
             {
                 let hot = Solid::of(&hot).expect("it was just made");
                 *skin = Some(match skin.take() {
@@ -510,7 +511,7 @@ pub fn halve(models: &[Model], plane: &Plane, hot: bool) -> Option<[Half; 2]> {
     let ends = lines.iter().flatten();
     let (low, high) = ends.fold((Vec3::MAX, Vec3::MIN), |(low, high), at| (low.min(*at), high.max(*at)));
     let cut = (!lines.is_empty()).then(|| ((low + high) / 2.0, low.distance(high) / 2.0));
-    let face = fill(&lines, plane, if hot { RIM } else { 0.0 }).solid();
+    let face = fill(&lines, plane, RIM * hot).solid();
     // The outer half was cut from below, so its face looks the other way.
     let mut faces = [Some(turned(face.clone())), Some(face)].into_iter();
     let mut skins = skins.into_iter();
@@ -644,10 +645,10 @@ mod tests {
     fn a_model_without_a_list_of_corners_is_cut_like_any_other() {
         let mut block = Mesh::from(Cuboid::from_length(2.0));
         block.duplicate_vertices();
-        let [outer, inner] = halve(&[(&block, true)], &Plane::new(Vec3::Y * 0.5, Vec3::Y), true).unwrap();
+        let [outer, inner] = halve(&[(&block, true)], &Plane::new(Vec3::Y * 0.5, Vec3::Y), 1.0).unwrap();
         assert_eq!((outer.bounds.0.y, inner.bounds.1.y), (0.5, 0.5));
         let out_of_reach = Plane::new(Vec3::Y * 3.0, Vec3::Y);
-        assert!(halve(&[(&block, true)], &out_of_reach, true).is_none());
+        assert!(halve(&[(&block, true)], &out_of_reach, 1.0).is_none());
     }
 
     #[test]
@@ -658,7 +659,7 @@ mod tests {
             let cut = |part: Vec<Mesh>| {
                 let plane = Plane::new(dice.ball(), dice.ball());
                 let models: Vec<Model> = part.iter().map(|mesh| (mesh, true)).collect();
-                match halve(&models, &plane, false) {
+                match halve(&models, &plane, 0.0) {
                     Some(halves) => halves
                         .map(|half| half.models.into_iter().map(|(_, mesh)| mesh).chain(half.face).collect::<Vec<_>>())
                         .to_vec(),

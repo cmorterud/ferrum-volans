@@ -219,7 +219,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",
-            about: "Anneke Twice holds a space station, and you have a blade. Fly low along its arm, flat out, and drag the blade through the hull from end to end. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
+            about: "Anneke Twice holds a space station, and you have a blade. Drag it through the hull of its arm, flat out: down its back, along its side, under its belly and on to the neck. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
         },
         MissionKind::LastLight => Briefing {
             name: "Last Light",

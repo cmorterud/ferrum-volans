@@ -337,12 +337,35 @@ It works the other way round just as well. You get out of it in one of two ways:
   stagger. Too early, and that ring is lost and turns grey. So hammering on the key never gets you out, and one good press does.
 - Once you are thrown, a dash after a moment rights you.
 
-Nobody can be grabbed again for four seconds. Two mechs that launch at each other head on still only ram, somebody in the middle of a
-stroke with a blade can't be held, and light mechs are trampled as before. The bots do all of this too, on Easy seldom and on Hard often.
+Nobody can be grabbed again for four seconds. Two mechs that launch at each other head on [lock](#head-on-clash), somebody in the middle
+of a stroke with a blade can't be held, and light mechs are trampled as before. The bots do all of this too, on Easy seldom and on Hard often.
 
 It is in every fight but the blades-only duel, the rocket launch and the station that is cut apart. The numbers are in the section
 `grab` of the [tuning panel](#tune-it): `grab_on` at 0 takes all of it out, and a hit on the afterburner is a ram again. Scripted
 runs leave it out unless they are told `--grab`: `--autotest 60 --grab --arena colony --shots DIR --every 1` shows it.
+
+### Head-on clash
+
+Launch at somebody on the **afterburner** while they launch at you, and neither gives way. The two of you meet, lock in a burst of
+light, and one ring shuts on both. It is one press that decides it:
+
+- **Dash as the ring shuts.** Whoever is nearer to that moment smashes through. The other one takes heavy damage and is sent flying,
+  through whatever stands behind them. The winner pays nothing and flies on.
+- **Only the first press counts**, so hammering on the key is as good as not pressing at all.
+- **A launch that was wound up further** forgives its pilot a little, up to a twentieth of a second. So it also decides it if neither
+  of you presses.
+- **As good as each other**, and it goes off between you: both are blown apart and lose half as much. That never destroys anybody.
+
+Nobody can hurt either of you while you are locked, and the camera goes to your side to show both. Between walls it stays behind
+you. What stands close by takes the shock when it ends, light mechs above all.
+
+It is a game of chicken before that. A dash at the last moment lets them fly past, as with a grab. The bots dare you as well: when you
+wind up a launch at them, they may wind up theirs, on Easy seldom and with poor timing, on Hard often and with a good one. It works with a
+blade in your hand, too, whichever strikes are on.
+
+It is in every fight where mechs can grab each other. Settings, "Head-on clash", turns it off, and they only ram each other then. The
+numbers are in the section `joust` of the [tuning panel](#tune-it). Scripted runs leave it out unless they are told `--joust`:
+`--autotest 60 --joust --arena colony --shots DIR --every 1` shows it.
 
 ### Practice range
 

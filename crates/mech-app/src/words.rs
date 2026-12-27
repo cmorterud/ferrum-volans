@@ -7,6 +7,7 @@
 
 use crate::Draw;
 use crate::grab;
+use crate::joust;
 use crate::sim::{PLAYER, Sim};
 use crate::topple;
 use bevy::prelude::*;
@@ -92,8 +93,9 @@ impl Words {
         }
         let (warning, now) = warning(sim);
         self.warning.pass(warning, &WARNS, seconds);
-        // It is too late to dodge what has just struck.
-        if warning.is_empty() && sim.player().stagger_ticks > 0 && !sim.player().grab.busy() {
+        // It is too late to dodge what has just struck, and to get out of what is over.
+        let grab = &sim.player().grab;
+        if warning.is_empty() && (sim.player().stagger_ticks > 0 && !grab.busy() || grab.rest > 0 || grab.thrown()) {
             self.warning = default();
         }
         // It keeps its color for as long as it rests.
@@ -173,7 +175,7 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
     let sweeps = alarm.is_some_and(|alarm| alarm.now && alarm.weapon == Weapon::Fan);
     // A blow is told by what gets one out of its way.
     let reaped = sim.world.reaped_at(PLAYER);
-    if let Some(grabbed) = grab::warning(&sim.world) {
+    if let Some(grabbed) = joust::warning(&sim.world).or_else(|| grab::warning(&sim.world)) {
         grabbed
     } else if sim.world.reprisal_at(PLAYER) {
         ("REPRISAL: DODGE", true)

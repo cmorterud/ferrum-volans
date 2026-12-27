@@ -251,7 +251,7 @@ pub fn follow(
             EventKind::Vaulted => chase.trauma += 0.3,
             EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
-            EventKind::WellTimed => chase.trauma += 0.4,
+            EventKind::WellTimed | EventKind::Shoved => chase.trauma += 0.4,
             EventKind::BurnsAstern => chase.trauma += 0.8,
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Engulfed => chase.trauma += 1.0,

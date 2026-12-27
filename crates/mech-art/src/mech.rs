@@ -97,6 +97,8 @@ pub struct Drive {
     pub grips: f32,
     pub hurls: f32,
     pub limp: f32,
+    /// How hard it leans into somebody who launched at it as it did at them, 0 to 1.
+    pub locks: f32,
     /// How far the hammers on the arms are drawn back, how much it is on its way at somebody with them, and how
     /// far they are thrown out, all 0 to 1.
     pub drawn: f32,
@@ -367,6 +369,26 @@ const HURL: &[Joint] = &[
     ("upper_arm", [128.0, 0.0, 22.0]),
     ("forearm", [8.0, 0.0, 0.0]),
     ("hand", [10.0, 0.0, 0.0]),
+];
+/// Up against somebody who won't give way either: low, one leg far back, and both arms into it.
+const STRAIN: &[Joint] = &[
+    ("pelvis", [-30.0, 0.0, 0.0]),
+    ("torso", [-6.0, 0.0, 0.0]),
+    ("head", [34.0, 0.0, 0.0]),
+    ("thigh_R", [-26.0, -6.0, 10.0]),
+    ("shin_R", [-18.0, 0.0, 0.0]),
+    ("foot_R", [-10.0, 0.0, 0.0]),
+    ("thigh_L", [56.0, 8.0, -12.0]),
+    ("shin_L", [-62.0, 0.0, 0.0]),
+    ("foot_L", [6.0, 0.0, 0.0]),
+    ("shoulder", [12.0, 0.0, -4.0]),
+    ("upper_arm", [104.0, 0.0, 12.0]),
+    ("forearm", [26.0, -10.0, 0.0]),
+    ("hand", [-20.0, 0.0, 0.0]),
+    ("skirt_front", [26.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 20.0]),
+    ("skirt_rear", [-24.0, 0.0, 0.0]),
+    ("engine", [-6.0, 0.0, 12.0]),
 ];
 /// Carried off backward: the limbs are left behind.
 const LIMP: &[Joint] = &[
@@ -1049,7 +1071,7 @@ impl Mech {
         {
             a = a.lerp(b, raised);
         }
-        for (pose, w) in [(REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp)] {
+        for (pose, w) in [(REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp), (STRAIN, d.locks)] {
             if w > 0.0
                 && let Some(b) = look_up(pose, &n.name, &n.base, n.left)
             {
@@ -1360,7 +1382,7 @@ impl Mech {
                 "pelvis" | "torso" if self.drive.recline > 0.6 => (330.0, 0.74),
                 // Hands that shut on somebody, or throw them, and somebody who is thrown about.
                 "torso" | "shoulder" | "upper_arm" | "forearm" | "hand" | "head"
-                    if self.drive.grips.max(self.drive.hurls) > 0.2 =>
+                    if self.drive.grips.max(self.drive.hurls).max(self.drive.locks) > 0.2 =>
                 {
                     (420.0, 0.8)
                 }

@@ -18,6 +18,7 @@ use crate::grab;
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::joust;
 use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
@@ -1492,6 +1493,10 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    if sim.world.jousts() {
+        joust::draw_light(&sim.world, &shown, now, view, &mut glow);
+        joust::draw_ring(&sim.world, &shown, -behind, view, &mut glow);
+    }
     if sim.world.grabs() {
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         grab::draw_ring(&sim.world, middle, -behind, view, &mut glow);

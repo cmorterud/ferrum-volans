@@ -230,7 +230,7 @@ fn skip(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut sim:
     }
 }
 
-fn show(
+pub fn show(
     scenery: Scenery,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,

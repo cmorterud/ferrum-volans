@@ -899,9 +899,21 @@ impl Act {
         d.grips = if threw { 0.0 } else { d.grips };
         toward(&mut d.grips, is(holds), 40.0, 40.0, seconds);
         toward(&mut d.limp, is(held), 26.0, 6.0, seconds);
+        // Neither gives way, and what they lean into it with grows until it bursts.
+        let locks = mech.grab.locked_with().is_some();
+        if d.locks > 0.5 && !locks && !thrown {
+            d.hurls = 1.0;
+        }
+        toward(&mut d.locks, is(locks), 40.0, 12.0, seconds);
+        if locks {
+            d.shake += 0.9;
+            if mech.blade.open() {
+                d.swing = Swing::Guard;
+            }
+        }
         // Fire all round the two would hide what they do to each other.
         d.thrust = d.thrust.min(1.6 - d.grips);
-        if held || holds {
+        if held || holds || locks {
             (self.aiming, d.aim) = (0.0, 0.0);
             // The jolt of whatever breaks, for as long as both hang in it.
             d.shake += if mech.grab.still > 0 { 2.2 } else { 0.5 };

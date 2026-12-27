@@ -329,6 +329,24 @@ pub enum EventKind {
     },
     /// It was thrown, and is in control again.
     Righted,
+    /// This mech and another flew at each other, and here they are locked.
+    HeadOn {
+        with: usize,
+        at: Vec3Fp,
+    },
+    /// This mech has used the one press that it has for that.
+    Shoved,
+    /// It had the better moment, and smashed through the other one.
+    SmashedThrough {
+        other: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    /// Neither had, and both are blown apart.
+    BlownApart {
+        from: usize,
+        at: Vec3Fp,
+    },
     Staggered,
     Destroyed {
         by: usize,
@@ -708,6 +726,8 @@ impl World {
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
         }
+        self.meet_head_on(&before);
+        self.stop_at_them(&before);
         if let Some(grabs) = grabs {
             self.carry(inputs, grabs);
         }
@@ -803,6 +823,7 @@ impl World {
             "topple" => self.topples(),
             "commit" => self.commits(),
             "grab" => self.tuning.grab_on > 0,
+            "joust" => self.tuning.joust_on > 0,
             "practice" => self.practice.is_some(),
             _ => true,
         };

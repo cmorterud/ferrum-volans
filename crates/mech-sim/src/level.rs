@@ -43,6 +43,9 @@ pub(crate) struct Habits {
     /// Percent of its launches that are for grabbing somebody, and of the rings on it that it gets out by.
     pub grabs: u16,
     pub escapes: u16,
+    /// Percent of the launches at it that it answers with its own, and by how many ticks its press is off in a lock.
+    pub jousts: u16,
+    pub off: u16,
     /// Percent of the times when something great would fall on its enemy that it brings it down.
     pub topples: u16,
 }
@@ -86,6 +89,8 @@ impl Level {
                 stops: tuning.easy_stops.to_num(),
                 grabs: tuning.easy_grabs.to_num(),
                 escapes: tuning.easy_escapes.to_num(),
+                jousts: tuning.easy_jousts.to_num(),
+                off: ticks(tuning.easy_off),
                 topples: tuning.easy_topples.to_num(),
             },
             Self::Normal => Habits {
@@ -105,6 +110,8 @@ impl Level {
                 stops: tuning.normal_stops.to_num(),
                 grabs: tuning.normal_grabs.to_num(),
                 escapes: tuning.normal_escapes.to_num(),
+                jousts: tuning.normal_jousts.to_num(),
+                off: ticks(tuning.normal_off),
                 topples: tuning.normal_topples.to_num(),
             },
             Self::Hard => Habits {
@@ -124,6 +131,8 @@ impl Level {
                 stops: tuning.heavy_stops.to_num(),
                 grabs: tuning.grab_bot.to_num(),
                 escapes: tuning.grab_escapes.to_num(),
+                jousts: tuning.joust_bot.to_num(),
+                off: ticks(tuning.joust_off),
                 topples: tuning.topple_bot.to_num(),
             },
         }

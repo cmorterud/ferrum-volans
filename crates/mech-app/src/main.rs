@@ -51,6 +51,7 @@ mod home;
 mod hud;
 mod inbound;
 mod interface;
+mod joust;
 mod lens;
 mod lesson;
 mod letters;
@@ -168,6 +169,8 @@ pub struct Options {
     pub breaks: bool,
     /// A scripted run in which mechs grab each other, and both are after nothing else. Whoever plays has it anyway.
     pub grab: bool,
+    /// A scripted run in which mechs that are launched at launch as well, and lock head on. Whoever plays has it anyway.
+    pub joust: bool,
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
@@ -203,7 +206,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--joust] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -256,6 +259,7 @@ impl Options {
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,
                 "--grab" => options.grab = true,
+                "--joust" => options.joust = true,
                 "--topples" => options.topples = true,
                 "--heavy" => options.heavy = true,
                 "--roam" => options.fight = sim::Fight::Roam,
@@ -461,7 +465,8 @@ fn main() -> AppExit {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin, grab::plugin, topple::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
+                (grab::plugin, joust::plugin, topple::plugin),
                 (
                     fortress::plugin,
                     beacon::plugin,

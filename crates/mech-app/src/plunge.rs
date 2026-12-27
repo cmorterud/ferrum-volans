@@ -658,7 +658,7 @@ fn say(
     let key = |act: bindings::Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
     let ace = sim.world.duel_with().and_then(|(rival, _)| sim.world.rival(rival)).map(|rival| billing(rival.ace));
     let named = if plunge.act == Act::Opens {
-        over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER + 0.3, TO_PLAYER + 0.8, t))
+        over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER - 0.3, TO_PLAYER, t))
     } else {
         0.0
     };

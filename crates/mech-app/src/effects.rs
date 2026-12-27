@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::animate::Engines;
 use crate::camera::ChaseCamera;
+use crate::controls::Controls;
 use crate::grab;
 use crate::look::{Plain, plain_shows};
 use crate::mission;
@@ -418,7 +419,7 @@ fn light_and_marker(
 fn rumble(
     mut happened: MessageReader<Happened>,
     time: Res<Time>,
-    sim: Res<Sim>,
+    (sim, controls): (Res<Sim>, Res<Controls>),
     mut next_hum: Local<f32>,
     view: Res<ViewTuning>,
     pads: Query<Entity, With<Gamepad>>,
@@ -428,7 +429,8 @@ fn rumble(
     /// Seconds from one stretch of a held dash's hum to the next. Each lasts a little longer than that.
     const HUM: f32 = 0.1;
     let mut shake = |strong: f32, weak: f32, seconds: f32| {
-        if view.rumble == 0.0 {
+        // One that lies on the table while somebody plays with the mouse stays still.
+        if view.rumble == 0.0 || !controls.on_pad {
             return;
         }
         for gamepad in &pads {

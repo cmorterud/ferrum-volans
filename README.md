@@ -62,7 +62,7 @@ place, the rival and the level picked last are kept in `garage/settings.toml`.
 | Hide everything but the picture | H | D-pad down, with the free camera |
 | Tuning panel | F2 | Select |
 | Detailed look or plain blocks | F4 | |
-| Sharpness of the 3D picture: balanced, every pixel, fastest | F6 | |
+| Sharpness of the 3D picture: balanced, every pixel, fastest, coarse | F6 | |
 | Near misses and speed, on and off | F3 | |
 | Sound on and off, volume | M, - and = | |
 | Full screen, vsync | F11, F7 | |
@@ -77,6 +77,24 @@ carries you over a kilometre, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+
+### Graphics
+
+**Graphics** in the settings is one choice for how much the picture costs, and sets the four lines under it:
+
+| | Sharpness | Shadows | Edges | Extra light |
+| --- | --- | --- | --- | --- |
+| **Low** | coarse, up to 1280x720 | simple | quick | off |
+| **Medium** | fastest, up to 1600x900 | good | smooth | on |
+| **High** | balanced, up to 1920x1200 | full | smooth | on |
+| **Best** | every pixel of the screen | finest | smooth | on |
+
+The first time, it goes by your graphics card: Low for one that is a part of the processor, but High for a Mac or a card of its own.
+Change any of the four and it says `Your own mix`. Extra light is the light of blasts and shots on what is around them, rays of
+light, and the smear of speed. No choice shows less of the fight. On all but every pixel, the picture also gets smaller for a moment while
+the card can't keep up.
+
+`cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
 ### Your own keys
 

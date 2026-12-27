@@ -164,8 +164,10 @@ fn the_arm_floats_off_and_goes_to_pieces_from_its_crown() {
     let mut world = adrift();
     let whole = |world: &World| -> Vec<bool> { world.standing_sections().map(|(.., whole)| whole).collect() };
     let left = whole(&world);
-    assert!(left[..STAYS].iter().all(|whole| *whole), "the arm is whole: {left:?}");
-    assert!(left.len() > STAYS && left[STAYS..].iter().all(|whole| !whole), "the rest is gone: {left:?}");
+    // All but the four walls of the neck, which fly apart.
+    const WHOLE: usize = STAYS - 4;
+    assert!(left[..WHOLE].iter().all(|whole| *whole), "the arm is whole: {left:?}");
+    assert!(left.len() > STAYS && left[WHOLE..].iter().all(|whole| !whole), "the rest is gone: {left:?}");
     assert!(world.fixtures().iter().all(|gun| !gun.standing() || !gun.kind.is_gun()), "nothing shoots any more");
     // Where nothing goes off.
     let from = world.tick;
@@ -187,7 +189,7 @@ fn the_arm_floats_off_and_goes_to_pieces_from_its_crown() {
     assert!(went.chunks(2).all(|pair| pair[0].1 == pair[1].1), "both halves at once");
     // The last one takes everybody with it.
     assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Lost));
-    assert_eq!(whole(&world)[..STAYS].iter().filter(|whole| !**whole).count(), (PAIRS - 1) * 2);
+    assert_eq!(whole(&world)[..WHOLE].iter().filter(|whole| !**whole).count(), (PAIRS - 1) * 2);
     assert!(world.arm_goes().is_some());
 }
 

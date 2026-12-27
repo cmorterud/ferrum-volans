@@ -6,6 +6,7 @@
 
 pub mod aim;
 pub mod blade;
+pub mod cleave;
 pub mod cloak;
 pub mod coats;
 pub mod colony;

@@ -1,6 +1,7 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
 use crate::aces;
+use crate::cinema::Stage;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
@@ -168,6 +169,8 @@ pub struct Sim {
     lesson: Option<Lesson>,
     /// A cut that is about to end somebody.
     pub coming: Option<Coming>,
+    /// What the camera shows of a mission by itself.
+    pub stage: Stage,
 }
 
 /// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
@@ -229,6 +232,7 @@ impl Sim {
             opens: false,
             lesson: (fight == Fight::Lesson).then(Lesson::new),
             coming: None,
+            stage: Stage::default(),
         }
     }
 
@@ -565,7 +569,17 @@ pub fn step(
     }
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
-    if sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
+    if !controls.idle {
+        sim.stage.direct(&sim.world, sim.coming.is_none());
+    }
+    // Nor does a mission hurt whoever only watches.
+    sim.world.spared = sim.stage.now().is_some();
+    let hands_off = sim.stage.has_hands_off();
+    if hands_off {
+        // The view is where it was when they get it back.
+        controls.flown(Input { yaw: sim.player().aim_yaw, pitch: sim.player().aim_pitch, ..default() });
+    }
+    if hands_off || sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
     } else {

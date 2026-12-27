@@ -13,6 +13,7 @@ use crate::Draw;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
+use crate::cinema::Shot;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
@@ -56,6 +57,8 @@ struct Show {
     tally: fn(&Now) -> String,
     /// Where to put marks, for a player who is here.
     marks: fn(&Now, Vec3) -> Vec<Vec3>,
+    /// What the camera shows by itself from now on, if this is when it begins.
+    moment: fn(&World) -> Option<Shot>,
     /// Seconds from the end of it to the words about that, if there is more to see than usual.
     ends: fn(&Sim) -> Option<f32>,
     /// Whether how it ends is seen from far off, by nobody.
@@ -78,6 +81,7 @@ const SHOWN: Show = Show {
         None => guns(now),
     },
     marks: goals,
+    moment: |_| None,
     ends: |_| None,
     is_outside: |_| false,
 };
@@ -92,6 +96,11 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Aftershock => &aftershock::SHOW,
         MissionKind::Breakaway => &breakaway::SHOW,
     }
+}
+
+/// The one that a mission has the camera show now, if it has one.
+pub fn moment(world: &World) -> Option<Shot> {
+    (show(world.mission.as_ref()?.kind).moment)(world)
 }
 
 /// What there is to go by.

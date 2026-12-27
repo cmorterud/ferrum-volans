@@ -172,6 +172,70 @@ pub fn stands_under(world: &World, wreck: &Wreck) -> Option<Vec3Fp> {
     near.then(|| Vec3Fp::up(base.min.y).with_flat(base.middle().flat() + way.normalized().scaled(out)))
 }
 
+/// Ticks that a run with `--hews --topples` spends on one landmark, and when in that it strikes.
+const CLEAVES: u32 = 330;
+const STRIKES: u32 = 20;
+
+/// For such a run: puts the player in front of one great tower or bridge after another with a blade in hand, and the rival behind
+/// it.
+pub fn stand_before(world: &mut World) {
+    let (on, at) = ((world.tick / CLEAVES) as usize, world.tick % CLEAVES);
+    if world.tick < 60 || at >= STRIKES + 4 {
+        return;
+    }
+    let Some(mark) = world.arena.landmarks.get(on.max(1) * 2 - 2).cloned() else { return };
+    let base = &mark.blocks[0];
+    let foot = if mark.fate == Fate::Drops { base.max.y } else { base.min.y };
+    // Strikes from close by, and lunges from further off.
+    let far = fp_int(if on % 2 == 0 { 16 } else { 34 });
+    let ways = [0u16, 0x4000, 0x8000, 0xC000];
+    let spot = |yaw: u16| {
+        let way = mech_sim::mech::forward(yaw);
+        let deep = if way.x.abs() > way.z.abs() { base.max.x - base.min.x } else { base.max.z - base.min.z } / 2;
+        let aside = if mark.fate == Fate::Drops { Vec2Fp::new(-way.z, way.x).scaled(fp_int(24)) } else { Vec2Fp::ZERO };
+        Vec3Fp::up(foot).with_flat(base.middle().flat() - way.scaled(deep + far) + aside)
+    };
+    let free = |yaw: &u16| {
+        let at = spot(*yaw);
+        let open = !world.arena.solids.iter().any(|solid| (solid.closest(at + Vec3Fp::up(fp_int(9))) - at).length() < 8);
+        let small = |yaw: u16| {
+            let way = mech_sim::mech::forward(yaw);
+            let size = base.max - base.min;
+            if way.x.abs() > way.z.abs() { size.x <= size.z } else { size.z <= size.x }
+        };
+        open && (mark.fate == Fate::Topples || small(*yaw))
+    };
+    let yaw = ways.into_iter().find(free).unwrap_or(0);
+    let way = mech_sim::mech::forward(yaw);
+    if at < STRIKES {
+        let mech = &mut world.mechs[0];
+        (mech.position, mech.velocity, mech.aim_yaw, mech.body_yaw) = (spot(yaw), Vec3Fp::ZERO, yaw, yaw);
+    }
+    let out = if mark.fate == Fate::Drops { Fp::ZERO } else { mark.height() * 3 / 5 };
+    world.mechs[1].position = Vec3Fp::up(base.min.y).with_flat(base.middle().flat() + way.scaled(out));
+}
+
+/// What the player does then.
+pub fn cleave(world: &World) -> Input {
+    let (on, at) = (world.tick / CLEAVES, world.tick % CLEAVES);
+    let mech = &world.mechs[0];
+    let buttons = match at {
+        _ if !mech.blade.lit() => {
+            if world.tick.is_multiple_of(40) {
+                Buttons::BLADE
+            } else {
+                Buttons::default()
+            }
+        }
+        STRIKES..=22 if on % 2 == 0 => Buttons::SHOULDERS,
+        STRIKES..=22 => Buttons::RIGHT_HAND,
+        _ => Buttons::default(),
+    };
+    // Then it backs off, to see it fall.
+    let (right, ahead) = if (STRIKES + 30..STRIKES + 85).contains(&at) { (50, -127) } else { (0, 0) };
+    Input { move_right: right, move_forward: ahead, yaw: mech.aim_yaw, pitch: if at > 70 { 0x0500 } else { 0x0100 }, buttons }
+}
+
 /// For a run with `--hews`: goes from one thing that a blade cuts to the next, the largest and masts above all, and cuts it down.
 /// Until the tick in `watches` it stands and looks at the place of the last one.
 pub fn hew(world: &World, watches: &mut (u32, Vec3Fp)) -> Input {

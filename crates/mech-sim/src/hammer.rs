@@ -156,7 +156,7 @@ impl World {
             index,
             None,
         );
-        self.cut_landmarks(index, way.flat().normalized(), reach);
+        self.strike_landmarks(index, way.flat().normalized(), reach, false);
         self.sweep_away(middle, reach.max(ARMS), side, ahead);
     }
 

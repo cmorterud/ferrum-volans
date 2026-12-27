@@ -7,6 +7,7 @@
 // On Windows a build that is handed to somebody opens no black window next to the game.
 #![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
 
+mod abroad;
 mod aces;
 mod animate;
 mod arms;
@@ -154,6 +155,8 @@ pub struct Options {
     pub nerve: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
+    /// Puts down what is heard with the pictures of a scripted run, in `sound.pcm` next to them.
+    pub sound: bool,
     /// Slows time down to decide on a dash and an attack in a scripted run too. Whoever plays has it with near misses.
     pub commit: bool,
     /// A scripted run in which the player shoots down one building of the colony after another.
@@ -198,7 +201,8 @@ fn usage() -> String {
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
+    with --shots, --sound also saves what is heard"
     )
 }
 
@@ -242,6 +246,7 @@ impl Options {
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
                 "--finishes" => options.finishes = true,
+                "--sound" => options.sound = true,
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,
@@ -451,6 +456,7 @@ fn main() -> AppExit {
                     candlemas::plugin,
                     outrush::plugin,
                     liftoff::plugin,
+                    abroad::plugin,
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
                 ),

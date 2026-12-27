@@ -87,7 +87,7 @@ impl Pilot {
             Objective::Sever(first, end) => self.cut_through(world, first, end),
             _ if world.giant.is_some() => self.bring_down(world),
             Objective::Enter | Objective::GetClear => Input::default(),
-            Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
+            Objective::Hold | Objective::Catch | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
@@ -176,26 +176,46 @@ impl Pilot {
         let (mech, launch) = (&world.mechs[0], world.rocket().expect("only a launch has these goals"));
         let goal = world.mission.as_ref().and_then(|mission| mission.goal()).expect("there is one to do");
         match goal.objective {
-            Objective::Board => self.get_up(world, DECKS[0]),
+            Objective::Catch => self.chase(world),
             Objective::Climb(height) => self.get_up(world, height),
             _ if launch.lifted.is_some() => {
                 let input = self.bot.think(world, 0);
                 self.stay_aboard(world, input)
             }
-            // Siege guns before anybody else, once they are near.
+            // What comes for the rocket before anybody else, once it is near.
             _ => {
                 let near = |fixture: &&(usize, &crate::Fixture)| {
                     let (_, gun) = fixture;
-                    gun.kind == FixtureKind::Breaker && gun.standing() && !gun.shut && gun.position.z > -1_250
+                    let comes = matches!(gun.kind, FixtureKind::Breaker | FixtureKind::Raider | FixtureKind::Spotter);
+                    comes && gun.standing() && !gun.shut && gun.position.z > -1_250
                 };
                 let guns: Vec<_> = world.fixtures().iter().enumerate().collect();
                 let gun = guns.iter().filter(near).min_by_key(|(_, gun)| (gun.position - mech.position).length());
                 match gun {
-                    Some((index, _)) => self.bot.fight(world, 0, world.first_fixture() + index),
+                    Some((index, gun)) => {
+                        // Over there on its afterburner, or it would be too late.
+                        let out = (gun.position - mech.position).flat().length();
+                        if gun.kind == FixtureKind::Spotter && out > 420 {
+                            return self.burn_to(world, gun.position, true);
+                        }
+                        self.bot.fight(world, 0, world.first_fixture() + index)
+                    }
                     None => self.bot.think(world, 0),
                 }
             }
         }
+    }
+
+    /// After a rocket that has left, ahead of where it is.
+    fn chase(&mut self, world: &World) -> Input {
+        /// Ticks for which a person is shown how it leaves.
+        const WATCHES: u32 = 260;
+        let (mech, launch) = (&world.mechs[0], world.rocket().expect("only a launch has these goals"));
+        if launch.lifted.is_some_and(|since| world.tick - since < WATCHES) {
+            return Input { yaw: self.yaw, ..Input::default() };
+        }
+        let heading = world.way_to_the_rocket().unwrap_or(Vec3Fp::ZERO);
+        self.burn_to(world, mech.position + heading.scaled(fp_int(240)), false)
     }
 
     /// Up beside the rocket, and in over the deck at this height.

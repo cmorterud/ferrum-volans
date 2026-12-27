@@ -4,6 +4,7 @@ use super::{GOLD, LOST, Now, PALE, Piece, SHOWN, Said, Show, WON, across, clock,
 use crate::Draw;
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
+use crate::radio::{call, script::perigee as lines};
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
 use mech_sim::{FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND};
@@ -29,6 +30,17 @@ pub(super) const SHOW: Show = Show {
         let won = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won));
         won.then_some(AFTER_GREAT_SHOT)
     },
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(0, 16.0), lines::HALL),
+        call(|now| now.at(1, 0.0), lines::DRIVES),
+        call(|now| now.rival(1.0), lines::VOLANS_COMES),
+        call(|now| now.rival(0.5), lines::VOLANS_HURT),
+        call(|now| now.beaten, lines::VOLANS_LEAVES),
+        call(|now| now.at(3, 0.0), lines::BREAKS_UP),
+        call(|now| now.at(4, 0.0), lines::TURN_ROUND),
+        call(|now| now.won(4.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };
 

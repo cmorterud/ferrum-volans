@@ -10,7 +10,8 @@ use crate::finish::Finish;
 use crate::hewn::Hewn;
 use crate::hud::small;
 use crate::menu::Menu;
-use crate::sim::{Happened, PLAYER, Sim};
+use crate::radio::Radio;
+use crate::sim::{Fight, Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use crate::voyage::Flight;
 use bevy::prelude::*;
@@ -49,8 +50,9 @@ struct Readout;
 pub fn plugin(app: &mut App) {
     // A scripted run is for its frame times and pictures, often on a machine with nothing to play on.
     let options = app.world().resource::<Options>();
-    // But a film of a finishing cut has sound.
-    let tape = options.shots.as_ref().filter(|_| options.finishes);
+    // But a film of a finishing cut has sound, and so has one of a mission.
+    let mission = matches!(options.fight, Fight::Mission(_));
+    let tape = options.shots.as_ref().filter(|_| options.finishes || mission);
     let speakers = match tape {
         Some(folder) => {
             let tape = std::fs::create_dir_all(folder).and_then(|()| Speakers::tape(&folder.join("sound.pcm")));
@@ -114,10 +116,11 @@ fn play(
     mut menu: ResMut<Menu>,
     (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     (options, flight): (Res<Options>, Res<Flight>),
-    mut hewn: ResMut<Hewn>,
+    (mut hewn, mut radio): (ResMut<Hewn>, ResMut<Radio>),
 ) {
     let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
+    let spoken = std::mem::take(&mut radio.bypass_change_detection().sounds);
     let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
         happened.clear();
         return;
@@ -150,6 +153,7 @@ fn play(
         speakers.play(Play::here(sound));
     }
     cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
+    spoken.into_iter().for_each(|play| speakers.play(play.level(view.radio_volume)));
     for (at, level) in landed {
         let off = at - camera.translation;
         let off = [camera.right(), camera.up(), camera.back()].map(|way| off.dot(*way));

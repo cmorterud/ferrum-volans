@@ -2,6 +2,7 @@
 
 use super::{LOST, PALE, SHOWN, Show, goals};
 use crate::ostinato;
+use crate::radio::{call, script::aftershock as lines};
 use crate::sim::vec3;
 use mech_sim::Objective;
 
@@ -26,5 +27,15 @@ pub(super) const SHOW: Show = Show {
         let (won, lost) = ostinato::ENDS;
         sim.world.giant_goes().map(|_| if sim.player().alive() { won } else { lost })
     },
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.left(0, 2), lines::FIRST_LEG),
+        call(|now| now.left(0, 1), lines::LAST_LEG),
+        call(|now| now.at(1, 0.0), lines::ON_TOP),
+        call(|now| now.at(2, 0.0), lines::THE_HATCH),
+        call(|now| now.at(3, 0.0), lines::FURNACE),
+        call(|now| now.at(4, 0.0), lines::GET_OUT),
+        call(|now| now.won(4.0), lines::WON).waits(20.0),
+    ],
     ..SHOWN
 };

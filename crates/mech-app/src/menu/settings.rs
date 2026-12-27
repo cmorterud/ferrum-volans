@@ -43,6 +43,8 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("volume"), "Volume"),
     (Setting::Number("engine_volume"), "Engines"),
     (Setting::Number("warning_volume"), "Warnings"),
+    (Setting::Number("radio_volume"), "Radio"),
+    (Setting::Number("radio_size"), "Radio text"),
     (Setting::Number("mouse_speed"), "Mouse speed"),
     (Setting::Number("pad_speed"), "Stick speed"),
     (Setting::Invert, "Up and down"),

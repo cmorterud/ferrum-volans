@@ -2,6 +2,7 @@
 
 use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, clock, distance, goals, guns, left};
 use crate::liftoff;
+use crate::radio::{call, script::liftoff as lines};
 use crate::sim::vec3;
 use bevy::prelude::*;
 use mech_sim::{DECKS, Fixture, FixtureKind, Objective, TICKS_PER_SECOND, World};
@@ -26,6 +27,23 @@ pub(super) const SHOW: Show = Show {
     },
     ends: |sim| liftoff::ends(&sim.world),
     is_outside: liftoff::is_outside,
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(0, 24.0), lines::THANKS),
+        call(
+            |now| now.mission.fixtures.iter().any(|gun| gun.kind == FixtureKind::Breaker && gun.standing() && !gun.shut),
+            lines::SIEGE,
+        ),
+        call(|now| now.at(1, 0.0), lines::LIGHTS),
+        call(|now| now.at(2, 0.0), lines::ABOARD),
+        call(|now| now.at(2, 15.0), lines::BOOSTERS),
+        call(|now| now.at(4, 0.0), lines::GUNSHIPS),
+        call(|now| now.at(5, 0.0), lines::SPACE),
+        call(|now| now.rival(1.0), lines::MERRIN_COMES),
+        call(|now| now.rival(0.5), lines::MERRIN_HURT),
+        call(|now| now.beaten, lines::MERRIN_BEATEN),
+        call(|now| now.won(4.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };
 

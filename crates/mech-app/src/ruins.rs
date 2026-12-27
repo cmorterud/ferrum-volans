@@ -49,6 +49,9 @@ fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>, m
             sim.world.mechs[1].position = Vec3Fp { y: rival.y, ..*spot };
         }
     }
+    if options.hews && options.topples {
+        autotest::stand_before(&mut sim.world);
+    }
     if (options.breaks || options.hews) && sim.world.tuning.bot_moves > 0 {
         // The rival only watches: see autotest::wreck and autotest::hew.
         let tuning = &mut sim.world.tuning;

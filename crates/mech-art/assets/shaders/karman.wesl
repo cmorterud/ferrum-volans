@@ -104,6 +104,42 @@ fn air_at(d: vec3<f32>, high: f32, day: f32) -> vec3<f32> {
     return lit + vec3(0.05, 0.12, 0.17) * exp(-high * 46.0) * (1.0 - day);
 }
 
+// Pieces of the fortress come down all round like shooting stars, more of them the longer it goes on. Copper burns pale
+// green, which is the color of nothing that anybody has to look out for.
+fn pieces_at(d: vec3<f32>, c: vec3<f32>, heat: f32) -> vec3<f32> {
+    var color = vec3(0.0);
+    let calm = 1.0 - fall.air.y;
+    // The same six for each quarter of the sky, but not at the same time or place, so that some are always in sight.
+    let quarter = floor(atan2(d.x, d.z) / (0.5 * PI));
+    for (var i = 0; i < 6; i++) {
+        let one = f32(i);
+        let beat = globals.time * (0.13 + 0.017 * one) + one * 0.37 + quarter * 0.23;
+        let seed = floor(beat) + quarter * 17.0;
+        let which = chance(vec2(seed + 43.0, one * 5.0 + 1.0));
+        let more = chance(vec2(seed + 51.0, one * 3.0 + 2.0));
+        let t = fract(beat) * 2.6;
+        if t > 1.0 || more.y > 0.35 + heat || calm < 0.01 {
+            continue;
+        }
+        // From somewhere over the edge of the planet, down and with the wind.
+        let round = (quarter + 0.2 + 0.6 * which.x) * 0.5 * PI;
+        let start = normalize(vec3(sin(round), 0.12 + 0.5 * which.y, cos(round)));
+        let way = normalize(cross(cross(start, normalize(c + fall.wind.xyz * 0.6 + (more.x - 0.5) * 0.5)), start));
+        let off = d - start;
+        let along = dot(off, way);
+        let aside = distance(off, way * along);
+        let head = t * (0.3 + 0.3 * more.x);
+        let behind = head - along;
+        let tail = 0.08 + 0.26 * sin(PI * t);
+        let long = clamp(behind / tail, 0.0, 1.0);
+        let wide = mix(0.0042, 0.0008, long);
+        let trail = smoothstep(-0.0012, 0.0004, behind) * (1.0 - long) * (1.0 - long) * (1.0 - smoothstep(wide * 0.25, wide, aside));
+        let glow = exp(-length(d - start - way * head) * 150.0);
+        color += (vec3(0.72, 1.0, 0.82) * trail * 2.2 + vec3(0.45, 0.9, 0.7) * glow * 1.2) * sin(PI * t);
+    }
+    return color * calm;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let d = normalize(in.world_position.xyz - view.world_position);
@@ -168,5 +204,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color += hot * strong * (0.34 * sheet + 0.34 * glow + 0.5 * exp(-ahead * 5.0));
         color += flame(min(heat + 0.3, 1.0)) * thread * sheet * strong * 0.75;
     }
-    return vec4(color, 1.0);
+    return vec4(color + pieces_at(d, c, heat), 1.0);
 }

@@ -14,6 +14,7 @@ use bevy::pbr::Material;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::Display;
+use mech_art::background::BackgroundMaterial;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
     self, black_hole, bulkhead, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, halyard, headlong,
@@ -59,7 +60,8 @@ pub fn plugin(app: &mut App) {
                 all::<reentry::ScorchMaterial>,
                 all::<reentry::WakeMaterial>,
             ),
-            (all::<halyard::NightMaterial>, all::<halyard::RendMaterial>, all::<karman::FallMaterial>),
+            (all::<halyard::NightMaterial>, all::<halyard::RendMaterial>),
+            (all::<karman::FallMaterial>, all::<BackgroundMaterial>),
             readouts,
         )
             .after(TakeOver)

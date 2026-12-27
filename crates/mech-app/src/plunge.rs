@@ -27,7 +27,7 @@ use mech_sound::Sound;
 use std::f32::consts::TAU;
 
 /// The middle of play, and of a mech over its feet.
-const MIDDLE: Vec3 = Vec3::new(0.0, 1_200.0, 0.0);
+pub const MIDDLE: Vec3 = Vec3::new(0.0, 1_200.0, 0.0);
 const CHEST: Vec3 = Vec3::new(0.0, 9.0, 0.0);
 /// How fast the air goes by that burns round a mech, in meters a second. It is far less than they fall, so that it
 /// shows which way they fly through it.

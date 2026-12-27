@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
     /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
@@ -573,6 +573,30 @@ tuning! {
         clash_lock = "0.25", "0" ..= "1" by "0.0167" "s", "BLADES THAT MEET: how long they are locked before they are thrown back";
         clash_push = "150", "0" ..= "390" by "5" "m/s", "BLADES THAT MEET: how hard both mechs are thrown back";
         clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
+    }
+    heavy {
+        heavy_on = "0", "0" ..= "1" by "1" "", "QUICK AND HEAVY STRIKES: 1 makes a lunge that is held down a heavy one, which breaks a guard, and opens up whoever has a quick one caught. 0: only quick ones, which wear a guard down";
+        heavy_windup = "0.55", "0.05" ..= "5" by "0.05" "s", "HEAVY STRIKE: how long it is gathered, once it is one. This is the warning";
+        heavy_fuse = "0.15", "0.02" ..= "2" by "0.0167" "s", "HEAVY STRIKE: from letting go to the mech flying at them";
+        heavy_hold = "1", "0" ..= "10" by "0.1" "s", "HEAVY STRIKE: how long it can be held back once it is ready. Then it goes by itself";
+        heavy_pace = "60", "5" ..= "100" by "5" "% of normal", "HEAVY STRIKE: how fast the mech still moves while it gathers one";
+        heavy_damage = "560", "0" ..= "5000" by "10" "armor", "HEAVY STRIKE: damage, if there is no guard to break";
+        heavy_through = "50", "0" ..= "100" by "5" "% of that", "HEAVY STRIKE: how much of its damage gets through a guard as it breaks";
+        heavy_impact = "100", "0" ..= "500" by "2" "impact", "HEAVY STRIKE: how far it goes toward a stagger";
+        heavy_duel = "50", "10" ..= "200" by "5" "% of the damage", "BOTH STRIKES: what is left of it against somebody whose own blade is out, so that one mistake isn't the end";
+        heavy_miss = "0.7", "0" ..= "5" by "0.05" "s", "HEAVY STRIKE: how long the mech slides if it cut nobody";
+        heavy_off = "0.2", "0" ..= "5" by "0.05" "s", "HEAVY STRIKE: how long until the next strike if a dash called it off";
+        heavy_bare = "0.9", "0" ..= "5" by "0.05" "s", "QUICK STRIKE: how long whoever has one caught has no guard and can't strike. A dash still works";
+        heavy_early = "0.2", "0" ..= "2" by "0.0167" "s", "QUICK STRIKE: how long a click that comes too early still counts";
+        heavy_bot = "65", "0" ..= "100" by "5" "%", "How often a hard bot that strikes at a guard does it with a heavy strike";
+        normal_heavy = "45", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_heavy = "25", "0" ..= "100" by "5" "%", "EASY: the same";
+        heavy_sees = "90", "0" ..= "100" by "5" "%", "How often a hard bot strikes at somebody who has no guard, and lets somebody who only keeps striking run into its own";
+        normal_sees = "55", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_sees = "15", "0" ..= "100" by "5" "%", "EASY: the same";
+        heavy_stops = "50", "0" ..= "100" by "5" "%", "How often a hard bot ends a heavy strike of the other one with a quick one";
+        normal_stops = "25", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_stops = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";

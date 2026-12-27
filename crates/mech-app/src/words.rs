@@ -121,7 +121,11 @@ fn state(sim: &Sim) -> &'static str {
     } else if mech.blade.broken() {
         "GUARD BROKEN: DASH OUT"
     } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
-        "THEIR GUARD IS BROKEN: STRIKE"
+        if sim.world.tuning.weighs_strikes() { "THEY ARE OPEN: STRIKE" } else { "THEIR GUARD IS BROKEN: STRIKE" }
+    } else if mech.blade.weight.bare > 0 {
+        "CAUGHT: DASH OUT"
+    } else if mech.blade.lit() && !mech.blade.gathers() && sim.world.gathers_at(PLAYER) {
+        "HEAVY STRIKE: CLICK FIRST"
     } else if mech.stagger_ticks > 0 && !mech.grab.busy() {
         "STAGGERED: DASH OUT"
     } else if let Some(hint) = grab::hint(mech) {

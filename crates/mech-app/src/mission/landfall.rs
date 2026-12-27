@@ -3,6 +3,7 @@
 use super::{PALE, SHOWN, Show, rival};
 use crate::background::{Scene, When};
 use crate::beacon;
+use crate::radio::{call, script::landfall as lines};
 use bevy::prelude::*;
 use mech_art::background::{Ends, Group, Lights, Path, Traffic, War, models};
 use mech_sim::{FixtureKind, Objective};
@@ -24,6 +25,16 @@ pub(super) const SHOW: Show = Show {
         duel.then(|| rival(world)).flatten()
     },
     tally: |now| format!("Guns silenced   {} of {}", now.mission.guns_silent(), now.mission.guns_down().1),
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(0, 5.0), lines::SEEN),
+        call(|now| now.at(1, 0.0), lines::INSIDE),
+        call(|now| now.left(1, 1), lines::ONE_LEFT),
+        call(|now| now.at(2, 0.0), lines::THE_LIGHT).waits(20.0),
+        call(|now| now.beaten, lines::ODILE_BEATEN),
+        call(|now| now.won(0.0), lines::IT_FALLS).waits(3.0),
+        call(|now| now.won(6.0), lines::WON).waits(15.0),
+    ],
     background: scenes,
     moment: beacon::shot,
     ends: |sim| sim.world.light_falls().map(|_| beacon::ENDS),

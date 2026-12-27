@@ -391,8 +391,8 @@ fn how_it_goes() {
         let mission = |world: &World| world.mission.clone().unwrap();
         let won: Vec<_> = runs.iter().filter(|(_, world)| mission(world).outcome == Some(Outcome::Won)).collect();
         let mean = |of: &dyn Fn(&Run) -> f32| won.iter().map(|run| of(run)).sum::<f32>() / won.len().max(1) as f32;
-        let lost_at: Vec<_> = (0..5).map(|goal| runs.iter().filter(|(goals, _)| goals.len() == goal).count()).collect();
-        let times: Vec<_> = (0..5).map(|goal| (mean(&|(goals, _)| goals[goal] as f32 / 60.0) * 10.0).round() / 10.0).collect();
+        let lost_at: Vec<_> = (0..6).map(|goal| runs.iter().filter(|(goals, _)| goals.len() == goal).count()).collect();
+        let times: Vec<_> = (0..6).map(|goal| (mean(&|(goals, _)| goals[goal] as f32 / 60.0) * 10.0).round() / 10.0).collect();
         println!(
             "{name}: won {} of {}, lost at each goal {lost_at:?} ({} of them by its fall). When won: goals at {times:?} s, armor left {:.0}, height left {:.0} km",
             won.len(),
@@ -446,4 +446,25 @@ fn burning_astern_it_is_steered_to_all_sides_and_loses_nothing() {
     wait(&mut world, 60 * 15, ASTERN, |_| {});
     let back = off(&world);
     assert!(back.x.abs() < 40 && back.y.abs() < 40, "{back:?}");
+}
+
+#[test]
+#[ignore = "TMPTRACE"]
+fn trace() {
+    let mut world = perigee();
+    let (mut pilot, mut rival) = (Pilot::new(3), Bot::new(53, 0x8000));
+    while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 4 {
+        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        world.step(&inputs);
+        let m = &world.mechs[0];
+        for event in world.events.iter().filter(|event| event.mech == 0) {
+            if let EventKind::Hit { .. } | EventKind::Burned { .. } | EventKind::Blasted { .. } | EventKind::GoalReached { .. } | EventKind::Engulfed = event.kind {
+                println!("  {} {:?}", world.tick, event.kind);
+            }
+        }
+        if world.tick % 30 == 0 {
+            let drives: Vec<_> = (0..2).map(|d| (world.breath(d), world.fixtures().iter().filter(|f| f.kind == FixtureKind::Drive).nth(d).unwrap().armor.to_num::<i32>())).collect();
+            println!("{} goal {} at {:?} v {:.0} armor {:.0} {:?} lock {:?} foes {} rival {:?} front {:?}", world.tick, world.mission.as_ref().unwrap().goal, m.position, m.velocity.length(), m.armor, drives, m.lock, world.units().filter(|(_, u)| u.alive && u.side == 1).count(), world.duel_with(), world.fire_front());
+        }
+    }
 }

@@ -141,7 +141,7 @@ impl World {
 
     /// Whether one rival is all that there is to this mission, or what it comes down to.
     pub(crate) fn is_a_duel(&self) -> bool {
-        self.blades_only() || self.rend().is_some_and(|rend| rend.parted.is_some())
+        self.blades_only() || self.rend().is_some_and(|rend| rend.parted.is_some()) || self.meets_at_the_bow()
     }
 
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.

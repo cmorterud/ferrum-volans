@@ -38,16 +38,26 @@ pub(super) const SHOW: Show = Show {
     is_outside: liftoff::is_outside,
     radio: &[
         call(|now| now.at(0, 0.0), lines::BEGINS),
-        call(|now| now.at(0, 24.0), lines::THANKS),
         call(
             |now| now.mission.fixtures.iter().any(|gun| gun.kind == FixtureKind::Breaker && gun.standing() && !gun.shut),
             lines::SIEGE,
         ),
-        call(|now| now.at(1, 0.0), lines::LIGHTS),
-        call(|now| now.at(2, 0.0), lines::ABOARD),
-        call(|now| now.at(2, 15.0), lines::BOOSTERS),
-        call(|now| now.at(4, 0.0), lines::GUNSHIPS),
-        call(|now| now.at(5, 0.0), lines::SPACE),
+        call(|now| now.at(1, 2.0), lines::THANKS),
+        call(|now| now.at(2, 1.0), lines::SPOTTER),
+        call(
+            |now| {
+                let stands = |fixture: &Fixture| fixture.kind == FixtureKind::Spotter && fixture.standing();
+                now.at(2, 9.0) && now.mission.fixtures.iter().any(stands)
+            },
+            lines::STILL_POINTING,
+        )
+        .waits(3.0),
+        call(|now| now.world.rocket().is_some_and(|launch| launch.ignited.is_some()), lines::LIGHTS),
+        call(|now| now.at(3, 0.0), lines::LEFT_BEHIND),
+        call(|now| now.at(4, 1.0), lines::ABOARD),
+        call(|now| now.at(4, 13.0), lines::BOOSTERS),
+        call(|now| now.at(6, 0.0), lines::GUNSHIPS),
+        call(|now| now.at(7, 0.0), lines::SPACE),
         call(|now| now.rival(1.0), lines::MERRIN_COMES),
         call(|now| now.rival(0.5), lines::MERRIN_HURT),
         call(|now| now.beaten, lines::MERRIN_BEATEN),

@@ -119,8 +119,11 @@ pub mod liftoff {
     pub const THANKS: &[Line] = &[bellwether("Bellwether here. We can see all of it from the window. So, thank you.")];
     /// The siege guns.
     pub const SIEGE: &[Line] = &[registrar("Those guns aren't aiming at you. That is worse.")];
+    /// A beam from space comes for the rocket. What aims it hangs still over the desert.
+    pub const SPOTTER: &[Line] = &[registrar("That beam is blind. Somebody down here is pointing for it.")];
+    pub const STILL_POINTING: &[Line] = &[registrar("Look for whoever is holding still.")];
     pub const LIGHTS: &[Line] = &[bellwether("Engines are lit. We'd wait for you, but it isn't up to us.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and the rocket doesn't leave without the player yet")]
+    /// It leaves without the player.
     pub const LEFT_BEHIND: &[Line] = &[bellwether("We're going. We can't hold it. Sorry!"), registrar("Go and get it.")];
     pub const ABOARD: &[Line] = &[bellwether("Something heavy just landed on us. Please be you.")];
     pub const BOOSTERS: &[Line] = &[bellwether("Boosters go in a moment. Don't be on them.")];

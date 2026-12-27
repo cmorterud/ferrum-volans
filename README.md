@@ -227,7 +227,7 @@ press in that sixth of a second counts, or it might not come true. Settings, "Fi
 Light mechs are always cut at full speed.
 
 **Quick and heavy strikes** are a trial, for duels that are about which strike it is and not about how many clicks. Settings, "Blade
-strikes", turns them on, in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
+strikes", has them as "Quick and heavy", in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
 
 - **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
   for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
@@ -241,6 +241,24 @@ strikes", turns them on, in the middle of a fight too, and `--heavy` does in a s
 So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
 Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
 `cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
+
+**Lunge and parry** is the other trial in the same setting (`--parry` in a scripted run). Left click lunges, right click parries, and a
+blade that is only out stops nothing any more:
+
+- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares and it can be heard.
+- **Right click just before it lands turns it aside**, if you look roughly that way. There is nothing to aim, and on Normal the last 0.4
+  seconds count. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
+  blade while your lock's brackets beat in white. A lunge into that does three times what one does to somebody whose blade is up. It
+  gives your blade more time, and so does the parry.
+- **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
+  has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
+- **They parry too**, the more surely the more you only click.
+- **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
+  gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
+- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts.
+
+The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
+somebody who only clicks left about 20: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.

@@ -598,6 +598,36 @@ tuning! {
         normal_stops = "25", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_stops = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
+    parry {
+        parry_on = "0", "0" ..= "1" by "1" "", "PARRIES: 1 makes a sweep turn a strike aside that arrives in its first moments, and then a blade guards nothing by itself. 0: a blade that is out catches strikes by itself";
+        parry_time = "0.3", "0.05" ..= "3" by "0.0167" "s", "PARRY: for how long from the press a sweep turns a strike aside, against a hard bot";
+        normal_parry_time = "0.4", "0.05" ..= "3" by "0.0167" "s", "NORMAL: the same";
+        easy_parry_time = "0.7", "0.05" ..= "3" by "0.0167" "s", "EASY: the same";
+        parry_misses = "0.55", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever parries nothing has no blade to use, if there is another one near. A dash still works";
+        parry_calm = "1.5", "0" ..= "10" by "0.05" "s", "PARRY: how long after that another one is still a hurried one";
+        parry_hurried = "35", "0" ..= "100" by "5" "% of the time", "PARRY: how long a hurried one lasts";
+        parry_grazes = "30", "0" ..= "200" by "5" "% of the damage", "EASY AND NORMAL: what is left of a strike at somebody who parried it too early";
+        parry_spam = "100", "0" ..= "300" by "5" "% of the damage", "PARRY: what a strike does to somebody whose hurried one met nothing, or to anybody who parried nothing against a hard bot";
+        parry_opens = "1.1", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever struck reels after it";
+        parry_pays = "160", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
+        parry_shot = "4", "0" ..= "100" by "1" "% of the heat", "PARRY: what stopping a shot takes off the blade. A strike takes off as much as a cut";
+        parry_stop = "0.15", "0" ..= "1" by "0.0167" "s", "PARRY: how long both hang there as the blades meet";
+        parry_warns = "0.35", "0" ..= "3" by "0.0167" "s", "LUNGE: from the click to the mech flying at somebody who has a blade out too, so that it can be seen coming";
+        normal_warns = "0.5", "0" ..= "3" by "0.0167" "s", "NORMAL: the same for a bot";
+        easy_warns = "0.65", "0" ..= "3" by "0.0167" "s", "EASY: the same for a bot";
+        parry_duel = "50", "10" ..= "200" by "5" "% of the damage", "BOTH STRIKES: what is left of it against somebody whose own blade is out";
+        parry_sweeps = "25", "0" ..= "200" by "5" "% of the damage", "SWEEP: what is left of it on top of that, since it is there to parry";
+        parry_early = "0.2", "0" ..= "2" by "0.0167" "s", "BOTH STRIKES: how long a click that comes too early still counts";
+        parry_bot = "55", "0" ..= "100" by "5" "%", "How often a hard bot parries a lunge that it sees coming";
+        normal_parry = "20", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_parry = "15", "0" ..= "100" by "5" "%", "EASY: the same";
+        parry_reads = "100", "0" ..= "100" by "5" "%", "How well a hard bot reads somebody who only keeps clicking: 100 parries all of it";
+        normal_reads = "100", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_reads = "20", "0" ..= "100" by "5" "%", "EASY: the same";
+        parry_rival = "55", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
+        parry_player = "100", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
+        parry_guess = "15", "0" ..= "100" by "5" "%", "How often a bot parries too early, on a guess";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";

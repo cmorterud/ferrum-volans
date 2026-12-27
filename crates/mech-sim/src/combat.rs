@@ -1096,7 +1096,7 @@ impl World {
         let built = victim >= self.first_fixture();
         let damage = if built { mul(damage, projectile.weapon.on_what_is_built(self.maker(projectile))) } else { damage };
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
-        if self.swallowed(victim, projectile.id, at, damage) {
+        if self.shot_parried(victim, projectile, at) || self.swallowed(victim, projectile.id, at, damage) {
             return;
         }
         let by = usize::from(projectile.owner);

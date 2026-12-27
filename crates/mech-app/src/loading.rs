@@ -35,12 +35,20 @@ pub struct Loading {
     before: usize,
     waiting: usize,
     quiet: u32,
+    /// How often everything has had to be prepared anew for the same place.
+    pub rounds: u32,
 }
 
 impl Loading {
     /// Waits all over again: what there is to draw has changed.
     pub fn again(&mut self) {
         self.prepared = [false; 2];
+    }
+
+    /// The same place is drawn in another way from now on, which takes other steps for everything there.
+    pub fn rehearse_again(&mut self) {
+        self.rounds += 1;
+        self.again();
     }
 
     /// Nothing has been left to prepare for a few frames, so all models are there.

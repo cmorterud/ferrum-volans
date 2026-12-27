@@ -88,6 +88,7 @@ mod targeting;
 mod tempest;
 mod topple;
 mod tour;
+mod umbra;
 mod view_tuning;
 mod voyage;
 mod words;
@@ -433,6 +434,7 @@ fn main() {
                     liftoff::plugin,
                     ostinato::plugin,
                     halyard::plugin,
+                    umbra::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin),

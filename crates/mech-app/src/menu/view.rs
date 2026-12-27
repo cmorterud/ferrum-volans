@@ -163,6 +163,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/halyard.jpg"),
             card: include_bytes!("../../assets/places/halyard-card.jpg"),
         },
+        Place::Umbra => Showing {
+            name: "The Gnomon",
+            about: "A dead fleet on the night side of a planet, and the cannon that killed it.",
+            from: Vec3::new(-620.0, 1_330.0, 3_900.0),
+            to: Vec3::new(60.0, 860.0, -700.0),
+            picture: include_bytes!("../../assets/places/umbra.jpg"),
+            card: include_bytes!("../../assets/places/umbra-card.jpg"),
+        },
     }
 }
 
@@ -212,6 +220,10 @@ pub fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",
             about: "Anneke Twice holds a space station, and you have a blade. Fly low along its arm, flat out, and drag the blade through the hull from end to end. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
+        },
+        MissionKind::Umbra => Briefing {
+            name: "Umbra",
+            about: "A cannon more than a kilometre long keeps watch over the fleet it killed, and it still fires. Hide behind what is left of a ship, let the light go by, and run for the next one, because no wreck takes that twice. Then fly down its barrel, sit down at it, and see to it that it fires once more.",
         },
     }
 }

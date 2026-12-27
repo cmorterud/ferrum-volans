@@ -125,6 +125,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Umbra => Place::Umbra,
     }
 }
 

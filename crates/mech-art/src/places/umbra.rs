@@ -6,7 +6,7 @@
 //! follows from [`Gloom`], which the game fills in for every frame.
 
 use super::{
-    Backdrop, Picture, Scenery, drift,
+    Backdrop, Scenery,
     drift::{Hulk, Shade, Yard, any_turn},
 };
 use crate::{
@@ -26,9 +26,6 @@ use bevy::{
     shader::ShaderRef,
 };
 use std::f32::consts::{FRAC_PI_2, TAU};
-
-/// The planet is the one that the Drift goes round.
-pub(super) const PICTURES: [Picture; 1] = drift::PICTURES;
 
 /// The height of the barrel's axis, and where the light comes out of it, as in crates/mech-sim/src/places/umbra.rs.
 const LEVEL: f32 = 900.0;

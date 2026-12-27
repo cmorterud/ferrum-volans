@@ -10,16 +10,9 @@ use crate::places::umbra::{BREECH, LEVEL, MOUTH, MUZZLE, SEAT};
 use crate::space::steer;
 use crate::world::World;
 
-impl Gnomon {
-    /// Ticks until it burns next, if it does.
-    fn fires_in(&self, world: &World) -> u16 {
-        match self.phase {
-            Phase::Rests => self.left + ticks(world.tuning.gnomon_gathers),
-            Phase::Gathers => self.left,
-            Phase::Burns => 0,
-            Phase::Spent => u16::MAX,
-        }
-    }
+/// Ticks until it burns next. None are left while it does, and there is no end to them if it never does again.
+fn time_left(gnomon: &Gnomon, world: &World) -> u32 {
+    gnomon.fires_in(&world.tuning).unwrap_or(if gnomon.phase == Phase::Burns { 0 } else { 60_000 })
 }
 
 impl Pilot {
@@ -38,7 +31,7 @@ impl Pilot {
                 let time = far / 390 + Fp::lit("1.8");
                 // Or there is no more to wait for: it has only just fired.
                 let now = gnomon.phase == Phase::Rests && gnomon.left + 40 > gnomon.whole && at.z < 200;
-                let waits = gnomon.fires_in(world) < ticks(time) && !now;
+                let waits = time_left(gnomon, world) < u32::from(ticks(time)) && !now;
                 if at.z > MUZZLE && mech.burn_ticks == 0 && mech.charge == 0 && waits && !self.stubborn {
                     return self.hide(world, gnomon);
                 }
@@ -91,7 +84,7 @@ impl Pilot {
         }
         if self.looks_in == 0 || self.to.is_none() {
             self.looks_in = 12;
-            let left = Fp::from_num(gnomon.fires_in(world)) / 60;
+            let left = Fp::from_num(time_left(gnomon, world)) / 60;
             // How long the tank lasts for a dash.
             let dashes = (mech.energy / 60).min(left);
             let reach = mul(DASHES, dashes) + mul(FLIES, left - dashes);

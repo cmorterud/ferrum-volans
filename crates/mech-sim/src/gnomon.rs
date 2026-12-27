@@ -156,6 +156,15 @@ impl Gnomon {
         }
     }
 
+    /// In how many ticks it fires. Nothing while it does, and once it never does again.
+    pub fn fires_in(&self, tuning: &Tuning) -> Option<u32> {
+        match self.phase {
+            Phase::Rests => Some(u32::from(self.left) + u32::from(ticks(tuning.gnomon_gathers))),
+            Phase::Gathers => Some(u32::from(self.left)),
+            Phase::Burns | Phase::Spent => None,
+        }
+    }
+
     /// The places behind the wrecks that are still there, each with the wreck.
     pub fn shelters(&self) -> impl Iterator<Item = (usize, Vec3Fp)> {
         self.shelters.iter().enumerate().filter_map(|(wreck, at)| Some((wreck, (*at)?)))
@@ -227,6 +236,11 @@ impl World {
     pub fn in_its_light(&self, at: Vec3Fp) -> Option<bool> {
         let gnomon = self.gnomon()?;
         gnomon.reaches(at).then(|| umbra::in_the_bore(at) || shaded_by(&self.arena, at).is_none())
+    }
+
+    /// The hulk that keeps the light of the cannon from a place, wherever that light goes now.
+    pub fn shade_of(&self, at: Vec3Fp) -> Option<usize> {
+        self.gnomon().and_then(|_| shaded_by(&self.arena, at))
     }
 
     /// Whether the rival has come, and has to be beaten here, as in a duel.

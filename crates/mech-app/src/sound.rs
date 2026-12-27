@@ -21,7 +21,9 @@ use mech_sound::{Bank, Director, Ears, Levels, PASSING, Play};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
+mod music;
 mod speakers;
+use music::Score;
 use speakers::Speakers;
 
 /// How much a press of a volume key changes it.
@@ -50,8 +52,8 @@ struct Readout;
 pub fn plugin(app: &mut App) {
     // A scripted run is for its frame times and pictures, often on a machine with nothing to play on.
     let options = app.world().resource::<Options>();
-    // But a film of a finishing cut has sound.
-    let tape = options.shots.as_ref().filter(|_| options.finishes);
+    // But a film of a finishing cut has sound, and any other if it is asked for.
+    let tape = options.shots.as_ref().filter(|_| options.finishes || options.sound);
     let speakers = match tape {
         Some(folder) => {
             let tape = std::fs::create_dir_all(folder).and_then(|()| Speakers::tape(&folder.join("sound.pcm")));
@@ -65,11 +67,13 @@ pub fn plugin(app: &mut App) {
         std::thread::spawn(move || done.send(Bank::new()));
         making
     });
+    app.insert_resource(Score::new(speakers.is_some()));
     // Not every system's output may move between threads.
     app.insert_non_send(Sound { director: Director::new(PLAYER), speakers, making, runs: false })
         .init_resource::<Volume>()
+        .add_plugins(music::plugin)
         .add_systems(Startup, build)
-        .add_systems(Update, (keys, play, readout).chain().in_set(Draw::Hud));
+        .add_systems(Update, (keys, play.after(music::conduct), readout).chain().in_set(Draw::Hud));
 }
 
 fn build(mut commands: Commands) {
@@ -115,6 +119,7 @@ fn play(
     mut menu: ResMut<Menu>,
     (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     (options, flight): (Res<Options>, Res<Flight>),
+    mut score: ResMut<Score>,
     (mut hewn, light): (ResMut<Hewn>, Res<Gaits>),
 ) {
     let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
@@ -126,6 +131,9 @@ fn play(
     if let Some(bank) = making.as_ref().and_then(|making| making.try_recv().ok()) {
         speakers.fill(Arc::new(bank));
         *making = None;
+    }
+    if let Some(suite) = score.next() {
+        speakers.score(suite);
     }
     if !*runs && speakers.played() > 0 {
         *runs = true;
@@ -181,6 +189,8 @@ fn play(
         cue_volume: view.warning_volume,
         running: controls.playing || on_the_way.is_some(),
         slow: finish.slows().max(plan.slows()),
+        music: score.level(),
+        music_volume: view.music_volume,
         ..on_the_way.unwrap_or_else(|| director.levels(&sim.world, &ears))
     });
     speakers.next_frame(sim.world.tick >= options.from);

@@ -201,7 +201,9 @@ breathe, and half a second later the blade catches fire.
   as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.
 - **Left click lunges**: a short wind-up, and the mech flies at the locked enemy, or else at the nearest one within 130 m.
   It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
-  it, and whoever hits nothing is left sliding for a moment.
+  it, and whoever hits nothing is left sliding for a moment. With the blade out the **amber corners snap onto an enemy only while a
+  lunge would get there**, which reckons with how fast you both move and what is in between. Until then there is just how far off
+  they are.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the

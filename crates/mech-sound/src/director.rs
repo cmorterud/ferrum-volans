@@ -1082,6 +1082,13 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
             loudest = (level, [0.0, -30.0, -80.0]);
         }
     }
+    // And so does the air that two mechs fall through, from below and ahead.
+    if let Some(plunge) = world.plunge() {
+        let level = 0.8 * float(plunge.heat).powf(1.3);
+        if level > loudest.0 {
+            loudest = (level, [0.0, -50.0, -60.0]);
+        }
+    }
     // The air of a colony on its way out, from where it goes and all round whoever is in it.
     if let Some(gale) = world.gale() {
         let hole = ears.offset(MOUTH);

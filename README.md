@@ -482,7 +482,7 @@ is at the top of the screen, and orange marks show where. Every goal reached men
 the last goal, or start over.
 
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
-and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
+and on **hard** all of it, and the rival plays on that level. In flashover, breakaway and last-light the level is only how well the rival plays.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then

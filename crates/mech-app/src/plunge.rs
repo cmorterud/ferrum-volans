@@ -11,7 +11,7 @@ use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hud::small;
 use crate::look::{Look, Style};
-use crate::menu;
+use crate::menu::{self, Menu};
 use crate::scene::Sky;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use crate::targeting::on_screen;
@@ -23,6 +23,7 @@ use mech_art::{
     places::karman::{Fall, WIND, flame},
 };
 use mech_sim::{Ace, Act, Choice, GUNS_GO, HOLDS, OPENS, Plunge, THROWN_APART, TICKS_PER_SECOND, TURNS, World};
+use mech_sound::Sound;
 use std::f32::consts::TAU;
 
 /// The middle of play, and of a mech over its feet.
@@ -107,6 +108,8 @@ struct Embers {
     after: f32,
     /// Blasts that wait for their turn: where, how large, and when.
     blasts: Vec<(Vec3, f32, f32)>,
+    /// Whether some of the wreckage has only just gone, which nobody has heard yet.
+    breaks: bool,
     slowed: bool,
     dice: Dice,
 }
@@ -119,6 +122,7 @@ pub fn plugin(app: &mut App) {
         morning: 0.0,
         after: 0.0,
         blasts: Vec::new(),
+        breaks: false,
         slowed: false,
         dice: Dice(97),
     })
@@ -214,6 +218,7 @@ fn tell(
         *went = if stands { None } else { went.or(Some(if looked { tick } else { tick.saturating_sub(36_000) })) };
         if before.is_none() && *went == Some(tick) {
             break_up(plunge, index, fx.now, &mut embers.blasts, &mut embers.dice);
+            embers.breaks = true;
         }
     }
     let since = |went: u32| ((tick - went) as f32 + part) / TICKS_PER_SECOND as f32;
@@ -445,13 +450,18 @@ fn burst(
     mut embers: ResMut<Embers>,
     mut fx: ResMut<Fx>,
     mut loose: ResMut<Loose>,
-    mut combat: ResMut<Combat>,
+    (mut combat, mut menu): (ResMut<Combat>, ResMut<Menu>),
 ) {
     let Some(plunge) = sim.world.plunge() else { return };
+    let cues = &mut menu.bypass_change_detection().cues;
+    if std::mem::take(&mut embers.breaks) {
+        cues.extend([Sound::FuelTank, Sound::Crumple]);
+    }
     let (now, art) = (fx.now, look.shown == Style::Art);
     let Embers { blasts, dice, bare, .. } = &mut *embers;
     let wind = WIND.normalize();
     if plunge.is_bare() != std::mem::replace(bare, plunge.is_bare()) && plunge.is_bare() {
+        cues.push(Sound::BigBlast);
         for (who, mech) in shown.0.iter().enumerate().take(2) {
             let turn = Quat::from_rotation_y(mech.body_yaw);
             for (index, off) in [(6.5, 8.0, -4.0), (-6.5, 8.0, -4.0), (5.0, 15.5, 2.0), (-5.0, 15.5, 2.0)].into_iter().enumerate()

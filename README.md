@@ -96,6 +96,15 @@ the card can't keep up.
 
 `cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
+### If it crashes
+
+The game leaves a report in `crashes/`, a text file named after its day: what went wrong, the version, the processor's kind and the
+graphics card, what was being played, and the last 250 lines of the log. Nothing is ever sent. The names of the user and the
+computer are taken out, in the paths of files too. If the program is gone from one moment to the next, as when a driver
+crashes, the next start writes the report from `logs/last-run.log`. Neither folder is in the repository.
+
+`cargo run --release -- --crash 10` crashes after ten seconds, to see one. The code is in `crates/mech-app/src/report.rs`.
+
 ### Your own keys
 
 `Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
@@ -768,7 +777,7 @@ large battle, but for yours, do without.
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust, every dash is level, and Space is a jump and a slow climb. `dash_level` at 90 only keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust, every dash is level, and Space is a jump and a slow climb. `dash_level` at 90 only keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. `background` at 0 leaves out what goes on far from the fight. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -839,6 +848,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+- Life far from the fight is data: `mech-app/src/background/` has it for each arena, and a mission has its own as `background`
+  in its `Show`. A `Scene` says from which goal until which it goes on, and has `Traffic` (ships, trucks, trains, columns of
+  mechs along a way), `War` (two far-off sides that trade fire) and `Lights` (which go out one after the other when it ends).
+  The models to pick from are in `mech-art/src/background/models.rs`. All of it is two meshes that the graphics card moves
+  by itself, the simulation knows nothing of it, and tests see to it that none of it comes to where people fight. `--set
+  background=0` leaves it out.
 - While a fight is put up, the flight to it is shown: `mech-art/src/voyage/` has what is flown to and the camera, and
   `mech-app/src/voyage.rs` when it is shown and when it is over. A new place needs a line in `Goal::of`. To see one from the
   menu to the landing: `--tour FOLDER --flight NAME --film`, with an arena, `ARENA-battle` or a mission as its name. Pictures of
@@ -988,3 +1003,17 @@ next to them in `crates/mech-app/assets/fonts`.
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
 starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
+
+## Builds for somebody else
+
+`.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
+how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
+throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
+GitHub account can download them as long as this repository is public.
+
+Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
+folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
+Windows and macOS warn before the first start. The text that goes along says what to click.
+
+`tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
+plays a fight without a window and with one, and makes it crash to read the report.

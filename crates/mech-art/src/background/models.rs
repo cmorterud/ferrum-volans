@@ -218,7 +218,7 @@ const WHITE: Vec3 = Vec3::new(1.6, 1.6, 1.6);
 const BEACON: Vec2 = Vec2::new(2.6, 0.12);
 
 /// Every one of them, by its name.
-pub const ALL: [(&str, fn() -> Shape); 28] = [
+pub const ALL: [(&str, fn() -> Shape); 29] = [
     ("frigate", frigate),
     ("cruiser", cruiser),
     ("battleship", battleship),
@@ -231,6 +231,7 @@ pub const ALL: [(&str, fn() -> Shape); 28] = [
     ("fighter", fighter),
     ("wreck", wreck),
     ("debris", debris),
+    ("falling", falling),
     ("shell", shell),
     ("rocket", rocket),
     ("bomber", bomber),
@@ -471,6 +472,14 @@ pub fn wreck() -> Shape {
     ] {
         s.block(at, size, DARK);
     }
+    s
+}
+
+/// A piece of a ship that burns up as it comes down. Its fire trails behind it, 700 m.
+pub fn falling() -> Shape {
+    let mut s = debris();
+    s.fire(Vec3::Z * 4.0, 46.0, Vec3::new(2.4, 1.3, 0.6));
+    s.jet(Vec3::ZERO, 17.0, 700.0, Vec3::new(2.6, 1.7, 0.9));
     s
 }
 

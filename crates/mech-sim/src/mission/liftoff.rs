@@ -7,6 +7,7 @@ use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::launch::{self, Launch, Step};
+use crate::math::fp_int;
 use crate::places::spaceport;
 use crate::world::World;
 
@@ -29,19 +30,33 @@ pub(super) const PLAN: Plan = Plan {
 };
 
 const GOALS: &[Goal] = &[
-    Goal { objective: Objective::Hold, order: "HOLD THE PAD", lands: true, lasts: Some(|tuning| tuning.hold_time), ..PLAIN },
     Goal {
-        objective: Objective::Board,
-        order: "GET ON THE ROCKET",
-        lasts: Some(|tuning| tuning.light_time),
-        step: Some(Step::Ignites),
+        objective: Objective::Hold,
+        order: "STOP THE SIEGE GUNS",
+        lands: true,
+        lasts: Some(|tuning| tuning.siege_time),
         ..PLAIN
     },
     Goal {
         objective: Objective::Hold,
-        order: "KEEP THEM OFF THE ROCKET",
+        order: "STOP THE RAIDERS",
+        lasts: Some(|tuning| tuning.raid_time),
+        step: Some(Step::Raids),
+        ..PLAIN
+    },
+    Goal {
+        objective: Objective::Hold,
+        order: "STOP THE SPOTTER",
+        lasts: Some(|tuning| tuning.torch_time),
+        step: Some(Step::Torches),
+        ..PLAIN
+    },
+    Goal { objective: Objective::Catch, order: "CATCH THE ROCKET", tanks: true, step: Some(Step::LiftsOff), ..PLAIN },
+    Goal {
+        objective: Objective::Hold,
+        order: "DEFEND THE ROCKET",
         lasts: Some(|tuning| tuning.climb_time),
-        step: Some(Step::LiftsOff),
+        step: Some(Step::Caught),
         ..PLAIN
     },
     Goal {
@@ -69,7 +84,10 @@ const GOALS: &[Goal] = &[
 fn set_up_the_rocket(world: &mut World) {
     let launch = Launch::new(&world.tuning);
     let mission = world.mission.as_mut().expect("just made");
+    launch::shut_the_rest(&mut mission.fixtures, &launch);
+    // Two good hits each, with a whole ship that shoots at whoever comes for them.
+    let cells = mission.fixtures.iter_mut().filter(|fixture| fixture.kind == FixtureKind::Generator);
+    cells.for_each(|cell| cell.armor = cell.armor.min(fp_int(1_000)));
     mission.launch = Some(launch);
-    launch::shut_the_rest(&mut mission.fixtures);
     world.set_ship(true);
 }

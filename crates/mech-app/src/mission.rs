@@ -11,6 +11,7 @@ mod perigee;
 
 use crate::Draw;
 use crate::aces::billing;
+use crate::background::Scene;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::cinema::Shot;
@@ -42,6 +43,8 @@ type Said = (String, Color);
 
 /// All that the screen shows of one mission and not of every other.
 struct Show {
+    /// Seconds that a good flight takes. Whoever wins within them was fast.
+    par: u32,
     /// How far it is or how many are left, under the order.
     left: fn(&Now) -> Said,
     /// How the place itself is doing: how high it is, how long it lasts.
@@ -66,10 +69,13 @@ struct Show {
     is_outside: fn(&Sim) -> bool,
     /// What is said over the radio, and when.
     radio: &'static [Call],
+    /// What goes on far from the fight, and from which goal until which.
+    background: fn() -> Vec<Scene>,
 }
 
 /// What it shows unless it says otherwise.
 const SHOWN: Show = Show {
+    par: 150,
     left,
     state: |_| default(),
     warns: |_| default(),
@@ -88,6 +94,7 @@ const SHOWN: Show = Show {
     ends: |_| None,
     is_outside: |_| false,
     radio: &[],
+    background: Vec::new,
 };
 
 fn show(kind: MissionKind) -> &'static Show {
@@ -100,6 +107,11 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Aftershock => &aftershock::SHOW,
         MissionKind::Breakaway => &breakaway::SHOW,
     }
+}
+
+/// What goes on far from the fight in this mission.
+pub fn background(kind: MissionKind) -> Vec<Scene> {
+    (show(kind).background)()
 }
 
 /// The one that a mission has the camera show now, if it has one.
@@ -116,6 +128,12 @@ pub fn calls(kind: MissionKind) -> &'static [Call] {
 pub fn cries(world: &World) -> Option<&'static str> {
     let mission = world.mission.as_ref().filter(|mission| mission.outcome.is_none())?;
     (show(mission.kind).cries)(world)
+}
+
+/// Seconds that a good flight takes. These are guesses, at half as long again as the scripted pilot's middle win takes:
+/// nobody has flown against them yet.
+pub fn par(kind: MissionKind) -> u32 {
+    show(kind).par
 }
 
 /// What there is to go by.

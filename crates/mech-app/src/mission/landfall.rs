@@ -4,6 +4,7 @@ use super::{SHOWN, Show};
 use crate::radio::{call, script::landfall as lines};
 
 pub(super) const SHOW: Show = Show {
+    par: 120,
     radio: &[
         call(|now| now.at(0, 0.0), lines::BEGINS),
         call(|now| now.at(0, 14.0), lines::SEEN),

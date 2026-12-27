@@ -104,6 +104,7 @@ enum Cut {
     BentAir,
     SpeedBlur,
     Lens,
+    Background,
     FillLights,
     Shading,
     Bumps,
@@ -140,7 +141,7 @@ enum Part {
     Screen,
 }
 
-const CUTS: [(Cut, &str); 45] = [
+const CUTS: [(Cut, &str); 46] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -162,6 +163,7 @@ const CUTS: [(Cut, &str); 45] = [
     (Cut::BentAir, "no bent air"),
     (Cut::SpeedBlur, "no speed blur"),
     (Cut::Lens, "none of those four"),
+    (Cut::Background, "nothing going on far off"),
     (Cut::FillLights, "the sun as the only far light"),
     (Cut::Shading, "buildings without shading"),
     (Cut::Bumps, "no normal maps"),
@@ -578,6 +580,7 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         Cut::BentAir => without(world, &["bent_air"], undo),
         Cut::SpeedBlur => without(world, &["speed_blur"], undo),
         Cut::Lens => without(world, &["blast_light", "light_rays", "bent_air", "speed_blur"], undo),
+        Cut::Background => without(world, &["background"], undo),
         Cut::FillLights => {
             let mut all = world.query::<(Entity, &DirectionalLight)>();
             let fill: Vec<_> = all.iter(world).filter(|(_, light)| !light.shadow_maps_enabled).map(|(e, _)| e).collect();

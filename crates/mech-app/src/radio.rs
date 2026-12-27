@@ -223,7 +223,7 @@ pub struct Radio {
 
 impl Radio {
     /// Who is speaking and what they say, unless they have to be quiet for a moment.
-    fn now(&self) -> Option<Line> {
+    pub fn now(&self) -> Option<Line> {
         let said = self.said.as_ref().filter(|_| self.calm >= CALM)?;
         self.line(said.call, said.line)
     }

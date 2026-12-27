@@ -35,7 +35,13 @@ struct Sound {
     making: Option<Receiver<Bank>>,
     /// Whether the output has been seen to run, for the log.
     runs: bool,
+    /// How far the engines have come down for whoever speaks over the radio, from nothing to one.
+    hushed: f32,
 }
+
+/// What is left of the engines while somebody speaks over the radio, and the seconds they take to get there and back.
+const UNDER_A_VOICE: f32 = 0.45;
+const HUSHES: f32 = 0.25;
 
 #[derive(Resource, Default)]
 struct Volume {
@@ -67,7 +73,7 @@ pub fn plugin(app: &mut App) {
         making
     });
     // Not every system's output may move between threads.
-    app.insert_non_send(Sound { director: Director::new(PLAYER), speakers, making, runs: false })
+    app.insert_non_send(Sound { director: Director::new(PLAYER), speakers, making, runs: false, hushed: 0.0 })
         .init_resource::<Volume>()
         .add_systems(Startup, build)
         .add_systems(Update, (keys, play, readout).chain().in_set(Draw::Hud));
@@ -121,7 +127,8 @@ fn play(
     let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
     let spoken = std::mem::take(&mut radio.bypass_change_detection().sounds);
-    let Sound { director, speakers: Some(speakers), making, runs } = &mut *sound else {
+    let speaks = radio.now().is_some() && view.radio_volume > 0.0;
+    let Sound { director, speakers: Some(speakers), making, runs, hushed } = &mut *sound else {
         happened.clear();
         return;
     };
@@ -165,6 +172,9 @@ fn play(
     if sim.place() == Place::Headlong && until <= PASSING && until + time.delta_secs() > PASSING {
         speakers.play(Play::here(mech_sound::Sound::Passing));
     }
+    // An afterburner roars right where a voice is, so whoever sits in it couldn't tell that somebody speaks.
+    let step = time.delta_secs() / HUSHES;
+    *hushed = if speaks { (*hushed + step).min(1.0) } else { (*hushed - step).max(0.0) };
     // On the way to a fight there is nothing to hear but the engines.
     let on_the_way = flight.engine().map(|engine| {
         let mut levels = Levels::default();
@@ -173,7 +183,7 @@ fn play(
     });
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),
-        engine_volume: view.engine_volume,
+        engine_volume: view.engine_volume * (1.0 - *hushed * (1.0 - UNDER_A_VOICE)),
         cue_volume: view.warning_volume,
         running: controls.playing || on_the_way.is_some(),
         slow: finish.slows().max(plan.slows()),

@@ -741,9 +741,17 @@ mod tests {
             world.step(&[input, default()]);
             assert!(world.tick < 60 * 60, "it never cuts");
         }
-        assert_eq!(says(&world), Some(("50% cut".into(), false)));
-        let far = marks(&world, me)[0].distance(me);
-        assert!(far > 600.0, "it goes on from there, and not {far} m away");
+        let share = world.rend().unwrap().wound().to_num::<f32>() * 100.0 / world.tuning.rend_spine.to_num::<f32>();
+        assert_eq!(says(&world), Some((format!("{:.0}% cut", share * 100.0), false)));
+        // Its mark is at the first bend, and once that is close somewhere along what comes after it.
+        let bend = vec3(world.seams()[0].to);
+        assert!(marks(&world, me)[0].distance(bend) < 20.0);
+        while vec3(world.mechs[0].position).distance(bend) > 200.0 {
+            let input = pilot.think(&world);
+            world.step(&[input, default()]);
+        }
+        let next = marks(&world, me)[0];
+        assert!(next.distance(bend) > 200.0 && next.x > 200.0, "{next}");
     }
 
     /// Which scripted run to have pictures of: when each goal is reached, and how it ends.

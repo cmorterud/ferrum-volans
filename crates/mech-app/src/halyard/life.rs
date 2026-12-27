@@ -88,10 +88,36 @@ fn leaving() -> Vec<Traffic> {
         shuttle(away(HUB + Vec3::X * 330.0, Vec3::new(700.0, 60.0, 330.0), Vec3::new(5_200.0, 300.0, 1_100.0)), 520.0),
         shuttle(away(HUB + Vec3::NEG_X * 330.0, Vec3::new(-700.0, 160.0, 260.0), Vec3::new(-5_200.0, 500.0, 400.0)), 580.0),
     ];
+    // These dive under the arm and go out along its belly, on the way that a blade takes.
+    let under = |side: f32, z: f32, low: f32| {
+        let at = |x: f32, high: f32, z: f32| Vec3::new(side * x, LEVEL - high, z);
+        Path::new([
+            at(200.0, 0.0, z),
+            at(330.0, 90.0, z + 60.0),
+            at(230.0, low, z + 420.0),
+            at(70.0, low + 60.0, z + 1_500.0),
+            at(260.0, low + 330.0, 4_900.0),
+            at(900.0, low + 900.0, 8_200.0),
+        ])
+    };
+    all.extend([
+        Traffic { speed: 170.0, ..shuttle(under(1.0, 430.0, 300.0), 430.0) },
+        Traffic { speed: 170.0, ..shuttle(under(-1.0, 910.0, 380.0), 470.0) },
+    ]);
     // What is too large for a dock casts off from the hub.
     let large = |path: Path| Traffic { model: models::freighter, path, speed: 46.0, gap: 2_300.0, size: [1.0, 1.3], ..default() };
     all.extend([
         large(away(HUB + Vec3::new(420.0, 260.0, -300.0), Vec3::new(600.0, 240.0, 300.0), Vec3::new(4_600.0, 900.0, 2_600.0))),
+        // And past the crown go those that were on their way here, and turn round.
+        Traffic {
+            speed: 60.0,
+            ..large(Path::new([
+                Vec3::new(-2_600.0, 900.0, 7_800.0),
+                Vec3::new(-300.0, 700.0, 6_600.0),
+                Vec3::new(1_900.0, 1_000.0, 7_400.0),
+                Vec3::new(3_800.0, 1_500.0, 9_500.0),
+            ]))
+        },
         large(away(HUB + Vec3::new(-420.0, 330.0, -500.0), Vec3::new(-600.0, 260.0, 200.0), Vec3::new(-5_000.0, 700.0, 1_600.0))),
     ]);
     all
@@ -194,7 +220,12 @@ fn from_the_hub() -> Vec<Traffic> {
         let (sin, cos) = ((index as f32 + 0.3) / 6.0 * TAU).sin_cos();
         let out = Vec3::new(sin, cos, 0.0);
         let at = HUB + Vec3::new(sin * 330.0, cos * 330.0, -420.0 + index as f32 * 170.0);
-        let path = Path::new([at, at + out * 420.0, at + out * 1_900.0 + Vec3::new(0.0, -500.0, 900.0), at + out * 3_000.0 + Vec3::new(0.0, -5_000.0, 1_500.0)]);
+        let path = Path::new([
+            at,
+            at + out * 420.0,
+            at + out * 1_900.0 + Vec3::new(0.0, -500.0, 900.0),
+            at + out * 3_000.0 + Vec3::new(0.0, -5_000.0, 1_500.0),
+        ]);
         let model = if index % 2 == 0 { models::pod } else { models::lifeboat };
         Traffic { model, path, speed: 150.0, gap: 240.0, spread: Vec3::new(50.0, 50.0, 110.0), size: [1.2, 1.7], ..default() }
     };

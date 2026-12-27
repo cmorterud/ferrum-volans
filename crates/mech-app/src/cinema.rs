@@ -2,8 +2,8 @@
 //! roofs, a rocket that leaves the pad. A mission says when one begins, how long it lasts, where the camera is at every
 //! moment of it, and whether the player goes on flying. All the rest is here, and the same for every mission.
 //!
-//! To add one, have the mission's own file give a [`Shot`] from the tick on that it is to begin in, and name that file in
-//! [`cue`]. It begins with a tick of the simulation and everything in it follows from the seconds since then, so it is
+//! To add one, have the mission's own file give a [`Shot`] from the tick on that it is to begin in, and name it as
+//! `moment` in the mission's `Show`. It begins with a tick of the simulation and everything in it follows from the seconds since then, so it is
 //! the same in every run and at any frame rate.
 //!
 //! What holds for all of them: nothing hurts the player while one is on, none is longer than [`LONGEST`], each is seen
@@ -18,25 +18,17 @@ use crate::hands::Hands;
 use crate::interface::Cover;
 use crate::scene::Sky;
 use crate::sim::{PLAYER, Shown, Sim};
-use crate::{menu, mission, ostinato, outrush, roam};
+use crate::{menu, mission, outrush, roam};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mech_art::places::outskirts::Walk;
 use mech_art::places::spaceport::Ascent;
-use mech_sim::{MissionKind, TICKS_PER_SECOND, World};
+use mech_sim::{TICKS_PER_SECOND, World};
 
 /// Seconds. Whoever plays wants to play.
 pub const LONGEST: f32 = 8.0;
 /// How much of the picture's height each of the two bars takes, in percent, while the player has their hands off.
 const BARS: f32 = 10.5;
-
-/// The one that a mission has the camera show now, if it has one.
-fn cue(world: &World) -> Option<Shot> {
-    match world.mission.as_ref()?.kind {
-        MissionKind::Aftershock => ostinato::shot(world),
-        _ => None,
-    }
-}
 
 /// What the player does meanwhile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,7 +132,7 @@ impl Stage {
     pub fn direct(&mut self, world: &World, free: bool) {
         let commit = &world.mechs[PLAYER].commit;
         let free = free && !commit.poised && !commit.under_way();
-        self.follow(world.tick, cue(world).filter(|_| free));
+        self.follow(world.tick, mission::moment(world).filter(|_| free));
     }
 
     fn follow(&mut self, tick: u32, cue: Option<Shot>) {
@@ -296,6 +288,7 @@ fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mech_sim::MissionKind;
 
     fn shot(plays: Plays) -> Shot {
         let view: View = Box::new(|_, _| Frame { eye: Vec3::ZERO, at: Vec3::X, lens: 50.0, shakes: 0.0 });

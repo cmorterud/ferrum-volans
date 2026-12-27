@@ -139,6 +139,8 @@ pub struct Options {
     pub nerve: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
+    /// Puts down what is heard with the pictures of a scripted run, in `sound.pcm` next to them.
+    pub sound: bool,
     /// Slows time down to decide on a dash and an attack in a scripted run too. Whoever plays has it with near misses.
     pub commit: bool,
     /// A scripted run in which the player shoots down one building of the colony after another.
@@ -175,7 +177,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots] [--sound]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
@@ -222,6 +224,7 @@ impl Options {
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
                 "--finishes" => options.finishes = true,
+                "--sound" => options.sound = true,
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,

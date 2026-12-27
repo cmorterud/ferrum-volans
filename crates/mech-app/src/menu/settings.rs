@@ -39,6 +39,7 @@ pub enum Setting {
 /// In the order of the page, with what each is called.
 pub const ALL: &[(Setting, &str)] = &[
     (Setting::Number("volume"), "Volume"),
+    (Setting::Number("music_volume"), "Music"),
     (Setting::Number("engine_volume"), "Engines"),
     (Setting::Number("warning_volume"), "Warnings"),
     (Setting::Number("mouse_speed"), "Mouse speed"),

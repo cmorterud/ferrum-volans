@@ -167,6 +167,7 @@ pub struct Director {
     next_sear: f32,
     /// The same for somebody who is dragged along the ground, and for the ring that shuts on whoever is held.
     next_scrape: f32,
+    next_strain: f32,
     tolls: bool,
     /// Seconds until the next tick of the missile warning.
     next_warning: f32,
@@ -192,6 +193,7 @@ impl Director {
             needles: None,
             next_sear: 0.0,
             next_scrape: 0.0,
+            next_strain: 0.0,
             tolls: false,
             next_warning: 0.0,
             dodge_wait: 0.0,
@@ -501,6 +503,24 @@ impl Director {
                 there(Sound::Crumple, at).pitch(0.6),
             ],
             EventKind::Threw { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Launch).level(0.7).pitch(1.4)],
+            // Two launches come to a dead stop against each other, and both roar on.
+            EventKind::HeadOn { at, .. } => vec![
+                there(Sound::Ram, at).level(1.4).pitch(0.6),
+                there(Sound::Clash, at).level(1.2).pitch(0.6),
+                there(Sound::Launch, at).level(1.1).pitch(0.7),
+            ],
+            EventKind::Shoved => vec![place(Sound::QuickBoost).level(1.2).pitch(1.25)],
+            EventKind::SmashedThrough { at, .. } => vec![
+                there(Sound::BigBlast, at).level(1.3).pitch(0.6),
+                there(Sound::Crash, at).level(1.3).pitch(0.6),
+                there(Sound::Launch, at).level(1.1).pitch(1.3),
+            ],
+            // It goes off between them, and nobody goes on.
+            EventKind::BlownApart { at, .. } => vec![
+                there(Sound::BigBlast, at).level(1.4).pitch(0.5),
+                there(Sound::FuelTank, at).level(1.1).pitch(0.6),
+                there(Sound::Crumple, at).pitch(0.6),
+            ],
             // Servos that howl, and nothing comes of it.
             EventKind::Strained => vec![place(Sound::SpinUp).level(0.7).pitch(1.8)],
             EventKind::BrokeFree { .. } => vec![place(Sound::Clash).level(1.2).pitch(0.7), place(Sound::Launch).pitch(1.3)],
@@ -743,11 +763,28 @@ impl Director {
         }
         self.moment = moment;
         // And so can the ring that is about to shut on it: one tick of a clock before, and one as it does.
-        let tolls = world.grip(self.me).is_some_and(|grip| !grip.wasted && grip.left < 12 && grip.left > -3);
+        let rings = world.grip(self.me).is_some_and(|grip| !grip.wasted && grip.left < 12 && grip.left > -3);
+        let tolls = rings || world.bind(self.me).is_some_and(|bind| bind.pressed.is_none() && bind.left < 12);
         if tolls && !self.tolls {
             plays.push(Play::here(Sound::Recovered).level(0.9).pitch(1.4));
         }
         self.tolls = tolls;
+        self.next_strain -= seconds;
+        if self.next_strain <= 0.0 {
+            let locked = world.mechs.iter().enumerate().filter(|(index, mech)| mech.grab.locked_with() > Some(*index));
+            for (index, mech) in locked {
+                // Metal that gives a little more each time, higher and higher up to where it has to burst.
+                let bind = world.bind(index).expect("it is locked");
+                let tight = 1.0 - (bind.left as f32 / f32::from(bind.whole)).clamp(0.0, 1.0);
+                let at = ears.offset((mech.middle() + world.mechs[bind.with].middle()).scaled(Fp::ONE / 2));
+                plays.extend([
+                    Play::at(Sound::Rend, at).level(0.45 + 0.45 * tight).pitch(0.55 + 0.75 * tight),
+                    Play::at(Sound::Crackle, at).level(0.5 + 0.5 * tight).pitch(0.6 + 0.5 * tight),
+                    Play::at(Sound::Launch, at).level(0.25 + 0.4 * tight).pitch(0.6 + 0.5 * tight),
+                ]);
+                self.next_strain = 0.16;
+            }
+        }
         self.next_scrape -= seconds;
         if self.next_scrape <= 0.0 {
             let scraped = world.mechs.iter().filter(|mech| mech.grab.scrapes);

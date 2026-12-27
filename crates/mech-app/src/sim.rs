@@ -521,6 +521,12 @@ pub fn plugin(app: &mut App) {
         let always = mech_sim::fp_int(100);
         (tuning.grab_bot, tuning.normal_grabs, tuning.easy_grabs) = (always, always, always);
     }
+    tuning.joust_on = grab::switch(options.joust || !options.as_new());
+    if options.joust {
+        let always = mech_sim::fp_int(100);
+        (tuning.grab_on, tuning.joust_rest) = (mech_sim::Fp::ONE, mech_sim::Fp::ZERO);
+        (tuning.joust_bot, tuning.normal_jousts, tuning.easy_jousts) = (always, always, always);
+    }
     tuning.topple_on = grab::switch(options.topples || !options.as_new());
     if options.topples {
         let always = mech_sim::fp_int(100);

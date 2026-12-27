@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, battle, cover, mission,
     /// blaze, gale, launch or rend.
     pub group: &'static str,
     pub unit: &'static str,
@@ -710,6 +710,29 @@ tuning! {
         easy_grabs = "5", "0" ..= "100" by "5" "%", "EASY: how many of the bot's launches are for that";
         easy_escapes = "10", "0" ..= "100" by "5" "%", "EASY: how many rings the bot gets out by";
         grab_shield = "70", "0" ..= "100" by "5" "%", "GRAB: how much of a blast the one it holds keeps off it";
+    }
+    joust {
+        joust_on = "0", "0" ..= "1" by "1" "", "HEAD-ON: 1 locks two that launch at each other, 0 has them only crash. It takes grab_on as well";
+        joust_least = "330", "50" ..= "1200" by "10" "m/s", "HEAD-ON: how fast they have to fly at each other";
+        joust_slack = "4", "0" ..= "20" by "0.5" "m", "HEAD-ON: how far past each other they could fly and still lock";
+        joust_still = "0.1", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: how long nothing moves as they meet";
+        joust_ring = "0.95", "0.3" ..= "3" by "0.05" "s", "LOCK: how long the ring takes to shut";
+        joust_late = "0.2", "0" ..= "1" by "0.0167" "s", "LOCK: how long after that a press still counts";
+        joust_wind = "0.05", "0" ..= "0.5" by "0.0083" "s", "LOCK: how much closer a full charge makes a press than it was, next to a tap";
+        joust_even = "0.0167", "0" ..= "0.5" by "0.0083" "s", "LOCK: as good as each other are two presses that are no further apart than this";
+        joust_damage = "460", "0" ..= "2000" by "10" "armor", "LOCK: damage to whoever is smashed through";
+        joust_draw = "230", "0" ..= "2000" by "10" "armor", "LOCK: damage to both if they are blown apart. It never destroys anybody";
+        joust_throw = "400", "50" ..= "600" by "10" "m/s", "LOCK: how fast the loser flies off. Both go three quarters as fast if there is none";
+        joust_goes_on = "240", "0" ..= "600" by "10" "m/s", "LOCK: how fast the winner goes on";
+        joust_blast = "85", "0" ..= "400" by "5" "m", "LOCK: how far off the shock of it breaks things and throws light mechs";
+        joust_wave = "260", "0" ..= "2000" by "10" "armor", "LOCK: what it does to them close by";
+        joust_bot = "55", "0" ..= "100" by "5" "%", "HEAD-ON: how often the bot answers a launch at it with its own";
+        joust_off = "0.05", "0" ..= "0.5" by "0.0083" "s", "LOCK: how far off the bot's press is, on average";
+        joust_rest = "12", "0" ..= "120" by "1" "s", "HEAD-ON: how long the bot doesn't answer after it did, at least";
+        normal_jousts = "50", "0" ..= "100" by "5" "%", "NORMAL: how often the bot answers a launch at it with its own";
+        normal_off = "0.1", "0" ..= "0.5" by "0.0083" "s", "NORMAL: how far off the bot's press is, on average";
+        easy_jousts = "40", "0" ..= "100" by "5" "%", "EASY: how often the bot answers a launch at it with its own";
+        easy_off = "0.17", "0" ..= "0.5" by "0.0083" "s", "EASY: how far off the bot's press is, on average";
     }
     practice {
         practice_nerve = "1", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your nerve takes to fill by itself";

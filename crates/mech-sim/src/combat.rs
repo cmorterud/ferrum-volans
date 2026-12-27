@@ -1155,7 +1155,8 @@ impl World {
         spared: Option<u8>,
     ) {
         let unit = self.unit(victim);
-        if Some(unit.side) == spared || !unit.alive {
+        let locked = self.mechs.get(victim).is_some_and(|mech| mech.grab.locked_with().is_some());
+        if Some(unit.side) == spared || !unit.alive || locked {
             return;
         }
         // From the burst to the outside of the body.
@@ -1197,6 +1198,10 @@ impl World {
         if !self.is_mech(victim) {
             self.hurt_troop(victim, by, damage, push);
             self.feed_core(by, damage);
+            return;
+        }
+        // Nobody can do anything about a shot while they are locked with somebody.
+        if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
         if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) {

@@ -425,6 +425,11 @@ fn react(
                 let hot = sides.right_hand(event.mech).hot;
                 combat.surge(shown.position + Vec3::Y * 16.0, shown.velocity, 26.0, hot * 0.9 + 0.8, 5.0e8);
             }
+            EventKind::HeadOn { with, at } if [event.mech, with].iter().all(|unit| sim.world.mechs[*unit].blade.open()) => {
+                let units = [event.mech, with];
+                let colors = units.map(|unit| sides.right_hand(unit).hot);
+                edges.grinds.push(Grind { at: vec3(at), units, colors, left: 0.1, hard: 0.8 });
+            }
             EventKind::Clash { with, at } => {
                 let at = vec3(at);
                 let (one, other) = (sides.right_hand(event.mech).hot, sides.right_hand(with).hot);
@@ -447,6 +452,10 @@ fn react(
     let Edges { each, grinds, .. } = &mut *edges;
     for grind in grinds {
         grind.left -= seconds;
+        // A launch at each other holds them for longer.
+        if sim.world.mechs.get(grind.units[0]).is_some_and(|mech| mech.grab.locked_with() == Some(grind.units[1])) {
+            grind.left = grind.left.max(0.05);
+        }
         // Where the blades really cross, now that both arms are up.
         if let [Some(one), Some(other)] = grind.units.map(|unit| each.get(unit).and_then(|edge| edge.strokes.back()))
             && let Some(at) = meets(one, other)

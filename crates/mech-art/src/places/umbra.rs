@@ -51,7 +51,7 @@ pub fn sun() -> Vec3 {
 
 /// How bright the ring along the planet's edge is, what comes from the other side, and the cannon.
 const RING: f32 = 5_200.0;
-const STARS: f32 = 1_700.0;
+const STARS: f32 = 2_600.0;
 const SHOT: f32 = 78_000.0;
 /// Seconds in which a shot fades from what it lit.
 const FADES: f32 = 0.55;
@@ -310,7 +310,8 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         light: GeneratedEnvironmentMapLight { environment_map, intensity: 4_800.0, ..default() },
         haze: Some(DistanceFog {
             color: Color::linear_rgb(0.006, 0.013, 0.018),
-            directional_light_color: Color::linear_rgb(0.1, 0.055, 0.03),
+            // A shot is so much brighter than the sun here that this would hide everything.
+            directional_light_color: Color::linear_rgb(0.018, 0.011, 0.006),
             directional_light_exponent: 9.0,
             falloff: FogFalloff::Exponential { density: 0.000_09 },
         }),
@@ -446,7 +447,7 @@ fn light_up(
     }
     // Right before it fires, the dust in its way begins to shine.
     let aims = if gloom.fired.is_none_or(|(since, lasts)| since > lasts) {
-        ((gloom.gathered - 0.72) / 0.28).max(0.0) * 0.07
+        ((gloom.gathered - 0.72) / 0.28).max(0.0) * 0.035
     } else {
         0.0
     };
@@ -558,7 +559,7 @@ fn lead(gloom: Res<Gloom>, mut halves: Query<(&Leads, &mut Transform, &mut Visib
         let ahead = Quat::from_rotation_y(FRAC_PI_2);
         let stand = if *ship == 0 {
             let on = if t < 0.0 { t * FAST } else { FAST * 0.35 * (1.0 - (-t * 0.6).exp()) };
-            let half = parted(*front, 0.5, (t > 0.0).then_some(t * 1.7));
+            let half = parted(*front, 0.5, (t > 0.0).then_some(t * 4.0));
             Transform::from_translation(home + Vec3::NEG_Z * on).with_rotation(ahead).with_scale(Vec3::splat(SMALL))
                 * scaled(half, SMALL)
         } else {

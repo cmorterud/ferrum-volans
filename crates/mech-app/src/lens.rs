@@ -16,6 +16,7 @@ use crate::commit::Plan;
 use crate::look::{Look, Style};
 use crate::resolution::Resolution;
 use crate::sim::{Shown, Sim};
+use crate::umbra;
 use crate::view_tuning::ViewTuning;
 use bevy::anti_alias::fxaa::fxaa;
 use bevy::core_pipeline::FullscreenShader;
@@ -36,6 +37,7 @@ use bevy::render::view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffs
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use mech_art::fx::Fx;
 use mech_art::impacts::{Blast, Impacts};
+use mech_art::places::umbra::Gloom;
 
 const SHOCKS: usize = 2;
 const HEATS: usize = 4;
@@ -140,7 +142,7 @@ fn look_through(
     mut commands: Commands,
     time: Res<Time>,
     (set, look, resolution): (Res<ViewTuning>, Res<Look>, Res<Resolution>),
-    (sim, shown, plan): (Res<Sim>, Res<Shown>, Res<Plan>),
+    (sim, shown, plan, gloom): (Res<Sim>, Res<Shown>, Res<Plan>, Res<Gloom>),
     (fx, impacts, exhausts): (Res<Fx>, Res<Impacts>, Res<Exhausts>),
     camera: Single<(Entity, &GlobalTransform, &Projection, Option<&mut Lens>), With<ChaseCamera>>,
     mut before: Local<Option<(Vec3, Vec3)>>,
@@ -157,7 +159,7 @@ fn look_through(
         let eye = Eye { from_world: at.affine().inverse().into(), half: Vec2::new(high * wide, high), at: at.translation() };
         now.view = Vec4::new(eye.half.x, eye.half.y, wide, time.elapsed_secs_wrapped() % 60.0);
         bend(&mut now, &eye, set.bent_air * spare, fx.now, impacts.blasts(), &exhausts);
-        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), sim.place());
+        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), &lights(sim.place(), &gloom, eye.at));
         // The camera's own way and not the mech's: the picture shows what that one passes.
         // While time stands still, it is as fast as it was.
         let gone = before.map_or(
@@ -212,7 +214,21 @@ fn bend(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], exhau
     }
 }
 
-fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], place: mech_sim::Place) {
+/// Which way the great lights of a place are, and how strongly they stream.
+fn lights(place: mech_sim::Place, gloom: &Gloom, eye: Vec3) -> Vec<(Vec3, f32)> {
+    let sun = art_of(place).sun();
+    if place != mech_sim::Place::Umbra {
+        return vec![(sun, 1.6)];
+    }
+    // There it is behind the planet, and its light is little next to that of a shot.
+    let glare = gloom.glare();
+    vec![
+        ((umbra::MOUTH - eye).normalize_or(sun), if eye.z < umbra::MOUTH.z { 0.55 } else { 1.7 } * glare),
+        (sun, 0.4 * (1.0 - glare)),
+    ]
+}
+
+fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], lights: &[(Vec3, f32)]) {
     if much <= 0.0 {
         return;
     }
@@ -227,8 +243,10 @@ fn stream(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], pla
             lens.count.z += 1;
         }
     };
-    if let Some(sun) = eye.sees_far(art_of(place).sun()) {
-        add(sun, 1.6, 1.3, Vec3::new(1.0, 0.8, 0.52), 0.8);
+    for (way, strong) in lights {
+        if let Some(sun) = eye.sees_far(*way) {
+            add(sun, *strong, 1.3, Vec3::new(1.0, 0.8, 0.52), 0.8);
+        }
     }
     let brightest = blasts
         .iter()

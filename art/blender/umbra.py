@@ -213,7 +213,7 @@ def living(front):
     # Inside, z runs to the bow, y is up and x to the side.
     with p.at(base=None, rot=(90, 0, 90)):
         p.armor([hull_ring(w, top, low, z) for z, w, top, low in shape], "husk", 26, 1.3, 0.8, calm=0.55, extra=0.14, caps=(None, "fleet_dark"),
-                mats={2: "husk_trim", 6: "husk_trim", 4: "fleet_dark", (0, 0): "fleet_dark"})
+                mats={4: "fleet_dark", (0, 0): "fleet_dark"})
         # Decks where it will be cut, and all of it hot.
         for y in range(-54, 56, 9):
             wide = 92 - max(0, -y - 24) * 1.7
@@ -225,13 +225,13 @@ def living(front):
         # Rows of windows down its flanks. They say that somebody is in there.
         for side in (1, -1):
             for row, (y, share) in enumerate(((20, 0.85), (6, 0.7), (-10, 0.55))):
-                for i in range(20):
-                    z = way * (12 + i * 11.5)
+                for i in range(24):
+                    z = way * (10 + i * 10)
                     if rng.random() > share or abs(z) > (205 if front else 250):
                         continue
                     k = abs(z) / 330
-                    x = side * ((55 - 26 * max(0, k - 0.4) * 1.6) if front else 57 + 5 * k) * (1.0 - abs(y - 20) * 0.004)
-                    p.box((x, y, z), (3.4, 1.6, rng.uniform(3, 7)), "lit", 0.1)
+                    x = side * ((55 - 26 * max(0, k - 0.4) * 1.6) if front else 57 + 5 * k) * (1.0 - abs(y - 20) * 0.004) + side * 3.4
+                    p.box((x, y, z), (3.4, 2.2, rng.uniform(4, 9)), "lit", 0.1)
         # Guns on its back, that look the way it goes to the side.
         for z in ((60, 120, 180) if front else (-50, -240)):
             with p.at((0, 58, z), rot=(-90, 0, 0)):

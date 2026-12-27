@@ -2,10 +2,13 @@
 //! the fire where its light strikes something, and has the camera show the three moments of the mission.
 
 use crate::Draw;
+use crate::camera::{self, ChaseCamera};
 use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::combat::Combat;
+use crate::controls::Controls;
 use crate::halyard::Blasts;
 use crate::look::{Look, Style};
+use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
@@ -18,7 +21,7 @@ use mech_sim::{
 };
 
 /// Where its light comes out.
-const MOUTH: Vec3 = Vec3::new(0.0, UMBRA_LEVEL as f32, MUZZLE as f32 + 30.0);
+pub const MOUTH: Vec3 = Vec3::new(0.0, UMBRA_LEVEL as f32, MUZZLE as f32 + 30.0);
 /// How far off it is shown where the player's beam goes, which is about where the ships are.
 const AIMS: f32 = 8_900.0;
 /// Half of how long a ship is whose model is drawn as it is.
@@ -49,6 +52,7 @@ struct Watch {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Watch>()
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
+        .add_systems(Update, look_down.in_set(Draw::Camera).after(camera::follow).run_if(here))
         .add_systems(Update, (react, shine, graze, smoulder).chain().in_set(Draw::Effects).run_if(here));
 }
 
@@ -207,8 +211,25 @@ fn is_won(world: &World) -> bool {
     world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
 }
 
+/// What tells a ship from a wreck when it is ten kilometres off.
+fn running_lights(gloom: &Gloom, fx: &mut Fx) {
+    for ship in &gloom.ships {
+        let at = |along: f32, up: f32| ship.at + Vec3::new(along, up, 0.0) * ship.size;
+        // Its engines go out when it is cut.
+        let burns = ship.cut.map_or(1.0, |since| (1.0 - since / 1.5).max(0.0));
+        fx.glow(at(-318.0, 0.0), 120.0 * ship.size, Vec3::new(3.4, 1.5, 0.6) * burns);
+        for (along, up, color) in [(300.0, 6.0, Vec3::new(2.4, 1.7, 1.0)), (-150.0, 150.0, Vec3::new(3.0, 0.5, 0.3))] {
+            let blinks = (fx.now * 1.3 + ship.at.y).fract() < 0.7;
+            fx.glow(at(along, up), 26.0 * ship.size, color * f32::from(u8::from(blinks)) * burns);
+        }
+    }
+}
+
 /// The light in the mouth of it, which can be seen from everywhere.
 fn shine(gloom: Res<Gloom>, look: Res<Look>, mut fx: ResMut<Fx>, mut combat: ResMut<Combat>) {
+    if look.shown == Style::Art {
+        running_lights(&gloom, &mut fx);
+    }
     let (glare, gathered) = (gloom.glare(), gloom.gathered * gloom.gathered);
     let strong = glare.max(gathered * 0.5);
     if strong < 0.01 {
@@ -283,8 +304,7 @@ fn graze(
             });
         }
     }
-    for (index, mech) in shown.0.iter().enumerate() {
-        let body = &world.mechs[index];
+    for (mech, body) in shown.0.iter().zip(&world.mechs) {
         if !body.alive() || world.in_its_light(body.middle()) != Some(true) {
             continue;
         }
@@ -320,6 +340,32 @@ fn smoulder(time: Res<Time>, gloom: Res<Gloom>, fx: Res<Fx>, mut blasts: ResMut<
             blasts.add(ship.at + off, dice.range(22.0, 80.0) * ship.size, fx.now);
         }
     }
+}
+
+/// The view of whoever sits at the cannon: over their mech's head, and with a longer lens, because the ships are far off.
+fn look_down(
+    sim: Res<Sim>,
+    controls: Res<Controls>,
+    camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
+    mut sits: Local<f32>,
+    time: Res<Time>,
+) {
+    // It gets there from where it was.
+    let to = if sim.world.is_seated() && sim.stage.now().is_none() { 1.0 } else { 0.0 };
+    *sits = if to > 0.0 { (*sits + time.delta_secs() / 0.9).min(1.0) } else { 0.0 };
+    if *sits <= 0.0 {
+        return;
+    }
+    let share = smooth(*sits);
+    let (mut place, mut projection) = camera.into_inner();
+    let turned = Quat::from_euler(EulerRot::YXZ, controls.yaw, controls.pitch, 0.0);
+    let eye = vec3(SEAT) + Vec3::Y * 31.0 - turned * Vec3::NEG_Z * 34.0;
+    place.translation = place.translation.lerp(eye, share);
+    if let Projection::Perspective(lens) = &mut *projection {
+        lens.fov += (34_f32.to_radians() - lens.fov) * share;
+    }
+    sky.translation = place.translation;
 }
 
 /// Seconds from the end until the words about it.
@@ -368,12 +414,17 @@ fn first_shot(_: &Scenery, since: f32) -> Frame {
     Frame { eye, at: ahead, lens: 46.0, shakes: 0.95 * jolt(past) }
 }
 
-/// Close by the flagship, as it comes in from behind the wrecks.
-fn they_come(scenery: &Scenery, since: f32) -> Frame {
-    let tick = scenery.sim.world.tick;
-    let ship = scenery.sim.world.gnomon().and_then(|gnomon| gnomon.ship_at(0, tick)).map_or(MOUTH, vec3);
-    let eye = ship + Vec3::new(-1_250.0 + 40.0 * since, -330.0, -1_150.0 + 30.0 * since);
-    Frame { eye, at: ship + Vec3::new(120.0, 60.0, 0.0), lens: 52.0, shakes: 0.08 }
+/// Right under where the flagship goes, which takes its time to get by. It was here when that began.
+fn they_come(from: Vec3) -> impl Fn(&Scenery, f32) -> Frame {
+    move |scenery, since| {
+        let tick = scenery.sim.world.tick;
+        let ship = scenery.sim.world.gnomon().and_then(|gnomon| gnomon.ship_at(0, tick)).map_or(from, vec3);
+        let half = SHIPS[0].half.to_num::<f32>();
+        let eye = from + Vec3::new(half + 1_050.0, -290.0, 330.0);
+        let at = ship + Vec3::new(half * (0.9 - 0.24 * since), -20.0, 0.0);
+        let near = (1.0 - (ship.x + half - eye.x).abs() / 900.0).max(0.0);
+        Frame { eye, at, lens: 60.0, shakes: 0.15 + 0.4 * near }
+    }
 }
 
 /// Among the wrecks, as it goes by.
@@ -382,13 +433,12 @@ fn it_passes(_: &Scenery, since: f32) -> Frame {
     Frame { eye, at: Vec3::new(260.0, UMBRA_LEVEL as f32 + 40.0, 700.0), lens: 58.0, shakes: 0.5 * jolt(since) + 0.25 }
 }
 
-/// The ships in two, over all those that they killed.
+/// The ships in two, and behind them all those that they killed, and the cannon.
 fn what_it_leaves(scenery: &Scenery, since: f32) -> Frame {
     let world = &scenery.sim.world;
     let ship = world.gnomon().and_then(|gnomon| gnomon.ship_at(0, world.tick)).map_or(MOUTH, vec3);
-    let eye = ship + Vec3::new(-1_500.0 - 26.0 * since, -260.0 + 14.0 * since, -2_500.0 - 46.0 * since);
-    let up = smooth(since / 6.0) * 60.0;
-    Frame { eye, at: ship + Vec3::new(-60.0, 60.0 + up, 0.0), lens: 54.0, shakes: 0.3 * jolt(since) }
+    let eye = ship + Vec3::new(-760.0 - 22.0 * since, 330.0 + 16.0 * since, 1_900.0 + 60.0 * since);
+    Frame { eye, at: ship + Vec3::new(120.0, -90.0, -500.0), lens: 54.0, shakes: 0.3 * jolt(since) }
 }
 
 #[cfg(test)]

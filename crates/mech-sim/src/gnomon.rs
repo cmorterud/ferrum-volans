@@ -94,7 +94,7 @@ pub const SHIPS: [Ship; 5] = [
     ship(-2_550, 1_420, 7_000, 330, 90),
     ship(2_350, 560, 5_500, 330, 90),
 ];
-/// They come from this much further off.
+/// They come from this much further to the side, bow first.
 const FROM: Fp = fp_int(9_000);
 
 /// How wide its light is where it leaves the barrel, and how much wider for each metre from there.
@@ -178,7 +178,7 @@ impl Gnomon {
         // Halves, and a straight line from each to the next.
         let (halves, rest) = ((since / HALF_IN).min(12), Fp::from_num(since % HALF_IN) / HALF_IN as i32);
         let left = Fp::ONE / (1 << halves) * (Fp::ONE - rest / 2);
-        Some(SHIPS[ship].at + Vec3Fp::ints(0, 0, 1).scaled(mul(FROM, left)))
+        Some(SHIPS[ship].at - Vec3Fp::ints(1, 0, 0).scaled(mul(FROM, left)))
     }
 
     fn turn_to(&mut self, phase: Phase, lasts: Fp) {

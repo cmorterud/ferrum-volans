@@ -17,7 +17,7 @@ struct Flood {
 
 @group(3) @binding(0) var<uniform> flood: Flood;
 
-const STEPS = 9;
+const STEPS = 12;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -55,7 +55,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let length_ = max(ends - begins, 0.0);
     var sum = 0.0;
     var core = 0.0;
-    let grain = fract(sin(dot(in.position.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    let grain = fract(52.9829189 * fract(dot(in.position.xy, vec2(0.06711056, 0.00583715))));
     for (var i = 0; i < STEPS; i++) {
         let x0 = f32(i) / f32(STEPS);
         let x1 = f32(i + 1) / f32(STEPS);
@@ -68,7 +68,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let wide = flood.from_.w + k * max(far, 0.0);
         let out = length(off) / wide;
         if far < 0.0 || out > 1.0 || far > flood.now.y { continue; }
-        var dense = (1.0 - out * out);
+        var dense = pow(1.0 - out * out, 1.8) * 1.5;
         // Dark behind what stands there, which gets wider like the rest.
         if flood.shade.w > 0.0 && far > shade_far {
             let grows = wide / (flood.from_.w + k * shade_far);
@@ -83,8 +83,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         sum += max(dense, 0.0) * part / wide;
         core += max(dense, 0.0) * smoothstep(0.45, 0.0, out) * part / wide;
     }
-    let bright = 1.0 - exp(-sum * 0.75);
-    let hot = 1.0 - exp(-core * 1.6);
-    let color = vec3(1.0, 0.52, 0.2) * bright * 1.5 + vec3(1.0, 0.86, 0.66) * hot * 2.6;
+    let bright = 1.0 - exp(-sum * 0.26);
+    let hot = 1.0 - exp(-core * 0.62);
+    let color = vec3(1.0, 0.52, 0.2) * bright * 1.25 + vec3(1.0, 0.86, 0.66) * hot * 2.6;
     return vec4(color * flood.now.x, 1.0);
 }

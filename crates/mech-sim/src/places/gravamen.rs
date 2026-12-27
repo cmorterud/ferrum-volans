@@ -354,7 +354,7 @@ pub(crate) const BOW: i32 = -300;
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, LEVEL + 60, -1_200);
 /// How many ticks after somebody has got out at the bow, and how much armor they still have when they leave, in percent.
 pub(crate) const RIVAL_COMES: u16 = 40;
-pub(crate) const RIVAL_LEAVES: i32 = 40;
+pub(crate) const RIVAL_LEAVES: i32 = 50;
 /// The way through the nave: the middle of the stern, of each lock, and of the bow, at a mech's feet.
 pub(crate) const WAY: [Vec3Fp; 6] = [
     Vec3Fp::ints(0, LEVEL - 100, 5_250),

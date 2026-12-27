@@ -12,6 +12,7 @@ use mech_sim::{Objective, TICKS_PER_SECOND, World};
 const TEACHES: i32 = 17;
 
 pub(super) const SHOW: Show = Show {
+    par: 200,
     state,
     bar: patience,
     tally: |now| {

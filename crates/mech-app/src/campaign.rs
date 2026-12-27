@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "campaign.toml";
 
 /// The missions in the order they are flown in, act by act. A new one goes where it belongs, and nothing else has to know:
-/// a drop from orbit before Landfall, the dead fleet's cannon before Perigee, and the last stand and the last duel after it.
+/// the dead fleet's cannon before Perigee, and the last stand and the last duel after it.
 pub const ACTS: [&[MissionKind]; 3] = [
-    &[MissionKind::Landfall, MissionKind::Aftershock],
+    &[MissionKind::Freefall, MissionKind::Landfall, MissionKind::Aftershock],
     &[MissionKind::Liftoff, MissionKind::Blowout, MissionKind::Flashover, MissionKind::Breakaway],
     &[MissionKind::Perigee],
 ];

@@ -41,8 +41,10 @@ struct Sound {
     hushed: f32,
 }
 
-/// What is left of the engines while somebody speaks over the radio, and the seconds they take to get there and back.
-const UNDER_A_VOICE: f32 = 0.45;
+/// What is left of the engines and of the music while somebody speaks over the radio, and the seconds they take to get
+/// there and back.
+const ENGINES_UNDER_A_VOICE: f32 = 0.45;
+const MUSIC_UNDER_A_VOICE: f32 = 0.6;
 const HUSHES: f32 = 0.25;
 
 #[derive(Resource, Default)]
@@ -181,6 +183,7 @@ fn play(
     // An afterburner roars right where a voice is, so whoever sits in it couldn't tell that somebody speaks.
     let step = time.delta_secs() / HUSHES;
     *hushed = if speaks { (*hushed + step).min(1.0) } else { (*hushed - step).max(0.0) };
+    let under = |left: f32| 1.0 - *hushed * (1.0 - left);
     // On the way to a fight there is nothing to hear but the engines.
     let on_the_way = flight.engine().map(|engine| {
         let mut levels = Levels::default();
@@ -189,12 +192,12 @@ fn play(
     });
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),
-        engine_volume: view.engine_volume * (1.0 - *hushed * (1.0 - UNDER_A_VOICE)),
+        engine_volume: view.engine_volume * under(ENGINES_UNDER_A_VOICE),
         cue_volume: view.warning_volume,
         running: controls.playing || on_the_way.is_some(),
         slow: finish.slows().max(plan.slows()),
         music: score.level(),
-        music_volume: view.music_volume,
+        music_volume: view.music_volume * under(MUSIC_UNDER_A_VOICE),
         ..on_the_way.unwrap_or_else(|| director.levels(&sim.world, &ears))
     });
     speakers.next_frame(sim.world.tick >= options.from);

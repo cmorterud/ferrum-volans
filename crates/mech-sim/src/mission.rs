@@ -25,7 +25,7 @@ use crate::launch::{self, Launch, Step};
 use crate::level::Level;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
-use crate::places::{gravamen, spaceport};
+use crate::places::gravamen;
 use crate::plunge::Plunge;
 use crate::rend::Rend;
 use crate::tuning::Tuning;
@@ -69,8 +69,8 @@ pub enum Objective {
     Sever(usize, usize),
     /// See this out.
     Hold,
-    /// Get on the rocket. It doesn't go before its engines are ready, nor without the player.
-    Board,
+    /// Get onto the rocket, which has left without the player.
+    Catch,
     /// Get to its deck at this height, before what is under that falls away.
     Climb(i32),
     /// Get into the fortress that walks, and then well away from it.
@@ -462,13 +462,10 @@ impl World {
             }
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Choose => self.has_answered(),
-            Objective::Board => {
-                let aboard = self.rocket().is_some_and(|launch| launch.aboard(me.position, spaceport::DECKS[0]));
-                aboard && me.grounded && launch::over(mission, self.tick, &self.tuning)
-            }
+            Objective::Catch => self.rocket().is_some_and(|launch| launch.caught.is_some()),
             Objective::Climb(height) => {
-                let there = self.rocket().is_some_and(|launch| launch.aboard(me.position, height));
-                there && me.grounded || launch::over(mission, self.tick, &self.tuning)
+                self.rocket().is_some_and(|launch| launch.aboard(me.position, height))
+                    || launch::over(mission, self.tick, &self.tuning)
             }
         };
         if !me.alive() || (!reached && (plan.too_late)(self)) {
@@ -558,7 +555,8 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
-            Objective::Board | Objective::Choose => None,
+            Objective::Choose => None,
+            Objective::Catch => self.rocket().map(|launch| launch.away(self.mechs[0].position)),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),
             Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),

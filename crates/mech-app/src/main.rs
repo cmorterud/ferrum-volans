@@ -7,6 +7,7 @@
 // On Windows a build that is handed to somebody opens no black window next to the game.
 #![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
 
+mod abroad;
 mod aces;
 mod animate;
 mod arms;
@@ -456,6 +457,7 @@ fn main() -> AppExit {
                     candlemas::plugin,
                     outrush::plugin,
                     liftoff::plugin,
+                    abroad::plugin,
                     ostinato::plugin,
                     halyard::plugin,
                     plunge::plugin,

@@ -41,6 +41,8 @@ const LEAST: f32 = 2.4;
 const ENOUGH: f32 = 0.7;
 /// Seconds without anything to dodge before it does.
 const CALM: f32 = 0.5;
+/// Letters that fit in one row.
+const A_ROW: usize = 68;
 /// Seconds that a line takes to come up, and to go when it is in the way.
 const COMES: f32 = 0.14;
 const YIELDS: f32 = 0.06;
@@ -406,7 +408,7 @@ fn build(mut commands: Commands) {
         border: UiRect::left(px(3)),
         ..default()
     };
-    let words = Node { flex_direction: FlexDirection::Column, max_width: px(700), ..default() };
+    let words = Node { flex_direction: FlexDirection::Column, max_width: px(620), ..default() };
     // It stays when a moment of the mission has the picture to itself.
     commands.spawn((Caption, Cover, line, Visibility::Hidden, Pickable::IGNORE)).with_children(|line| {
         line.spawn((Plate, plate, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE))).with_children(|plate| {
@@ -452,6 +454,11 @@ fn talk(
     radio.pass(&sim.world, if cut { Way::Danger } else { way(&sim, &words, named) });
 }
 
+/// What is too long for one row goes on in the next with a sentence of its own, and not with whatever word came last.
+fn in_rows(says: &str) -> String {
+    if says.len() > A_ROW { says.replacen(". ", ".\n", 1) } else { says.into() }
+}
+
 /// How a line comes and goes on the screen: the one before is gone before the next one shows.
 #[derive(Default)]
 struct Fade {
@@ -483,21 +490,22 @@ fn draw(
     picture: Single<(Entity, Option<&mut ImageNode>), With<Picture>>,
     name: Single<(Entity, &mut Text, &mut TextColor), (With<Name>, Without<Says>)>,
     says: Single<(Entity, &mut Text, &mut TextColor), (With<Says>, Without<Name>)>,
-    (mut fade, mut size): (Local<Fade>, Local<f32>),
+    (mut fade, mut written): (Local<Fade>, Local<Option<(Line, f32)>>),
 ) {
     fade.go_on(radio.now(), time.delta_secs());
     let share = fade.share;
     let away = menu.is_open() || editor.is_open() || controls.away || bare.0;
     caption.set_if_neq(if share > 0.0 && !away { Visibility::Inherited } else { Visibility::Hidden });
-    let Some(Line { who, says: words }) = fade.line else { return };
+    let Some(line) = fade.line else { return };
+    let (who, size) = (line.who, view.radio_size);
     let ((name, mut called, mut called_in), (says, mut said, mut said_in)) = (name.into_inner(), says.into_inner());
-    if said.0 != words || *size != view.radio_size {
-        *size = view.radio_size;
+    if *written != Some((line, size)) {
+        *written = Some((line, size));
         called.set_if_neq(Text::new(who.name()));
-        said.set_if_neq(Text::new(words));
+        said.set_if_neq(Text::new(in_rows(line.says)));
         let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::linear_rgba(0.0, 0.0, 0.0, 0.8) };
-        commands.entity(name).insert((letters.strong(17.0 * *size), shadow));
-        commands.entity(says).insert((letters.plain(25.0 * *size), shadow));
+        commands.entity(name).insert((letters.strong(17.0 * size), shadow));
+        commands.entity(says).insert((letters.plain(25.0 * size), shadow));
         if let Some(emblems) = models.as_ref().and_then(|models| models.emblems()) {
             let rect = Some(who.emblem().icon());
             commands.entity(picture.0).insert(ImageNode { image: emblems.clone(), rect, color: Color::NONE, ..default() });
@@ -729,6 +737,13 @@ mod tests {
         let mut world = landfall();
         wait(&mut radio, &mut world, 1.0, Way::Clear);
         assert!(radio.now().is_some());
+    }
+
+    #[test]
+    fn a_long_line_breaks_between_its_sentences() {
+        assert_eq!(in_rows("There is a city in its way."), "There is a city in its way.");
+        let long = script::aftershock::BEGINS[0].says;
+        assert_eq!(in_rows(long), "That fortress was told to stop.\nOld Patience sent the order back, with corrections.");
     }
 
     #[test]

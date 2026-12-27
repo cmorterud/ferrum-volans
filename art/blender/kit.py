@@ -112,6 +112,10 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "gnomon",       # the great cannon's ceramic
+    "gnomon_dark",  # what that covers
+    "gnomon_brass", # its hoops
+    "gnomon_glow",  # its coils, which light up before it fires
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

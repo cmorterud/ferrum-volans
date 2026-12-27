@@ -59,6 +59,12 @@ const BREECH_ROOM: &[Solid] = &[
 /// seat
 const SEAT_DECK: &[Solid] = &[block(0, 0, 130, 90, -12, 0), block(0, -58, 60, 26, -12, 34)];
 
+/// fin
+const FIN: &[Solid] = &[block(0, 0, 40, 620, 160, 620)];
+
+/// core
+const CORE: &[Solid] = &[block(0, 0, 460, 460, -230, 230), block(0, 300, 200, 200, -90, 90)];
+
 struct Float {
     name: &'static str,
     blocks: &'static [Solid],
@@ -183,6 +189,10 @@ fn cannon() -> Vec<Hulk> {
         all.push(Hulk::new("barrel", BARREL, middle, [0, 0, 45]));
     }
     all.push(Hulk::new("breech", BREECH_ROOM, Vec3Fp::ints(0, LEVEL, BREECH - 150), [0, 0, 0]));
+    for turn in [45, 135, 225, 315] {
+        all.push(Hulk::new("fin", FIN, Vec3Fp::ints(0, LEVEL, BREECH + 330), [0, 0, turn]));
+    }
+    all.push(Hulk::new("core", CORE, Vec3Fp::ints(0, LEVEL, BREECH - 720), [0, 0, 0]));
     all.push(Hulk::new("seat", SEAT_DECK, SEAT, [0, 0, 0]));
     all
 }

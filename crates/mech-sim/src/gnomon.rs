@@ -211,7 +211,7 @@ fn shelter(arena: &Arena, wreck: usize) -> Option<Vec3Fp> {
 fn shaded_by(arena: &Arena, at: Vec3Fp) -> Option<usize> {
     let way = at - MOUTH;
     let hulks = arena.hulks.iter().enumerate();
-    let own = |name: &str| matches!(name, "barrel" | "breech" | "seat");
+    let own = |name: &str| matches!(name, "barrel" | "breech" | "fin" | "core" | "seat");
     let touch =
         hulks.filter(|(_, hulk)| !own(hulk.name)).filter_map(|(index, hulk)| Some((hulk.first_touch(MOUTH, way)?, index)));
     touch.min().map(|(_, index)| index)

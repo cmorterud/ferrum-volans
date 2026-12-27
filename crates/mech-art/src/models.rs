@@ -184,7 +184,8 @@ impl Models {
 
     /// Goes to another place: lets go of what only the last one needed.
     pub fn go_to(&mut self, own: Own) {
-        for last in &self.place {
+        // Two places can be built from the same file. What was made of that can't be made of it a second time.
+        for last in self.place.iter().filter(|last| !own.models.contains(last)) {
             self.prepared.retain(|file| *file != last.id());
             self.built.retain(|_, (file, _)| *file != last.id());
         }

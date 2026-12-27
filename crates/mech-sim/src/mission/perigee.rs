@@ -21,7 +21,10 @@ pub(super) const PLAN: Plan = Plan {
     height: Some(420),
     // It is down.
     too_late: |world| world.mission.as_ref().and_then(|mission| mission.fall).is_some_and(|fall| fall.left == 0),
-    goes_on: |world, _| world.clear_the_ship(),
+    goes_on: |world, _| {
+        world.clear_the_ship();
+        world.turn_round();
+    },
     ..USUAL
 };
 

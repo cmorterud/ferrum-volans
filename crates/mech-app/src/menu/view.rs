@@ -191,7 +191,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Perigee => Briefing {
             name: "Perigee",
-            about: "A fortress nine kilometres long is falling to Earth. Fly in through its stern and out at its bow, and break the four drives that push it down. Then get ahead of what is left, take the great cannon that waits there, and burn backwards in front of it while that charges. Let go when the sight is on its heart.",
+            about: "A fortress nine kilometres long is falling to Earth. Fly in between its two great engines and hit each one when its fire stops. Then the ship comes apart, and the only way out is through it. Get ahead of what is left, take the great cannon that waits there, and burn backwards in front of it while that charges. Let go when the sight is on its heart.",
         },
         MissionKind::Flashover => Briefing {
             name: "Flashover",

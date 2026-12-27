@@ -1,9 +1,9 @@
-//! The Gravamen, a fortress nine kilometres long that is being driven down on a planet. Only a mission goes
+//! The Gravamen, a fortress fourteen kilometres long that is being driven down on a planet. Only a mission goes
 //! here. There is no ground: everybody flies, and what that is like is in `space.rs`.
 //!
 //! Two hulls lie side by side with an open nave between them, and the two main engines at their stern are what
 //! drives it down. At their bow a yoke reaches out to both sides, with four more engines that only steer. In front of
-//! the yoke is its head: two and a half kilometres of armor round a reactor, which falls on alone when all the rest has
+//! the yoke is its head: seven kilometres of armor round a reactor, which falls on alone when all the rest has
 //! broken away. The only way to that reactor is a shaft in the middle of the head's face. The ship stands still here
 //! and the planet comes nearer, toward -z and below.
 //!
@@ -12,15 +12,15 @@
 
 use crate::arena::{Arena, Place, Solid, block};
 use crate::fixtures::FixtureKind::{self, Drive, Heart, Needle, Rake, Scythe};
-use crate::math::{Vec3Fp, fp_int};
+use crate::math::{Fp, Vec3Fp, fp_int};
 use crate::props::{Prop, PropKind, boxed};
 use crate::space::Space;
 
 /// How far play goes to each side of the middle, and up.
-const HALF: i32 = 9_500;
-const CEILING: i32 = 2_200;
+const HALF: i32 = 14_000;
+const CEILING: i32 = 3_800;
 /// The height of the ship's axis.
-pub(crate) const LEVEL: i32 = 1_100;
+pub(crate) const LEVEL: i32 = 1_900;
 
 // Each kind of section's blocks, seen from its own middle. art/blender/gravamen.py reads them from here, and
 // dresses them as one model with the name in the comment. The outside of a hull is toward +x.
@@ -201,6 +201,8 @@ pub struct Section {
     pub at: Vec3Fp,
     pub lies: Lies,
     pub(crate) breaks: Breaks,
+    /// How large it is, in halves of its model.
+    halves: i32,
     blocks: &'static [Solid],
 }
 
@@ -208,8 +210,9 @@ impl Section {
     /// Its blocks where they are.
     pub fn solids(&self) -> impl Iterator<Item = Solid> + use<> {
         let Self { at, lies, blocks, .. } = *self;
+        let scale = self.scale();
         blocks.iter().map(move |block| {
-            let (min, max) = (block.min, block.max);
+            let (min, max) = (block.min.scaled(scale), block.max.scaled(scale));
             let (min, max) = match lies {
                 Lies::AsBuilt => (min, max),
                 Lies::Turned => (Vec3Fp::new(-max.x, min.y, -max.z), Vec3Fp::new(-min.x, max.y, -min.z)),
@@ -218,6 +221,11 @@ impl Section {
             };
             Solid { min: min + at, max: max + at }
         })
+    }
+
+    /// How large it is beside its model.
+    pub fn scale(&self) -> Fp {
+        fp_int(self.halves) / 2
     }
 
     /// How many blocks it has. The arena's props begin with them, section after section.
@@ -232,7 +240,7 @@ pub(crate) const fn piece(name: &'static str, blocks: &'static [Solid], at: [i32
 }
 
 const fn section(name: &'static str, blocks: &'static [Solid], at: [i32; 3], lies: Lies, breaks: Breaks) -> Section {
-    Section { name, at: Vec3Fp::ints(at[0], at[1], at[2]), lies, breaks, blocks }
+    Section { name, at: Vec3Fp::ints(at[0], at[1], at[2]), lies, breaks, halves: 2, blocks }
 }
 
 const fn hull(name: &'static str, blocks: &'static [Solid], left: bool, lies: Lies, z: i32, when: (usize, u32)) -> Section {
@@ -253,15 +261,17 @@ const fn engine(x: i32) -> Section {
 
 /// One half of the head.
 const fn half(name: &'static str, blocks: &'static [Solid], left: bool, z: i32, when: u32) -> Section {
-    section(name, blocks, [0, LEVEL, z], if left { Lies::Rolled } else { Lies::AsBuilt }, Breaks::Won(when))
+    let at = Vec3Fp::ints(0, LEVEL, z);
+    Section { name, at, lies: if left { Lies::Rolled } else { Lies::AsBuilt }, breaks: Breaks::Won(when), halves: LARGE, blocks }
 }
 
 const fn tusk(x: i32, y: i32, when: u32) -> Section {
-    section("tusk", TUSK, [x, LEVEL + y, FACE - 310], Lies::AsBuilt, Breaks::Won(when))
+    let at = Vec3Fp::ints(x * LARGE / 2, LEVEL + y * LARGE / 2, FACE - 310 * LARGE / 2);
+    Section { name: "tusk", at, lies: Lies::AsBuilt, breaks: Breaks::Won(when), halves: LARGE, blocks: TUSK }
 }
 
 const fn picket(x: i32, y: i32, z: i32) -> Section {
-    section("picket", PICKET, [x, y, z], Lies::AsBuilt, Breaks::Never)
+    section("picket", PICKET, [x, LEVEL + y, z], Lies::AsBuilt, Breaks::Never)
 }
 
 /// The middle of the yoke, from the bow to the stern.
@@ -270,7 +280,9 @@ const YOKE: i32 = -800;
 const INNER: i32 = 820;
 const OUTER: i32 = 1_400;
 /// Where the head ends, and the shaft to the reactor begins.
-pub(crate) const FACE: i32 = -3_800;
+pub(crate) const FACE: i32 = -7_400;
+/// How large the head is beside its models, in halves. It is what everything else on the ship is measured by.
+const LARGE: i32 = 3;
 
 /// The goals by their place in the list: the way through the ship while it breaks up, and the one that begins when the
 /// yoke goes and only the head falls on.
@@ -322,30 +334,34 @@ pub(crate) const SECTIONS: &[Section] = &[
     engine(-INNER),
     engine(INNER),
     engine(OUTER),
-    half("hilt", HILT, false, -1_800, 150),
-    half("hilt", HILT, true, -1_800, 172),
-    half("shank", SHANK, false, -2_600, 118),
-    half("shank", SHANK, true, -2_600, 96),
-    half("brow", BROW, false, -3_400, 58),
-    half("brow", BROW, true, -3_400, 72),
+    half("hilt", HILT, false, -2_000, 150),
+    half("hilt", HILT, true, -2_000, 172),
+    half("shank", SHANK, false, -3_200, 140),
+    half("shank", SHANK, true, -3_200, 152),
+    half("shank", SHANK, false, -4_400, 126),
+    half("shank", SHANK, true, -4_400, 112),
+    half("shank", SHANK, false, -5_600, 104),
+    half("shank", SHANK, true, -5_600, 92),
+    half("brow", BROW, false, -6_800, 58),
+    half("brow", BROW, true, -6_800, 72),
     tusk(470, 370, 40),
     tusk(-470, 370, 66),
     tusk(470, -370, 84),
     tusk(-470, -370, 48),
-    picket(-260, 1_190, 8_000),
-    picket(290, 1_020, 7_700),
-    picket(-170, 940, 7_400),
-    picket(420, 1_300, 7_100),
-    picket(-430, 1_130, 6_800),
-    picket(210, 990, 6_550),
-    picket(-300, 1_310, 6_300),
-    picket(360, 1_150, 6_000),
-    picket(-190, 720, 5_750),
-    picket(180, 1_560, 5_500),
+    picket(-260, 90, 8_000),
+    picket(290, -80, 7_700),
+    picket(-170, -160, 7_400),
+    picket(420, 200, 7_100),
+    picket(-430, 30, 6_800),
+    picket(210, -110, 6_550),
+    picket(-300, 210, 6_300),
+    picket(360, 50, 6_000),
+    picket(-190, -380, 5_750),
+    picket(180, 460, 5_500),
 ];
 
 /// Where the attack begins: behind the ship, and high enough to see how long it is.
-pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 1_640, 9_050);
+pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, LEVEL + 540, 9_050);
 /// Past this line it is in between the fires of the two main engines.
 pub(crate) const BETWEEN: i32 = 6_250;
 /// Past this one it is through the ship and out at the bow.
@@ -366,11 +382,12 @@ pub(crate) const WAY: [Vec3Fp; 6] = [
 ];
 
 /// The foot of the reactor, at the bottom of its shaft.
-pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, LEVEL - 110, FACE + 400);
-/// Where the great cannon waits: in front of the head, where the shaft can be seen into.
-pub(crate) const CANNON: Vec3Fp = Vec3Fp::ints(0, LEVEL, FACE - 1_500);
+pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, LEVEL - 110, FACE + 600);
+/// Where the great cannon waits: far in front of the head, and off to a side of it. From there the shaft can't be seen into
+/// yet.
+pub(crate) const CANNON: Vec3Fp = Vec3Fp::ints(1_150, LEVEL + 260, FACE - 2_700);
 /// How far to each side of the middle the head reaches at its widest, and how far ahead it goes with its tusks.
-pub(crate) const HEAD: (i32, i32) = (850, FACE - 780);
+pub(crate) const HEAD: (i32, i32) = (1_275, FACE - 1_170);
 
 /// From the middle of an engine's section to its lowest point, up, and to the mouth of its nozzle, back.
 const FOOT: i32 = 90;
@@ -433,23 +450,31 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
         put(Scythe, side * 300, 710, -800, AHEAD);
         put(Needle, side * 1_780, 90, -900, AHEAD);
     }
-    // On the head. What is on top on the right is underneath on the left.
-    put(Scythe, 620, 200, -1_560, BACK);
-    put(Needle, -620, 300, -1_560, BACK);
-    put(Rake, 190, 660, -1_640, BACK);
-    put(Needle, 810, 330, -2_400, BACK);
-    put(Scythe, -810, 380, -2_400, BACK);
-    put(Needle, 430, 810, -2_400, BACK);
-    put(Rake, -430, 600, -2_300, BACK);
-    put(Needle, 690, 260, -3_200, BACK);
-    put(Needle, -690, 300, -3_200, BACK);
+    // On the head, by where they would be on its models, seen from the middle of each. What is on top on the right is
+    // underneath on the left.
+    let mut on = |section: i32, kind, x: i32, y: i32, z: i32, yaw| {
+        put(kind, x * LARGE / 2, y * LARGE / 2, section + z * LARGE / 2, yaw);
+    };
+    on(-2_000, Scythe, 620, 200, 240, BACK);
+    on(-2_000, Needle, -620, 300, 240, BACK);
+    on(-2_000, Rake, 190, 660, 160, BACK);
+    for (section, side) in [(-3_200, 1), (-4_400, -1), (-5_600, 1)] {
+        // What is on top on one side of it, and on the other.
+        let (high, low) = if side > 0 { (330, 380) } else { (380, 330) };
+        on(section, Needle, side * 810, high, 200, BACK);
+        on(section, Scythe, side * -810, low, 200, BACK);
+        on(section, Needle, 430, 810, 200, BACK);
+        on(section, Rake, -430, 600, 300, BACK);
+    }
+    on(-6_800, Needle, 690, 260, 200, BACK);
+    on(-6_800, Needle, -690, 300, 200, BACK);
     // Round its face, looking at whoever is in front of it.
-    put(Scythe, 300, 590, -3_580, AHEAD);
-    put(Scythe, -300, 500, -3_760, AHEAD);
+    on(-6_800, Scythe, 300, 590, -180, AHEAD);
+    on(-6_800, Scythe, -300, 500, -360, AHEAD);
     for side in [-1, 1] {
-        put(Rake, side * 260, 260, -3_830, AHEAD);
-        put(Needle, side * 470, 480, -4_380, AHEAD);
-        put(Needle, side * 470, -260, -4_380, AHEAD);
+        on(FACE, Rake, side * 260, 260, -30, AHEAD);
+        on(FACE, Needle, side * 470, 480, -580, AHEAD);
+        on(FACE, Needle, side * 470, -260, -580, AHEAD);
     }
     // In the nave, on its floor.
     put(Needle, -84, -250, 3_250, BACK);

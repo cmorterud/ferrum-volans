@@ -79,7 +79,7 @@ fn fly_through(seed: u32, stubborn: bool) -> (f32, Fp) {
     let mut world = after(&[0, 1]);
     let mut pilot = Pilot::new(seed);
     pilot.stubborn = stubborn;
-    world.mechs[0].position = Vec3Fp::ints(seed as i32 * 15 - 60, 1_080, 6_050);
+    world.mechs[0].position = Vec3Fp::ints(seed as i32 * 15 - 60, LEVEL - 20, 6_050);
     let begins = world.tick;
     let mut armor = Fp::ZERO;
     while world.mission.as_ref().is_some_and(|mission| mission.goal == THROUGH && mission.outcome.is_none()) {
@@ -107,7 +107,7 @@ fn the_fire_rolls_through_the_ship_and_throws_whoever_it_catches_ahead_of_it() {
     assert_eq!(world.fire_front(), None, "it leaves time to turn round and see where to go");
     let armor = |world: &World| world.mechs[0].armor;
     // Somebody who stops in the hall.
-    let stops = Vec3Fp::ints(0, 1_100, 4_300);
+    let stops = Vec3Fp::ints(0, LEVEL, 4_300);
     world.mechs[0].position = stops;
     let (mut caught, mut last) = (0, None);
     for _ in 0..60 * 14 {
@@ -168,6 +168,10 @@ fn it_only_ever_falls_and_in_the_end_it_strikes() {
     assert!(world.mechs[0].alive() && mission.outcome == Some(Outcome::Lost), "{:?}", mission.outcome);
 }
 
+/// The height of the ship's axis, and where the face of its head is.
+const LEVEL: i32 = 1_900;
+const FACE: i32 = -7_400;
+
 /// The goals by their place in the list.
 const ENGINES: usize = 1;
 const THROUGH: usize = 2;
@@ -195,7 +199,7 @@ fn at_the_engines(mut world: World, drives: &[usize]) -> World {
     world
 }
 
-const BETWEEN: Vec3Fp = Vec3Fp::ints(0, 1_100, 6_100);
+const BETWEEN: Vec3Fp = Vec3Fp::ints(0, LEVEL, 6_100);
 
 /// The player past the bow, where the rival waits.
 fn out() -> World {
@@ -205,7 +209,7 @@ fn out() -> World {
 fn past_the_bow(world: World) -> World {
     let mut world = at_the_engines(world, &[0, 1]);
     assert_eq!(goal(&world), THROUGH);
-    world.mechs[0].position = Vec3Fp::ints(0, 1_120, -700);
+    world.mechs[0].position = Vec3Fp::ints(0, LEVEL + 20, -700);
     wait(&mut world, 60, Input::default(), |_| {});
     assert_eq!(goal(&world), RIVAL);
     world
@@ -263,7 +267,7 @@ fn it_breaks_up_piece_by_piece() {
 fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     let mut world = perigee();
     let shoots = Input { buttons: Buttons::RIGHT_HAND.with(Buttons::SHOULDERS).with(Buttons::LEFT_HAND), ..Input::default() };
-    world.mechs[0].position = Vec3Fp::ints(380, 1_100, 5_200);
+    world.mechs[0].position = Vec3Fp::ints(380, LEVEL, 5_200);
     let walls = |world: &World| {
         let props = world.arena.props().iter().zip(&world.props);
         props.filter(|(prop, state)| prop.kind == PropKind::Section && !state.broken).count()
@@ -362,7 +366,7 @@ fn hang(world: &mut World, at: Vec3Fp, ticks: u32, input: Input) {
 }
 
 /// Straight in front of the shaft, and looking down it.
-const IN_FRONT: Vec3Fp = Vec3Fp::ints(0, 1_090, -5_300);
+const IN_FRONT: Vec3Fp = Vec3Fp::ints(0, LEVEL - 10, FACE - 2_600);
 /// Dashing away from it with the trigger held.
 const ASTERN: Input =
     Input { move_forward: -127, move_right: 0, yaw: 0x8000, pitch: 0, buttons: Buttons::RIGHT_HAND.with(Buttons::QUICK_BOOST) };
@@ -413,13 +417,13 @@ fn the_great_shot_is_only_good_from_straight_in_front() {
     // How much there is after 200 ticks depends on how often the guns hit meanwhile.
     assert!(sees && full > fp_int(1) / 4, "{full}");
     // To the side, over it, and beside the head itself.
-    for off in [Vec3Fp::ints(700, 0, 0), Vec3Fp::ints(0, 600, 0), Vec3Fp::ints(1_200, 0, 2_600)] {
+    for off in [Vec3Fp::ints(900, 0, 0), Vec3Fp::ints(0, 800, 0), Vec3Fp::ints(1_800, 0, 3_000)] {
         assert_eq!(gathered(IN_FRONT + off), (false, Fp::ZERO), "{off:?}");
     }
     // Whoever slips to the side with a full charge burns the armor and not the heart.
     let mut world = armed(Loadout::default());
     fill(&mut world, true);
-    let aside = IN_FRONT + Vec3Fp::ints(700, 0, 0);
+    let aside = IN_FRONT + Vec3Fp::ints(900, 0, 0);
     hang(&mut world, aside, 20, ASTERN);
     hang(&mut world, aside, 60 * 2, LETS_GO);
     assert_eq!(world.mission.as_ref().unwrap().outcome, None);
@@ -467,9 +471,9 @@ fn only_a_dash_astern_stays_ahead_of_it() {
         }
         world
     };
-    let start = 1_500;
+    let start = 2_600;
     let astern = goes(ASTERN, 60 * 8);
-    assert!(astern.lead() > start && astern.lead() < 2_600 && astern.lined_up(), "{}", astern.lead());
+    assert!(astern.lead() > start && astern.lead() < 4_000 && astern.lined_up(), "{}", astern.lead());
     assert_eq!(shot(&astern).charge, 1);
     // The afterburner's button does the same, whether or not the stick is pulled back with it.
     for move_forward in [0, -127] {
@@ -538,7 +542,7 @@ fn a_blade_makes_way_for_the_great_shot() {
     let mut lit = false;
     while !world.has_great_shot() {
         // On the way to the cannon, and then there.
-        world.mechs[0].position = if lit { IN_FRONT } else { Vec3Fp::ints(1_400, 1_090, -4_800) };
+        world.mechs[0].position = if lit { world.great_cannon().unwrap() } else { Vec3Fp::ints(-1_400, LEVEL, FACE - 1_000) };
         world.mechs[0].blade.heat = Fp::ZERO;
         wait(&mut world, 1, Input::default(), |_| {});
         lit |= world.mechs[0].blade.lit();

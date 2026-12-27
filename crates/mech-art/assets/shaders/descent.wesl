@@ -9,7 +9,7 @@ struct Descent {
     sun: vec4<f32>,
     // Toward Earth's middle. w is the sine of half its width.
     earth: vec4<f32>,
-    // How much of the air burns, and how far down it is, both from 0 to 1.
+    // How much of the air burns, and how far down it is, both from 0 to 1. z is how far evening has come over it.
     air: vec4<f32>,
 }
 
@@ -27,6 +27,35 @@ const AIR = vec3(0.17, 0.42, 0.95);
 // What the ship falls toward: 36 degrees north and 6 west, where a sea begins between two coasts.
 const LATITUDE = 0.63;
 const LONGITUDE = -0.1;
+
+fn chance(p: vec2<f32>) -> vec3<f32> {
+    var q = fract(vec3(p.xyx) * vec3(0.1031, 0.103, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+}
+
+// The lights of towns, one to each cell, so many cells to the width of the planet. Most are faint. None is smaller than a pixel.
+fn lamps(flat: vec2<f32>, often: f32, share: f32) -> f32 {
+    let p = flat * often;
+    let cell = floor(p);
+    let dice = chance(cell);
+    let off = p - cell - 0.25 - 0.5 * dice.xy;
+    let pixel = max(fwidth(p.x) + fwidth(p.y), 1e-4) * 0.6;
+    let wide = max(0.05 + 0.11 * dice.z, pixel);
+    // It is as bright in all, however many pixels it is.
+    let size = (0.05 + 0.11 * dice.z) / wide;
+    return smoothstep(1.0, 0.0, length(off) / wide) * size * size * step(1.0 - share, dice.x * 0.5 + dice.y * 0.5) * (0.3 + 1.7 * dice.z * dice.z);
+}
+
+// Night over land: towns, thick in some places and thin in others, and more of them the nearer it is.
+fn towns(flat: vec2<f32>, grain: f32, land_there: f32) -> vec3<f32> {
+    let low = descent.air.y;
+    let here = textureSampleLevel(clouds, clouds_sampler, flat * 2.1 + vec2(0.31, 0.77), 0.0).r;
+    let thick = 0.16 + 0.5 * smoothstep(0.1, 0.7, here);
+    let many = lamps(flat, 210.0, thick) + lamps(flat, 640.0, thick) * (0.35 + low) + lamps(flat + 0.13, 1900.0, thick) * low * 1.6;
+    let glow = 0.035 * smoothstep(0.25, 0.8, here) * (0.5 + grain);
+    return (vec3(1.0, 0.66, 0.32) * (many * 1.5 + glow)) * land_there;
+}
 
 fn earth_at(q: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     let s = descent.sun.xyz;
@@ -51,13 +80,14 @@ fn earth_at(q: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     let cover = clamp(broad.r * 1.05 + fine.r * (0.1 + 0.5 * low) * (0.25 + broad.r) - 0.03, 0.0, 1.0);
     let bumps = 0.62 + broad.g * 0.5 + (fine.g - 0.5) * 0.7 * low;
 
-    let lit = dot(q, s);
+    let lit = dot(q, s) - descent.air.z;
     let day = smoothstep(-0.06, 0.42, lit);
     let warm = mix(vec3(1.0, 0.48, 0.26), vec3(1.0), smoothstep(0.02, 0.34, lit));
     let sea = smoothstep(-0.001, 0.004, ground.b - max(ground.r, ground.g) * 1.05);
     let shine = pow(max(dot(reflect(d, q), s), 0.0), 110.0) * sea * (1.0 - cover);
     var color = mix(ground * (1.0 - broad.r * 0.3), vec3(0.86, 0.9, 0.96) * bumps, cover);
-    color = color * day * warm + vec3(1.0, 0.8, 0.55) * shine * 0.45 * day;
+    color = color * day * warm + towns(flat, fine.b, (1.0 - sea) * (1.0 - 0.85 * cover)) * (1.0 - smoothstep(-0.03, 0.16, lit));
+    color += vec3(1.0, 0.8, 0.55) * shine * 0.45 * day;
     // More and more air toward its edge.
     let facing = clamp(dot(q, -d), 0.0, 1.0);
     let haze = pow(1.0 - facing, 2.4);

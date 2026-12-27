@@ -107,13 +107,7 @@ pub(crate) fn materials(app: &mut App) {
 pub(super) type Made = (Handle<FireballMaterial>, [Handle<Mesh>; 2]);
 
 /// Puts one up, and gives what it is made of to whoever has more fire.
-pub(super) fn raise(
-    scenery: &mut Scenery,
-    commands: &mut Commands,
-    parent: Entity,
-    sun: Vec3,
-    shape: &'static Shape,
-) -> Made {
+pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, sun: Vec3, shape: &'static Shape) -> Made {
     let (paint, shapes) = balls(scenery, sun);
     for (index, part) in shape.parts().enumerate() {
         commands.spawn((

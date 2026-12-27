@@ -107,7 +107,7 @@ pub enum Breath {
 
 /// Ticks from the heart's end until the front of its blast is on its way out of the ship, how far out it begins,
 /// how far it gets in a tick, and how far in all.
-const FRONT: (u32, Fp, Fp, Fp) = (100, fp_int(500), fp_int(32), fp_int(6_500));
+const FRONT: (u32, Fp, Fp, Fp) = (100, fp_int(900), fp_int(44), fp_int(9_500));
 
 impl World {
     /// The blast that the last great shot sets off: its middle, the ticks since then, and how far out the wall of
@@ -443,16 +443,18 @@ fn across(index: usize, ticks: u32) -> Option<Chunk> {
 fn chunk(index: u32, ticks: u32) -> Chunk {
     // Somewhere from `least` on, as wide as `room`.
     let spread = |by: u32, room: u32, least: i32| fp_int((index.wrapping_mul(by).wrapping_add(by / 3) % room) as i32 + least);
+    // By then they are where they go.
+    let ticks = ticks.min(20_000);
     let share = Fp::from_num(ticks) / Fp::from_num(ticks + 90);
     let side = if index.is_multiple_of(2) { Fp::ONE } else { Fp::NEG_ONE };
     let out = |out: Fp| mul(out, side);
     let from = Vec3Fp::new(out(spread(211, 900, 300)), spread(97, 500, 900), fp_int(-700));
-    let z = fp_int(-1_500 - 78 * index as i32);
+    let z = fp_int(-1_500 - 142 * index as i32);
     let to = Vec3Fp::new(out(spread(277, 620, gravamen::HEAD.0 + 70)), spread(173, 1_100, 560), z);
     // They sway, so that a gap between two of them is not there for ever.
     let (cos, sin) = cos_sin((ticks * 90 + index * 9_000) as u16);
     let sway = Vec3Fp::new(cos, sin, Fp::ZERO).scaled(mul(share, fp_int(30)));
-    Chunk { id: index as usize, at: from + (to - from).scaled(share) + sway, radius: fp_int(20 + (index * 7 % 6) as i32 * 7) }
+    Chunk { id: index as usize, at: from + (to - from).scaled(share) + sway, radius: fp_int(26 + (index * 7 % 6) as i32 * 11) }
 }
 
 /// Whether a piece is in the way of a line, for whoever looks where they go.

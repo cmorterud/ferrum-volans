@@ -14,7 +14,7 @@ use mech_art::{
         gravamen::{Descent, Plume, Section},
     },
 };
-use mech_sim::{EventKind, FixtureKind, Lies, Outcome, TICKS_PER_SECOND, World};
+use mech_sim::{Breath, EventKind, FixtureKind, Lies, MissionKind, Outcome, TICKS_PER_SECOND, World};
 use std::f32::consts::PI;
 
 /// Blasts that break out of the ship's head before the great one swallows it, and over how many seconds.
@@ -29,6 +29,8 @@ const CLEARS_IN: f32 = 6.0;
 const WIND: f32 = 420.0;
 /// How high the middle of a mech is over its feet.
 const MIDDLE: f32 = 9.0;
+/// The goal in which the ship breaks up round whoever flies through it.
+pub const BREAKS_UP: usize = 2;
 /// Blasts that wait for their turn. No more than this many, however much breaks at once.
 const MOST_BLASTS: usize = 220;
 
@@ -43,17 +45,30 @@ struct Breakup {
     /// The tick that each of the sections broke away in.
     broke: Vec<Option<u32>>,
     last_tick: u32,
-    /// The burning pieces one tick ago, to draw between.
+    /// The burning pieces one tick ago, to draw between, each at its own place in the list.
     chunks: [Vec<(Vec3, f32)>; 2],
+    /// Where the fire is that rolls through the ship, one tick ago and now, and where it began.
+    front: Option<(f32, f32, f32)>,
+    /// When the next blast in the hall is due.
+    next: f32,
     blasts: Vec<Blast>,
     dice: Dice,
 }
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(Breakup { broke: Vec::new(), last_tick: 0, chunks: default(), blasts: Vec::new(), dice: Dice(59) })
-        .init_resource::<Descent>()
-        .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
-        .add_systems(Update, (break_up, go_off, shine, engulf, rub).chain().in_set(Draw::Effects));
+    app.insert_resource(Breakup {
+        broke: Vec::new(),
+        last_tick: 0,
+        chunks: default(),
+        front: None,
+        next: 0.0,
+        blasts: Vec::new(),
+        dice: Dice(59),
+    })
+    .init_resource::<Descent>()
+    .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
+    .add_systems(Update, (break_up, blow_up, go_off, shine, engulf, rub).chain().in_set(Draw::Effects))
+    .add_systems(Update, breathe.in_set(Draw::Effects));
 }
 
 /// The sections of the ship there is, if there is one.
@@ -77,7 +92,10 @@ pub fn sections(world: &World) -> Vec<Section> {
 }
 
 pub fn plumes(world: &World) -> Vec<Plume> {
-    world.plumes().map(|(from, long, radius)| Plume { from: vec3(from), long: long.to_num(), radius: radius.to_num() }).collect()
+    world
+        .fires()
+        .map(|(from, long, radius, _)| Plume { from: vec3(from), long: long.to_num(), radius: radius.to_num() })
+        .collect()
 }
 
 /// The mission that has all of this, for tests.
@@ -86,7 +104,14 @@ pub fn mission() -> World {
     World::for_mission(mech_sim::MissionKind::Perigee, default(), default(), default())
 }
 
-fn tell(sim: Res<Sim>, shown: Res<Shown>, fixed: Res<Time<Fixed>>, mut breakup: ResMut<Breakup>, mut descent: ResMut<Descent>) {
+fn tell(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    fixed: Res<Time<Fixed>>,
+    mut breakup: ResMut<Breakup>,
+    mut descent: ResMut<Descent>,
+) {
     let world = &sim.world;
     let Some((mission, fall)) = world.mission.as_ref().and_then(|mission| Some((mission, mission.fall?))) else {
         if !breakup.broke.is_empty() {
@@ -101,10 +126,17 @@ fn tell(sim: Res<Sim>, shown: Res<Shown>, fixed: Res<Time<Fixed>>, mut breakup: 
         breakup.broke.clear();
         breakup.blasts.clear();
         breakup.chunks = default();
+        breakup.front = None;
     }
     if tick != breakup.last_tick {
         breakup.chunks.swap(0, 1);
-        breakup.chunks[1] = world.chunks().map(|chunk| (vec3(chunk.at), chunk.radius.to_num())).collect();
+        breakup.chunks[1].clear();
+        for chunk in world.chunks() {
+            let all = &mut breakup.chunks[1];
+            all.resize(all.len().max(chunk.id + 1), (Vec3::ZERO, 0.0));
+            all[chunk.id] = (vec3(chunk.at), chunk.radius.to_num());
+        }
+        breakup.rolls_on(world, mission.goal > BREAKS_UP);
         breakup.last_tick = tick;
     }
     // What was gone before anybody looked has been gone for long.
@@ -116,8 +148,14 @@ fn tell(sim: Res<Sim>, shown: Res<Shown>, fixed: Res<Time<Fixed>>, mut breakup: 
     let seconds = |since: u32| ((tick - since) as f32 + part) / TICKS_PER_SECOND as f32;
     descent.height = fall.height().to_num();
     descent.gone = breakup.broke.iter().map(|broke| broke.map(seconds)).collect();
-    let of_kind = |kind| mission.fixtures.iter().enumerate().filter(move |(_, fixture)| fixture.kind == kind);
-    descent.burns = of_kind(FixtureKind::Drive).map(|(_, drive)| drive.standing()).collect();
+    // An engine takes a moment to light, and longer to go out.
+    let step = fixed.delta_secs().max(time.delta_secs());
+    descent.burns.resize(world.fires().count(), 1.0);
+    for (burns, (.., strong)) in descent.burns.iter_mut().zip(world.fires()) {
+        let to: f32 = strong.to_num();
+        *burns += (to - *burns).clamp(-3.5 * step, 7.0 * step);
+    }
+    descent.front = breakup.front.map(|(before, now, began)| (before + (now - before) * part, began));
     descent.saved = match mission.outcome {
         Some(Outcome::Won) => seconds(mission.ended) / CLEARS_IN,
         _ => 0.0,
@@ -128,11 +166,10 @@ fn tell(sim: Res<Sim>, shown: Res<Shown>, fixed: Res<Time<Fixed>>, mut breakup: 
     });
     let [before, now] = &breakup.chunks;
     descent.chunks.clear();
-    descent.chunks.extend(
-        now.iter()
-            .enumerate()
-            .map(|(index, &(at, radius))| (before.get(index).map_or(at, |(before, _)| before.lerp(at, part)), radius, None)),
-    );
+    descent.chunks.extend(now.iter().enumerate().map(|(index, &(at, radius))| {
+        let before = before.get(index).filter(|(_, radius)| *radius > 0.0).map_or(at, |(before, _)| *before);
+        (before.lerp(at, part), radius, None)
+    }));
     descent.blast = world.last_blast().map(|(middle, ticks, front)| fireball::Blast {
         middle: vec3(middle),
         seconds: (ticks as f32 + part) / TICKS_PER_SECOND as f32,
@@ -205,6 +242,26 @@ fn break_up(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happened
 }
 
 impl Breakup {
+    /// Follows the fire that rolls through the ship. Once somebody is out at the bow, so is that before long.
+    fn rolls_on(&mut self, world: &World, out: bool) {
+        /// How far it gets in a tick then, and where it is over.
+        const BURSTS: f32 = 9.0;
+        const OVER: f32 = -1_900.0;
+        self.front = match (world.fire_front().map(|front| front.to_num::<f32>()), self.front) {
+            (Some(now), None) => Some((now, now, now + 40.0)),
+            (Some(now), Some((_, before, began))) => {
+                // It has thrown somebody, and begins again a little further back.
+                let jumped = now > before;
+                Some((if jumped { now } else { before }, now, began.max(now + 40.0)))
+            }
+            (None, Some((_, before, began))) if out && before > OVER => {
+                // It doesn't leave the ship, it only burns out there.
+                Some((before, before - BURSTS, began))
+            }
+            _ => None,
+        };
+    }
+
     /// The heart goes in one blast that comes out of its shaft, and then others break out of the hull on all sides
     /// until the great one has swallowed it.
     fn last_blasts(&mut self, heart: Vec3, now: f32) {
@@ -222,6 +279,52 @@ impl Breakup {
             let at = heart + round + Vec3::Z * (dice.range(-500.0, 0.0) + 900.0 * after);
             self.blasts.push(Blast { at, size: dice.range(120.0, 260.0), when: now + after });
         }
+    }
+}
+
+/// While the ship breaks up, blasts tear out of the walls of the hall ahead of whoever flies through it.
+fn blow_up(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut breakup: ResMut<Breakup>) {
+    /// How far ahead of somebody, how far to each side the walls are, and how high the hall is over and under its middle.
+    const AHEAD: (f32, f32) = (190.0, 1_000.0);
+    const WALLS: f32 = 128.0;
+    const HIGH: f32 = 200.0;
+    /// From the first of its sections to the bow, and the height of the ship's axis.
+    const HALL: (f32, f32) = (0.0, 5_000.0);
+    const LEVEL: f32 = 1_100.0;
+    let now = time.elapsed_secs();
+    let there =
+        sim.world.mission.as_ref().is_some_and(|mission| {
+            mission.kind == MissionKind::Perigee && mission.goal == BREAKS_UP && mission.outcome.is_none()
+        });
+    if !there || breakup.next > now {
+        return;
+    }
+    let from = shown.player().position.z;
+    let Breakup { blasts, dice, next, .. } = &mut *breakup;
+    *next = now + dice.range(0.07, 0.24);
+    let side = if dice.unit() < 0.5 { -1.0 } else { 1.0 };
+    let at = Vec3::new(side * WALLS, LEVEL + dice.spread(HIGH), from - dice.range(AHEAD.0, AHEAD.1));
+    if (HALL.0..HALL.1).contains(&at.z) {
+        blasts.push(Blast { at, size: dice.range(16.0, 42.0), when: now });
+    }
+}
+
+/// A main engine that stands open glows from inside, and brighter and whiter when it is about to burn again.
+fn breathe(time: Res<Time>, look: Res<Look>, sim: Res<Sim>, mut fx: ResMut<Fx>) {
+    let drives = sim.world.fixtures().iter().filter(|fixture| fixture.kind == FixtureKind::Drive);
+    let t = time.elapsed_secs();
+    for (index, drive) in drives.enumerate().filter(|_| look.shown == Style::Art) {
+        let (color, size) = match sim.world.breath(index) {
+            Some(Breath::Open) => (Vec3::new(3.6, 1.15, 0.22) * (0.85 + 0.15 * (t * 9.0).sin()), 150.0),
+            Some(Breath::Kindles(near)) => {
+                let near = near.to_num::<f32>();
+                (Vec3::new(3.6, 1.15, 0.22).lerp(Vec3::new(6.0, 5.2, 7.5), near), 150.0 + 130.0 * near)
+            }
+            Some(Breath::Burns) | None => continue,
+        };
+        let at = vec3(drive.muzzle()) + Vec3::Z * 20.0;
+        fx.glow(at, size, color * 0.5);
+        fx.glow(at, size * 0.4, color);
     }
 }
 
@@ -326,7 +429,8 @@ fn engulf(
 ) {
     for Happened(event) in happened.read() {
         // Other missions end in such a blast too, and see to it themselves.
-        if !matches!(event.kind, EventKind::Engulfed) || descent.blast.is_none() || look.shown != Style::Art {
+        let here = descent.blast.is_some() || descent.front.is_some();
+        if !matches!(event.kind, EventKind::Engulfed) || !here || look.shown != Style::Art {
             continue;
         }
         let (dice, me) = (&mut breakup.dice, shown.player().position);

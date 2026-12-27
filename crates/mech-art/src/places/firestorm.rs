@@ -17,6 +17,8 @@ const BALLS: usize = 18;
 const APART: f32 = 62.0;
 /// The height of the ship's axis, as in crates/mech-sim/src/places/gravamen.rs.
 const LEVEL: f32 = 1_100.0;
+/// Where the ship's hall ends. The fire bursts out there, and goes no further.
+const BOW: f32 = -60.0;
 
 #[derive(Component)]
 struct Ball(usize);
@@ -90,7 +92,7 @@ fn roll(
             let first = (front / APART).ceil() as i32;
             let place = first + (index.0 as i32 - first).rem_euclid(BALLS as i32);
             let along = place as f32 * APART;
-            ball(place, along - front).filter(|_| along <= began)
+            ball(place, along - front).filter(|_| (BOW..=began).contains(&along))
         });
         visibility.set_if_neq(if seen.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((to, looks)) = seen {
@@ -101,9 +103,11 @@ fn roll(
     let t = time.elapsed_secs();
     let flicker = 0.8 + 0.12 * (t * 17.0).sin() + 0.08 * (t * 41.0).sin();
     for (mut light, mut place) in &mut lights {
-        light.intensity = if descent.front.is_some() { 5.0e10 * flicker } else { 0.0 };
+        // It goes out with the fire.
+        let left = descent.front.map_or(0.0, |(front, _)| ((front - BOW) / 900.0 + 1.0).clamp(0.0, 1.0));
+        light.intensity = 5.0e10 * flicker * left;
         if let Some((front, _)) = descent.front {
-            place.translation = Vec3::new(0.0, LEVEL + 30.0, front - 60.0);
+            place.translation = Vec3::new(0.0, LEVEL + 30.0, front.max(BOW) - 60.0);
         }
     }
 }

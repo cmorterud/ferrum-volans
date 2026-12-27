@@ -736,7 +736,8 @@ fn fall(
     let burn = descent.burn();
     if let Some(mut sky) = skies.get_mut(&falling.sky) {
         sky.air.earth.w = descent.width();
-        sky.air.air = Vec4::new(burn, descent.low(), 0.0, 0.0);
+        // It falls on into the evening.
+        sky.air.air = Vec4::new(burn, descent.low(), 0.62 * smooth(descent.low() * 1.15), 0.0);
     }
     for mut light in &mut ahead {
         let color = Vec3::new(0.5, 0.74, 1.0).lerp(Vec3::new(1.0, 0.42, 0.14), burn);

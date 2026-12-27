@@ -1,8 +1,10 @@
 //! Flashover: a duel with blades and nothing else, through the halls of a burning ship.
 //!
-//! It begins with the rival behind the first gate, who cuts their own way in. How the halls burn is in `blaze.rs`, and how the rival fights in `fencer.rs`.
+//! It begins with the rival behind the first gate, who cuts their own way in. How the halls burn is in `blaze.rs`, and how
+//! the rival fights in `fencer.rs`.
 
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::blaze::Blaze;
 use crate::places::candlemas::{self, HALLS};
@@ -15,6 +17,9 @@ pub(super) const PLAN: Plan = Plan {
     line: HALLS[0].to,
     start: (candlemas::ABOARD, 0),
     rival: (candlemas::BEHIND, 0x8000),
+    ace: Ace::Marrow,
+    // Here the level is how well they play, and nothing else.
+    counts: [100, 100],
     begins: set_alight,
     goes_on: |world, next| {
         let tuning = world.tuning;

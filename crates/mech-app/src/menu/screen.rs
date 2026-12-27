@@ -32,6 +32,8 @@ const NEXT: f32 = 0.035;
 const LIGHTS: f32 = 16.0;
 /// How high a line of the settings is.
 const LINE: f32 = 39.0;
+/// And how wide: there are two columns of them.
+const COLUMN: f32 = 600.0;
 /// The plate of a kind of fight.
 const FIGHT: f32 = 200.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
@@ -160,7 +162,11 @@ impl Shows {
 /// What a level is called, and what it is like in this kind of fight.
 fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static str) {
     let battle = matches!(fight, Fight::Battle { .. });
+    let mission = matches!(fight, Fight::Mission(kind) if !kind.is_a_duel());
     match level {
+        Level::Easy if mission => ("Easy", "Mission: easy", "Hits cost you much less, so there is time to look round"),
+        Level::Normal if mission => ("Normal", "Mission: normal", "You can take a few hits, but not all of them"),
+        Level::Hard if mission => ("Hard", "Mission: hard", "Every hit counts in full"),
         Level::Easy if battle => ("Easy", "Bots: easy", "Few of them aim at you, and they often miss"),
         Level::Normal if battle => ("Normal", "Bots: normal", "Some of them aim at you, and more the deeper in you go"),
         Level::Hard if battle => ("Hard", "Bots: hard", "They aim well, and only at the edge are you spared the most of it"),
@@ -266,7 +272,7 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         // That is to be seen, so no darker than the words need it.
         Page::Starting if shows.flies.is_some() => vec![up(0.62, 34.0)],
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
-        Page::Settings => vec![left(0.95, 90.0)],
+        Page::Settings => vec![left(0.95, 160.0)],
         Page::Keys => vec![left(0.95, 160.0)],
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
         Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
@@ -499,6 +505,7 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
             plate(plates, letters, Press::Row(1), mech, ["Your mech", &shows.designs[0]], [FAINT, BONE], 252.0);
             let go = Part::new(On::Row(2), 0.2).fill(ORANGE.with_alpha(0.62), ORANGE);
             plate(plates, letters, Press::Row(2), go, ["Launch", "From the beginning"], [BONE, Color::WHITE], 252.0);
+            how_well(plates, letters, shows);
         });
         foot(low, letters, shows);
     });
@@ -601,7 +608,8 @@ fn how_well(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows)
     let row = shows.rows().iter().position(|row| *row == Row::Level).expect("it has levels");
     let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
     let name = level(shows.level, shows.fight).0;
-    plate(plates, letters, Press::Row(row), part, [name, "How well they play"], [FAINT, BONE], 176.0);
+    let about = if matches!(shows.fight, Fight::Mission(_)) { "How hard it is" } else { "How well they play" };
+    plate(plates, letters, Press::Row(row), part, [name, about], [FAINT, BONE], 176.0);
 }
 
 fn what_it_does(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
@@ -616,9 +624,17 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
     page.spawn((words("SETTINGS", BONE, 0.0), letters.name(84.0)));
     page.spawn(column(22.0)).with_children(|low| {
         low.spawn(column(3.0)).with_children(|list| {
-            for (index, ((_, name), reading)) in settings::ALL.iter().zip(&shows.settings).enumerate() {
-                setting(list, letters, index, name, reading, 0.05 + index as f32 * 0.02);
-            }
+            list.spawn(Node { column_gap: px(24), align_items: AlignItems::FlexStart, ..default() }).with_children(|columns| {
+                let lines: Vec<_> = settings::ALL.iter().zip(&shows.settings).enumerate().collect();
+                let (first, second) = lines.split_at(settings::PICTURE.min(lines.len()));
+                for (at, part) in [first, second].into_iter().enumerate() {
+                    columns.spawn(column(3.0)).with_children(|list| {
+                        for (line, (index, ((_, name), reading))) in part.iter().enumerate() {
+                            setting(list, letters, *index, name, reading, 0.05 + (at * 3 + line) as f32 * 0.02);
+                        }
+                    });
+                }
+            });
             way_to_keys(list, letters, settings::ALL.len(), 0.28);
             list.spawn(Node { height: px(6), ..default() });
             row_of_words(list, letters, settings::ALL.len() + 1, "Back", 0.3);
@@ -631,7 +647,7 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
 fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(640),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
@@ -640,7 +656,7 @@ fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize,
     let ink = || (letters.plain(22.0), TextColor(NOTHING), part.ink(FAINT, BONE));
     list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
         |line| {
-            line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(246), ..default() }));
+            line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(216), ..default() }));
             let middle = (TextLayout::justify(Justify::Center), Node { width: px(220), ..default() });
             line.spawn((Text::new("Change them"), ink(), middle));
         },
@@ -696,7 +712,7 @@ fn line_of_keys(
 ) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(600),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         column_gap: px(10),
@@ -735,7 +751,7 @@ fn line_of_keys(
 fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, reading: &Reading, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(640),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
@@ -744,7 +760,7 @@ fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, nam
     let ink = || (TextColor(NOTHING), part.ink(FAINT, BONE));
     list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
         |line| {
-            line.spawn((Text::new(name), letters.plain(22.0), ink(), Node { width: px(210), ..default() }));
+            line.spawn((Text::new(name), letters.plain(22.0), ink(), Node { width: px(180), ..default() }));
             let arrow = |line: &mut ChildSpawnerCommands, steps: i32| {
                 let node = Node { width: px(36), justify_content: JustifyContent::Center, ..default() };
                 line.spawn((Press::Turn(index, steps), node)).with_child((
@@ -987,7 +1003,8 @@ mod tests {
             settings: Vec::new(),
             keys: None,
         };
-        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson].map(|fight| (Page::Pause, fight));
+        let mission = Fight::Mission(MissionKind::Landfall);
+        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson, mission].map(|fight| (Page::Pause, fight));
         for (page, fight) in paused.into_iter().chain([(Page::Title, Fight::Duel), (Page::Flown, Fight::Lesson)]) {
             for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));

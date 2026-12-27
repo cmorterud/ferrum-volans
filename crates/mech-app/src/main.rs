@@ -4,6 +4,8 @@
 //! reads it, smooths between its last two ticks, and sends it one input per tick.
 // clippy.toml bans clocks and hash maps for the simulation's sake. This crate is not the simulation.
 #![allow(clippy::disallowed_types)]
+// On Windows a build that is handed to somebody opens no black window next to the game.
+#![cfg_attr(feature = "packaged", windows_subsystem = "windows")]
 
 mod aces;
 mod animate;
@@ -34,13 +36,16 @@ mod fortress;
 mod frame_stats;
 mod gpu_times;
 mod grab;
+mod graphics;
 mod great_cannon;
 mod greatsword;
 mod halyard;
 mod hands;
 mod heed;
 mod hewn;
+mod home;
 mod hud;
+mod inbound;
 mod interface;
 mod lens;
 mod lesson;
@@ -71,7 +76,9 @@ mod props_art;
 mod quills;
 mod record;
 mod rehearse;
+mod report;
 mod resolution;
+mod rip;
 mod roam;
 mod ruins;
 mod scene;
@@ -109,6 +116,8 @@ pub struct Options {
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
     pub no_vsync: bool,
+    /// How much the picture may cost, in place of what is saved. A scripted run is drawn as `high` otherwise.
+    pub graphics: Option<graphics::Preset>,
     /// Where the first fight is. Naming one goes straight there, past the menu.
     pub arena: mech_sim::Place,
     arena_named: bool,
@@ -117,6 +126,8 @@ pub struct Options {
     pub film: bool,
     /// With `tour`, goes to the hangar and nowhere else.
     pub hangar: bool,
+    /// The same for the settings.
+    pub settings: bool,
     /// With `tour`, goes from every fight to every other.
     pub fights: bool,
     /// With `tour`, shows the way to this fight and how it begins.
@@ -164,6 +175,8 @@ pub struct Options {
     pub set: Vec<(String, f32)>,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
+    /// Crashes after so many seconds, to see what that leaves behind.
+    pub crash: Option<f32>,
 }
 
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
@@ -176,12 +189,13 @@ fn usage() -> String {
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
+    let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
+       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
     )
 }
 
@@ -263,6 +277,7 @@ impl Options {
                 "--tour" => options.tour = Some(args.next().ok_or("--tour needs a folder")?.into()),
                 "--film" => options.film = true,
                 "--hangar" => options.hangar = true,
+                "--settings" => options.settings = true,
                 "--fights" => options.fights = true,
                 "--flight" => {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
@@ -281,6 +296,12 @@ impl Options {
                         .push(set.ok_or("--set needs a number of the F2 panel that isn't the simulation's, as in light_rays=1")?);
                 }
                 "--no-vsync" => options.no_vsync = true,
+                "--graphics" => {
+                    let preset = args.next().and_then(|name| graphics::Preset::named(&name));
+                    let preset =
+                        preset.ok_or_else(|| format!("--graphics needs one of: {}", graphics::Preset::NAMES.join(", ")))?;
+                    options.graphics = Some(preset);
+                }
                 "--arena" => {
                     let place = args.next().and_then(|name| mech_sim::Place::named(&name));
                     options.arena_named = true;
@@ -296,6 +317,10 @@ impl Options {
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
                 "--profile" => options.profile = true,
+                "--crash" => {
+                    let after = args.next().and_then(|value| value.parse().ok());
+                    options.crash = Some(after.ok_or("--crash needs after how many seconds")?);
+                }
                 "--keep-up" => options.keep_up = true,
                 "--blades" => options.blades = true,
                 "--no-window" => {
@@ -330,8 +355,10 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if (options.film || options.hangar || options.fights || options.flight.is_some()) && options.tour.is_none() {
-            return Err("--film, --hangar, --fights and --flight only work with --tour".into());
+        if (options.film || options.hangar || options.settings || options.fights || options.flight.is_some())
+            && options.tour.is_none()
+        {
+            return Err("--film, --hangar, --settings, --fights and --flight only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
@@ -356,7 +383,8 @@ enum Draw {
     Hud,
 }
 
-fn main() {
+fn main() -> AppExit {
+    home::go();
     let mut options = match Options::read(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(why) => {
@@ -373,6 +401,8 @@ fn main() {
     if options.profile && options.no_window.is_none() {
         options.no_window = Some(profile::size_last_played(std::fs::read_to_string(frame_stats::FILE).ok().as_deref()));
     }
+    // Somebody who plays sees where the report is. A script only finds it there.
+    report::begin(cfg!(feature = "packaged") && !options.as_new());
     let window = Window {
         title: NAME.into(),
         resolution: (1600, 900).into(),
@@ -390,7 +420,7 @@ fn main() {
             (animate::plugin, light::plugin, art::plugin),
             (
                 (camera::plugin, cinema::plugin),
-                resolution::plugin,
+                (resolution::plugin, graphics::plugin),
                 one_pass::plugin,
                 plain_sky::plugin,
                 roam::plugin,
@@ -402,6 +432,7 @@ fn main() {
             (
                 combat::plugin,
                 firebrand::plugin,
+                rip::plugin,
                 greatsword::plugin,
                 tempest::plugin,
                 cuts::plugin,
@@ -411,6 +442,7 @@ fn main() {
                 (
                     fortress::plugin,
                     mission::plugin,
+                    inbound::plugin,
                     descent::plugin,
                     great_cannon::plugin,
                     candlemas::plugin,
@@ -424,13 +456,15 @@ fn main() {
             (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
-            frame_stats::plugin,
+            (frame_stats::plugin, report::plugin),
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
     app.add_plugins(shut_out::plugin);
-    app.run();
+    let exit = app.run();
+    report::end(exit.is_success());
+    exit
 }
 
 #[cfg(test)]
@@ -462,6 +496,7 @@ mod tests {
         assert!(read("--profile").unwrap().profile);
         assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
         assert!(read("--commit").unwrap().commit && !read("--commit").unwrap().straight());
+        assert_eq!(read("--graphics low").unwrap().graphics, Some(graphics::Preset::Low));
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
         let practice = read("--practice stands --arena drum").unwrap();
@@ -470,6 +505,9 @@ mod tests {
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         for wrong in [
+            "--crash",
+            "--graphics",
+            "--graphics ultra",
             "--set",
             "--set light_rays",
             "--set no_such_number=1",
@@ -498,6 +536,7 @@ mod tests {
             "--profile --autotest 30",
             "--film",
             "--fights",
+            "--settings",
             "--flight colony",
             "--tour out --flight nowhere",
             "--tour out --flight drift-duel",

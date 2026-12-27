@@ -244,6 +244,10 @@ impl World {
         let mission = self.mission.as_ref().expect("it was there");
         let (running, goal) = (mission.outcome.is_none(), mission.goal().map(|goal| goal.objective));
         self.burn_away(&mut gnomon);
+        if matches!(goal, Some(Objective::Bore | Objective::Seat | Objective::Fire)) && !self.mechs[1].alive() {
+            // The rival is beaten, and doesn't come back.
+            self.mechs[1].down_ticks = 600;
+        }
         if gnomon.seat.is_some() {
             self.sit(&mut gnomon, running);
         } else if gnomon.phase != Phase::Spent {

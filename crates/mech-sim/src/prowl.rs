@@ -35,8 +35,11 @@ impl Pilot {
                 let aside = (at - begins).x.abs().max((at - begins).y.abs());
                 let lined_up = aside < 40 || at.z < MUZZLE;
                 let far = (begins - at).length() + (end - begins).length();
-                let time = far / 330 + Fp::lit("1.6");
-                if at.z > MUZZLE && mech.burn_ticks == 0 && gnomon.fires_in(world) < ticks(time) && !self.stubborn {
+                let time = far / 390 + Fp::lit("1.8");
+                // Or there is no more to wait for: it has only just fired.
+                let now = gnomon.phase == Phase::Rests && gnomon.left + 40 > gnomon.whole && at.z < 200;
+                let waits = gnomon.fires_in(world) < ticks(time) && !now;
+                if at.z > MUZZLE && mech.burn_ticks == 0 && mech.charge == 0 && waits && !self.stubborn {
                     return self.hide(world, gnomon);
                 }
                 // Its feet are what it steers.

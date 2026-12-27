@@ -148,7 +148,7 @@ impl Controls {
             let input = if let Some(on) = &mut self.wrecks {
                 if world.topples() { autotest::topple(world, on) } else { autotest::wreck(world, on) }
             } else if let Some(watches) = &mut self.hews {
-                autotest::hew(world, watches)
+                if world.topples() { autotest::cleave(world) } else { autotest::hew(world, watches) }
             } else if let Some(mission) = &world.mission {
                 // One that gets to the end.
                 let seed = match mission.kind {

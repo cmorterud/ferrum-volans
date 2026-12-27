@@ -59,7 +59,8 @@ pub fn cut_down(events: &[Event]) -> impl Iterator<Item = (usize, usize)> {
 fn could_end(world: &World, by: usize, victim: usize) -> bool {
     let (one, other, tuning) = (&world.mechs[by], &world.mechs[victim], &world.tuning);
     let strikes = one.blade.strike.is_some() || one.carving(&world.rig(by)).is_some();
-    let most = tuning.lunge_damage.max(tuning.sweep_damage) * STRIKES;
+    let heavy = if tuning.weighs_strikes() { tuning.heavy_damage } else { Default::default() };
+    let most = tuning.lunge_damage.max(tuning.sweep_damage).max(heavy) * STRIKES;
     let near = (one.position - other.position).length() < tuning.lunge_reach * 2;
     strikes && one.alive() && other.alive() && world.side(by) != world.side(victim) && other.armor <= most && near
 }

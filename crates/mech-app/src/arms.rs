@@ -138,9 +138,14 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             };
             let ready = mech.blade.lit() && mech.blade.strike.is_none() && mech.blade.wait == 0;
             // Whichever was struck last, the other waits for it too.
-            let full = if ready { 1.0 } else { loaded(mech.blade.wait, wait).min(0.99) };
+            let full = if ready { 1.0 } else { loaded(mech.blade.wait.max(mech.blade.weight.bare), wait).clamp(0.0, 0.99) };
+            // White as it gathers, as with a gun that is wound up.
+            let gathered = mech.blade.gathered(own).filter(|_| slot == Slot::RightHand);
+            let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
             (name, color, full, ready, tells)
         }
+        // Nothing wears it down where only a heavy strike breaks it.
+        Spot::Blade if sim.world.blades_only() && sim.world.tuning.weighs_strikes() => return None,
         // There it is never put away, and all that heats it is what it catches.
         Spot::Blade if sim.world.blades_only() => {
             let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());

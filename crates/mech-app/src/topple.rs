@@ -3,17 +3,18 @@
 //! corners round the foot of whatever can be brought down, the lane it would fall on while the player aims at it, and that
 //! lane in full while it falls.
 //!
-//! What a blade went through is cut along the way that it really went (`mech_art::cleave`), and both parts go their own ways.
+//! What a blade goes through is cut along the very line that this leaves on the wall (`rip.rs`, `mech_art::cleave`), beside the
+//! game while the blade is still in there. Then both parts go their own ways.
 //!
 //! All of it follows from the state of the fight and not from its events, so that a fight that starts over, or goes on from
 //! somewhere else, looks right as well. Only dust, sparks and shaking come from events.
 
 use crate::art::Root;
-use crate::combat::{Combat, Particle, Quads, spark};
+use crate::combat::{Combat, Quads, spark};
 use crate::dust::Dust;
-use crate::firebrand::Edges;
 use crate::look::art_shows;
-use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
+use crate::rip::out_of;
+use crate::sim::{Happened, PLAYER, Sim, step, vec3};
 use crate::{Draw, ruins};
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -112,39 +113,44 @@ enum Part {
     Shin(Vec3),
 }
 
-/// Where a blade went through something great.
-#[derive(Clone, Copy, Debug)]
-struct Cut {
-    plane: Plane,
-    /// How far it goes down for each metre along the way that the tower falls.
-    slope: f32,
-}
-
-/// Seconds for which the blade is followed until it is known which way it went.
-const FOLLOWS: f32 = 0.07;
-/// The steepest that a cut goes down the way that a tower falls, and to its side.
+/// The steepest that a cut goes down into a tower.
 const STEEP: f32 = 0.38;
-const ROLLS: f32 = 0.4;
 
-/// The cut through a tower that a blade went through this way: as steep to the side as whoever did it sees it, and down along
-/// the way that it falls, so that what is over it slides off.
-fn through(mark: &Landmark, wear: &Wear, at: Vec3, out: Vec3) -> Cut {
-    let above = mark.loose(wear);
-    let lane = above.lane(wear.yaw);
-    let way = Quat::from_rotation_y(radians(wear.yaw)) * Vec3::NEG_Z;
-    let side = way.cross(Vec3::Y);
-    let (deep, half) = (lane.thick.to_num::<f32>() / 2.0, lane.half.to_num::<f32>());
-    let foot = vec3(mark.blocks[0].min).y;
-    // It goes in at the height of the blade, on the side of whoever holds that. All of it is over the tower's foot.
-    let high = at.y + 4.0 - foot;
-    let out = if out.y < 0.0 { -out } else { out };
-    let rolls = (out.dot(side) / out.y.max(0.01)).clamp(-ROLLS, ROLLS);
-    let room = (0.3 * high).min(mark.height().to_num::<f32>() - high - 2.0);
-    let rolls = rolls * (room / (rolls.abs() * half).max(0.01)).min(1.0);
-    // No further down either, or it would reach further than its lane once it lies there.
-    let slope = STEEP.min(7.0 / deep).min((high - 2.0 - rolls.abs() * half) / (2.0 * deep));
-    let middle = vec3(above.blocks[0].middle()).with_y(foot + high - slope * deep);
-    Cut { plane: Plane::new(middle, Vec3::Y + side * rolls + way * slope), slope }
+/// The plane of the cut that a blade makes through something great along this line on its outside, what is on the outer side of
+/// it and on the other one, and which of its blocks are cut. What is over it slides off.
+fn through(mark: &Landmark, line: [Vec3Fp; 2]) -> (Plane, [Part; 2], Vec<usize>) {
+    let [from, to] = line.map(vec3);
+    let (at, way) = (from.midpoint(to), (to - from).normalize_or(Vec3::X));
+    let out = out_of(mark, at, way);
+    // Down into the wall, and along the line exactly.
+    let tilted = |slope: f32| (Vec3::Y - way.with_y(0.0) * way.y / (1.0 - way.y * way.y) - out * slope).normalize();
+    let deep = |block: &mech_sim::Solid| vec3(block.max - block.min).dot(out.abs());
+    let feet = feet_of(mark);
+    if mark.fate == Fate::Topples {
+        let over = mark.loose(&Wear { cut: Some(line), ..default() });
+        let half = deep(&over.blocks[0]) / 2.0;
+        // No further down, or it would reach further than its lane once it lies there. All of it is over the tower's foot.
+        let high = from.y.min(to.y) - vec3(mark.blocks[0].min).y;
+        let slope = STEEP.min(7.0 / half).min((high - 2.0) / (2.0 * half));
+        return (Plane::new(at, tilted(slope)), [Part::Whole, Part::Stump], (0..feet.len()).collect());
+    }
+    if out == Vec3::Y {
+        let block = &mark.blocks[0];
+        let (min, max) = (vec3(block.min), vec3(block.max));
+        let along = if max.x - min.x > max.z - min.z { Vec3::X } else { Vec3::Z };
+        let half = (max - min).dot(along) / 2.0;
+        let off = (at - (min + max) / 2.0).dot(along);
+        let parts = [Part::Span(along * (half - off)), Part::Span(-along * (half + off))];
+        return (Plane::new(at, along + Vec3::Y * 0.2), parts, vec![0]);
+    }
+    let holds = |block: &mech_sim::Solid| {
+        let (min, max) = (vec3(block.min) - 0.1, vec3(block.max) + 0.1);
+        at.cmpge(min).all() && at.cmple(max).all()
+    };
+    let legs = mark.blocks.iter().enumerate().skip(1);
+    let (number, block) = legs.clone().find(|(_, block)| holds(block)).or(legs.last()).unwrap_or((0, &mark.blocks[0]));
+    let slope = 0.3_f32.min((from.y.min(to.y) - vec3(block.min).y - 2.0) / deep(block)).max(0.0);
+    (Plane::new(at, tilted(slope)), [Part::Thigh(feet[number]), Part::Shin(feet[number])], vec![number])
 }
 
 /// How far something great has moved from where it was built, `share` of the way from the last tick to the next and `since`
@@ -156,7 +162,7 @@ fn moved(
     share: f32,
     since: f32,
     part: Part,
-    cut: Option<&Cut>,
+    cut: Option<&Plane>,
 ) -> Transform {
     if mark.fate == Fate::Drops {
         return dropped(mark, wear, falls, share, since, part);
@@ -186,7 +192,11 @@ fn moved(
     let slides = mark.slides.to_num::<f32>();
     let edge = Vec3::new(lane.from.x.to_num(), base.y, lane.from.z.to_num()) - way * slides;
     let (edge, slope) = match cut {
-        Some(Cut { plane, slope }) => (edge.with_y(plane.at.y - slope * lane.thick.to_num::<f32>() / 2.0), *slope),
+        Some(plane) => {
+            // How far it goes down for each metre along the way that the tower falls, and how high it is at that edge.
+            let slope = plane.out.dot(way) / plane.out.y;
+            (edge + Vec3::Y * (-plane.off(edge) / plane.out.y), slope)
+        }
         None => (edge, 0.0),
     };
     // What it lies on gives way under it.
@@ -259,7 +269,7 @@ fn dropped(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, share: f32, s
         }
         Part::Shin(_) => {
             // Until that comes down on it.
-            let top = wear.cut.map_or(0.0, |cut| vec3(cut).y) + 6.0;
+            let top = wear.cut.map_or(0.0, |[from, to]| vec3(from).y.max(vec3(to).y));
             Transform::from_translation(Vec3::NEG_Y * (top - (base.y - down)).max(0.0))
         }
     }
@@ -277,11 +287,11 @@ struct Moved {
     foot: Option<Entity>,
     footing: Footing,
     since: f32,
-    /// Seconds since a blade went through it, and what has come of that.
-    age: f32,
+    /// The line of a blade that goes through it, and what has come of that.
+    line: Option<[Vec3Fp; 2]>,
     cleaving: Option<(Cleaving, [Part; 2], Vec<usize>)>,
     cleft: Vec<Cleft>,
-    cut: Option<Cut>,
+    cut: Option<Plane>,
 }
 
 /// What a tower breaks off from, seen from below: the models are open there, because nobody sees them from below while they stand.
@@ -316,9 +326,6 @@ struct Feet<'w, 's> {
     commands: Commands<'w, 's>,
     bench: Bench<'w>,
     standing: Standing<'w, 's>,
-    edges: Res<'w, Edges>,
-    shown: Res<'w, Shown>,
-    combat: ResMut<'w, Combat>,
 }
 
 /// Where the models of its blocks stand: at the middle of the foot of each.
@@ -327,62 +334,16 @@ fn feet_of(mark: &Landmark) -> Vec<Vec3> {
 }
 
 impl Feet<'_, '_> {
-    /// Begins to cut it along the way that the blade went. Of a bridge that is either what it carries or one of its legs.
-    fn cleave(&mut self, one: &mut Moved, mark: &Landmark, wear: &Wear, by: Option<usize>, at: Vec3) {
-        let from = by.and_then(|by| self.shown.0.get(by)).map_or(at + Vec3::X, |shown| shown.position);
-        let on = (at - from).with_y(0.0).normalize_or(Vec3::X);
-        let swept = by.and_then(|by| self.edges.swept(by, one.age + 0.12));
-        let (out, swing) = swept.map_or((Vec3::Y, on.cross(Vec3::Y)), |(_, out, swing)| (out, swing));
+    /// Begins to cut it along this line, if that isn't under way.
+    fn cleave(&self, one: &mut Moved, mark: &Landmark, line: [Vec3Fp; 2]) {
+        if one.line == Some(line) {
+            return;
+        }
+        let (plane, parts, blocks) = through(mark, line);
         let feet = feet_of(mark);
-        let (plane, parts, blocks) = if mark.fate == Fate::Topples {
-            let cut = through(mark, wear, at, out);
-            one.cut = Some(cut);
-            (cut.plane, [Part::Whole, Part::Stump], (0..feet.len()).collect())
-        } else {
-            let holds = |block: &mech_sim::Solid| {
-                let (min, max) = (vec3(block.min) - 0.1, vec3(block.max) + 0.1);
-                at.cmpge(min).all() && at.cmple(max).all()
-            };
-            let block = mark.blocks.iter().position(holds).unwrap_or(0);
-            let (min, max) = (vec3(mark.blocks[block].min), vec3(mark.blocks[block].max));
-            if block == 0 {
-                /// How much of it is left on both sides at least.
-                const SHORT: f32 = 14.0;
-                let along = if max.x - min.x > max.z - min.z { Vec3::X } else { Vec3::Z };
-                let middle = (min + max) / 2.0;
-                let half = (max - min).dot(along) / 2.0;
-                let off = (at - middle).dot(along).clamp(SHORT - half, half - SHORT);
-                // Across it, as askew as the blade was.
-                let askew = (out - along * out.dot(along)).clamp_length_max(1.0) * 0.45;
-                let place = middle + along * off;
-                (Plane::new(place, along + askew), [Part::Span(along * (half - off)), Part::Span(-along * (half + off))], vec![0])
-            } else {
-                let out = if out.y < 0.0 { -out } else { out };
-                let place = ((min + max) / 2.0).with_y((at.y + 2.0).clamp(min.y + 6.0, max.y - 6.0));
-                let foot = feet[block];
-                (Plane::new(place, Vec3::Y + out.with_y(0.0) * 0.4), [Part::Thigh(foot), Part::Shin(foot)], vec![block])
-            }
-        };
         let own: Vec<Vec3> = blocks.iter().map(|block| feet[*block]).collect();
         one.cleaving = Some((Cleaving::begin(&self.standing, &self.bench.meshes, &own, plane), parts, blocks));
-        // Hot metal out of all of the cut, the way that the blade went.
-        let along = plane.out.cross(on).normalize_or(Vec3::X);
-        let block = &mark.blocks[one.cleaving.as_ref().map_or(0, |(.., blocks)| blocks[0])];
-        let size = vec3(block.max - block.min);
-        let (wide, near) = if mark.fate == Fate::Topples || along.y.abs() < 0.7 {
-            (size.dot(along.abs()).min(90.0) / 2.0, size.dot(on.abs()) / 2.0)
-        } else {
-            (size.y / 2.0, size.dot(on.abs()) / 2.0)
-        };
-        for step in 0..70 {
-            let place = plane.at + along * wide * self.combat.dice() - on * near;
-            let place = place - Vec3::Y * plane.off(place) / plane.out.y.max(0.5) * f32::from(mark.fate == Fate::Topples);
-            let away = swing * (40.0 + 45.0 * self.combat.dice().abs()) - on * 26.0 * self.combat.dice().abs()
-                + self.combat.scatter() * 22.0;
-            let color = if step % 3 == 0 { Vec3::new(6.0, 5.0, 3.6) } else { Vec3::new(5.0, 1.9, 0.5) };
-            let life = 0.8 + 0.5 * self.combat.dice();
-            self.combat.add(Particle { drag: 1.2, fall: 40.0, ..spark(place, away, life, 0.4, color) });
-        }
+        (one.line, one.cut) = (Some(line), Some(plane));
     }
 }
 
@@ -404,8 +365,9 @@ fn stand(
         all.clear();
     }
     let world = &sim.world;
+    let line_in = |landmark: usize| world.ruins.rips.iter().find(|rip| rip.landmark == landmark).map(|rip| rip.line);
     for landmark in all.keys().copied().collect::<Vec<_>>() {
-        if world.wear(landmark).footing != Footing::Stands {
+        if world.wear(landmark).footing != Footing::Stands || line_in(landmark).is_some_and(|_| all[&landmark].cleft.is_empty()) {
             continue;
         }
         let Some(moved) = all.remove(&landmark) else { continue };
@@ -419,7 +381,8 @@ fn stand(
     }
     for (landmark, mark) in world.arena.landmarks.iter().enumerate() {
         let wear = world.wear(landmark);
-        if wear.footing == Footing::Stands {
+        let line = wear.cut.or(line_in(landmark));
+        if wear.footing == Footing::Stands && line.is_none() {
             continue;
         }
         let one = all.entry(landmark).or_insert_with(|| {
@@ -431,6 +394,13 @@ fn stand(
             });
             Moved { models: own.collect(), ..default() }
         });
+        if let Some(line) = line {
+            // Its halves are there before the blade comes out.
+            feet.cleave(one, mark, line);
+        }
+        if wear.footing == Footing::Stands {
+            continue;
+        }
         let falls = world.ruins.toppling.iter().find(|falls| falls.landmark == landmark);
         if mark.fate == Fate::Topples && wear.cut.is_none() && one.foot.is_none() {
             let size = vec3(mark.blocks[0].max - mark.blocks[0].min);
@@ -443,11 +413,7 @@ fn stand(
             one.foot = Some(foot);
         }
         one.since += time.delta_secs();
-        if let Some(at) = wear.cut {
-            one.age += time.delta_secs();
-            if one.age >= FOLLOWS && one.cleaving.is_none() && one.cleft.is_empty() {
-                feet.cleave(one, mark, &wear, falls.map(|falls| falls.by.into()), vec3(at));
-            }
+        if wear.cut.is_some() {
             let Feet { commands, bench, .. } = &mut feet;
             let cleft = one.cleaving.as_mut().and_then(|(cleaving, parts, blocks)| {
                 let cleft = cleaving.finish(commands, bench, root.0, Inside::Storey, time.elapsed_secs())?;
@@ -756,20 +722,24 @@ mod tests {
     fn what_a_blade_cuts_off_slides_down_the_cut_and_lies_in_its_lane() {
         for place in [Place::Colony, Place::Drum, Place::Refinery, Place::Forge, Place::Tether] {
             for mark in place.arena().landmarks.iter().filter(|mark| mark.fate == Fate::Topples) {
-                for (yaw, out) in [(0, Vec3::Y), (0x4000, Vec3::new(0.0, 0.7, 0.7)), (0x8000, Vec3::new(-0.8, 0.5, 0.0))] {
+                for side in 0..4u16 {
                     let foot = mark.blocks[0].min.y;
+                    let yaw = side * 0x4000;
+                    let from = mark.blocks[0].middle()
+                        - Vec3Fp::ZERO.with_flat(mech_sim::mech::forward(yaw).scaled(mech_sim::fp_int(90)));
                     for high in [Fp::lit("12"), mark.height() / 2, mark.height() - Fp::lit("18")] {
-                        let at = Vec3Fp { y: foot + high, ..mark.blocks[0].middle() };
-                        let wear = Wear { yaw, footing: Footing::Lies, cut: Some(at), ..default() };
-                        let cut = through(mark, &wear, vec3(at), out);
+                        let (line, into) = mark.cut_from(0, Vec3Fp { y: foot + high, ..from }).unwrap();
+                        assert!(vec3(into).dot(vec3(Vec3Fp::ZERO.with_flat(mech_sim::mech::forward(yaw)))) > 0.99);
+                        let wear = Wear { yaw, footing: Footing::Lies, cut: Some(line), ..default() };
+                        let (cut, ..) = through(mark, line);
+                        // It goes along the line that the blade left.
+                        assert!(line.iter().all(|end| cut.off(vec3(*end)).abs() < 0.05), "{line:?} {cut:?}");
                         let loose = mark.loose(&wear);
                         let base = loose.blocks[0];
                         let (min, max) = (vec3(base.min), vec3(base.max));
                         let lane = loose.lane(yaw);
                         for corner in [min, max, Vec3::new(min.x, 0.0, max.z), Vec3::new(max.x, 0.0, min.z)] {
-                            let above = corner.with_y(0.0) - cut.plane.at;
-                            let y = -(above.x * cut.plane.out.x + above.z * cut.plane.out.z) / cut.plane.out.y + cut.plane.at.y;
-                            let own = y - vec3(mark.blocks[0].min).y;
+                            let own = -cut.off(corner.with_y(0.0)) / cut.out.y - vec3(mark.blocks[0].min).y;
                             assert!(own > 0.5 && own < mark.height().to_num::<f32>() - 1.0, "{place:?} {high}: {own}");
                         }
                         let whole = moved(&loose, &wear, None, 0.0, 10.0, Part::Whole, Some(&cut));

@@ -32,7 +32,6 @@ const BARS: f32 = 10.5;
 
 /// What the player does meanwhile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "no mission has one yet in which they fly on")]
 pub enum Plays {
     /// They fly on, the way they last looked.
     On,
@@ -62,12 +61,10 @@ pub type View = Box<dyn Fn(&Scenery, f32) -> Frame + Send + Sync>;
 #[derive(SystemParam)]
 pub struct Scenery<'w> {
     pub sim: Res<'w, Sim>,
-    #[allow(dead_code, reason = "for the missions to come")]
     pub shown: Res<'w, Shown>,
     /// The fortress that walks.
     pub walk: Res<'w, Walk>,
     /// The rocket on its way up.
-    #[allow(dead_code, reason = "for the missions to come")]
     pub ascent: Res<'w, Ascent>,
     fixed: Res<'w, Time<Fixed>>,
 }

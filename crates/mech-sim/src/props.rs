@@ -104,6 +104,8 @@ pub(crate) struct Ground<'a> {
     pub tuning: &'a Tuning,
     /// How big what moves is.
     pub size: Size,
+    /// The height of the ground under all of it. Not that of the arena if it sinks.
+    pub floor: Fp,
     /// What moves by itself and can be stood on, if there is anything like it near.
     pub deck: Option<Deck<'a>>,
     /// What was run through, and how fast. Already gone, but nothing has come of it yet.
@@ -112,7 +114,7 @@ pub(crate) struct Ground<'a> {
 
 impl<'a> Ground<'a> {
     pub fn new(arena: &'a Arena, props: &'a mut [PropState], tuning: &'a Tuning, size: Size) -> Self {
-        Self { arena, props, tuning, size, deck: None, smashed: Vec::new() }
+        Self { arena, props, tuning, size, floor: arena.floor, deck: None, smashed: Vec::new() }
     }
 
     /// Goes through a prop if `speed` straight into it is enough, and says whether it did.

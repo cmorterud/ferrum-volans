@@ -87,7 +87,7 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Anchor => (16.0, 34.0),
         FixtureKind::Ram => (20.0, 44.0),
         FixtureKind::Breaker => (32.0, 52.0),
-        FixtureKind::Gunship => (32.0, 34.0),
+        FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (32.0, 34.0),
         FixtureKind::Rocket => (0.1, 0.1),
         FixtureKind::Ankle => (19.0, 43.0),
         FixtureKind::Lock => (12.0, 29.0),
@@ -150,7 +150,9 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Drive => &[("drive", Along, false)],
             FixtureKind::Heart => &[("heart", Along, false)],
             FixtureKind::Breaker => &[("breaker", Round, false), ("breaker_gun", Points, false)],
-            FixtureKind::Gunship => &[("gunship", Round, false), ("gunship_gun", Points, false)],
+            FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => {
+                &[("gunship", Round, false), ("gunship_gun", Points, false)]
+            }
             FixtureKind::Anchor => &[("anchor", Along, false)],
             FixtureKind::Ram => &[("ram", Along, false)],
             FixtureKind::Ankle => &[("ankle", Along, false)],
@@ -176,6 +178,11 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             }
         }
     }
+}
+
+/// What falls out of the sky once it is shot down.
+fn flies(kind: FixtureKind) -> bool {
+    matches!(kind, FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter)
 }
 
 /// Whether it is on the ship that waits for a rocket, and comes and goes with that.
@@ -228,7 +235,7 @@ fn point(
         }
         // Some of them fall.
         let mut foot = all_shown.0.get(sim.world.first_fixture() + piece.of).map_or(vec3(fixture.position), |at| at.position);
-        let falls = fell[piece.of].map(|since| now - since).filter(|_| fixture.kind == FixtureKind::Gunship);
+        let falls = fell[piece.of].map(|since| now - since).filter(|_| flies(fixture.kind));
         let shows = if is_on_the_ship(&sim, fixture) {
             foot += ascent.ship_off().unwrap_or_default();
             fixture.standing() && ascent.ship.is_some() && ascent.wrecked.is_none()
@@ -238,6 +245,8 @@ fn point(
                 FixtureKind::Gunship => {
                     ascent.engines > 0.0 && !on_the_ground && !fixture.shut && falls.is_none_or(|since| since < FALLS)
                 }
+                // These lie where they came down, which is not for long.
+                FixtureKind::Raider | FixtureKind::Spotter => on_the_ground && !fixture.shut && foot.y > -30.0,
                 FixtureKind::Breaker => fixture.standing() && on_the_ground,
                 _ => {
                     let there = outrush::has_come(&air) && halyard::carries(&rending, &sim.world, foot);
@@ -292,7 +301,7 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Anchor => (2.4, 8, 8.0),
             FixtureKind::Ram => (3.0, 12, 8.0),
             FixtureKind::Breaker => (3.4, 12, BURNS),
-            FixtureKind::Gunship => (2.4, 7, 1.6),
+            FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (2.4, 7, 1.6),
             // It has an end of its own, in liftoff.rs.
             FixtureKind::Rocket => continue,
             // What walks on leaves its smoke behind. ostinato.rs has the rest.

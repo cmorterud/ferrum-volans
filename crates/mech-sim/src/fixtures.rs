@@ -38,6 +38,10 @@ pub enum FixtureKind {
     Breaker,
     /// A flying battery that sweeps its beam across a deck.
     Gunship,
+    /// The same on its way past, with a single beam for the rocket and nothing for anybody else.
+    Raider,
+    /// It hangs over the desert and shows a ship far up in space where to burn.
+    Spotter,
     /// A part of the rocket that the mission is about. It is on the player's side, and nothing hurts it here: what
     /// strikes the rocket's hull is counted by the mission.
     Rocket,
@@ -129,6 +133,7 @@ impl FixtureKind {
     /// How many ticks the beams burn that can take something off a rocket.
     pub(crate) const BREAKER_BURNS: u16 = 70;
     pub(crate) const GUNSHIP_BURNS: u16 = 60;
+    pub(crate) const RAIDER_BURNS: u16 = 45;
 
     fn size(self) -> Size {
         let (radius, height, middle) = match self {
@@ -140,7 +145,7 @@ impl FixtureKind {
             Self::Anchor => (16, 34, 16),
             Self::Ram => (20, 44, 22),
             Self::Breaker => (32, 52, 40),
-            Self::Gunship => (32, 34, 9),
+            Self::Gunship | Self::Raider | Self::Spotter => (32, 34, 9),
             Self::Rocket => (20, 40, 0),
             Self::Ankle => (26, 42, 21),
             Self::Lock => (9, 16, 8),
@@ -165,6 +170,8 @@ impl FixtureKind {
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
             Self::Gunship => tuning.gunship_armor,
+            Self::Raider => tuning.raider_armor,
+            Self::Spotter => tuning.spotter_armor,
             Self::Anchor => tuning.anchor_armor,
             Self::Ram => tuning.ram_armor,
             Self::Dynamo => tuning.dynamo_armor,
@@ -196,6 +203,8 @@ impl FixtureKind {
             Self::Lamp => Some(shot(260, 130, 540, 13, tuning.lamp_damage, 9_500)),
             Self::Breaker => Some(shot(700, Self::BREAKER_BURNS, 420, 9, tuning.breaker_damage, 3_200)),
             Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
+            Self::Raider => Some(shot(210, Self::RAIDER_BURNS, 1_200, 6, tuning.gunship_damage, 2_000)),
+            Self::Spotter => Some(shot(100, 16, 110, 3, tuning.needle_damage, 2_500)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
             Self::Ankle | Self::Lock | Self::Furnace | Self::Dynamo | Self::Brace | Self::Hinge => None,
         }
@@ -326,6 +335,18 @@ impl Fixture {
         }
     }
 
+    /// Starts to warn of a beam right at somebody, if it is ready to.
+    pub(crate) fn shoot_on(&mut self, target: &Unit, tuning: &Tuning) {
+        if target.alive && self.reaches(target.middle(), tuning) {
+            self.take_aim(Vec3Fp::ZERO, tuning);
+        }
+    }
+
+    /// Whether it has its guard down: what is about to shoot at a rocket has all of its plates open for that.
+    pub fn exposed(&self) -> bool {
+        self.warning > 0 && matches!(self.kind, FixtureKind::Breaker | FixtureKind::Gunship | FixtureKind::Raider)
+    }
+
     /// Starts to warn of a beam that sweeps across somebody, from one side or the other.
     pub(crate) fn sweep_at(&mut self, target: &Unit, from_left: bool, tuning: &Tuning) {
         if target.alive && self.reaches(target.middle(), tuning) {
@@ -368,7 +389,7 @@ impl Fixture {
                 self.sweep = Vec3Fp::ZERO.with_flat(across.scaled(APART));
             }
             // It has only ever one target, which goes nowhere.
-            FixtureKind::Breaker => {}
+            FixtureKind::Breaker | FixtureKind::Raider => {}
             _ => {
                 self.aim = Vec3Fp::up((at.y + self.off.y).max(Fp::ONE)).with_flat(at.flat() + across.scaled(self.off.x));
             }
@@ -588,6 +609,7 @@ impl World {
         let damage = self.gets_through(victim, damage);
         let Some(mission) = &mut self.mission else { return };
         let fixture = &mut mission.fixtures[victim - first];
+        let damage = if fixture.exposed() { mul(damage, self.tuning.charge_weak / 100) } else { damage };
         fixture.armor = (fixture.armor - damage).max(Fp::ZERO);
         if fixture.armor == 0 {
             self.end_fixture(victim, by);

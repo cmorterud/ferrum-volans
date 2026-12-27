@@ -275,7 +275,7 @@ impl Pilot {
                 let here = giant.frame.own(feet);
                 let to = if let Some(out) = from_under(here) {
                     out
-                } else if own.y > 10 && here.x * own.x < 0 && here.x.abs() < 100 {
+                } else if own.y > 10 && (here.x < 0) != (own.x < 0) && here.x.abs() < 100 {
                     // On the other side of the keep: over its top.
                     let to = if here.y < 138 { here } else { own + off };
                     Vec3Fp { y: fp_int(146), ..to }

@@ -63,6 +63,8 @@ pub struct Gloom {
     pub gathered: f32,
     /// Seconds since it last fired, and how long that lasts.
     pub fired: Option<(f32, f32)>,
+    /// That was the shot from the seat, after which it is still.
+    pub ends: bool,
     /// The way its light goes.
     pub way: Vec3,
     /// What keeps that from whoever looks: the middle of it, and how large it is.
@@ -448,7 +450,7 @@ fn light_up(
     // Right before it fires, the dust in its way begins to shine. After its last shot that goes on for a while.
     let aims = match gloom.fired {
         Some((since, lasts)) if since <= lasts => 0.0,
-        Some((since, lasts)) if !gloom.ships.is_empty() => 0.3 * (-(since - lasts) / 5.0).exp(),
+        Some((since, lasts)) if gloom.ends => 0.3 * (-(since - lasts) / 5.0).exp(),
         _ => ((gloom.gathered - 0.72) / 0.28).max(0.0) * 0.035,
     };
     let strong = glare.max(aims);

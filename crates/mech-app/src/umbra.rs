@@ -119,6 +119,7 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut watch: ResMut<Watch>, mut gl
         None => 0.0,
     };
     gloom.fired = watch.fired.map(|(since, lasts)| (seconds(since), lasts));
+    gloom.ends = seat.is_some_and(|seat| seat.shots > 0);
     gloom.way = vec3(seat.map_or(gnomon.way, |seat| seat.way));
     let shade = burns(world).and_then(|_| world.shade_of(world.mechs[PLAYER].middle())).map(|hulk| &world.arena.hulks[hulk]);
     gloom.shade = shade.map(|hulk| (vec3(hulk.middle), hulk.reach.to_num()));

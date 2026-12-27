@@ -5,10 +5,8 @@
 use super::{Goal, Objective, PLAIN, Plan, USUAL};
 use crate::arena::Place;
 use crate::blade::Stance;
-use crate::math::Fp;
 use crate::places::halyard;
 use crate::rend::Rend;
-use crate::tuning::Tuning;
 use crate::world::World;
 
 pub(super) const PLAN: Plan = Plan {
@@ -18,8 +16,6 @@ pub(super) const PLAN: Plan = Plan {
     start: (halyard::START, 0),
     rival: (halyard::RIVAL, 0x8000),
     fixtures: halyard::fixtures,
-    // A blade that has a station to cut doesn't go out before that is done.
-    tuned: |tuning| Tuning { blade_endless: Fp::ONE, ..tuning },
     begins: |world| {
         let rend = Rend::new(&world.tuning);
         world.mission.as_mut().expect("just made").rend = Some(rend);

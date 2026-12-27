@@ -72,6 +72,8 @@ pub struct Blade {
     pub reels: u16,
     /// Ticks until the heat of the strikes it caught begins to go, for a blade that never goes out.
     pub(crate) rest: u16,
+    /// It was told to go away in the middle of a strike, and does once that is over.
+    pub(crate) leaves: bool,
     /// Whom this strike has cut already.
     pub(crate) cut: Vec<u8>,
 }
@@ -165,6 +167,12 @@ impl World {
         }
     }
 
+    /// Whether a blade that is out stays out here, however long it burns.
+    pub(crate) fn blades_last(&self) -> bool {
+        // One that has a station to cut doesn't go out before that is done.
+        self.tuning.blade_endless > 0 || self.blades_only() || self.rend().is_some()
+    }
+
     /// Takes this share of a whole blade's heat off it, and does nothing to one that isn't burning.
     pub fn cool_blade(&mut self, index: usize, share: Fp) {
         let blade = &mut self.mechs[index].blade;
@@ -183,6 +191,7 @@ impl World {
         let tuning = self.rigs[index].body;
         let needs_hand = self.needs_its_hand(index);
         let never_out = self.blades_only();
+        let endless = self.blades_last();
         let mech = &mut self.mechs[index];
         let ready = mech.blade_ready(&tuning) && !needs_hand;
         let staggered = mech.stagger_ticks > 0;
@@ -190,7 +199,6 @@ impl World {
         let blade = &mut mech.blade;
         blade.wait = blade.wait.saturating_sub(1);
         blade.shift = blade.shift.saturating_sub(1);
-        let endless = never_out || tuning.blade_endless > 0;
         if never_out {
             // Whatever knocked it out of the mech's hand, it is back.
             (blade.stance, blade.shift) = (Stance::Drawn, 0);
@@ -233,11 +241,12 @@ impl World {
                 if staggered {
                     blade.end_strike();
                 }
-                // A strike that has begun is seen through first.
+                // A strike that has begun is seen through first, and so is a stagger.
+                blade.leaves |= pressed && !endless;
                 let free = blade.strike.is_none();
                 if free && blade.heat == Fp::ONE && !endless {
                     self.stow_blade(index, tuning.blade_vent, true);
-                } else if free && (pressed && !staggered && !endless || needs_hand) {
+                } else if free && (blade.leaves && !staggered || needs_hand) {
                     self.stow_blade(index, tuning.blade_stow, false);
                 } else if !staggered {
                     self.strike_out(index, input, before);
@@ -272,6 +281,7 @@ impl World {
     fn stow_blade(&mut self, index: usize, seconds: Fp, overheated: bool) {
         let blade = &mut self.mechs[index].blade;
         blade.end_strike();
+        blade.leaves = false;
         (blade.stance, blade.shift) = (Stance::Stowing, ticks(seconds).max(1));
         self.tell(index, EventKind::BladeOut { overheated });
     }
@@ -663,7 +673,7 @@ impl World {
         mech.stagger_ticks = reels;
         mech.blade.reels = reels;
         self.tell(index, EventKind::GuardBroken { by });
-        if tuning.blade_endless == 0 && !self.blades_only() {
+        if !self.blades_last() {
             self.stow_blade(index, tuning.blade_vent, true);
         }
     }

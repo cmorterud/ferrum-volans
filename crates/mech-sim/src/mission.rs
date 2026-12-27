@@ -139,8 +139,6 @@ struct Plan {
     fixtures: fn() -> Vec<(FixtureKind, Vec3Fp, u16)>,
     /// How high the place is at first, in kilometres, if it falls.
     height: Option<i32>,
-    /// What is different in it for everybody.
-    tuned: fn(Tuning) -> Tuning,
     /// Sets up what no other mission has, once all the rest is there.
     begins: fn(&mut World),
     /// What else happens when a goal is reached and this one is next.
@@ -163,7 +161,6 @@ const USUAL: Plan = Plan {
     rival: (Vec3Fp::ZERO, 0),
     fixtures: Vec::new,
     height: None,
-    tuned: |tuning| tuning,
     begins: |_| {},
     goes_on: |_, _| {},
     too_late: |_| false,
@@ -304,7 +301,6 @@ impl World {
     /// A mission from its beginning. The player's mech is the first of [`World::mechs`].
     pub fn for_mission(kind: MissionKind, tuning: Tuning, player: Loadout, rival: Loadout) -> Self {
         let plan = kind.plan();
-        let tuning = (plan.tuned)(tuning);
         let mut world = Self::for_battle(plan.place.arena(), tuning, [&[player], &[rival]], plan.light);
         let battle = world.battle.as_mut().expect("just made");
         battle.starts = vec![plan.start, plan.rival];

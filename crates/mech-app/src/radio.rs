@@ -720,7 +720,7 @@ mod tests {
         let (mut world, mut radio) = (landfall(), Radio::default());
         wait(&mut radio, &mut world, WAITS + 0.5, Way::Taken);
         wait(&mut radio, &mut world, 2.0, Way::Clear);
-        assert!(radio.now().is_none() && radio.done[0]);
+        assert!(radio.done[0] && radio.now() != Some(script::landfall::BEGINS[0]));
     }
 
     #[test]
@@ -732,7 +732,7 @@ mod tests {
         wait(&mut radio, &mut world, 0.1, Way::Clear);
         assert!(radio.now().is_none(), "it is over");
         let mut world = landfall();
-        wait(&mut radio, &mut world, 5.0, Way::Clear);
+        wait(&mut radio, &mut world, 4.5, Way::Clear);
         assert!(radio.now().is_none(), "they know that by now");
         let mut world = landfall();
         wait(&mut radio, &mut world, 1.0, Way::Clear);

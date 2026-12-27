@@ -8,6 +8,7 @@ use mech_art::background::{Ends, Group, Lights, Path, Traffic, War, models};
 use mech_sim::{FixtureKind, Objective};
 
 pub(super) const SHOW: Show = Show {
+    par: 210,
     state: |now| {
         // Once one is broken it has been understood.
         let first = now.mission.left().is_some_and(|(all, left)| all == left);

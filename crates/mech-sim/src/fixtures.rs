@@ -47,6 +47,8 @@ pub enum FixtureKind {
     Lock,
     /// What drives it, behind plates that go round.
     Furnace,
+    /// One of the engines that lift a carrier off its pad. It shoots at nobody.
+    Lifter,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -140,6 +142,7 @@ impl FixtureKind {
             Self::Ankle => (26, 42, 21),
             Self::Lock => (9, 16, 8),
             Self::Furnace => (26, 90, 45),
+            Self::Lifter => (22, 44, 22),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -153,6 +156,7 @@ impl FixtureKind {
             Self::Ankle => tuning.ankle_armor,
             Self::Lock => tuning.lock_armor,
             Self::Furnace => tuning.furnace_armor,
+            Self::Lifter => tuning.lifter_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
@@ -186,13 +190,13 @@ impl FixtureKind {
             Self::Breaker => Some(shot(700, Self::BREAKER_BURNS, 420, 9, tuning.breaker_damage, 3_200)),
             Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
-            Self::Ankle | Self::Lock | Self::Furnace => None,
+            Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
-            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far

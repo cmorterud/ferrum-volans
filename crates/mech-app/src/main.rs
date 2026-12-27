@@ -32,6 +32,7 @@ mod firebrand;
 mod foresee;
 mod fortress;
 mod frame_stats;
+mod freefall;
 mod gpu_times;
 mod grab;
 mod great_cannon;
@@ -418,6 +419,7 @@ fn main() {
                     liftoff::plugin,
                     ostinato::plugin,
                     halyard::plugin,
+                    freefall::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin),

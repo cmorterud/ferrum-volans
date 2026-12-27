@@ -52,6 +52,8 @@ pub struct Troop {
     pub armor: Fp,
     /// Destroyed, with this many ticks until it comes back. 0 is alive.
     pub down_ticks: u16,
+    /// Parked, with this many ticks until it is on its feet. Only a mission has any like that.
+    asleep: u16,
     pub gun: Mount,
     /// Whom it is after, by [`World::unit`].
     pub target: Option<u8>,
@@ -153,9 +155,31 @@ fn arms(game: &Tuning) -> Tuning {
     }
 }
 
+/// Parked, and nobody has woken it yet.
+const SLEEPS: u16 = u16::MAX;
+
 impl Troop {
     pub fn alive(&self) -> bool {
         self.down_ticks == 0
+    }
+
+    /// Parks it there until it is woken.
+    pub(crate) fn park(&mut self, at: Vec3Fp, yaw: u16) {
+        (self.position, self.post, self.yaw, self.asleep) = (at, at, yaw, SLEEPS);
+    }
+
+    /// Whether it is parked and nobody has woken it.
+    pub fn sleeps(&self) -> bool {
+        self.asleep == SLEEPS
+    }
+
+    /// How many ticks it still takes to get up. 0 is on its feet.
+    pub fn rises_in(&self) -> u16 {
+        self.asleep
+    }
+
+    pub(crate) fn wake(&mut self, takes: u16) {
+        self.asleep = self.asleep.min(takes);
     }
 
     pub(crate) fn unit(&self) -> Unit {
@@ -300,6 +324,7 @@ impl World {
                 grounded: arena_is_solid,
                 armor: tuning.troop_armor,
                 down_ticks: 0,
+                asleep: 0,
                 gun: Mount::default(),
                 target: None,
                 misses: false,
@@ -347,6 +372,11 @@ impl World {
             let me = first + index;
             if !battle.troops[index].alive() {
                 battle.come_back(index, self);
+                continue;
+            }
+            if battle.troops[index].asleep > 0 {
+                let troop = &mut battle.troops[index];
+                troop.asleep -= u16::from(!troop.sleeps());
                 continue;
             }
             battle.make_way(index, first, &units);
@@ -509,6 +539,7 @@ impl Battle {
             troop.velocity = Vec3Fp::ZERO.with_flat(ahead.scaled(COMES_IN));
         }
         troop.grounded = false;
+        troop.asleep = 0;
         troop.yaw = yaw;
         troop.armor = world.tuning.troop_armor;
         troop.post = troop.position;
@@ -789,8 +820,25 @@ impl Battle {
         // The arms follow from the tuning, and the sides and starts never change.
         let Self { troops, strength, full_strength, winner, first_side: _, starts: _, arms: _, squads, hush, dice } = self;
         for troop in troops {
-            let Troop { side, kind, position, velocity, yaw, grounded, armor, down_ticks, gun, target, misses, post, heading } =
-                troop;
+            let Troop {
+                side,
+                kind,
+                position,
+                velocity,
+                yaw,
+                grounded,
+                armor,
+                down_ticks,
+                asleep,
+                gun,
+                target,
+                misses,
+                post,
+                heading,
+            } = troop;
+            if *asleep > 0 {
+                sum.add(i64::from(*asleep));
+            }
             let Mount { wait, windup, left, next } = gun;
             for value in [yaw, down_ticks, wait, windup, left, next] {
                 sum.add(i64::from(*value));

@@ -2,8 +2,8 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Moment, Outcome, Pour, PropKind, Quill, Slot, Step,
+    Strike, Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -663,6 +663,49 @@ impl Director {
                 Play::here(Sound::Launch).level(1.2).pitch(0.5),
             ],
             EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
+            EventKind::OnTheDrop(moment) => match moment {
+                Moment::Went(flak) if flak.piece => vec![huge(ears, flak.at, Sound::Passing).level(0.9).pitch(1.5)],
+                Moment::Went(flak) => vec![there(Sound::BigBlast, flak.at).level(1.1).pitch(0.75)],
+                Moment::ShellLost { at } => {
+                    vec![huge(ears, at, Sound::FuelTank).level(1.1).pitch(0.6), huge(ears, at, Sound::Crumple).pitch(0.6)]
+                }
+                // The bolts, and then the wind.
+                Moment::BrokeOut { well } => vec![
+                    Play::here(Sound::Snap).level(1.4).pitch(0.6),
+                    Play::here(Sound::Launch).level(if well { 1.4 } else { 1.0 }).pitch(0.7),
+                    Play::here(Sound::Crumple).level(1.0).pitch(0.8),
+                ],
+                Moment::ShellStruck { at, .. } => vec![
+                    huge(ears, at, Sound::BigBlast).level(1.6).pitch(0.4),
+                    huge(ears, at, Sound::Crash).level(1.4).pitch(0.4),
+                    huge(ears, at, Sound::Rubble).level(1.2).pitch(0.5),
+                ],
+                Moment::Alarm => {
+                    let at = Vec3Fp::ints(-215, 170, -330);
+                    vec![
+                        huge(ears, at, Sound::Bell).level(1.3).pitch(0.8),
+                        huge(ears, at, Sound::Discharge).level(0.7).pitch(0.6),
+                    ]
+                }
+                Moment::Wakes => vec![place(Sound::PowerUp).level(0.9).pitch(1.2)],
+                Moment::CarrierStarts => {
+                    let at = Vec3Fp::ints(0, 40, -520);
+                    vec![huge(ears, at, Sound::SpinUp).level(1.4).pitch(0.35), huge(ears, at, Sound::CannonCharge).pitch(0.28)]
+                }
+                Moment::CarrierLifts => {
+                    let at = Vec3Fp::ints(0, 40, -520);
+                    vec![
+                        huge(ears, at, Sound::Launch).level(1.6).pitch(0.38),
+                        huge(ears, at, Sound::Crumple).level(1.2).pitch(0.3),
+                    ]
+                }
+                Moment::CarrierDown { at } => vec![
+                    huge(ears, at, Sound::Destroyed).level(1.6).pitch(0.4),
+                    huge(ears, at, Sound::FuelTank).level(1.6).pitch(0.27),
+                    huge(ears, at, Sound::Crash).level(1.5).pitch(0.3),
+                    huge(ears, at, Sound::Rubble).level(1.3).pitch(0.35),
+                ],
+            },
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
@@ -1078,6 +1121,18 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.85 * ((280.0 - float(fall.height())) / 220.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, [0.0, -30.0, -80.0]);
+        }
+    }
+    // The same round a shell, all the way down, and the engines of the carrier once they burn.
+    if let Some(drop) = world.drop() {
+        let shell = if world.in_the_shell() { 0.42 + 0.4 * (1.0 - (me[1] - 5_000.0).abs() / 5_000.0).max(0.0) } else { 0.0 };
+        let burns = drop.starts.is_some() && drop.crashed.is_none();
+        let carrier = if burns { ears.offset(Vec3Fp::ints(0, 40, -520)) } else { [0.0; 3] };
+        let near = 1.0 - (carrier.iter().map(|part| part * part).sum::<f32>().sqrt() / 1_200.0).min(1.0);
+        let engines = if burns { if drop.lifts.is_some() { 0.9 * near } else { 0.5 * near } } else { 0.0 };
+        let (level, at) = if shell > engines { (shell, [0.0, -30.0, 0.0]) } else { (engines, carrier.map(|part| part * 0.3)) };
+        if level > loudest.0 {
+            loudest = (level, at);
         }
     }
     // The air of a colony on its way out, from where it goes and all round whoever is in it.

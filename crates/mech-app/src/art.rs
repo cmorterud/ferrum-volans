@@ -125,6 +125,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Cantonment => Place::Cantonment,
     }
 }
 
@@ -1822,6 +1823,19 @@ mod tests {
             .map(|block| places::spaceport::part_name(block.size()))
         {
             assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
+        }
+        let base = names("cantonment.glb");
+        let drop = mech_sim::World::for_mission(mech_sim::MissionKind::Freefall, default(), default(), default());
+        let whole = ["wall", "dish", "lifter", "lifter_broken", "shell_nose", "shell_petal", "shell_cap", "shell_far"];
+        let sections = descent::sections(&drop);
+        let stands = blocks(&drop.arena)
+            .iter()
+            .map(Block::size)
+            .filter(|size| !places::cantonment::has_no_model(*size))
+            .collect::<Vec<_>>();
+        let stands = stands.into_iter().map(places::cantonment::part_name);
+        for name in sections.iter().map(|section| section.name).chain(whole).map(String::from).chain(stands) {
+            assert!(base.contains(&format!("\"{name}\"")), "art/blender/cantonment.py has to make {name}");
         }
         let outskirts = names("outskirts.glb");
         let town = mech_sim::Place::Outskirts.arena();

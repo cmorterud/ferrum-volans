@@ -85,6 +85,8 @@ impl Pilot {
             Objective::Sever(first, end) => self.cut_through(world, first, end),
             _ if world.giant.is_some() => self.bring_down(world),
             Objective::Enter | Objective::GetClear => Input::default(),
+            Objective::Fall | Objective::Land => self.fall_through(world),
+            Objective::Wreck(_) => self.wreck(world),
             Objective::Hold | Objective::Board | Objective::Climb(_) => self.go_up(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
@@ -129,6 +131,50 @@ impl Pilot {
                     None => self.bot.think(world, 0),
                 }
             }
+        }
+    }
+
+    /// Down in a shell, through the gaps in what comes up, and out of it late. Then it waits for the ground.
+    fn fall_through(&mut self, world: &World) -> Input {
+        let mech = &world.mechs[0];
+        let mut input = Input { yaw: 0, pitch: -0x2000, ..Input::default() };
+        if !world.in_the_shell() {
+            return Input { pitch: -0x0400, ..input };
+        }
+        self.looks_in = self.looks_in.saturating_sub(1);
+        if self.looks_in == 0 && !self.stubborn {
+            self.looks_in = REACTION * 2;
+            let way = world.way_through();
+            // It keeps to that until it looks again.
+            self.course = (way.x.to_num(), way.z.to_num());
+        }
+        let way = Vec2Fp::new(fp_int(self.course.0), fp_int(self.course.1));
+        self.course = {
+            let left = way - mech.velocity.flat().scaled(Fp::lit("0.0167"));
+            (left.x.round().to_num(), left.z.round().to_num())
+        };
+        if way.length() > 5 {
+            input = steer(input, way);
+        }
+        // Not everybody waits equally long.
+        if world.can_break_out() && mech.position.y < 140 + (self.seed % 7) as i32 * 30 {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+        input
+    }
+
+    /// Whoever is parked nearest, before those who are up already unless they are close.
+    fn wreck(&mut self, world: &World) -> Input {
+        let mech = &world.mechs[0];
+        let near = |unit: &(usize, crate::Unit)| {
+            let troop = world.battle.as_ref().map(|battle| &battle.troops[unit.0 - world.mechs.len()]);
+            let up = troop.is_some_and(|troop| troop.rises_in() == 0);
+            (unit.1.position - mech.position).flat().length() + if up { fp_int(60) } else { Fp::ZERO }
+        };
+        let foes = world.units().take(world.first_fixture()).skip(world.mechs.len());
+        match foes.filter(|(_, unit)| unit.alive && unit.side == 1).min_by_key(near) {
+            Some((target, _)) => self.bot.fight(world, 0, target),
+            None => self.bot.think(world, 0),
         }
     }
 

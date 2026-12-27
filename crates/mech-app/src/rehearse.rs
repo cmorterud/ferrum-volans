@@ -16,8 +16,8 @@ use bevy::prelude::*;
 use bevy::ui::Display;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
-    self, black_hole, bulkhead, candlemas, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen, halyard, headlong,
-    reentry, refinery, spaceport, tether,
+    self, black_hole, bulkhead, candlemas, cantonment, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen,
+    halyard, headlong, reentry, refinery, spaceport, tether,
 };
 use mech_art::room;
 use mech_art::shadows::TakeOver;
@@ -59,7 +59,7 @@ pub fn plugin(app: &mut App) {
                 all::<reentry::ScorchMaterial>,
                 all::<reentry::WakeMaterial>,
             ),
-            (all::<halyard::NightMaterial>, all::<halyard::RendMaterial>),
+            (all::<halyard::NightMaterial>, all::<halyard::RendMaterial>, all::<cantonment::PlungeMaterial>),
             readouts,
         )
             .after(TakeOver)

@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::freefall;
 use crate::grab;
 use crate::halyard;
 use crate::liftoff;
@@ -203,6 +204,7 @@ pub fn follow(
             _ => 0.0,
         };
         chase.trauma += grab::shakes(event);
+        chase.trauma += freefall::shakes(&event.kind, shown.position);
         chase.trauma += halyard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);
@@ -305,7 +307,7 @@ pub fn follow(
     }
 
     // So do the engines of a rocket, for as long as they burn.
-    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world));
+    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world)).max(freefall::rumbles(&sim.world));
     // Engines at full power right in front of it, and air that is as hard as a road at this speed.
     chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
 

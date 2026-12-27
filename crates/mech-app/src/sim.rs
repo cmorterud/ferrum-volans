@@ -176,7 +176,7 @@ pub struct Sim {
 /// Whom a mission is a duel with from its first moment to its last, if it is one. In the others somebody turns up.
 pub fn rival_of(kind: MissionKind) -> Option<Ace> {
     match kind {
-        MissionKind::Flashover => Some(Ace::Marrow),
+        MissionKind::Freefall | MissionKind::Flashover => Some(Ace::Marrow),
         MissionKind::Breakaway => Some(Ace::Anneke),
         _ => None,
     }
@@ -274,7 +274,8 @@ impl Sim {
             Fight::Mission(_) if own.is_some() => {
                 self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
-                self.opens = true;
+                // Whoever falls from orbit meets them long after that.
+                self.opens = self.world.drop().is_none();
             }
             // Not in the place of the one whose design was picked, where there is another.
             Fight::Battle { full, .. } => {

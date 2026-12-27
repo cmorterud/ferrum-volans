@@ -277,6 +277,11 @@ fn pose(
         let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity;
         gait.nod += (nods[index] - gait.nod) * (1.0 - (-7.0 * time.delta_secs()).exp());
         gait.step(going, top, troop.grounded, troop.gun.windup > 0, time.delta_secs());
+        // One that is parked sits on its heels, and takes its time to get up.
+        if troop.rises_in() > 0 {
+            (gait.squat, gait.nod) =
+                (if troop.sleeps() { 2.3 } else { 2.3 * (f32::from(troop.rises_in()) / 110.0).min(1.0) }, -0.22);
+        }
         if sim.in_space() {
             gait.fly(going, sim.world.tuning.space_troop_speed.to_num(), time.delta_secs());
         }
@@ -284,7 +289,9 @@ fn pose(
     }));
     for (Piece(index, part), mut transform, mut visibility) in &mut pieces {
         let stance = stances.get(*index).copied().flatten();
-        visibility.set_if_neq(if stance.is_some() { Visibility::Visible } else { Visibility::Hidden });
+        // Its lamps are out until it wakes.
+        let dark = *part == Part::Lamps && sim.light().get(*index).is_some_and(mech_sim::Troop::sleeps);
+        visibility.set_if_neq(if stance.is_some() && !dark { Visibility::Visible } else { Visibility::Hidden });
         let Some(stance) = stance else { continue };
         let leg = |side: f32| stance.legs[usize::from(side > 0.0)];
         *transform = match part {

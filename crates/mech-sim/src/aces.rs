@@ -237,8 +237,8 @@ impl World {
 
     /// Lets a mech that stands at its start come down to it from above, if there is nothing over it.
     pub(crate) fn drop_in(&mut self, mech: usize) {
-        // Without gravity there is no falling.
-        if self.arena.space.is_some() {
+        // Without gravity there is no falling, and through the gate of a garrison one walks.
+        if self.arena.space.is_some() || self.drop().is_some() {
             return;
         }
         let at = self.mechs[mech].position;

@@ -112,6 +112,16 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "camp",       # the garrison: concrete and steel, painted for a plain
+    "camp_dark",  # the same in the shade
+    "camp_trim",  # its painted edges
+    "camp_lit",   # its lamps and windows
+    "haul",       # the carrier that stands there
+    "haul_dark",  # what is between its plates
+    "haul_band",  # its painted bands
+    "shell",      # what everybody comes down in, scorched
+    "shell_dark", # what is under that
+    "shell_hot",  # and where it still glows
 ]
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.

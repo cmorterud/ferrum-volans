@@ -1,21 +1,26 @@
-//! What the screen shows of a mission: what to do, how far it is, where it stands, and how it ended.
+//! What the screen shows of a mission: what to do, how far it is, where it stands, and how it ended. What only one of
+//! them shows is in a file of its own, as a [`Show`], and nothing here asks which of them it is.
+
+mod aftershock;
+mod blowout;
+mod breakaway;
+mod flashover;
+mod landfall;
+mod liftoff;
+mod perigee;
 
 use crate::Draw;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
-use crate::candlemas;
+use crate::cinema::Shot;
 use crate::controls::Controls;
-use crate::halyard;
 use crate::hands::Hands;
 use crate::hud::small;
-use crate::liftoff;
-use crate::ostinato;
-use crate::outrush;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
-use mech_sim::{DECKS, Fixture, FixtureKind, Mission, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND};
+use mech_sim::{Mission, MissionKind, Objective, Outcome, TICKS_PER_SECOND, World};
 
 const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
@@ -26,12 +31,104 @@ const LOST: Color = Color::srgb(1.0, 0.33, 0.22);
 const NEW: f32 = 3.4;
 /// Seconds from the end of it to the words about that, so that what ended it can be seen.
 const AFTER: f32 = 1.8;
-/// And from a great shot that hit, which is worth a longer look.
-const AFTER_GREAT_SHOT: f32 = 8.0;
 /// Marks on what has to be destroyed. No goal has more.
 const MARKS: usize = 6;
 /// How near the edge of the screen a mark goes, in pixels.
 pub const EDGE: f32 = 46.0;
+
+/// What a line on the screen says, and in which color.
+type Said = (String, Color);
+
+/// All that the screen shows of one mission and not of every other.
+struct Show {
+    /// How far it is or how many are left, under the order.
+    left: fn(&Now) -> Said,
+    /// How the place itself is doing: how high it is, how long it lasts.
+    state: fn(&Now) -> Said,
+    /// What is about to happen to the player, under all that.
+    warns: fn(&Now) -> Said,
+    /// What to do this very moment, large.
+    cries: fn(&World) -> Option<&'static str>,
+    /// What to do with the great shot.
+    shot: fn(&Now) -> Said,
+    /// Whose armor has a bar at the top.
+    bar: fn(&World) -> Option<Bar>,
+    /// What it says at the end, after the time and the player's armor.
+    tally: fn(&Now) -> String,
+    /// Where to put marks, for a player who is here.
+    marks: fn(&Now, Vec3) -> Vec<Vec3>,
+    /// What the camera shows by itself from now on, if this is when it begins.
+    moment: fn(&World) -> Option<Shot>,
+    /// Seconds from the end of it to the words about that, if there is more to see than usual.
+    ends: fn(&Sim) -> Option<f32>,
+    /// Whether how it ends is seen from far off, by nobody.
+    is_outside: fn(&Sim) -> bool,
+}
+
+/// What it shows unless it says otherwise.
+const SHOWN: Show = Show {
+    left,
+    state: |_| default(),
+    warns: |_| default(),
+    cries: |_| None,
+    shot: |_| default(),
+    bar: |_| None,
+    tally: |now| match now.sim.world.duel_with() {
+        Some((rival, left)) => {
+            let who = now.sim.world.rival(rival).map_or("Rival", |rival| billing(rival.ace).name);
+            format!("{who}'s armor   {:.0}%", left.to_num::<f32>() * 100.0)
+        }
+        None => guns(now),
+    },
+    marks: goals,
+    moment: |_| None,
+    ends: |_| None,
+    is_outside: |_| false,
+};
+
+fn show(kind: MissionKind) -> &'static Show {
+    match kind {
+        MissionKind::Landfall => &landfall::SHOW,
+        MissionKind::Perigee => &perigee::SHOW,
+        MissionKind::Flashover => &flashover::SHOW,
+        MissionKind::Blowout => &blowout::SHOW,
+        MissionKind::Liftoff => &liftoff::SHOW,
+        MissionKind::Aftershock => &aftershock::SHOW,
+        MissionKind::Breakaway => &breakaway::SHOW,
+    }
+}
+
+/// The one that a mission has the camera show now, if it has one.
+pub fn moment(world: &World) -> Option<Shot> {
+    (show(world.mission.as_ref()?.kind).moment)(world)
+}
+
+/// What there is to go by.
+struct Now<'a> {
+    sim: &'a Sim,
+    mission: &'a Mission,
+    controls: &'a Controls,
+    bindings: &'a Bindings,
+    /// The order is still large on the screen.
+    fresh: bool,
+}
+
+impl Now<'_> {
+    fn objective(&self) -> Option<Objective> {
+        self.mission.goal().map(|goal| goal.objective)
+    }
+}
+
+/// A bar at the top.
+struct Bar {
+    /// How full it is, from 0 to 1.
+    left: f32,
+    /// What stands over it.
+    whose: &'static str,
+    color: Color,
+    /// Whether it has a line at every quarter.
+    parted: bool,
+}
 
 /// The one parent of all of this.
 #[derive(Component)]
@@ -44,32 +141,16 @@ enum Piece {
     Order,
     /// How far it is or how many are left.
     Left,
-    /// How high a place that falls still is.
-    Height,
-    /// What the air is about to do to whoever is in it.
-    Air,
+    /// How the place itself is doing.
+    State,
+    /// What is about to happen to the player.
+    Warns,
     /// What to do with the great shot.
     Shot,
     Verdict,
     Tally,
     /// What to do about it.
     Next,
-}
-
-/// How full the great shot is: what holds the bar, and the bar.
-#[derive(Component)]
-struct Gathers;
-
-#[derive(Component)]
-struct Bar;
-
-/// The sight of the great cannon: a ring round what it has to point at, one that closes in on that as it fills,
-/// and a cross where it does point.
-#[derive(Component, Clone, Copy, PartialEq)]
-enum Sight {
-    Ring,
-    Closes,
-    Cross,
 }
 
 /// How much armor the rival has left, where a mission is a duel with one: what holds the bar, and the bar.
@@ -99,14 +180,15 @@ struct Mark(usize);
 struct Diamond;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, build)
+    app.add_plugins(perigee::plugin)
+        .add_systems(Startup, build)
         .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
-        .add_systems(Update, (tell, gather, sight, weigh, mark).in_set(Draw::Hud));
+        .add_systems(Update, (tell, weigh, mark).in_set(Draw::Hud));
 }
 
-fn build(mut commands: Commands) {
-    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
-    let across = |top: Val| Node {
+/// A column in the middle, from this far down.
+fn across(top: Val) -> Node {
+    Node {
         position_type: PositionType::Absolute,
         top,
         width: percent(100),
@@ -114,8 +196,15 @@ fn build(mut commands: Commands) {
         align_items: AlignItems::Center,
         row_gap: px(4),
         ..default()
-    };
-    let words = |piece: Piece, size: f32, color: Color| (piece, Text::default(), small(size), TextColor(color));
+    }
+}
+
+fn words(piece: Piece, size: f32, color: Color) -> impl Bundle {
+    (piece, Text::default(), small(size), TextColor(color))
+}
+
+fn build(mut commands: Commands) {
+    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
         all.spawn(across(px(30))).with_children(|column| {
             column.spawn(words(Piece::Order, 22.0, GOLD));
@@ -131,21 +220,11 @@ fn build(mut commands: Commands) {
                 }
             });
             column.spawn(words(Piece::Left, 18.0, PALE));
-            column.spawn(words(Piece::Height, 18.0, PALE));
-            column.spawn(words(Piece::Air, 26.0, GOLD));
+            column.spawn(words(Piece::State, 18.0, PALE));
+            column.spawn(words(Piece::Warns, 26.0, GOLD));
         });
         all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
-        let track = Node { width: px(420), height: px(12), padding: UiRect::all(px(2)), ..default() };
-        let bar = (Bar, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(WON));
-        let track = (track, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![bar]);
-        all.spawn((Gathers, across(percent(68)), Visibility::Hidden, children![track, words(Piece::Shot, 24.0, PALE)]));
-        let ring = |width: f32| {
-            let node = Node { position_type: PositionType::Absolute, border: UiRect::all(px(width)), ..default() };
-            (Node { border_radius: BorderRadius::MAX, ..node }, BorderColor::all(GOLD), Visibility::Hidden)
-        };
-        all.spawn((Sight::Ring, ring(3.0)));
-        all.spawn((Sight::Closes, ring(1.5)));
-        all.spawn((Sight::Cross, ring(3.0), children![line(CROSS, 3.0), line(3.0, CROSS)]));
+        perigee::build(all);
         for index in 0..MARKS {
             let place = Node {
                 position_type: PositionType::Absolute,
@@ -172,19 +251,6 @@ fn build(mut commands: Commands) {
     });
 }
 
-/// A line of the sight's cross, through its middle.
-fn line(wide: f32, high: f32) -> impl Bundle {
-    let node = Node {
-        position_type: PositionType::Absolute,
-        width: px(wide),
-        height: px(high),
-        left: px((CROSS - wide) / 2.0 - 3.0),
-        top: px((CROSS - high) / 2.0 - 3.0),
-        ..default()
-    };
-    (node, BackgroundColor(Color::WHITE))
-}
-
 /// Seconds since it ended.
 fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
     mission.outcome.map(|_| (sim.world.tick - mission.ended) as f32 / TICKS_PER_SECOND as f32)
@@ -192,23 +258,13 @@ fn ended(sim: &Sim, mission: &Mission) -> Option<f32> {
 
 /// Whether it ended long enough ago for the words about it.
 fn is_over(sim: &Sim, mission: &Mission) -> bool {
-    let great = mission.outcome == Some(Outcome::Won) && mission.kind.goals().iter().any(|goal| goal.great_shot);
-    let after = match sim.world.ship_goes() {
-        _ if liftoff::ends(&sim.world).is_some() => liftoff::ends(&sim.world).unwrap_or_default(),
-        Some(_) => candlemas::ENDS,
-        None if sim.world.giant_goes().is_some() && sim.player().alive() => ostinato::ENDS.0,
-        None if sim.world.giant_goes().is_some() => ostinato::ENDS.1,
-        None if sim.world.arm_goes().is_some() => halyard::ENDS,
-        None if great => AFTER_GREAT_SHOT,
-        None if outrush::is_closing(sim) => outrush::ENDS,
-        None => AFTER,
-    };
+    let after = (show(mission.kind).ends)(sim).unwrap_or(AFTER);
     ended(sim, mission).is_some_and(|since| since > after)
 }
 
 /// Whether how it ends is seen from far off, by nobody.
 pub fn is_outside(sim: &Sim) -> bool {
-    candlemas::is_outside(sim) || liftoff::is_outside(sim) || halyard::is_outside(sim)
+    sim.world.mission.as_ref().is_some_and(|mission| (show(mission.kind).is_outside)(sim))
 }
 
 /// The same as a run condition.
@@ -240,6 +296,11 @@ pub fn distance(metres: f32) -> String {
     if metres >= 1_000.0 { format!("{:.1} km", metres / 1_000.0) } else { format!("{metres:.0} m") }
 }
 
+/// Minutes and seconds.
+fn clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 fn tell(
     sim: Res<Sim>,
     controls: Res<Controls>,
@@ -262,196 +323,53 @@ fn tell(
     let order = mission.kind.goals().get(mission.goal).map_or("", |goal| goal.order);
     let running = mission.outcome.is_none();
     let won = mission.outcome == Some(Outcome::Won);
+    let show = show(mission.kind);
+    let now = Now { sim: &sim, mission, controls: &controls, bindings: &bindings, fresh: new > 0.0 };
     for (piece, mut text, mut color) in &mut words {
-        let said = match piece {
-            Piece::Fresh if running && new > 0.0 => {
-                // It goes out over its last third.
-                color.set_if_neq(TextColor(GOLD.with_alpha((new * 3.0).min(1.0))));
-                order.to_string()
-            }
-            // What stands on the deck of a fortress when that heaves is thrown off.
-            Piece::Fresh if running && ostinato::jump_now(&sim.world) => {
-                color.set_if_neq(TextColor(LOST));
-                "JUMP".into()
-            }
-            Piece::Order if running && new <= 0.0 => order.to_string(),
-            Piece::Left if running && sim.world.rocket().is_some() => {
-                let left = sim.world.time_to_go().map(|ticks| ticks.div_ceil(TICKS_PER_SECOND as u32));
-                let goal = mission.goal().map(|goal| goal.objective);
-                let clock = |left: u32| format!("{}:{:02}", left / 60, left % 60);
-                let lifted = sim.world.rocket().is_some_and(|launch| launch.lifted.is_some());
-                color.set_if_neq(TextColor(PALE));
-                match (goal, left, sim.world.way_to_go()) {
-                    (Some(Objective::Hold), Some(left), _) if !lifted => {
-                        color.set_if_neq(TextColor(if left <= 10 { GOLD } else { PALE }));
-                        format!("engines light in {}", clock(left))
-                    }
-                    (Some(Objective::Hold), Some(left), _) => format!("boosters burn for {}", clock(left)),
-                    (Some(Objective::Board), Some(0), _) => "it only waits for you".into(),
-                    (Some(Objective::Board), Some(left), _) => format!("full thrust in {}", clock(left)),
-                    (Some(Objective::Climb(_)), Some(left), Some(way)) if way == 0 => {
-                        format!("set down on the deck   {}", clock(left))
-                    }
-                    (Some(Objective::Climb(_)), Some(left), Some(way)) => {
-                        color.set_if_neq(TextColor(if left <= 5 { LOST } else { PALE }));
-                        format!("{} up   they fall away in {}", distance(way.to_num()), clock(left))
-                    }
-                    _ => match mission.left() {
-                        Some((all, left)) if all > 1 => format!("{left} of {all} left"),
-                        _ => String::new(),
-                    },
-                }
-            }
-            Piece::Left if running => {
-                let tanks = sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
-                match (sim.world.way_to_go(), mission.left()) {
-                    (Some(way), _) => format!("{} to go{}", distance(way.to_num()), tanks.unwrap_or_default()),
-                    (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
-                    _ => String::new(),
-                }
-            }
-            Piece::Height if running && sim.world.rocket().is_some_and(|launch| launch.lifted.is_some()) => {
-                let height = sim.world.rocket().map_or(0.0, |launch| launch.height(tick).to_num::<f32>());
-                color.set_if_neq(TextColor(PALE));
-                if height < 10.0 { format!("{height:.1} km up") } else { format!("{height:.0} km up") }
-            }
-            Piece::Height if running && sim.world.giant.is_some() => {
-                let (said, soon) = ostinato::says(&sim.world);
-                color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
-                said
-            }
-            Piece::Height if running && sim.world.rend().is_some() => {
-                let (said, soon) = halyard::says(&sim.world).unwrap_or_default();
-                color.set_if_neq(TextColor(if soon { LOST } else { PALE }));
-                said
-            }
-            Piece::Height if running => match mission.fall {
-                Some(fall) => {
-                    let (height, left) = (fall.height().to_num::<f32>(), fall.left.div_ceil(TICKS_PER_SECOND as u32));
-                    // The first goal can't take that long, so there the time would only mislead.
-                    let counts = mission.goal > 0;
-                    color.set_if_neq(TextColor(if counts && left <= 30 { LOST } else { PALE }));
-                    let time = if counts { format!("   impact in {}:{:02}", left / 60, left % 60) } else { String::new() };
-                    format!("{height:.0} km up{time}")
-                }
-                // How long the hall holds, whoever is winning.
-                None => match sim.world.blaze().filter(|blaze| blaze.going == 0 && new <= 0.0) {
-                    Some(blaze) => {
-                        let left = blaze.left.div_ceil(TICKS_PER_SECOND as u32);
-                        color.set_if_neq(TextColor(if left <= 10 { LOST } else { PALE }));
-                        let what = if blaze.is_last() { "the ship goes" } else { "the hall goes" };
-                        format!("{what} in {}:{:02}", left / 60, left % 60)
-                    }
-                    None => String::new(),
-                },
-            },
-            Piece::Air if running => match outrush::warning(&sim.world) {
-                Some((said, grave)) => {
-                    color.set_if_neq(TextColor(if grave { LOST } else { GOLD }));
-                    said
-                }
-                None => String::new(),
-            },
-            Piece::Shot if running && sim.world.has_great_shot() => {
-                let shot = &mission.shot;
-                let ready = shot.charge >= 1 && shot.sure > 0 && shot.burning == 0;
-                color.set_if_neq(TextColor(if ready { Color::WHITE } else { GOLD }));
-                let key = |act: Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
-                let (fire, burn) = (key(Act::RightHand, "RT"), key(Act::Afterburner, "right bumper"));
-                if shot.burning > 0 {
-                    if shot.hits { String::new() } else { format!("MISSED   hold {fire} again") }
-                } else if !sim.world.stays_ahead() {
-                    format!("hold {burn} to burn astern and stay ahead of it")
-                } else if !sim.world.lined_up() {
-                    "steer straight in front of its shaft".into()
-                } else if shot.charge < 1 {
-                    format!("hold {fire}, and hold the sight on its heart")
-                } else if shot.sure > 0 {
-                    format!("LET GO OF {fire}")
-                } else {
-                    "BRING THE SIGHT BACK TO ITS HEART".into()
-                }
-            }
-            Piece::Verdict if over => {
-                color.set_if_neq(TextColor(if won { WON } else { LOST }));
-                if won { "MISSION COMPLETE" } else { "MISSION FAILED" }.into()
-            }
-            Piece::Tally if over => tally(&sim, mission),
+        let (said, shade) = match piece {
+            // It goes out over its last third.
+            Piece::Fresh if running && now.fresh => (order.into(), GOLD.with_alpha((new * 3.0).min(1.0))),
+            Piece::Fresh if running && let Some(cry) = (show.cries)(&sim.world) => (cry.into(), LOST),
+            Piece::Order if running && !now.fresh => (order.into(), GOLD),
+            Piece::Left if running => (show.left)(&now),
+            Piece::State if running => (show.state)(&now),
+            Piece::Warns if running => (show.warns)(&now),
+            Piece::Shot if running => (show.shot)(&now),
+            Piece::Verdict if over && won => ("MISSION COMPLETE".into(), WON),
+            Piece::Verdict if over => ("MISSION FAILED".into(), LOST),
+            Piece::Tally if over => (tally(&now), PALE),
             Piece::Next if over && !won && sim.can_go_on() => {
                 let restart = bindings.labels(Act::Restart);
-                format!("Space / A   go on from the last goal\n{restart}   from the beginning        Esc   menu")
+                (format!("Space / A   go on from the last goal\n{restart}   from the beginning        Esc   menu"), PALE)
             }
-            Piece::Next if over => "Space / A   again        Esc   menu".into(),
-            _ => String::new(),
+            Piece::Next if over => ("Space / A   again        Esc   menu".into(), PALE),
+            _ => default(),
         };
+        if !said.is_empty() {
+            color.set_if_neq(TextColor(shade));
+        }
         text.set_if_neq(Text(said));
     }
 }
 
-/// The bar of the great shot.
-fn gather(
-    sim: Res<Sim>,
-    mut whole: Single<&mut Visibility, With<Gathers>>,
-    mut bar: Single<(&mut Node, &mut BackgroundColor), With<Bar>>,
-) {
-    whole.set_if_neq(if sim.world.has_great_shot() { Visibility::Inherited } else { Visibility::Hidden });
-    let Some(shot) = sim.world.mission.as_ref().map(|mission| mission.shot) else { return };
-    let (node, color) = &mut *bar;
-    let width = percent(shot.charge.to_num::<f32>() * 100.0);
-    if node.width != width {
-        node.width = width;
-    }
-    color.set_if_neq(BackgroundColor(if shot.charge >= 1 { Color::WHITE } else { WON }));
-}
-
-/// How wide the cross of the sight is, in pixels.
-const CROSS: f32 = 38.0;
-
-/// The sight of the great cannon.
-fn sight(
-    sim: Res<Sim>,
-    camera: Single<(&Camera, &Transform, &Projection), With<ChaseCamera>>,
-    mut parts: Query<(&Sight, &mut Node, &mut BorderColor, &mut Visibility)>,
-) {
-    let mission = sim.world.mission.as_ref().filter(|mission| sim.world.has_great_shot() && mission.shot.burning == 0);
-    let heart = mission.and_then(|mission| mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Heart));
-    let (camera, view, projection) = *camera;
-    let lens = if let Projection::Perspective(lens) = projection { Some((lens.fov / 2.0).tan()) } else { None };
-    let all = mission.zip(heart).zip(camera.logical_viewport_size().zip(lens));
-    let Some(((mission, heart), (size, slope))) = all else {
-        parts.iter_mut().for_each(|(_, _, _, mut visibility)| _ = visibility.set_if_neq(Visibility::Hidden));
-        return;
+/// How far it is or how many are left.
+fn left(now: &Now) -> Said {
+    let world = &now.sim.world;
+    let tanks = now.sim.player().tanks.map(|left| format!("   tanks {} s", i32::from(left) / TICKS_PER_SECOND));
+    let said = match (world.way_to_go(), now.mission.left()) {
+        (Some(way), _) => format!("{} to go{}", distance(way.to_num()), tanks.unwrap_or_default()),
+        (_, Some((all, left))) if all > 1 => format!("{left} of {all} left"),
+        _ => String::new(),
     };
-    let shot = &mission.shot;
-    let (heart, me) = (vec3(heart.muzzle()), vec3(sim.player().muzzle(Slot::RightHand)));
-    let far = heart.distance(me);
-    let points = me + vec3(shot.way) * far;
-    // As wide as what it still hits.
-    let near_enough = NEAR_ENOUGH.to_num::<f32>() * far / heart.distance(view.translation).max(1.0) / slope * size.y;
-    let (full, sure) = (shot.charge.to_num::<f32>(), shot.sure > 0);
-    let ready = full >= 1.0 && sure;
-    for (part, mut node, mut border, mut visibility) in &mut parts {
-        let (place, wide) = match part {
-            Sight::Ring => (heart, near_enough),
-            Sight::Closes => (heart, near_enough * (1.0 + 2.2 * (1.0 - full))),
-            Sight::Cross => (points, CROSS),
-        };
-        let ahead = (place - view.translation).dot(*view.forward()) > 0.0;
-        visibility.set_if_neq(if ahead { Visibility::Inherited } else { Visibility::Hidden });
-        let at = on_edge(view, place, slope, size) - wide / 2.0;
-        let to = Node { left: px(at.x), top: px(at.y), width: px(wide), height: px(wide), ..node.clone() };
-        node.set_if_neq(to);
-        let color = match part {
-            _ if ready => Color::WHITE,
-            Sight::Closes => WON.with_alpha(0.7),
-            _ if sure => WON,
-            _ => GOLD,
-        };
-        border.set_if_neq(BorderColor::all(color));
-    }
+    (said, PALE)
 }
 
-/// The bar of the rival, or of the rocket that has to get through.
+/// The rival's armor, once it is a duel.
+fn rival(world: &World) -> Option<Bar> {
+    world.duel_with().map(|(_, left)| Bar { left: left.to_num(), whose: "", color: LOST, parted: true })
+}
+
+/// Fills the bar at the top, if somebody has one.
 fn weigh(
     sim: Res<Sim>,
     mut track: Single<&mut Node, With<Foe>>,
@@ -459,92 +377,73 @@ fn weigh(
     mut parts: Query<&mut Visibility, With<Part>>,
     mut name: Single<&mut Text, With<Whose>>,
 ) {
-    let running = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none());
-    let rocket = sim.world.rocket().map(|launch| (launch.hull / launch.whole).to_num::<f32>());
-    let duel = sim.world.duel_with().map(|(_, left)| left.to_num::<f32>());
-    let left = rocket.or(duel).filter(|_| running);
+    let running = sim.world.mission.as_ref().filter(|mission| mission.outcome.is_none());
+    let Some(now) = running.and_then(|mission| (show(mission.kind).bar)(&sim.world)) else {
+        name.set_if_neq(Text::default());
+        if track.display != Display::None {
+            track.display = Display::None;
+        }
+        return;
+    };
     let (bar, color) = &mut *bar;
-    color.set_if_neq(BackgroundColor(if rocket.is_some_and(|left| left > 0.3) { WON } else { LOST }));
-    let seen = if rocket.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    color.set_if_neq(BackgroundColor(now.color));
+    let seen = if now.parted { Visibility::Inherited } else { Visibility::Hidden };
     parts.iter_mut().for_each(|mut part| {
         part.set_if_neq(seen);
     });
-    let said = if rocket.is_some() && running { "THE ROCKET" } else { "" };
-    name.set_if_neq(Text(said.into()));
-    let shown = if left.is_some() { Display::Flex } else { Display::None };
-    if track.display != shown {
-        track.display = shown;
+    name.set_if_neq(Text(now.whose.into()));
+    if track.display != Display::Flex {
+        track.display = Display::Flex;
     }
-    let width = percent(left.unwrap_or(0.0) * 100.0);
+    let width = percent(now.left * 100.0);
     if bar.width != width {
         bar.width = width;
     }
 }
 
-fn tally(sim: &Sim, mission: &Mission) -> String {
-    let seconds = mission.ended / TICKS_PER_SECOND as u32;
-    let mech = sim.player();
-    let armor = mech.armor.to_num::<f32>() / sim.world.tuning_of(PLAYER).armor_max.to_num::<f32>() * 100.0;
-    let rest = match (sim.world.duel_with(), mission.guns_down()) {
-        (Some((rival, left)), _) => {
-            let who = sim.world.rival(rival).map_or("Rival", |rival| billing(rival.ace).name);
-            format!("{who}'s armor   {:.0}%", left.to_num::<f32>() * 100.0)
+fn tally(now: &Now) -> String {
+    let mech = now.sim.player();
+    let armor = mech.armor.to_num::<f32>() / now.sim.world.tuning_of(PLAYER).armor_max.to_num::<f32>() * 100.0;
+    let time = clock(now.mission.ended / TICKS_PER_SECOND as u32);
+    format!("Time   {time}\nArmor left   {armor:.0}%\n{}", (show(now.mission.kind).tally)(now))
+}
+
+fn guns(now: &Now) -> String {
+    let (down, guns) = now.mission.guns_down();
+    format!("Guns destroyed   {down} of {guns}")
+}
+
+/// Where the goal is that every mission may have. The others have their marks where the mission is.
+fn goals(now: &Now, me: Vec3) -> Vec<Vec3> {
+    match now.objective() {
+        Some(Objective::Reach(z)) => vec![Vec3::new(0.0, 60.0, z as f32)],
+        Some(Objective::Destroy(kind)) => {
+            let left = now.mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
+            let mut goals: Vec<Vec3> = left.map(|fixture| vec3(fixture.muzzle())).collect();
+            // Where some of them are enough, the nearest are.
+            goals.sort_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
+            goals.truncate(now.mission.left().map_or(MARKS, |(_, left)| left));
+            goals
         }
-        (_, (down, guns)) if sim.world.rocket().is_some() => {
-            let hull = sim.world.rocket().map_or(0.0, |launch| (launch.hull / launch.whole).to_num::<f32>()) * 100.0;
-            format!("Rocket's hull   {hull:.0}%\nGuns destroyed   {down} of {guns}")
-        }
-        (_, (down, guns)) => format!("Guns destroyed   {down} of {guns}"),
-    };
-    format!("Time   {}:{:02}\nArmor left   {armor:.0}%\n{rest}", seconds / 60, seconds % 60)
+        // A rival is locked on already.
+        _ => Vec::new(),
+    }
 }
 
 /// Puts a mark on everything that the goal is about. What is out of sight has its mark at the edge of the screen.
 fn mark(
     sim: Res<Sim>,
     shown: Res<Shown>,
+    controls: Res<Controls>,
+    bindings: Res<Bindings>,
     camera: Single<(&Camera, &Transform, &Projection), (With<ChaseCamera>, Without<Mark>)>,
     mut marks: Query<(&Mark, &mut UiTransform, &mut Visibility, &Children)>,
     mut texts: Query<&mut Text>,
 ) {
     let Some(mission) = sim.world.mission.as_ref() else { return };
-    let mut goals: Vec<Vec3> = Vec::new();
-    if mission.outcome.is_none() {
-        match mission.kind.goals().get(mission.goal).map(|goal| goal.objective) {
-            // Through a ship, that is through one opening after another.
-            Some(Objective::Reach(z)) => goals.push(match sim.world.next_door().or(sim.world.next_opening()) {
-                Some(at) => vec3(at) + Vec3::Y * 9.0,
-                None => Vec3::new(0.0, 60.0, z as f32),
-            }),
-            Some(Objective::Upwind(z)) => goals.push(Vec3::new(0.0, 40.0, z as f32)),
-            Some(Objective::Take(_)) => goals.extend(sim.world.great_cannon().map(vec3)),
-            // The sight is there.
-            Some(Objective::Destroy(_)) if sim.world.has_great_shot() && sim.world.lined_up() => {}
-            Some(Objective::Destroy(kind)) => {
-                let left = mission.fixtures.iter().filter(|fixture| fixture.kind == kind && fixture.standing());
-                goals.extend(left.map(|fixture| vec3(fixture.muzzle())));
-                // Where some of them are enough, the nearest are.
-                let me = shown.player().position;
-                goals.sort_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
-                goals.truncate(mission.left().map_or(MARKS, |(_, left)| left));
-            }
-            // Where it is open.
-            Some(Objective::Enter | Objective::GetClear) => {
-                let inside = mission.kind.goals()[mission.goal].objective == Objective::GetClear;
-                goals.extend(sim.world.giant.iter().map(|giant| vec3(giant.openings()[usize::from(inside)])));
-            }
-            // The siege guns, for as long as there are any.
-            Some(Objective::Hold) => {
-                let there = |fixture: &&Fixture| fixture.kind == FixtureKind::Breaker && fixture.standing() && !fixture.shut;
-                goals.extend(mission.fixtures.iter().filter(there).map(|fixture| vec3(fixture.muzzle())));
-            }
-            Some(Objective::Board) => goals.push(deck(DECKS[0], shown.player().position)),
-            Some(Objective::Climb(height)) => goals.push(deck(height, shown.player().position)),
-            Some(Objective::Sever(..)) => goals.extend(halyard::marks(&sim.world, shown.player().position)),
-            // They are locked on already.
-            Some(Objective::Beat(_)) | None => {}
-        }
-    }
+    let now = Now { sim: &sim, mission, controls: &controls, bindings: &bindings, fresh: false };
+    let me = shown.player().position;
+    let goals = if mission.outcome.is_none() { (show(mission.kind).marks)(&now, me) } else { Vec::new() };
     let (camera, view, projection) = *camera;
     let (Some(size), Projection::Perspective(lens)) = (camera.logical_viewport_size(), projection) else { return };
     for (Mark(index), mut place, mut visibility, children) in &mut marks {
@@ -556,16 +455,11 @@ fn mark(
         let at = on_edge(view, *goal, (lens.fov / 2.0).tan(), size);
         place.translation = Val2::px(at.x, at.y);
         // How far the line to reach is stands at the top already.
-        let far = if sim.world.way_to_go().is_some() { String::new() } else { distance(goal.distance(shown.player().position)) };
+        let far = if sim.world.way_to_go().is_some() { String::new() } else { distance(goal.distance(me)) };
         if let Some(mut text) = children.get(1).and_then(|text| texts.get_mut(*text).ok()) {
             text.set_if_neq(Text(far));
         }
     }
-}
-
-/// Where to get onto a deck of the rocket at this height: the nearest side of it.
-fn deck(height: i32, from: Vec3) -> Vec3 {
-    from.with_y(0.0).normalize_or(Vec3::Z) * 118.0 + Vec3::Y * (height as f32 + 9.0)
 }
 
 /// Where on the screen a place is, or the nearest to that along its edge.

@@ -1,0 +1,169 @@
+//! Quick strikes and heavy ones: what makes a duel of blades about which strike it is, and not about how many.
+//!
+//! A click is a quick strike. A blade that is up catches it, that costs the blade nothing, and whoever struck has no
+//! guard for a moment. Held down, the same button gathers a heavy strike. It goes through a guard and breaks it. But it
+//! is slow, it can be seen from far off, and whoever gathers one has no guard either: a quick strike ends it, and so
+//! does a dash of their own.
+//!
+//! So a quick strike beats a heavy one, a heavy one beats a guard, and a guard beats a quick one. A sweep is a quick strike.
+//!
+//! All of it is behind `heavy_on` in the [`Tuning`]. With that at 0 every strike is a quick one, and a guard is worn down
+//! by catching them.
+
+use crate::blade::{Blade, Strike};
+use crate::math::{Fp, mul, ticks};
+use crate::mech::{Buttons, Input, Mech};
+use crate::tuning::Tuning;
+use crate::world::{EventKind, World};
+
+/// What only counts where there are heavy strikes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Weight {
+    /// Whether the strike is a heavy one.
+    pub heavy: bool,
+    /// Whether the button came up since the strike began. A quick one it is then, or a heavy one that goes as soon as it can.
+    pub(crate) loose: bool,
+    /// Ticks that a heavy strike has been held for since it was ready to go.
+    pub(crate) held: u16,
+    /// Ticks for which the mech has no guard and can't strike, because its own strike was caught.
+    pub bare: u16,
+    /// A strike that was asked for a little too early, and the ticks for which that still counts.
+    pub(crate) early: Option<(Strike, u16)>,
+}
+
+impl Tuning {
+    /// Whether strikes can be heavy.
+    pub fn weighs_strikes(&self) -> bool {
+        self.heavy_on > 0
+    }
+}
+
+impl Blade {
+    /// Whether it gathers a heavy strike and hasn't let go of it: it has no guard now.
+    pub fn gathers(&self) -> bool {
+        self.weight.heavy && self.windup > 0
+    }
+
+    /// Whether nothing is in the way of a strike at it, because of what became of its own or of its guard.
+    pub fn is_bare(&self) -> bool {
+        self.broken() || self.weight.bare > 0
+    }
+
+    /// How far a heavy strike has been gathered, from 0 to 1, if it is one. It waits at 1 for as long as it is held.
+    pub fn gathered(&self, tuning: &Tuning) -> Option<Fp> {
+        let left = self.windup.saturating_sub(ticks(tuning.heavy_fuse).max(1));
+        self.gathers().then(|| Fp::ONE - Fp::from_num(left) / i32::from(ticks(tuning.heavy_windup).max(1)))
+    }
+
+    /// Whether a heavy strike is on its way out, and nothing holds it back now.
+    pub fn lets_go(&self, tuning: &Tuning) -> bool {
+        self.gathers() && self.windup < ticks(tuning.heavy_fuse).max(1)
+    }
+}
+
+impl Mech {
+    /// The numbers of a mech that gathers a heavy strike: it goes on, but not as fast.
+    pub(crate) fn weighed_down(&self, own: &Tuning) -> Option<Tuning> {
+        let share = own.heavy_pace / 100;
+        let slower = |speed: Fp| mul(speed, share);
+        self.blade.gathers().then(|| Tuning {
+            walk_speed: slower(own.walk_speed),
+            boost_speed: slower(own.boost_speed),
+            climb_speed: slower(own.climb_speed),
+            ..*own
+        })
+    }
+}
+
+impl World {
+    /// Turns heavy strikes on or off, in the middle of a fight too.
+    pub fn set_heavy(&mut self, on: bool) {
+        self.tuning.heavy_on = if on { Fp::ONE } else { Fp::ZERO };
+        for mech in &mut self.mechs {
+            mech.blade.end_strike();
+            mech.blade.weight = Weight::default();
+        }
+    }
+
+    /// Remembers a strike that is asked for before the blade is ready, so that one click is enough.
+    pub(crate) fn ask_early(&mut self, index: usize, wants: Option<Strike>) -> Option<Strike> {
+        let own = &self.rigs[index].body;
+        if !own.weighs_strikes() {
+            return wants;
+        }
+        let blade = &mut self.mechs[index].blade;
+        if blade.strike.is_some() {
+            blade.weight.early = None;
+            return None;
+        }
+        let kept = blade.weight.early.take().filter(|(_, left)| *left > 1).map(|(strike, left)| (strike, left - 1));
+        let early = wants.map(|strike| (strike, ticks(own.heavy_early).max(1))).or(kept);
+        if blade.wait > 0 || blade.weight.bare > 0 {
+            blade.weight.early = early;
+            return None;
+        }
+        early.map(|(strike, _)| strike)
+    }
+
+    /// One tick of a strike's wind-up, if it is gathered or about to be. Says whether that was all for this tick.
+    pub(crate) fn gather(&mut self, index: usize, input: Input) -> bool {
+        let own = self.rigs[index].body;
+        let blade = &mut self.mechs[index].blade;
+        if !own.weighs_strikes() || blade.strike != Some(Strike::Lunge) {
+            return false;
+        }
+        blade.weight.loose |= !input.buttons.has(Buttons::RIGHT_HAND);
+        let fuse = ticks(own.heavy_fuse).max(1);
+        if !blade.weight.heavy {
+            if blade.windup > 1 || blade.weight.loose {
+                return false;
+            }
+            (blade.weight.heavy, blade.weight.held) = (true, 0);
+            blade.windup = fuse + ticks(own.heavy_windup);
+            self.tell(index, EventKind::Gathers);
+            return true;
+        }
+        // A dash gets it out of this as out of anything.
+        let dashes = |event: &crate::Event| event.mech == index && matches!(event.kind, EventKind::QuickBoost { .. });
+        if self.events.iter().any(dashes) {
+            blade.end_strike();
+            blade.wait = ticks(own.heavy_off);
+            return true;
+        }
+        if blade.windup > fuse {
+            blade.windup -= 1;
+        } else if blade.windup == fuse && !blade.weight.loose && blade.weight.held < ticks(own.heavy_hold) {
+            blade.weight.held += 1;
+        } else {
+            if blade.windup == fuse {
+                self.tell(index, EventKind::LetsGo);
+            }
+            return false;
+        }
+        // Whoever is near enough by the time it goes is whom it goes for.
+        let target = self.prey(index, own.lunge_reach);
+        self.mechs[index].blade.target = target.map(|target| target as u8);
+        true
+    }
+
+    /// The share of a strike's damage that is left against this one.
+    pub(crate) fn eased(&self, victim: usize) -> Fp {
+        let out = self.tuning.weighs_strikes() && self.mechs.get(victim).is_some_and(|mech| mech.blade.lit());
+        if out { self.tuning.heavy_duel / 100 } else { Fp::ONE }
+    }
+
+    /// For how many ticks a bot holds the button down for a heavy strike: until it is ready, at least.
+    pub(crate) fn hold_for_heavy(&self, me: usize) -> u16 {
+        let own = self.tuning_of(me);
+        ticks(own.lunge_windup) + ticks(own.heavy_windup) + 3
+    }
+
+    /// Whether an enemy near enough for a lunge gathers a heavy strike: a quick one would end it.
+    pub fn gathers_at(&self, me: usize) -> bool {
+        let (here, side, reach) = (&self.mechs[me], self.side(me), self.tuning.lunge_reach);
+        self.mechs.iter().enumerate().any(|(index, mech)| {
+            let near = || (mech.position - here.position).length() < reach;
+            mech.blade.gathers() && mech.alive() && self.side(index) != side && near()
+        })
+    }
+}

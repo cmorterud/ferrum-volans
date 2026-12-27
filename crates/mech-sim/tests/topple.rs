@@ -186,7 +186,7 @@ fn a_blade_goes_all_along_a_tower_and_what_is_over_the_cut_comes_down() {
             if runs && along >= 0 && along <= (to - from).length() {
                 ran += 1;
                 let gap = world.mechs[0].position.x - block.max.x;
-                assert!((gap - 16).abs() <= 2, "a blade reaches it from {gap} m");
+                assert!((gap - fp_int(16)).abs() <= 2, "a blade reaches it from {gap} m");
                 assert_eq!(world.wear(TOWER).footing, Footing::Stands);
             }
             step(&mut world, Buttons::default());

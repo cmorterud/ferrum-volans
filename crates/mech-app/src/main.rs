@@ -150,6 +150,8 @@ pub struct Options {
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
+    /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
+    pub heavy: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
     /// Starts in grey blocks, without loading the art.
@@ -177,7 +179,7 @@ fn usage() -> String {
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]"
@@ -229,6 +231,7 @@ impl Options {
                 "--hews" => options.hews = true,
                 "--grab" => options.grab = true,
                 "--topples" => options.topples = true,
+                "--heavy" => options.heavy = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
                     let target = args.next().and_then(|name| mech_sim::Target::named(&name));

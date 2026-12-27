@@ -107,7 +107,7 @@ pub enum Breath {
 
 /// Ticks from the heart's end until the front of its blast is on its way out of the ship, how far out it begins,
 /// how far it gets in a tick, and how far in all.
-const FRONT: (u32, Fp, Fp, Fp) = (100, fp_int(900), fp_int(44), fp_int(9_500));
+const FRONT: (u32, Fp, Fp, Fp) = (100, fp_int(1_200), fp_int(50), fp_int(10_500));
 
 impl World {
     /// The blast that the last great shot sets off: its middle, the ticks since then, and how far out the wall of
@@ -449,7 +449,7 @@ fn chunk(index: u32, ticks: u32) -> Chunk {
     let side = if index.is_multiple_of(2) { Fp::ONE } else { Fp::NEG_ONE };
     let out = |out: Fp| mul(out, side);
     let from = Vec3Fp::new(out(spread(211, 900, 300)), spread(97, 500, 900), fp_int(-700));
-    let z = fp_int(-1_500 - 142 * index as i32);
+    let z = fp_int(-1_500 - 150 * index as i32);
     let to = Vec3Fp::new(out(spread(277, 620, gravamen::HEAD.0 + 70)), spread(173, 1_100, 560), z);
     // They sway, so that a gap between two of them is not there for ever.
     let (cos, sin) = cos_sin((ticks * 90 + index * 9_000) as u16);

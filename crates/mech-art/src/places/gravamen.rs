@@ -67,21 +67,21 @@ pub(super) const SWALLOWED: f32 = 1.75;
 /// all of it.
 pub(super) const BLAST: Shape = Shape {
     balls: &[
-        swells([0.0, 30.0, -500.0], [0.0, 20.0, -110.0], 0.05, 1_350.0),
-        swells([-700.0, 130.0, 90.0], [-90.0, 30.0, -30.0], 0.3, 1_440.0),
-        swells([750.0, -90.0, 210.0], [100.0, -12.0, -40.0], 0.42, 1_380.0),
-        swells([130.0, 640.0, 270.0], [15.0, 100.0, -15.0], 0.52, 1_350.0),
-        swells([-180.0, -600.0, 390.0], [-20.0, -75.0, -20.0], 0.6, 1_300.0),
-        swells([-500.0, -200.0, -960.0], [-60.0, -30.0, -120.0], 0.7, 960.0),
-        swells([540.0, 260.0, -990.0], [66.0, 45.0, -114.0], 0.78, 990.0),
-        swells([0.0, 0.0, 1_500.0], [0.0, 15.0, 45.0], 0.6, 1_750.0),
-        swells([0.0, 60.0, 2_900.0], [0.0, 30.0, 90.0], 0.75, 1_750.0),
-        swells([-60.0, 0.0, 4_300.0], [0.0, 30.0, 120.0], 0.9, 1_700.0),
-        swells([-930.0, 930.0, 750.0], [-105.0, 135.0, 0.0], 1.3, 1_230.0),
-        swells([1_020.0, 780.0, 1_050.0], [126.0, 114.0, 15.0], 1.5, 1_320.0),
+        swells([0.0, 40.0, -667.0], [0.0, 27.0, -147.0], 0.05, 1800.0),
+        swells([-933.0, 173.0, 120.0], [-120.0, 40.0, -40.0], 0.3, 1920.0),
+        swells([1000.0, -120.0, 280.0], [133.0, -16.0, -53.0], 0.42, 1840.0),
+        swells([173.0, 853.0, 360.0], [20.0, 133.0, -20.0], 0.52, 1800.0),
+        swells([-240.0, -800.0, 520.0], [-27.0, -100.0, -27.0], 0.6, 1730.0),
+        swells([-667.0, -267.0, -1280.0], [-80.0, -40.0, -160.0], 0.7, 1280.0),
+        swells([720.0, 347.0, -1320.0], [88.0, 60.0, -152.0], 0.78, 1320.0),
+        swells([0.0, 0.0, 2000.0], [0.0, 20.0, 60.0], 0.6, 2330.0),
+        swells([0.0, 80.0, 3867.0], [0.0, 40.0, 120.0], 0.75, 2330.0),
+        swells([-80.0, 0.0, 5733.0], [0.0, 40.0, 160.0], 0.9, 2270.0),
+        swells([-1240.0, 1240.0, 1000.0], [-140.0, 180.0, 0.0], 1.3, 1640.0),
+        swells([1360.0, 1040.0, 1400.0], [168.0, 152.0, 20.0], 1.5, 1760.0),
     ],
     cools: 0.1,
-    grows: 45.0,
+    grows: 60.0,
     front_tears: (2.75, 1.5),
     tears: (6.0, 17.0),
 };
@@ -114,7 +114,7 @@ impl Descent {
         if self.gone.is_empty() {
             return 0.0;
         }
-        smooth((350.0 - self.height) / 270.0) * (1.0 - smooth(self.saved))
+        smooth((390.0 - self.height) / 230.0) * (1.0 - smooth(self.saved))
     }
 
     /// Nothing of the ship's head is left to see.
@@ -290,8 +290,8 @@ struct Falling {
 /// How fast sparks go by, in metres a second.
 const SPEED: f32 = 1_900.0;
 /// How high the ship's axis is, and how far ahead its face, as in crates/mech-sim/src/places/gravamen.rs.
-pub const LEVEL: f32 = 1_900.0;
-const FACE: f32 = -7_400.0;
+pub const LEVEL: f32 = 2_200.0;
+const FACE: f32 = -7_800.0;
 
 pub(crate) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<DescentMaterial>::default(), MaterialPlugin::<PlasmaMaterial>::default()))
@@ -345,11 +345,21 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         ],
         threads: clouds.clone(),
     });
+    // It goes round what falls on, and has to be seen from far ahead of that.
+    let bow = scenery.wakes.add(WakeMaterial {
+        wake: [
+            Vec4::new(4.6, 1.9, 0.6, 1.3),
+            Vec4::new(1.9, 0.3, 0.06, 420.0),
+            Vec4::new(4.0, 0.5, 0.8, 0.5),
+            Vec4::new(0.9, 0.0, 0.0, 0.0),
+        ],
+        threads: clouds.clone(),
+    });
     let mut scorch =
         |middle: Vec2, half: Vec2, reach: f32| scenery.scorches.add(ScorchMaterial::new(middle, half, reach, clouds.clone()));
     let ship = scorch(Vec2::new(0.0, LEVEL), Vec2::new(760.0, 620.0), 900.0);
     // What falls on is larger, and all of it is hot.
-    let head = scorch(Vec2::new(0.0, LEVEL), Vec2::new(1_140.0, 930.0), 2_600.0);
+    let head = scorch(Vec2::new(0.0, LEVEL), Vec2::new(1_520.0, 1_240.0), 3_400.0);
 
     let mut hoses: HashMap<(&'static str, bool), Vec<Handle<Mesh>>> = HashMap::default();
     for (index, section) in arena.sections.iter().enumerate() {
@@ -405,7 +415,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
                 Piece { whole: matches!(section.name, "brow" | "shank"), ..home },
                 Fire::Air { section: index, share },
                 Mesh3d(mesh.clone()),
-                MeshMaterial3d(air.clone()),
+                MeshMaterial3d(if home.head { bow.clone() } else { air.clone() }),
                 MeshTag::new(0),
                 section.at.with_rotation(Quat::IDENTITY),
                 Visibility::Hidden,
@@ -705,7 +715,7 @@ pub(super) fn comet() -> Mesh {
 /// Sparks that go by, once the air burns: round where the ship is, or right ahead of it. They are seen from the
 /// ship's axis.
 fn embers(before: bool) -> Mesh {
-    let (count, near, far) = if before { (2_000, 60.0, 1_600.0) } else { (5_000, 720.0, 8_000.0_f32) };
+    let (count, near, far) = if before { (2_000, 60.0, 2_100.0) } else { (5_000, 960.0, 8_600.0_f32) };
     let mut dice = Dice(83);
     let mut ribbons = Ribbons::default();
     let mut made = 0;
@@ -713,7 +723,7 @@ fn embers(before: bool) -> Mesh {
         let off = near * (dice.unit() * (far / near).ln()).exp();
         let (sin, cos) = (dice.unit() * TAU).sin_cos();
         let at = Vec3::new(cos * off, sin * off, dice.spread(12.0 * off));
-        let inside = at.x.abs() < 1_350.0 && (-960.0..1_260.0).contains(&at.y);
+        let inside = at.x.abs() < 1_800.0 && (-1_280.0..1_680.0).contains(&at.y);
         if inside != before {
             continue;
         }
@@ -884,11 +894,11 @@ mod tests {
         let balls = drawn(&BLAST, &Blast { middle: Vec3::ZERO, seconds: SWALLOWED, front: 0.0 });
         // As far as it reaches from its heart, as the simulation has it: its body, and then its tusks.
         for (x, y, z) in [
-            (970.0, 600.0, -590.0),
-            (1_120.0, 900.0, 600.0),
-            (1_120.0, 900.0, 4_000.0),
-            (820.0, 670.0, 5_400.0),
-            (700.0, 550.0, -1_500.0),
+            (1_300.0, 800.0, -790.0),
+            (1_500.0, 1_200.0, 800.0),
+            (1_500.0, 1_200.0, 4_000.0),
+            (1_100.0, 900.0, 5_500.0),
+            (940.0, 740.0, -2_000.0),
         ] {
             for (one, other) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
                 let corner = Vec3::new(x * one, y * other, z);

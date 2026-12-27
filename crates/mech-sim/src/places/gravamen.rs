@@ -3,7 +3,7 @@
 //!
 //! Two hulls lie side by side with an open nave between them, and the two main engines at their stern are what
 //! drives it down. At their bow a yoke reaches out to both sides, with four more engines that only steer. In front of
-//! the yoke is its head: seven kilometres of armor round a reactor, which falls on alone when all the rest has
+//! the yoke is its head: nearly eight kilometres of armor round a reactor, which falls on alone when all the rest has
 //! broken away. The only way to that reactor is a shaft in the middle of the head's face. The ship stands still here
 //! and the planet comes nearer, toward -z and below.
 //!
@@ -18,9 +18,9 @@ use crate::space::Space;
 
 /// How far play goes to each side of the middle, and up.
 const HALF: i32 = 14_000;
-const CEILING: i32 = 3_800;
+const CEILING: i32 = 4_400;
 /// The height of the ship's axis.
-pub(crate) const LEVEL: i32 = 1_900;
+pub(crate) const LEVEL: i32 = 2_200;
 
 // Each kind of section's blocks, seen from its own middle. art/blender/gravamen.py reads them from here, and
 // dresses them as one model with the name in the comment. The outside of a hull is toward +x.
@@ -280,9 +280,9 @@ const YOKE: i32 = -800;
 const INNER: i32 = 820;
 const OUTER: i32 = 1_400;
 /// Where the head ends, and the shaft to the reactor begins.
-pub(crate) const FACE: i32 = -7_400;
+pub(crate) const FACE: i32 = -7_800;
 /// How large the head is beside its models, in halves. It is what everything else on the ship is measured by.
-const LARGE: i32 = 3;
+const LARGE: i32 = 4;
 
 /// The goals by their place in the list: the way through the ship while it breaks up, and the one that begins when the
 /// yoke goes and only the head falls on.
@@ -334,16 +334,14 @@ pub(crate) const SECTIONS: &[Section] = &[
     engine(-INNER),
     engine(INNER),
     engine(OUTER),
-    half("hilt", HILT, false, -2_000, 150),
-    half("hilt", HILT, true, -2_000, 172),
-    half("shank", SHANK, false, -3_200, 140),
-    half("shank", SHANK, true, -3_200, 152),
-    half("shank", SHANK, false, -4_400, 126),
-    half("shank", SHANK, true, -4_400, 112),
-    half("shank", SHANK, false, -5_600, 104),
-    half("shank", SHANK, true, -5_600, 92),
-    half("brow", BROW, false, -6_800, 58),
-    half("brow", BROW, true, -6_800, 72),
+    half("hilt", HILT, false, -2_200, 150),
+    half("hilt", HILT, true, -2_200, 172),
+    half("shank", SHANK, false, -3_800, 134),
+    half("shank", SHANK, true, -3_800, 142),
+    half("shank", SHANK, false, -5_400, 112),
+    half("shank", SHANK, true, -5_400, 96),
+    half("brow", BROW, false, -7_000, 58),
+    half("brow", BROW, true, -7_000, 72),
     tusk(470, 370, 40),
     tusk(-470, 370, 66),
     tusk(470, -370, 84),
@@ -382,12 +380,12 @@ pub(crate) const WAY: [Vec3Fp; 6] = [
 ];
 
 /// The foot of the reactor, at the bottom of its shaft.
-pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, LEVEL - 110, FACE + 600);
+pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, LEVEL - 110, FACE + 800);
 /// Where the great cannon waits: far in front of the head, and off to a side of it. From there the shaft can't be seen into
 /// yet.
-pub(crate) const CANNON: Vec3Fp = Vec3Fp::ints(1_150, LEVEL + 260, FACE - 2_700);
+pub(crate) const CANNON: Vec3Fp = Vec3Fp::ints(1_250, LEVEL + 280, FACE - 2_500);
 /// How far to each side of the middle the head reaches at its widest, and how far ahead it goes with its tusks.
-pub(crate) const HEAD: (i32, i32) = (1_275, FACE - 1_170);
+pub(crate) const HEAD: (i32, i32) = (1_700, FACE - 1_560);
 
 /// From the middle of an engine's section to its lowest point, up, and to the mouth of its nozzle, back.
 const FOOT: i32 = 90;
@@ -455,10 +453,10 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
     let mut on = |section: i32, kind, x: i32, y: i32, z: i32, yaw| {
         put(kind, x * LARGE / 2, y * LARGE / 2, section + z * LARGE / 2, yaw);
     };
-    on(-2_000, Scythe, 620, 200, 240, BACK);
-    on(-2_000, Needle, -620, 300, 240, BACK);
-    on(-2_000, Rake, 190, 660, 160, BACK);
-    for (section, side) in [(-3_200, 1), (-4_400, -1), (-5_600, 1)] {
+    on(-2_200, Scythe, 620, 200, 240, BACK);
+    on(-2_200, Needle, -620, 300, 240, BACK);
+    on(-2_200, Rake, 190, 660, 160, BACK);
+    for (section, side) in [(-3_800, 1), (-5_400, -1)] {
         // What is on top on one side of it, and on the other.
         let (high, low) = if side > 0 { (330, 380) } else { (380, 330) };
         on(section, Needle, side * 810, high, 200, BACK);
@@ -466,11 +464,11 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp, u16)> {
         on(section, Needle, 430, 810, 200, BACK);
         on(section, Rake, -430, 600, 300, BACK);
     }
-    on(-6_800, Needle, 690, 260, 200, BACK);
-    on(-6_800, Needle, -690, 300, 200, BACK);
+    on(-7_000, Needle, 690, 260, 200, BACK);
+    on(-7_000, Needle, -690, 300, 200, BACK);
     // Round its face, looking at whoever is in front of it.
-    on(-6_800, Scythe, 300, 590, -180, AHEAD);
-    on(-6_800, Scythe, -300, 500, -360, AHEAD);
+    on(-7_000, Scythe, 300, 590, -180, AHEAD);
+    on(-7_000, Scythe, -300, 500, -360, AHEAD);
     for side in [-1, 1] {
         on(FACE, Rake, side * 260, 260, -30, AHEAD);
         on(FACE, Needle, side * 470, 480, -580, AHEAD);

@@ -40,7 +40,7 @@ const GOALS: &[Goal] = &[
     },
     Goal {
         objective: Objective::Destroy(FixtureKind::Drive),
-        order: "HIT AN ENGINE WHEN ITS FIRE STOPS",
+        order: "BREAK ITS TWO ENGINES",
         falls: Some((90, |tuning| tuning.fall_time)),
         gap: Some(130),
         lands: true,

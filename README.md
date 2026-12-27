@@ -470,7 +470,7 @@ the last goal, or start over.
   by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. Then
   the ship comes apart, and the only way out is through it: the hull tears open on both sides, burning pieces cross your way, and
   fire rolls up behind you. At the bow somebody waits who leaves once half of their armor is gone. The ship's head falls on
-  alone, seven kilometres of armor with the reactor inside. Overtake it on the
+  alone, nearly eight kilometres of armor with the reactor inside. Overtake it on the
   afterburner: a great cannon waits far ahead of it and off to a side, the same one whatever your mech carries. The only way to the reactor is a shaft
   in the middle of the head's face, and the head comes after you. Hold the afterburner, or a dash backwards: with the cannon in
   hand your engines swing round and burn astern, which stays ahead of it and costs nothing. Meanwhile you steer to all

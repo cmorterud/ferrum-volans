@@ -134,8 +134,11 @@ fn moment(world: &World) -> Option<Shot> {
             Some(Shot { name: "it tears open", lasts: 4.6, blends: [0.0, 0.9], plays: Plays::HandsOff, view: Box::new(view) })
         }
         _ if world.has_great_shot() => {
-            let view =
-                move |scenery: &Scenery, since: f32| fills_the_sky(scenery.shown.player().position + Vec3::Y * MIDDLE, since);
+            let heart = vec3(world.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart)?.muzzle());
+            let view = move |scenery: &Scenery, since: f32| {
+                let me = scenery.shown.player().position + Vec3::Y * MIDDLE;
+                fills_the_sky(me, heart, since)
+            };
             Some(Shot { name: "face to face", lasts: 5.4, blends: [0.6, 1.2], plays: Plays::HandsOff, view: Box::new(view) })
         }
         _ => None,
@@ -153,23 +156,25 @@ fn comes_in(me: Vec3, since: f32) -> Frame {
     Frame { eye, at, lens: 58.0 - 8.0 * down, shakes: 0.1 + 0.15 * down }
 }
 
-/// From inside the hall, back at the stern: the second engine goes, a whole side of the ship is torn off, and the fire
-/// comes in.
+/// From inside the hall, back at the stern: the second engine goes, a whole side of the ship is torn off, and blasts run
+/// along the walls toward the eye.
 fn tears_open(me: Vec3, since: f32) -> Frame {
     let along = smooth(since / 4.6);
-    let eye = Vec3::new(-70.0, LEVEL - 40.0, 3_560.0 - 260.0 * along);
-    let at = Vec3::new(30.0 + 260.0 * along, LEVEL + 40.0 * along, 4_700.0).lerp(me, 0.15);
-    Frame { eye, at, lens: 66.0, shakes: 0.35 + 0.4 * along }
+    let eye = Vec3::new(-78.0, LEVEL - 120.0 + 60.0 * along, 4_075.0);
+    let at = Vec3::new(150.0 * along, LEVEL - 40.0, 5_000.0).lerp(me, 0.2);
+    Frame { eye, at, lens: 72.0, shakes: 0.4 + 0.45 * along }
 }
 
-/// Round the mech from behind, until the head of the ship is all there is to see over its shoulders.
-fn fills_the_sky(me: Vec3, since: f32) -> Frame {
-    let round = smooth((since - 0.2) / 3.6);
-    let turn = Quat::from_rotation_y(PI * (0.15 + 0.85 * round));
-    // Close, and low, so that what is behind it looks as large as it is.
-    let eye = me + turn * Vec3::new(0.0, -5.0 - 6.0 * round, 30.0 + 16.0 * round);
-    let at = me + Vec3::new(0.0, 6.0 + 14.0 * round, 0.0) + Vec3::Z * 60.0 * round;
-    Frame { eye, at, lens: 56.0 + 12.0 * round, shakes: 0.12 + 0.2 * round }
+/// Round the mech, until it stands small in front of the ship's head, which is all else there is to see. `heart` is the
+/// middle of that.
+fn fills_the_sky(me: Vec3, heart: Vec3, since: f32) -> Frame {
+    let round = smooth(since / 3.4);
+    let away = (me - heart).normalize_or(Vec3::NEG_Z);
+    let turn = Quat::from_rotation_y(PI * 0.8 * (1.0 - round));
+    // Far off and through a long lens, so that what is behind it looks as large as it is.
+    let eye = me + turn * away * (34.0 + 66.0 * round) - Vec3::Y * 9.0 * round;
+    let at = me.lerp(me - away * 700.0, round);
+    Frame { eye, at, lens: 58.0 - 20.0 * round, shakes: 0.12 + 0.2 * round }
 }
 
 fn height(now: &Now) -> Said {

@@ -21,7 +21,7 @@ use std::f32::consts::PI;
 const LAST_BLASTS: usize = 34;
 const LAST_SECONDS: f32 = 1.5;
 /// How far the shaft in its face is open in front of the heart, in metres.
-const SHAFT: f32 = 600.0;
+const SHAFT: f32 = 800.0;
 /// Seconds after that until the air no longer burns.
 const CLEARS_IN: f32 = 6.0;
 /// How fast the air goes by that rubs on a mech, in metres a second. It is far less than the ship's fall, so that
@@ -266,7 +266,7 @@ impl Breakup {
     /// The heart goes in one blast that comes out of its shaft, and then others break out of the hull on all sides
     /// until the great one has swallowed it.
     fn last_blasts(&mut self, heart: Vec3, now: f32) {
-        self.blasts.push(Blast { at: heart, size: 780.0, when: now });
+        self.blasts.push(Blast { at: heart, size: 1_000.0, when: now });
         for step in 1..=4 {
             let far = SHAFT * step as f32 / 3.0;
             let blast = Blast { at: heart - Vec3::Z * far, size: 270.0 + 60.0 * step as f32, when: now + 0.05 * step as f32 };
@@ -276,9 +276,9 @@ impl Breakup {
             let after = LAST_SECONDS * index as f32 / LAST_BLASTS as f32;
             let dice = &mut self.dice;
             // On the skin of the hull, further and further back.
-            let round = dice.ball().with_z(0.0).normalize_or(Vec3::Y) * Vec3::new(1_080.0, 660.0, 0.0);
+            let round = dice.ball().with_z(0.0).normalize_or(Vec3::Y) * Vec3::new(1_440.0, 880.0, 0.0);
             let at = heart + round + Vec3::Z * (dice.range(-750.0, 0.0) + 2_600.0 * after);
-            self.blasts.push(Blast { at, size: dice.range(180.0, 390.0), when: now + after });
+            self.blasts.push(Blast { at, size: dice.range(240.0, 500.0), when: now + after });
         }
     }
 }
@@ -302,6 +302,14 @@ fn blow_up(time: Res<Time>, sim: Res<Sim>, shown: Res<Shown>, mut breakup: ResMu
     let from = shown.player().position.z;
     let Breakup { blasts, dice, next, .. } = &mut *breakup;
     *next = now + dice.range(0.07, 0.24);
+    if sim.world.spared {
+        // The player only watches from inside. They run along the walls from the stern toward the eye.
+        let since =
+            (sim.world.tick - sim.world.mission.as_ref().map_or(0, |mission| mission.since)) as f32 / TICKS_PER_SECOND as f32;
+        let at = Vec3::new(if dice.unit() < 0.5 { -WALLS } else { WALLS }, LEVEL + dice.spread(HIGH), 5_050.0 - 190.0 * since);
+        blasts.push(Blast { at, size: dice.range(34.0, 80.0), when: now });
+        return;
+    }
     let side = if dice.unit() < 0.5 { -1.0 } else { 1.0 };
     let at = Vec3::new(side * WALLS, LEVEL + dice.spread(HIGH), from - dice.range(AHEAD.0, AHEAD.1));
     if (HALL.0..HALL.1).contains(&at.z) {
@@ -365,7 +373,9 @@ fn rub(
     mut owed: Local<f32>,
 ) {
     /// How many a second come off the mech and off all the tusks, once all of the air burns.
-    const SPARKS: (f32, f32) = (150.0, 90.0);
+    const SPARKS: (f32, f32) = (190.0, 90.0);
+    /// And how many flames off the mech.
+    const FLAMES: f32 = 70.0;
     let burn = descent.burn();
     if burn < 0.05 || look.shown != Style::Art {
         return;
@@ -397,18 +407,40 @@ fn rub(
             fx.puff(puff);
         }
         let flicker = 0.85 + 0.15 * (now * 37.0).sin();
-        fx.glow(at - wind * 5.0, 15.0, Vec3::new(1.5, 0.45, 0.1) * 0.12 * burn * burn * flicker);
+        fx.glow(at - wind * 6.0, 17.0, Vec3::new(1.5, 0.45, 0.1) * 0.3 * burn * flicker);
+        // Tongues of flame that tear off its edges.
+        for _ in 0..count(FLAMES, dice) {
+            let off = dice.ball().normalize_or(Vec3::Y) * Vec3::new(5.5, 8.5, 4.0);
+            let puff = Puff {
+                kind: Kind::Fire,
+                life: dice.range(0.12, 0.3),
+                at: at + off,
+                velocity: vec3(going) + wind * dice.range(60.0, 150.0) + dice.ball() * 9.0,
+                size: Vec2::new(dice.range(1.2, 2.2), dice.range(2.4, 4.6)),
+                color: Vec3::splat(1.1) * burn,
+                hide: 0.25,
+                ..spark(at, Vec3::ZERO, 0.0, 0.0, dice)
+            };
+            fx.puff(puff);
+        }
     }
     if descent.blast.is_some() {
         return;
+    }
+    // It glows round all of its head, which hides the middle of that from whoever is ahead of it.
+    if sim.world.mission.as_ref().is_some_and(|mission| mission.goal > BREAKS_UP + 1) {
+        let at = Vec3::new(0.0, LEVEL, -6_600.0);
+        let flicker = 0.93 + 0.07 * (now * 13.0).sin();
+        fx.glow(at, 4_300.0, Vec3::new(1.5, 0.42, 0.09) * 0.75 * burn * flicker);
+        fx.glow(at, 2_500.0, Vec3::new(3.2, 1.3, 0.4) * 0.6 * burn * burn * flicker);
     }
     let tusks = sim.world.standing_sections().filter(|(_, section, whole)| *whole && section.name == "tusk");
     for (index, (_, section, _)) in tusks.enumerate() {
         let front = section.solids().map(|solid| solid.min.z).min().unwrap_or(section.at.z);
         let tip = vec3(section.at).with_z(front.to_num());
         let flicker = 0.88 + 0.12 * (now * 29.0 + index as f32 * 2.0).sin();
-        fx.glow(tip, 315.0, Vec3::new(2.6, 1.0, 0.28) * burn * flicker);
-        fx.glow(tip, 105.0, Vec3::new(5.0, 3.4, 1.9) * burn * burn * flicker);
+        fx.glow(tip, 420.0, Vec3::new(2.6, 1.0, 0.28) * burn * flicker);
+        fx.glow(tip, 140.0, Vec3::new(5.0, 3.4, 1.9) * burn * burn * flicker);
         for _ in 0..count(SPARKS.1 / 4.0, dice) {
             let out = dice.ball().with_z(0.0) * 105.0;
             let velocity = out * 1.6 + Vec3::Z * dice.range(500.0, 1_100.0);

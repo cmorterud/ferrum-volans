@@ -1,71 +1,166 @@
-//! The light mechs of a battle: a hull on two short legs, with one weapon. There are many of them,
-//! so each is six small meshes that all of its kind share, and the graphics card draws every hull of
-//! a side in one go. All of them together have fewer triangles than one arm of a full mech.
+//! The light mechs of a battle: a hull on two legs, with one weapon and no head. There are many of them, so all of a
+//! kind share the meshes of their few pieces, and the graphics card draws each piece of a side in one go.
 //!
-//! They look the same in the plain and the detailed look.
+//! The simulation only says where each is and where it aims. How it walks, reels from a hit and goes down is worked
+//! out here, and nothing of that changes a fight. The plain look has the same mechs in blocks (blocks.rs), without
+//! the falls.
+
+mod blocks;
+mod falls;
 
 use crate::Draw;
+use crate::art;
+use crate::combat::Combat;
+use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::rehearse::once;
-use crate::sim::{Fight, Happened, Shown, Sim, Team};
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::PrimitiveTopology;
+use crate::sever::Severed;
+use crate::sim::{Happened, Shown, Sim, Team, vec3};
+use bevy::ecs::system::SystemParam;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
-use mech_art::surfaces::{LIONFISH, Livery, RIVAL};
-use mech_sim::{EventKind, TroopKind};
-use std::f32::consts::TAU;
+use falls::{Around, Blow, Cue, Fall};
+use mech_art::fx::{Burns, Dice, Fx, Kind, Puff, draw};
+use mech_art::light_mechs::{Models, tag};
+use mech_art::loose::{Loose, Thing};
+use mech_art::models::Workshop;
+use mech_art::surfaces::{LIONFISH, RIVAL};
+use mech_sim::{EventKind, TICKS_PER_SECOND, Troop, TroopKind};
+use std::f32::consts::{PI, TAU};
 
-/// The hip joints' height and how far they are apart, hip to knee, and knee to sole.
-const HIPS: Vec2 = Vec2::new(1.5, 5.4);
-const THIGH: f32 = 2.5;
-const SHIN: f32 = 2.9;
-/// Metres that a pair of steps covers at full speed.
+/// The joints of a mech that stands straight, with its feet at the origin. They are those of light_mechs.py.
+const HIPS: Vec3 = Vec3::new(0.0, 5.4, 0.0);
+/// How far a hip is to the side.
+const HIP: f32 = 1.5;
+const LANCE: Vec3 = Vec3::new(2.4, 6.4, -0.2);
+const SHIELD: Vec3 = Vec3::new(-2.2, 7.2, -0.3);
+const FAN: Vec3 = Vec3::new(0.0, 7.9, 1.5);
+/// Hip to knee, knee to ankle, and the ankle's height.
+const THIGH: f32 = 2.7;
+const SHIN: f32 = 1.95;
+const ANKLE: f32 = 0.75;
+/// From the lance's joint to its end, where the simulation lets its shots begin.
+const REACH: f32 = 5.8;
+/// Meters that a pair of steps covers at full speed.
 const PACE: f32 = 15.0;
+/// Seconds that one takes to get up.
+const WAKES: f32 = 1.6;
 
-/// A piece of a light mech, and which of them it belongs to.
+/// Where each piece is in a list of them. A leg's two are left and right.
+mod slot {
+    pub const HULL: usize = 0;
+    pub const GUN: usize = 1;
+    pub const SHIELD: usize = 2;
+    pub const THIGHS: usize = 3;
+    pub const SHINS: usize = 5;
+    pub const FEET: usize = 7;
+}
+const PIECES: usize = 9;
+
+/// A piece of a light mech, and which of them it belongs to. Whatever casts its shadow is one more.
 #[derive(Component)]
-pub struct Piece(usize, Part);
+pub struct Piece {
+    of: usize,
+    slot: usize,
+    /// What glows on the hull.
+    pub lit: bool,
+}
 
 impl Piece {
     pub fn of(&self) -> usize {
-        self.0
+        self.of
     }
 
-    pub fn part(&self) -> Part {
-        self.1
+    /// Whether it is this piece's shadow, or the other way round.
+    pub fn is_like(&self, other: &Self) -> bool {
+        (self.of, self.slot, self.lit) == (other.of, other.slot, other.lit)
+    }
+
+    /// Whether it hangs from that one.
+    pub fn hangs_from(&self, other: &Self) -> bool {
+        let from = match self.slot {
+            _ if self.lit => slot::HULL,
+            slot::HULL => return false,
+            slot::GUN | slot::SHIELD => slot::HULL,
+            leg if leg < slot::SHINS => slot::HULL,
+            leg => leg - 2,
+        };
+        self.of == other.of && !other.lit && other.slot == from
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Part {
-    Hull,
-    /// What glows on the hull.
-    Lamps,
-    /// -1 is left, 1 is right.
-    Thigh(f32),
-    Shin(f32),
+/// Who is parked, for a mission that has light mechs standing about: one entry for each, in the order of
+/// [`mech_sim::Battle::troops`]. Such a one crouches with its weapon down and its eyes dark. Once its entry is false it
+/// gets up and its eyes come on. This is only how they look: the mission's own rules keep them still.
+#[derive(Resource, Default)]
+pub struct Asleep(pub Vec<bool>);
+
+/// What all of a kind have in common.
+struct Build {
+    kind: TroopKind,
+    /// The box round each piece, by its least and its greatest corner. A rocketeer has no shield.
+    boxes: [Option<(Vec3, Vec3)>; PIECES],
 }
 
-/// The meshes and paints of one side.
-struct Kind {
-    hulls: [Handle<Mesh>; 2],
-    lamps: Handle<Mesh>,
-    thigh: Handle<Mesh>,
-    shin: Handle<Mesh>,
-    glow: Handle<StandardMaterial>,
+/// One thing to draw for each mech of a kind.
+#[derive(Clone)]
+struct Drawn {
+    slot: usize,
+    lit: bool,
+    mesh: Handle<Mesh>,
+    shadow: Option<Handle<Mesh>>,
+}
+
+/// What a look draws them with.
+struct Kit {
+    builds: [Build; 2],
+    /// By their sides, and then by their kinds.
+    drawn: [[Vec<Drawn>; 2]; 2],
 }
 
 #[derive(Resource)]
-pub struct Kinds {
-    sides: [Kind; 2],
+pub struct Kits {
+    blocks: Kit,
     metal: Handle<StandardMaterial>,
+    /// What each side's eyes glow with.
+    glow: [Handle<StandardMaterial>; 2],
 }
+
+/// The detailed look's, once its models are loaded.
+#[derive(Resource)]
+pub struct Detailed {
+    kit: Kit,
+    models: Models,
+}
+
+fn index(kind: TroopKind) -> usize {
+    usize::from(kind == TroopKind::Rocketeer)
+}
+
+const KINDS: [TroopKind; 2] = [TroopKind::Lancer, TroopKind::Rocketeer];
 
 /// How each is held, carried from frame to frame.
 #[derive(Resource, Default)]
-struct Gaits(Vec<Gait>);
+pub struct Gaits {
+    all: Vec<Gait>,
+    /// What falls did in this frame.
+    cues: Vec<Cue>,
+    /// How many of the first of those are from the moment itself, for which the simulation's event has its own sound.
+    known: usize,
+    /// What there is to hear of that, for `sound.rs`: where, how loud, and whether it is a blast.
+    pub heard: Vec<(Vec3, f32, bool)>,
+}
 
-#[derive(Clone, Copy, Default)]
+impl Gaits {
+    /// The end of a lancer's lance as it is drawn.
+    pub fn lance_end(&self, troop: usize) -> Option<Vec3> {
+        let stance = self.all.get(troop)?.stance?;
+        Some(stance.0[slot::GUN].transform_point(Vec3::NEG_Z * REACH))
+    }
+}
+
+#[derive(Default)]
 struct Gait {
     /// How far it is through a pair of steps, in radians.
     stride: f32,
@@ -73,93 +168,129 @@ struct Gait {
     hips: f32,
     /// 0 stands and 1 runs.
     pace: f32,
-    /// How far its last shot, or a hit, still throws it back.
+    /// How far its last shot still throws its weapon back.
     kick: f32,
     /// How far it is down on its knees: it lands hard, and braces to fire.
     squat: f32,
+    /// How far its rockets are turned at whom they are for.
+    trained: f32,
+    /// 1 has nothing under its feet.
+    air: f32,
     /// How far it tips forward and to its right as it flies through open space, in radians.
     tip: Vec2,
-    /// How far it is tipped back to aim, in radians.
+    /// How far its lance points up, in radians.
     nod: f32,
+    /// How far a hit makes it lean, in radians, as its hull sees it: x right and y back. And how fast that grows.
+    lean: Vec2,
+    reel: Vec2,
+    /// How far its feet have followed, in meters.
+    catch: Vec2,
+    /// How far they still have to go.
+    late: f32,
+    flash: f32,
+    /// 1 is parked.
+    asleep: f32,
+    /// What it was hit by last in this frame.
+    blow: Option<Blow>,
+    fall: Option<Fall>,
+    stance: Option<Stance>,
 }
 
-pub fn plugin(app: &mut App) {
-    app.init_resource::<Gaits>().add_systems(Startup, build).add_systems(Update, (muster, pose).chain().in_set(Draw::Mech));
-}
-
-fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mut side = |paint: &Livery, team: Team| {
-        let lamp = crate::combat::side(team).hot * 1.4;
-        Kind {
-            hulls: [TroopKind::Lancer, TroopKind::Rocketeer].map(|kind| meshes.add(hull(kind, paint).mesh())),
-            lamps: meshes.add(lamps().mesh()),
-            thigh: meshes.add(thigh(paint).mesh()),
-            shin: meshes.add(shin(paint).mesh()),
-            glow: materials.add(StandardMaterial {
-                base_color: LinearRgba::rgb(lamp.x, lamp.y, lamp.z).into(),
-                unlit: true,
-                ..default()
-            }),
-        }
-    };
-    // In the colors of the full mechs they follow.
-    let sides = [side(&LIONFISH, Team::Friend), side(&RIVAL, Team::Foe)];
-    let metal = StandardMaterial { perceptual_roughness: 0.52, metallic: 0.35, ..default() };
-    commands.insert_resource(Kinds { sides, metal: materials.add(metal) });
-}
-
-/// Has them made ready to be drawn while an arena loads, for a battle there later or for a mission in which they come late.
-pub fn rehearse(mut commands: Commands, kinds: Res<Kinds>) {
-    let [kind, _] = &kinds.sides;
-    once(&mut commands, kind.hulls[0].clone(), kinds.metal.clone());
-    once(&mut commands, kind.lamps.clone(), kind.glow.clone());
-}
-
-/// Puts as many together as the match has, and takes away those of the last one.
-fn muster(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    kinds: Res<Kinds>,
-    mut gaits: ResMut<Gaits>,
-    old: Query<Entity, With<Piece>>,
-    mut fought: Local<Option<Fight>>,
-) {
-    if *fought == Some(sim.fight()) {
-        return;
-    }
-    *fought = Some(sim.fight());
-    old.iter().for_each(|old| commands.entity(old).despawn());
-    gaits.0.clear();
-    for (index, troop) in sim.light().iter().enumerate() {
-        // Not all in step.
-        gaits.0.push(Gait { stride: index as f32 * 2.4, ..default() });
-        let kind = &kinds.sides[usize::from(troop.side)];
-        let mut piece = |part: Part, mesh: &Handle<Mesh>, paint: &Handle<StandardMaterial>| {
-            commands.spawn((Piece(index, part), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Visibility::Hidden));
-        };
-        piece(Part::Hull, &kind.hulls[usize::from(troop.kind == TroopKind::Rocketeer)], &kinds.metal);
-        piece(Part::Lamps, &kind.lamps, &kind.glow);
-        for side in [-1.0, 1.0] {
-            piece(Part::Thigh(side), &kind.thigh, &kinds.metal);
-            piece(Part::Shin(side), &kind.shin, &kinds.metal);
-        }
-    }
-}
-
-/// Where the pieces of one go in this frame.
+/// How a mech is held, seen from between its feet: x right, y up, and it faces -z.
 #[derive(Clone, Copy)]
-struct Stance {
+struct Pose {
+    /// Its joint is at the hips.
     hull: Transform,
-    /// Each leg from the hip and from the knee.
-    legs: [[Transform; 2]; 2],
+    /// Left and right.
+    ankles: [Vec3; 2],
+    toes: [Quat; 2],
+    /// The way its knees bend.
+    knees: Vec3,
+    /// Which way its weapon points, and how far it has slid back.
+    gun: Quat,
+    slide: f32,
+}
+
+/// Where the pieces of one are in the world.
+#[derive(Clone, Copy)]
+struct Stance([Transform; PIECES]);
+
+impl Pose {
+    fn toward(&self, other: &Self, share: f32) -> Self {
+        Self {
+            hull: Transform {
+                translation: self.hull.translation.lerp(other.hull.translation, share),
+                rotation: self.hull.rotation.slerp(other.hull.rotation, share),
+                scale: Vec3::ONE,
+            },
+            ankles: [0, 1].map(|leg| self.ankles[leg].lerp(other.ankles[leg], share)),
+            toes: [0, 1].map(|leg| self.toes[leg].slerp(other.toes[leg], share)),
+            knees: self.knees.lerp(other.knees, share).normalize_or(Vec3::NEG_Z),
+            gun: self.gun.slerp(other.gun, share),
+            slide: self.slide.lerp(other.slide, share),
+        }
+    }
+
+    fn at(&self, frame: Transform, build: &Build) -> Stance {
+        let hull = frame * self.hull;
+        let on_hull = |joint: Vec3| hull.transform_point(joint - HIPS);
+        let gun = frame.rotation * self.gun;
+        let lancer = build.kind == TroopKind::Lancer;
+        let mut places = [hull; PIECES];
+        places[slot::GUN] = Transform {
+            translation: on_hull(if lancer { LANCE } else { FAN }) + gun * Vec3::Z * self.slide,
+            rotation: gun,
+            scale: Vec3::ONE,
+        };
+        places[slot::SHIELD].translation = on_hull(SHIELD);
+        for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let hip = hull.transform_point(Vec3::X * HIP * side);
+            let (thigh, shin, foot) = limb(hip, frame.transform_point(self.ankles[leg]), frame.rotation * self.knees);
+            places[slot::THIGHS + leg] = thigh;
+            places[slot::SHINS + leg] = shin;
+            places[slot::FEET + leg] =
+                Transform { translation: foot, rotation: frame.rotation * self.toes[leg], scale: Vec3::ONE };
+        }
+        Stance(places)
+    }
+}
+
+/// The thigh and the shin that reach from a hip to an ankle, and where the ankle is then: it may be too far away.
+fn limb(hip: Vec3, ankle: Vec3, knees: Vec3) -> (Transform, Transform, Vec3) {
+    let way = (ankle - hip).normalize_or(Vec3::NEG_Y);
+    let long = hip.distance(ankle).clamp(1.5, THIGH + SHIN - 0.02);
+    let ahead = (knees - way * knees.dot(way)).normalize_or(way.any_orthonormal_vector());
+    let along = (THIGH * THIGH + long * long - SHIN * SHIN) / (2.0 * long);
+    let out = (THIGH * THIGH - along * along).max(0.0).sqrt();
+    let (knee, end) = (hip + way * along + ahead * out, hip + way * long);
+    let bone = |from: Vec3, to: Vec3| {
+        let up = (from - to).normalize_or(Vec3::Y);
+        let back = (-ahead - up * up.dot(-ahead)).normalize_or(Vec3::Z);
+        Transform::from_translation(from).with_rotation(Quat::from_mat3(&Mat3::from_cols(up.cross(back), up, back)))
+    };
+    (bone(hip, knee), bone(knee, end), end)
+}
+
+/// What a mech does in a frame, as far as that shows.
+struct Doing {
+    /// Its velocity as its hull sees it: x right and z back.
+    going: Vec3,
+    top: f32,
+    grounded: bool,
+    winding: bool,
+    /// How far its target is up, in radians.
+    nod: f32,
+    in_space: bool,
+    parked: bool,
 }
 
 impl Gait {
-    /// Moves it on to this frame. `going` is its velocity as its hull sees it: x right and z back.
-    fn step(&mut self, going: Vec3, top: f32, grounded: bool, winding: bool, seconds: f32) {
+    /// Moves it on to this frame.
+    fn step(&mut self, doing: &Doing, seconds: f32) {
         let ease = |rate: f32| 1.0 - (-rate * seconds).exp();
+        let going = doing.going;
         let speed = going.xz().length();
-        let pace = if grounded { (speed / top.max(1.0)).min(1.2) } else { 0.0 };
+        let pace = if doing.grounded { (speed / doing.top.max(1.0)).min(1.2) } else { 0.0 };
         self.pace += (pace - self.pace) * ease(8.0);
         // Its legs turn toward where it goes, or away from there and walk backward.
         let back = going.z > speed * 0.35;
@@ -168,335 +299,506 @@ impl Gait {
         self.hips += (hips - self.hips) * ease(7.0);
         let long = PACE * (0.45 + 0.55 * self.pace.min(1.0));
         self.stride = (self.stride + if back { -1.0 } else { 1.0 } * speed * seconds / long * TAU).rem_euclid(TAU);
-        self.kick *= (-7.0 * seconds).exp();
-        let squat = if !grounded {
-            0.25
-        } else if winding {
-            0.75
-        } else {
-            0.0
-        };
+        self.kick *= (-6.0 * seconds).exp();
+        self.flash *= (-11.0 * seconds).exp();
+        let squat = if doing.winding { 0.75 } else { 0.0 };
         self.squat += (squat - self.squat) * ease(9.0);
+        self.air += (if doing.grounded { 0.0 } else { 1.0 } - self.air) * ease(10.0);
+        self.nod += (doing.nod - self.nod) * ease(7.0);
+        self.trained += (if doing.winding || self.kick > 0.25 { 1.0 } else { 0.0 } - self.trained) * ease(6.0);
+        let tip = if doing.in_space {
+            (Vec2::new(-going.z, going.x) / doing.top.max(1.0)).clamp_length_max(1.0) * Vec2::new(0.55, 0.4)
+        } else {
+            Vec2::ZERO
+        };
+        self.tip += (tip - self.tip) * ease(4.0);
+        // It swings back over its feet, and a step that catches it comes a moment late.
+        const STIFF: f32 = 62.0;
+        const SOFT: f32 = 6.5;
+        let seconds = seconds.min(0.05);
+        self.reel -= (self.lean * STIFF + self.reel * SOFT) * seconds;
+        self.lean = (self.lean + self.reel * seconds).clamp_length_max(0.62);
+        let behind = self.lean * 3.4 - self.catch;
+        self.late = behind.length();
+        self.catch += behind * (1.0 - (-8.0 * seconds).exp());
+        let wakes = seconds / WAKES;
+        self.asleep = if doing.parked { (self.asleep + wakes).min(1.0) } else { (self.asleep - wakes).max(0.0) };
     }
 
-    /// Tips it the way it flies. `going` is as for [`Self::step`].
-    fn fly(&mut self, going: Vec3, top: f32, seconds: f32) {
-        let tip = (Vec2::new(-going.z, going.x) / top.max(1.0)).clamp_length_max(1.0) * Vec2::new(0.55, 0.4);
-        self.tip += (tip - self.tip) * (1.0 - (-4.0 * seconds).exp());
+    /// A blow throws it off its balance. `way` is as its hull sees it.
+    fn hit(&mut self, way: Vec3, power: f32) {
+        self.reel = (self.reel + way.xz().normalize_or_zero() * (1.7 + 4.6 * power.min(1.0))).clamp_length_max(6.6);
+        self.flash = self.flash.max(0.3 + 0.5 * power.min(1.0));
     }
 
-    fn stance(&self, at: Vec3, facing: f32, grounded: bool) -> Stance {
-        let turned = Quat::from_rotation_y(facing) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
+    fn pose(&self, kind: TroopKind) -> Pose {
         let x = Quat::from_rotation_x;
-        let run = self.pace;
+        let (run, low) = (self.pace, self.asleep * self.asleep * (3.0 - 2.0 * self.asleep));
         // Two steps make a stride, so the hull rises and sinks twice in it.
-        let bob = (self.stride * 2.0).cos() * 0.28 * run - self.squat * 1.3 - 0.35 * run;
-        let sway = Quat::from_rotation_z(self.stride.sin() * 0.05 * run);
+        let bob = (self.stride * 2.0).cos() * 0.28 * run;
+        let down = 0.42 + 0.35 * run + 1.3 * self.squat + 1.0 * self.lean.length() + 1.75 * low;
+        let high = (HIPS.y - down + bob).max(2.2);
+        let lean = Vec3::new(self.lean.x, 0.0, self.lean.y);
+        let tipped = Quat::from_scaled_axis(Vec3::Y.cross(lean)) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
+        let sway = Quat::from_rotation_z(self.stride.sin() * 0.06 * run) * Quat::from_rotation_y(self.stride.sin() * 0.07 * run);
+        let lancer = kind == TroopKind::Lancer;
+        let back = if lancer { 0.1 } else { 0.2 } * self.kick;
         let hull = Transform {
-            translation: at + Vec3::Y * (HIPS.y + bob),
-            rotation: turned * sway * x(self.nod + 0.22 * self.kick - 0.14 * run),
+            translation: Vec3::Y * high + lean * 1.9,
+            rotation: tipped * sway * x(0.3 * self.nod + back - 0.15 * run - 0.2 * low),
             scale: Vec3::ONE,
         };
-        let legs = [-1.0_f32, 1.0].map(|side| {
-            let phase = self.stride + if side > 0.0 { std::f32::consts::PI } else { 0.0 };
-            // The foot goes back along the ground and forward above it.
-            let (reach, lift) = (phase.sin() * 2.5 * run, (phase.cos().max(0.0)) * 1.5 * run);
-            let hip = HIPS.y + bob;
-            let foot = if grounded { Vec2::new(reach, hip - lift) } else { Vec2::new(0.5 * side - 3.4 * self.tip.x, 4.4) };
-            let (swing, bend) = bent(foot);
-            let hips = turned * Quat::from_rotation_y(self.hips);
-            let spread = Quat::from_rotation_z(0.06 * side);
-            let joint = Transform {
-                translation: hull.translation + hull.rotation * Vec3::X * HIPS.x * side,
-                rotation: hips * spread * x(swing),
-                scale: Vec3::ONE,
-            };
-            let knee = joint.translation - joint.rotation * Vec3::Y * THIGH;
-            [joint, Transform { translation: knee, rotation: hips * spread * x(swing + bend), scale: Vec3::ONE }]
-        });
-        Stance { hull, legs }
+        let hips = Quat::from_rotation_y(self.hips);
+        let mut feet = [(Vec3::ZERO, Quat::IDENTITY); 2];
+        for (foot, side) in feet.iter_mut().zip([-1.0_f32, 1.0]) {
+            let phase = self.stride + if side > 0.0 { PI } else { 0.0 };
+            // It goes back along the ground and forward above it. Standing, one is a little ahead.
+            let ahead = -phase.sin() * 2.5 * run - side * 0.55 * (1.0 - run).max(0.0);
+            let lift = phase.cos().max(0.0) * 1.6 * run;
+            // The foot on the side that it falls to steps out to catch it.
+            let step = if self.lean.x * side >= 0.0 { 1.0 } else { 0.55 };
+            let caught = Vec3::new(self.catch.x, 0.0, self.catch.y) * step;
+            let hop = (self.late * 0.55 * (1.6 * step - 0.6)).min(1.1);
+            let wide = HIP + 0.3 - 0.2 * run + 0.35 * low;
+            let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (ANKLE + lift.max(hop));
+            let hangs = hull.translation + tipped * Vec3::new(side * 1.7, -3.7 + 0.25 * side, 0.9 + 0.5 * side);
+            let toes = hips * x(-0.3 * lift);
+            *foot = (ground.lerp(hangs, self.air), toes.slerp(tipped * x(-0.5), self.air));
+        }
+        let gun = if lancer {
+            tipped * x(self.nod + 0.05 * self.kick - 0.42 * low)
+        } else {
+            // Folded back it is out of the way, and it comes forward to fire.
+            hull.rotation * x(0.32 - 0.62 * self.trained + 0.3 * self.kick + 0.5 * low)
+        };
+        let slide = if lancer { 1.25 } else { 0.35 } * self.kick;
+        Pose { hull, ankles: feet.map(|(at, _)| at), toes: feet.map(|(_, toes)| toes), knees: hips * Vec3::NEG_Z, gun, slide }
     }
 }
 
-/// The swing at the hip and the bend at the knee that put a foot this far forward of and below the hip.
-fn bent(foot: Vec2) -> (f32, f32) {
-    let length = foot.length().clamp(1.2, THIGH + SHIN - 0.03);
-    let corner =
-        |near: f32, far: f32| ((near * near + length * length - far * far) / (2.0 * near * length)).clamp(-1.0, 1.0).acos();
-    let (hip, ankle) = (corner(THIGH, SHIN), corner(SHIN, THIGH));
-    (foot.x.atan2(foot.y) + hip, -(hip + ankle))
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Gaits>()
+        .init_resource::<Asleep>()
+        .add_systems(Startup, build)
+        .add_systems(Update, (muster, pose).chain().in_set(Draw::Mech))
+        .add_systems(
+            Update,
+            burn.in_set(Draw::Effects).after(art::flames).before(draw).before(mech_art::loose::tumble).run_if(art_shows),
+        );
 }
 
-/// How far a light mech tips its hull back, or forward for a negative one, for its gun to point at whom it is after. In radians.
-fn nod(sim: &Sim, troop: &mech_sim::Troop) -> f32 {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    // In the colors of the full mechs they follow.
+    let drawn = [&LIONFISH, &RIVAL].map(|paint| {
+        KINDS.map(|kind| {
+            let pieces = blocks::pieces(kind, paint).into_iter().map(|(slot, lit, plates)| {
+                let mesh = meshes.add(plates.mesh());
+                Drawn { slot, lit, shadow: None, mesh }
+            });
+            pieces.collect()
+        })
+    });
+    let glow = [Team::Friend, Team::Foe].map(|team| {
+        let lamp = crate::combat::side(team).hot * 1.4;
+        let base_color = LinearRgba::rgb(lamp.x, lamp.y, lamp.z).into();
+        materials.add(StandardMaterial { base_color, unlit: true, ..default() })
+    });
+    let metal = materials.add(StandardMaterial { perceptual_roughness: 0.52, metallic: 0.35, ..default() });
+    commands.insert_resource(Kits { blocks: Kit { builds: KINDS.map(blocks::build), drawn }, metal, glow });
+}
+
+/// Takes the models over once they are loaded, and has them made ready to be drawn while an arena loads: for a battle
+/// there later, or for a mission in which they come late.
+pub fn dress(
+    mut commands: Commands,
+    mut workshop: Workshop,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    kits: Res<Kits>,
+    known: Option<Res<Detailed>>,
+) {
+    if let Some(known) = known {
+        rehearse(&mut commands, &known, &kits);
+        return;
+    }
+    let models = workshop.light_mechs(&mut materials);
+    let mut builds = KINDS.map(|kind| Build { kind, boxes: [None; PIECES] });
+    let drawn = KINDS.map(|kind| {
+        let name = if kind == TroopKind::Lancer { "lancer" } else { "rocketeer" };
+        let gun = if kind == TroopKind::Lancer { "lance" } else { "fan" };
+        let [left, right] = [0, 1];
+        let all = [
+            (slot::HULL, false, format!("{name}_hull")),
+            (slot::HULL, true, format!("{name}_eyes")),
+            (slot::GUN, false, format!("{name}_{gun}")),
+            (slot::SHIELD, false, format!("{name}_shield")),
+            (slot::THIGHS + left, false, "thigh_L".into()),
+            (slot::THIGHS + right, false, "thigh_R".into()),
+            (slot::SHINS + left, false, "shin_L".into()),
+            (slot::SHINS + right, false, "shin_R".into()),
+            (slot::FEET + left, false, "foot_L".into()),
+            (slot::FEET + right, false, "foot_R".into()),
+        ];
+        let pieces = all.into_iter().filter_map(|(slot, lit, name)| {
+            let model = models.piece(&name)?;
+            if !lit {
+                builds[index(kind)].boxes[slot] = Some(model.bounds);
+            }
+            Some(Drawn { slot, lit, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
+        });
+        pieces.collect::<Vec<_>>()
+    });
+    let detailed = Detailed { kit: Kit { builds, drawn: [drawn.clone(), drawn] }, models };
+    rehearse(&mut commands, &detailed, &kits);
+    commands.insert_resource(detailed);
+}
+
+/// Their armor is drawn like that of full mechs, so only what glows needs anything of its own.
+fn rehearse(commands: &mut Commands, detailed: &Detailed, kits: &Kits) {
+    if let Some(eyes) = detailed.kit.drawn[0][0].iter().find(|drawn| drawn.lit) {
+        once(commands, eyes.mesh.clone(), kits.glow[0].clone());
+    }
+}
+
+/// What there is to put together: how many, and which.
+type Muster = (Style, Vec<(u8, TroopKind)>);
+
+/// Puts as many together as the match has, and takes away those of the last one.
+fn muster(
+    mut commands: Commands,
+    (sim, look): (Res<Sim>, Res<Look>),
+    (kits, detailed): (Res<Kits>, Option<Res<Detailed>>),
+    asleep: Res<Asleep>,
+    mut gaits: ResMut<Gaits>,
+    old: Query<Entity, With<Piece>>,
+    mut there: Local<Option<(crate::sim::Fight, Muster)>>,
+) {
+    // Not only once the art shows, for they have to be there while it is made ready.
+    let detailed = detailed.filter(|_| look.wanted == Style::Art);
+    let style = if detailed.is_some() { Style::Art } else { Style::Plain };
+    let troops = sim.light().iter().map(|troop| (troop.side, troop.kind));
+    let same = there
+        .as_ref()
+        .is_some_and(|(fight, (shown, all))| *fight == sim.fight() && *shown == style && all.iter().copied().eq(troops.clone()));
+    if same {
+        return;
+    }
+    *there = Some((sim.fight(), (style, troops.collect())));
+    old.iter().for_each(|old| commands.entity(old).despawn());
+    gaits.all.clear();
+    let kit = detailed.as_ref().map_or(&kits.blocks, |detailed| &detailed.kit);
+    for (of, troop) in sim.light().iter().enumerate() {
+        // Not all in step.
+        let parked = asleep.0.get(of).copied().unwrap_or_default();
+        gaits.all.push(Gait { stride: of as f32 * 2.4, asleep: f32::from(u8::from(parked)), ..default() });
+        let side = usize::from(troop.side).min(1);
+        for Drawn { slot, lit, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
+            let piece = || (Piece { of, slot: *slot, lit: *lit }, Visibility::Hidden);
+            let mesh = Mesh3d(mesh.clone());
+            match &detailed {
+                _ if *lit => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.glow[side].clone()), NotShadowCaster)),
+                None => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.metal.clone()))),
+                Some(detailed) => {
+                    let paint = MeshMaterial3d(detailed.models.paints[side].clone());
+                    commands.spawn((piece(), mesh, paint, MeshTag::new(0), NotShadowCaster));
+                    if let Some(shadow) = shadow {
+                        commands.spawn((piece(), detailed.models.cast(shadow.clone())));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far up a lancer's target is from its lance, in radians.
+fn nod(sim: &Sim, troop: &Troop) -> f32 {
     const MOST: f32 = 0.55;
     if troop.kind != TroopKind::Lancer {
         return 0.0;
     }
     let Some(target) = troop.target else { return 0.0 };
-    let way = crate::sim::vec3(sim.world.unit(target.into()).middle()) - crate::sim::vec3(troop.muzzle());
+    let way = vec3(sim.world.unit(target.into()).middle()) - vec3(troop.muzzle());
     way.y.atan2(way.xz().length().max(8.0)).clamp(-MOST, MOST)
 }
 
-/// The end of its lance as it is drawn, for one whose feet are at `at`.
-pub fn lance_end(sim: &Sim, troop: &mech_sim::Troop, at: Vec3) -> Vec3 {
-    let turn = Quat::from_axis_angle(crate::sim::vec3(mech_sim::mech::look(troop.yaw.wrapping_sub(0x4000), 0)), nod(sim, troop));
-    let hips = Vec3::Y * HIPS.y;
-    at + hips + turn * (crate::sim::vec3(troop.muzzle()) - crate::sim::vec3(troop.position) - hips)
+/// Whose turn it is with everything that a fall touches.
+#[derive(SystemParam)]
+struct Ground<'w> {
+    sim: Res<'w, Sim>,
+    loose: Res<'w, Loose>,
+    severed: Res<'w, Severed>,
+    asleep: Res<'w, Asleep>,
 }
 
 fn pose(
-    time: Res<Time>,
-    sim: Res<Sim>,
+    (time, look): (Res<Time>, Res<Look>),
+    ground: Ground,
     shown: Res<Shown>,
     staged: Option<Res<menu::Menu>>,
     editor: Option<Res<crate::editor::Editor>>,
+    (kits, detailed): (Res<Kits>, Option<Res<Detailed>>),
     mut happened: MessageReader<Happened>,
     mut gaits: ResMut<Gaits>,
-    mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
-    mut stances: Local<Vec<Option<Stance>>>,
+    mut pieces: Query<(&Piece, &mut Transform, &mut Visibility, Option<&mut MeshTag>)>,
 ) {
+    let (sim, seconds) = (&ground.sim, time.delta_secs());
     let first = sim.world.mechs.len();
-    let nods: Vec<f32> = sim.light().iter().map(|troop| nod(&sim, troop)).collect();
-    let gaits = &mut gaits.0;
+    let Gaits { all: gaits, cues, known, .. } = &mut *gaits;
+    cues.clear();
+    let art = look.shown == Style::Art;
+    let builds = detailed.filter(|_| look.wanted == Style::Art);
+    let builds = builds.as_ref().map_or(&kits.blocks.builds, |detailed| &detailed.kit.builds);
+    let whole: f32 = sim.world.tuning.troop_armor.to_num::<f32>().max(1.0);
+    let mut dead = Vec::new();
     for Happened(event) in happened.read() {
-        let Some(gait) = event.mech.checked_sub(first).and_then(|index| gaits.get_mut(index)) else { continue };
+        let Some(of) = event.mech.checked_sub(first).filter(|of| *of < gaits.len()) else { continue };
+        let at = shown.0.get(event.mech).copied().unwrap_or_default();
+        let from = |by: usize| {
+            let way = at.position - shown.0.get(by).map_or(at.position, |by| by.position);
+            // Whatever it does to itself comes from ahead.
+            way.with_y(0.0).try_normalize().unwrap_or(Quat::from_rotation_y(at.body_yaw) * Vec3::Z)
+        };
+        let gait = &mut gaits[of];
         match event.kind {
             EventKind::Launched { .. } => gait.kick = 1.0,
-            EventKind::Hit { .. } | EventKind::Blasted { .. } => gait.kick = gait.kick.max(0.7),
+            EventKind::Hit { damage, by, .. } | EventKind::Blasted { damage, by } => {
+                let (way, power) = (from(by), damage.to_num::<f32>() / whole);
+                gait.hit(Quat::from_rotation_y(-at.body_yaw) * way, power);
+                if gait.blow.is_none_or(|blow| blow.power < power) {
+                    gait.blow = Some(Blow { way, power });
+                }
+            }
             EventKind::Landed { speed } => gait.squat = (speed.to_num::<f32>() / 22.0).min(1.4),
+            EventKind::Destroyed { by } => dead.push((of, by, from(by))),
             _ => {}
         }
     }
+    let floor = |at: Vec3| art::floor_under(sim, at);
+    let way_out = |at: Vec3| ground.loose.way_out(at);
+    let around = Around { floor: &floor, way_out: &way_out, weightless: sim.in_space() };
+    for (of, by, way) in dead {
+        let (troop, gait, unit) = (&sim.light()[of], &mut gaits[of], first + of);
+        // The plain look has them gone at once, and what a blade went through comes apart elsewhere (sever.rs).
+        if !art || ground.severed.just_now(unit) || troop.alive() {
+            continue;
+        }
+        // Nothing hit it, so somebody ran right through it.
+        let ran = shown.0.get(by).map_or(Vec3::ZERO, |by| by.velocity) * 0.012;
+        let blow = gait.blow.unwrap_or(Blow { way: way + ran, power: 3.0 });
+        let at = shown.0[unit];
+        let frame = Transform::from_translation(at.position).with_rotation(Quat::from_rotation_y(at.body_yaw));
+        let mut dice = Dice(sim.world.tick.wrapping_mul(2_654_435_761) ^ (of as u32 * 7_919 + 1));
+        let (stands, rockets) = (troop.grounded, troop.kind == TroopKind::Rocketeer);
+        let held = (frame, gait.pose(troop.kind), &builds[index(troop.kind)]);
+        gait.fall = Some(Fall::new(blow, held, at.velocity, (stands, rockets), &around, &mut dice, cues));
+    }
+    *known = cues.len();
     // Behind the menu and in the editor there is one mech and nobody else.
     let alone = staged.zip(editor).is_some_and(|(menu, editor)| menu::on_stage(menu, editor));
-    let top: f32 = sim.world.tuning.troop_speed.to_num();
-    stances.clear();
-    stances.extend(sim.light().iter().zip(gaits).enumerate().map(|(index, (troop, gait))| {
-        let shown = shown.0.get(first + index).filter(|_| troop.alive() && !alone)?;
-        let going = Quat::from_rotation_y(-shown.body_yaw) * shown.velocity;
-        gait.nod += (nods[index] - gait.nod) * (1.0 - (-7.0 * time.delta_secs()).exp());
-        gait.step(going, top, troop.grounded, troop.gun.windup > 0, time.delta_secs());
-        if sim.in_space() {
-            gait.fly(going, sim.world.tuning.space_troop_speed.to_num(), time.delta_secs());
+    let tuning = &sim.world.tuning;
+    let top: f32 = if sim.in_space() { tuning.space_troop_speed } else { tuning.troop_speed }.to_num();
+    for (of, (troop, gait)) in sim.light().iter().zip(gaits.iter_mut()).enumerate() {
+        gait.blow = None;
+        let Some(at) = shown.0.get(first + of).filter(|_| !alone) else {
+            gait.stance = None;
+            continue;
+        };
+        let build = &builds[index(troop.kind)];
+        if !troop.alive() {
+            // After a fight is won nobody comes back, and what lies about stays.
+            let left = sim.world.battle.as_ref().is_none_or(|battle| battle.winner.is_none());
+            let left = left.then(|| f32::from(troop.down_ticks) / TICKS_PER_SECOND as f32);
+            let mut dice = Dice(sim.world.tick.wrapping_mul(7_919) ^ (of as u32 * 104_729 + 1));
+            gait.stance = gait.fall.as_mut().map(|fall| fall.step(seconds, left, build, &around, &mut dice, cues));
+            continue;
         }
-        Some(gait.stance(shown.position, shown.body_yaw, troop.grounded))
-    }));
-    for (Piece(index, part), mut transform, mut visibility) in &mut pieces {
-        let stance = stances.get(*index).copied().flatten();
+        if gait.fall.take().is_some() || gait.stance.is_none() {
+            // It comes back as good as new.
+            *gait = Gait { stride: gait.stride, asleep: gait.asleep, ..default() };
+        }
+        let doing = Doing {
+            going: Quat::from_rotation_y(-at.body_yaw) * at.velocity,
+            top,
+            grounded: troop.grounded,
+            winding: troop.gun.windup > 0,
+            nod: nod(sim, troop),
+            in_space: sim.in_space(),
+            parked: ground.asleep.0.get(of).copied().unwrap_or_default(),
+        };
+        gait.step(&doing, seconds);
+        let frame = Transform::from_translation(at.position).with_rotation(Quat::from_rotation_y(at.body_yaw));
+        gait.stance = Some(gait.pose(troop.kind).at(frame, build));
+    }
+    for (piece, mut transform, mut visibility, look) in &mut pieces {
+        let Some((gait, troop)) = gaits.get(piece.of).zip(sim.light().get(piece.of)) else { continue };
+        let stance = gait.stance.filter(|_| !piece.lit || troop.alive() && gait.sees(time.elapsed_secs()));
         visibility.set_if_neq(if stance.is_some() { Visibility::Visible } else { Visibility::Hidden });
         let Some(stance) = stance else { continue };
-        let leg = |side: f32| stance.legs[usize::from(side > 0.0)];
-        *transform = match part {
-            Part::Hull | Part::Lamps => stance.hull,
-            Part::Thigh(side) => leg(*side)[0],
-            Part::Shin(side) => leg(*side)[1],
-        };
-    }
-}
-
-/// Triangles as they are put together: flat plates with their own colors.
-#[derive(Default)]
-struct Plates {
-    at: Vec<Vec3>,
-    colors: Vec<Vec3>,
-}
-
-/// How much is cut off the edges of a block, in metres.
-const CUT: f32 = 0.16;
-
-impl Plates {
-    fn face(&mut self, corners: &[Vec3], middle: Vec3, color: Vec3) {
-        for index in 1..corners.len() - 1 {
-            let [a, mut b, mut c] = [corners[0], corners[index], corners[index + 1]];
-            let out = (b - a).cross(c - a);
-            if out.length_squared() < 1e-8 {
-                continue;
-            }
-            // Always the outside in front.
-            if out.dot((a + b + c) / 3.0 - middle) < 0.0 {
-                std::mem::swap(&mut b, &mut c);
-            }
-            self.at.extend([a, b, c]);
-            self.colors.extend([color; 3]);
+        *transform = stance.0[piece.slot];
+        if let Some(mut look) = look {
+            let harm = 1.0 - troop.armor.to_num::<f32>() / whole;
+            let now = if troop.alive() { tag(harm * 0.8, gait.flash) } else { tag(falls::CHARRED, 0.0) };
+            look.set_if_neq(now);
         }
     }
+}
 
-    /// A block with its edges cut off. Its top is `top` times as large as its foot, and moved back by `back`.
-    fn block(&mut self, middle: Vec3, size: Vec3, top: Vec2, back: f32, color: Vec3) {
-        let half = size / 2.0;
-        let cut = CUT.min(half.min_element() * 0.5);
-        // Each corner of the block becomes three, one on each of its faces.
-        let place = |corner: Vec3, along: usize| {
-            let mut at = corner * (half - cut);
-            at[along] = corner[along] * half[along];
-            let high = (at.y / half.y + 1.0) / 2.0;
-            let shrunk = Vec2::ONE.lerp(top, high);
-            middle + Vec3::new(at.x * shrunk.x, at.y, at.z * shrunk.y + back * high)
+impl Gait {
+    /// Whether its eyes are lit. They flicker as they come on.
+    fn sees(&self, now: f32) -> bool {
+        self.asleep < 0.25 || self.asleep < 0.6 && (now * 27.0).sin() > 0.35
+    }
+}
+
+/// Fire, smoke and scrap of those that go down.
+fn burn(
+    time: Res<Time>,
+    mut gaits: ResMut<Gaits>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+    mut combat: ResMut<Combat>,
+    mut dice: Local<Option<Dice>>,
+) {
+    let dice = dice.get_or_insert(Dice(77));
+    let Gaits { cues, heard, known, .. } = &mut *gaits;
+    heard.clear();
+    for (index, cue) in cues.drain(..).enumerate() {
+        let known = index < *known;
+        let now = fx.now;
+        let puff = Puff {
+            kind: Kind::Smoke,
+            born: now,
+            life: 1.0,
+            at: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            drag: 1.2,
+            size: Vec2::ONE,
+            color: Vec3::splat(0.07),
+            hide: 0.6,
+            seed: dice.unit(),
+            weight: 0.0,
         };
-        let sign = |bit: usize| if bit == 0 { -1.0 } else { 1.0 };
-        for axis in 0..3 {
-            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            let corner = |a: f32, b: f32, c: f32| {
-                let mut corner = Vec3::ZERO;
-                (corner[axis], corner[u], corner[v]) = (a, b, c);
-                corner
-            };
-            for side in [-1.0, 1.0] {
-                let around = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
-                self.face(&around.map(|(b, c)| place(corner(side, b, c), axis)), middle, color);
-                // The strip between this face and the next, along `v`.
-                for other in [-1.0, 1.0] {
-                    let (low, high) = (corner(side, other, -1.0), corner(side, other, 1.0));
-                    self.face(&[place(low, axis), place(high, axis), place(high, u), place(low, u)], middle, color * 1.12);
+        match cue {
+            Cue::Blast { at, size } => {
+                fx.explosion(at, size, dice);
+                if size > 5.0 {
+                    combat.flash(at, Vec3::new(1.0, 0.62, 0.32), 1.6e7 * size, 0.35);
+                }
+                if !known {
+                    heard.push((at, size / 9.0, true));
                 }
             }
-        }
-        for corner in 0..8 {
-            let corner = Vec3::new(sign(corner & 1), sign(corner & 2), sign(corner & 4));
-            self.face(&[0, 1, 2].map(|axis| place(corner, axis)), middle, color * 1.12);
-        }
-    }
-
-    /// A round bar along z, from its back end to its front one.
-    fn bar(&mut self, back: Vec3, front: Vec3, thick: [f32; 2], color: Vec3) {
-        const SIDES: usize = 10;
-        let ring = |at: Vec3, radius: f32| -> [Vec3; SIDES] {
-            std::array::from_fn(|side| {
-                let angle = side as f32 / SIDES as f32 * TAU;
-                at + Vec3::new(angle.cos(), angle.sin(), 0.0) * radius
-            })
-        };
-        let (a, b, middle) = (ring(back, thick[0]), ring(front, thick[1]), (back + front) / 2.0);
-        for side in 0..SIDES {
-            let next = (side + 1) % SIDES;
-            self.face(&[a[side], a[next], b[next], b[side]], middle, color);
-        }
-        self.face(&a, middle, color * 0.7);
-        self.face(&b, middle, color * 0.35);
-    }
-
-    fn mesh(self) -> Mesh {
-        let normals = self.at.as_chunks::<3>().0.iter().flat_map(|[a, b, c]| [(b - a).cross(c - a).normalize_or(Vec3::Y); 3]);
-        let normals: Vec<Vec3> = normals.collect();
-        let (low, high) = self.at.iter().fold((f32::MAX, f32::MIN), |(low, high), at| (low.min(at.y), high.max(at.y)));
-        // Darker toward the ground, where dust and shade gather.
-        let shaded = self.at.iter().zip(&self.colors).map(|(at, color)| {
-            let up = (at.y - low) / (high - low).max(0.1);
-            (*color * (0.55 + 0.45 * up)).extend(1.0)
-        });
-        let colors: Vec<Vec4> = shaded.collect();
-        // Kept for whoever cuts one in two (sever.rs).
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)
-    }
-}
-
-/// Bare metal between the plates.
-const STEEL: Vec3 = Vec3::new(0.075, 0.078, 0.084);
-const SAME: Vec2 = Vec2::ONE;
-
-/// The hull and its weapon, seen from the hips. It has no head, which tells it from a full mech from afar.
-fn hull(kind: TroopKind, paint: &Livery) -> Plates {
-    let v = Vec3::new;
-    let mut plates = Plates::default();
-    // The turning ring and the engine block.
-    plates.block(v(0.0, 0.1, 0.0), v(3.0, 1.0, 2.2), v2(0.8, 0.9), 0.0, STEEL);
-    plates.block(v(0.0, 2.0, 1.7), v(2.7, 2.3, 1.7), v2(0.85, 0.8), -0.1, STEEL);
-    // A wedge of armor, low and wide, with a brow over the lamps.
-    plates.block(v(0.0, 1.5, -0.3), v(3.9, 1.9, 3.9), v2(1.0, 0.86), 0.2, paint.armor * 1.5);
-    plates.block(v(0.0, 3.2, 0.1), v(3.9, 1.5, 3.4), v2(0.62, 0.55), 0.5, paint.armor * 1.5);
-    plates.block(v(0.0, 2.72, -1.75), v(3.0, 0.36, 0.9), v2(0.92, 0.7), 0.1, paint.accent);
-    plates.block(v(0.0, 0.75, -2.1), v(2.2, 1.0, 0.7), v2(1.1, 0.6), 0.15, paint.bone);
-    // Fins that let the heat out.
-    for fin in [-0.8, 0.0, 0.8] {
-        plates.block(v(fin, 3.1, 2.0), v(0.28, 1.5, 1.3), v2(1.0, 0.6), 0.2, STEEL * 1.6);
-    }
-    // The shoulder on the left carries a plate, for want of an arm.
-    plates.block(v(-2.35, 2.0, 0.1), v(1.0, 1.4, 1.6), SAME, 0.0, STEEL);
-    plates.block(v(-3.0, 1.5, -0.3), v(0.5, 3.6, 3.0), v2(1.0, 0.7), 0.15, paint.armor * 1.5);
-    plates.block(v(-3.16, 2.2, -0.3), v(0.34, 0.7, 2.2), v2(1.0, 0.9), 0.05, paint.accent);
-    match kind {
-        TroopKind::Lancer => {
-            // The simulation has the end of it 6 m ahead of the feet.
-            plates.block(v(2.3, 1.9, 0.2), v(1.0, 1.3, 1.6), SAME, 0.0, STEEL);
-            plates.block(v(2.5, 1.0, 0.6), v(1.2, 1.5, 3.6), v2(0.8, 0.9), 0.0, paint.armor * 1.5);
-            plates.block(v(2.5, 1.85, -0.1), v(0.5, 0.4, 2.2), SAME, 0.0, paint.accent);
-            plates.bar(v(2.4, 1.0, -1.0), v(2.4, 1.0, -4.0), [0.5, 0.42], STEEL * 1.4);
-            plates.bar(v(2.4, 1.0, -4.0), v(2.4, 1.0, -5.8), [0.34, 0.3], STEEL * 1.9);
-            plates.block(v(2.4, 1.0, -5.1), v(1.1, 0.8, 0.8), SAME, 0.0, paint.bone);
-        }
-        TroopKind::Rocketeer => {
-            plates.block(v(2.35, 2.0, 0.1), v(1.0, 1.4, 1.6), SAME, 0.0, STEEL);
-            plates.block(v(2.9, 1.6, -0.2), v(0.5, 2.6, 2.4), v2(1.0, 0.7), 0.15, paint.armor * 1.5);
-            // A rack over the hull, tilted up by its shape.
-            plates.block(v(0.0, 4.4, 1.0), v(2.0, 0.9, 1.6), SAME, 0.0, STEEL);
-            plates.block(v(0.0, 5.7, 0.6), v(4.3, 1.8, 2.9), v2(1.0, 0.9), 0.35, paint.armor * 1.5);
-            plates.block(v(0.0, 6.75, 0.95), v(4.4, 0.34, 2.4), SAME, 0.0, paint.accent);
-            for tube in [-1.5, -0.5, 0.5, 1.5] {
-                plates.bar(v(tube, 5.65, 0.0), v(tube, 5.65, -1.12), [0.42, 0.42], paint.bone);
+            Cue::Shards { at, velocity, count } => {
+                for _ in 0..count {
+                    let away = (dice.ball() + Vec3::Y * 0.5) * dice.range(12.0, 34.0) + velocity;
+                    loose.throw(Thing::Shard, at + dice.ball() * 2.5, away, dice.range(0.6, 1.5), true, now);
+                }
+            }
+            Cue::Smoke { at, velocity, size } => fx.puff(Puff {
+                at: at + dice.ball() * 0.4,
+                velocity: velocity + dice.ball() * 1.5,
+                life: dice.range(0.9, 1.7),
+                size: Vec2::new(size * 0.5, size * dice.range(1.3, 1.9)),
+                ..puff
+            }),
+            Cue::Fire { at, size } => fx.puff(Puff {
+                kind: Kind::Fire,
+                at: at + dice.ball() * 0.9,
+                velocity: Vec3::Y * dice.range(3.0, 7.0),
+                life: dice.range(0.3, 0.55),
+                size: Vec2::new(size * 0.6, size * 1.2),
+                color: Vec3::ONE,
+                hide: 0.9,
+                ..puff
+            }),
+            Cue::Jet { at, along } => {
+                fx.flame(at, along, 1.15, 1.5, 0.4, time.elapsed_secs(), Burns::default());
+                fx.glow(at, 7.0, Vec3::new(3.2, 1.5, 0.5));
+            }
+            Cue::Thud { at, hard } => {
+                for step in 0..7 {
+                    let round = Quat::from_rotation_y(step as f32 / 7.0 * TAU + dice.unit()) * Vec3::X;
+                    fx.puff(Puff {
+                        at: at + round * 1.5 + Vec3::Y * 0.6,
+                        velocity: round * dice.range(9.0, 20.0) * (0.5 + hard) + Vec3::Y * 1.5,
+                        drag: 2.6,
+                        life: dice.range(0.7, 1.2),
+                        size: Vec2::new(1.2, dice.range(3.0, 4.6)),
+                        color: Vec3::splat(0.3),
+                        hide: 0.3 * (0.6 + hard),
+                        seed: dice.unit(),
+                        ..puff
+                    });
+                }
+                heard.push((at, hard, false));
             }
         }
     }
-    plates
-}
-
-fn lamps() -> Plates {
-    let mut plates = Plates::default();
-    plates.block(Vec3::new(0.0, 2.35, -1.98), Vec3::new(2.3, 0.26, 0.5), SAME, 0.0, Vec3::ONE);
-    plates.block(Vec3::new(0.0, 1.9, 2.55), Vec3::new(1.7, 0.3, 0.2), SAME, 0.0, Vec3::splat(0.6));
-    plates
-}
-
-fn thigh(paint: &Livery) -> Plates {
-    let v = Vec3::new;
-    let mut plates = Plates::default();
-    plates.block(v(0.0, -0.1, 0.0), v(1.3, 1.3, 1.5), SAME, 0.0, STEEL);
-    plates.block(v(0.0, -1.35, -0.1), v(1.3, 2.4, 1.7), v2(1.15, 1.1), 0.0, paint.armor * 1.5);
-    plates
-}
-
-fn shin(paint: &Livery) -> Plates {
-    let v = Vec3::new;
-    let mut plates = Plates::default();
-    plates.block(v(0.0, 0.0, 0.0), v(1.1, 1.1, 1.2), SAME, 0.0, STEEL);
-    plates.block(v(0.0, -1.1, 0.0), v(1.2, 2.2, 1.4), v2(1.25, 1.2), -0.1, paint.armor * 1.5);
-    plates.block(v(0.0, -0.1, -0.85), v(1.1, 1.0, 0.5), v2(0.8, 1.0), 0.0, paint.bone);
-    plates.block(v(0.0, -2.6, -0.3), v(1.9, 0.6, 3.3), v2(0.7, 0.72), 0.2, STEEL * 1.5);
-    plates
-}
-
-const fn v2(x: f32, z: f32) -> Vec2 {
-    Vec2::new(x, z)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn walking(going: Vec3) -> Doing {
+        Doing { going, top: 34.0, grounded: true, winding: false, nod: 0.0, in_space: false, parked: false }
+    }
+
+    fn soles(stance: &Stance) -> [f32; 2] {
+        [0, 1].map(|leg| stance.0[slot::FEET + leg].transform_point(Vec3::NEG_Y * ANKLE).y)
+    }
+
     #[test]
-    fn a_light_mech_is_a_small_share_of_a_full_one() {
-        let triangles = |plates: Plates| plates.at.len() / 3;
-        for kind in [TroopKind::Lancer, TroopKind::Rocketeer] {
-            let all = triangles(hull(kind, &RIVAL)) + triangles(lamps());
-            let all = all + 2 * (triangles(thigh(&RIVAL)) + triangles(shin(&RIVAL)));
-            assert!((600..2_000).contains(&all), "{all} triangles");
+    fn its_feet_stay_on_the_ground_as_it_walks_stands_and_fires() {
+        for kind in KINDS {
+            let (mut gait, build) = (Gait::default(), blocks::build(kind));
+            for tick in 0..400 {
+                let going = if tick < 200 { Vec3::new(8.0, 0.0, -30.0) } else { Vec3::ZERO };
+                gait.step(&Doing { winding: tick > 300, ..walking(going) }, 1.0 / 60.0);
+                let feet = soles(&gait.pose(kind).at(Transform::from_rotation(Quat::from_rotation_y(0.7)), &build));
+                assert!(feet[0].min(feet[1]).abs() < 0.35, "{feet:?} at {tick}");
+                assert!(feet[0].max(feet[1]) < 2.2, "{feet:?} at {tick}");
+            }
         }
     }
 
     #[test]
-    fn its_feet_stay_on_the_ground_as_it_walks_and_stands() {
-        let sole = |stance: &Stance, leg: usize| stance.legs[leg][1].transform_point(Vec3::NEG_Y * SHIN).y;
+    fn a_hit_throws_it_back_and_it_catches_itself() {
+        let build = blocks::build(TroopKind::Lancer);
+        let farthest = |power: f32| {
+            let mut gait = Gait::default();
+            gait.hit(Vec3::Z, power);
+            let mut most = 0.0_f32;
+            for tick in 0..120 {
+                gait.step(&walking(Vec3::ZERO), 1.0 / 60.0);
+                let stance = gait.pose(TroopKind::Lancer).at(Transform::default(), &build);
+                let feet = soles(&stance);
+                assert!(feet[0].min(feet[1]).abs() < 0.5 && feet[0].max(feet[1]) < 1.8, "{feet:?} at {tick}");
+                most = most.max(stance.0[slot::HULL].translation.z);
+            }
+            assert!(gait.lean.length() < 0.03, "it still leans by {} two seconds later", gait.lean);
+            most
+        };
+        let (light, heavy) = (farthest(0.3), farthest(0.95));
+        assert!(light > 0.35 && heavy > light * 1.4 && heavy < 2.0, "{light} and {heavy} m");
+    }
+
+    #[test]
+    fn whoever_is_parked_gets_up_in_time() {
+        let mut gait = Gait { asleep: 1.0, ..default() };
+        let height = |gait: &Gait| gait.pose(TroopKind::Lancer).hull.translation.y;
+        let low = height(&gait);
+        (0..100).for_each(|_| gait.step(&walking(Vec3::ZERO), 1.0 / 60.0));
+        assert!(height(&gait) > low + 1.4, "{low} and {} m", height(&gait));
+        assert!(gait.sees(0.0));
+    }
+
+    #[test]
+    fn the_lance_ends_where_the_simulation_fires_it() {
+        let build = blocks::build(TroopKind::Lancer);
         let mut gait = Gait::default();
-        for tick in 0..400 {
-            let going = if tick < 200 { Vec3::new(8.0, 0.0, -30.0) } else { Vec3::ZERO };
-            gait.step(going, 34.0, true, tick > 300, 1.0 / 60.0);
-            let stance = gait.stance(Vec3::ZERO, 0.7, true);
-            let feet = [sole(&stance, 0), sole(&stance, 1)];
-            assert!(feet[0].min(feet[1]).abs() < 0.35, "{feet:?} at {tick}");
-            assert!(feet[0].max(feet[1]) < 2.2, "{feet:?} at {tick}");
-        }
+        (0..60).for_each(|_| gait.step(&walking(Vec3::ZERO), 1.0 / 60.0));
+        let stance = gait.pose(TroopKind::Lancer).at(Transform::default(), &build);
+        let end = stance.0[slot::GUN].transform_point(Vec3::NEG_Z * REACH);
+        assert!(end.distance(Vec3::new(2.4, 6.4, -6.0)) < 0.8, "{end}");
     }
 }

@@ -9,6 +9,7 @@ use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hewn::Hewn;
 use crate::hud::small;
+use crate::light::Gaits;
 use crate::menu::Menu;
 use crate::sim::{Happened, PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
@@ -114,7 +115,7 @@ fn play(
     mut menu: ResMut<Menu>,
     (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     (options, flight): (Res<Options>, Res<Flight>),
-    mut hewn: ResMut<Hewn>,
+    (mut hewn, light): (ResMut<Hewn>, Res<Gaits>),
 ) {
     let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);
@@ -150,10 +151,17 @@ fn play(
         speakers.play(Play::here(sound));
     }
     cues.into_iter().for_each(|cue| speakers.play(Play::here(cue)));
-    for (at, level) in landed {
+    let off = |at: Vec3| {
         let off = at - camera.translation;
-        let off = [camera.right(), camera.up(), camera.back()].map(|way| off.dot(*way));
-        speakers.play(Play::at(mech_sound::Sound::Crash, off).level(level).pitch(0.75));
+        [camera.right(), camera.up(), camera.back()].map(|way| off.dot(*way))
+    };
+    for (at, level) in landed {
+        speakers.play(Play::at(mech_sound::Sound::Crash, off(at)).level(level).pitch(0.75));
+    }
+    // The moment that a light mech is destroyed is heard already. This is what comes of it later.
+    for &(at, level, blast) in &light.heard {
+        let (sound, pitch) = if blast { (mech_sound::Sound::BigBlast, 0.95) } else { (mech_sound::Sound::Crash, 0.9) };
+        speakers.play(Play::at(sound, off(at)).level(level).pitch(pitch));
     }
     director.pass(&sim.world, &ears, time.delta_secs()).into_iter().for_each(|play| speakers.play(play));
     // A gate is heard before it goes over.

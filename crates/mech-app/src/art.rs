@@ -245,7 +245,7 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
-    commands.run_system_cached(light::rehearse);
+    commands.run_system_cached(light::dress);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
     (0..CREW).for_each(|mech| recruit(&mut commands, root, &mut scenery.workshop, Made::of(&designs, sim.fight(), mech), mech));

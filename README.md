@@ -417,6 +417,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - **Light mechs** walk, never dash, and have one weapon and thin armor. Most have a lance: it glows for a good half
   second, and then fires a bolt that hurts. Every third squad has a rack of four rockets instead. They come on in squads of five,
   spread out in an arc, and take turns to fire, so a crowd of them is a rhythm to dodge and not a wall.
+- **How they go down** depends on how hard they were hit: they topple and burn until they blow up, come apart at once, or
+  their thrusters carry them off in a corkscrew. A hit that doesn't destroy one makes it reel. All of this is only for show.
 - A laser bolt goes on through the light mechs it destroys, a missile barrage shares itself out over a crowd, and an
   afterburner launch goes straight through them.
 - Shots pass through friends, and blasts spare them.

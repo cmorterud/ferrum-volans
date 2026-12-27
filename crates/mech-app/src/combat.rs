@@ -1416,7 +1416,7 @@ pub(crate) fn draw(
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
     (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
-    lanes: Res<Lanes>,
+    (lanes, gaits): (Res<Lanes>, Res<light::Gaits>),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
@@ -1645,7 +1645,7 @@ pub(crate) fn draw(
             // Its lance fills for as long as there is to get out of the way.
             let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = light::lance_end(&sim, troop, at);
+            let end = gaits.lance_end(index).unwrap_or(at + Vec3::Y * 6.4);
             glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
             glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
         }

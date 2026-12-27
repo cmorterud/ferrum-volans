@@ -22,7 +22,7 @@ use mech_art::{
     loose::{Loose, Thing},
     places::karman::{Fall, WIND, flame},
 };
-use mech_sim::{Ace, Act, Choice, FALLS, GUNS_GO, HOLDS, OPENS, Plunge, THROWN_APART, TICKS_PER_SECOND, TURNS, World};
+use mech_sim::{Ace, Act, Choice, GUNS_GO, HOLDS, OPENS, Plunge, THROWN_APART, TICKS_PER_SECOND, TURNS, World};
 use std::f32::consts::TAU;
 
 /// The middle of play, and of a mech over its feet.
@@ -46,6 +46,9 @@ const LANDS: f32 = 21.0;
 const LEAVES: f32 = 13.0;
 /// How long it takes until the sun is up.
 const SUNRISE: f32 = 11.0;
+
+/// How much of the picture's height each of the two bars takes, in percent.
+const BARS: f32 = 10.5;
 
 const PALE: Color = Color::srgb(0.88, 0.92, 0.96);
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
@@ -78,6 +81,10 @@ struct Held(usize);
 
 #[derive(Component)]
 struct Answers;
+
+/// One of the two black bars that say that this is only to be watched, as in `cinema.rs`.
+#[derive(Component)]
+struct Bar;
 
 /// The ring round the rival: gold while they stand open, and closing in when it is about one strike.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -517,6 +524,10 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     };
     let middle = || TextLayout::justify(Justify::Center);
     commands.spawn((Words, whole, Visibility::Hidden)).with_children(|all| {
+        for (top, bottom) in [(px(0), Val::Auto), (Val::Auto, px(0))] {
+            let bar = Node { position_type: PositionType::Absolute, top, bottom, width: percent(100), height: percent(0), ..default() };
+            all.spawn((Bar, bar, BackgroundColor(Color::BLACK)));
+        }
         all.spawn(across(74.0)).with_children(|column| {
             column.spawn((Line::Name, Text::default(), large(58.0), TextColor(PALE)));
             column.spawn((Line::Says, Text::default(), large(27.0), TextColor(PALE)));
@@ -586,7 +597,8 @@ fn say(
     mut all: Single<&mut Visibility, (With<Words>, Without<Answers>)>,
     mut answers: Single<&mut Visibility, (With<Answers>, Without<Words>)>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
-    mut bars: Query<(&Held, &mut Node)>,
+    mut bars: Query<(&Held, &mut Node), Without<Bar>>,
+    mut black: Query<&mut Node, With<Bar>>,
 ) {
     let plunge = sim.world.plunge().filter(|_| sim.player().alive());
     all.set_if_neq(if plunge.is_some() { Visibility::Inherited } else { Visibility::Hidden });
@@ -596,6 +608,16 @@ fn say(
     let key = |act: bindings::Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
     let ace = sim.world.duel_with().and_then(|(rival, _)| sim.world.rival(rival)).map(|rival| billing(rival.ace));
     let named = if plunge.act == Act::Opens { over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER + 0.3, TO_PLAYER + 0.8, t)) } else { 0.0 };
+    let watched = match plunge.act {
+        Act::Opens => 1.0 - over(-HOME, 0.0, t - OPENS as f32 / TICKS_PER_SECOND as f32),
+        Act::Turns => over(0.0, 0.5, t) * (1.0 - over(-HOME, 0.0, t - TURNS as f32 / TICKS_PER_SECOND as f32)),
+        Act::Pass => over(0.0, 0.4, t) * (1.0 - over(1.6, 2.2, t)),
+        Act::Falls => over(1.5, 2.5, t),
+        Act::Order | Act::Done => 1.0,
+        Act::Guns | Act::Blades => 0.0,
+    };
+    let high = percent(BARS * watched);
+    black.iter_mut().filter(|bar| bar.height != high).for_each(|mut bar| bar.height = high);
     let asks = plunge.act == Act::Order;
     answers.set_if_neq(if asks { Visibility::Inherited } else { Visibility::Hidden });
     let ended = sim.world.answered().map(|(choice, ticks)| told(choice, (ticks as f32 + part) / TICKS_PER_SECOND as f32));
@@ -670,15 +692,11 @@ fn ring(
     }
 }
 
-/// How it ends, in seconds after the last blow, for whoever films it.
-#[cfg(test)]
-const LAST_BLOW_TO_ORDER: f32 = FALLS as f32 / TICKS_PER_SECOND as f32;
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sim::Fight;
-    use mech_sim::{MissionKind, Pilot, Place};
+    use mech_sim::{FALLS, MissionKind, Pilot, Place};
 
     /// From its start to its end as somebody who plays well flies it.
     fn follow(seed: u32, mut see: impl FnMut(&Sim)) -> Sim {
@@ -735,7 +753,7 @@ mod tests {
             }
             assert_eq!(said.len(), 4, "{said:?}");
         }
-        assert!(LAST_BLOW_TO_ORDER > 5.0, "there has to be time to see that it is over");
+        const { assert!(FALLS > 5 * TICKS_PER_SECOND as u32, "there has to be time to see that it is over") };
     }
 
     /// Which scripted run to have pictures of: when each act begins, and how it ends.

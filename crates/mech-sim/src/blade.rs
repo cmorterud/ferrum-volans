@@ -789,6 +789,22 @@ impl World {
         self.nearest_foe(index).is_some_and(|far| far <= own.sweep_reach) || steps()
     }
 
+    /// Whom a lunge would reach that is asked for now, if everybody goes on as they do. Being near enough isn't all: whoever flees
+    /// or crosses fast is gone before the blade is there.
+    pub fn lunge_connects(&self, index: usize) -> Option<usize> {
+        // There are none before the first tick.
+        let own = &self.rigs.get(index)?.body;
+        let target = self.prey(index, own.lunge_reach)?;
+        let (mech, unit) = (&self.mechs[index], self.unit(target));
+        let gathers = if mech.blade.lunging() { Fp::ZERO } else { own.lunge_windup };
+        let from = mech.middle() + mech.velocity.scaled(gathers);
+        let to = unit.middle() + unit.velocity.scaled(gathers);
+        // As far as it gets in all that time, and the blade beyond it.
+        let gap = to + unit.velocity.scaled(own.lunge_time) - from;
+        let gets = mul(own.lunge_speed, own.lunge_time) + LUNGE_CUTS + unit.size.radius;
+        (gap.length() <= gets && self.in_sight(from, to)).then_some(target)
+    }
+
     /// How far off the nearest enemy is that this mech could see.
     pub fn nearest_foe(&self, index: usize) -> Option<Fp> {
         let (middle, side) = (self.mechs[index].middle(), self.side(index));

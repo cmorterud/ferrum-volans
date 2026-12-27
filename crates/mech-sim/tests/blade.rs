@@ -639,3 +639,59 @@ fn player_table() {
         row(kind.name(), &|| World::for_mission(kind, tuning(), mech, mech));
     }
 }
+
+/// Whether a lunge that is asked for now gets there, if both go on as they are told here.
+fn gets_there(world: &World, orders: [Input; 2]) -> bool {
+    let mut world = world.clone();
+    let meets = |event: &Event| match event.kind {
+        EventKind::Hit { weapon: Weapon::Blade, by, .. } | EventKind::Blocked { by, .. } => by == 0,
+        kind => matches!(kind, EventKind::Clash { .. }),
+    };
+    run(&mut world, 45, |tick| {
+        let buttons = if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() };
+        [Input { buttons, ..orders[0] }, orders[1]]
+    })
+    .iter()
+    .any(meets)
+}
+
+#[test]
+fn it_says_beforehand_whether_a_lunge_gets_there() {
+    // Asked for again and again in the middle of fights: how many did not get there, and how many did.
+    let (mut said, mut near) = ([0_u32; 2], [0_u32; 2]);
+    for seed in 0..24 {
+        let mut world = World::new(Arena::colony(), tuning(), 2);
+        let mut bots = [100, 0].map(|eager| Bot::new(seed * 2 + 1 + u32::from(eager), 0).with_blade(eager));
+        for tick in 0..60 * 60 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            let blade = &world.mechs[0].blade;
+            let free = blade.lit() && blade.strike.is_none() && blade.wait == 0 && world.mechs[0].stagger_ticks == 0;
+            if tick % 11 == 0 && free && world.nearest_foe(0).is_some_and(|far| far <= world.tuning.lunge_reach) {
+                // A dash out of its way is another matter: here the other one goes on as it did.
+                let on = Buttons(inputs[1].buttons.0 & (Buttons::JUMP.0 | Buttons::BOOST.0));
+                let lands = usize::from(gets_there(&world, [inputs[0], Input { buttons: on, ..inputs[1] }]));
+                near[lands] += 1;
+                said[lands] += u32::from(world.lunge_connects(0).is_some());
+            }
+            world.step(&inputs);
+        }
+    }
+    println!("of all that were near enough {near:?}, and of those that it said would {said:?}");
+    assert!(said[1] > 100 && said[0] * 20 < said[1], "{said:?} of {near:?}");
+    assert!(near[0] > 20 && said[1] * 5 > near[1] * 4, "{said:?} of {near:?}");
+}
+
+#[test]
+fn a_lunge_does_not_get_to_whoever_flees_fast() {
+    // Well within its reach all the same.
+    let mut world = duel(100);
+    draw(&mut world);
+    assert_eq!(world.lunge_connects(0), Some(1));
+    world.mechs[1].velocity = Vec3Fp::ints(0, 0, -200);
+    assert_eq!(world.lunge_connects(0), None);
+    // Across its way is no trouble, and neither is a slower one.
+    world.mechs[1].velocity = Vec3Fp::ints(150, 0, 0);
+    assert_eq!(world.lunge_connects(0), Some(1));
+    world.mechs[1].velocity = Vec3Fp::ints(0, 0, -60);
+    assert_eq!(world.lunge_connects(0), Some(1));
+}

@@ -21,6 +21,10 @@ const ARROW_RING: f32 = 196.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
 
+/// How fast the corners close on whoever a lunge would get to, and open again once it wouldn't, as shares of the way a second.
+const SNAPS: f32 = 10.0;
+const OPENS: f32 = 14.0;
+
 /// How far from the middle the strokes round it start, in pixels.
 const STRAY_FROM: f32 = 12.0;
 
@@ -36,9 +40,9 @@ const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Mark {
-    /// Four corners round what is being locked.
+    /// Four corners round what is being locked, or with the blade out round whoever a lunge would get to.
     Lock,
-    /// Under it: how much armor it has left, and how far off it is while it can't be locked. After that the keys of the weapons
+    /// Under it: how much armor it has left, and how far off it is while the corners aren't there. After that the keys of the weapons
     /// tell by their light which of them reach.
     Range,
     TargetArmor,
@@ -220,9 +224,12 @@ fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, sim: Res<Sim>,
     }
 }
 
-/// The enemy the player is dealing with: the one being locked, or else the nearest.
+/// The enemy the player is dealing with: the one that a lunge would go into, the one being locked, or else the nearest.
 fn enemy(sim: &Sim) -> Option<usize> {
     let me = sim.player();
+    if let Some(target) = sim.world.lunge_connects(PLAYER).filter(|_| me.blade.lit()) {
+        return Some(target);
+    }
     let nearest = sim.foes().min_by_key(|(_, unit)| (unit.position - me.position).length_squared()).map(|(index, _)| index);
     me.lock_target.map(usize::from).or(nearest)
 }
@@ -236,6 +243,8 @@ pub fn on_screen(camera: &Camera, view: &Transform, place: Vec3) -> Option<Vec2>
 }
 
 fn place_lock(
+    time: Res<Time>,
+    mut closed: Local<f32>,
     sim: Res<Sim>,
     shown: Res<Shown>,
     controls: Res<Controls>,
@@ -263,11 +272,20 @@ fn place_lock(
     let fooled = sim.world.fooled(PLAYER).map(vec3);
     let spot = target.and_then(|target| {
         let middle: f32 = sim.world.unit(target).size.middle.to_num();
-        // On a false light, if that is what is taken for the target.
-        let lamp = fooled.filter(|_| mech.lock_target.map(usize::from) == Some(target));
+        // On a false light, if that is what is taken for the target. A blade goes after the mech all the same.
+        let lamp = fooled.filter(|_| mech.lock_target.map(usize::from) == Some(target) && !mech.blade.lit());
         on_screen(camera, view, lamp.unwrap_or(shown.0[target].position + Vec3::Y * middle) - Vec3::Y)
     });
     let lock: f32 = mech.lock.to_num();
+    // A blade needs no lock. With one out the corners say that a lunge would go in, and until it would there is only how far off
+    // the enemy is.
+    let blade = mech.blade.open();
+    let connects = mech.blade.lit() && sim.world.lunge_connects(PLAYER).is_some();
+    // They snap in and open out again, so that they don't blink where it is close.
+    let step = time.delta_secs() * if connects { SNAPS } else { -OPENS };
+    *closed = if blade { (*closed + step).clamp(0.0, 1.0) } else { 0.0 };
+    let cornered = if blade { *closed > 0.0 } else { mech.lock_target.is_some() };
+    let (lock, locked) = if blade { (0.6 + 0.4 * *closed, true) } else { (lock, mech.locked) };
     // Whoever holds somebody can't miss where they are.
     let apart = !mech.grab.busy();
     let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
@@ -276,14 +294,14 @@ fn place_lock(
         let mut show = false;
         match mark {
             Mark::Lock => {
-                if let (Some(at), Some(mut transform), true) = (spot, transform, mech.lock_target.is_some() && apart) {
+                if let (Some(at), Some(mut transform), true) = (spot, transform, cornered && apart) {
                     show = true;
                     (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
                     // Closes in as the lock builds, then holds still. It opens again when the lock slips.
                     transform.scale = Vec2::splat(2.6 - 1.6 * lock);
-                    let turned = if mech.locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
+                    let turned = if locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
                     transform.rotation = Rot2::radians(turned);
-                    let color = match (mech.locked, controls.tracking) {
+                    let color = match (locked, controls.tracking) {
                         (false, _) => PALE,
                         (true, false) => AMBER,
                         (true, true) => RED,
@@ -297,7 +315,7 @@ fn place_lock(
             }
             Mark::Range | Mark::TargetArmor => {
                 if let (Some(at), Some(target)) = (spot, target) {
-                    show = *mark == Mark::TargetArmor || mech.lock_target.is_none() && apart;
+                    show = *mark == Mark::TargetArmor || !cornered && apart;
                     let left = left_of(&sim, target);
                     let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };

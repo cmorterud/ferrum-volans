@@ -94,22 +94,22 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
         "fleet_trim" => works(t, Vec3::new(0.07, 0.24, 0.2), 0.8, 0.15),
         "husk" => works(t, Vec3::new(0.21, 0.1, 0.085), 0.76, 0.35),
         "husk_trim" => works(t, Vec3::new(0.62, 0.5, 0.3), 0.8, 0.15),
-        _ => return None,
+        _ => return super::umbra::paint(name, t),
     })
 }
 
 /// Puts the models up. Their paints are made once for all of them.
-struct Yard<'a, 'w, 'cw, 'cs> {
-    scenery: &'a mut Scenery<'w>,
-    commands: &'a mut Commands<'cw, 'cs>,
-    parent: Entity,
-    paints: HashMap<String, Handle<ColonyMaterial>>,
-    models: HashMap<&'static str, Vec<(Handle<Mesh>, String)>>,
+pub(super) struct Yard<'a, 'w, 'cw, 'cs> {
+    pub scenery: &'a mut Scenery<'w>,
+    pub commands: &'a mut Commands<'cw, 'cs>,
+    pub parent: Entity,
+    pub paints: HashMap<String, Handle<ColonyMaterial>>,
+    pub models: HashMap<&'static str, Vec<(Handle<Mesh>, String)>>,
 }
 
 /// How a thing is lit, which costs less the less of it there is.
 #[derive(Clone, Copy, PartialEq)]
-enum Shade {
+pub(super) enum Shade {
     /// It throws shadows, and has them fall on it.
     Both,
     /// So far off, or so small, that neither would be seen.
@@ -118,7 +118,8 @@ enum Shade {
 
 impl Yard<'_, '_, '_, '_> {
     /// Puts up one model, turning by `spin` if that is not zero.
-    fn put(&mut self, name: &'static str, at: Transform, shade: Shade, spin: Vec3) {
+    pub fn put(&mut self, name: &'static str, at: Transform, shade: Shade, spin: Vec3) -> Vec<Entity> {
+        let mut put = Vec::new();
         let workshop = &self.scenery.workshop;
         let pieces = self.models.entry(name).or_insert_with(|| {
             workshop.pieces(name).unwrap_or_else(|| {
@@ -135,13 +136,15 @@ impl Yard<'_, '_, '_, '_> {
             let mut piece = self.commands.spawn((Mesh3d(mesh), paint, at, ChildOf(self.parent)));
             if shade == Shade::None {
                 piece.insert((NotShadowCaster, NotShadowReceiver));
-            } else if matches!(slot.as_str(), "decal" | "lamp" | "heat") {
+            } else if matches!(slot.as_str(), "decal" | "lamp" | "heat" | "gnomon_glow") {
                 piece.insert(NotShadowCaster);
             }
             if spin != Vec3::ZERO {
                 piece.insert(Adrift(spin));
             }
+            put.push(piece.id());
         }
+        put
     }
 }
 
@@ -206,7 +209,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
     ));
 }
 
-fn any_turn(dice: &mut Dice) -> Quat {
+pub(super) fn any_turn(dice: &mut Dice) -> Quat {
     Quat::from_euler(EulerRot::YXZ, dice.range(0.0, TAU), dice.spread(1.5), dice.spread(1.5))
 }
 

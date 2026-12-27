@@ -22,6 +22,7 @@ pub mod shipfall;
 pub mod spaceport;
 mod swell;
 pub mod tether;
+pub mod umbra;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -75,6 +76,8 @@ pub enum Place {
     Outskirts,
     /// One arm of a space station, and the rest of that beyond its neck.
     Halyard,
+    /// A dead fleet on the night side of a planet, and the cannon that killed it.
+    Umbra,
 }
 
 impl Place {
@@ -85,6 +88,12 @@ impl Place {
             let city = Self::Drum.own(assets);
             let end = assets.load(format!("{}/models/bulkhead.glb", crate::ROOT));
             return Own { models: city.models.into_iter().chain([end]).collect(), ..city };
+        }
+        if self == Self::Umbra {
+            // Its wrecks are those of the Drift.
+            let fleet = Self::Drift.own(assets);
+            let cannon = assets.load(format!("{}/models/umbra.glb", crate::ROOT));
+            return Own { models: fleet.models.into_iter().chain([cannon]).collect(), ..fleet };
         }
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
@@ -100,7 +109,7 @@ impl Place {
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
-            Self::Bulkhead => unreachable!("it has two files of models"),
+            Self::Bulkhead | Self::Umbra => unreachable!("it has two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
@@ -131,6 +140,7 @@ impl Place {
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
+            Self::Umbra => umbra::sun(),
         }
     }
 }
@@ -339,6 +349,8 @@ pub struct Scenery<'w> {
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
+    dark: ResMut<'w, Assets<umbra::DarkMaterial>>,
+    flood: ResMut<'w, Assets<umbra::FloodMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
@@ -377,6 +389,7 @@ impl Scenery<'_> {
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
+            Place::Umbra => umbra::raise(self, commands, parent, hulks),
         };
         commands.insert_resource(backdrop);
     }

@@ -121,7 +121,7 @@ fn flight(flies: f32) -> (Transform, f32) {
 /// through the fire, and the first light over what is left.
 pub fn shot(world: &World) -> Option<Shot> {
     /// Ticks into its flight that the camera waits for the carrier from.
-    const WAITS: u32 = 246;
+    const WAITS: u32 = 284;
     let now = Now::of(world, 0.0)?;
     if now.drop.ride == Ride::InTheShell && now.tick < 30 {
         let view = |scenery: &Scenery, since: f32| {
@@ -687,6 +687,7 @@ fn go_off(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cinema::LONGEST;
     use mech_sim::{Bot, Level, MissionKind, Pilot};
 
     /// The carrier flies from where it stood to where it comes down, never jumps, and friends' shells end where they land.
@@ -695,12 +696,16 @@ mod tests {
         let mut world = World::for_mission(MissionKind::Freefall, default(), default(), default());
         world.set_level(1, Level::Easy);
         let (mut pilot, mut rival) = (Pilot::new(1), Bot::new(51, 0x8000));
-        let mut before = PAD;
+        let (mut before, mut seen) = (PAD, std::collections::HashSet::new());
         let (mut landed, mut stood) = (0, vec![false; 64]);
         while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 300 {
             let coming = friends(&world, 0.0);
             let inputs = [pilot.think(&world), rival.think(&world, 1)];
             world.step(&inputs);
+            if let Some(shot) = shot(&world) {
+                assert!(shot.lasts <= LONGEST, "{} is too long", shot.name);
+                seen.insert(shot.name);
+            }
             let now = Now::of(&world, 0.0).unwrap();
             let at = now.carrier().0.transform_point(PAD);
             assert!(at.distance(before) < 8.0, "it jumps from {before} to {at}");
@@ -717,5 +722,7 @@ mod tests {
         }
         assert!(before.distance(vec3(COMES_DOWN)) < 20.0, "it ends up at {before}");
         assert!(landed > 0, "no friend came");
+        seen.extend(shot(&world).map(|shot| shot.name));
+        assert_eq!(seen.len(), 3, "{seen:?}");
     }
 }

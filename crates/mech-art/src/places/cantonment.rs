@@ -400,7 +400,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 
 /// Where its engines are, from the middle of its pad: as FIXTURES has them in the simulation.
 fn lifter(which: usize) -> Vec3 {
-    Vec3::new(if which < 2 { 118.0 } else { -104.0 }, 16.0, if which % 2 == 0 { 88.0 } else { -88.0 })
+    Vec3::new(if which < 2 { 118.0 } else { -104.0 }, 16.0, if which.is_multiple_of(2) { 88.0 } else { -88.0 })
 }
 
 /// A leaf of the gate, which is broken by what comes down on it.

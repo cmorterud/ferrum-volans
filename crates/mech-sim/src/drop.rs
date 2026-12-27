@@ -343,7 +343,7 @@ impl World {
         let landed = drop.shell.and_then(|(at, velocity)| {
             let next = at + velocity.per_tick();
             drop.shell = (next.y > 0).then_some((next, velocity));
-            (next.y <= 0).then(|| Vec3Fp { y: Fp::ZERO, ..next })
+            (next.y <= 0).then_some(Vec3Fp { y: Fp::ZERO, ..next })
         });
         let well = drop.well;
         if landed.is_some() {

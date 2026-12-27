@@ -10,11 +10,7 @@ use mech_sim::{Objective, TICKS_PER_SECOND, World};
 const TEACHES: i32 = 17;
 
 pub(super) const SHOW: Show = Show {
-    state: |now| {
-        let (said, soon) = freefall::says(&now.sim.world).unwrap_or_default();
-        (said, if soon { GOLD } else { PALE })
-    },
-    warns: keys,
+    state,
     bar: patience,
     tally: |now| {
         let troops = now.sim.world.battle.iter().flat_map(|battle| &battle.troops);
@@ -39,15 +35,17 @@ fn patience(world: &World) -> Option<Bar> {
     Some(Bar { left: ((share - until) / (1.0 - until)).clamp(0.0, 1.0), whose: "", color: LOST, parted: false })
 }
 
-/// What the keys do in the shell, since nothing of it is as in a fight.
-fn keys(now: &Now) -> Said {
+/// How many are awake, and before that what the keys do in the shell, since nothing of it is as in a fight.
+fn state(now: &Now) -> Said {
     let world = &now.sim.world;
     let key = |act: Act, pad: &'static str| if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") };
     if world.can_break_out() {
-        return (format!("{}   break out", key(Act::Jump, "LB")), GOLD);
+        let height = world.mechs[0].position.y.to_num::<f32>();
+        return (format!("{height:.0} m        {}   break out", key(Act::Jump, "LB")), GOLD);
     }
     if !world.in_the_shell() || world.tick > (TEACHES * TICKS_PER_SECOND) as u32 {
-        return default();
+        let awake = freefall::awake(world);
+        return (if awake > 0 { format!("{awake} awake") } else { default() }, if awake > 5 { GOLD } else { PALE });
     }
     let moves = if now.controls.on_pad { "left stick".into() } else { now.bindings.moves() };
     (format!("{moves}   steer        {}   jerk it aside", key(Act::Dash, "LT")), PALE)

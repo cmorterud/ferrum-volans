@@ -323,19 +323,11 @@ pub fn rumbles(world: &World) -> f32 {
     if now.drop.crashed.is_some() { 0.0 } else { 0.42 * engines * (1.0 - away / 1_100.0).max(0.0) }
 }
 
-/// What stands under the order, and whether it is urgent.
-pub fn says(world: &World) -> Option<(String, bool)> {
-    let now = Now::of(world, 0.0)?;
-    let height = world.mechs[PLAYER].position.y.to_num::<f32>();
-    Some(match now.mission.goal()?.objective {
-        Objective::Land if world.can_break_out() => (format!("{height:.0} m"), true),
-        Objective::Wreck(_) => {
-            let awake = world.battle.iter().flat_map(|battle| &battle.troops);
-            let awake = awake.filter(|troop| troop.side == 1 && troop.alive() && !troop.sleeps()).count();
-            (if awake > 0 { format!("{awake} awake") } else { String::new() }, awake > 5)
-        }
-        _ => (String::new(), false),
-    })
+/// How many of those that were parked are up, while the rest of them is the goal.
+pub fn awake(world: &World) -> usize {
+    let asks = |mission: &Mission| matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Wreck(_)));
+    let troops = world.battle.iter().filter(|_| world.mission.as_ref().is_some_and(asks)).flat_map(|battle| &battle.troops);
+    troops.filter(|troop| troop.side == 1 && troop.alive() && !troop.sleeps()).count()
 }
 
 /// The parked ones that are nearest, for their marks.

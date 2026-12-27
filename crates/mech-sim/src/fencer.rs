@@ -147,7 +147,7 @@ impl Bot {
             self.look_at(foe, mech, turn_per_tick(fp_int(260)));
         }
         let mut input = self.at_ease();
-        if !mech.alive() || !foe.alive || world.rival(me).is_some_and(|rival| rival.arrives > 0) {
+        if !mech.alive() || !foe.alive || world.is_cutting_in() || world.rival(me).is_some_and(|rival| rival.arrives > 0) {
             return input;
         }
         let gap = (foe.middle() - mech.middle()).flat();

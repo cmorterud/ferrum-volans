@@ -6,6 +6,7 @@ use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
 use crate::lesson::Lesson;
+use crate::mission;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -176,6 +177,8 @@ pub struct Sim {
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
 const OPENING: u32 = 135;
+/// For how many ticks from the start their name is over what a mission shows by itself.
+const NAMED: u32 = 300;
 /// How many ticks into a battle an ace may turn up.
 const TURNS_UP: u32 = 30 * TICKS_PER_SECOND as u32;
 
@@ -270,7 +273,10 @@ impl Sim {
             Fight::Mission(_) if own.is_some() => {
                 self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
-                self.opens = true;
+                // Some have their own way to show that.
+                self.opens = mission::moment(&self.world).is_none();
+                // Before anything is drawn, or the fight would show for a frame first.
+                self.stage.direct(&self.world, true);
             }
             // Not in the place of the one whose design was picked, where there is another.
             Fight::Battle { full, .. } => {
@@ -305,6 +311,11 @@ impl Sim {
     pub fn watching(&self) -> Option<(usize, f32)> {
         let over = self.world.tick as f32 / OPENING as f32;
         (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
+    }
+
+    /// Whether an ace is seen for the first time, in one way or the other: then their name is all that there is to read.
+    pub fn names_the_ace(&self) -> bool {
+        self.watching().is_some() || self.ace().is_some() && self.world.tick < NAMED && self.stage.has_the_screen()
     }
 
     /// Takes effect at once, in the middle of a fight too. In a battle it goes for both sides, or friends would win it by
@@ -388,7 +399,7 @@ impl Sim {
         if self.world.tick > 0 {
             self.restart();
         }
-        if self.watching().is_none() {
+        if self.watching().is_none() && mission::moment(&self.world).is_none() {
             let ours: Vec<usize> = (0..self.world.mechs.len()).filter(|mech| self.team(*mech) != Team::Foe).collect();
             self.world.fly_in(&ours);
             self.before.clone_from(&self.world.mechs);

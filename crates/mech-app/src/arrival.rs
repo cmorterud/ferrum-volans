@@ -21,6 +21,8 @@ const UNDER: Val = Val::Px(84.0);
 /// And under the orders of a mission, a new one included, and the warnings under those.
 const ORDERED: Val = Val::Percent(28.5);
 const LOW: Val = Val::Percent(76.0);
+/// The same between the bars of what a mission shows by itself.
+const FRAMED: Val = Val::Percent(68.0);
 
 /// The line for a side's first mech.
 #[derive(Component)]
@@ -78,6 +80,7 @@ fn announce(
     let now = sim.world.tick;
     let top = match sim.fight() {
         _ if sim.watching().is_some() => LOW,
+        _ if sim.names_the_ace() => FRAMED,
         Fight::Battle { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
         _ => TOP,

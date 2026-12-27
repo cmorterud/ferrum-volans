@@ -49,7 +49,13 @@ use mech_art::{
     mech::Mech,
     models::{self, Models},
     moves::STEP,
-    places::{Arena, Backdrop, Block, Breach, Column, Own, Place, Scenery, Vent, drum, gravamen::Section, spaceport::Ascent},
+    places::{
+        Arena, Backdrop, Block, Breach, Column, Own, Place, Scenery, Vent,
+        candlemas::{Burning, Ship},
+        drum,
+        gravamen::Section,
+        spaceport::Ascent,
+    },
     sky,
     surfaces::{LIONFISH, RIVAL},
 };
@@ -246,6 +252,7 @@ fn furnish(
         }
     }
     commands.insert_resource(ascent(name));
+    commands.insert_resource(burning(name));
     commands.run_system_cached(dress);
     let workshop = &mut scenery.workshop;
     fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut scenery.images, fx.sun);
@@ -312,6 +319,7 @@ fn place_of(name: &str) -> Place {
         _ if name.starts_with("refinery") => Place::Refinery,
         _ if name.starts_with("glacier") => Place::Glacier,
         _ if name.starts_with("spaceport") => Place::Spaceport,
+        _ if name.starts_with("candlemas") => Place::Candlemas,
         _ => Place::Colony,
     }
 }
@@ -360,8 +368,44 @@ fn stand(place: Place) -> Arena {
         breach,
         storm: arena.storm.map(|storm| storm.top.to_num()),
         sections: if place == Place::Spaceport { sections() } else { Vec::new() },
+        ship: (place == Place::Candlemas).then(ship),
         ..default()
     }
+}
+
+/// The ship that burns, without what comes down in it.
+fn ship() -> Ship {
+    use mech_sim::candlemas::{HALLS, MIDDLE, ROOF, SPINE, WALL, WELL};
+    Ship {
+        halls: HALLS.iter().map(|hall| (hall.from as f32, hall.to as f32)).collect(),
+        wall: WALL as f32,
+        roof: ROOF as f32,
+        well: WELL as f32,
+        spine: SPINE as f32,
+        middle: MIDDLE.z.to_num(),
+        loose: Vec::new(),
+    }
+}
+
+/// How it burns in a still.
+fn burning(name: &str) -> Burning {
+    let torn = match name {
+        "candlemas-side" | "candlemas-window" => None,
+        "candlemas-tears" => Some(2.6),
+        _ => Some(9.0),
+    };
+    let last = Burning { gone: [1.0, 1.0, 1.0, 0.5], ring: 150.0, closes: 0.85, smoke: 0.2, last: 40.0, ..default() };
+    let hall = |hall: usize| {
+        let gone = std::array::from_fn(|index| [1.0, 0.4, 0.05][(index + 1).saturating_sub(hall).min(2)]);
+        Burning { gone, ring: 900.0, smoke: 0.4, glare: 0.25, ..default() }
+    };
+    let burning = match name {
+        "candlemas-boats" | "candlemas-wall" => hall(0),
+        "candlemas-hold" => hall(1),
+        "candlemas-drive" => hall(2),
+        _ => Burning { torn, ..last },
+    };
+    Burning { front: 900.0, clock: 31.0, ..burning }
 }
 
 /// The rocket and the ship in its way, as far as a still needs them.

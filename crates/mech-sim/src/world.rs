@@ -358,6 +358,10 @@ pub enum EventKind {
     HallGoes {
         hall: usize,
     },
+    /// The rival has kicked in what they cut out of a gate, and comes through it.
+    KickedIn,
+    /// The side of the last hall tears off.
+    SideGoes,
     /// A girder of its roof or a plate of its deck begins to give way, and then it is down. They are counted as in
     /// [`crate::Blaze::loose`].
     GivesWay {

@@ -13,7 +13,7 @@ pub struct Hall {
     pub to: i32,
 }
 
-/// From the stern to the bow: the boat deck, the engines, the well with a deck of loose plates over it, and the
+/// From the stern to the bow: the boat deck, the cargo hold, the well with a deck of loose plates over it, and the
 /// great window.
 pub const HALLS: [Hall; 4] =
     [Hall { from: 860, to: 460 }, Hall { from: 440, to: 40 }, Hall { from: 20, to: -380 }, Hall { from: -400, to: -840 }];
@@ -34,6 +34,10 @@ pub const MIDDLE: Vec2Fp = Vec2Fp::new(fp_int(0), fp_int(-620));
 
 pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 0, 780);
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, 0, 590);
+/// In the mission: where the player is, and the rival behind the first gate and once they are through it.
+pub(crate) const ABOARD: Vec3Fp = Vec3Fp::ints(0, 0, 680);
+pub(crate) const BEHIND: Vec3Fp = Vec3Fp::ints(0, 0, 424);
+pub(crate) const THROUGH: Vec3Fp = Vec3Fp::ints(0, 0, 486);
 
 /// What hangs in the roof, by its middle and whether it lies across the ship. They come down one by one.
 const GIRDERS: &[(i32, i32, bool)] = &[

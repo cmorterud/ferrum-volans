@@ -87,7 +87,7 @@ pub use arrivals::Arrival;
 pub use beacon::{DYNAMOS, Dynamo, Keep, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, quarter};
 pub use beam::{BITE, Beam};
 pub use blade::{Blade, Stance, Strike};
-pub use blaze::{Blaze, GROANS, SHAKES, hangs_at};
+pub use blaze::{Blaze, ENTERS, GROANS, KICKS, SHAKES, hangs_at};
 pub use bot::Bot;
 pub use breach::Breach;
 pub use collapse::Falling;

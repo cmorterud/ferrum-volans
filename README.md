@@ -27,7 +27,7 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
-- **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
+- **Campaign** has the [missions](#missions), one mech against a place and all that defends it, and the [hunts](#hunts).
   A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.
 - **Hangar** is where the mechs are [built](#build-a-mech).
@@ -501,10 +501,20 @@ way at once if something comes. If you lose and go on, you don't hear it all aga
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
-The missions stand in the order of the campaign, and the page opens on the first that you haven't won yet. Any of them can be
-flown at any time. Under its name stands the best you have done in it: the highest level you won it on, the shortest time, and
-whether you were **fast** and won **without going down**, so without going on from a goal. The time counts what you flew before
-you went on. All of that is kept in `garage/campaign.toml`.
+The missions stand in the order of the campaign, in three acts, and the page opens on the first that you haven't won yet. Any of
+them can be flown at any time. Each has three marks to earn: for having **won** it, for having been **fast**, and for having won
+it **unbeaten**, so without going on from a goal. The time counts what you flew before you went on. The list beside them has the
+eight pilots who don't stand down, and each is crossed out once the mission is won that is about them.
+
+After a win a page says what it brought, and leads on to the next mission. Once every mission is won you fly on, on hard, until
+all of them are won on that. All of it is kept in `garage/campaign.toml`.
+
+### Hunts
+
+Four of the eight can be hunted after the missions: Hush on the glacier, Old Patience on the frozen sea, Merrin Gale over the
+refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
+once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
+`patience`, `merrin`, `penitent`) starts one right away.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -872,7 +882,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to
   be taken anew when the place or its view changes. They are JPEGs, 1600x900 and 480x270.
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
-  it needs no screen, and with `--hangar` it only shows the pages of the hangar.
+  it needs no screen, and with `--hangar` it only shows the pages of the hangar. With `--campaign` it shows every mission and
+  hunt on the campaign's page, and with `--won blowout` or `--won hunt-hush` it wins that one and shows what comes after.
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
@@ -933,9 +944,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
-  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also keeps what the player has done, and sends one
-  `MissionWon` each time a mission is won: how it went, whether it was the first time, and which marks are new. Whatever comes of
-  a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
+  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also has the hunts (`HUNTS`) and which win crosses
+  out whom (`LIST`), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
+  whether it was the first time, and which marks are new. Whatever comes of a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.

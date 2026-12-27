@@ -1,6 +1,7 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
 use crate::aces;
+use crate::campaign;
 use crate::cinema::Stage;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
@@ -43,6 +44,8 @@ pub enum Fight {
     Roam,
     /// One mech against a place and all that defends it.
     Mission(MissionKind),
+    /// A duel against this ace in the last of their mechs, where the campaign says (`campaign::HUNTS`).
+    Hunt(Ace),
 }
 
 /// Which mech this is of which side. The first of each side is made of the design picked for it.
@@ -75,6 +78,16 @@ impl Fight {
             Self::Lesson => "first-flight",
             Self::Roam => "roam",
             Self::Mission(kind) => kind.name(),
+            Self::Hunt(ace) => match ace {
+                Ace::Marrow => "hunt-marrow",
+                Ace::Odile => "hunt-odile",
+                Ace::Hush => "hunt-hush",
+                Ace::Anneke => "hunt-anneke",
+                Ace::Merrin => "hunt-merrin",
+                Ace::Patience => "hunt-patience",
+                Ace::Volans => "hunt-volans",
+                Ace::Penitent => "hunt-penitent",
+            },
         }
     }
 
@@ -89,7 +102,7 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
-    /// A mission or the first flight by its name, or a duel in an arena, or a battle there if `-battle` follows.
+    /// A mission, a hunt or the first flight by its name, or a duel in an arena, or a battle there if `-battle` follows.
     pub fn at(name: &str) -> Option<(Place, Self)> {
         if let Some(kind) = MissionKind::named(name) {
             return Some((kind.place(), Self::Mission(kind)));
@@ -97,13 +110,25 @@ impl Fight {
         if name == Self::Lesson.name() {
             return Some((Place::Colony, Self::Lesson));
         }
+        if let Some(hunt) = campaign::HUNTS.iter().find(|hunt| Self::Hunt(hunt.ace).name() == name) {
+            return Some((hunt.place, Self::Hunt(hunt.ace)));
+        }
         let (name, fight) = name.strip_suffix("-battle").map_or((name, Self::Duel), |name| (name, Self::BATTLE));
         Place::named(name).map(|place| (place, fight)).filter(|(place, fight)| fight.fits(*place))
     }
 
+    /// Where it is fought, if that isn't to be picked.
+    pub fn place(self) -> Option<Place> {
+        match self {
+            Self::Mission(kind) => Some(kind.place()),
+            Self::Hunt(ace) => campaign::hunt(ace).map(|hunt| hunt.place),
+            _ => None,
+        }
+    }
+
     /// Whether there is a level to pick for it.
     pub fn has_levels(self) -> bool {
-        matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_))
+        matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_) | Self::Hunt(_))
     }
 
     /// Whether it can be fought there.
@@ -112,14 +137,14 @@ impl Fight {
             Self::Duel | Self::Practice | Self::Roam => !Place::OF_MISSIONS.contains(&place),
             Self::Lesson => place == Place::Colony,
             Self::Battle { .. } => place.holds_battles(),
-            Self::Mission(kind) => kind.place() == place,
+            Self::Mission(_) | Self::Hunt(_) => self.place() == Some(place),
         }
     }
 
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) => 2,
+            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) | Self::Hunt(_) => 2,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
@@ -266,6 +291,12 @@ impl Sim {
         match self.fight {
             Fight::Duel => {
                 self.world.cast(1, ace, &mechs, beaten);
+                self.before.clone_from(&self.world.mechs);
+                self.opens = true;
+            }
+            // In the last of theirs, however often they were beaten.
+            Fight::Hunt(_) => {
+                self.world.cast(1, ace, &mechs, mechs.len() as u32 - 1);
                 self.before.clone_from(&self.world.mechs);
                 self.opens = true;
             }
@@ -440,6 +471,10 @@ impl Sim {
         self.fight
     }
 
+    pub fn level(&self) -> Level {
+        self.level
+    }
+
     pub fn light(&self) -> &[Troop] {
         light(&self.world)
     }
@@ -498,7 +533,8 @@ impl Sim {
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
     /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
-        let sides = if self.fight == Fight::Duel && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
+        let sides =
+            if matches!(self.fight, Fight::Duel | Fight::Hunt(_)) && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
         let changed = self.built.iter().zip(loadouts).take(sides).any(|(is, wanted)| is != wanted);
         if changed {
             self.start_over(loadouts);

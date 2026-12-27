@@ -310,10 +310,14 @@ pub fn told(sim: &Sim) -> bool {
     sim.world.mission.as_ref().is_some_and(|mission| is_over(sim, mission))
 }
 
-/// Once it is over: from the last goal, or all of it once more.
-fn again(hands: Hands, mut sim: ResMut<Sim>, mut controls: ResMut<Controls>) {
+/// Once it is over: on to the page about a win, or from the last goal, or all of it once more.
+pub fn again(hands: Hands, mut sim: ResMut<Sim>, mut controls: ResMut<Controls>) {
     let over = sim.world.mission.as_ref().is_some_and(|mission| is_over(&sim, mission));
     if !over || !controls.playing || !hands.tapped(&[KeyCode::Space, KeyCode::Enter], &[GamepadButton::South]) {
+        return;
+    }
+    if sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won)) {
+        controls.end = true;
         return;
     }
     if sim.can_go_on() {
@@ -375,6 +379,7 @@ fn tell(
                 let restart = bindings.labels(Act::Restart);
                 (format!("Space / A   go on from the last goal\n{restart}   from the beginning        Esc   menu"), PALE)
             }
+            Piece::Next if over && won => ("Space / A   go on".into(), PALE),
             Piece::Next if over => ("Space / A   again        Esc   menu".into(), PALE),
             _ => default(),
         };

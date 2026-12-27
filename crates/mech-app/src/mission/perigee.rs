@@ -9,6 +9,7 @@ use crate::bindings::Act;
 use crate::camera::ChaseCamera;
 use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::descent::BREAKS_UP;
+use crate::radio::{call, script::perigee as lines};
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
 use mech_art::places::gravamen::LEVEL;
@@ -47,6 +48,17 @@ pub(super) const SHOW: Show = Show {
         let won = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won));
         won.then_some(AFTER_GREAT_SHOT)
     },
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(1, 0.0), lines::DRIVES),
+        call(|now| now.at(2, 4.6), lines::HALL),
+        call(|now| now.rival(1.0), lines::VOLANS_COMES),
+        call(|now| now.rival(0.8), lines::VOLANS_HURT),
+        call(|now| now.beaten, lines::VOLANS_LEAVES).waits(15.0),
+        call(|now| now.at(4, 11.0), lines::BREAKS_UP),
+        call(|now| now.at(5, 0.5), lines::TURN_ROUND),
+        call(|now| now.won(4.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };
 

@@ -15,6 +15,7 @@ mod director;
 mod dsp;
 mod engine;
 mod mixer;
+pub mod music;
 mod ray;
 mod ship;
 

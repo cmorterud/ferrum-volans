@@ -19,7 +19,7 @@ const FILE: &str = "campaign.toml";
 pub const ACTS: [&[MissionKind]; 3] = [
     &[MissionKind::Landfall, MissionKind::Aftershock],
     &[MissionKind::Liftoff, MissionKind::Blowout, MissionKind::Flashover, MissionKind::Breakaway],
-    &[MissionKind::Perigee],
+    &[MissionKind::Perigee, MissionKind::LastLight],
 ];
 
 /// All of them, one after the other.

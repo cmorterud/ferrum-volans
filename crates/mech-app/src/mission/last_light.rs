@@ -30,6 +30,7 @@ pub(super) const SHOW: Show = Show {
         call(|now| answered(now.world, Choice::FlyOn, 8.6), lines::FLIES_ON),
     ],
     background: scenes,
+    par: 150,
     ..SHOWN
 };
 

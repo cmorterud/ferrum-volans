@@ -1,9 +1,11 @@
 //! Freefall: how far down it still is, how many of them are awake, and how much the rival can take before they leave.
 
 use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, goals};
+use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::freefall;
 use bevy::prelude::*;
+use mech_art::background::{Group, Path, Traffic, models};
 use mech_sim::{Objective, TICKS_PER_SECOND, World};
 
 /// Seconds into the mission until which it says how a shell is steered.
@@ -21,6 +23,7 @@ pub(super) const SHOW: Show = Show {
         Some(Objective::Wreck(_)) => freefall::marks(&now.sim.world, me),
         _ => goals(now, me),
     },
+    background: scenes,
     moment: freefall::shot,
     ends: |sim| freefall::ends(&sim.world),
     ..SHOWN
@@ -49,4 +52,52 @@ fn state(now: &Now) -> Said {
     }
     let moves = if now.controls.on_pad { "left stick".into() } else { now.bindings.moves() };
     (format!("{moves}   steer        {}   jerk it aside", key(Act::Dash, "LT")), PALE)
+}
+
+/// What goes on in the sky over the plain. The war on the ground, the flak and the shells are in `freefall.rs`, as they
+/// move with the fall.
+fn scenes() -> Vec<Scene> {
+    // Other garrisons try to get their carriers away as well.
+    let flees = |from: Vec3, to: Vec3, size: f32| Traffic {
+        model: models::freighter,
+        path: Path::new([
+            from,
+            from.lerp(to, 0.3) + Vec3::Y * 110.0,
+            from.lerp(to, 0.65) + Vec3::Y * 420.0,
+            to + Vec3::Y * 1_100.0,
+        ]),
+        speed: 75.0,
+        count: 1,
+        once: true,
+        size: [size; 2],
+        ..default()
+    };
+    let carriers = vec![
+        flees(Vec3::new(-2_600.0, 20.0, -2_300.0), Vec3::new(-600.0, 0.0, -4_200.0), 2.2),
+        flees(Vec3::new(2_100.0, 20.0, -2_900.0), Vec3::new(4_400.0, 0.0, -3_600.0), 2.0),
+        flees(Vec3::new(2_700.0, 20.0, 900.0), Vec3::new(3_600.0, 0.0, -2_400.0), 2.0),
+    ];
+    // Small ones hunt each other over the snow.
+    let hunt = |middle: Vec3, wide: f32| Traffic {
+        model: models::fighter,
+        path: Path {
+            round: true,
+            ..Path::new([
+                middle + Vec3::new(-wide, 60.0, -300.0),
+                middle + Vec3::new(-0.2 * wide, 330.0, -560.0),
+                middle + Vec3::new(wide, 160.0, -200.0),
+                middle + Vec3::new(0.3 * wide, 0.0, 420.0),
+            ])
+        },
+        speed: 240.0,
+        gap: 520.0,
+        spread: Vec3::new(60.0, 40.0, 160.0),
+        size: [2.0, 2.8],
+        ..default()
+    };
+    let fighters = vec![hunt(Vec3::new(-500.0, 480.0, -2_300.0), 1_100.0), hunt(Vec3::new(2_500.0, 420.0, -300.0), 700.0)];
+    vec![
+        Scene::new(When::From(2), Group { traffic: fighters, ..default() }),
+        Scene::new(When::From(3), Group { traffic: carriers, ..default() }),
+    ]
 }

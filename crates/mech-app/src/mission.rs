@@ -12,6 +12,7 @@ mod perigee;
 
 use crate::Draw;
 use crate::aces::billing;
+use crate::background::Scene;
 use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
 use crate::cinema::Shot;
@@ -64,6 +65,8 @@ struct Show {
     ends: fn(&Sim) -> Option<f32>,
     /// Whether how it ends is seen from far off, by nobody.
     is_outside: fn(&Sim) -> bool,
+    /// What goes on far from the fight, and from which goal until which.
+    background: fn() -> Vec<Scene>,
 }
 
 /// What it shows unless it says otherwise.
@@ -85,6 +88,7 @@ const SHOWN: Show = Show {
     moment: |_| None,
     ends: |_| None,
     is_outside: |_| false,
+    background: Vec::new,
 };
 
 fn show(kind: MissionKind) -> &'static Show {
@@ -98,6 +102,11 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Breakaway => &breakaway::SHOW,
         MissionKind::Freefall => &freefall::SHOW,
     }
+}
+
+/// What goes on far from the fight in this mission.
+pub fn background(kind: MissionKind) -> Vec<Scene> {
+    (show(kind).background)()
 }
 
 /// The one that a mission has the camera show now, if it has one.

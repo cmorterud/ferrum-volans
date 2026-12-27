@@ -13,6 +13,7 @@ mod arms;
 mod arrival;
 mod art;
 mod autotest;
+mod background;
 mod barrage;
 mod battle;
 mod bindings;
@@ -454,7 +455,7 @@ fn main() -> AppExit {
                     freefall::plugin,
                 ),
             ),
-            (props::plugin, props_art::plugin),
+            (props::plugin, props_art::plugin, background::plugin),
             (words::plugin, targeting::plugin, battle::plugin, nerve::plugin, heed::plugin, practice::plugin, lesson::plugin),
             (hud::plugin, arms::plugin, record::plugin, arrival::plugin, aces::plugin, entrance::plugin),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),

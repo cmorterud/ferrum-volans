@@ -264,6 +264,10 @@ pub enum EventKind {
     Backwash {
         damage: Fp,
     },
+    /// The engines of the rocket that all of it is about burn.
+    Ignited,
+    /// It got away from the player, and throttles back for them. It does that once.
+    HeldBack,
     /// This mech stood in the water when a surge went by.
     Shocked {
         damage: Fp,
@@ -630,6 +634,7 @@ impl World {
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let nearer = self.comes_nearer().zip(self.heart());
+        let sunk = self.sunk_ground();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
             if mech.alive() && mech.grab.hangs() {
                 // In somebody's hands, or thrown: see [`World::carry`].
@@ -654,6 +659,7 @@ impl World {
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
+                ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
                 let braced = match nearer.filter(|_| index == 0) {

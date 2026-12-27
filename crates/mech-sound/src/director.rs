@@ -560,11 +560,12 @@ impl Director {
                 let mut plays = vec![Play::here(Sound::PowerUp)];
                 let step = world.mission.as_ref().and_then(|mission| mission.goal()).and_then(|goal| goal.step);
                 match step {
-                    // One engine after the other catches.
-                    Some(Step::Ignites) => plays.extend([
-                        Play::here(Sound::FuelTank).level(1.1).pitch(0.42),
-                        Play::here(Sound::Launch).level(1.2).pitch(0.4),
+                    // Something far up in space opens fire.
+                    Some(Step::Torches) => plays.extend([
+                        Play::here(Sound::Thunder).level(1.2).pitch(0.5),
+                        Play::here(Sound::Discharge).level(1.1).pitch(0.45),
                     ]),
+                    Some(Step::Caught) => plays.push(Play::here(Sound::Armor).level(1.2).pitch(0.6)),
                     Some(Step::LiftsOff) => plays.extend([
                         Play::here(Sound::Destroyed).level(1.4).pitch(0.42),
                         Play::here(Sound::Launch).level(1.4).pitch(0.32),
@@ -572,10 +573,15 @@ impl Director {
                     ]),
                     Some(Step::DropsBoosters) => plays.push(Play::here(Sound::FuelTank).level(1.3).pitch(0.45)),
                     Some(Step::Floats) => plays.push(Play::here(Sound::Vent).level(1.3).pitch(0.45)),
-                    None => {}
+                    Some(Step::Raids) | None => {}
                 }
                 plays
             }
+            // One engine after the other catches.
+            EventKind::Ignited => {
+                vec![Play::here(Sound::FuelTank).level(1.1).pitch(0.42), Play::here(Sound::Launch).level(1.2).pitch(0.4)]
+            }
+            EventKind::HeldBack => vec![Play::here(Sound::Vent).level(1.3).pitch(0.4)],
             // Hundreds of metres of steel, so it carries further than anything else that breaks.
             // Several of them go at once from a rocket, and that is heard as one.
             EventKind::BrokeAway { .. } if world.rocket().is_some() => Vec::new(),
@@ -1078,7 +1084,7 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let catches = ((tick - lit) as f32 / (3.2 * TICKS_PER_SECOND as f32)).min(1.0);
         let level = match launch.lifted {
             None => 0.8 * (1.0 - me[0].hypot(me[2]) / 1_800.0).max(0.2),
-            Some(_) => 0.85 - 0.5 * (float(launch.height(tick)) / 24.0).min(1.0),
+            Some(_) => 0.85 - 0.5 * (float(launch.height()) / 24.0).min(1.0),
         };
         if catches * level > loudest.0 {
             loudest = (catches * level, [0.0, -60.0, 0.0]);

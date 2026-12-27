@@ -3,18 +3,22 @@
 
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::cinema::{Frame, Plays, Shot, View};
 use crate::combat::Combat;
 use crate::look::{Look, Style};
 use crate::menu;
 use crate::scene::Sky;
-use crate::sim::{Happened, Shown, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
     places::halyard::{PARTS, Rending, Seam as Line},
 };
-use mech_sim::{EventKind, HALYARD_LEVEL as LEVEL, Objective, PAIRS, SEAM_PARTS, STAYS, STRAINS, Seam, TICKS_PER_SECOND, World};
+use mech_sim::{
+    EventKind, HALYARD_LEVEL as LEVEL, LEGS, Objective, Outcome, PAIRS, Rend, SEAM_PARTS, STAYS, STRAINS, Seam, TICKS_PER_SECOND,
+    World, bends, next_leg,
+};
 
 /// How far behind the blade what it cut goes up.
 const TRAILS: f32 = 110.0;
@@ -24,13 +28,17 @@ const GOES_UP: f32 = 0.24;
 const MOST: usize = 60;
 /// Seconds after the duel until its end is seen from far off, from then until the arm splits, and what each further piece
 /// of it takes.
-const CUTS: f32 = 1.9;
+const CUTS: f32 = 4.4;
 const SPLITS: f32 = 1.1;
 const EACH: f32 = 0.34;
 /// Seconds after the duel until the words about how it ended.
-pub const ENDS: f32 = 9.5;
-/// From when to when, in seconds after the arm came free, that is seen from beside its neck. Nobody does anything meanwhile.
-const BEHOLDS: std::ops::Range<f32> = 0.3..3.7;
+pub const ENDS: f32 = 12.0;
+/// Seconds after the duel until the arm is seen to fall away under the rival.
+const FALLS: f32 = 0.9;
+/// A bend that changes the way by more than this, as the cosine of that, is marked on the hull.
+const BEND: f32 = 0.55;
+/// What a part of a trench says that isn't there any more, neither cut nor whole.
+const NOTHING: f32 = -9.0;
 /// For so many seconds the ends of the neck spit fire once it is through.
 const SPITS: f32 = 26.0;
 /// What was cut before anybody looked was cut this long ago, in ticks.
@@ -44,8 +52,8 @@ struct Cuts {
     last_tick: u32,
     cut: Vec<[Option<u32>; PARTS]>,
     gone: Vec<Option<u32>>,
-    /// Which pair of pieces each part of the spine lies on.
-    pairs: Vec<usize>,
+    /// Which pair of pieces each part of the long line lies on, leg after leg.
+    pairs: Vec<[usize; PARTS]>,
 }
 
 /// Blasts that wait for their turn: where, how large and when.
@@ -62,7 +70,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(Blasts { waiting: Vec::new(), next: [0.0; 2], dice: Dice(29) })
         .add_systems(Update, tell.before(Draw::Art).before(Draw::Effects))
         .add_systems(Update, look_back.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(outside)))
-        .add_systems(Update, (react, strain, grind, spit, split, burst).chain().in_set(Draw::Effects));
+        .add_systems(Update, (react, strain, tumble, grind, spit, split, burst).chain().in_set(Draw::Effects));
 }
 
 /// Seconds since the end of the arm is seen from far off, if it is.
@@ -70,15 +78,71 @@ fn since_outside(world: &World) -> Option<f32> {
     world.arm_goes().map(|ticks| ticks as f32 / TICKS_PER_SECOND as f32 - CUTS).filter(|since| *since >= 0.0)
 }
 
-/// Seconds since the arm came free, while everybody only watches that.
-pub fn beholds(world: &World) -> Option<f32> {
-    let since = world.tick - world.rend()?.parted?;
-    let running = world.mission.as_ref()?.outcome.is_none();
-    Some(since as f32 / TICKS_PER_SECOND as f32).filter(|since| running && BEHOLDS.contains(since))
+pub fn is_outside(sim: &Sim) -> bool {
+    since_outside(&sim.world).is_some()
 }
 
-pub fn is_outside(sim: &Sim) -> bool {
-    since_outside(&sim.world).or(beholds(&sim.world)).is_some()
+/// The moments that the camera shows by itself: the way in, the break, the arm as it rolls over, and the end of the duel.
+pub fn shot(world: &World) -> Option<Shot> {
+    let (mission, rend) = (world.mission.as_ref()?, world.rend()?);
+    // A cue is there for a while, in case something else is on.
+    let due = |since: u32, from: f32| (0..24).contains(&(since as i32 - (from * TICKS_PER_SECOND as f32) as i32));
+    if let Some(since) = world.arm_goes() {
+        return (mission.outcome == Some(Outcome::Won) && due(since, FALLS)).then(falls);
+    }
+    if world.tick < 24 {
+        return Some(lands());
+    }
+    if due(world.tick - rend.parted?, 0.3) {
+        return Some(breaks());
+    }
+    let each = u32::from(rend.lasts(&world.tuning)) / PAIRS as u32;
+    let since = u32::from(rend.lasts(&world.tuning)).saturating_sub(rend.left + each * rend.gone as u32);
+    (rend.gone == 1 && due(since, 0.2)).then(rolls)
+}
+
+/// From the deck of the crown, as the blade comes in at full speed and goes into the metal right there.
+fn lands() -> Shot {
+    let eye = Vec3::new(31.0, LEVEL as f32 + 184.0, 3_655.0);
+    let view: View = Box::new(move |scenery, since| {
+        let me = scenery.shown.0[PLAYER].position + Vec3::Y * 9.0;
+        let near = (1.0 - me.distance(eye) / 260.0).max(0.0);
+        Frame { eye, at: me, lens: 44.0 + 22.0 * near, shakes: 0.15 + 0.75 * near + 0.1 * (since * 0.4).min(1.0) }
+    });
+    Shot { name: "lands", lasts: 3.7, blends: [0.0, 0.7], plays: Plays::On, view }
+}
+
+/// From beside the neck, as it breaks.
+fn breaks() -> Shot {
+    let view: View = Box::new(|_, since| Frame {
+        eye: NECK + Vec3::new(-960.0, 470.0, 520.0) + Vec3::new(-24.0, 10.0, 26.0) * since,
+        at: NECK + Vec3::new(0.0, -30.0, -40.0),
+        lens: 50.0,
+        shakes: 0.55 * (-since * 0.5).exp(),
+    });
+    Shot { name: "breaks", lasts: 3.6, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
+}
+
+/// Down the whole arm from where its crown was, as the planet goes round it.
+fn rolls() -> Shot {
+    let view: View = Box::new(|_, since| {
+        let eye = Vec3::new(118.0, LEVEL as f32 + 172.0, 3_360.0) + Vec3::new(3.0, 5.0, -9.0) * since;
+        Frame { eye, at: Vec3::new(20.0, LEVEL as f32 + 190.0, 1_200.0), lens: 62.0, shakes: 0.35 * (-since * 0.6).exp() + 0.12 }
+    });
+    Shot { name: "rolls", lasts: 5.2, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
+}
+
+/// From close by the rival, as what is left of the arm falls away under them.
+fn falls() -> Shot {
+    let view: View = Box::new(|scenery, since| {
+        let them = scenery.shown.0[PLAYER + 1].position + Vec3::Y * 9.0;
+        // From the side that the arm is on, and a little above, so that it is behind them and goes away from there.
+        let axis = Vec3::new(0.0, LEVEL as f32, them.z.clamp(-200.0, 3_600.0));
+        let out = (them - axis).with_z(0.0).normalize_or(Vec3::Y);
+        let eye = them + out * (34.0 + 5.0 * since) + out.cross(Vec3::Z) * 22.0 + Vec3::Z * (46.0 - 4.0 * since);
+        Frame { eye, at: them - out * 6.0, lens: 52.0, shakes: 0.5 * (-(since - 0.6).abs() * 1.4).exp() }
+    });
+    Shot { name: "falls", lasts: CUTS - FALLS, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
 }
 
 fn outside(sim: Res<Sim>) -> bool {
@@ -92,7 +156,14 @@ fn splits_at(pair: f32, gone: usize) -> f32 {
 
 /// The lines that can be cut, for the art to lay its trenches along.
 pub fn seams(world: &World) -> Vec<Line> {
-    world.seams().iter().map(|seam| Line { from: vec3(seam.from), to: vec3(seam.to), out: vec3(seam.out) }).collect()
+    let line = |(index, seam): (usize, &Seam)| {
+        let (from, to, out) = (vec3(seam.from), vec3(seam.to), vec3(seam.out));
+        let side = (to - from).normalize().cross(out);
+        let bend = next_leg(index, true).filter(|next| bends(index, *next, true).to_num::<f32>() < BEND);
+        let bend = bend.map_or(0.0, |next| side.dot(vec3(world.seams()[next].heads(true))).signum());
+        Line { from, to, out, leg: index < LEGS, bend }
+    };
+    world.seams().iter().enumerate().map(line).collect()
 }
 
 fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rending: ResMut<Rending>) {
@@ -126,19 +197,31 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rend
     if cuts.pairs.is_empty() {
         let bounds: Vec<_> = (0..PAIRS).map(|pair| extent(world, pair * 2)).collect();
         let pair_at = |z: f32| bounds.iter().position(|(middle, half)| (z - middle.z).abs() <= half.z).unwrap_or(PAIRS - 1);
-        let (from, to) = (vec3(world.seams()[0].from), vec3(world.seams()[0].to));
-        cuts.pairs = (0..PARTS).map(|index| pair_at(from.lerp(to, (index as f32 + 0.5) / PARTS as f32).z)).collect();
+        let on = |leg: &Seam| {
+            let (from, to) = (vec3(leg.from), vec3(leg.to));
+            std::array::from_fn(|index| pair_at(from.lerp(to, (index as f32 + 0.5) / PARTS as f32).z))
+        };
+        cuts.pairs = world.seams()[..LEGS].iter().map(on).collect();
     }
     rending.ends = since_outside(world);
-    if let Some(since) = rending.ends {
+    // One of them goes before that, right under whoever lost.
+    let falls = world.arm_goes().map(|ticks| (ticks as f32 + part) / TICKS_PER_SECOND as f32 - FALLS - 0.5);
+    if let Some(since) = falls.filter(|since| *since > 0.0 && is_won(world)) {
+        rending.ends = Some(since.max(rending.ends.unwrap_or_default()));
+        for half in 0..2 {
+            let gone = &mut rending.gone[last_stand(world) * 2 + half];
+            *gone = gone.or(Some(since));
+        }
+    }
+    if let Some(since) = since_outside(world) {
         let since = since + part / TICKS_PER_SECOND as f32;
         // The last of it goes from the crown to the neck, and the trench flares up ahead of that.
         for (section, gone) in rending.gone.iter_mut().enumerate().take(STAYS) {
             let split = since - splits_at((section / 2).min(PAIRS) as f32, rend.gone);
             *gone = gone.or((split > 0.0).then_some(split));
         }
-        for (index, age) in rending.cut[0].iter_mut().enumerate() {
-            let flares = since + 0.9 - splits_at(index as f32 / PARTS as f32 * PAIRS as f32, rend.gone);
+        for (age, pair) in rending.cut.iter_mut().flatten().zip(cuts.pairs.iter().flatten()) {
+            let flares = since + 0.9 - splits_at(*pair as f32, rend.gone);
             if flares > 0.0 {
                 *age = age.min(flares);
             }
@@ -146,13 +229,30 @@ fn tell(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut cuts: ResMut<Cuts>, mut rend
     }
     // The trench goes with what it is in.
     let rending = &mut *rending;
-    for (age, pair) in rending.cut[0].iter_mut().zip(&cuts.pairs) {
+    for (age, pair) in rending.cut.iter_mut().flatten().zip(cuts.pairs.iter().flatten()) {
         if rending.gone[pair * 2].is_some() {
-            *age = -1.0;
+            *age = NOTHING;
         }
     }
     rending.parted = rend.parted.map(seconds);
     rending.stays = STAYS;
+}
+
+fn is_won(world: &World) -> bool {
+    world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
+}
+
+/// The pair of pieces that the duel ended on: the one that is closest to the rival, of those that are left.
+fn last_stand(world: &World) -> usize {
+    let (at, first) = (vec3(world.mechs[PLAYER + 1].position), world.rend().map_or(0, |rend| rend.gone));
+    let far = |pair: &usize| (extent(world, pair * 2).0.z - at.z).abs();
+    (first..PAIRS).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(PAIRS - 1)
+}
+
+/// The way out of what a mech's blade is in.
+pub fn out_of_the_wall(world: &World, index: usize) -> Option<Vec3> {
+    let drag = world.rend()?.drags.get(index).copied().flatten()?;
+    Some(vec3(world.seams()[drag.seam].out))
 }
 
 /// How far along a line a mech is as this frame shows it, and the way of the line.
@@ -179,12 +279,13 @@ pub fn says(world: &World) -> Option<(String, bool)> {
     }
     let Objective::Sever(first, end) = world.mission.as_ref()?.goal()?.objective else { return None };
     let lines = first..end;
-    if lines.len() > 1 {
+    if first > 0 {
         let left = lines.clone().filter(|&line| !rend.is_through(line)).count();
         return Some((format!("{left} of {} supports hold", lines.len()), false));
     }
-    let share = rend.share(first).to_num::<f32>();
-    Some((format!("{:.0}% cut", share * 100.0), false))
+    // Of what has to be cut. The rest tears.
+    let share = rend.wound().to_num::<f32>() * 100.0 / world.tuning.rend_spine.to_num::<f32>();
+    Some((format!("{:.0}% cut", share.min(1.0) * 100.0), false))
 }
 
 /// Where the lines are that still have to be cut: where to go into each of them from here.
@@ -193,6 +294,9 @@ pub fn marks(world: &World, me: Vec3) -> Vec<Vec3> {
     let (Some(rend), Some(Objective::Sever(first, end))) = (world.rend(), goal.map(|goal| goal.objective)) else {
         return Vec::new();
     };
+    if first == 0 {
+        return vec![goes_on(world, rend)];
+    }
     let left = (first..end).filter(|&line| !rend.is_through(line));
     let place = |line: usize| {
         let seam = &world.seams()[line];
@@ -204,6 +308,31 @@ pub fn marks(world: &World, me: Vec3) -> Vec<Vec3> {
         ends.into_iter().min_by(|a, b| a.distance(me).total_cmp(&b.distance(me))).expect("it has two")
     };
     left.map(place).collect()
+}
+
+/// Where the long line goes on: for a blade that is in there the next bend, or what comes after that if it is close, and
+/// for one that isn't where it got to.
+fn goes_on(world: &World, rend: &Rend) -> Vec3 {
+    /// So far before a bend somebody has to know where it goes.
+    const SOON: f32 = 330.0;
+    let seams = world.seams();
+    let ends = |leg: usize, ahead: bool| vec3(if ahead { seams[leg].to } else { seams[leg].from });
+    if let Some(drag) = rend.drags[0] {
+        let left = vec3(seams[drag.seam].at(drag.at)).distance(ends(drag.seam, drag.ahead));
+        let mut leg = drag.seam;
+        while let Some(next) = next_leg(leg, drag.ahead).filter(|_| left < SOON) {
+            leg = next;
+            if vec3(seams[leg].from).distance(vec3(seams[leg].to)) > SOON {
+                // Not to its far end, which may be behind something.
+                let along = ends(leg, !drag.ahead).move_towards(ends(leg, drag.ahead), SOON);
+                return along + vec3(seams[leg].out) * 14.0;
+            }
+        }
+        return ends(leg, drag.ahead) + vec3(seams[leg].out) * 14.0;
+    }
+    let leg = rend.goes_on_at().unwrap_or(LEGS - 1);
+    let (from, to) = (ends(leg, false), ends(leg, true));
+    from.lerp(to, rend.whole_from(leg).to_num())
 }
 
 /// Where a section is, as the middle of it and half its size.
@@ -256,12 +385,15 @@ fn react(sim: Res<Sim>, fx: Res<Fx>, mut happened: MessageReader<Happened>, mut 
     for Happened(event) in happened.read() {
         match event.kind {
             EventKind::CutThrough { seam } => {
-                let seam = &sim.world.seams()[seam];
-                let (from, to, out) = (vec3(seam.from), vec3(seam.to), vec3(seam.out));
-                let count = (from.distance(to) / 70.0).clamp(4.0, 12.0) as usize;
-                for index in 0..count {
-                    let at = from.lerp(to, (index as f32 + dice.unit()) / count as f32) + out * dice.range(0.0, 14.0);
-                    waiting.push((at, dice.range(22.0, 46.0), now + dice.range(0.05, 0.7)));
+                // All of the long line at once.
+                let lines = if seam < LEGS { 0..LEGS } else { seam..seam + 1 };
+                for seam in &sim.world.seams()[lines] {
+                    let (from, to, out) = (vec3(seam.from), vec3(seam.to), vec3(seam.out));
+                    let count = (from.distance(to) / if seam.length() > 700 { 180.0 } else { 70.0 }).clamp(1.0, 12.0) as usize;
+                    for index in 0..count {
+                        let at = from.lerp(to, (index as f32 + dice.unit()) / count as f32) + out * dice.range(0.0, 14.0);
+                        waiting.push((at, dice.range(22.0, 46.0), now + dice.range(0.05, 0.7)));
+                    }
                 }
             }
             EventKind::ArmParts => {
@@ -301,6 +433,53 @@ fn strain(time: Res<Time>, sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts
     // Along the joint to the next one, on top and outside, where it can be seen from there.
     let off = Vec3::new(dice.spread(1.0), if dice.unit() < 0.7 { 1.0 } else { dice.spread(1.0) }, dice.range(0.8, 1.0));
     waiting.push((middle + off * half, dice.range(9.0, 22.0) * (1.0 + near), fx.now));
+}
+
+/// As the arm rolls over, whatever floats about it doesn't: it goes past whoever is on it, the faster the further out.
+fn tumble(
+    time: Res<Time>,
+    look: Res<Look>,
+    rending: Res<Rending>,
+    camera: Single<&Transform, With<ChaseCamera>>,
+    mut blasts: ResMut<Blasts>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+) {
+    let spin = rending.rolls();
+    if spin.length() < 0.02 || look.shown != Style::Art {
+        return;
+    }
+    let (now, dice) = (fx.now, &mut blasts.dice);
+    let share = (spin.length() / 0.5).min(1.0) * time.delta_secs().min(0.05);
+    let mut some = |rate: f32| (rate * share + dice.unit()) as usize;
+    let (dust, scraps) = (some(170.0), some(20.0));
+    for index in 0..dust + scraps {
+        // In front of the camera, and clear of the metal.
+        let at =
+            camera.translation + camera.rotation * Vec3::new(dice.spread(190.0), dice.spread(110.0), -dice.range(40.0, 330.0));
+        let from = (at - Vec3::Y * LEVEL as f32).with_z(0.0);
+        if from.x.abs() < 230.0 && from.y.abs() < 175.0 {
+            continue;
+        }
+        let velocity = spin.cross(from) + dice.ball() * 9.0;
+        if index < dust {
+            fx.puff(Puff {
+                kind: Kind::Streak,
+                born: now,
+                life: dice.range(0.6, 1.6),
+                at,
+                velocity,
+                drag: 0.0,
+                size: Vec2::new(dice.range(0.1, 0.32), 0.1),
+                color: Vec3::new(0.95, 0.85, 0.75),
+                hide: 0.0,
+                seed: dice.unit(),
+                weight: 0.0,
+            });
+        } else {
+            loose.throw(Thing::Chunk, at, velocity, dice.range(1.2, 6.0), dice.unit() < 0.2, now);
+        }
+    }
 }
 
 /// Fire, scraps and drops of metal come out of both ends of the neck for a while.
@@ -373,27 +552,24 @@ fn split(sim: Res<Sim>, fx: Res<Fx>, mut blasts: ResMut<Blasts>, mut went: Local
     *went = due;
 }
 
-/// The camera is a few kilometres off at the end, and has all of it in view. It is close by when the arm comes free.
+/// The camera is a few kilometres off at the end, and has all of it in view. The planet stays where it is there, so that
+/// it is the arm that has rolled over.
 fn look_back(
     sim: Res<Sim>,
     fixed: Res<Time<Fixed>>,
+    rending: Res<Rending>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
-    let (parts, ends) = (beholds(&sim.world), since_outside(&sim.world));
-    let Some(since) = parts.or(ends) else { return };
+    let Some(since) = since_outside(&sim.world) else { return };
     let since = since + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
     let (mut transform, mut projection) = camera.into_inner();
-    let (at, to, force) = if parts.is_some() {
-        let at = NECK + Vec3::new(-960.0, 470.0, 520.0) + Vec3::new(-24.0, 10.0, 26.0) * since;
-        (at, NECK + Vec3::new(0.0, -30.0, -40.0), 0.012 * (-since * 0.9).exp())
-    } else {
-        let at = NECK + Vec3::new(1_500.0, 760.0, 2_050.0) + Vec3::new(26.0, 9.0, 34.0) * since;
-        let force = 0.006 * (since - SPLITS).clamp(0.0, 1.0) * (-(since - SPLITS).max(0.0) * 0.5).exp();
-        (at, NECK + Vec3::new(0.0, -40.0, 560.0), force)
-    };
+    let round = rending.rolled(0.0);
+    let at = NECK + round * (Vec3::new(1_500.0, 760.0, 2_050.0) + Vec3::new(26.0, 9.0, 34.0) * since);
+    let to = NECK + round * Vec3::new(0.0, -40.0, 560.0);
+    let force = 0.006 * (since - SPLITS).clamp(0.0, 1.0) * (-(since - SPLITS).max(0.0) * 0.5).exp();
     let shake = Quat::from_euler(EulerRot::YXZ, (since * 61.0).sin() * force, (since * 73.0).sin() * force, 0.0);
-    *transform = Transform::from_translation(at).looking_at(to, Vec3::Y);
+    *transform = Transform::from_translation(at).looking_at(to, round * Vec3::Y);
     transform.rotation *= shake;
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = 50_f32.to_radians();
@@ -456,7 +632,9 @@ fn grind(
             weight: 0.0,
         };
         let mut some = |rate: f32| (rate * seconds + dice.unit()) as usize;
-        let (sparks, gobs, fires) = (some(420.0), some(46.0), some(34.0));
+        // On the side and the belly the view has less room beside the fire.
+        let fires = if seam.out.y > 0 { 34.0 } else { 15.0 };
+        let (sparks, gobs, fires) = (some(420.0), some(46.0), some(fires));
         // Sparks stand up out of the cut like the wake of a ship.
         for _ in 0..sparks {
             let to = if dice.unit() < 0.5 { -1.0 } else { 1.0 };
@@ -568,7 +746,9 @@ mod tests {
         let (mut pilot, mut goals) = (mech_sim::Pilot::new(seed), Vec::new());
         while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
             let mut inputs = vec![pilot.think(&sim.world)];
-            if sim.watching().is_some() || beholds(&sim.world).is_some() {
+            sim.stage.direct(&sim.world, true);
+            sim.world.spared = sim.stage.now().is_some();
+            if sim.watching().is_some() || sim.stage.has_hands_off() {
                 let still = |mech: &mech_sim::Mech| mech_sim::Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
                 inputs = sim.world.mechs.iter().map(still).collect();
             } else {

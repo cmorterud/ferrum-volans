@@ -14,6 +14,7 @@ pub(super) const SHOW: Show = Show {
         Some(Objective::Sever(..)) => halyard::marks(&now.sim.world, me),
         _ => goals(now, me),
     },
+    moment: halyard::shot,
     ends: |sim| sim.world.arm_goes().map(|_| halyard::ENDS),
     is_outside: halyard::is_outside,
     ..SHOWN

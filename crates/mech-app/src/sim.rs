@@ -5,7 +5,6 @@ use crate::cinema::Stage;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
-use crate::halyard;
 use crate::lesson::Lesson;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
@@ -581,7 +580,7 @@ pub fn step(
         // The view is where it was when they get it back.
         controls.flown(Input { yaw: sim.player().aim_yaw, pitch: sim.player().aim_pitch, ..default() });
     }
-    if hands_off || sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
+    if hands_off || sim.watching().is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
     } else {

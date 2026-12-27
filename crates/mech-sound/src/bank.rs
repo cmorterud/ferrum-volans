@@ -320,7 +320,7 @@ impl Sound {
             Self::Ram => great(1.35, 2, (0.4, 0.4)),
             Self::RadioOn => cue(0.2, 0.2),
             // It gives way to every other cue.
-            Self::Murmur => Manner { weight: 2.0, ..cue(0.24, 0.05) },
+            Self::Murmur => Manner { weight: 2.0, ..cue(0.3, 0.05) },
             Self::RadioOff => cue(0.15, 0.2),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),

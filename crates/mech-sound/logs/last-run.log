@@ -1,0 +1,9 @@
+    0.057 INFO  log: SystemInfo { os: "Linux (Ubuntu 24.04)", kernel: "6.18.44-fc-v5796", cpu: "Intel(R) Xeon(R) Processor @ 2.10GHz", core_count: "4", memory: "15.7 GiB" }
+    0.061 INFO  log: Skipping installing `Ctrl+C` handler as one was already installed. Please call `TerminalCtrlCHandlerPlugin::gracefully_exit` in your own `Ctrl+C` handler if you want Bevy to gracefully exit on `Ctrl+C`.
+    0.110 INFO  bevy_render::renderer: AdapterInfo { name: "llvmpipe (LLVM 20.1.2, 256 bits)", vendor: 65541, device: 0, device_type: Cpu, device_pci_bus_id: "", driver: "llvmpipe", driver_info: "Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)", backend: Vulkan, subgroup_min_size: 8, subgroup_max_size: 8, transient_saves_memory: Some(false), limit_bucket: None }
+    0.110 WARN  bevy_render::renderer: The selected adapter is using a driver that only supports software rendering. This is likely to be very slow. See https://bevy.org/learn/errors/b0006/
+    0.291 INFO  bevy_pbr::cluster: GPU clustering is supported on this device.
+    0.291 INFO  bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
+    0.730 WARN  bevy_render::mesh::allocator: Mesh AssetId<bevy_mesh::mesh::Mesh>{ index: 29, generation: 0} contains no vertices.
+   68.790 INFO  mech_app::rehearse: made room for models of 2 makes
+   76.657 INFO  mech_app::loading: ready to draw after 75.5 s, 10.7 of them for models and pictures

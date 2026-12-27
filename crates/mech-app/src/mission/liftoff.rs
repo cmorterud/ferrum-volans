@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use mech_sim::{DECKS, Fixture, FixtureKind, Objective, TICKS_PER_SECOND, World};
 
 pub(super) const SHOW: Show = Show {
+    par: 210,
     left: until,
     state: height,
     bar: |world| {

@@ -7,6 +7,7 @@ use crate::sim::vec3;
 use mech_sim::Objective;
 
 pub(super) const SHOW: Show = Show {
+    par: 150,
     state: |now| {
         let (said, soon) = ostinato::says(&now.sim.world);
         (said, if soon { LOST } else { PALE })

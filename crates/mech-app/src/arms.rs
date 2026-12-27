@@ -130,9 +130,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     let (name, color, full, ready, tells) = match spot {
         Spot::Arm(slot) if blade => {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
-            let near = |reach: mech_sim::Fp| sim.world.nearest_foe(PLAYER).is_some_and(|far| far <= reach);
             let (name, wait, tells) = match slot {
-                Slot::RightHand => ("LUNGE", own.lunge_wait, near(own.lunge_reach)),
+                Slot::RightHand => ("LUNGE", own.lunge_wait, sim.world.lunge_connects(PLAYER).is_some()),
                 Slot::LeftHand => ("SWEEP", own.sweep_wait, sim.world.sweep_connects(PLAYER)),
                 _ => return None,
             };

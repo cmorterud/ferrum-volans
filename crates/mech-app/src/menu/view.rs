@@ -164,6 +164,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/halyard.jpg"),
             card: include_bytes!("../../assets/places/halyard-card.jpg"),
         },
+        Place::Cantonment => Showing {
+            name: "The Cantonment",
+            about: "A garrison on a plain in winter, asleep an hour before sunrise, and a carrier on its pad.",
+            from: Vec3::new(330.0, 120.0, 430.0),
+            to: Vec3::new(-40.0, 40.0, -420.0),
+            picture: include_bytes!("../../assets/places/cantonment.jpg"),
+            card: include_bytes!("../../assets/places/cantonment-card.jpg"),
+        },
     }
 }
 
@@ -201,6 +209,10 @@ pub fn briefing(fight: Fight) -> Briefing {
 
 fn mission(kind: MissionKind) -> Briefing {
     match kind {
+        MissionKind::Freefall => Briefing {
+            name: "Freefall",
+            about: "Hundreds of shells fall from orbit on a base that is still asleep, and you are in one of them. Steer it through the flak and break out of it as late as you dare. Then wreck what is parked there before it wakes, and keep the carrier on the ground.",
+        },
         MissionKind::Landfall => Briefing {
             name: "Landfall",
             about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then put it in the dark, quarter by quarter, and bring its lighthouse down across it.",

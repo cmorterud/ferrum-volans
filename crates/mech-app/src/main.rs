@@ -38,6 +38,7 @@ mod firebrand;
 mod foresee;
 mod fortress;
 mod frame_stats;
+mod freefall;
 mod gpu_times;
 mod grab;
 mod graphics;
@@ -493,6 +494,7 @@ fn main() -> AppExit {
                     abroad::plugin,
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
+                    freefall::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

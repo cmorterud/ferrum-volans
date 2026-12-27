@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "campaign.toml";
 
 /// The missions in the order they are flown in, act by act. A new one goes where it belongs, and nothing else has to know:
-/// a drop from orbit before Landfall, the dead fleet's cannon before Perigee, and the last stand and the last duel after it.
+/// the dead fleet's cannon before Perigee, and the last stand and the last duel after it.
 pub const ACTS: [&[MissionKind]; 3] = [
-    &[MissionKind::Landfall, MissionKind::Aftershock],
+    &[MissionKind::Freefall, MissionKind::Landfall, MissionKind::Aftershock],
     &[MissionKind::Liftoff, MissionKind::Blowout, MissionKind::Flashover, MissionKind::Breakaway],
     &[MissionKind::Perigee],
 ];
@@ -392,7 +392,7 @@ fn follow(
 mod tests {
     use super::*;
 
-    const KIND: MissionKind = MissionKind::Landfall;
+    const KIND: MissionKind = ACTS[0][0];
     const FIGHT: Fight = Fight::Mission(KIND);
 
     fn best(level: Level, seconds: u32, unbeaten: bool) -> Best {

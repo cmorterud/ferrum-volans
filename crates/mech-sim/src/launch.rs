@@ -785,14 +785,10 @@ impl World {
         }
     }
 
-    /// Nobody walks through a gun as large as a house.
-    fn keep_off_the_guns(&mut self) {
-        let guns: Vec<_> = self
-            .fixtures()
-            .iter()
-            .filter(|gun| gun.standing() && !gun.shut && matches!(gun.kind, FixtureKind::Breaker | FixtureKind::Gunship))
-            .map(Fixture::unit)
-            .collect();
+    /// Nobody walks through a gun as large as a house, or an engine.
+    pub(crate) fn keep_off_the_guns(&mut self) {
+        let guns: Vec<_> =
+            self.fixtures().iter().filter(|gun| gun.standing() && !gun.shut && is_large(gun.kind)).map(Fixture::unit).collect();
         for mech in self.mechs.iter_mut().filter(|mech| mech.alive()) {
             for gun in &guns {
                 let off = mech.position - gun.position;
@@ -881,6 +877,10 @@ fn is_open(index: usize, launch: &Launch) -> bool {
 /// Shuts all that has no part in how it begins.
 pub(crate) fn shut_the_rest(fixtures: &mut [Fixture], launch: &Launch) {
     fixtures.iter_mut().enumerate().for_each(|(index, fixture)| fixture.shut = !is_open(index, launch));
+}
+
+fn is_large(kind: FixtureKind) -> bool {
+    matches!(kind, FixtureKind::Breaker | FixtureKind::Gunship | FixtureKind::Lifter)
 }
 
 fn per_tick_of(velocity: Vec3Fp) -> Vec3Fp {

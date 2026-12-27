@@ -5,6 +5,7 @@
 
 pub(crate) mod bulkhead;
 pub mod candlemas;
+pub mod cantonment;
 pub(crate) mod cape;
 mod drift;
 mod drum;
@@ -22,6 +23,7 @@ mod tether;
 
 pub(crate) use bulkhead::bulkhead;
 pub(crate) use candlemas::candlemas;
+pub(crate) use cantonment::cantonment;
 pub(crate) use cape::cape;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;

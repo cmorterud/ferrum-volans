@@ -5,6 +5,7 @@ mod aftershock;
 mod blowout;
 mod breakaway;
 mod flashover;
+mod freefall;
 mod landfall;
 mod liftoff;
 mod perigee;
@@ -106,6 +107,7 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Liftoff => &liftoff::SHOW,
         MissionKind::Aftershock => &aftershock::SHOW,
         MissionKind::Breakaway => &breakaway::SHOW,
+        MissionKind::Freefall => &freefall::SHOW,
     }
 }
 

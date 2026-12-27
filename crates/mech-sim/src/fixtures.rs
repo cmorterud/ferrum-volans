@@ -56,6 +56,8 @@ pub enum FixtureKind {
     /// The foot of a brace that holds up the lighthouse, and the hinge that it hangs on in the end.
     Brace,
     Hinge,
+    /// One of the engines that lift a carrier off its pad. It shoots at nobody.
+    Lifter,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -153,6 +155,7 @@ impl FixtureKind {
             Self::Dynamo => (20, 40, 18),
             Self::Brace => (17, 36, 16),
             Self::Hinge => (13, 26, 13),
+            Self::Lifter => (22, 44, 22),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -166,6 +169,7 @@ impl FixtureKind {
             Self::Ankle => tuning.ankle_armor,
             Self::Lock => tuning.lock_armor,
             Self::Furnace => tuning.furnace_armor,
+            Self::Lifter => tuning.lifter_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
@@ -206,13 +210,13 @@ impl FixtureKind {
             Self::Raider => Some(shot(210, Self::RAIDER_BURNS, 1_200, 6, tuning.gunship_damage, 2_000)),
             Self::Spotter => Some(shot(100, 16, 110, 3, tuning.needle_damage, 2_500)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
-            Self::Ankle | Self::Lock | Self::Furnace | Self::Dynamo | Self::Brace | Self::Hinge => None,
+            Self::Ankle | Self::Lock | Self::Furnace | Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
-            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter)
             && !self.is_held()
     }
 

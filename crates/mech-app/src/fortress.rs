@@ -86,6 +86,7 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Heart => (110.0, 220.0),
         FixtureKind::Anchor => (16.0, 34.0),
         FixtureKind::Ram => (20.0, 44.0),
+        FixtureKind::Lifter => (22.0, 44.0),
         FixtureKind::Breaker => (32.0, 52.0),
         FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (32.0, 34.0),
         FixtureKind::Rocket => (0.1, 0.1),
@@ -159,7 +160,7 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Lock => &[("lock", Along, false)],
             FixtureKind::Furnace => &[("furnace", Along, false)],
             // It is a part of what the place is made of.
-            FixtureKind::Rocket => &[],
+            FixtureKind::Rocket | FixtureKind::Lifter => &[],
         };
         for &(name, moves, stays) in parts {
             let at = vec3(if moves == Points { fixture.muzzle() } else { fixture.position });
@@ -300,6 +301,8 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Heart => (7.0, 6, 3.0),
             FixtureKind::Anchor => (2.4, 8, 8.0),
             FixtureKind::Ram => (3.0, 12, 8.0),
+            // It leaves with the carrier, on fire or not.
+            FixtureKind::Lifter => (3.2, 14, 14.0),
             FixtureKind::Breaker => (3.4, 12, BURNS),
             FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (2.4, 7, 1.6),
             // It has an end of its own, in liftoff.rs.

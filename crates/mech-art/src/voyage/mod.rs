@@ -199,6 +199,9 @@ impl Goal {
             }
             Place::Cape => falls(down(Kind::Land, 0.3, BLUE), none),
             Place::Spaceport => falls(down(Kind::Land, 0.78, BLUE), none),
+            Place::Cantonment => {
+                Self { end: End::Near, ..falls(World { wide: [0.5, 0.62, 0.8], ..down(Kind::Land, 0.4, BLUE) }, none) }
+            }
             Place::Outskirts => falls(down(Kind::Land, 0.0, BLUE), none),
         }
     }

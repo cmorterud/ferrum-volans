@@ -497,6 +497,8 @@ pub enum EventKind {
     GiantBlew {
         at: Vec3Fp,
     },
+    /// Something of a drop from orbit.
+    OnTheDrop(crate::drop::Moment),
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     /// Its engines swing round and burn astern, to stay ahead of what falls.
@@ -664,6 +666,8 @@ impl World {
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
         self.mind_landmarks();
         self.slow_the_rival();
+        let shut_in = self.shut_in(inputs);
+        let (steers, inputs) = (inputs.first().copied(), shut_in.as_deref().unwrap_or(inputs));
         let ordered = self.hold_to_it(inputs);
         let (raw, inputs) = (inputs, ordered.as_ref().map_or(inputs, |(own, _)| own));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
@@ -683,7 +687,9 @@ impl World {
         let nearer = self.comes_nearer().zip(self.heart());
         let sunk = self.sunk_ground();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() && mech.grab.hangs() {
+            if shut_in.is_some() && index == 0 {
+                // It falls in its shell: see [`World::ride_down`].
+            } else if mech.alive() && mech.grab.hangs() {
                 // In somebody's hands, or thrown: see [`World::carry`].
                 mech.hang_on(input, &self.rigs[index].body);
             } else if mech.alive() && self.arrivals.iter().any(|arrival| arrival.unit == index) {
@@ -756,6 +762,9 @@ impl World {
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
+        if let Some(steers) = steers.filter(|_| shut_in.is_some()) {
+            self.ride_down(steers);
+        }
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));
@@ -785,6 +794,7 @@ impl World {
         self.burn_down();
         self.blow_out();
         self.go_up();
+        self.go_down();
         self.go_to_pieces();
         self.fire_guns();
         self.run_the_keep();
@@ -834,6 +844,7 @@ impl World {
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
             "giant" => self.giant.is_some(),
+            "drop" => self.drop().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

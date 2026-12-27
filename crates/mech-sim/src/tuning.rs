@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, battle, cover, mission,
-    /// blaze, gale, launch, rend or giant.
+    /// blaze, gale, launch, rend, giant or drop.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -964,6 +964,14 @@ tuning! {
         heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
         spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
         giant_fuse = "17", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
+    }
+    drop {
+        flak_damage = "200", "0" ..= "2000" by "10" "armor", "FLAK: what a burst does to whoever is in it";
+        flak_warning = "2.1", "0.5" ..= "5" by "0.1" "s", "FLAK: how long a burst can be seen coming";
+        shell_reach = "96", "10" ..= "300" by "2" "m", "THE SHELL: how far around it wrecks things when it strikes. A third more if it was left late";
+        wake_gap = "4.2", "0.2" ..= "30" by "0.1" "s", "THE GARRISON: from one light mech that wakes up to the next";
+        lifter_armor = "900", "10" ..= "20000" by "10" "armor", "THE CARRIER: what one of its engines takes";
+        start_time = "50", "5" ..= "600" by "5" "s", "THE CARRIER: how long until it goes, whatever is left of it";
     }
 }
 

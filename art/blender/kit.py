@@ -120,6 +120,16 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "camp",       # the garrison: concrete and steel, painted for a plain
+    "camp_dark",  # the same in the shade
+    "camp_trim",  # its painted edges
+    "camp_lit",   # its lamps and windows
+    "haul",       # the carrier that stands there
+    "haul_dark",  # what is between its plates
+    "haul_band",  # its painted bands
+    "shell",      # what everybody comes down in, scorched
+    "shell_dark", # what is under that
+    "shell_hot",  # and where it still glows
 ]
 # The first three halls of the burning ship are painted each in its own way, and the rest of it like the last.
 SLOTS += [f"{name}@{hall}" for name in ("candle", "candle_dark", "candle_deck", "candle_trim", "candle_lit", "candle_room") for hall in range(3)]

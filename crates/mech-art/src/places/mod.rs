@@ -4,6 +4,7 @@
 pub mod black_hole;
 pub mod bulkhead;
 pub mod candlemas;
+pub mod cantonment;
 pub mod cape;
 pub mod drift;
 pub mod drum;
@@ -76,6 +77,8 @@ pub enum Place {
     Outskirts,
     /// One arm of a space station, and the rest of that beyond its neck.
     Halyard,
+    /// A garrison on a plain in winter, and all the way down to it from orbit.
+    Cantonment,
 }
 
 impl Place {
@@ -107,6 +110,7 @@ impl Place {
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
+            Self::Cantonment => (Some("cantonment.glb"), &cantonment::PICTURES),
         };
         Own {
             models: models.into_iter().chain(more).map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
@@ -134,6 +138,7 @@ impl Place {
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
+            Self::Cantonment => cantonment::sun(),
         }
     }
 }
@@ -154,6 +159,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&cantonment::PICTURES) {
+        // Before the next one, whose pictures it has as well.
+        cantonment::paint(name, textures)
     } else if textures.has(&spaceport::PICTURES) {
         // Before the next one, whose picture it has as well.
         spaceport::paint(name, textures)
@@ -343,6 +351,7 @@ pub struct Scenery<'w> {
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
+    plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
@@ -380,6 +389,7 @@ impl Scenery<'_> {
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
+            Place::Cantonment => cantonment::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

@@ -91,6 +91,7 @@ impl Plugin for ArtPlugin {
             "models/spaceport.glb" "shaders/ascent.wesl"
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
+            "models/cantonment.glb" "shaders/plunge.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
             "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
         ] {
@@ -125,7 +126,12 @@ impl Plugin for ArtPlugin {
         .add_plugins(MaterialPlugin::<background::BackgroundMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
-        .add_plugins((places::outskirts::plugin, places::fireball::materials, places::halyard::materials))
+        .add_plugins((
+            places::outskirts::plugin,
+            places::fireball::materials,
+            places::halyard::materials,
+            places::cantonment::materials,
+        ))
         .add_plugins((severed::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()

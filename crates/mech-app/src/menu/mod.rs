@@ -1364,7 +1364,8 @@ mod tests {
         assert_eq!(play.row(), Row::Campaign);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Mission));
-        assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        let first = campaign::ACTS[0][0];
+        assert_eq!(play.sim().place(), first.place(), "it is there to look at");
         // Each of them has rules of its own, and to look at one must not bring them along into the next.
         let rules = play.sim().world.tuning;
         for _ in 0..campaign::STOPS {
@@ -1388,9 +1389,9 @@ mod tests {
         play.taps([South, South]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy), "round from hard");
         play.taps([DPadLeft, South]);
-        assert!(play.is_on() && play.sim().fight() == Fight::Mission(MissionKind::Landfall));
+        assert!(play.is_on() && play.sim().fight() == Fight::Mission(first));
         assert_eq!(play.sim().world.mission.as_ref().unwrap().level, Level::Easy);
-        assert_eq!(play.sim().world.expected().next().unwrap().ace, Ace::Odile, "always the same one");
+        assert_eq!(play.sim().world.expected().next().unwrap().ace, first.ace(), "always the same one");
         play.controls().playing = false;
         play.wait(1);
         play.taps([DPadUp, South]);
@@ -1398,7 +1399,7 @@ mod tests {
         assert!(play.sim().alone() && play.sim().place() == Place::Shipfall);
 
         // Once that is won, the page opens on the one after it.
-        play.app.insert_resource(Campaign::with(MissionKind::Landfall));
+        play.app.insert_resource(Campaign::with(campaign::ACTS[0][0]));
         play.tap(South);
         assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mission), next));
     }
@@ -1410,7 +1411,7 @@ mod tests {
         play.taps([South, Start]);
         assert!(play.is_on() && play.sim().fight() == first);
         // It is over, and nothing is said about it yet: that is only a pause.
-        play.app.insert_resource(Campaign::with(MissionKind::Landfall));
+        play.app.insert_resource(Campaign::with(campaign::ACTS[0][0]));
         play.app.world_mut().resource_mut::<Campaign>().tell(first);
         let end = |play: &mut Play, seconds: u32| {
             let world = &mut play.app.world_mut().resource_mut::<Sim>().world;

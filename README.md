@@ -531,8 +531,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
-`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock` and `--mission breakaway`. What to do
-is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway` and
+`--mission freefall`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -624,6 +624,13 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
   whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
   goes out in here. Once the last piece goes, the mission is lost.
+- **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to
+  jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
+  way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
+  what it lands on with it. The base is asleep. Its light mechs are parked in rows with their lamps out, so wreck as many as you can
+  before the alarm gets them up. Friends come down behind you once it sounds. Then a carrier starts its engines to get away.
+  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, and leaves once
+  half of their armor is gone.
 
 ## Where you fight
 
@@ -1053,6 +1060,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `halyard/life.rs` beside that. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
+- The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
+  left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
+  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up one by one. The place is
+  `mech-sim/src/places/cantonment.rs`. `mech-app/src/freefall.rs` tells `mech-art/src/places/cantonment.rs` how high up it is, and
+  has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
+  and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with
+  `ONLY=default` in front for one mech only.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

@@ -96,6 +96,15 @@ the card can't keep up.
 
 `cargo run --release -- --graphics low` starts with one of them, whatever is saved.
 
+### If it crashes
+
+The game leaves a report in `crashes/`, a text file named after its day: what went wrong, the version, the processor's kind and the
+graphics card, what was being played, and the last 250 lines of the log. Nothing is ever sent. The names of the user and the
+computer are taken out, in the paths of files too. If the program is gone from one moment to the next, as when a driver
+crashes, the next start writes the report from `logs/last-run.log`. Neither folder is in the repository.
+
+`cargo run --release -- --crash 10` crashes after ten seconds, to see one. The code is in `crates/mech-app/src/report.rs`.
+
 ### Your own keys
 
 `Keys and buttons` in the settings has a line for everything that a key does in a fight, with room for two keys or mouse buttons
@@ -483,6 +492,11 @@ the last goal, or start over.
 
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
+
+The missions stand in the order of the campaign, and the page opens on the first that you haven't won yet. Any of them can be
+flown at any time. Under its name stands the best you have done in it: the highest level you won it on, the shortest time, and
+whether you were **fast** and won **without going down**, so without going on from a goal. The time counts what you flew before
+you went on. All of that is kept in `garage/campaign.toml`.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
@@ -893,7 +907,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
   goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
-  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
+  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
+  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also keeps what the player has done, and sends one
+  `MissionWon` each time a mission is won: how it went, whether it was the first time, and which marks are new. Whatever comes of
+  a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.
@@ -991,3 +1008,17 @@ next to them in `crates/mech-app/assets/fonts`.
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
 starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
+
+## Builds for somebody else
+
+`.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
+how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
+throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
+GitHub account can download them as long as this repository is public.
+
+Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
+folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
+Windows and macOS warn before the first start. The text that goes along says what to click.
+
+`tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
+plays a fight without a window and with one, and makes it crash to read the report.

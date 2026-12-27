@@ -4,6 +4,7 @@
 use super::Menu;
 use crate::Options;
 use crate::bindings::Bindings;
+use crate::campaign::Campaign;
 use crate::controls::Controls;
 use crate::editor::Editor;
 use crate::graphics::{Edges, Graphics, Preset, Shadows};
@@ -94,6 +95,7 @@ pub struct Knobs<'w, 's> {
     graphics: ResMut<'w, Graphics>,
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
+    pub campaign: Res<'w, Campaign>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
     offscreen: Option<Res<'w, Offscreen>>,
 }
@@ -446,6 +448,7 @@ mod tests {
         world.init_resource::<Resolution>();
         world.init_resource::<Graphics>();
         world.init_resource::<Bindings>();
+        world.init_resource::<Campaign>();
         world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();
         world.init_resource::<Menu>();

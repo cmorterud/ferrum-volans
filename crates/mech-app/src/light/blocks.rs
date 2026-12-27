@@ -4,6 +4,7 @@ use super::{ANKLE, Build, FAN, HIPS, LANCE, PIECES, SHIELD, slot};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
+use mech_art::light_mechs::corners;
 use mech_art::surfaces::{Livery, RIVAL};
 use mech_sim::TroopKind;
 use std::f32::consts::TAU;
@@ -132,12 +133,13 @@ pub fn pieces(kind: TroopKind, paint: &Livery) -> Vec<(usize, bool, Plates)> {
 }
 
 pub fn build(kind: TroopKind) -> Build {
-    let mut boxes = [None; PIECES];
+    let (mut boxes, mut outer): (_, [Vec<Vec3>; PIECES]) = ([None; PIECES], default());
     for (slot, _, plates) in pieces(kind, &RIVAL).into_iter().filter(|(_, lit, _)| !lit) {
         let ends = |from: Vec3, of: fn(Vec3, Vec3) -> Vec3| plates.at.iter().copied().fold(from, of);
         boxes[slot] = Some((ends(Vec3::MAX, Vec3::min), ends(Vec3::MIN, Vec3::max)));
+        outer[slot] = corners(&plates.at);
     }
-    Build { kind, boxes }
+    Build { kind, boxes, corners: outer }
 }
 
 // The hull and what hangs from it are built from the hips, and then seen from their own joints.

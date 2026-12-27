@@ -138,17 +138,15 @@ fn smooth(share: f32) -> f32 {
     share * share * (3.0 - 2.0 * share)
 }
 
-/// The lowest corner of a piece.
-fn lowest(place: &Transform, (low, high): (Vec3, Vec3)) -> f32 {
-    // The boxes are a little larger than what is in them.
-    let up = (place.rotation.inverse() * Vec3::Y).abs();
-    place.transform_point((low + high) / 2.0).y - (up * (high - low) / 2.0).element_sum() * 0.88
+/// The height of the lowest corner of a piece.
+fn lowest(place: &Transform, corners: &[Vec3]) -> f32 {
+    corners.iter().map(|corner| place.transform_point(*corner).y).fold(f32::MAX, f32::min)
 }
 
 /// Lays it on the ground at this height. As it goes over, its weight comes off its feet and onto its hull, for a share
 /// of `down`, and whatever else would then be in the ground gives way.
 fn lay(stance: &mut Stance, build: &Build, floor: f32, down: f32) {
-    let low = |stance: &Stance, slot: usize| build.boxes[slot].map_or(f32::MAX, |bounds| lowest(&stance.0[slot], bounds));
+    let low = |stance: &Stance, slot: usize| lowest(&stance.0[slot], &build.corners[slot]);
     let hull = low(stance, slot::HULL);
     let feet = (slot::THIGHS..PIECES).map(|slot| low(stance, slot)).fold(hull, f32::min);
     let lift = floor - feet.lerp(hull, down);
@@ -222,11 +220,20 @@ impl Fall {
         let own = frame.rotation.inverse() * way;
         let back = if own.z >= 0.0 { 1.0_f32 } else { -1.0 };
         let twist = (own.x * back).atan2(own.z * back);
-        // On its nose it lies flatter than on its engines.
-        let most = 1.52 - 0.2 * back.max(0.0);
+        // Its hull is much longer than it is high, so it doesn't end up on end: it drops onto its nose or its engines as
+        // its legs give way, and they stay stretched out on the side it came from.
+        let most = dice.range(0.42, 0.62);
+        let level = Quat::from_rotation_x(-most * back);
+        for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let flat = Vec3::new(side * dice.range(0.5, 2.2), dice.range(-1.5, -1.0), -back * dice.range(2.6, 4.0));
+            limp.ankles[leg] = limp.hull.translation + level * (Vec3::X * side * 1.5 + flat);
+            limp.toes[leg] =
+                level * Quat::from_rotation_x(back * dice.range(0.7, 1.2)) * Quat::from_rotation_z(side * dice.range(-0.5, 0.5));
+        }
+        limp.hull.rotation *= Quat::from_rotation_z(dice.range(-0.3, 0.3));
         if build.kind == TroopKind::Lancer {
             // The lance is too long to end up on its point, so it comes to lie along the ground.
-            limp.gun = Quat::from_rotation_x(-most * back + dice.range(-0.12, 0.05));
+            limp.gun = level * Quat::from_rotation_x(dice.range(-0.35, -0.15));
         }
         Self::Topple(Topple {
             at: frame.translation,
@@ -302,7 +309,7 @@ impl Topple {
             if self.tilt >= self.most {
                 if !self.landed {
                     self.landed = true;
-                    let at = self.at + self.way * 5.0;
+                    let at = self.at + self.way * 3.5;
                     cues.push(Cue::Thud { at: at.with_y((around.floor)(at)), hard: 0.7 });
                 }
                 self.tilt = self.most;
@@ -510,14 +517,14 @@ mod tests {
     #[test]
     fn all_three_ways_come_up_and_end_on_the_ground() {
         let kinds = falls(120, false, |fall, stance, build, age| {
-            let pieces = stance.0.iter().zip(&build.boxes);
-            let low = pieces.filter_map(|(place, bounds)| Some(lowest(place, (*bounds)?))).fold(f32::MAX, f32::min);
+            let pieces = stance.0.iter().zip(&build.corners);
+            let low = pieces.map(|(place, corners)| lowest(place, corners)).fold(f32::MAX, f32::min);
             assert!(low.is_finite() && low > -1.6, "{low} m at {age} s");
             assert!(stance.0.iter().all(|place| place.translation.length() < 400.0));
             // Nothing is left hanging in the air.
             if let (Fall::Topple(topple), true) = (fall, age > 2.5) {
                 let high = stance.0[slot::HULL].translation.y;
-                assert!(topple.landed && high < 3.4, "its hips are still {high} m up");
+                assert!(topple.landed && high < 2.9, "its hips are still {high} m up");
             }
             if let (Fall::Burst(burst), true) = (fall, age > 7.0) {
                 for piece in &burst.pieces {

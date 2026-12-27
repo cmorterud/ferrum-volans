@@ -101,6 +101,8 @@ struct Build {
     kind: TroopKind,
     /// The box round each piece, by its least and its greatest corner. A rocketeer has no shield.
     boxes: [Option<(Vec3, Vec3)>; PIECES],
+    /// What of each piece sticks out farthest.
+    corners: [Vec<Vec3>; PIECES],
 }
 
 /// One thing to draw for each mech of a kind.
@@ -421,7 +423,7 @@ pub fn dress(
         return;
     }
     let models = workshop.light_mechs(&mut materials);
-    let mut builds = KINDS.map(|kind| Build { kind, boxes: [None; PIECES] });
+    let mut builds = KINDS.map(|kind| Build { kind, boxes: [None; PIECES], corners: default() });
     let drawn = KINDS.map(|kind| {
         let name = if kind == TroopKind::Lancer { "lancer" } else { "rocketeer" };
         let gun = if kind == TroopKind::Lancer { "lance" } else { "fan" };
@@ -442,6 +444,7 @@ pub fn dress(
             let model = models.piece(&name)?;
             if !lit {
                 builds[index(kind)].boxes[slot] = Some(model.bounds);
+                builds[index(kind)].corners[slot].clone_from(&model.corners);
             }
             Some(Drawn { slot, lit, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
         });

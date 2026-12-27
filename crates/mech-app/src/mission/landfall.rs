@@ -2,4 +2,4 @@
 
 use super::{SHOWN, Show};
 
-pub(super) const SHOW: Show = Show { ..SHOWN };
+pub(super) const SHOW: Show = Show { par: 120, ..SHOWN };

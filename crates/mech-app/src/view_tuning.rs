@@ -85,6 +85,7 @@ view_tuning! {
     light_rays = 1.0, 0.0 ..= 3.0 by 0.25 "x", "LIGHT: rays out of blasts and off the sun. 0 leaves them out";
     bent_air = 0.0, 0.0 ..= 3.0 by 0.25 "x", "AIR: how far blasts and hot engines bend it. 0 leaves that out";
     speed_blur = 1.0, 0.0 ..= 3.0 by 0.25 "x", "SPEED: how much the edges of the picture smear in an afterburner or a dash. 0 leaves that out";
+    background = 1.0, 0.0 ..= 1.0 by 1.0 "", "What goes on far off: ships, traffic, the war. 0 leaves it out";
     lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";
     lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
     lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";

@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use mech_sim::TICKS_PER_SECOND;
 
 pub(super) const SHOW: Show = Show {
+    par: 150,
     state: hall,
     bar: rival,
     marks: |now, me| match now.sim.world.next_door() {

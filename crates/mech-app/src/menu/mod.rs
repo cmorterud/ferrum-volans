@@ -12,6 +12,7 @@ pub mod view;
 
 use crate::Options;
 use crate::bindings::{Act, Bindings, Key};
+use crate::campaign;
 use crate::controls::Controls;
 use crate::design::{Designs, GARAGE};
 use crate::editor::{self, Editor};
@@ -551,9 +552,9 @@ impl Menu {
                 }
             }
             Some(Row::Mission) => {
-                let now = MissionKind::ALL.iter().position(|kind| self.fight == Fight::Mission(*kind)).unwrap_or(0) as i32;
-                let next = (now + steps).rem_euclid(MissionKind::ALL.len() as i32);
-                self.pick_mission(MissionKind::ALL[next as usize]);
+                let now = if let Fight::Mission(kind) = self.fight { campaign::number(kind) } else { 0 };
+                let next = (now as i32 + steps).rem_euclid(MissionKind::ALL.len() as i32);
+                self.pick_mission(campaign::numbered(next as usize));
             }
             // The three stand side by side.
             Some(Row::Hangar | Row::Go | Row::Level) if self.page == Some(Page::Mission) => {
@@ -621,7 +622,7 @@ impl Menu {
             Row::FirstFlight => self.first_flight(),
             Row::FirstDuel => self.first_duel(),
             Row::Deploy => self.turn_page(Page::Deploy),
-            Row::Missions => self.brief(MissionKind::Landfall),
+            Row::Missions => self.brief(knobs.campaign.next().unwrap_or(campaign::numbered(0))),
             Row::Settings => self.turn_page(Page::Settings),
             Row::Back => self.back(),
             Row::Hangar => self.darken(Then::Hangar),
@@ -906,7 +907,7 @@ fn point(
                         menu.pick(row, &mut knobs);
                     }
                     Some(Row::Place) => menu.pick_place(Place::ALL[choice]),
-                    Some(Row::Mission) => menu.pick_mission(MissionKind::ALL[choice]),
+                    Some(Row::Mission) => menu.pick_mission(campaign::numbered(choice)),
                     Some(Row::Rival) => menu.pick_rival(RIVALS[choice]),
                     Some(Row::Enemy) => menu.pick_fight(Fight::ALL[choice]),
                     _ => {}
@@ -974,6 +975,7 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::campaign::Campaign;
     use crate::look::Style;
     use crate::resolution::Resolution;
     use crate::view_tuning::ViewTuning;
@@ -998,6 +1000,7 @@ mod tests {
                 .insert_resource(Look { wanted: Style::Plain, shown: Style::Plain })
                 .init_resource::<Loading>()
                 .init_resource::<Record>()
+                .init_resource::<Campaign>()
                 .init_resource::<Editor>()
                 .init_resource::<Controls>()
                 .init_resource::<ViewTuning>()
@@ -1318,7 +1321,8 @@ mod tests {
         }
         // The arrows go through them at once, and what was picked before stays what it was.
         play.tap(DPadRight);
-        assert_eq!((play.menu().place, play.menu().fight), (Place::Gravamen, Fight::Mission(MissionKind::Perigee)));
+        let next = campaign::numbered(1);
+        assert_eq!((play.menu().place, play.menu().fight), (next.place(), Fight::Mission(next)));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert_eq!(play.menu().picked().0, Place::Shipfall);
@@ -1340,6 +1344,11 @@ mod tests {
         play.taps([DPadUp, South]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert!(play.sim().alone() && play.sim().place() == Place::Shipfall);
+
+        // Once that is won, the page opens on the one after it.
+        play.app.insert_resource(Campaign::with(MissionKind::Landfall));
+        play.taps([DPadDown, South]);
+        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mission), Fight::Mission(next)));
     }
 
     #[test]

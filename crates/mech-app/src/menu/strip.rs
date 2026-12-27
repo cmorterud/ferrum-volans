@@ -3,6 +3,7 @@
 
 use super::screen::{Shown, come_in};
 use super::{Menu, Press, RIVALS};
+use crate::campaign;
 use crate::letters::{BONE, DARK, ORANGE};
 use crate::sim::Fight;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -96,7 +97,10 @@ impl Long {
 
     fn chosen(self, menu: &Menu) -> usize {
         let chosen = match self {
-            Self::Missions => MissionKind::ALL.iter().position(|kind| menu.fight == Fight::Mission(*kind)),
+            Self::Missions => match menu.fight {
+                Fight::Mission(kind) => Some(campaign::number(kind)),
+                _ => None,
+            },
             Self::Places => Some(menu.place.index()),
             Self::Rivals => RIVALS.iter().position(|rival| *rival == menu.rival),
         };
@@ -552,7 +556,7 @@ mod tests {
     #[test]
     fn a_card_that_is_clicked_on_stays_where_it_is() {
         let mut page = Page::new(Vec2::new(900.0, 600.0));
-        page.menu().fight = Fight::Mission(MissionKind::ALL[3]);
+        page.menu().fight = Fight::Mission(campaign::numbered(3));
         page.wait(60);
         assert_eq!(page.at(), 0.0);
         // The arrows bring it to the middle.

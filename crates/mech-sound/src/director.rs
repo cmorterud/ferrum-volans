@@ -685,6 +685,14 @@ impl Director {
                 vec![huge(ears, at, Sound::Snap).level(1.3).pitch(0.5), huge(ears, at, Sound::Crumple).level(0.9).pitch(0.42)]
             }
             EventKind::LandmarkFalls { landmark, .. } => {
+                // A blade goes through it with a hiss and a long ring, and only then does it begin to groan.
+                if let Some(at) = world.wear(landmark).cut {
+                    return vec![
+                        huge(ears, at, Sound::Sever).level(1.2).pitch(0.7),
+                        huge(ears, at, Sound::Crumple).level(1.2).pitch(0.24),
+                        huge(ears, at, Sound::Rubble).level(0.6).pitch(0.4),
+                    ];
+                }
                 let at = world.arena.landmarks[landmark].blocks[0].middle();
                 vec![
                     huge(ears, at, Sound::Snap).level(1.4).pitch(0.34),

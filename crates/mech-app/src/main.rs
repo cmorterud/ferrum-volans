@@ -5,6 +5,7 @@
 // clippy.toml bans clocks and hash maps for the simulation's sake. This crate is not the simulation.
 #![allow(clippy::disallowed_types)]
 
+mod abroad;
 mod aces;
 mod animate;
 mod arms;
@@ -435,6 +436,7 @@ fn main() {
                     candlemas::plugin,
                     outrush::plugin,
                     liftoff::plugin,
+                    abroad::plugin,
                     ostinato::plugin,
                     halyard::plugin,
                 ),

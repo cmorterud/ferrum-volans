@@ -3,6 +3,7 @@
 //! The fortress is in `giant.rs`.
 
 use super::{Goal, Objective, Outcome, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::giant::{self, Giant};
@@ -17,6 +18,7 @@ pub(super) const PLAN: Plan = Plan {
     line: outskirts::LINE,
     start: (outskirts::START, 0),
     rival: (Vec3Fp::ints(0, 0, -2_300), 0x8000),
+    ace: Ace::Patience,
     // Where they are on the fortress. It puts them where it is.
     fixtures: outskirts::fixtures,
     begins: |world| {

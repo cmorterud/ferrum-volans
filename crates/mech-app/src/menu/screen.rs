@@ -8,6 +8,7 @@ use crate::Draw;
 use crate::NAME;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings, Key};
+use crate::campaign::{self, Best, Mark};
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
@@ -141,6 +142,8 @@ struct Shows {
     place: Place,
     fight: Fight,
     level: Level,
+    /// The best that was done in the mission that is picked.
+    best: Option<Best>,
     target: Target,
     rival: Option<Ace>,
     /// Who is being fought, under a pause, and which of their mechs they have.
@@ -206,6 +209,7 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
+        best: if let Fight::Mission(kind) = menu.fight { knobs.campaign.best(kind) } else { None },
         target: menu.target,
         rival: menu.rival,
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
@@ -491,10 +495,13 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
         top.spawn((words(told.name.to_uppercase(), BONE, 0.03), letters.name(118.0)));
         let narrow = Node { max_width: px(600), ..default() };
         top.spawn((words(told.about, BONE.with_alpha(0.86), 0.08), letters.plain(24.0), narrow));
+        if let Some(best) = shows.best {
+            top.spawn((words(done(best, kind), ORANGE, 0.12), letters.plain(24.0)));
+        }
     });
     page.spawn(column(20.0)).with_children(|low| {
         Long::Missions.spawn(low, Node { width: percent(100), ..default() }, |cards| {
-            for (choice, kind) in MissionKind::ALL.into_iter().enumerate() {
+            for (choice, kind) in campaign::order().enumerate() {
                 let picture = view::SHOWN.iter().position(|place| *place == kind.place()).expect("a test looks at all of them");
                 let after = 0.12 + choice as f32 * NEXT;
                 card_of(cards, letters, (0, choice), &pictures.places[picture][1], view::mission(kind).name, after);
@@ -509,6 +516,14 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
         });
         foot(low, letters, shows);
     });
+}
+
+/// What the player has done of a mission.
+fn done(best: Best, kind: MissionKind) -> String {
+    let (minutes, seconds) = (best.seconds / 60, best.seconds % 60);
+    let fast = if best.has(Mark::Fast, kind) { ", fast" } else { "" };
+    let unbeaten = if best.has(Mark::Unbeaten, kind) { ", without going down" } else { "" };
+    format!("Won on {} in {minutes}:{seconds:02}{fast}{unbeaten}", best.level.name())
 }
 
 fn name_of_place(top: &mut ChildSpawnerCommands, letters: &Letters, shown: &view::Showing) {
@@ -868,7 +883,7 @@ fn light(
         On::Row(row) => menu.row == row,
         On::Choice(row, choice) => match menu.rows().get(row) {
             Some(Row::Place) => menu.place.index() == choice,
-            Some(Row::Mission) => menu.fight == Fight::Mission(MissionKind::ALL[choice]),
+            Some(Row::Mission) => menu.fight == Fight::Mission(campaign::numbered(choice)),
             Some(Row::Rival) => menu.rival == RIVALS[choice],
             Some(Row::Key(_)) => menu.row == row && menu.slot == choice,
             Some(Row::Enemy) => menu.fight == Fight::ALL[choice],
@@ -995,6 +1010,7 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
+            best: None,
             target: Target::Moves,
             rival: None,
             against: None,

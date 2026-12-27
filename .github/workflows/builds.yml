@@ -1,0 +1,105 @@
+name: Builds
+
+# Makes the game for Windows, Mac and Linux the way a friend would get it: one archive for each, with the program, how to
+# start it and the licenses. Then it unpacks each one on its own system, plays it for a moment and makes it crash once.
+#
+# It runs only by hand: `gh workflow run builds.yml`. It publishes nothing. Unless `keep` is set, the archives are gone
+# when it ends, and only pictures and texts of the trial are left. With `keep` they stay with the run for three days, and
+# as long as this repository is public, ANYBODY with a GitHub account can download them there.
+#
+# It takes one of the five Macs that GitHub gives an account at a time, for about half an hour. Pull requests wait for
+# those ("Game (macOS)" in ci.yml), so don't start it while many are open.
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Keep the archives for three days. Anybody with a GitHub account can download them.
+        type: boolean
+        default: false
+      systems:
+        description: Which ones to build
+        type: choice
+        options: [all, windows, macos, linux]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builds
+  queue: max
+
+env:
+  CARGO_NET_RETRY: 10
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build for ${{ matrix.system }}
+    # Left out ones still take a machine for a second, which is simpler than putting the matrix together first.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest that GitHub has: a program runs on systems as old as the one that built it, and not on older ones.
+          - { system: linux, os: ubuntu-22.04, archive: ferrum-volans-linux.tar.gz }
+          - { system: macos, os: macos-15, archive: ferrum-volans-mac.zip }
+          - { system: windows, os: windows-latest, archive: ferrum-volans-windows.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      WANTED: ${{ inputs.systems == 'all' || inputs.systems == matrix.system }}
+      SYSTEM: ${{ matrix.system }}
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        if: env.WANTED == 'true'
+        with:
+          persist-credentials: false
+      - run: rustup show
+        if: env.WANTED == 'true'
+      - name: Install what Bevy needs
+        if: env.WANTED == 'true' && runner.os == 'Linux'
+        # The rest is for the trial: something that draws without a graphics card, and a screen that isn't there.
+        run: .github/install-bevy-libraries.sh mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+      # Nothing is kept for the next time: this runs seldom, and would push out what the checks of pull requests keep.
+      - name: Build
+        if: env.WANTED == 'true'
+        run: |
+          export FERRUM_COMMIT="${GITHUB_SHA::7}"
+          # Without this, Windows asks for a package of Microsoft's that not everybody has.
+          if [ "$SYSTEM" = windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --locked --release -p mech-app --features packaged
+      - name: Pack
+        if: env.WANTED == 'true'
+        run: |
+          export FERRUM_COMMIT="${GITHUB_SHA::7}"
+          python="$(command -v python3 || command -v python)"
+          program=target/release/mech-app
+          if [ "$SYSTEM" = windows ]; then program+=.exe; fi
+          "$python" tools/builds/package.py "$SYSTEM" "$program" packed
+      - name: Try it
+        if: env.WANTED == 'true'
+        timeout-minutes: 25
+        run: tools/builds/try.sh "$SYSTEM" "packed/$ARCHIVE" trial
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+      - uses: actions/upload-artifact@v7
+        if: always() && env.WANTED == 'true'
+        with:
+          name: trial-${{ matrix.system }}
+          path: trial
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Keep the archive
+        uses: actions/upload-artifact@v7
+        if: env.WANTED == 'true' && inputs.keep
+        with:
+          path: packed/${{ matrix.archive }}
+          # It is an archive already.
+          archive: false
+          retention-days: 3
+          if-no-files-found: error

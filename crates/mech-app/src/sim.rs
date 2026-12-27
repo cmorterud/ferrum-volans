@@ -163,6 +163,8 @@ pub struct Sim {
     pub(crate) bots: Vec<Bot>,
     /// A mission as it was when the last of its goals was reached, to go on from.
     kept: Option<(SimWorld, Vec<Bot>)>,
+    /// How often the player went on from there, and how many ticks of flying that threw away.
+    again: (u32, u32),
     /// Whether the player has yet to see an ace arrive.
     opens: bool,
     /// How far the player is with learning to fly.
@@ -220,6 +222,7 @@ impl Sim {
             guest: None,
             bots,
             kept: None,
+            again: (0, 0),
             opens: false,
             lesson: (fight == Fight::Lesson).then(Lesson::new),
             coming: None,
@@ -393,6 +396,17 @@ impl Sim {
         }
     }
 
+    /// Keeps it all as it is now, to go on from.
+    pub(crate) fn keep(&mut self) {
+        self.kept = Some((self.world.clone(), self.bots.clone()));
+    }
+
+    /// How often the player went on from the last goal, and how many ticks of flying the mission's clock doesn't know of
+    /// for that.
+    pub fn went_on(&self) -> (u32, u32) {
+        self.again
+    }
+
     /// Whether it was lost with a goal behind the player to go on from.
     pub fn can_go_on(&self) -> bool {
         self.kept.is_some() && self.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Lost))
@@ -401,6 +415,7 @@ impl Sim {
     /// Back to when the last goal was reached.
     pub fn go_on(&mut self) {
         if let Some((world, bots)) = self.kept.clone() {
+            self.again = (self.again.0 + 1, self.again.1 + self.world.tick - world.tick);
             (self.before, self.light_before) = (world.mechs.clone(), light(&world).to_vec());
             (self.world, self.bots) = (world, bots);
             self.coming = None;
@@ -602,7 +617,7 @@ pub fn step(
         (mech.armor, mech.impact, mech.part_damage) = (full, default(), default());
     }
     if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
-        sim.kept = Some((sim.world.clone(), sim.bots.clone()));
+        sim.keep();
     }
     sim.coming = sim.coming.take().filter(|coming| !coming.inputs.is_empty());
     // Whoever still decides on a move has given no orders to look ahead with.

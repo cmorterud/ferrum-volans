@@ -272,6 +272,15 @@ impl Director {
                     .map(|(sound, pitch)| Play::at(sound, ears.offset(MOUTH).map(|part| part * 0.3)).level(1.3).pitch(pitch))
                     .into()
             }
+            EventKind::TowerFalls => {
+                let sounds = [(Sound::Snap, 0.4), (Sound::Rubble, 0.45), (Sound::Crumple, 0.34)];
+                sounds.map(|(sound, pitch)| there(sound, mech_sim::TOWER_FOOT).level(1.4).pitch(pitch)).into()
+            }
+            EventKind::TowerStrikes { .. } => {
+                let sounds = [(Sound::Crash, 0.4), (Sound::FuelTank, 0.4), (Sound::Rubble, 0.42), (Sound::Crumple, 0.3)];
+                sounds.map(|(sound, pitch)| there(sound, MOUTH).level(1.4).pitch(pitch)).into()
+            }
+            EventKind::Leaps => vec![place(Sound::Snap).pitch(0.7), place(Sound::Crackle)],
             EventKind::DoorsClose { place } => {
                 let at = ears.offset(MOUTH).map(|part| part * 0.35);
                 if place + 1 < mech_sim::GAPS.len() {

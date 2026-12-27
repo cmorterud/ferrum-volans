@@ -362,6 +362,13 @@ pub enum EventKind {
     },
     /// Something broke through the wall of the place from outside.
     WallBroke,
+    /// A tower comes down across the avenue, and later it strikes what holds the doors.
+    TowerFalls,
+    TowerStrikes {
+        at: Vec3Fp,
+    },
+    /// The rival jumps, all the way onto it.
+    Leaps,
     /// The doors over the hole have come closer, or have shut: where they stand, by its place in [`crate::GAPS`].
     DoorsClose {
         place: usize,
@@ -633,8 +640,11 @@ impl World {
                     .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
                 let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
+                let tower = self.mission.as_ref().and_then(|mission| mission.gale.as_ref()).map(|gale| &gale.tower);
+                let rides = tower.and_then(|tower| tower.carry(index, &mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
+                ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
                 let rig = &self.rigs[index];
                 let mut input = input;
                 let braced = match nearer.filter(|_| index == 0) {
@@ -673,6 +683,7 @@ impl World {
                     giant.push_out(Size::MECH, &mut mech.position, &mut mech.velocity);
                     mech.velocity = mech.velocity + flow;
                 }
+                mech.velocity = mech.velocity + rides.unwrap_or_default();
                 // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
                 mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
@@ -680,6 +691,7 @@ impl World {
         }
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
+        (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));
         self.drag_blades(&kept);
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);

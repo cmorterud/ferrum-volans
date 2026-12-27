@@ -182,6 +182,14 @@ pub fn rival_of(kind: MissionKind) -> Option<Ace> {
     }
 }
 
+/// Who turns up in a mission, if it is always the same one. In the others it is whoever is next.
+fn comes_to(kind: MissionKind) -> Option<Ace> {
+    match kind {
+        MissionKind::Blowout => Some(Ace::Penitent),
+        _ => None,
+    }
+}
+
 /// How many ticks the look at an ace takes that a duel against them begins with.
 const OPENING: u32 = 135;
 /// How many ticks into a battle an ace may turn up.
@@ -260,8 +268,10 @@ impl Sim {
     /// The same with this ace, who has been beaten so many times before. In a duel they are there in the bot's place
     /// from the start. In a battle and in a mission they turn up in the middle of it, once.
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
-        let own = if let Fight::Mission(kind) = self.fight { rival_of(kind) } else { None };
-        let Some(ace) = own.or(ace) else { return self };
+        let (own, comes) = if let Fight::Mission(kind) = self.fight { (rival_of(kind), comes_to(kind)) } else { (None, None) };
+        let Some(ace) = own.or(comes).or(ace) else { return self };
+        // Whoever is always there is so in the first of their mechs.
+        let beaten = if comes.is_some() { 0 } else { beaten };
         self.guest = Some((ace, beaten));
         let mechs = aces::loadouts(ace, self.player().loadout);
         match self.fight {

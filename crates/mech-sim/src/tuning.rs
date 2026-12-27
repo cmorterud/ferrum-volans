@@ -846,7 +846,11 @@ tuning! {
         air_out = "7", "0.5" ..= "60" by "0.5" "s", "OUTSIDE: how long the player has to get back in";
         wreck_gap = "0.55", "0.05" ..= "20" by "0.05" "s", "WRECKAGE: from one piece to the next, at least. Up to twice that, and half of it in a gust";
         wreck_damage = "100", "0" ..= "500" by "5" "% of normal", "WRECKAGE: what being struck by it costs";
-        anchor_armor = "1200", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
+        tower_damage = "300", "0" ..= "5000" by "10" "armor", "THE TOWER: what being in its way costs";
+        lash_damage = "260", "0" ..= "5000" by "10" "armor", "CABLES: what one does to a full mech when it is cut and whips across the street";
+        breach_rival = "80", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the rival";
+        breach_player = "45", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the player";
+        anchor_armor = "260", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes. One cut of the blade is more";
         ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }
     launch {

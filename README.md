@@ -481,13 +481,16 @@ the last goal, or start over.
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
-- **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out
-  through the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air
-  the wind has all of you, on your feet about a third, and behind a building hardly any, and it blows a light mech further than
-  a heavy one, so fly with it to get there fast and use the buildings to get back. **GUST COMING** means that for a few seconds
-  it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
-  four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
-  the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
+- **blowout**: a quiet evening in a colony, with the traffic waiting for a tram, until a machine as large as a tower block bursts
+  through the end wall and all the air wants out through the hole. It takes everything along: scraps, cars, trucks, trams, the
+  tops of buildings, their mechs and yours. In the air the wind has all of you, on your feet about a third, and behind a building
+  hardly any, and it blows a light mech further than a heavy one, so fly with it to get there fast and use the buildings to get
+  back. **GUST COMING** means that for a few seconds it gets much worse. Look up the wind: what comes down it hits hard, but it can
+  be shot, and it hits them as well. Four cables hold the machine in the hole. One cut of the blade or one heavy hit is enough for
+  each, and then its loose end whips across the street, which nobody should stand in, least of all their light mechs. Then
+  Penitent, who broke the wall, comes walking up the wind. Halfway through that a tower falls across the avenue: get on its roof
+  and ride it into the rams that keep the emergency doors open, with Penitent up there as well. If you are dragged outside, you
+  have a few seconds to get back in before the doors shut.
 - **liftoff**: a rocket more than a kilometre tall has to get to orbit. An army comes over the desert for it, with siege guns
   that crawl up to the pad: break them before they are in range. Once the engines light, get on. The thrust holds
   everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
@@ -880,9 +883,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
 - The wind of blowout is in `mech-sim/src/gale.rs`: how hard it pulls where (`flow`), what it does to whoever is in it (`carry`),
-  gusts, wreckage and the doors. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
+  gusts, wreckage, the cables that whip back and the doors. `tower.rs` has the tower that falls and can be ridden. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
   place is `mech-sim/src/places/bulkhead.rs`. `mech-app/src/outrush.rs` tells `mech-art/src/places/bulkhead.rs` what is open, cut
-  and flying. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. To balance it: `cargo test --release -p mech-sim
+  and flying, and has the camera's moments. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. The street life is in
+  `mech-art/src/places/evening.rs`: cars, a tram, windows that go dark and lifeboats, which nobody can touch. To balance it: `cargo test --release -p mech-sim
   --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
 - The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
   the siege guns and the gunships, with the numbers in the `[launch]` part of the tuning. `mech-app/src/liftoff.rs` tells

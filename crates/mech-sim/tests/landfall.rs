@@ -28,7 +28,9 @@ fn play(seed: u32) -> Run {
     let mech = Loadout::default();
     let mut world = World::for_mission(MissionKind::Landfall, tuning(), mech, mech);
     if let Ok(level) = std::env::var("LEVEL") {
-        world.set_level(1, Level::named(&level).expect("a level"));
+        let level = Level::named(&level).expect("a level");
+        world.set_mission_level(level);
+        world.set_level(1, level);
     }
     world.mechs[0].position.x += fp_int(seed as i32 % 40 * 23 - 460);
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
@@ -259,6 +261,31 @@ fn whoever_guards_the_lighthouse_is_driven_off_for_good_and_then_it_falls() {
         assert!(!world.mechs[1].alive(), "they come back at {:?}", world.light_falls());
     }
     assert!(world.light_falls().unwrap() > LIGHT_SPLASHES);
+}
+
+#[test]
+fn nobody_sends_for_more_light_ones_once_the_base_is_dark() {
+    let mut world = inside(Vec3Fp::ints(0, 60, -5_700));
+    let there = |world: &World| world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.down_ticks == 0).count();
+    let first = world.first_fixture();
+    for goal in 1..=2 {
+        assert_eq!(self::goal(&world), goal);
+        world.battle.as_mut().unwrap().troops.iter_mut().for_each(|troop| troop.down_ticks = 2);
+        (0..4).for_each(|_| world.step(&[Input::default(), Input::default()]));
+        assert!(there(&world) > 0, "they come back during goal {goal}");
+        let kind = if goal == 1 { FixtureKind::Dynamo } else { FixtureKind::Brace };
+        for unit in all(&world, kind) {
+            world.mission.as_mut().unwrap().fixtures[unit - first].armor = fp_int(0);
+        }
+        world.step(&[Input::default(), Input::default()]);
+    }
+    assert_eq!(goal(&world), 3);
+    put(&mut world, Vec3Fp::ints(0, 60, -5_700));
+    for _ in 0..700 {
+        world.mechs[0].armor = fp_int(2_400);
+        world.step(&[Input::default(), Input::default()]);
+        assert_eq!(there(&world), 0);
+    }
 }
 
 #[test]

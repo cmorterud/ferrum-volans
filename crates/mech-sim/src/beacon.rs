@@ -178,7 +178,8 @@ impl World {
             }
         }
         keep.met |= mission.goal == DUEL && self.mechs.get(1).is_some_and(|rival| rival.alive());
-        let routs = mission.goal > DUEL && !keep.routed;
+        let goal = mission.goal;
+        let routs = goal > DUEL && !keep.routed;
         keep.routed |= routs;
         mission.keep = Some(keep);
         self.mission = Some(mission);
@@ -190,6 +191,11 @@ impl World {
         {
             // Whoever lost that doesn't come back.
             rival.down_ticks = rival.down_ticks.max(AWAY);
+        }
+        if let Some(battle) = self.battle.as_mut().filter(|_| goal >= DUEL) {
+            // The base is dark, and nobody sends for more of the light ones.
+            let gone = battle.troops.iter_mut().filter(|troop| troop.down_ticks > 0);
+            gone.for_each(|troop| troop.down_ticks = AWAY);
         }
         for (unit, from) in strikes {
             self.strike_round(unit, from);

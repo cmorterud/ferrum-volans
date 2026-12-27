@@ -396,8 +396,10 @@ lights up, red if somebody is in it.
   Light mechs do nothing to it. Half way there it **cracks**: it leans, and its lamps flicker red.
 - A **tower falls away from whoever hit it last**, so onto somebody who hides behind it. It bends a little toward an enemy who is
   nearly in its way, and to the side if something tall would hold it up. A **bridge drops** straight down, with whoever is on it.
-- One stroke of a blade, a great sword or two hammers fells either at once. So does an enemy whom you
-  [drag or throw](#grab-and-drag) into it.
+- One stroke of a **blade or a great sword cuts either in two** at once, along the line that it takes. What is over the cut slides
+  off a tower and falls the same way, and the stump stands there with its edge glowing, as cover. Fly up to cut it higher: less
+  comes down, from further up. A bridge breaks where it was cut. A pair of hammers fells either whole, and so does an enemy whom
+  you [drag or throw](#grab-and-drag) into it.
 - It takes about two seconds to come down, slowly at first. Whoever is under it loses a good third of their armor and is thrown aside
   staggering, whoever flies in its way is swatted out of the air, and the ground beside it kicks. That goes for you too: **dash out
   of the lane** to the side. Getting out in the last moment pays nerve.
@@ -747,6 +749,7 @@ by tick. With it `--every` counts frames, and `sound.pcm` in the folder is what 
 hold in any other scripted run. With `--topples` it goes from one great tower or bridge to the next instead, in any arena
 that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
+With `--topples` as well it is put before one great tower or bridge after another, and cuts those.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.

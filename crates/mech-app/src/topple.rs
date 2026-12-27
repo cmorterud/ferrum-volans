@@ -3,24 +3,29 @@
 //! corners round the foot of whatever can be brought down, the lane it would fall on while the player aims at it, and that
 //! lane in full while it falls.
 //!
+//! What a blade went through is cut along the way that it really went (`mech_art::cleave`), and both parts go their own ways.
+//!
 //! All of it follows from the state of the fight and not from its events, so that a fight that starts over, or goes on from
 //! somewhere else, looks right as well. Only dust, sparks and shaking come from events.
 
 use crate::art::Root;
-use crate::combat::{Combat, Quads, spark};
+use crate::combat::{Combat, Particle, Quads, spark};
 use crate::dust::Dust;
+use crate::firebrand::Edges;
 use crate::look::art_shows;
-use crate::sim::{Happened, PLAYER, Sim, step, vec3};
+use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
 use crate::{Draw, ruins};
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
+use mech_art::cleave::{Cleaving, Cleft};
 use mech_art::fx::{Dice, Fx};
 use mech_art::loose::Loose;
 use mech_art::models::Rehearsal;
-use mech_art::severed::{Inside, Insides};
+use mech_art::severed::{Bench, Inside, Standing};
+use mech_art::slice::Plane;
 use mech_sim::{EventKind, Fate, Footing, Fp, Landmark, Place, STANDS_OUT, Strip, Toppling, Vec3Fp, Wear, World};
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -91,31 +96,75 @@ fn radians(yaw: u16) -> f32 {
     f32::from(yaw) / 65_536.0 * TAU
 }
 
-/// How far something great has moved from where it was built, `part` of the way from the last tick to the next and `since`
-/// seconds after it cracked, came loose or landed. The second is for whatever holds up what drops.
-fn moved(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, part: f32, since: f32) -> [Transform; 2] {
-    let base = vec3(mark.blocks[0].middle()).with_y(vec3(mark.blocks[0].min).y);
+/// A part of something great that goes its own way down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    /// All of a tower, or what is over the cut. All of what a bridge carries.
+    Whole,
+    /// What a tower was cut off from.
+    Stump,
+    /// What holds up a bridge, by the middle of its foot.
+    Leg(Vec3),
+    /// One side of a bridge that was cut in two: the way from the cut to its other end, as long as that is.
+    Span(Vec3),
+    /// Both parts of a leg that was cut.
+    Thigh(Vec3),
+    Shin(Vec3),
+}
+
+/// Where a blade went through something great.
+#[derive(Clone, Copy, Debug)]
+struct Cut {
+    plane: Plane,
+    /// How far it goes down for each metre along the way that the tower falls.
+    slope: f32,
+}
+
+/// Seconds for which the blade is followed until it is known which way it went.
+const FOLLOWS: f32 = 0.07;
+/// The steepest that a cut goes down the way that a tower falls, and to its side.
+const STEEP: f32 = 0.38;
+const ROLLS: f32 = 0.4;
+
+/// The cut through a tower that a blade went through this way: as steep to the side as whoever did it sees it, and down along
+/// the way that it falls, so that what is over it slides off.
+fn through(mark: &Landmark, wear: &Wear, at: Vec3, out: Vec3) -> Cut {
+    let above = mark.loose(wear);
+    let lane = above.lane(wear.yaw);
+    let way = Quat::from_rotation_y(radians(wear.yaw)) * Vec3::NEG_Z;
+    let side = way.cross(Vec3::Y);
+    let (deep, half) = (lane.thick.to_num::<f32>() / 2.0, lane.half.to_num::<f32>());
+    let foot = vec3(mark.blocks[0].min).y;
+    // It goes in at the height of the blade, on the side of whoever holds that. All of it is over the tower's foot.
+    let high = at.y + 4.0 - foot;
+    let out = if out.y < 0.0 { -out } else { out };
+    let rolls = (out.dot(side) / out.y.max(0.01)).clamp(-ROLLS, ROLLS);
+    let room = (0.3 * high).min(mark.height().to_num::<f32>() - high - 2.0);
+    let rolls = rolls * (room / (rolls.abs() * half).max(0.01)).min(1.0);
+    // No further down either, or it would reach further than its lane once it lies there.
+    let slope = STEEP.min(7.0 / deep).min((high - 2.0 - rolls.abs() * half) / (2.0 * deep));
+    let middle = vec3(above.blocks[0].middle()).with_y(foot + high - slope * deep);
+    Cut { plane: Plane::new(middle, Vec3::Y + side * rolls + way * slope), slope }
+}
+
+/// How far something great has moved from where it was built, `share` of the way from the last tick to the next and `since`
+/// seconds after it cracked, came loose or landed.
+fn moved(
+    mark: &Landmark,
+    wear: &Wear,
+    falls: Option<&Toppling>,
+    share: f32,
+    since: f32,
+    part: Part,
+    cut: Option<&Cut>,
+) -> Transform {
     if mark.fate == Fate::Drops {
-        let deep = base.y - wear.low.to_num::<f32>();
-        let down = match wear.footing {
-            Footing::Stands => 0.0,
-            Footing::Cracked => 0.7 * smooth(0.0, 0.25, since),
-            Footing::Falls => falls.map_or(0.0, |one| {
-                let gone = f32::from(one.takes - one.left) - 1.0 + part;
-                // It hangs there for a moment.
-                let share = ((gone / f32::from(one.takes) - 0.2) / 0.8).clamp(0.0, 1.0);
-                0.7 + (deep - 0.7) * share * share
-            }),
-            Footing::Lies => deep,
-        };
-        // One end goes first, and both are down at the end.
-        let long = vec3(mark.blocks[0].max - mark.blocks[0].min);
-        let axis = if long.x > long.z { Vec3::Z } else { Vec3::X };
-        let tips = 0.055 * (down / deep.max(1.0) * std::f32::consts::PI).sin().max(0.0);
-        let deck = about(base, Quat::from_axis_angle(axis, tips), Vec3::NEG_Y * down);
-        // Its legs give way under it, into the ground.
-        return [deck, Transform::from_translation(Vec3::NEG_Y * down)];
+        return dropped(mark, wear, falls, share, since, part);
     }
+    if part == Part::Stump {
+        return Transform::default();
+    }
+    let base = vec3(mark.blocks[0].middle()).with_y(vec3(mark.blocks[0].min).y);
     let way = Quat::from_rotation_y(radians(wear.yaw)) * Vec3::NEG_Z;
     let lean = LEAN * smooth(0.0, 0.3, since) * (1.0 + 0.5 * (-since * 4.0).exp() * (since * 16.0).sin());
     let (tilt, turned) = match wear.footing {
@@ -124,8 +173,8 @@ fn moved(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, part: f32, sinc
         Footing::Falls => falls.map_or((0.0, 0.0), |one| {
             let gone = one.takes - one.left;
             let [was, is] = [gone.saturating_sub(1), gone].map(|ticks| radians(one.tilt_at(ticks)));
-            let tilt = was + (is - was) * part;
-            (tilt.max(LEAN), smooth(0.0, 0.55, tilt / FRAC_PI_2))
+            let tilt = was + (is - was) * share;
+            (if cut.is_some() { tilt } else { tilt.max(LEAN) }, smooth(0.0, 0.55, tilt / FRAC_PI_2))
         }),
         // It springs back from the ground a little, for all its weight.
         Footing::Lies => (FRAC_PI_2 - 0.03 * (-since * 5.0).exp() * (since * 9.0).sin().abs(), 1.0),
@@ -134,13 +183,86 @@ fn moved(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, part: f32, sinc
     let turn = i32::from(wear.yaw.wrapping_add(0x2000) & 0x3FFF) - 0x2000;
     let turn = turn as f32 / 65_536.0 * TAU * turned;
     let lane = mark.lane(wear.yaw);
-    let edge = Vec3::new(lane.from.x.to_num(), base.y, lane.from.z.to_num());
+    let slides = mark.slides.to_num::<f32>();
+    let edge = Vec3::new(lane.from.x.to_num(), base.y, lane.from.z.to_num()) - way * slides;
+    let (edge, slope) = match cut {
+        Some(Cut { plane, slope }) => (edge.with_y(plane.at.y - slope * lane.thick.to_num::<f32>() / 2.0), *slope),
+        None => (edge, 0.0),
+    };
     // What it lies on gives way under it.
-    let sinks = base.y - wear.low.to_num::<f32>() + (1.0 - STANDS_OUT.to_num::<f32>()) * lane.thick.to_num::<f32>();
-    let down = sinks * smooth(0.55, 1.0, tilt / FRAC_PI_2);
-    let over = about(edge, Quat::from_axis_angle(Vec3::Y.cross(way).normalize(), tilt), Vec3::NEG_Y * down);
-    let whole = over * about(base, Quat::from_rotation_y(turn), Vec3::ZERO);
-    [whole, whole]
+    let sinks =
+        edge.y - slope * slides - wear.low.to_num::<f32>() + (1.0 - STANDS_OUT.to_num::<f32>()) * lane.thick.to_num::<f32>();
+    let (slid, down) = match (wear.footing, falls) {
+        // First it slides off along the cut, and once it is over the edge of that it falls as anything does.
+        (Footing::Falls, Some(one)) if cut.is_some() => {
+            let (gone, takes) = (f32::from(one.takes - one.left) - 1.0 + share, f32::from(one.takes));
+            let starts = (1.0 - (sinks.max(0.0) / 16.0).sqrt() * 60.0 / takes).clamp(0.3, 0.8);
+            (slides * smooth(12.0, 80.0, gone), sinks * ((gone / takes - starts) / (1.0 - starts)).clamp(0.0, 1.0).powi(2))
+        }
+        _ => (slides, sinks * smooth(0.55, 1.0, tilt / FRAC_PI_2)),
+    };
+    let by = way * slid - Vec3::Y * (slope * slid + down);
+    let over = about(edge, Quat::from_axis_angle(Vec3::Y.cross(way).normalize(), tilt), by);
+    over * about(base, Quat::from_rotation_y(turn), Vec3::ZERO)
+}
+
+/// The same for a bridge.
+fn dropped(mark: &Landmark, wear: &Wear, falls: Option<&Toppling>, share: f32, since: f32, part: Part) -> Transform {
+    /// How much sooner than its end a span is down where it was cut.
+    const SOONER: f32 = 0.8;
+    let base = vec3(mark.blocks[0].middle()).with_y(vec3(mark.blocks[0].min).y);
+    let deep = base.y - wear.low.to_num::<f32>();
+    let fallen = |sooner: f32| match wear.footing {
+        Footing::Stands => 0.0,
+        Footing::Cracked => 0.7 * smooth(0.0, 0.25, since),
+        Footing::Falls => falls.map_or(0.0, |one| {
+            let gone = f32::from(one.takes - one.left) - 1.0 + share;
+            // It hangs there for a moment.
+            let share = ((gone / f32::from(one.takes) - 0.2) / (0.8 * sooner)).clamp(0.0, 1.0);
+            0.7 + (deep - 0.7) * share * share
+        }),
+        Footing::Lies => deep,
+    };
+    let down = fallen(1.0);
+    let long = vec3(mark.blocks[0].max - mark.blocks[0].min);
+    // How far down it is at a leg, if it was cut in two: the legs next to the cut go first.
+    let sinks = Transform::from_translation(Vec3::NEG_Y * down);
+    let thick = |foot: Vec3| {
+        mark.blocks.iter().map(|block| (vec3(block.middle()).distance(foot), block)).min_by(|a, b| a.0.total_cmp(&b.0))
+    };
+    match part {
+        Part::Whole | Part::Stump => {
+            // One end goes first, and both are down at the end.
+            let axis = if long.x > long.z { Vec3::Z } else { Vec3::X };
+            let tips = 0.055 * (down / deep.max(1.0) * std::f32::consts::PI).sin().max(0.0);
+            about(base, Quat::from_axis_angle(axis, tips), Vec3::NEG_Y * down)
+        }
+        // Its legs give way under it, into the ground.
+        Part::Leg(_) => sinks,
+        Part::Span(out) => {
+            // Where it was cut it goes down first, about its other end.
+            let reach = out.length().max(1.0);
+            let first = (fallen(SOONER) - down).clamp(0.0, 0.7 * reach);
+            let half = if long.x > long.z { Vec3::X } else { Vec3::Z } * long.max_element() / 2.0;
+            let end = base + half * half.dot(out).signum();
+            about(
+                end,
+                Quat::from_axis_angle(out.cross(Vec3::Y).normalize_or(Vec3::X), (first / reach).asin()),
+                Vec3::NEG_Y * down,
+            )
+        }
+        Part::Thigh(foot) => {
+            // It slides off the rest of the leg while it goes down with what it carries.
+            let way = Quat::from_rotation_y(radians(wear.yaw)) * Vec3::NEG_Z;
+            let wide = thick(foot).map_or(20.0, |(_, block)| vec3(block.max - block.min).xz().max_element());
+            Transform::from_translation(way * wide * 1.1 * smooth(0.0, 0.45, down / deep.max(1.0)) - Vec3::Y * down)
+        }
+        Part::Shin(_) => {
+            // Until that comes down on it.
+            let top = wear.cut.map_or(0.0, |cut| vec3(cut).y) + 6.0;
+            Transform::from_translation(Vec3::NEG_Y * (top - (base.y - down)).max(0.0))
+        }
+    }
 }
 
 /// Turned round this place, and then moved.
@@ -148,13 +270,18 @@ fn about(at: Vec3, turn: Quat, by: Vec3) -> Transform {
     Transform { translation: at - turn * at + by, rotation: turn, scale: Vec3::ONE }
 }
 
-/// The models of one that has moved, each with the place it was built at and whether it holds up the rest.
+/// The models of one that has moved, each with the place it was built at and the part that it belongs to.
 #[derive(Default)]
 struct Moved {
-    models: Vec<(Entity, Transform, bool)>,
+    models: Vec<(Entity, Transform, Part)>,
     foot: Option<Entity>,
     footing: Footing,
     since: f32,
+    /// Seconds since a blade went through it, and what has come of that.
+    age: f32,
+    cleaving: Option<(Cleaving, [Part; 2], Vec<usize>)>,
+    cleft: Vec<Cleft>,
+    cut: Option<Cut>,
 }
 
 /// What a tower breaks off from, seen from below: the models are open there, because nobody sees them from below while they stand.
@@ -183,12 +310,80 @@ fn broken_foot(size: Vec2) -> Mesh {
         .with_computed_flat_normals()
 }
 
-/// What `stand` makes for a tower that comes down.
+/// What `stand` needs to cut something great, and to close the foot of a tower that comes down whole.
 #[derive(SystemParam)]
 struct Feet<'w, 's> {
     commands: Commands<'w, 's>,
-    meshes: ResMut<'w, Assets<Mesh>>,
-    insides: Res<'w, Insides>,
+    bench: Bench<'w>,
+    standing: Standing<'w, 's>,
+    edges: Res<'w, Edges>,
+    shown: Res<'w, Shown>,
+    combat: ResMut<'w, Combat>,
+}
+
+/// Where the models of its blocks stand: at the middle of the foot of each.
+fn feet_of(mark: &Landmark) -> Vec<Vec3> {
+    mark.blocks.iter().map(|block| vec3(block.middle()).with_y(vec3(block.min).y)).collect()
+}
+
+impl Feet<'_, '_> {
+    /// Begins to cut it along the way that the blade went. Of a bridge that is either what it carries or one of its legs.
+    fn cleave(&mut self, one: &mut Moved, mark: &Landmark, wear: &Wear, by: Option<usize>, at: Vec3) {
+        let from = by.and_then(|by| self.shown.0.get(by)).map_or(at + Vec3::X, |shown| shown.position);
+        let on = (at - from).with_y(0.0).normalize_or(Vec3::X);
+        let swept = by.and_then(|by| self.edges.swept(by, one.age + 0.12));
+        let (out, swing) = swept.map_or((Vec3::Y, on.cross(Vec3::Y)), |(_, out, swing)| (out, swing));
+        let feet = feet_of(mark);
+        let (plane, parts, blocks) = if mark.fate == Fate::Topples {
+            let cut = through(mark, wear, at, out);
+            one.cut = Some(cut);
+            (cut.plane, [Part::Whole, Part::Stump], (0..feet.len()).collect())
+        } else {
+            let holds = |block: &mech_sim::Solid| {
+                let (min, max) = (vec3(block.min) - 0.1, vec3(block.max) + 0.1);
+                at.cmpge(min).all() && at.cmple(max).all()
+            };
+            let block = mark.blocks.iter().position(holds).unwrap_or(0);
+            let (min, max) = (vec3(mark.blocks[block].min), vec3(mark.blocks[block].max));
+            if block == 0 {
+                /// How much of it is left on both sides at least.
+                const SHORT: f32 = 14.0;
+                let along = if max.x - min.x > max.z - min.z { Vec3::X } else { Vec3::Z };
+                let middle = (min + max) / 2.0;
+                let half = (max - min).dot(along) / 2.0;
+                let off = (at - middle).dot(along).clamp(SHORT - half, half - SHORT);
+                // Across it, as askew as the blade was.
+                let askew = (out - along * out.dot(along)).clamp_length_max(1.0) * 0.45;
+                let place = middle + along * off;
+                (Plane::new(place, along + askew), [Part::Span(along * (half - off)), Part::Span(-along * (half + off))], vec![0])
+            } else {
+                let out = if out.y < 0.0 { -out } else { out };
+                let place = ((min + max) / 2.0).with_y((at.y + 2.0).clamp(min.y + 6.0, max.y - 6.0));
+                let foot = feet[block];
+                (Plane::new(place, Vec3::Y + out.with_y(0.0) * 0.4), [Part::Thigh(foot), Part::Shin(foot)], vec![block])
+            }
+        };
+        let own: Vec<Vec3> = blocks.iter().map(|block| feet[*block]).collect();
+        one.cleaving = Some((Cleaving::begin(&self.standing, &self.bench.meshes, &own, plane), parts, blocks));
+        // Hot metal out of all of the cut, the way that the blade went.
+        let along = plane.out.cross(on).normalize_or(Vec3::X);
+        let block = &mark.blocks[one.cleaving.as_ref().map_or(0, |(.., blocks)| blocks[0])];
+        let size = vec3(block.max - block.min);
+        let (wide, near) = if mark.fate == Fate::Topples || along.y.abs() < 0.7 {
+            (size.dot(along.abs()).min(90.0) / 2.0, size.dot(on.abs()) / 2.0)
+        } else {
+            (size.y / 2.0, size.dot(on.abs()) / 2.0)
+        };
+        for step in 0..70 {
+            let place = plane.at + along * wide * self.combat.dice() - on * near;
+            let place = place - Vec3::Y * plane.off(place) / plane.out.y.max(0.5) * f32::from(mark.fate == Fate::Topples);
+            let away = swing * (40.0 + 45.0 * self.combat.dice().abs()) - on * 26.0 * self.combat.dice().abs()
+                + self.combat.scatter() * 22.0;
+            let color = if step % 3 == 0 { Vec3::new(6.0, 5.0, 3.6) } else { Vec3::new(5.0, 1.9, 0.5) };
+            let life = 0.8 + 0.5 * self.combat.dice();
+            self.combat.add(Particle { drag: 1.2, fall: 40.0, ..spark(place, away, life, 0.4, color) });
+        }
+    }
 }
 
 /// Puts the models where they are by now, and back again when all is whole.
@@ -199,7 +394,7 @@ fn stand(
     root: Res<Root>,
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut models: Query<(Entity, &mut Transform), (With<Mesh3d>, Without<Rehearsal>)>,
+    models: Query<(Entity, &Transform), (With<Mesh3d>, Without<Rehearsal>)>,
     mut all: Local<(Option<Entity>, BTreeMap<usize, Moved>)>,
 ) {
     let (of, all) = &mut *all;
@@ -209,58 +404,77 @@ fn stand(
         all.clear();
     }
     let world = &sim.world;
-    all.retain(|landmark, moved| {
-        let stays = world.wear(*landmark).footing != Footing::Stands;
-        if !stays {
-            for (model, built, _) in &moved.models {
-                if let Ok((_, mut place)) = models.get_mut(*model) {
-                    *place = *built;
-                }
-            }
-            if let Some(foot) = moved.foot {
-                feet.commands.entity(foot).try_despawn();
-            }
+    for landmark in all.keys().copied().collect::<Vec<_>>() {
+        if world.wear(landmark).footing != Footing::Stands {
+            continue;
         }
-        stays
-    });
+        let Some(moved) = all.remove(&landmark) else { continue };
+        for (model, built, _) in &moved.models {
+            feet.commands.entity(*model).try_insert(*built);
+        }
+        if let Some(foot) = moved.foot {
+            feet.commands.entity(foot).try_despawn();
+        }
+        moved.cleft.into_iter().for_each(|cleft| cleft.undo(&mut feet.commands));
+    }
     for (landmark, mark) in world.arena.landmarks.iter().enumerate() {
         let wear = world.wear(landmark);
         if wear.footing == Footing::Stands {
             continue;
         }
         let one = all.entry(landmark).or_insert_with(|| {
-            // The models of a block all stand at the middle of its foot.
-            let feet_of: Vec<Vec3> = mark.blocks.iter().map(|block| vec3(block.middle()).with_y(vec3(block.min).y)).collect();
+            let blocks = feet_of(mark);
             let own = models.iter().filter_map(|(model, place)| {
-                let block = feet_of.iter().position(|foot| foot.distance_squared(place.translation) < 0.01)?;
-                Some((model, *place, mark.fate == Fate::Drops && block > 0))
+                let block = blocks.iter().position(|foot| foot.distance_squared(place.translation) < 0.01)?;
+                let leg = mark.fate == Fate::Drops && block > 0;
+                Some((model, *place, if leg { Part::Leg(blocks[block]) } else { Part::Whole }))
             });
-            let mut models: Vec<_> = own.collect();
-            let foot = (mark.fate == Fate::Topples).then(|| {
-                let size = vec3(mark.blocks[0].max - mark.blocks[0].min);
-                let mesh = feet.meshes.add(broken_foot(Vec2::new(size.x, size.z) * 0.97));
-                let place = Transform::from_translation(feet_of[0] + Vec3::Y * 0.2);
-                let paint = MeshMaterial3d(feet.insides.of(Inside::Rubble));
-                let foot =
-                    feet.commands.spawn((Mesh3d(mesh), paint, place, MeshTag::new(0), NotShadowCaster, ChildOf(root.0))).id();
-                models.push((foot, place, false));
-                foot
-            });
-            Moved { models, foot, ..default() }
+            Moved { models: own.collect(), ..default() }
         });
+        let falls = world.ruins.toppling.iter().find(|falls| falls.landmark == landmark);
+        if mark.fate == Fate::Topples && wear.cut.is_none() && one.foot.is_none() {
+            let size = vec3(mark.blocks[0].max - mark.blocks[0].min);
+            let mesh = feet.bench.meshes.add(broken_foot(Vec2::new(size.x, size.z) * 0.97));
+            let place = Transform::from_translation(feet_of(mark)[0] + Vec3::Y * 0.2);
+            let paint = MeshMaterial3d(feet.bench.insides.of(Inside::Rubble));
+            let foot = (Mesh3d(mesh), paint, place, MeshTag::new(0), NotShadowCaster, ChildOf(root.0));
+            let foot = feet.commands.spawn(foot).id();
+            one.models.push((foot, place, Part::Whole));
+            one.foot = Some(foot);
+        }
         one.since += time.delta_secs();
+        if let Some(at) = wear.cut {
+            one.age += time.delta_secs();
+            if one.age >= FOLLOWS && one.cleaving.is_none() && one.cleft.is_empty() {
+                feet.cleave(one, mark, &wear, falls.map(|falls| falls.by.into()), vec3(at));
+            }
+            let Feet { commands, bench, .. } = &mut feet;
+            let cleft = one.cleaving.as_mut().and_then(|(cleaving, parts, blocks)| {
+                let cleft = cleaving.finish(commands, bench, root.0, Inside::Storey, time.elapsed_secs())?;
+                Some((cleft, *parts, blocks.iter().map(|block| feet_of(mark)[*block]).collect::<Vec<_>>()))
+            });
+            if let Some((cleft, parts, gone)) = cleft {
+                // Its models are only hidden, and stay where they are.
+                one.models.retain(|(_, built, _)| gone.iter().all(|foot| foot.distance_squared(built.translation) > 0.01));
+                one.models.extend(cleft.halves.into_iter().zip(parts).map(|(half, part)| (half, Transform::default(), part)));
+                one.cleft.push(cleft);
+                one.cleaving = None;
+                one.since = 0.0;
+            } else if one.cleft.is_empty() {
+                // It holds together until then.
+                continue;
+            }
+        }
         if one.footing != wear.footing {
             (one.footing, one.since) = (wear.footing, 0.0);
         } else if wear.footing != Footing::Falls && one.since > 3.0 {
             // It is at rest.
             continue;
         }
-        let falls = world.ruins.toppling.iter().find(|falls| falls.landmark == landmark);
-        let [whole, legs] = moved(mark, &wear, falls, fixed.overstep_fraction(), one.since);
-        for (model, built, leg) in &one.models {
-            if let Ok((_, mut place)) = models.get_mut(*model) {
-                *place = if *leg { legs } else { whole } * *built;
-            }
+        let loose = mark.loose(&wear);
+        for &(model, built, part) in &one.models {
+            let place = moved(&loose, &wear, falls, fixed.overstep_fraction(), one.since, part, one.cut.as_ref()) * built;
+            feet.commands.entity(model).try_insert(place);
         }
     }
 }
@@ -292,9 +506,9 @@ fn raise_dust(
         else {
             continue;
         };
-        let mark = &sim.world.arena.landmarks[landmark];
-        let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
         let wear = sim.world.wear(landmark);
+        let mark = &sim.world.arena.landmarks[landmark].loose(&wear);
+        let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
         match event.kind {
             EventKind::LandmarkFell { .. } => {
                 info!("a landmark lies at {:.0}, at tick {}", vec3(sim.world.lies(landmark)), sim.world.tick);
@@ -320,6 +534,10 @@ fn raise_dust(
                     dust.debris(&fx, &mut loose, along(1.0) + Vec3::Y * 5.0, 12, 60.0, 4.2);
                 }
             }
+            // The cut is to be seen, and what is over it only slides off.
+            EventKind::LandmarkFalls { .. } if wear.cut.is_some() => {
+                info!("a blade cuts a landmark at {:.0}, at tick {}", (min + max) / 2.0, sim.world.tick);
+            }
             kind => {
                 let cracks = matches!(kind, EventKind::LandmarkCracks { .. });
                 let what = if cracks { "cracks" } else { "falls" };
@@ -340,7 +558,8 @@ fn glint(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>, mut owed: L
     while *owed >= EVERY {
         *owed -= EVERY;
         for (landmark, mark) in sim.world.arena.landmarks.iter().enumerate() {
-            let footing = sim.world.wear(landmark).footing;
+            let wear = sim.world.wear(landmark);
+            let (footing, mark) = (wear.footing, &mark.loose(&wear));
             let falls = footing == Footing::Falls;
             if !(falls || footing == Footing::Cracked && combat.dice() < 0.2) {
                 continue;
@@ -348,14 +567,14 @@ fn glint(time: Res<Time>, sim: Res<Sim>, mut combat: ResMut<Combat>, mut owed: L
             let block = if mark.fate == Fate::Drops { mark.blocks.last() } else { mark.blocks.first() };
             let Some(block) = block else { continue };
             let (min, max) = (vec3(block.min), vec3(block.max));
-            let (along, side) = (combat.dice(), (combat.dice() * 4.0) as u32);
+            let (along, side) = (combat.dice().abs(), (combat.dice().abs() * 4.0) as u32);
             let at = match side {
                 0 => Vec3::new(min.x + (max.x - min.x) * along, 0.0, min.z),
                 1 => Vec3::new(min.x + (max.x - min.x) * along, 0.0, max.z),
                 2 => Vec3::new(min.x, 0.0, min.z + (max.z - min.z) * along),
                 _ => Vec3::new(max.x, 0.0, min.z + (max.z - min.z) * along),
             };
-            let at = at.with_y(min.y + 1.0 + 9.0 * combat.dice());
+            let at = at.with_y(min.y + 1.0 + 9.0 * combat.dice().abs());
             let out = (at - (min + max) / 2.0).with_y(0.0).normalize_or(Vec3::X);
             for _ in 0..if falls { 5 } else { 3 } {
                 let velocity = out * (14.0 + 22.0 * combat.dice()) + combat.scatter() * 16.0 + Vec3::Y * 10.0;
@@ -517,7 +736,7 @@ mod tests {
         let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
         for yaw in (0..64).map(|turn| turn * 0x400) {
             let wear = Wear { yaw, footing: Footing::Lies, ..default() };
-            let [whole, _] = moved(&mark, &wear, None, 0.0, 10.0);
+            let whole = moved(&mark, &wear, None, 0.0, 10.0, Part::Whole, None);
             let lane = mark.lane(yaw);
             let mut far: f32 = 0.0;
             for corner in 0..8 {
@@ -532,6 +751,63 @@ mod tests {
         }
     }
 
+    /// The same for what was cut off, from low down and from high up. The rest stays under the cut all the way.
+    #[test]
+    fn what_a_blade_cuts_off_slides_down_the_cut_and_lies_in_its_lane() {
+        for place in [Place::Colony, Place::Drum, Place::Refinery, Place::Forge, Place::Tether] {
+            for mark in place.arena().landmarks.iter().filter(|mark| mark.fate == Fate::Topples) {
+                for (yaw, out) in [(0, Vec3::Y), (0x4000, Vec3::new(0.0, 0.7, 0.7)), (0x8000, Vec3::new(-0.8, 0.5, 0.0))] {
+                    let foot = mark.blocks[0].min.y;
+                    for high in [Fp::lit("12"), mark.height() / 2, mark.height() - Fp::lit("18")] {
+                        let at = Vec3Fp { y: foot + high, ..mark.blocks[0].middle() };
+                        let wear = Wear { yaw, footing: Footing::Lies, cut: Some(at), ..default() };
+                        let cut = through(mark, &wear, vec3(at), out);
+                        let loose = mark.loose(&wear);
+                        let base = loose.blocks[0];
+                        let (min, max) = (vec3(base.min), vec3(base.max));
+                        let lane = loose.lane(yaw);
+                        for corner in [min, max, Vec3::new(min.x, 0.0, max.z), Vec3::new(max.x, 0.0, min.z)] {
+                            let above = corner.with_y(0.0) - cut.plane.at;
+                            let y = -(above.x * cut.plane.out.x + above.z * cut.plane.out.z) / cut.plane.out.y + cut.plane.at.y;
+                            let own = y - vec3(mark.blocks[0].min).y;
+                            assert!(own > 0.5 && own < mark.height().to_num::<f32>() - 1.0, "{place:?} {high}: {own}");
+                        }
+                        let whole = moved(&loose, &wear, None, 0.0, 10.0, Part::Whole, Some(&cut));
+                        let top = whole
+                            * Vec3::new((min.x + max.x) / 2.0, vec3(loose.blocks.last().unwrap().max).y, (min.z + max.z) / 2.0);
+                        let own = lane.own(mech_sim::Vec2Fp::new(Fp::from_num(top.x), Fp::from_num(top.z)));
+                        let short = lane.long.to_num::<f32>() - own.x.to_num::<f32>();
+                        assert!((-12.0..12.0).contains(&short), "{place:?} {high}: ends {short} short of its lane");
+                        assert!(top.y > -2.0 && top.y < lane.thick.to_num::<f32>(), "{place:?} {high}: {top}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Both sides of a bridge go down first where it was cut, and lie flat in the end.
+    #[test]
+    fn a_bridge_that_was_cut_breaks_downwards() {
+        let mark = Arena::colony().landmarks.iter().find(|mark| mark.fate == Fate::Drops).unwrap().clone();
+        let (min, max) = (vec3(mark.blocks[0].min), vec3(mark.blocks[0].max));
+        let middle = ((min + max) / 2.0).with_y(min.y);
+        let mut world = World::new(Arena::colony(), Tuning { topple_on: Fp::ONE, ..default() }, 2);
+        let landmark = world.arena.landmarks.iter().position(|one| *one == mark).unwrap();
+        world.fell(0, landmark, mech_sim::mech::forward(0));
+        let mut one = world.ruins.toppling[0].clone();
+        let wear = world.wear(landmark);
+        let half = Vec3::X * (max.x - min.x) / 2.0;
+        one.left = one.takes / 4;
+        for out in [half, -half] {
+            let place = moved(&mark, &wear, Some(&one), 1.0, 0.0, Part::Span(out), None);
+            let (cut, end) = ((place * middle).y, (place * (middle + out)).y);
+            assert!(cut < end - 3.0 && cut > -1.0 && end < min.y, "{cut} and {end}");
+            let wear = Wear { footing: Footing::Lies, ..wear };
+            let place = moved(&mark, &wear, None, 1.0, 10.0, Part::Span(out), None);
+            assert!((place * middle).distance((middle - Vec3::Y * min.y).with_y(wear.low.to_num())) < 0.1);
+        }
+    }
+
     /// Nothing about the way there jumps.
     #[test]
     fn it_gets_there_without_a_jerk() {
@@ -540,7 +816,7 @@ mod tests {
             let mark = &world.arena.landmarks[0];
             let falls = world.ruins.toppling.first();
             let at = vec3(mark.blocks[0].max);
-            moved(mark, &world.wear(0), falls, part, since)[0] * at
+            moved(mark, &world.wear(0), falls, part, since, Part::Whole, None) * at
         };
         // One who is thrown at it.
         let shell = |world: &mut World| {

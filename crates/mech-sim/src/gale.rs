@@ -840,6 +840,21 @@ impl World {
         self.mission.as_ref().is_some_and(|mission| mission.gale.is_some() && mission.outcome == Some(Outcome::Won))
     }
 
+    /// Where whoever is to be at `to` comes from: in through the hole, on whichever side of the machine nothing is in the way.
+    pub(crate) fn through_the_hole(&self, to: Vec3Fp) -> Option<Vec3Fp> {
+        self.gale().filter(|_| self.tick > WALL_BREAKS)?;
+        let mut sides = [-540, -150, 150, 540].map(|x| Vec3Fp::ints(x, 190, WALL - 900));
+        sides.sort_by_key(|from| (from.x - to.x).abs());
+        // Wide of what they pass by a little more than they are.
+        let clear = |from: &Vec3Fp| {
+            [-12, 12].into_iter().all(|wide| {
+                let off = Vec3Fp::new(fp_int(wide), fp_int(10), Fp::ZERO);
+                self.first_touch(to + off, *from - to).is_none()
+            })
+        };
+        sides.into_iter().find(clear)
+    }
+
     /// Whoever is blown out into space is gone. The player has a few seconds to come back in.
     fn lose_who_is_out(&mut self, mission: &Mission, gale: &mut Gale) {
         for index in 0..self.first_fixture() {
@@ -855,7 +870,7 @@ impl World {
                 if gale.outside >= ticks(self.tuning.air_out) {
                     self.hurt(0, 0, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
                 }
-            } else if unit.position.z < GONE || unit.position.y < fp_int(-120) {
+            } else if !self.arrives(index) && (unit.position.z < GONE || unit.position.y < fp_int(-120)) {
                 self.hurt(index, index, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
             }
         }

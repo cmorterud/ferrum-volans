@@ -137,7 +137,7 @@ pub fn shot(world: &World) -> Option<Shot> {
         });
         return Some(Shot { name: "wall", lasts: 4.4, blends: [0.7, 0.8], plays: Plays::HandsOff, view });
     }
-    let rival = world.mechs.get(1).filter(|rival| rival.alive());
+    let rival = world.mechs.get(1).filter(|rival| rival.alive() && !world.arrives(1));
     if goal.objective == Objective::Breach(Stretch::Face) && rival.is_some() {
         // They are on their way already, and whoever plays flies on toward them.
         let view: View = Box::new(|scenery, since| {

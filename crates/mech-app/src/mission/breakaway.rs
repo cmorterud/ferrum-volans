@@ -5,6 +5,7 @@ use crate::halyard;
 use mech_sim::Objective;
 
 pub(super) const SHOW: Show = Show {
+    par: 130,
     state: |now| {
         let (said, soon) = halyard::says(&now.sim.world).unwrap_or_default();
         (said, if soon { LOST } else { PALE })

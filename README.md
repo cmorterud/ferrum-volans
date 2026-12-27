@@ -493,6 +493,11 @@ the last goal, or start over.
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
+The missions stand in the order of the campaign, and the page opens on the first that you haven't won yet. Any of them can be
+flown at any time. Under its name stands the best you have done in it: the highest level you won it on, the shortest time, and
+whether you were **fast** and won **without going down**, so without going on from a goal. The time counts what you flew before
+you went on. All of that is kept in `garage/campaign.toml`.
+
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
@@ -901,7 +906,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
   goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
-  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind` and these two files. Guns and
+  folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
+  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also keeps what the player has done, and sends one
+  `MissionWon` each time a mission is won: how it went, whether it was the first time, and which marks are new. Whatever comes of
+  a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.

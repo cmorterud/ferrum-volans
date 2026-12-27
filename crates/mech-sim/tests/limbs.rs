@@ -244,10 +244,10 @@ fn a_copy_stepped_again_matches() {
     }
     assert!(arms > 1, "{arms}");
     for (tick, mut copy, mut bots) in copies {
-        for later in tick..(tick + 200).min(sums.len()) {
+        for later in sums.iter().skip(tick).take(200) {
             let inputs = [0, 1].map(|index| bots[index].think(&copy, index));
             copy.step(&inputs);
-            assert_eq!(copy.checksum(), sums[later]);
+            assert_eq!(copy.checksum(), *later);
         }
     }
     let mut lost = facing(150, Tuning::default(), Loadout::default());

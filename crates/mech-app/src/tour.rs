@@ -4,7 +4,7 @@
 //!
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
-//! With `--hangar` it only goes through the pages of the hangar.
+//! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
 //! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
 //! what one place leaves behind must not be taken for a part of the next.
 //! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
@@ -13,6 +13,7 @@
 use crate::Options;
 use crate::camera::ChaseCamera;
 use crate::menu::Menu;
+use crate::menu::settings::PICTURE;
 use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
@@ -71,22 +72,8 @@ fn steps() -> Vec<Step> {
         steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(2.0), Shot("other-mission")]);
     }
     steps.push(Press(Escape));
-    steps.extend([
-        Rest(0.6),
-        Ready,
-        Press(ArrowDown),
-        Rest(0.5),
-        Press(ArrowDown),
-        Rest(0.6),
-        Press(Enter),
-        Rest(1.0),
-        Shot("settings"),
-    ]);
-    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.6), Shot("settings-keys"), Press(Enter), Rest(1.0)]);
-    steps.extend([Press(ArrowRight), Rest(0.6), Shot("keys"), Press(Enter), Rest(0.6), Shot("key-asked"), Press(KeyH)]);
-    steps.extend([Rest(0.6), Shot("key-taken"), Press(ArrowUp), Rest(0.2), Press(ArrowLeft), Rest(0.2), Press(Enter), Rest(0.6)]);
-    steps.extend([Shot("keys-as-new"), Press(Escape), Rest(0.6)]);
-    steps.extend([Press(Escape), Rest(0.8)]);
+    steps.extend([Rest(0.6), Ready]);
+    steps.extend(settings(2));
     steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Press(Enter)]));
     steps.extend([Rest(2.2), Shot("deploy")]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
@@ -136,6 +123,22 @@ fn steps() -> Vec<Step> {
     steps.extend([Rest(1.2), Shot("nothing-but-the-picture"), Free(KeyS), Hold(KeyD), Rest(1.2), Free(KeyD), Press(KeyH)]);
     steps.extend([Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
     steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Tab), Rest(0.8), Shot("back-from-the-hangar")]);
+    steps
+}
+
+/// So many rows down on the title to the settings, through their pages, and back.
+fn settings(down: usize) -> Vec<Step> {
+    let mut steps: Vec<_> = (0..down).flat_map(|_| [Press(ArrowDown), Rest(0.5)]).collect();
+    steps.extend([Press(Enter), Rest(1.0), Shot("settings")]);
+    // The choice of graphics, and the lines that go with it. Everything is prepared anew for it.
+    steps.extend((0..PICTURE).flat_map(|_| [Press(ArrowDown), Rest(0.1)]));
+    steps.extend([Press(ArrowLeft), Rest(0.2), Press(ArrowLeft), Rest(0.6), Shot("settings-low"), Ready, Card]);
+    steps.extend([Press(ArrowRight), Rest(0.2), Press(ArrowRight), Rest(0.6)]);
+    steps.extend((0..PICTURE).flat_map(|_| [Press(ArrowUp), Rest(0.1)]));
+    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.6), Shot("settings-keys"), Press(Enter), Rest(1.0)]);
+    steps.extend([Press(ArrowRight), Rest(0.6), Shot("keys"), Press(Enter), Rest(0.6), Shot("key-asked"), Press(KeyH)]);
+    steps.extend([Rest(0.6), Shot("key-taken"), Press(ArrowUp), Rest(0.2), Press(ArrowLeft), Rest(0.2), Press(Enter), Rest(0.6)]);
+    steps.extend([Shot("keys-as-new"), Press(Escape), Rest(0.6), Press(Escape), Rest(0.8)]);
     steps
 }
 
@@ -243,6 +246,8 @@ pub fn plugin(app: &mut App) {
                 steps
             }
             None if options.hangar => hangar(),
+            // Past the first flight, the fights, the missions and the hangar.
+            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(4)).collect(),
             None => steps(),
         };
         let mut steps = if options.fights { fights() } else { steps }.into_iter();

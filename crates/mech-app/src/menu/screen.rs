@@ -32,6 +32,8 @@ const NEXT: f32 = 0.035;
 const LIGHTS: f32 = 16.0;
 /// How high a line of the settings is.
 const LINE: f32 = 39.0;
+/// And how wide: there are two columns of them.
+const COLUMN: f32 = 600.0;
 /// The plate of a kind of fight.
 const FIGHT: f32 = 200.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
@@ -266,7 +268,7 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         // That is to be seen, so no darker than the words need it.
         Page::Starting if shows.flies.is_some() => vec![up(0.62, 34.0)],
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
-        Page::Settings => vec![left(0.95, 90.0)],
+        Page::Settings => vec![left(0.95, 160.0)],
         Page::Keys => vec![left(0.95, 160.0)],
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
         Page::Deploy | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
@@ -616,9 +618,17 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
     page.spawn((words("SETTINGS", BONE, 0.0), letters.name(84.0)));
     page.spawn(column(22.0)).with_children(|low| {
         low.spawn(column(3.0)).with_children(|list| {
-            for (index, ((_, name), reading)) in settings::ALL.iter().zip(&shows.settings).enumerate() {
-                setting(list, letters, index, name, reading, 0.05 + index as f32 * 0.02);
-            }
+            list.spawn(Node { column_gap: px(24), align_items: AlignItems::FlexStart, ..default() }).with_children(|columns| {
+                let lines: Vec<_> = settings::ALL.iter().zip(&shows.settings).enumerate().collect();
+                let (first, second) = lines.split_at(settings::PICTURE.min(lines.len()));
+                for (at, part) in [first, second].into_iter().enumerate() {
+                    columns.spawn(column(3.0)).with_children(|list| {
+                        for (line, (index, ((_, name), reading))) in part.iter().enumerate() {
+                            setting(list, letters, *index, name, reading, 0.05 + (at * 3 + line) as f32 * 0.02);
+                        }
+                    });
+                }
+            });
             way_to_keys(list, letters, settings::ALL.len(), 0.28);
             list.spawn(Node { height: px(6), ..default() });
             row_of_words(list, letters, settings::ALL.len() + 1, "Back", 0.3);
@@ -631,7 +641,7 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
 fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(640),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
@@ -640,7 +650,7 @@ fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize,
     let ink = || (letters.plain(22.0), TextColor(NOTHING), part.ink(FAINT, BONE));
     list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
         |line| {
-            line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(246), ..default() }));
+            line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(216), ..default() }));
             let middle = (TextLayout::justify(Justify::Center), Node { width: px(220), ..default() });
             line.spawn((Text::new("Change them"), ink(), middle));
         },
@@ -696,7 +706,7 @@ fn line_of_keys(
 ) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(600),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         column_gap: px(10),
@@ -735,7 +745,7 @@ fn line_of_keys(
 fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, reading: &Reading, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
-        width: px(640),
+        width: px(COLUMN),
         height: px(LINE),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(px(16)),
@@ -744,7 +754,7 @@ fn setting(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, nam
     let ink = || (TextColor(NOTHING), part.ink(FAINT, BONE));
     list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.68), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
         |line| {
-            line.spawn((Text::new(name), letters.plain(22.0), ink(), Node { width: px(210), ..default() }));
+            line.spawn((Text::new(name), letters.plain(22.0), ink(), Node { width: px(180), ..default() }));
             let arrow = |line: &mut ChildSpawnerCommands, steps: i32| {
                 let node = Node { width: px(36), justify_content: JustifyContent::Center, ..default() };
                 line.spawn((Press::Turn(index, steps), node)).with_child((

@@ -1,0 +1,41 @@
+#args --mech crosscurrent --arena drift --battle-of 1x10 --enemies garfish,garfish,grouper --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=30, to=270 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=60, do="left", aim="w:-22,34,150", who=0 },
+ { t=64, do="none", aim="0,0", who=0 },
+ { t=96, do="right", aim="w:24,36,150", who=0 },
+ { t=100, do="none", aim="0,0", who=0 },
+ { t=142, do="left right", aim="w:0,20,150", who=0 },
+ { t=230, do="none", aim="w:0,26,140", who=0 } ]
+put = [ { t=1, until=400, who=0, at=[0, 12, 300], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=1, until=400, who=2, at=[360, 0, 900] },
+ { t=1, until=400, who=3, at=[-390, 0, 900] },
+ { t=1, until=400, who=4, at=[420, 0, 900] },
+ { t=1, until=400, who=5, at=[-450, 0, 900] },
+ { t=1, until=400, who=6, at=[480, 0, 900] },
+ { t=1, until=400, who=7, at=[-510, 0, 900] },
+ { t=1, until=400, who=8, at=[540, 0, 900] },
+ { t=1, until=400, who=9, at=[-570, 0, 900] },
+ { t=1, until=400, who=10, at=[600, 0, 900] },
+ { t=1, until=400, who=11, at=[-630, 0, 900] },
+ { t=1, until=170, who=12, at=[-46, 20, 170], yaw=180 },
+ { t=1, until=170, who=13, at=[-22, 34, 150], yaw=180 },
+ { t=1, until=170, who=14, at=[0, 16, 150], yaw=180 },
+ { t=1, until=170, who=15, at=[24, 36, 150], yaw=180 },
+ { t=1, until=170, who=16, at=[48, 18, 170], yaw=180 },
+ { t=1, until=170, who=17, at=[-34, 2, 170], yaw=180 },
+ { t=1, until=170, who=18, at=[34, 0, 170], yaw=180 },
+ { t=1, until=170, who=19, at=[-10, 48, 180], yaw=180 },
+ { t=1, until=170, who=20, at=[12, 4, 180], yaw=180 },
+ { t=1, until=170, who=21, at=[0, 30, 190], yaw=180 } ]
+[[cam]]
+from = 1
+to = 140
+keys = ["30 | b0:25,5,-9 | b0:0,14,-8 | 46 | 0.5", "140 | b0:24,9,3 | b0:0,14,-14 | 46 | 0.7"]
+[[cam]]
+from = 140
+to = 400
+keys = ["140 | b0:19,11,30 | b0:0,16,-70 | 50 | 0.9", "270 | b0:22,13,36 | b0:0,16,-70 | 48 | 0.9"]

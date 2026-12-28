@@ -1,0 +1,38 @@
+#args --mech groundswell --arena drum --battle-of 1x10 --enemies stoker --nerve --topples
+full = [0]
+seed = 900
+film = [ { name="a", from=60, to=190 },
+ { name="b", from=190, to=330 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=20, do="right", aim="0,0.5", who=0 },
+ { t=175, do="none", aim="0,0.5", who=0 } ]
+put = [ { t=1, until=500, who=0, at=[0, 0, 300], yaw=0 },
+ { t=1, until=500, who=1, at=[0, 0, -940] },
+ { t=1, until=500, who=2, at=[360, 0, 960] },
+ { t=1, until=500, who=3, at=[-390, 0, 960] },
+ { t=1, until=500, who=4, at=[420, 0, 960] },
+ { t=1, until=500, who=5, at=[-450, 0, 960] },
+ { t=1, until=500, who=6, at=[480, 0, 960] },
+ { t=1, until=500, who=7, at=[-510, 0, 960] },
+ { t=1, until=500, who=8, at=[540, 0, 960] },
+ { t=1, until=500, who=9, at=[-570, 0, 960] },
+ { t=1, until=500, who=10, at=[600, 0, 960] },
+ { t=1, until=500, who=11, at=[-630, 0, 960] },
+ { t=1, until=200, who=12, at=[-26, 0, 120], yaw=180 },
+ { t=1, until=200, who=13, at=[-13, 0, 120], yaw=180 },
+ { t=1, until=200, who=14, at=[0, 0, 120], yaw=180 },
+ { t=1, until=200, who=15, at=[13, 0, 120], yaw=180 },
+ { t=1, until=200, who=16, at=[26, 0, 120], yaw=180 },
+ { t=1, until=200, who=17, at=[-26, 0, 86], yaw=180 },
+ { t=1, until=200, who=18, at=[-13, 0, 86], yaw=180 },
+ { t=1, until=200, who=19, at=[0, 0, 86], yaw=180 },
+ { t=1, until=200, who=20, at=[13, 0, 86], yaw=180 },
+ { t=1, until=200, who=21, at=[26, 0, 86], yaw=180 } ]
+[[cam]]
+from = 1
+to = 196
+keys = ["60 | b0:12,5,-40 | b0:0,13,0 | 34 | 0.5", "196 | b0:10,5,-32 | b0:0,14,0 | 34 | 1"]
+[[cam]]
+from = 196
+to = 400
+keys = ["196 | w:44,9,70 | w:0,16,260 | 58 | 1", "330 | w:54,14,40 | w:0,16,240 | 58 | 1"]

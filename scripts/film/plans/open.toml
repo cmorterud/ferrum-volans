@@ -1,0 +1,10 @@
+#args --mission umbra --level normal
+full = [0]
+seed = 900
+film = [ { name="a", from=1, to=330 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 } ]
+[[cam]]
+from = 1
+to = 400
+linear = true
+keys = ["1 | w:150,960,4260 | w:-200,900,0 | 44 | 0", "330 | w:90,930,4080 | w:-160,900,0 | 40 | 0"]

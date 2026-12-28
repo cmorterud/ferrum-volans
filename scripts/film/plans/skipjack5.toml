@@ -1,0 +1,10 @@
+#args --mech skipjack --arena headlong --battle-of 1x10 --enemies skate --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=200, to=800 } ]
+step = [ { t=0, do="bot", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 1200
+turn = 0.5
+keys = ["1 | v0:14,6,-32 | p0:0,11,0 | 46 | 0.7"]

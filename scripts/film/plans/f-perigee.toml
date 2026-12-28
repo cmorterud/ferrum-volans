@@ -1,0 +1,2 @@
+#args --mission perigee 
+film = [ { name="a", from=1, to=220 }, { name="b", from=690, to=910 }, { name="c", from=5540, to=6330 } ]

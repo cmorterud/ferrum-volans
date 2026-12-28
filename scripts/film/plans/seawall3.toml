@@ -1,0 +1,50 @@
+#args --mech seawall --arena colony --battle-of 1x10 --enemies lancer --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=30, to=270 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=50, do="right", aim="0,0", who=0 },
+ { t=112, do="right", aim="w:50,8,-90", who=0 },
+ { t=118, do="right", aim="w:44,8,-90", who=0 },
+ { t=125, do="right", aim="w:35,8,-90", who=0 },
+ { t=132, do="right", aim="w:26,8,-90", who=0 },
+ { t=139, do="right", aim="w:17,8,-90", who=0 },
+ { t=146, do="right", aim="w:8,8,-90", who=0 },
+ { t=153, do="right", aim="w:-1,8,-90", who=0 },
+ { t=160, do="right", aim="w:-10,8,-90", who=0 },
+ { t=167, do="right", aim="w:-19,8,-90", who=0 },
+ { t=174, do="right", aim="w:-28,8,-90", who=0 },
+ { t=181, do="right", aim="w:-37,8,-90", who=0 },
+ { t=188, do="right", aim="w:-46,8,-90", who=0 },
+ { t=195, do="right", aim="w:-55,8,-90", who=0 },
+ { t=215, do="none", aim="w:-60,8,-90", who=0 } ]
+put = [ { t=1, until=400, who=0, at=[0, 2, 30], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=1, until=400, who=2, at=[360, 0, 960] },
+ { t=1, until=400, who=3, at=[-390, 0, 960] },
+ { t=1, until=400, who=4, at=[420, 0, 960] },
+ { t=1, until=400, who=5, at=[-450, 0, 960] },
+ { t=1, until=400, who=6, at=[480, 0, 960] },
+ { t=1, until=400, who=7, at=[-510, 0, 960] },
+ { t=1, until=400, who=8, at=[540, 0, 960] },
+ { t=1, until=400, who=9, at=[-570, 0, 960] },
+ { t=1, until=400, who=10, at=[600, 0, 960] },
+ { t=1, until=400, who=11, at=[-630, 0, 960] },
+ { t=1, until=115, who=12, at=[-56, 2, -84], yaw=180 },
+ { t=1, until=115, who=13, at=[-44, 2, -96], yaw=180 },
+ { t=1, until=115, who=14, at=[-32, 2, -108], yaw=180 },
+ { t=1, until=115, who=15, at=[-20, 2, -84], yaw=180 },
+ { t=1, until=115, who=16, at=[-8, 2, -96], yaw=180 },
+ { t=1, until=115, who=17, at=[4, 2, -108], yaw=180 },
+ { t=1, until=115, who=18, at=[16, 2, -84], yaw=180 },
+ { t=1, until=115, who=19, at=[28, 2, -96], yaw=180 },
+ { t=1, until=115, who=20, at=[40, 2, -108], yaw=180 },
+ { t=1, until=115, who=21, at=[52, 2, -84], yaw=180 } ]
+[[cam]]
+from = 1
+to = 120
+keys = ["30 | b0:13,4,-30 | b0:0,12,-2 | 38 | 0.5", "110 | b0:16,5,-20 | b0:0,13,-10 | 42 | 0.6"]
+[[cam]]
+from = 120
+to = 300
+keys = ["120 | w:22,9,56 | w:-2,9,-60 | 50 | 0.8", "270 | w:16,8,48 | w:-14,9,-60 | 48 | 0.8"]

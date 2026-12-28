@@ -424,6 +424,9 @@ struct Frames(u32);
 
 /// The first tick from this one on that is worth a picture.
 fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
+    if let Some(reel) = crate::reel::plan() {
+        return reel.next(from);
+    }
     // The script is for a duel. A battle has nothing at the same moment twice.
     match options.every.or(sim.world.battle.as_ref().map(|_| 100)) {
         Some(every) => Some(from.max(options.from).max(1).next_multiple_of(every)),
@@ -475,6 +478,7 @@ fn watch(
     let tick = sim.world.tick;
     let slowed = frames.as_ref().and_then(|frames| slowed(&options, &sim, frames));
     if let Some(folder) = &options.shots
+        && crate::reel::plan().is_none()
         && slowed.unwrap_or_else(|| next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot))
     {
         *next = tick + 1;

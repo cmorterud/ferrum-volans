@@ -1,0 +1,2 @@
+#args --mission liftoff 
+film = [ { name="a", from=1850, to=2080 }, { name="b", from=2840, to=3130 }, { name="c", from=3210, to=3300 }, { name="d", from=4830, to=5080 }, { name="e", from=6000, to=6240 }, { name="f", from=7880, to=8200 } ]

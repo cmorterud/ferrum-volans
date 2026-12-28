@@ -1104,6 +1104,19 @@ one build or several by turns with a driver that draws nothing, in any fight or 
 scripts/processor_time.sh ../main/target/release/mech-app target/release/mech-app -- 30 --mission landfall
 ```
 
+## Make the trailer
+
+```bash
+scripts/film/trailer.sh
+```
+
+It films 36 scenes in the real game, renders the music and cuts both to a video of 90 seconds, `target/trailer/ferrum-volans-trailer.mp4`.
+It needs a graphics card, ffmpeg, Python 3 and about 15 GB of disk. Stop it whenever you like: the next run goes on with the scene it was at.
+
+The scenes are ticks of scripted runs, and a change to the simulation can move them. So it builds the game as it was when the
+trailer was cut. `GAME=here scripts/film/trailer.sh` films with the game you have instead, and then every scene has to be looked at again.
+`scripts/film/plans` says who flies and where the cameras are in each, `trailer.py` which ticks are shown and in what order.
+
 ## How it is put together
 
 | Path | What it holds |

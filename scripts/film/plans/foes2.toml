@@ -1,0 +1,35 @@
+#args --arena drift --battle-of 1x10 --enemies skate,garfish,grouper --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=20, to=260 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 } ]
+put = [ { t=1, until=400, who=0, at=[0, 12, 160], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=1, until=400, who=2, at=[360, 0, 900] },
+ { t=1, until=400, who=3, at=[-390, 0, 900] },
+ { t=1, until=400, who=4, at=[420, 0, 900] },
+ { t=1, until=400, who=5, at=[-450, 0, 900] },
+ { t=1, until=400, who=6, at=[480, 0, 900] },
+ { t=1, until=400, who=7, at=[-510, 0, 900] },
+ { t=1, until=400, who=8, at=[540, 0, 900] },
+ { t=1, until=400, who=9, at=[-570, 0, 900] },
+ { t=1, until=400, who=10, at=[600, 0, 900] },
+ { t=1, until=400, who=11, at=[-630, 0, 900] },
+ { t=1, until=12, who=12, at=[-30, 30, -60], yaw=180 },
+ { t=1, until=12, who=13, at=[0, 22, -80], yaw=180 },
+ { t=1, until=12, who=14, at=[28, 34, -70], yaw=180 },
+ { t=1, until=12, who=15, at=[-14, 46, -110], yaw=180 },
+ { t=1, until=12, who=16, at=[16, 50, -100], yaw=180 },
+ { t=1, until=12, who=17, at=[-44, 18, -120], yaw=180 },
+ { t=1, until=12, who=18, at=[44, 20, -120], yaw=180 },
+ { t=1, until=12, who=19, at=[0, 36, -140], yaw=180 },
+ { t=1, until=12, who=20, at=[-26, 60, -150], yaw=180 },
+ { t=1, until=12, who=21, at=[28, 62, -150], yaw=180 } ]
+[[cam]]
+from = 1
+to = 130
+keys = ["20 | w:6,24,-8 | w:0,30,-80 | 50 | 0.6", "130 | w:2,26,4 | w:0,30,-80 | 50 | 1"]
+[[cam]]
+from = 130
+to = 400
+keys = ["130 | p14:14,5,22 | p14:-3,6,-10 | 48 | 0.9", "260 | p14:-12,5,20 | p14:-3,6,-10 | 48 | 0.9"]

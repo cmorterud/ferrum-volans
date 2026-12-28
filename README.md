@@ -689,10 +689,11 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
 - **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to
   jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
   way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
-  what it lands on with it. The base is asleep. Its light mechs are parked in rows with their lamps out, so wreck as many as you can
-  before the alarm gets them up. Friends come down behind you once it sounds. Then a carrier starts its engines to get away.
-  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, and leaves once
-  half of their armor is gone.
+  what it lands on with it. The base is asleep. Fifty Lancers and Drummers are parked in rows of five with their eyes dark, and once the
+  alarm sounds they get up, a row at a time: first those in the hangars, then the one farthest from you. Two of each row are Drummers: shoot one, and the
+  drum on its back takes those beside it along. Friends come down behind you. Then a carrier starts its engines to get away.
+  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, gets serious at
+  half of their armor, and leaves once two thirds of it are gone.
 - **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
   further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
   half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
@@ -1144,7 +1145,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `SET="wreck_time=90"` in front.
 - The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
   left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
-  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up one by one. The place is
+  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up row by row. The place is
   `mech-sim/src/places/cantonment.rs`. `mech-app/src/freefall.rs` tells `mech-art/src/places/cantonment.rs` how high up it is, and
   has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
   and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with

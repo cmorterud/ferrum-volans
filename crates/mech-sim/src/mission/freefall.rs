@@ -35,7 +35,7 @@ pub(super) const PLAN: Plan = Plan {
 const GOALS: &[Goal] = &[
     Goal { objective: Objective::Fall, order: "STEER THROUGH THE FLAK", lands: true, mends: false, ..PLAIN },
     Goal { objective: Objective::Land, order: "BREAK OUT OF THE SHELL", ..PLAIN },
-    Goal { objective: Objective::Wreck(30), order: "WRECK THEM BEFORE THEY WAKE", gap: Some(130), ..PLAIN },
+    Goal { objective: Objective::Wreck(40), order: "WRECK THEM BEFORE THEY WAKE", gap: Some(130), ..PLAIN },
     Goal {
         objective: Objective::Destroy(FixtureKind::Lifter),
         order: "KEEP THE CARRIER ON THE GROUND",
@@ -52,6 +52,6 @@ const GOALS: &[Goal] = &[
         mends: false,
         ..PLAIN
     },
-    // Out of the fire of it.
-    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(50), ..PLAIN },
+    // Out of the fire of it. At half of their armor Marrow stops playing, and a while after that they have seen enough.
+    Goal { objective: Objective::Beat(35), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(50), ..PLAIN },
 ];

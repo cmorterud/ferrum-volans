@@ -57,12 +57,14 @@ pub mod freefall {
     /// The lights of the base come on.
     pub const ALARM: &[Line] = &[registrar("There go the lights. They know.")];
     pub const MARROW_LANDS: &[Line] = &[rival(MARROW, "So you're the one they kept. Show me why.")];
-    /// At half armor, on the way out.
+    /// At half armor, where they stop playing.
+    pub const MARROW_TURNS: &[Line] = &[rival(MARROW, "There you are. Now I'm awake too.")];
+    /// A while after that, on the way out.
     pub const MARROW_LEAVES: &[Line] = &[
         rival(MARROW, "Good. Best night I've had since the peace."),
         registrar("That was Marrow. First name on the list, and not crossed out."),
     ];
-    pub const WON: &[Line] = &[registrar("Thirty mechs that nobody has to fight. I like that number.")];
+    pub const WON: &[Line] = &[registrar("Forty mechs that nobody has to fight. I like that number.")];
 }
 
 /// Across the sea to a lighthouse that is a gun.

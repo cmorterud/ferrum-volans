@@ -463,7 +463,7 @@ fn lines() -> Vec<(Vec2, Vec2)> {
         let half = Vec2::splat(wide / 2.0);
         all.push((a.min(b) - half, a.max(b) + half));
     };
-    for z in [236.0, 151.0, 66.0] {
+    for z in [236.0, 151.0, 66.0, -60.0] {
         for side in [-1.0, 1.0] {
             for step in 0..6 {
                 let x = side * (39.0 + 26.0 * step as f32);

@@ -177,11 +177,13 @@ const fn low_wall(x: i32, z: i32) -> Prop {
     boxed(PropKind::Barrier, x, z, 40, 4, 0, 10)
 }
 
-/// How many light mechs are parked there: six rows of five on the apron and one in each hangar, each of them a squad.
-pub(crate) const PARKED: usize = 40;
+/// How many light mechs are parked there: eight rows of five on the apron and one in each hangar, each of them a squad.
+pub(crate) const PARKED: usize = 50;
 
 /// How many of them stand in a row. A row is crewed together, so it gets up together.
 pub(crate) const ROW: usize = 5;
+/// How many of the rows are out on the apron. Those after them are in the hangars.
+pub(crate) const ROWS: usize = 8;
 
 /// Where one of them stands, and which way it faces: at the avenue.
 pub(crate) fn parked(index: usize) -> (Vec3Fp, u16) {
@@ -191,6 +193,7 @@ pub(crate) fn parked(index: usize) -> (Vec3Fp, u16) {
         0 => (52 + place * 26, 236),
         1 => (52 + place * 26, 66),
         2 => (52 + place * 26, 151),
+        3 => (52 + place * 26, -60),
         _ => (332, 118 + place * 26),
     };
     (Vec3Fp::ints(side * at.0, 0, at.1), if side < 0 { 0xC000 } else { 0x4000 })

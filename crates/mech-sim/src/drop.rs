@@ -525,14 +525,16 @@ impl World {
         if since < STIRS || !(since - STIRS).is_multiple_of(gap) {
             return;
         }
-        // The farthest row first: whoever is near is what they come for.
+        // Those in the hangars are on watch and come out at once. Then the farthest row first: whoever is near is what the
+        // player comes for.
         let mut parked: Vec<_> = battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.side == 1).collect();
         let sleeps = |troop: &Troop| troop.alive() && troop.sleeps();
-        let far = |row: &&mut [(usize, &mut Troop)]| {
+        let far = |(index, row): &(usize, &mut [(usize, &mut Troop)])| {
             let away = row.iter().filter(|(_, troop)| sleeps(troop)).map(|(_, troop)| (troop.position - me).flat().length());
-            away.max()
+            Some((*index >= cantonment::ROWS, away.max()?))
         };
-        let Some(row) = parked.chunks_mut(ROW).filter(|row| far(row).is_some()).max_by_key(far) else { return };
+        let rows = parked.chunks_mut(ROW).enumerate().filter(|row| far(row).is_some());
+        let Some((_, row)) = rows.max_by_key(far) else { return };
         let mut woken = Vec::new();
         for (index, troop) in row.iter_mut().filter(|(_, troop)| sleeps(troop)) {
             troop.wake(RISES + LATER * woken.len() as u16);

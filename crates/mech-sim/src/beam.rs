@@ -194,25 +194,29 @@ impl World {
             if wide && !self.lit_by(&swath, unit.middle(), unit.size.radius + Fp::ONE) && !straight() {
                 continue;
             }
-            if self.sear(victim, index, weapon, at, damage, impact, way.flat().normalized().scaled(push)) {
-                self.hold_the_moment(victim);
+            let hit = (damage, impact);
+            let past = if Swath::is_wide(radius) {
+                self.past_a_wide_beam(victim, way, hit)
+            } else {
+                self.past_the_shields(victim, 0, at, hit)
+            };
+            match past {
+                Some(hit) => self.seared(victim, index, weapon, at, hit, way.flat().normalized().scaled(push)),
+                None => self.hold_the_moment(victim),
             }
         }
     }
 
-    /// A hit by something that is there at once, and was never in flight. Says whether a shield stopped all of it.
+    /// A hit by something that is there at once, and was never in flight.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn sear(
-        &mut self,
-        victim: usize,
-        by: usize,
-        weapon: Weapon,
-        at: Vec3Fp,
-        damage: Fp,
-        impact: Fp,
-        push: Vec2Fp,
-    ) -> bool {
-        let Some((damage, impact)) = self.past_the_shields(victim, 0, at, (damage, impact)) else { return true };
+    pub(crate) fn sear(&mut self, victim: usize, by: usize, weapon: Weapon, at: Vec3Fp, damage: Fp, impact: Fp, push: Vec2Fp) {
+        if let Some(hit) = self.past_the_shields(victim, 0, at, (damage, impact)) {
+            self.seared(victim, by, weapon, at, hit, push);
+        }
+    }
+
+    /// What of it no shield has stopped.
+    fn seared(&mut self, victim: usize, by: usize, weapon: Weapon, at: Vec3Fp, (damage, impact): (Fp, Fp), push: Vec2Fp) {
         let mut part = Part::Torso;
         if let Some(mech) = self.mechs.get_mut(victim) {
             part = part_at(mech, at);
@@ -222,7 +226,6 @@ impl World {
         self.next_id = self.next_id.wrapping_add(1);
         self.tell(victim, EventKind::Hit { id, weapon, at, part, damage, by });
         self.hurt(victim, by, damage, impact, push);
-        false
     }
 
     /// [`Mech::loaded`] of one of them.

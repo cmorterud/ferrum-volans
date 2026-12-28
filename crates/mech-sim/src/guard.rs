@@ -96,8 +96,20 @@ impl World {
         if self.swallowed(victim, id, at, damage) { None } else { self.past_the_guard(victim, id, at, (damage, impact)) }
     }
 
+    /// The same for one bite of a beam that comes this way. A wide one meets a shield all over. It counts where it comes from
+    /// then, and not where its middle passes, and some shields wear down slower under it: see `guard_bite`.
+    pub(crate) fn past_a_wide_beam(&mut self, victim: usize, way: Vec3Fp, (damage, impact): (Fp, Fp)) -> Option<(Fp, Fp)> {
+        let unit = self.unit(victim);
+        let at = unit.middle() - way.scaled(unit.size.radius);
+        if self.swallowed(victim, 0, at, damage) { None } else { self.worn(victim, 0, at, (damage, impact), true) }
+    }
+
     /// The same for what a [`Weapon::Ward`] has never stopped.
-    pub(crate) fn past_the_guard(&mut self, victim: usize, id: u32, at: Vec3Fp, (damage, impact): (Fp, Fp)) -> Option<(Fp, Fp)> {
+    pub(crate) fn past_the_guard(&mut self, victim: usize, id: u32, at: Vec3Fp, hit: (Fp, Fp)) -> Option<(Fp, Fp)> {
+        self.worn(victim, id, at, hit, false)
+    }
+
+    fn worn(&mut self, victim: usize, id: u32, at: Vec3Fp, (damage, impact): (Fp, Fp), wide: bool) -> Option<(Fp, Fp)> {
         let Some(slot) = self.mechs.get(victim).and_then(|mech| {
             let out = (at - mech.position).flat().normalized();
             mech.guarding().filter(|_| out.dot(forward(mech.aim_yaw)) > REACHES)
@@ -112,7 +124,8 @@ impl World {
         }
         let through = mul(damage, own.guard_through / 100);
         let store = &mut mech.wards[hand(slot)];
-        *store += damage - through;
+        let most = if wide { mul(own.guard_most, own.guard_bite / 100) } else { Fp::MAX };
+        *store += (damage - through).min(most);
         let broken = *store >= own.guard_most;
         if broken {
             *store = Fp::ZERO;

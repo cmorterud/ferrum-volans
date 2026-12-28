@@ -6,6 +6,7 @@ use crate::Draw;
 use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::combat::Combat;
 use crate::controls::Controls;
+use crate::entrance::RIVAL;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
@@ -33,6 +34,8 @@ const OPENS_AT: f32 = 220.0;
 const FALLS: f32 = 190.0;
 /// Seconds after its end until the words about it.
 pub const ENDS: f32 = 6.5;
+/// Ticks for which Marrow is looked at on the way out before that.
+const SEEN_OFF: u32 = 160;
 /// What lights a burst of flak, and a shell that strikes the ground.
 const HOT: Vec3 = Vec3::new(1.0, 0.56, 0.24);
 
@@ -135,6 +138,10 @@ pub fn shot(world: &World) -> Option<Shot> {
         return Some(Shot { name: "the drop", lasts: 5.4, blends: [0.0, 1.5], plays: Plays::HandsOff, view: Box::new(view) });
     }
     if now.mission.outcome == Some(Outcome::Won) {
+        // Marrow is seen off first, as any rival is: `entrance.rs`.
+        if world.leaves_since(1).is_some_and(|since| since < SEEN_OFF) {
+            return None;
+        }
         let from = vec3(world.mechs[PLAYER].position);
         let view = move |_: &Scenery, since: f32| {
             let rises = smooth(since / 6.5);
@@ -157,7 +164,7 @@ pub fn shot(world: &World) -> Option<Shot> {
         Frame { eye, at: middle.lerp(gate, then), lens: 66.0 - 24.0 * then, shakes }
     };
     let lasts = strikes + 4.2;
-    Some(Shot { name: "the carrier", lasts, blends: [0.0; 2], plays: Plays::HandsOff, view: Box::new(view) })
+    Some(Shot { name: RIVAL, lasts, blends: [0.0; 2], plays: Plays::HandsOff, view: Box::new(view) })
 }
 
 /// Where friends come down, by which of them it is: as light mechs do that come back.
@@ -293,7 +300,8 @@ fn look_down(time: Res<Time>, sim: Res<Sim>, mut controls: ResMut<Controls>, mut
 /// Seconds from the end to the words about it.
 pub fn ends(world: &World) -> Option<f32> {
     let won = world.mission.as_ref()?.outcome == Some(Outcome::Won);
-    world.drop().filter(|_| won).map(|_| ENDS)
+    let exit = if world.comes_and_goes() { SEEN_OFF as f32 / TICKS_PER_SECOND as f32 } else { 0.0 };
+    world.drop().filter(|_| won).map(|_| ENDS + exit)
 }
 
 /// How hard something shakes whoever is at `me`.

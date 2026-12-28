@@ -204,7 +204,10 @@ impl Pilot {
         let near = |unit: &(usize, crate::Unit)| {
             let troop = world.battle.as_ref().map(|battle| &battle.troops[unit.0 - world.mechs.len()]);
             let up = troop.is_some_and(|troop| troop.rises_in() == 0);
-            (unit.1.position - mech.position).flat().length() + if up { fp_int(60) } else { Fp::ZERO }
+            // What is behind a wall or under a roof can wait.
+            let hidden = world.first_touch(mech.middle(), unit.1.middle() - mech.middle()).is_some();
+            let waits = if up { fp_int(60) } else { Fp::ZERO } + if hidden { fp_int(250) } else { Fp::ZERO };
+            (unit.1.position - mech.position).flat().length() + waits
         };
         let foes = world.units().take(world.first_fixture()).skip(world.mechs.len());
         match foes.filter(|(_, unit)| unit.alive && unit.side == 1).min_by_key(near) {

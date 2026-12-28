@@ -559,7 +559,9 @@ impl World {
             Objective::Wreck(_) => self.parked_left().is_some_and(|(_, left)| left == 0),
             // They only came for a look, and leave with the rest of it.
             Objective::Beat(left) if mission.drop.is_some() => {
-                self.mechs[1].alive() && self.mechs[1].armor <= self.rigs[1].body.armor_max / 100 * left
+                // One hard blow may take all that they had left.
+                let seen_enough = self.mechs[1].armor <= self.rigs[1].body.armor_max / 100 * left;
+                if self.mechs[1].alive() { seen_enough } else { self.is_leaving(1) }
             }
             // Or the hall goes first, and there is another behind it.
             Objective::Beat(left) => {

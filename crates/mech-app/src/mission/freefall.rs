@@ -33,6 +33,7 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(2, 0.0), lines::DOWN),
         call(|now| now.world.drop().is_some_and(|drop| drop.alarm.is_some()), lines::ALARM).waits(14.0),
         call(|now| now.rival(1.0), lines::MARROW_LANDS),
+        call(|now| now.rival(0.5), lines::MARROW_TURNS),
         call(|now| now.beaten, lines::MARROW_LEAVES).waits(15.0),
         call(|now| now.won(2.0), lines::WON).waits(20.0),
     ],

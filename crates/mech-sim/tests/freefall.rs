@@ -1,14 +1,27 @@
 //! The drop from orbit, played headless.
 #![allow(clippy::float_arithmetic)]
 
+use mech_sim::parts::BARE;
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, FixtureKind, Input, Level, Loadout, MissionKind, Moment, Outcome, Pilot, Ride, Slot, Tuning,
     World, fp_int,
 };
 
+const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
+
+/// The game's numbers, but for those to try in the table: `SET="wake_gap=9 flak_damage=300"`.
+fn numbers() -> Tuning {
+    let mut tuning = Tuning::default();
+    for pair in std::env::var("SET").unwrap_or_default().split([',', ' ']).filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').expect("NAME=NUMBER");
+        Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
+    }
+    tuning
+}
+
 /// With somebody at Marrow's controls who plays at this level.
 fn freefall(mech: Loadout, level: Level) -> World {
-    let mut world = World::for_mission(MissionKind::Freefall, Tuning::default(), mech, Loadout::default());
+    let mut world = World::for_mission(MissionKind::Freefall, numbers(), mech, Loadout::default());
     world.expect(1..2, Ace::Marrow, &[Loadout::default()], 0, 0);
     world.set_level(1, level);
     world.set_mission_level(level);
@@ -38,9 +51,23 @@ fn made_of(items: &[(Slot, &str)]) -> Loadout {
     loadout
 }
 
-/// The default mech, the heaviest, the lightest, one with guns that shoot straight and one with a cannon for
-/// both hands.
-fn mechs() -> [(&'static str, Loadout); 5] {
+fn ready_made(name: &str) -> Loadout {
+    let parts = [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ];
+    let mut made = made_of(&[(Slot::Shoulders, BARE)]);
+    parts.iter().for_each(|(slot, part)| made.set(*slot, &format!("{name}_{part}")).unwrap());
+    made
+}
+
+/// The default mech, the heaviest, the lightest, one with guns that shoot straight, one with a cannon for
+/// both hands, and all that come ready-made.
+fn mechs() -> Vec<(&'static str, Loadout)> {
     let heavy = [
         (Slot::Torso, "rampart"),
         (Slot::Arms, "stonemason"),
@@ -51,13 +78,14 @@ fn mechs() -> [(&'static str, Loadout); 5] {
         (Slot::LeftHand, "landslide"),
     ];
     let light = [(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")];
-    [
+    let built = [
         ("default", Loadout::default()),
         ("heavy", made_of(&heavy)),
         ("light", made_of(&light)),
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
-    ]
+    ];
+    built.into_iter().chain(READY_MADE.map(|name| (name, ready_made(name)))).collect()
 }
 
 fn outcome(world: &World) -> Option<Outcome> {
@@ -87,7 +115,7 @@ fn how_it_goes() {
                 runs.iter().filter(|(_, world)| outcome(world) == Some(Outcome::Won)).map(|run| run.1.tick / 60).collect();
             ends.sort();
             println!("{name} {}: {won} of 60 won, middle {:?} s", level.name(), ends.get(ends.len() / 2));
-            for goal in 0..5 {
+            for goal in 0..MissionKind::Freefall.goals().len() {
                 let took: Vec<u32> = runs
                     .iter()
                     .filter_map(|(goals, _)| Some(goals.get(goal)?.0 - if goal > 0 { goals[goal - 1].0 } else { 0 }))
@@ -204,6 +232,37 @@ fn they_sleep_until_the_alarm_and_those_who_are_wrecked_stay_so() {
         world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == 1 && troop.rises_in() == 0).count()
     };
     assert!(up(&world) > 8, "only {} are up", up(&world));
+}
+
+#[test]
+fn a_row_gets_up_together() {
+    let mut world = freefall(Loadout::default(), Level::Normal);
+    let mut rows = Vec::new();
+    while rows.is_empty() {
+        wait(&mut world, 1, Input::default(), |world| {
+            rows.extend(world.events.iter().filter(|event| event.kind == EventKind::OnTheDrop(Moment::Wakes)).map(|e| e.mech));
+        });
+        assert!(world.tick < 60 * 90);
+    }
+    let first = world.mechs.len() + world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == 0).count();
+    assert!(rows.len() >= 3 && rows.iter().all(|mech| (mech - first) / 5 == (rows[0] - first) / 5), "{rows:?}");
+}
+
+#[test]
+fn whoever_takes_all_of_marrows_armor_at_once_has_won_too() {
+    let mut world = freefall(Loadout::default(), Level::Normal);
+    let mut pilot = Pilot::new(3);
+    let last = world.mission.as_ref().unwrap().kind.goals().len() - 1;
+    while world.mission.as_ref().unwrap().goal < last || !world.mechs[1].alive() {
+        let input = pilot.think(&world);
+        world.mechs[0].armor = world.tuning_of(0).armor_max;
+        world.step(&[input, Input::default()]);
+        assert!(world.tick < 60 * 300);
+    }
+    world.beat_rival(1);
+    wait(&mut world, 2, Input::default(), |_| {});
+    assert_eq!(outcome(&world), Some(Outcome::Won));
+    assert_eq!(world.rival(1).unwrap().beaten, 1);
 }
 
 #[test]

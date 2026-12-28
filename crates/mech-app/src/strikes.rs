@@ -195,10 +195,12 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Bare | mech_sim::Weapon::Guard => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
-        mech_sim::Weapon::Rotary => Weapon::Rotary,
+        mech_sim::Weapon::Rotary | mech_sim::Weapon::Downpour => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
         mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin => Weapon::Ray,
         mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
+        // A flash as long as its barrel, but no crater.
+        mech_sim::Weapon::Slug => Weapon::Rotary,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon | mech_sim::Weapon::Quill => Weapon::Rotary,
@@ -482,6 +484,8 @@ fn strike(
                 // From the drawn gun. A light mech is drawn as the simulation has it, and missiles leave the rack one by one, from where the simulation says.
                 let from = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.0[event.mech].position;
                 let hand = [Slot::RightHand, Slot::LeftHand].into_iter().find(|hand| hand.mount() == usize::from(mount));
+                // Even those on a hand's trigger leave a rack.
+                let hand = hand.filter(|_| fired != mech_sim::Weapon::Missile);
                 let gun = |body: &Body| match hand {
                     Some(hand) => Some(body.gun(hand == Slot::LeftHand)),
                     // One of the two in the chest: the one on this side.

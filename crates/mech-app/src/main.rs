@@ -20,6 +20,7 @@ mod battle;
 mod beacon;
 mod bindings;
 
+mod bulwark;
 mod camera;
 mod campaign;
 mod candlemas;
@@ -30,6 +31,7 @@ mod commit;
 mod controls;
 mod descent;
 mod design;
+mod downpour;
 mod dust;
 mod editor;
 mod effects;
@@ -489,6 +491,7 @@ fn main() -> AppExit {
                 firebrand::plugin,
                 rip::plugin,
                 greatsword::plugin,
+                downpour::plugin,
                 (tempest::plugin, twin::plugin, carapace::plugin),
                 cuts::plugin,
                 lines::plugin,

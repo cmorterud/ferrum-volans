@@ -385,6 +385,10 @@ impl Mech {
             let right = if hand == Slot::LeftHand { fp_int(-5) } else { Fp::ONE };
             return self.place(right, fp_int(10), fp_int(-9));
         }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Downpour {
+            // A gun on each arm.
+            return self.place(if hand == Slot::LeftHand { Fp::lit("-4.8") } else { Fp::lit("4.8") }, fp_int(10), fp_int(-10));
+        }
         if self.loadout.weapon(Slot::RightHand) == Weapon::Quill {
             // Between the two fans. Each needle leaves from a spine of its own.
             return self.place(Fp::ZERO, fp_int(15), fp_int(2));
@@ -399,6 +403,10 @@ impl Mech {
         }
         if self.loadout.weapon(Slot::RightHand) == Weapon::Sting && hand == Slot::LeftHand {
             return self.place(Fp::lit("-3.7"), fp_int(10), fp_int(-5));
+        }
+        if self.loadout.weapon(Slot::RightHand) == Weapon::Slug {
+            // A long rifle in the right hand, whatever the left one is doing.
+            return self.place(Fp::lit("3.7"), Fp::lit("9.5"), fp_int(-12));
         }
         if self.loadout.two_handed() {
             return self.place(Fp::lit("2.5"), Fp::lit("9"), fp_int(-11));

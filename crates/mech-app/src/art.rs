@@ -16,6 +16,7 @@ use crate::combat::{Sides, glowing};
 use crate::cuts;
 use crate::descent;
 use crate::design::{Design, Designs, Paint, SIDES};
+use crate::downpour;
 use crate::editor::{Editor, Pose, Stage};
 use crate::finish::Finish;
 use crate::firebrand::swing_of;
@@ -770,6 +771,10 @@ impl Act {
             mech.loadout.weapon(hand) == mech_sim::Weapon::Rotary && (gun.windup > 0 || gun.left > 0)
         });
         toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
+        toward(&mut d.guard, if mech.guarding().is_some() { 1.0 } else { 0.0 }, 24.0, 9.0, seconds);
+        if downpour::has_them(mech) {
+            downpour::work(d, mech, rig, seconds);
+        }
 
         // The springs over the fists. Once they have gone off it stands there for a moment, and gets them back slowly.
         let drawn = mech.drawn(rig).map_or(0.0, |drawn| drawn.to_num::<f32>());
@@ -981,11 +986,14 @@ impl Act {
             toward(&mut d.loads[side], glows(slot), 30.0, 2.5, seconds);
         }
         let mut mark = None;
+        // Two guns on one trigger do the same.
+        let twins = downpour::has_them(mech);
         for (side, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
             let mount = slot.mount();
-            let points = mech.loadout.weapon(slot).points() || mech.loadout.weapon(slot) == Weapon::Cluster;
+            let points = twins || mech.loadout.weapon(slot).points() || mech.loadout.weapon(slot) == Weapon::Cluster;
+            let fires = if twins { mech.weapons[Slot::RightHand.mount()].windup > 0 } else { fires(mount) };
             let left = &mut self.hands[side];
-            *left = if points && fires(mount) { STAYS } else { (*left - seconds).max(0.0) };
+            *left = if points && fires { STAYS } else { (*left - seconds).max(0.0) };
             let up = if !armed || !points {
                 0.0
             } else if *left > 0.0 {
@@ -1309,6 +1317,12 @@ fn pose(
                         act.drive.recoil[usize::from(left)] = 1.0;
                         body.recoil(left, spray.dice.range(0.05, 0.16));
                     }
+                }
+                // Each slug throws the whole arm back, and the bolt with it.
+                EventKind::Launched { weapon: Weapon::Slug, .. } => {
+                    act.aiming = 1.6;
+                    act.drive.bolt = 0.8;
+                    body.recoil(false, 0.55);
                 }
                 EventKind::Launched { weapon: Weapon::Plasma, mount, .. } => {
                     act.aiming = 1.2;

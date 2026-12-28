@@ -91,6 +91,12 @@ impl Shape {
         self.whole.map(|whole| (whole.min, whole.max))
     }
 
+    /// How far it goes along `way`, from the least to the most.
+    pub(crate) fn along(&self, way: Vec3) -> (f32, f32) {
+        let far = self.triangles.iter().flat_map(|triangle| triangle.corners).map(|corner| corner.dot(way));
+        far.fold((f32::MAX, f32::MIN), |(least, most), far| (least.min(far), most.max(far)))
+    }
+
     pub fn middle(&self) -> Vec3 {
         self.whole.map_or(Vec3::ZERO, |whole| (whole.min + whole.max) / 2.0)
     }

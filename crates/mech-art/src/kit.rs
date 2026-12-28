@@ -79,6 +79,11 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
         ],
     ),
     ("carapace", &["carapace_head", "carapace_torso", "carapace_arms", "carapace_legs", "carapace_engines", "carapace_gun"]),
+    (
+        "cloudburst",
+        &["cloudburst_head", "cloudburst_torso", "cloudburst_arms", "cloudburst_legs", "cloudburst_engines", "cloudburst_gun"],
+    ),
+    ("skipjack", &["skipjack_head", "skipjack_torso", "skipjack_arms", "skipjack_legs", "skipjack_engines", "skipjack_gun"]),
     ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
 ];
 

@@ -593,13 +593,6 @@ eight pilots who don't stand down, and each is crossed out once the mission is w
 After a win a page says what it brought, and leads on to the next mission. Once every mission is won you fly on, on hard, until
 all of them are won on that. All of it is kept in `garage/campaign.toml`.
 
-### Hunts
-
-Four of the eight can be hunted after the missions: Hush on the glacier, Old Patience on the frozen sea, Merrin Gale over the
-refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
-once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
-`patience`, `merrin`, `penitent`) starts one right away.
-
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
@@ -683,6 +676,20 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   pushes whoever gets into it back to the middle. At half of its armor the heat burns the guns off both of you, and there is
   nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
   one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
+
+### Mechs in the campaign
+
+The campaign has its own mechs: the [ready-made ones](#the-ready-made-mechs) that have a model. You begin with `seawall`, and the first
+win of a mission can open another. The page of the mission says which one, and the page after the win says so again. Pick one with
+**Your mech** beside Launch, or with Tab. What you built in the hangar is the last on that list, and always there. Free play has
+all of them from the start, and so does a mission started with `--mission`.
+
+### Hunts
+
+Four of the eight can be hunted after the missions: Hush on the glacier, Old Patience on the frozen sea, Merrin Gale over the
+refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
+once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
+`patience`, `merrin`, `penitent`) starts one right away.
 
 ## Where you fight
 
@@ -783,8 +790,8 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | `seawall` | A beam cannon with a short charge | A shield | average |
 | `groundswell` | A great cannon with a long charge | | 85% |
 | `carapace` | A burst of fourteen bolts of light, for short to medium range | Six plates fly off its back and hold up a wall that stops everything until it breaks. It shoots from behind it | 85% |
-| `skipjack` | A quick gun | A small shield | 125% |
-| `cloudburst` | Gatling guns | A barrage of missiles | average |
+| `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
+| `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
 | `crosscurrent` | The beam cannon in the right hand | The one in the left. Both together join into one great blast, and then both are empty for 2.5 seconds | average |
 | `marlin` | A long beam cannon | | average |
 
@@ -792,6 +799,9 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+
+**Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
+nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.
 
 `cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
 
@@ -1084,7 +1094,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
   place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also has the hunts (`HUNTS`) and which win crosses
   out whom (`LIST`), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
-  whether it was the first time, and which marks are new. Whatever comes of a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
+  whether it was the first time, and which marks are new. Whatever comes of a win goes by that. Which win
+  opens which mech is the table `PRIZES` in there, and with `LOCKED` off all of them are there from the start. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.

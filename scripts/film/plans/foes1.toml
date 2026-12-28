@@ -1,0 +1,35 @@
+#args --arena tether --battle-of 1x10 --enemies drummer,stoker,lancer --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=20, to=260 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 } ]
+put = [ { t=1, until=400, who=0, at=[0, 0, 130], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=1, until=400, who=2, at=[360, 0, 900] },
+ { t=1, until=400, who=3, at=[-390, 0, 900] },
+ { t=1, until=400, who=4, at=[420, 0, 900] },
+ { t=1, until=400, who=5, at=[-450, 0, 900] },
+ { t=1, until=400, who=6, at=[480, 0, 900] },
+ { t=1, until=400, who=7, at=[-510, 0, 900] },
+ { t=1, until=400, who=8, at=[540, 0, 900] },
+ { t=1, until=400, who=9, at=[-570, 0, 900] },
+ { t=1, until=400, who=10, at=[600, 0, 900] },
+ { t=1, until=400, who=11, at=[-630, 0, 900] },
+ { t=1, until=12, who=12, at=[-22, 0, -60], yaw=180 },
+ { t=1, until=12, who=13, at=[-11, 0, -60], yaw=180 },
+ { t=1, until=12, who=14, at=[0, 0, -60], yaw=180 },
+ { t=1, until=12, who=15, at=[11, 0, -60], yaw=180 },
+ { t=1, until=12, who=16, at=[22, 0, -60], yaw=180 },
+ { t=1, until=12, who=17, at=[-22, 0, -86], yaw=180 },
+ { t=1, until=12, who=18, at=[-11, 0, -86], yaw=180 },
+ { t=1, until=12, who=19, at=[0, 0, -86], yaw=180 },
+ { t=1, until=12, who=20, at=[11, 0, -86], yaw=180 },
+ { t=1, until=12, who=21, at=[22, 0, -86], yaw=180 } ]
+[[cam]]
+from = 1
+to = 130
+keys = ["20 | w:9,3,-26 | w:-2,11,-70 | 44 | 0.6", "130 | w:5,3,-22 | w:-2,11,-60 | 44 | 1"]
+[[cam]]
+from = 130
+to = 400
+keys = ["130 | p13:12,5,20 | p13:-4,9,-10 | 48 | 0.9", "260 | p13:9,5,17 | p13:-4,9,-10 | 48 | 0.9"]

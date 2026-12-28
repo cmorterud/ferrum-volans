@@ -164,7 +164,7 @@ impl Part {
             (Self::Crawlers | Self::Guns, _) => 15,
             (Self::Line, _) => 30,
             (Self::Friend, _) => 5,
-            (Self::Lift, _) => usize::MAX,
+            (Self::Lift, _) => 24,
         }
     }
 
@@ -566,6 +566,8 @@ impl World {
             let gun: &mut Fixture = &mut mission.fixtures[FIRST_GUN + index];
             if !gun.standing() {
                 gun.velocity = Vec3Fp::ZERO;
+                // Nothing has to come down on it any more.
+                mission.fixtures[FIRST_STAY + index].shut = true;
                 continue;
             }
             let (whole, waits) = (long(road), long(&road[..=WAITS]));
@@ -831,7 +833,9 @@ impl World {
             // Once the ring is past the last of them.
             Part::Tide => since > Part::Tide.tide().map_or(0, |(first, _)| first) + 200,
             Part::Crawlers => stand.crawlers.iter().all(|crawler| crawler.blown.is_some_and(|blown| self.tick > blown + 50)),
-            Part::Guns => self.fixtures()[FIRST_GUN..].iter().all(|gun| !gun.standing()) && self.ruins.toppling.is_empty(),
+            Part::Guns => {
+                self.fixtures()[FIRST_GUN..FIRST_STAY].iter().all(|gun| !gun.standing()) && self.ruins.toppling.is_empty()
+            }
             Part::Line => {
                 let low = me.armor < self.rigs[0].body.armor_max / 100 * 45;
                 low && since > 7 * 60 || ran(tuning.stand_line)

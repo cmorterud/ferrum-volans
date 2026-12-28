@@ -202,6 +202,20 @@ fn what_stands_over_a_siege_gun_comes_down_on_it() {
     }
 }
 
+/// Whoever hits hard enough through the open breech needs no tower for it, and it goes on from there.
+#[test]
+fn a_siege_gun_can_be_shot_through_its_breech() {
+    let mut world = at(Part::Guns);
+    world.mechs[0].position = Vec3Fp::ints(-100, 200, 500);
+    for gun in 0..2 {
+        idle(&mut world, |world| world.fixtures()[FIRST_GUN + gun].is_open());
+        shatter(&mut world, FixtureKind::Breaker, gun);
+    }
+    let took = idle(&mut world, |world| part(world) != Part::Guns);
+    assert!(took < 5 * 60, "it takes {took} ticks to go on");
+    assert!((0..2).all(|gun| world.over_the_gun(gun).unwrap().1), "nothing had to fall");
+}
+
 /// The one who comes back is whoever is expected, at the lowest moment, and nobody falls before that.
 #[test]
 fn a_friend_comes_back_when_it_is_at_its_worst() {

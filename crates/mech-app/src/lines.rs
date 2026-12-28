@@ -214,10 +214,16 @@ pub(crate) fn draw_lure(world: &World, behind: f32, hot: Vec3, view: &Transform,
     /// How fast the light runs, in metres a second, and how far it is from one to the next.
     const RUNS: f32 = 46.0;
     const APART: f32 = 30.0;
+    /// How high the light over it goes.
+    const TALL: f32 = 190.0;
     let Some((lamp, since)) = world.lamp() else { return };
     let Some(hides) = (0..world.mechs.len()).find(|mech| world.lies_low(*mech)) else { return };
     let (at, age) = (vec3(lamp), (since as f32 / TICKS_PER_SECOND as f32 - behind).max(0.0));
     draw_lamp(at, (age, 60.0), hot, view, glow);
+    // Straight up as well, over all of the ice, so that it can be found from anywhere. Not in the way of whoever is there.
+    let far = (view.translation - at).with_y(0.0).length();
+    let shaft = (hot * 0.8 * (age / 1.5).min(1.0) * ((far - 40.0) / 80.0).clamp(0.15, 1.0)).extend(1.0);
+    glow.stripe(at + Vec3::Y * 4.0, at + Vec3::Y * TALL, (2.4, 9.0), (0.5, 0.5), view, (shaft, shaft * 0.0));
     // It hangs from a mast.
     let (foot, top) = ((at + Vec3::X * 2.2).with_y(0.0), at + Vec3::new(2.2, 3.4, 0.0));
     let steel = Vec4::new(0.05, 0.055, 0.06, 1.0);

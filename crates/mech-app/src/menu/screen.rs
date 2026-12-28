@@ -417,6 +417,9 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
         Row::Campaign => ("Campaign", where_it_stands(shows)),
         Row::Next => match shows.board.as_ref().and_then(|board| board.next) {
+            Some(next) if shows.board.as_ref().is_some_and(|board| board.over) => {
+                ("Fly on", format!("{}, on hard. {}", view::briefing(next).name, campaign::heading(next)))
+            }
             Some(next) => ("Next mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next))),
             None => ("Campaign", "Every mission is won on hard. Fly any of them again".into()),
         },

@@ -834,7 +834,9 @@ fn watch(
             // Not before there was time to see how it ended.
             let seen = sim.world.mission.is_none() || mission::told(&sim);
             menu.won = campaign.just_won().filter(|won| seen && won.fight == sim.fight()).cloned();
-            if menu.won.as_ref().is_some_and(|won| won.first) && campaign.is_over() {
+            let won_all =
+                campaign.is_over() && menu.won.as_ref().is_some_and(|won| won.first && matches!(won.fight, Fight::Mission(_)));
+            if won_all {
                 menu.level = Level::Hard;
             }
             menu.home = match &menu.won {
@@ -842,7 +844,8 @@ fn watch(
                 Some(_) => Page::Won,
                 None => Page::Pause,
             };
-            menu.left_at = 0;
+            // Whoever has just won the last of them is through, and flies on only if they want to.
+            menu.left_at = if won_all { menu.home.rows(menu.fight, menu.flown).len() - 1 } else { 0 };
             menu.open(menu.home);
             menu.cues.push(if menu.home == Page::Pause { Sound::Back } else { Sound::Go });
         }
@@ -1515,6 +1518,19 @@ mod tests {
         assert_eq!((play.sim().fight(), play.controls().idle), (next, true));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().picked()), (Some(Page::Title), (Place::default(), Fight::Duel)));
+
+        // The one that wins all of it: the way out is picked, and whoever flies on does it on hard.
+        play.app.insert_resource(Campaign::all_won());
+        play.app.world_mut().resource_mut::<Menu>().launch(first.place().unwrap(), first);
+        play.wait(30);
+        assert!(play.is_on());
+        play.app.world_mut().resource_mut::<Campaign>().tell(first);
+        end(&mut play, 60);
+        play.controls().playing = false;
+        play.wait(1);
+        assert_eq!((play.menu().page, play.row(), play.menu().level), (Some(Page::Won), Row::Leave, Level::Hard));
+        play.tap(South);
+        assert_eq!(play.menu().page, Some(Page::Title));
     }
 
     #[test]

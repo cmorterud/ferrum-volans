@@ -498,6 +498,20 @@ On the colony the **buildings** break as well. The ground never does.
 - There are at most 60 holes in a fight, and light mechs make none. The section `walls` in [F2](#tune-it) has how much a wall takes
   and how hard a building lands: `wall_armor` and `crush_damage` are the two to begin with.
 
+### Enemies that lose an arm
+
+An enemy mech that is down to 40% of its armor **loses an arm**, and the gun in it. It is the arm that has been hit the most.
+The mech staggers for half a second and fights on with what it has left, a little lighter.
+
+- A weapon that takes both hands stays in the right one, and takes half as long again to load. The left arm goes then,
+  and so it does from a mech that has its [firebrand](#the-firebrand) out. Whoever has lost the right one can't draw it any more.
+- Only one arm goes, and only from a full mech. It never happens to you, nor to whoever fights beside you.
+- Whoever comes back has both arms again.
+
+Settings, "Enemy arms", leaves everybody whole, from that moment on. The numbers are in the section `limb` in [F2](#tune-it), and
+`limb_on` at 0 takes it out. Scripted runs leave it out unless they are told `--limbs`, which has it happen early:
+`--autotest 30 --limbs --shots DIR --every 1` shows it.
+
 ### Bring it down
 
 A few great towers and bridges can be brought down whole, on whoever is under them. They are on the colony, the cloud
@@ -1003,6 +1017,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
   a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
   mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
+- Who loses an arm is up to `mech-sim/src/limbs.rs`. `World::take_arm` tears one off whatever holds otherwise, for a mission that needs
+  it, also from an ace who is on the way out. A mech that only appears with one arm has that in `Mech::lost`. `mech-art/src/limbs.rs` cuts the
+  upper arm, throws off what was below, and leaves a stump on the mech. `mech-app/src/limbs.rs` goes between the two.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only

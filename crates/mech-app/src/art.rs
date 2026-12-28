@@ -24,6 +24,7 @@ use crate::great_cannon;
 use crate::greatsword;
 use crate::halyard;
 use crate::light;
+use crate::limbs;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
@@ -95,7 +96,15 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, kindle, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
+            (
+                rebuild,
+                kindle,
+                pose.run_if(not(menu::on_stage)),
+                stand.run_if(menu::on_stage),
+                limbs::tear,
+                place,
+                (blow, pull, pour, surge),
+            )
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),

@@ -38,6 +38,8 @@ pub enum Setting {
     Strikes,
     /// Whether two mechs that launch at each other lock, or only crash.
     Joust,
+    /// Whether an enemy who is badly hit loses an arm.
+    Arms,
     /// All of the picture's costs at once.
     Graphics,
     Sharpness,
@@ -64,6 +66,7 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Cuts, "Finishing cuts"),
     (Setting::Strikes, "Blade strikes"),
     (Setting::Joust, "Head-on clash"),
+    (Setting::Arms, "Enemy arms"),
     (Setting::Number("shake"), "Camera shake"),
     #[cfg(not(target_os = "macos"))]
     (Setting::Number("rumble"), "Gamepad rumble"),
@@ -143,6 +146,8 @@ impl Knobs<'_, '_> {
             },
             Setting::Joust if self.sim.world.tuning.joust_on > 0 => "On",
             Setting::Joust => "Off",
+            Setting::Arms if self.sim.world.tuning.limb_on > 0 => "Can be shot off",
+            Setting::Arms => "Stay on",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
             Setting::Graphics => match Preset::of(&self.graphics, self.resolution.chosen()) {
@@ -184,6 +189,10 @@ impl Knobs<'_, '_> {
             Setting::Joust => {
                 let tuning = &mut self.sim.world.tuning;
                 tuning.joust_on = grab::switch(tuning.joust_on == 0);
+            }
+            Setting::Arms => {
+                let on = self.sim.world.tuning.limb_on == 0;
+                self.sim.world.tuning.limb_on = grab::switch(on);
             }
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
             Setting::Graphics => {
@@ -245,6 +254,7 @@ impl Knobs<'_, '_> {
                 Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
                 Setting::Strikes => ("blade_strikes", self.sim.world.tuning.strikes().name().into()),
                 Setting::Joust => ("head_on_clash", (self.sim.world.tuning.joust_on > 0).into()),
+                Setting::Arms => ("lose_arms", (self.sim.world.tuning.limb_on > 0).into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
                 // The lines that it sets say it all.
                 Setting::Graphics => continue,
@@ -296,6 +306,7 @@ impl Knobs<'_, '_> {
                     self.sim.world.set_strikes(if on { Strikes::Heavy } else { Strikes::Quick });
                 }
                 ("head_on_clash", Some(on), _) => self.sim.world.tuning.joust_on = grab::switch(on || options.joust),
+                ("lose_arms", Some(on), _) => self.sim.world.tuning.limb_on = grab::switch(on || options.limbs),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),
                 // What the command line asks for wins.
                 ("detailed", Some(on), _) => {

@@ -162,7 +162,11 @@ pub(crate) fn unshackle(body: &mut Tuning, game: &Tuning) {
 impl Mech {
     /// Whether a press would draw the blade.
     pub fn blade_ready(&self, tuning: &Tuning) -> bool {
-        self.blade.stance == Stance::Guns && self.blade.heat <= tuning.blade_ready / 100 && self.stagger_ticks == 0 && !self.fed()
+        self.blade.stance == Stance::Guns
+            && self.blade.heat <= tuning.blade_ready / 100
+            && self.stagger_ticks == 0
+            && !self.fed()
+            && !self.lost.right
     }
 }
 

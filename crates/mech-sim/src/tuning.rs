@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, cover, mission,
     /// blaze, gale, launch, rend, giant, drop or plunge.
     pub group: &'static str,
     pub unit: &'static str,
@@ -766,6 +766,12 @@ tuning! {
         normal_off = "0.1", "0" ..= "0.5" by "0.0083" "s", "NORMAL: how far off the bot's press is, on average";
         easy_jousts = "40", "0" ..= "100" by "5" "%", "EASY: how often the bot answers a launch at it with its own";
         easy_off = "0.17", "0" ..= "0.5" by "0.0083" "s", "EASY: how far off the bot's press is, on average";
+    }
+    limb {
+        limb_on = "0", "0" ..= "1" by "1" "", "COMING APART: 1 has enemy mechs lose an arm once they are badly hit, 0 leaves that out";
+        limb_at = "40", "0" ..= "100" by "5" "% of the armor", "COMING APART: with this much left";
+        limb_reels = "0.5", "0" ..= "5" by "0.05" "s", "COMING APART: how long whoever loses one staggers";
+        limb_slow = "50", "0" ..= "300" by "10" "% longer", "COMING APART: how much longer a weapon for both hands takes in one";
     }
     practice {
         practice_nerve = "1", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your nerve takes to fill by itself";

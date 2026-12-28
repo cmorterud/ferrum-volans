@@ -21,6 +21,7 @@ pub mod ice;
 pub mod impacts;
 mod joined;
 pub mod kit;
+pub mod limbs;
 pub mod loose;
 pub mod marks;
 pub mod mech;
@@ -133,7 +134,7 @@ impl Plugin for ArtPlugin {
             places::cantonment::materials,
             places::karman::materials,
         ))
-        .add_plugins((severed::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
+        .add_plugins((severed::plugin, limbs::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()

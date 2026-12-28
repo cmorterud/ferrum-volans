@@ -5,8 +5,8 @@
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
 //! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
-//! With `--fights` it goes from every fight to every other, and breaks all that breaks before it leaves, because
-//! what one place leaves behind must not be taken for a part of the next. With `--flight NAME` as well only from that one to
+//! With `--fights` it goes from every fight to every other. Before it leaves it breaks all that breaks and tears an arm off
+//! everybody else, because what one place leaves behind must not be taken for a part of the next. With `--flight NAME` as well only from that one to
 //! all others and back.
 //! With `--campaign` it only goes through the campaign's page, and with `--won NAME` through what comes after a mission or a
 //! hunt that was won.
@@ -26,7 +26,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use mech_sim::{Event, EventKind, MissionKind, Outcome, Place, Vec3Fp};
+use mech_sim::{Event, EventKind, MissionKind, Outcome, Place, Slot, Vec3Fp};
 use std::time::Duration;
 
 enum Step {
@@ -386,6 +386,12 @@ fn walk(
                     happened.write(Happened(Event { mech: 0, kind }));
                 }
             }
+            // Whoever is there already loses an arm.
+            let (told, way) = (world.events.len(), Vec3Fp::ZERO);
+            for mech in 1..world.mechs.len() {
+                world.take_arm(mech, Slot::LeftHand, way);
+            }
+            happened.write_batch(world.events[told..].iter().copied().map(Happened));
             true
         }
         Some(Win) => {

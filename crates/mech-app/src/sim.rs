@@ -606,6 +606,11 @@ pub fn plugin(app: &mut App) {
         let always = mech_sim::fp_int(100);
         (tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (always, always, always);
     }
+    tuning.limb_on = grab::switch(options.limbs || !options.as_new());
+    if options.limbs {
+        // Soon enough to be seen in a short run.
+        tuning.limb_at = mech_sim::fp_int(85);
+    }
     tuning.acts_on = grab::switch(options.acts || !options.as_new());
     // Trials: whoever plays has a setting for them.
     if let Some(strikes) = options.strikes() {

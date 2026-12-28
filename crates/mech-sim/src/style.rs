@@ -298,7 +298,7 @@ impl Bot {
         // A lamp goes out with them if it is ready, but they don't wait for it.
         let mut guns = Slot::MOUNTS
             .into_iter()
-            .filter(|slot| mech.loadout.weapon(*slot) != Weapon::Lure)
+            .filter(|slot| mech.loadout.weapon(*slot) != Weapon::Lure && !mech.has_lost(*slot))
             .map(|slot| mech.weapons[slot.mount()]);
         if self.mind.strikes > 0 {
             self.mind.strikes -= 1;

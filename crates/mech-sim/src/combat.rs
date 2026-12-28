@@ -399,6 +399,7 @@ impl World {
     fn wear_off(&mut self, index: usize) {
         // An ace doesn't come back in what they were beaten in.
         let returns = if self.mechs[index].down_ticks == 1 && !self.is_decided() { self.replacement(index) } else { None };
+        let fumbles = self.fumbles(index);
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
@@ -426,9 +427,10 @@ impl World {
         }
         mech.stagger_ticks = mech.stagger_ticks.saturating_sub(1);
         for mount in &mut mech.weapons {
-            mount.wait = mount.wait.saturating_sub(1);
+            mount.wait = mount.wait.saturating_sub(u16::from(!fumbles));
             mount.next = mount.next.saturating_sub(1);
         }
+        mech.forget_lost_guns();
         mech.impact = (mech.impact - per_tick(tuning.stagger_fade)).max(Fp::ZERO);
         // Also when the most was just made smaller.
         mech.armor = mech.armor.min(tuning.armor_max);
@@ -537,6 +539,9 @@ impl World {
             return;
         }
         for slot in Slot::MOUNTS {
+            if self.mechs[index].has_lost(slot) {
+                continue;
+            }
             let pulled = input.buttons.has(slot.button());
             match self.mechs[index].loadout.weapon(slot) {
                 // The two ways one weapon fires share its barrel.
@@ -1266,6 +1271,9 @@ impl World {
                 mech.stagger(&tuning);
                 self.tell(victim, EventKind::Staggered);
             }
+        }
+        if impact > 0 {
+            self.lose_an_arm(victim, push);
         }
         self.feed_core(victim, taken);
         if by != victim {

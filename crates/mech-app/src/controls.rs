@@ -215,7 +215,7 @@ pub fn plugin(app: &mut App) {
         wrecks,
         bursts,
         hews: options.hews.then(default),
-        grabs: options.grab || options.joust,
+        grabs: options.grab || options.joust || options.limbs,
         ..Controls::new(scripted, options.blades)
     };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(

@@ -7,6 +7,7 @@ use crate::commit::Commit;
 use crate::cores::Core;
 use crate::grab::Grab;
 use crate::harpoon::Line;
+use crate::limbs::Lost;
 use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
@@ -222,6 +223,8 @@ pub struct Mech {
     pub wards: [Fp; 2],
     /// How its moving parts stand.
     pub moving: Moving,
+    /// Which arms it has lost.
+    pub lost: Lost,
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -300,6 +303,7 @@ impl Mech {
             grab: Grab::default(),
             wards: [Fp::ZERO; 2],
             moving: Moving::default(),
+            lost: Lost::default(),
             beam: None,
             loadout,
             quick_pressed: 0,

@@ -163,7 +163,7 @@ impl Controls {
             } else if let Some(mission) = &world.mission {
                 // One that gets to the end.
                 let seed = match mission.kind {
-                    MissionKind::Perigee => 29,
+                    MissionKind::Perigee => 7,
                     MissionKind::Breakaway => 16,
                     MissionKind::Flashover => 4,
                     _ => 1,

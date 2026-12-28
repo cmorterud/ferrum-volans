@@ -20,14 +20,15 @@ use crate::camera::ChaseCamera;
 use crate::cinema::Shot;
 use crate::controls::Controls;
 use crate::hands::Hands;
-use crate::hud::small;
+use crate::hud::{self, loud, small};
+use crate::letters::BONE;
 use crate::radio::Call;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use mech_sim::{Mission, MissionKind, Objective, Outcome, TICKS_PER_SECOND, World};
 
-const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
+const PALE: Color = BONE;
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.36);
 const WON: Color = Color::srgb(0.42, 0.82, 1.0);
 const LOST: Color = Color::srgb(1.0, 0.33, 0.22);
@@ -54,7 +55,7 @@ struct Show {
     state: fn(&Now) -> Said,
     /// What is about to happen to the player, under all that.
     warns: fn(&Now) -> Said,
-    /// What to do this very moment, large.
+    /// What to do this very moment. It stands where every other word of that kind does: see [`crate::words`].
     cries: fn(&World) -> Option<&'static str>,
     /// What to do with the great shot.
     shot: fn(&Now) -> Said,
@@ -169,7 +170,8 @@ struct Bar {
     parted: bool,
 }
 
-/// The one parent of all of this.
+/// The one parent of all of this. All that is said while it goes on stands in one column at the top, where nothing can lie over
+/// anything else.
 #[derive(Component)]
 pub struct Readouts;
 
@@ -242,12 +244,18 @@ fn words(piece: Piece, size: f32, color: Color) -> impl Bundle {
     (piece, Text::default(), small(size), TextColor(color))
 }
 
+/// The same in the stencil.
+fn called(piece: Piece, size: f32, color: Color) -> impl Bundle {
+    (piece, Text::default(), loud(size), TextColor(color))
+}
+
 fn build(mut commands: Commands) {
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     commands.spawn((Readouts, whole.clone(), Visibility::Hidden)).with_children(|all| {
-        all.spawn(across(px(30))).with_children(|column| {
-            column.spawn(words(Piece::Order, 22.0, GOLD));
-            let track = Node { width: px(520), height: px(11), padding: UiRect::all(px(2)), display: Display::None, ..default() };
+        all.spawn(across(px(hud::TOP))).with_children(|column| {
+            column.spawn(called(Piece::Fresh, 46.0, GOLD));
+            column.spawn(words(Piece::Order, 21.0, GOLD));
+            let track = Node { width: px(520), height: px(9), padding: UiRect::all(px(1)), display: Display::None, ..default() };
             column.spawn((Whose, Text::default(), small(14.0), TextColor(PALE)));
             column.spawn((Foe, track, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)))).with_children(|track| {
                 let bar = Node { width: percent(100), height: percent(100), ..default() };
@@ -255,14 +263,16 @@ fn build(mut commands: Commands) {
                 // Where they fall back to the next hall.
                 for part in [25, 50, 75] {
                     let node = Node { position_type: PositionType::Absolute, left: percent(part), top: px(0), ..default() };
-                    track.spawn((Part, Node { width: px(2), height: px(11), ..node }, BackgroundColor(Color::BLACK)));
+                    track.spawn((Part, Node { width: px(2), height: px(9), ..node }, BackgroundColor(Color::BLACK)));
                 }
             });
-            column.spawn(words(Piece::Left, 18.0, PALE));
-            column.spawn(words(Piece::State, 18.0, PALE));
-            column.spawn(words(Piece::Warns, 26.0, GOLD));
+            // Both on one line, or whichever of them there is.
+            column.spawn(Node { column_gap: px(26), ..default() }).with_children(|line| {
+                line.spawn(words(Piece::Left, 17.0, PALE));
+                line.spawn(words(Piece::State, 17.0, PALE));
+            });
+            column.spawn(words(Piece::Warns, 24.0, GOLD));
         });
-        all.spawn((across(percent(15)), children![words(Piece::Fresh, 50.0, GOLD)]));
         perigee::build(all);
         for index in 0..MARKS {
             let place = Node {
@@ -286,7 +296,7 @@ fn build(mut commands: Commands) {
         let middle = Node { height: percent(100), row_gap: px(16), ..middle };
         let tally = (words(Piece::Tally, 24.0, PALE), TextLayout::justify(Justify::Center));
         let next = (words(Piece::Next, 20.0, PALE), TextLayout::justify(Justify::Center));
-        all.spawn((End, middle, dark, Visibility::Hidden, children![words(Piece::Verdict, 68.0, WON), tally, next]));
+        all.spawn((End, middle, dark, Visibility::Hidden, children![called(Piece::Verdict, 76.0, WON), tally, next]));
     });
 }
 
@@ -350,7 +360,7 @@ fn tell(
     bindings: Res<Bindings>,
     mut all: Single<&mut Visibility, (With<Readouts>, Without<End>)>,
     mut end: Single<&mut Visibility, With<End>>,
-    mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
+    mut words: Query<(&Piece, &mut Text, &mut TextColor, &mut Node)>,
     mut since: Local<(usize, u32)>,
 ) {
     let mission = sim.world.mission.as_ref();
@@ -368,11 +378,10 @@ fn tell(
     let won = mission.outcome == Some(Outcome::Won);
     let show = show(mission.kind);
     let now = Now { sim: &sim, mission, controls: &controls, bindings: &bindings, fresh: new > 0.0 };
-    for (piece, mut text, mut color) in &mut words {
+    for (piece, mut text, mut color, mut node) in &mut words {
         let (said, shade) = match piece {
             // It goes out over its last third.
             Piece::Fresh if running && now.fresh => (order.into(), GOLD.with_alpha((new * 3.0).min(1.0))),
-            Piece::Fresh if running && let Some(cry) = (show.cries)(&sim.world) => (cry.into(), LOST),
             Piece::Order if running && !now.fresh => (order.into(), GOLD),
             Piece::Left if running => (show.left)(&now),
             Piece::State if running => (show.state)(&now),
@@ -391,6 +400,11 @@ fn tell(
         };
         if !said.is_empty() {
             color.set_if_neq(TextColor(shade));
+        }
+        // What says nothing takes no room, or the rest would stand to one side.
+        let display = if said.is_empty() { Display::None } else { Display::Flex };
+        if node.display != display {
+            node.display = display;
         }
         text.set_if_neq(Text(said));
     }

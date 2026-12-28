@@ -165,7 +165,8 @@ it takes time to charge and hardly turns.
 ## Fight
 
 The screen says little on purpose. A word means that you have to do something now, such as `DODGE`, or that a key won't do what it should,
-such as `OUT OF ENERGY`. What your mech does you see and hear on the mech itself. A mark at the side of the view points at an
+such as `OUT OF ENERGY`. At the top stands who fights or what the orders are, over the middle what has become of your mech, and under
+the middle, in large red letters, what to do this very moment. What your mech does you see and hear on the mech itself. A mark at the side of the view points at an
 enemy who is out of sight: amber means that a heavy gun there glows for you, and red that its shot is about to hit.
 
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
@@ -178,10 +179,13 @@ you have locked is too steeply over or under you, the word `TOO STEEP` stands ov
 jump. Missiles, mortars and drones find their own way, so they don't care, and neither do blades. Bots have the same limits, and
 back out from under you.
 
-The row over the bars has every weapon that your mech carries with its key: one for each hand and one for the shoulders, whatever
-is there. A weapon for both hands does one thing on the right hand's key and another on the left hand's. The key lights up when
-the weapon is loaded, something is locked, and that is near enough for it to tell. A weapon that could have been fired for eight
-seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
+At the foot of the screen are your armor and, under it, your energy. Armor that you just lost stays orange for a moment. The weapons in
+your two hands stand to the left and right of that, each beside a mouse with the button that fires it. If you gave one of them another key,
+that is there instead. Whatever else your mech has, its blade first of all, is in a smaller row over the bars. A weapon for both hands
+does one thing on the right hand's button and another on the left hand's. The button lights up when the weapon is loaded, something is
+locked, and that is near enough for it to tell. The one of a shield lights up when something is about to hit you, and its bar is what
+the shield can still take. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the F2
+panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`. Each missile
@@ -1183,7 +1187,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
   says what flies when each weapon strikes each kind of surface.
-- The row of weapons over the bars is `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place in it: a name, a key,
+- The readouts of a fight have the letters of the menu. `small` and `loud` in `mech-app/src/hud.rs` give them their size and shadow, and
+  text that names no face gets the narrow one of `letters.rs` by itself. Numbers in columns want `letters::typed`. Orders and what else a
+  mission says stand in one column at the top (`mission.rs`), so that nothing lies over anything else, and what to do at once is
+  picked in `words.rs`, a mission's own `cries` first.
+- The weapons beside and over the bars are `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place: a name, a key,
   how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.

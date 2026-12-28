@@ -4,7 +4,8 @@
 use crate::Draw;
 use crate::aces::billing;
 use crate::camera::ChaseCamera;
-use crate::hud::small;
+use crate::hud::{self, loud, small};
+use crate::letters::BONE;
 use crate::sim::{PLAYER, Shown, Sim, Team};
 use crate::targeting::on_screen;
 use bevy::prelude::*;
@@ -12,7 +13,7 @@ use bevy::prelude::*;
 pub const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
 const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
 /// Each side's bar, in pixels.
-const BAR: Vec2 = Vec2::new(250.0, 9.0);
+const BAR: Vec2 = Vec2::new(250.0, 8.0);
 /// The mark over a full mech, and over a light one.
 const MARKS: [f32; 2] = [11.0, 6.0];
 /// The one over an ace, and how far over it their name is.
@@ -56,7 +57,7 @@ fn build(mut commands: Commands) {
     commands.spawn((Readouts, whole, Visibility::Hidden)).with_children(|all| {
         let top = Node {
             position_type: PositionType::Absolute,
-            top: px(66),
+            top: px(hud::TOP + 30.0),
             width: percent(100),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -91,8 +92,8 @@ fn build(mut commands: Commands) {
             row_gap: px(4),
             ..default()
         };
-        let pale = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.9));
-        let verdict = (Piece::Verdict, Text::default(), small(76.0), TextColor(OURS));
+        let pale = TextColor(BONE);
+        let verdict = (Piece::Verdict, Text::default(), loud(92.0), TextColor(OURS));
         all.spawn((middle, children![verdict, (Piece::After, Text::default(), small(20.0), pale)]));
     });
 }

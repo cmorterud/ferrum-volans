@@ -393,11 +393,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (talk.after(words::decide), draw).chain().in_set(Draw::Hud));
 }
 
-/// Over the weapons and under the mech, where it takes one glance.
+/// Over the weapons and under the mech, where it takes one glance. Two rows of it still fit under the brackets.
 fn build(mut commands: Commands) {
     let line = Node {
         position_type: PositionType::Absolute,
-        bottom: px(172),
+        bottom: px(153),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()

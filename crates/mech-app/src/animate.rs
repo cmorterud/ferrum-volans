@@ -455,6 +455,8 @@ fn hold(
             EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::Launched { weapon: Weapon::Ward, .. } => pose.lean_forward.speed -= 6.0 * view.lean,
             EventKind::Swallowed { .. } => pose.lean_forward.speed -= 0.6 * view.lean,
+            EventKind::Stopped { .. } => pose.lean_forward.speed += 1.5 * view.lean,
+            EventKind::ShieldBroken { .. } => pose.lean_forward.speed -= 6.0 * view.lean,
             EventKind::Released { .. } => pose.squat.speed += 1.6 * view.squat,
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,

@@ -1,0 +1,20 @@
+# Two gatling arms, and a barrage from both shoulders. Ready-made: every part is its own.
+name = "Cloudburst"
+
+[parts]
+head = "cloudburst_head"
+torso = "cloudburst_torso"
+arms = "cloudburst_arms"
+legs = "cloudburst_legs"
+engines = "cloudburst_engines"
+right_hand = "cloudburst_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#7c7360"
+accent = "#3a332c"
+bone = "#b8ad98"
+sensor = "#ffb45a"
+flame = "#ffa030"
+shots = "#ffc46e"
+wear = 0.4

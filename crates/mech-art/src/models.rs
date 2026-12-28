@@ -845,6 +845,7 @@ impl Workshop<'_> {
                 };
                 made.into_iter().map(paint).collect()
             };
+            let glows = made.iter().any(|(_, slot)| slot == "glow");
             let drawn = painted(made);
             for (name, parent, rest, swing, made) in hung {
                 // Too thin to be worth scars of its own.
@@ -859,6 +860,7 @@ impl Workshop<'_> {
                     scars: 0,
                     swing: Some(swing),
                     puffers: Vec::new(),
+                    glows: false,
                 });
             }
             planned.push(Planned {
@@ -882,6 +884,7 @@ impl Workshop<'_> {
                 scars: 0,
                 swing: None,
                 puffers,
+                glows,
             });
         }
         if let Some(first) = scales.first() {
@@ -915,6 +918,7 @@ impl Workshop<'_> {
                     scars: 0,
                     swing: None,
                     puffers: Vec::new(),
+                    glows: false,
                 });
                 coat = Some(Arc::new(sewn));
             }
@@ -967,6 +971,7 @@ impl Workshop<'_> {
             scars: 0,
             swing: None,
             puffers: Vec::new(),
+            glows: false,
         });
         let mut mech = Mech::new(pieces.collect());
         mech.drive = drive;

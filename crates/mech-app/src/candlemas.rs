@@ -153,14 +153,14 @@ pub fn shot(world: &World) -> Option<Shot> {
     None
 }
 
-/// Beside them as they go, up and out to where the planet is.
+/// Behind them as they go, up and out: first on the side of the arm that they have lost, and then round to where the planet
+/// is ahead of them.
 fn one_gets_away(scenery: &Scenery, since: f32) -> cinema::Frame {
-    let (me, rival) = (scenery.shown.0[PLAYER].position, scenery.shown.0[1].position);
-    // Whoever won stands in nobody's way.
-    let on = (rival - me).with_y(0.0).normalize_or(Vec3::X);
-    let side = on.cross(Vec3::Y) * if on.z < 0.0 { -1.0 } else { 1.0 };
+    let rival = scenery.shown.0[1].position;
+    // They leave toward the open side, so their left is the bow.
+    let turn = -0.7 + 1.35 * smooth((since - 0.6) / 1.7);
     let far = 27.0 + 5.0 * since;
-    let eye = rival + side * far - on * 14.0 + Vec3::Y * (4.0 - 3.0 * smooth(since / 1.6));
+    let eye = rival + Vec3::new(-turn.cos(), 0.0, turn.sin()) * far + Vec3::Y * (4.0 - 3.0 * smooth(since / 1.6));
     let shakes = 0.3 + 0.5 * (-(since - 0.1).abs() * 4.0).exp();
     cinema::Frame { eye: eye.max(Vec3::new(f32::MIN, 3.0, f32::MIN)), at: rival + Vec3::Y * 10.0, lens: 50.0, shakes }
 }

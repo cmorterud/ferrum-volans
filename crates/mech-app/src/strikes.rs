@@ -188,6 +188,8 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
 fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
         mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade | mech_sim::Weapon::Crescent => Weapon::Beam,
+        // Nothing ever leaves these.
+        mech_sim::Weapon::Bare | mech_sim::Weapon::Guard => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,

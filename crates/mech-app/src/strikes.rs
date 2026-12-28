@@ -508,7 +508,7 @@ fn strike(
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
                 let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, &sides.of(event.mech, mount.into())));
-                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.55 });
+                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.42 });
             }
             EventKind::BeamFired | EventKind::Pierced { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
@@ -546,7 +546,7 @@ fn strike(
             EventKind::Hit { id, weapon: fired, at, by, .. } if !sim.world.is_mech(event.mech) => {
                 // Too plain to keep marks, and it won't be there for long.
                 let colors = colors_of(by, id);
-                let (weapon, way, shown) = (weapon(fired, &colors), way_of(id), &shown.0[event.mech]);
+                let (weapon, way, shown) = (weapon(sim.world.looks_like(by, fired), &colors), way_of(id), &shown.0[event.mech]);
                 let at = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.position;
                 let tint = tint(weapon, &colors);
                 let (surface, carried) = (Surface::Armor, shown.velocity);
@@ -579,7 +579,7 @@ fn strike(
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let colors = colors_of(by, id);
-                let weapon = weapon(fired, &colors);
+                let weapon = weapon(sim.world.looks_like(by, fired), &colors);
 
                 let (mech, shown) = (&sim.world.mechs[event.mech], &shown.0[event.mech]);
                 let way = way_of(id);
@@ -622,7 +622,7 @@ fn strike(
             }
             EventKind::Burst { id, weapon: fired, at } => {
                 let colors = colors_of(event.mech, id);
-                let (weapon, at, way) = (weapon(fired, &colors), vec3(at), way_of(id));
+                let (weapon, at, way) = (weapon(sim.world.looks_like(event.mech, fired), &colors), vec3(at), way_of(id));
                 let (surface, at, out, there) = landing(at, way, &loose);
                 if fired == mech_sim::Weapon::Crescent && !there {
                     // It has only faded.

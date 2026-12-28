@@ -941,6 +941,10 @@ fn react(
                 combat.muzzle(at, -up, 0.6, Vec3::new(3.0, 1.4, 0.5));
             }
             EventKind::DroneDown { at } if !detailed => combat.explode(vec3(at), 1.0, POWDER),
+            // Its wall takes a whole barrage, and shows each hit itself.
+            EventKind::Swallowed { at, .. } if sim.world.mechs.get(event.mech).is_some_and(carapace::has_one) => {
+                combat.flash(vec3(at), sides.of(event.mech, Slot::LeftHand.mount()).hot * 0.2, 1.2e7, 0.12);
+            }
             EventKind::Swallowed { at, .. } => {
                 combat.flash(
                     vec3(at),

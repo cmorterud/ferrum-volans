@@ -159,6 +159,8 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
     const WAVE: f32 = 0.5;
     let frame = Frame::of(mech, at);
     let color = hot / hot.max_element().max(0.01);
+    // The light is paler where it is dense, and deep in between.
+    let deep = color.powf(2.6);
     // Which plate each shot has met, and where on it.
     let struck: Vec<_> = wall
         .hits
@@ -190,7 +192,8 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
             });
             // Slow streaks run up through it.
             let streak = 0.5 + 0.5 * (place.y * 1.1 - now * 3.1 + (place.x + place.z) * 0.6 + seed).sin() * (place.y * 0.37 + now * 1.3 + seed).cos();
-            (streak, waves.sum::<f32>())
+            // A whole barrage must not turn all of it white.
+            (streak, waves.sum::<f32>().min(0.8))
         };
         let mut face = |inner: (f32, f32), outer: (f32, f32), rim: f32, body: f32, solid: f32| {
             for corner in 0..EDGE.len() {
@@ -205,8 +208,10 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
                         // Seen along the light there is more of it to look through.
                         let along = 1.0 - normal.dot(toward).abs();
                         let (streak, wave) = light(place);
-                        let strong = (rim * (0.45 + 0.55 * streak + 0.9 * along * along) + body * (0.25 + 1.1 * streak * streak + 1.5 * along * along)) * gutters;
-                        (color * strong + (color * 0.4 + 0.6) * (1.1 * wave * (body * 3.0 + rim).min(1.0) + 1.5 * flash * (body * 2.0 + rim))) * up
+                        let rim_light = color * rim * (0.45 + 0.55 * streak + 0.9 * along * along);
+                        let body_light = deep * body * (0.6 + 1.3 * streak * streak + 1.5 * along * along);
+                        let white = 0.8 * wave * (body * 2.0 + rim).min(1.0) + 0.8 * flash * (body + rim);
+                        ((rim_light + body_light) * gutters + (color * 0.7 + 0.3) * white) * up
                     };
                     glow.panel(corners, corners.map(|place| paint(place).extend(1.0)));
                     if solid > 0.0 {
@@ -222,14 +227,17 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
         face((0.95, 0.42), (0.84, 0.5), 1.7, 0.0, 0.3);
         face((0.84, 0.5), (0.79, 0.3), 2.6, 0.0, 0.0);
         // Then the slope up to the boss, and that.
-        face((0.79, 0.3), (0.45, 0.94), 0.0, 0.34, 0.34);
+        face((0.79, 0.3), (0.45, 0.94), 0.0, 0.62, 0.4);
         face((0.45, 0.94), (0.4, 1.16), 1.3, 0.0, 0.2);
-        face((0.4, 1.16), (0.01, 1.35), 0.0, 0.42, 0.34);
+        face((0.4, 1.16), (0.01, 1.35), 0.0, 0.75, 0.4);
         crack(plate, index, &frame, wall.worn, color, flash, view, glow, up);
-        for (_, on, age, _) in struck.iter().filter(|(met, ..)| *met == index) {
-            let left = (1.0 - age / WHITE).max(0.0);
+        // The newest are enough of a barrage, and each is fainter for the others.
+        let newest = struck.iter().rev().filter(|(met, _, age, _)| *met == index && *age < WHITE);
+        let share = 1.0 / (newest.clone().count().max(1) as f32).sqrt();
+        for (_, on, age, _) in newest.take(3) {
+            let left = (1.0 - age / WHITE).max(0.0) * share;
             let place = plate.point(&frame, *on, Plate::face(*on) + 0.15);
-            glow.spot(place, 1.2 + 3.4 * left, view, (color * 0.5 + 1.0).extend(1.0) * left * 2.2);
+            glow.spot(place, 1.2 + 2.6 * left, view, (color * 0.7 + 0.6).extend(1.0) * left * 1.6);
             star(plate, *on, &frame, left, color, view, glow);
         }
     }

@@ -180,7 +180,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             if weapon == Weapon::Bare {
                 return None;
             }
-            let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
+            let own = &rig.weapons[slot.mount()];
+            let (name, color) = match (weapon, sim.world.looks_like(PLAYER, weapon)) {
+                (Weapon::Scatter, Weapon::Cannon) => ("BOLTS", label(Weapon::Cannon).2),
+                _ => (named(weapon, slot), label(weapon).2),
+            };
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
             let (full, color) = match weapon {

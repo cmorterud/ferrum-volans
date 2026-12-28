@@ -69,8 +69,8 @@ pub fn look(name: &str) -> Option<Look> {
         }
         "carapace" => {
             let livery = Livery {
-                armor: Vec3::new(0.0452, 0.0685, 0.0782),
-                accent: Vec3::new(0.0168, 0.0252, 0.0307),
+                armor: Vec3::new(0.0704, 0.1022, 0.1144),
+                accent: Vec3::new(0.0242, 0.0369, 0.0452),
                 bone: Vec3::new(0.275, 0.296, 0.262),
                 sensor: Vec3::new(2.0, 4.2, 6.5),
                 wear: 0.5,

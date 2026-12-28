@@ -1217,7 +1217,8 @@ impl World {
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
                 if self.tuning.opens_strikers() {
-                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early } = weight;
+                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early, stale } =
+                        weight;
                     sum.add(
                         i64::from(*again) << 36
                             | i64::from(*parries) << 20
@@ -1226,7 +1227,7 @@ impl World {
                             | i64::from(*early_parry) << 1
                             | i64::from(*reels),
                     );
-                    sum.add(i64::from(*heavy) << 1 | i64::from(*loose));
+                    sum.add(i64::from(stale[0]) << 3 | i64::from(stale[1]) << 2 | i64::from(*heavy) << 1 | i64::from(*loose));
                     sum.add(i64::from(*held) << 16 | i64::from(*bare));
                     sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));
                 }

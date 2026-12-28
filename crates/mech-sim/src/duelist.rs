@@ -60,6 +60,13 @@ impl Bot {
                 // An ace has a way of their own to win, and keeps to it. Only on the station do they answer
                 // a blade with their own.
                 let ace = world.rival(me).is_some() && world.rend().is_none() && !world.draws_in_the_fall();
+                if world.tuning.parries() && !ace {
+                    self.watch_the_clicks(world, target);
+                    if self.answers_the_clicks(world, me, target, far, habits) {
+                        input.buttons = press(input.buttons, mech.held, Buttons::BLADE);
+                        return;
+                    }
+                }
                 if ace
                     || self.blade == 0
                     || self.lull > 0
@@ -216,6 +223,14 @@ impl Bot {
         let begins = strikes && !std::mem::replace(&mut self.duelist.struck, strikes);
         self.duelist.struck = strikes;
         self.duelist.clicks = (self.duelist.clicks.saturating_sub(1) + if begins { 100 } else { 0 }).min(300);
+    }
+
+    /// Whether it draws a blade of its own because somebody only keeps lunging at its guns: there is an answer to that.
+    fn answers_the_clicks(&mut self, world: &World, me: usize, target: usize, far: Fp, habits: &Habits) -> bool {
+        let mech = &world.mechs[me];
+        let own = world.tuning_of(me);
+        let clicks = self.duelist.clicks > KEEPS_CLICKING && faced(world, target) && far < own.lunge_reach;
+        clicks && self.blade > 0 && self.lull == 0 && mech.blade_ready(&own) && self.roll(100) < habits.reads / 5
     }
 
     /// Percent of the lunges that it sees coming that it parries. Whoever only keeps clicking is easy to read.

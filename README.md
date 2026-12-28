@@ -266,9 +266,13 @@ blade that is only out stops nothing any more:
 - **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
   has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
 - **They parry too**, the more surely the more you only click.
+- **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
 - **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
   gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
-- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts.
+- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts. Beside a tower it
+  parries first if something is about to strike you, and takes hold of the tower otherwise.
+- **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
+  that has begun is seen through before the blade goes away.
 
 The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
 somebody who only clicks left about 20: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
@@ -829,6 +833,7 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+With the firebrand out the shield is away, and the same button is the blade's; it mends meanwhile, but no faster.
 
 `cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
 

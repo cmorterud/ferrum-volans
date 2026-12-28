@@ -314,6 +314,7 @@ impl World {
                 self.run_blade(index, presses.blades[index], *input, before);
                 if self.mechs[index].blade.open() {
                     self.mechs[index].line = None;
+                    self.mend_guards(index);
                     continue;
                 }
                 let buttons = input.buttons.with(self.all_triggers(index));

@@ -42,6 +42,8 @@ pub struct Weight {
     pub bare: u16,
     /// A strike that was asked for a little too early, and the ticks for which that still counts.
     pub(crate) early: Option<(Strike, u16)>,
+    /// Triggers, for a lunge and for a sweep, that have been down since before the blade was out. They were meant for a gun.
+    pub(crate) stale: [bool; 2],
 }
 
 impl Tuning {
@@ -89,6 +91,25 @@ impl Mech {
 }
 
 impl World {
+    /// What a trigger asks for. Where strikes can be parried none of them counts that was already held as the blade came out.
+    pub(crate) fn asked_for(&mut self, index: usize, input: Input) -> Option<Strike> {
+        let parries = self.tuning.parries();
+        let blade = &mut self.mechs[index].blade;
+        let has = |button| input.buttons.has(button);
+        let stale = &mut blade.weight.stale;
+        if parries {
+            // With the guns out the same finger is on the left hand's trigger.
+            *stale = [stale[0] && has(Buttons::RIGHT_HAND), stale[1] && (has(Buttons::SHOULDERS) || has(Buttons::LEFT_HAND))];
+        }
+        if has(Buttons::RIGHT_HAND) && !stale[0] {
+            Some(Strike::Lunge)
+        } else if has(Buttons::SHOULDERS) && !stale[1] {
+            Some(Strike::Sweep)
+        } else {
+            None
+        }
+    }
+
     /// Remembers a strike that is asked for before the blade is ready, so that one click is enough.
     pub(crate) fn ask_early(&mut self, index: usize, wants: Option<Strike>) -> Option<Strike> {
         let own = &self.rigs[index].body;

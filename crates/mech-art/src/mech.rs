@@ -2421,7 +2421,7 @@ impl Mech {
             GLOWS * d.cells[usize::from(part.ends_with("_L"))]
         } else if self.shelled && (part.starts_with(SCUTE) || part == "torso") {
             GLOWS * d.shell
-        } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base, "gun" | "barrel")) {
+        } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base.as_str(), "gun" | "barrel")) {
             // The metal round it glows red from more than half of that.
             d.loads[usize::from(gun.left)] * 0.55
         } else {

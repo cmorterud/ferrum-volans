@@ -246,6 +246,20 @@ pub fn inputs(sim: &mut Sim, controls: &mut Controls, inputs: &mut [Input]) {
         mech.impact = Fp::default();
     }
     for put in reel.puts.iter().filter(|put| (put.t..=put.until).contains(&tick)) {
+        let full = sim.world.mechs.len();
+        if put.who >= full {
+            let Some(troop) = sim.world.battle.as_mut().and_then(|battle| battle.troops.get_mut(put.who - full)) else { continue };
+            if let Some(at) = put.at {
+                troop.position = fp(at);
+            }
+            if let Some(yaw) = put.yaw {
+                troop.yaw = (yaw / 360.0 * 65_536.0) as i32 as u16;
+            }
+            if let Some(armor) = put.armor {
+                troop.armor = Fp::from_num(armor);
+            }
+            continue;
+        }
         let mech = &mut sim.world.mechs[put.who];
         if let Some(at) = put.at {
             mech.position = fp(at);

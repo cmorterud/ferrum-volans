@@ -1,0 +1,3 @@
+#args --mission breakaway 
+every = 10
+film = [ { name="scout", from=1, to=9400 } ]

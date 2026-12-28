@@ -1,0 +1,4 @@
+#args --ace marrow --beaten 2 --acts --arena drum
+every = 4
+step = [ {t=0, do="none"} ]
+film = [ { name="a", from=1, to=300 } ]

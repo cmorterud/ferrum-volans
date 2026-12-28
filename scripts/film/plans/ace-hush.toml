@@ -1,0 +1,4 @@
+#args --ace hush --beaten 2 --acts --arena shipfall
+every = 4
+step = [ {t=0, do="none"} ]
+film = [ { name="a", from=1, to=300 } ]

@@ -1,0 +1,3 @@
+#args --mission freefall --level normal --ace marrow
+every = 10
+film = [ { name="scout", from=1, to=7600 } ]

@@ -1,0 +1,3 @@
+#args --mission liftoff 
+every = 10
+film = [ { name="scout", from=1, to=8400 } ]

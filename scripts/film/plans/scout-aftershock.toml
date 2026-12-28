@@ -1,0 +1,3 @@
+#args --mission aftershock 
+every = 10
+film = [ { name="scout", from=1, to=8000 } ]

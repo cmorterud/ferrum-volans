@@ -1,0 +1,3 @@
+#args --mission rearguard 
+every = 10
+film = [ { name="scout", from=1, to=9600 } ]

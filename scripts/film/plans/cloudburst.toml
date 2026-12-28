@@ -1,0 +1,10 @@
+#args --mech cloudburst --arena forge --battle-of 1x20 --enemies lancer,rocketeer,drummer --nerve
+every = 4
+full = [0]
+step = [ {t=0, do="bot"} ]
+film = [ { name="a", from=200, to=1100 } ]
+[[cam]]
+from=1
+to=1200
+turn=0.5
+keys = [ "1 | a0:16,6,-30 | p0:0,11,0 | 45 | 0.6" ]

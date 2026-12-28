@@ -424,10 +424,10 @@ struct Frames(u32);
 
 /// The first tick from this one on that is worth a picture.
 fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
-    // The script is for a duel. A battle has nothing at the same moment twice.
     if let Some(reel) = crate::reel::plan() {
         return reel.next(from);
     }
+    // The script is for a duel. A battle has nothing at the same moment twice.
     match options.every.or(sim.world.battle.as_ref().map(|_| 100)) {
         Some(every) => Some(from.max(options.from).max(1).next_multiple_of(every)),
         None => SHOTS.iter().copied().find(|shot| *shot >= from.max(options.from)),

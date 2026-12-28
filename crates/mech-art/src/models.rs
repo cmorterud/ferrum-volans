@@ -501,7 +501,7 @@ fn slot<'a>(known: &'a HashMap<AssetId<bevy::gltf::GltfMaterial>, String>, primi
 }
 
 /// `millstone/gun_L` as `gun_L`.
-fn plain(name: &str) -> &str {
+pub(crate) fn plain(name: &str) -> &str {
     name.split_once('/').map_or(name, |(_, name)| name)
 }
 
@@ -511,7 +511,7 @@ fn is_a_scale(name: &str) -> bool {
 }
 
 /// `parent`, but on the side that `name` is on.
-fn on_the_side_of(name: &str, parent: &str) -> String {
+pub(crate) fn on_the_side_of(name: &str, parent: &str) -> String {
     let base = parent.strip_suffix("_L").or(parent.strip_suffix("_R"));
     let side = name.get(name.len().saturating_sub(2)..);
     match (base, side) {

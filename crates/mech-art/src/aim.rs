@@ -13,11 +13,34 @@ pub struct Aims {
     /// say in this is raised with [`crate::mech::Drive::aim`].
     pub hands: [Option<Vec3>; 2],
     pub raised: [f32; 2],
+    /// The beams that burn out of them. Whatever else the arms are at, the barrels lie along these.
+    pub burns: [Option<Burn>; 2],
     /// The same for the guns in the torso and the racks on the shoulders, if those shoot straight. How far the gates are open says
     /// how much the first do it.
     pub chest: Option<Vec3>,
     pub racks: Option<Vec3>,
     pub racked: f32,
+}
+
+/// A beam, for whatever it comes out of.
+#[derive(Clone, Copy, Debug)]
+pub struct Burn {
+    /// The way it goes, of length 1.
+    pub way: Vec3,
+    /// Where it ends, if it has to get there from wherever the barrel is.
+    pub to: Option<Vec3>,
+}
+
+impl Burn {
+    /// The way out of a barrel that ends at `muzzle`. What is right in front of that is no place to point at, or the barrel would
+    /// swing about as the beam goes over it.
+    pub fn out_of(&self, muzzle: Vec3) -> Vec3 {
+        const RIGHT_IN_FRONT: f32 = 6.0;
+        const CLEAR: f32 = 20.0;
+        let Some(gap) = self.to.map(|to| to - muzzle) else { return self.way };
+        let clear = ((gap.dot(self.way) - RIGHT_IN_FRONT) / (CLEAR - RIGHT_IN_FRONT)).clamp(0.0, 1.0);
+        self.way.lerp(gap.normalize_or(self.way), clear).normalize_or(self.way)
+    }
 }
 
 /// How far each part of the body turns on top of its stance, in degrees: pitch, which is back for a positive one, and yaw, which
@@ -99,6 +122,11 @@ impl Steady {
         way
     }
 
+    /// It points this way, as the body sees it, and goes on from there.
+    pub fn hold(&mut self, way: Vec3) {
+        self.way = Some(way);
+    }
+
     pub fn rest(&mut self) {
         self.way = None;
     }
@@ -171,6 +199,22 @@ mod tests {
         let turn = turn_to(Vec3::new(-90.0, 13.0, 5.0), shoulder, muzzle, Vec3::NEG_Z, Quat::IDENTITY, 1.0);
         let way = turn * Vec3::NEG_Z;
         assert!(way.is_finite() && way.x > -0.75 && way.z < -0.5, "{way}");
+    }
+
+    #[test]
+    fn a_barrel_lies_along_its_beam_and_does_not_swing_about_right_in_front_of_a_wall() {
+        let beam = Burn { way: Vec3::NEG_Z, to: Some(Vec3::new(0.0, 0.0, -90.0)) };
+        let muzzle = Vec3::new(4.0, 2.0, -5.0);
+        assert!(beam.out_of(muzzle).angle_between(Vec3::new(-4.0, -2.0, -85.0)) < 1e-3);
+        let mut was = beam.out_of(muzzle);
+        for step in 0..90 {
+            let near = Burn { to: Some(Vec3::new(0.0, 0.0, step as f32 - 85.0)), ..beam };
+            let way = near.out_of(muzzle);
+            assert!(way.angle_between(was) < 0.05 && way.angle_between(beam.way) < 0.3, "{step}: {way}");
+            was = way;
+        }
+        assert_eq!(was, beam.way);
+        assert_eq!(Burn { to: None, ..beam }.out_of(muzzle), beam.way);
     }
 
     #[test]

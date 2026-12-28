@@ -5,10 +5,26 @@ use crate::beam::{AT_ONCE, BITE};
 use crate::combat::degrees;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, radians_per_tick, ticks};
+use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
 /// How high over the feet of its target it goes for.
 const LOW: Fp = fp_int(3);
+
+/// How far to the side of its middle a sweep is that burns for `left` more ticks, in degrees: it goes from the side of the hand
+/// that holds the gun to the other.
+fn swept(own: &Tuning, mount: usize, left: u16) -> Fp {
+    let whole = ticks(own.fan_burn).max(1);
+    let gone = Fp::from_num(whole.saturating_sub(left)) / i32::from(whole) - Fp::lit("0.5");
+    let across = mul(own.fan_wide, gone);
+    if mount == Slot::LeftHand.mount() { across } else { -across }
+}
+
+/// `way`, turned so many degrees to the side.
+fn turned(way: Vec3Fp, angle: Fp) -> Vec3Fp {
+    let (cos, sin) = cos_sin(degrees(angle) as u16);
+    way.with_flat(Vec2Fp::new(mul(way.x, cos) + mul(way.z, sin), mul(way.z, cos) - mul(way.x, sin)))
+}
 
 impl World {
     pub(crate) fn fire_fan(&mut self, index: usize, slot: Slot, pulled: bool) {
@@ -46,18 +62,19 @@ impl World {
         if bites {
             mount.next = BITE;
         }
-        // From the side of the hand that holds it to the other.
-        let gone = Fp::from_num(whole - mount.left) / i32::from(whole) - Fp::lit("0.5");
-        let across = mul(tuning.fan_wide, gone);
-        let across = if slot == Slot::LeftHand { across } else { -across };
+        let across = swept(&tuning, at, mount.left);
         let beams: i32 = tuning.fan_beams.to_num();
         for strand in 0..beams {
             let halves = strand * 2 - (beams - 1);
             let angle = across + tuning.fan_comb * halves / (2 * (beams - 1).max(1));
-            let (cos, sin) = cos_sin(degrees(angle) as u16);
-            let turned = Vec2Fp::new(mul(way.x, cos) + mul(way.z, sin), mul(way.z, cos) - mul(way.x, sin));
-            self.burn_along(index, slot, strand as u8, from, way.with_flat(turned), bites);
+            self.burn_along(index, slot, strand as u8, from, turned(way, angle), bites);
         }
+    }
+
+    /// The way that the middle of the comb goes now, or will at first while the gun only glows. `way` is the middle of all of the
+    /// sweep.
+    pub(crate) fn combs(&self, index: usize, mount: usize, way: Vec3Fp) -> Vec3Fp {
+        turned(way, swept(&self.rigs[index].weapons[mount], mount, self.mechs[index].weapons[mount].left))
     }
 
     /// The way to a locked target's feet, or else to whatever is in the middle of the view.

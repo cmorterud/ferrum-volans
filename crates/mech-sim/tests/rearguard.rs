@@ -56,6 +56,24 @@ fn made_of(items: &[(Slot, &str)]) -> Loadout {
     made
 }
 
+/// The mechs that are picked as they are, most of them with one gun and nothing on their shoulders.
+const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
+
+fn ready_made(name: &str) -> Loadout {
+    let mut made = Loadout::default();
+    let slots = [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ];
+    slots.into_iter().for_each(|(slot, part)| made.set(slot, &format!("{name}_{part}")).unwrap());
+    made.set(Slot::Shoulders, "bare").unwrap();
+    made
+}
+
 fn won(run: &Run) -> bool {
     outcome(&run.world) == Some(Outcome::Won)
 }
@@ -128,6 +146,7 @@ fn it_can_be_won_with_any_mech() {
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
     ];
+    let mechs = mechs.into_iter().chain(READY_MADE.map(|name| (name, ready_made(name))));
     std::thread::scope(|scope| {
         for (name, mech) in mechs {
             scope.spawn(move || {
@@ -202,6 +221,20 @@ fn what_stands_over_a_siege_gun_comes_down_on_it() {
     }
 }
 
+/// Whoever hits hard enough through the open breech needs no tower for it, and it goes on from there.
+#[test]
+fn a_siege_gun_can_be_shot_through_its_breech() {
+    let mut world = at(Part::Guns);
+    world.mechs[0].position = Vec3Fp::ints(-100, 200, 500);
+    for gun in 0..2 {
+        idle(&mut world, |world| world.fixtures()[FIRST_GUN + gun].is_open());
+        shatter(&mut world, FixtureKind::Breaker, gun);
+    }
+    let took = idle(&mut world, |world| part(world) != Part::Guns);
+    assert!(took < 5 * 60, "it takes {took} ticks to go on");
+    assert!((0..2).all(|gun| world.over_the_gun(gun).unwrap().1), "nothing had to fall");
+}
+
 /// The one who comes back is whoever is expected, at the lowest moment, and nobody falls before that.
 #[test]
 fn a_friend_comes_back_when_it_is_at_its_worst() {
@@ -228,14 +261,12 @@ fn how_it_goes() {
     let count: u32 = std::env::var("COUNT").map_or(60, |count| count.parse().unwrap());
     let named = std::env::var("LEVEL").unwrap_or_default();
     let level = Level::ALL.into_iter().find(|level| level.name() == named).unwrap_or(Level::Normal);
+    let mech = std::env::var("MECH").map_or(Loadout::default(), |name| ready_made(&name));
     let runs: Vec<Run> = std::thread::scope(|scope| {
         let parts: Vec<_> = (0..4)
             .map(|part| {
                 scope.spawn(move || {
-                    (1..=count)
-                        .filter(|seed| seed % 4 == part)
-                        .map(|seed| play_at(seed, Loadout::default(), level))
-                        .collect::<Vec<_>>()
+                    (1..=count).filter(|seed| seed % 4 == part).map(|seed| play_at(seed, mech, level)).collect::<Vec<_>>()
                 })
             })
             .collect();

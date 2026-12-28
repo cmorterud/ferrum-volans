@@ -3,6 +3,7 @@
 
 use crate::blade::Stance;
 use crate::bot::Bot;
+use crate::combat::Weapon;
 use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
 use crate::gale::Stretch;
@@ -411,8 +412,23 @@ impl Pilot {
                     let (cos, sin) = cos_sin((world.tick * 90) as u16);
                     let round = Vec2Fp::new(cos, sin).scaled(fp_int(45));
                     let mut input = steer(Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() }, gap + round);
-                    if mech.locked && world.tick % 40 < 30 {
-                        input.buttons = Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+                    // Most guns want to be let go now and then, and what has to charge first a good deal later.
+                    let held = |slot: Slot| match mech.loadout.weapon(slot) {
+                        Weapon::Beam => true,
+                        Weapon::Coil => {
+                            let wound = u32::from(ticks(world.rig(0).weapons[slot.mount()].coil_wind)) + 6;
+                            world.tick % (wound + 12) < wound
+                        }
+                        _ => world.tick % 40 < 30,
+                    };
+                    for slot in Slot::MOUNTS.into_iter().filter(|slot| mech.locked && held(*slot)) {
+                        input.buttons = input.buttons.with(slot.button());
+                    }
+                    // Something is in between: it can see over that from higher up.
+                    let whole = world.tuning_of(0).energy_max;
+                    self.climbs = !mech.locked && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+                    if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+                        input.buttons = input.buttons.with(Buttons::JUMP);
                     }
                     let comes =
                         |surge: crate::Surge| surge.arrives(world.tick, feet, mech.velocity).is_some_and(|ticks| ticks < 22);

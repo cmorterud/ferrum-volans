@@ -5,7 +5,6 @@ use crate::cinema::Stage;
 use crate::design::{self, Designs};
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
-use crate::halyard;
 use crate::lesson::Lesson;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
@@ -13,7 +12,7 @@ use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
     Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
-    Target, Troop, Tuning, Unit, World as SimWorld,
+    Target, Troop, TroopKind, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -152,6 +151,8 @@ pub struct Sim {
     level: Level,
     /// What the one on a practice range does.
     target: Target,
+    /// What the light mechs of the other side in a battle are, one after another, if it isn't left to the battle.
+    enemies: Vec<TroopKind>,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
     /// The ace who was to come, and how often they had been beaten before.
@@ -218,6 +219,7 @@ impl Sim {
             fight,
             level: Level::Hard,
             target: Target::default(),
+            enemies: Vec::new(),
             built: loadouts.to_vec(),
             guest: None,
             bots,
@@ -236,6 +238,19 @@ impl Sim {
             self.world.tuning.blade_endless = mech_sim::Fp::ONE;
             self.bots = std::mem::take(&mut self.bots).into_iter().map(|bot| bot.with_blade(100)).collect();
         }
+        self
+    }
+
+    /// The same with these for the light mechs of the other side, one after another, if it is a battle.
+    pub fn facing(mut self, enemies: &[TroopKind]) -> Self {
+        if matches!(self.fight, Fight::Battle { .. }) && !enemies.is_empty() {
+            let count = self.light().len();
+            for (index, kind) in (count / 2..count).zip(enemies.iter().cycle()) {
+                self.world.enlist(index, *kind);
+            }
+            self.light_before = light(&self.world).to_vec();
+        }
+        self.enemies = enemies.to_vec();
         self
     }
 
@@ -377,6 +392,7 @@ impl Sim {
         let beaten = |before: u32| self.cast().map_or(before + 1, |rival| rival.beaten);
         let (ace, beaten) = self.guest.map(|(ace, before)| (ace, beaten(before))).unzip();
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts)
+            .facing(&self.enemies)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten.unwrap_or(0));
@@ -548,6 +564,7 @@ pub fn plugin(app: &mut App) {
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
             .on(options.target)
+            .facing(&options.enemies)
             .against(options.ace, options.beaten)
             .fencing(options.blades),
     )
@@ -593,7 +610,7 @@ pub fn step(
         // The view is where it was when they get it back.
         controls.flown(Input { yaw: sim.player().aim_yaw, pitch: sim.player().aim_pitch, ..default() });
     }
-    if hands_off || sim.watching().is_some() || halyard::beholds(&sim.world).is_some() {
+    if hands_off || sim.watching().is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
     } else {

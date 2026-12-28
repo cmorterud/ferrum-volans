@@ -113,6 +113,11 @@ pub enum EventKind {
         from: Vec3Fp,
         to: Vec3Fp,
     },
+    /// The wreck of this light mech went up, and took whoever of its side stood this near.
+    WreckBurst {
+        at: Vec3Fp,
+        reach: Fp,
+    },
     /// The weapon at this mount began to glow, and goes off when it is done.
     Primed {
         mount: u8,
@@ -758,6 +763,7 @@ impl World {
             "ice" => thin,
             "space" => self.arena.space.is_some(),
             "battle" => self.battle.is_some(),
+            "kinds" => self.battle.as_ref().is_some_and(Battle::has_new_kinds),
             "cover" => !self.covers.is_empty(),
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),

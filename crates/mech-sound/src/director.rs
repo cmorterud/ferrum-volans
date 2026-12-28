@@ -3,7 +3,7 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -127,8 +127,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
     };
     let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
     {
-        Some(Troop { kind: TroopKind::Lancer, .. }) => float(world.tuning.lance_damage),
-        Some(Troop { kind: TroopKind::Rocketeer, .. }) => float(world.tuning.rocket_damage),
+        Some(Troop { kind, .. }) => float(kind.damage(&world.tuning)),
         None => damage(&world.rig(unit).weapons[mount]),
     };
     let ratio = own / damage(&world.tuning).max(1.0);
@@ -245,8 +244,15 @@ impl Director {
             EventKind::CannonWindup => {
                 // Drawn out to end as the shot leaves, however long this one takes.
                 let Some(mech) = world.mechs.get(event.mech) else {
-                    let lance = float(world.tuning.lance_windup).max(0.05);
-                    return vec![place(Sound::CannonCharge).pitch((0.27 / lance).clamp(0.3, 2.0)).level(0.6)];
+                    let troop =
+                        &world.battle.as_ref().expect("only a battle has light mechs").troops[event.mech - world.mechs.len()];
+                    let whole = float(troop.kind.windup(&world.tuning)).max(0.05);
+                    if troop.kind.streams() {
+                        // It spins up.
+                        return vec![place(Sound::SpinUp).pitch(1.3).level(0.7)];
+                    }
+                    let level = if whole > 1.0 { 1.1 } else { 0.6 };
+                    return vec![place(Sound::CannonCharge).pitch((0.27 / whole).clamp(0.18, 2.0)).level(level)];
                 };
                 let cannon = (mech.weapons.iter().enumerate())
                     .filter(|(mount, _)| mech.loadout.weapon(Slot::MOUNTS[*mount]) == Weapon::Cannon)
@@ -541,6 +547,10 @@ impl Director {
                     ],
                     _ => vec![place(Sound::BigBlast)],
                 }
+            }
+            EventKind::WreckBurst { at, reach } => {
+                let large = float(reach) / 40.0;
+                vec![there(Sound::FuelTank, at).level((0.6 + 0.4 * large).min(1.3)).pitch(1.0 / (0.6 + 0.4 * large))]
             }
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],

@@ -137,6 +137,8 @@ pub struct Options {
     pub flight: Option<(mech_sim::Place, sim::Fight)>,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
+    /// What the light mechs of the other side in a battle are, one after another.
+    pub enemies: Vec<mech_sim::TroopKind>,
     /// What there is to practice on, on a practice range.
     pub target: mech_sim::Target,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -194,10 +196,11 @@ fn usage() -> String {
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
+    let kinds = mech_sim::TroopKind::NAMES.join("|");
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -264,6 +267,15 @@ impl Options {
                     let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
                     options.fight =
                         size.ok_or("--battle-of needs a size for each side, such as 3x15: full mechs and light ones")?;
+                }
+                "--enemies" => {
+                    let names = args.next().unwrap_or_default();
+                    let kinds: Option<Vec<_>> = names.split(',').map(mech_sim::TroopKind::named).collect();
+                    let names = || mech_sim::TroopKind::NAMES.join(", ");
+                    options.enemies = kinds.ok_or_else(|| format!("--enemies needs some of these, with commas: {}", names()))?;
+                    if options.fight == sim::Fight::default() {
+                        options.fight = sim::Fight::BATTLE;
+                    }
                 }
                 "--mission" => {
                     let kind = args.next().and_then(|name| mech_sim::MissionKind::named(&name));

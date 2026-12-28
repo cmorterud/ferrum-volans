@@ -11,10 +11,10 @@ right_hand = "skipjack_gun"
 shoulders = "bare"
 
 [paint]
-armor = "#30363d"
-accent = "#6d6a3a"
-bone = "#b9bcb8"
+armor = "#66727d"
+accent = "#8d8636"
+bone = "#cfcabb"
 sensor = "#f2ff8a"
-flame = "#d8f03c"
-shots = "#f2ff8a"
+flame = "#f1f4cc"
+shots = "#e6ff70"
 wear = 0.4

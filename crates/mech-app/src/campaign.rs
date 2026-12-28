@@ -317,6 +317,11 @@ impl Campaign {
         campaign
     }
 
+    #[cfg(test)]
+    pub fn all_won() -> Self {
+        Self::up_to(Fight::Hunt(HUNTS[0].ace))
+    }
+
     /// As if this had just been won.
     #[cfg(test)]
     pub fn tell(&mut self, fight: Fight) {

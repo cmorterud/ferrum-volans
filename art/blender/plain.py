@@ -99,7 +99,7 @@ def shin(p, x, high, long, w, foot, mat="armor", cap="accent", flare=1.0):
 def arm(p, shoulder, elbow, wrist, w=1.0, mat="armor", face=None, cuff="accent"):
     shoulder, elbow, wrist = Vector(shoulder), Vector(elbow), Vector(wrist)
     face = Vector(face) if face else V(1 if shoulder.x > 0 else -1, 0.2, 0.1)
-    bearing(p, shoulder - V(0.75 * w, 0, 0), shoulder + V(0.75 * w, 0, 0), 0.72 * w)
+    bearing(p, shoulder - V(0.75 * w, 0, 0) * (1 if shoulder.x > 0 else 0.6), shoulder + V(0.75 * w, 0, 0) * (1 if shoulder.x < 0 else 0.6), 0.72 * w)
     p.cyl(shoulder, elbow, 0.4 * w, "frame", 8)
     slab(p, shoulder.lerp(elbow, 0.12), shoulder.lerp(elbow, 0.86), [(0, 1.15 * w, 0.6 * w, 0.6 * w), (1, 1.0 * w, 0.55 * w, 0.55 * w)], "dark", up=face)
     bearing(p, elbow - V(0, 0.55 * w, 0), elbow + V(0, 0.55 * w, 0), 0.56 * w)

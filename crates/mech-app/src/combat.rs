@@ -1667,7 +1667,15 @@ pub(crate) fn draw(
                 glow.spot(end, large * (0.7 + 1.8 * full), view, Vec4::splat(4.0));
             }
         }
-        if troop.kind == TroopKind::Skate {
+        let engines = gaits.engines(index);
+        if !engines.is_empty() {
+            for (seed, (from, way, push)) in engines.iter().enumerate() {
+                let flicker = 1.0 + 0.2 * ((seed as u32 * 17 + unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+                let to = *from + *way * (1.0 + 8.5 * push) * flicker;
+                glow.stripe(to, *from, (0.15, 0.85), (0.1, 0.8), view, (hot * 0.1, hot));
+                glow.spot(*from, 0.8 + 0.9 * push, view, hot * 0.7);
+            }
+        } else if troop.kind == TroopKind::Skate {
             // Its fans carry it.
         } else if sim.world.is_flier(troop) {
             // Its thrusters push it along.

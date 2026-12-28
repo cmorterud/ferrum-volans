@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [bolt_ons] [light]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [bolt_ons] [light] [flyers]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -144,7 +144,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons", "light",
+        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons", "light", "flyers",
     ]
     if "mech" in what:
         import mech
@@ -268,6 +268,11 @@ if __name__ == "__main__":
         reset()
         made = light_mechs.build_parts()
         export(made, out / "light.glb", 1.6, 24, 1.1, groups=light_mechs.seen_together(made))
+    if "flyers" in what:
+        import flyers
+        reset()
+        made = flyers.build_parts()
+        export(made, out / "flyers.glb", 1.6, 24, 1.1, groups=flyers.seen_together(made))
     if "cape" in what:
         import cape
         reset()

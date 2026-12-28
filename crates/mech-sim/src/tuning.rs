@@ -982,6 +982,7 @@ tuning! {
         step_reach = "150", "10" ..= "1000" by "10" "m", "ITS STEPS: how far that ring goes";
         step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
         heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
+        heave_reels = "2", "0" ..= "10" by "0.1" "s", "SHAKING OFF: how long whoever guards its hatch reels then";
         spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
         giant_fuse = "17", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
     }

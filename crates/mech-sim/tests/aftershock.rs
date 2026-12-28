@@ -36,6 +36,24 @@ fn mechs() -> [(&'static str, Loadout); 5] {
     ]
 }
 
+/// The seven that nobody builds. Most have one gun.
+fn ready_made() -> [(&'static str, Loadout); 7] {
+    ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"].map(|name| {
+        let mut loadout = Loadout::default();
+        let parts = [
+            (Slot::Head, "head"),
+            (Slot::Torso, "torso"),
+            (Slot::Arms, "arms"),
+            (Slot::Legs, "legs"),
+            (Slot::Engines, "engines"),
+            (Slot::RightHand, "gun"),
+        ];
+        parts.iter().for_each(|(slot, part)| loadout.set(*slot, &format!("{name}_{part}")).unwrap());
+        loadout.set(Slot::Shoulders, "bare").unwrap();
+        (name, loadout)
+    })
+}
+
 /// What the tests that print play on: `LEVEL=hard` for another than normal.
 fn asked() -> Level {
     std::env::var("LEVEL").ok().and_then(|name| Level::named(&name)).unwrap_or(Level::Normal)
@@ -92,9 +110,9 @@ fn won(runs: &[Run]) -> usize {
 
 #[test]
 fn it_can_be_won_with_any_mech() {
-    for (name, mech) in mechs() {
+    for (name, mech) in mechs().into_iter().chain(ready_made()) {
         let runs = ends(Level::Normal, 1..=6, false, mech);
-        assert!(won(&runs) >= 2, "{name}: won {}", won(&runs));
+        assert!(won(&runs) >= 4, "{name}: won {}", won(&runs));
         // Nobody runs through it, and nobody has to take all evening.
         for run in runs.iter().filter(|run| run.goals.len() == 5) {
             assert!((70..240).contains(&(run.goals[4] / 60)), "{name}: {:?}", run.goals);
@@ -322,6 +340,29 @@ fn it_goes_down_on_its_keel_and_then_heaves() {
 }
 
 #[test]
+fn whoever_guards_the_hatch_reels_when_it_heaves_and_can_not_shield_themselves() {
+    let mut world = unarmed();
+    down(&mut world);
+    shatter(&mut world, FixtureKind::Lock, 3);
+    let mut guard = Bot::new(3, 0);
+    let (mut near, mut reels) = (0, 0);
+    for _ in 0..60 * 60 {
+        let whole = [0, 1].map(|index| world.tuning_of(index).armor_max);
+        (world.mechs[0].armor, world.mechs[1].armor) = (whole[0], whole[1]);
+        put(&mut world, Vec3Fp::ints(60, 40, 120));
+        let input = guard.think(&world, 1);
+        world.step(&[Input::default(), input]);
+        let own = giant(&world).frame.own(world.mechs[1].position);
+        // Not while they are still on the way down to it.
+        if world.events.iter().any(|event| matches!(event.kind, EventKind::Heaves)) && own.z.abs() < 250 && own.y < 80 {
+            near += 1;
+            reels += usize::from(world.mechs[1].stagger_ticks > 90 && world.mechs[1].ward().is_none());
+        }
+    }
+    assert!(near >= 4 && reels == near, "{reels} of {near}");
+}
+
+#[test]
 fn the_hall_opens_and_lets_out_again_and_then_all_of_it_goes_up() {
     let mut world = unarmed();
     down(&mut world);
@@ -519,7 +560,12 @@ fn how_it_goes() {
     }
     // One that dodges nothing, and then all of them with a pilot who does.
     let stubborn = [("default, stubborn", Loadout::default(), true)];
-    for (name, mech, stubborn) in stubborn.into_iter().chain(mechs().map(|(name, mech)| (name, mech, false))) {
+    for (name, mech, stubborn) in
+        stubborn.into_iter().chain(mechs().into_iter().chain(ready_made()).map(|(name, mech)| (name, mech, false)))
+    {
+        if std::env::var("ONLY").is_ok_and(|only| !only.split(',').any(|one| one == name)) {
+            continue;
+        }
         let runs = std::thread::scope(|scope| {
             let part = |part: u32| {
                 scope
@@ -549,7 +595,7 @@ fn how_it_goes() {
 fn trace() {
     let seed = std::env::var("SEED").map_or(1, |seed| seed.parse().expect("a number"));
     let name = std::env::var("MECH").unwrap_or("default".into());
-    let mech = mechs().into_iter().find(|mech| mech.0 == name).expect("one of them").1;
+    let mech = mechs().into_iter().chain(ready_made()).find(|mech| mech.0 == name).expect("one of them").1;
     let mut world = guarded(asked(), Tuning::default(), mech);
     if std::env::var("STEADY").is_err() {
         world.mechs[0].position.x += fp_int(seed as i32 % 9 * 7 - 28);
@@ -569,8 +615,6 @@ fn trace() {
                 event.kind,
                 EventKind::Launched { .. }
                     | EventKind::Burst { .. }
-                    | EventKind::BeamCharging
-                    | EventKind::BeamFired
                     | EventKind::Footfall { .. }
                     | EventKind::SparLifts { .. }
                     | EventKind::Landed { .. }
@@ -615,7 +659,7 @@ fn trace() {
 #[ignore = "prints"]
 fn lost() {
     let name = std::env::var("MECH").unwrap_or("default".into());
-    let mech = mechs().into_iter().find(|mech| mech.0 == name).expect("one of them").1;
+    let mech = mechs().into_iter().chain(ready_made()).find(|mech| mech.0 == name).expect("one of them").1;
     for seed in 1..=60 {
         let run = play(asked(), seed, false, mech, Tuning::default());
         if run.goals.len() < 6 {

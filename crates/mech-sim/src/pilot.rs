@@ -2,7 +2,8 @@
 //! sees, and then from one goal to the next. For tests and for scripted runs.
 
 use crate::blade::Stance;
-use crate::bot::Bot;
+use crate::bot::{Bot, threatened};
+use crate::combat::Weapon;
 use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
 use crate::gale::Stretch;
@@ -89,6 +90,7 @@ impl Pilot {
         match mission.kind.goals()[mission.goal].objective {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
+            Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
             Objective::Beat(_) => self.bot.think(world, 0),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
@@ -434,8 +436,21 @@ impl Pilot {
                 let off =
                     if own.y > 10 { Vec3Fp::new(own.x.signum() * 55, fp_int(16), Fp::ZERO) } else { Vec3Fp::ints(40, 14, 40) };
                 let here = giant.frame.own(feet);
+                let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
                 let to = if let Some(out) = from_under(here) {
                     out
+                } else if coil && here.y < 0 && !giant.carries(0) {
+                    // Whoever kicks that hard needs something to stand on: the deck first.
+                    Vec3Fp::new(here.x.signum() * 98, fp_int(10), fp_int(45))
+                } else if coil
+                    && giant.carries(0)
+                    && here.y < own.y - fp_int(6)
+                    && mech.energy < world.tuning_of(0).energy_max * 3 / 4
+                {
+                    here
+                } else if coil {
+                    // And then the step that the lock is on.
+                    own + if own.y > 10 { Vec3Fp::ints(0, 1, 52) } else { Vec3Fp::ints(48, 1, 12) }
                 } else if own.y > 10 && (here.x < 0) != (own.x < 0) && here.x.abs() < 100 {
                     // On the other side of the keep: over its top.
                     let to = if here.y < 138 { here } else { own + off };
@@ -521,9 +536,13 @@ impl Pilot {
                 buttons = buttons.with(hand.button());
             }
         }
+        let kind = [FixtureKind::Ankle, FixtureKind::Lock].get(mission.goal).copied().unwrap_or(FixtureKind::Furnace);
+        let nearest_armor = nearest(kind).map_or(Fp::ZERO, |fixture| fixture.armor);
         // Up, with a rest on whatever there is when it runs low.
         let whole = world.tuning_of(0).energy_max;
         let below = feet.y < to.y - fp_int(3);
+        let climbs = feet.y < to.y - fp_int(25) && to.y > 20;
+        buttons = self.holds(world, buttons, climbs, nearest_armor);
         self.climbs = below && if self.climbs { mech.energy > whole / 10 } else { mech.energy > whole * 3 / 4 };
         let mut up = self.climbs;
         if !self.stubborn {
@@ -547,6 +566,64 @@ impl Pilot {
             buttons = buttons.with(Buttons::JUMP);
         }
         Input { move_right, move_forward, yaw: self.yaw, pitch: self.pitch, buttons }
+    }
+
+    /// Fights whoever guards the hatch. A gun that has to charge first waits while there may be a shield in front of them, and
+    /// for the moment when the hull heaves, since then there is none.
+    fn guns_down(&mut self, world: &World) -> Input {
+        let mech = &world.mechs[0];
+        let mut input = self.bot.think(world, 0);
+        let Some(left) = world.giant.as_ref().and_then(|giant| giant.heave).filter(|_| !self.stubborn) else { return input };
+        let own = &world.rig(0).weapons[Slot::RightHand.mount()];
+        let guard = &world.mechs[1];
+        let shield = Slot::MOUNTS.into_iter().find(|slot| guard.loadout.weapon(*slot) == Weapon::Ward);
+        let shielded = |ticks: u16| shield.is_some_and(|slot| guard.weapons[slot.mount()].wait < ticks);
+        let aims = mech.lock_target == Some(1);
+        let pulls = match mech.loadout.weapon(Slot::RightHand) {
+            Weapon::Beam if mech.beam.is_none() => {
+                let charges = ticks(own.beam_charge);
+                (left <= charges + 6 && aims).then_some(true).or(shielded(charges).then_some(false))
+            }
+            // That one goes off when it is let go.
+            Weapon::Coil if mech.winds() => {
+                let fuse = ticks(own.coil_fuse);
+                (left <= fuse && aims).then_some(false).or((guard.stagger_ticks == 0 && shielded(fuse + 20)).then_some(true))
+            }
+            _ => None,
+        };
+        input.buttons = match pulls {
+            Some(true) => input.buttons.with(Buttons::RIGHT_HAND),
+            Some(false) => input.buttons.without(Buttons::RIGHT_HAND),
+            None => input.buttons,
+        };
+        input
+    }
+
+    /// The same triggers for what isn't fired by holding them down: a coil goes off when it is let go, and a shield is only
+    /// up while something comes, as most mechs can't shoot from behind it. Nobody gets up anything with a coil that is wound,
+    /// and it only has to hold enough for what has this much `armor`.
+    fn holds(&self, world: &World, buttons: Buttons, climbs: bool, armor: Fp) -> Buttons {
+        let mech = &world.mechs[0];
+        [Slot::RightHand, Slot::LeftHand].into_iter().fold(buttons, |buttons, hand| {
+            let down = match mech.loadout.weapon(hand) {
+                Weapon::Coil if mech.winds() => {
+                    let rig = world.rig(0);
+                    let own = &rig.weapons[hand.mount()];
+                    // All of it bites 12 times a second. Some of that misses.
+                    let all = mul(own.coil_damage, own.coil_burn * 12);
+                    !climbs
+                        && !(mech.wound(&rig) > (armor / all + Fp::lit("0.15")).clamp(Fp::lit("0.25"), Fp::lit("0.95"))
+                            && buttons.has(hand.button()))
+                }
+                Weapon::Coil => buttons.has(hand.button()) && !climbs,
+                Weapon::Guard => {
+                    let gathers = hand.other_hand().is_some_and(|other| mech.weapons[other.mount()].windup > 0);
+                    !self.stubborn && !gathers && threatened(world, 0)
+                }
+                _ => return buttons,
+            };
+            if down { buttons.with(hand.button()) } else { buttons.without(hand.button()) }
+        })
     }
 
     /// Where to go while the main gun of the fortress is out.

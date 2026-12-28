@@ -427,6 +427,14 @@ fn first_foot(scenery: &Scenery, index: usize, to: Vec3, since: f32, lands: f32)
     cinema::Frame { eye, at, lens: 64.0, shakes }
 }
 
+/// Whoever guards the hatch has been thrown off balance, and has no shield up.
+pub fn guard_reels(world: &World) -> bool {
+    let duel = world.mission.as_ref().and_then(|mission| mission.goal());
+    duel.is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
+        && world.mechs[1].alive()
+        && world.mechs[1].stagger_ticks > 12
+}
+
 /// It is about to heave, and the player stands on it.
 pub fn jump_now(world: &World) -> bool {
     world.giant.as_ref().is_some_and(|giant| giant.carries(0) && giant.heave.is_some_and(|left| left <= HEAVE_WARNS))

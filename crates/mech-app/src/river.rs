@@ -1,7 +1,8 @@
 //! The light of two beams that are as wide as a house and stay on. Seawall's is an unbroken shaft from its gun to whatever stops it, and
 //! Groundswell's leaves the bore as narrow as that and swells until it is far wider than a mech is tall.
 
-use crate::combat::{Paint, Quads};
+use crate::combat::{Paint, Quads, clear_of};
+use crate::stemmed::Parts;
 use bevy::prelude::*;
 use mech_sim::{Slot, Weapon, World};
 use std::f32::consts::TAU;
@@ -21,6 +22,8 @@ pub struct Flow {
     pub from: Vec3,
     pub to: Vec3,
     pub lands: bool,
+    /// A shield in its way that it goes round.
+    pub parts: Option<Parts>,
     /// Seconds since it came on.
     pub age: f32,
     /// 1 while it burns, and down to 0 as it goes out.
@@ -61,9 +64,12 @@ impl Flow {
 }
 
 pub fn draw(flow: &Flow, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
-    let Flow { kind, half: whole, from, to, lands, age, left, floor, mine } = *flow;
-    let long = from.distance(to);
-    let way = (to - from) / long.max(0.01);
+    let Flow { kind, half: whole, from, to, lands, parts, age, left, floor, mine } = *flow;
+    let all = from.distance(to);
+    let way = (to - from) / all.max(0.01);
+    // As one it only gets as far as a shield that it goes round.
+    let parts = parts.filter(|parts| parts.along > 1.0 && parts.along < all);
+    let long = parts.map_or(all, |parts| parts.along);
     let (right, up) = way.any_orthonormal_pair();
     let great = kind == River::Ground;
     // It slams open wider than it stays, and closes to a thread.
@@ -175,6 +181,11 @@ pub fn draw(flow: &Flow, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads
     let mouth = if great { 6.5 } else { 4.2 };
     glow.spot(from, mouth * 2.2 * open * flicker, view, (hot * 0.5).extend(1.0) * left * (0.4 + 0.6 * aside));
     glow.spot(from, mouth * open, view, white.extend(1.0) * left * (0.5 + 0.5 * aside));
+    if let Some(parts) = parts {
+        let bright = [deep * 2.6, deep * 5.5, deep * 3.0 + 2.4];
+        go_round(&parts, (whole * open, all, lands), (from, way), (bright, hot), (now, left), floor, view, (glow, smoke));
+        return;
+    }
     if lands {
         // It splashes on what stops it.
         let half = whole * open;
@@ -198,13 +209,73 @@ pub fn draw(flow: &Flow, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads
     }
 }
 
+/// What is left of a beam beyond a shield in its way: streams that bend round that and go on beside each other.
+#[allow(clippy::too_many_arguments)]
+fn go_round(
+    parts: &Parts,
+    (whole, all, lands): (f32, f32, bool),
+    (from, way): (Vec3, Vec3),
+    (body, hot): ([Vec3; 3], Vec3),
+    (now, left): (f32, f32),
+    floor: f32,
+    view: &Transform,
+    (glow, smoke): (&mut Quads, &mut Quads),
+) {
+    /// It parts so far before the shield, and is round it so far behind that.
+    const BEFORE: f32 = 9.0;
+    const BEHIND: f32 = 12.0;
+    let (streams, half) = parts.streams(whole, way.any_orthonormal_pair());
+    let start = (parts.along - BEFORE).max(0.0);
+    let places: Vec<f32> = (0..40).map(|step| 2.6 * step as f32 * (1.0 + step as f32 * 0.24)).collect();
+    let places: Vec<f32> = places.into_iter().map(|at| start + at).take_while(|at| *at < all).chain([all]).collect();
+    let mut order: Vec<usize> = (0..streams.len()).collect();
+    // Those far away first, as they hide what is behind them.
+    let near = |stream: &usize| (from + way * (parts.along + BEHIND) + streams[*stream]).distance(view.translation);
+    order.sort_by(|a, b| near(b).total_cmp(&near(a)));
+    for stream in order {
+        let off = streams[stream];
+        let seed = stream as f32 * 1.9;
+        let point = |at: f32| {
+            let share = ((at - start) / (BEFORE + BEHIND)).clamp(0.0, 1.0);
+            let round = share * share * (3.0 - 2.0 * share);
+            // They weave a little, each in its own time.
+            let weaves = (at * 0.05 - now * 19.0 + seed).sin() * half * 0.08 * round;
+            from + way * at + off * (0.62 + 0.38 * round) + off.normalize_or_zero() * weaves
+        };
+        // What would run in the ground doesn't show.
+        if point(parts.along + BEHIND).y < floor - half * 0.6 {
+            continue;
+        }
+        let line = |share: f32, color: Vec3, solid: f32| -> Vec<(Vec3, f32, Paint)> {
+            let one = |at: &f32| {
+                let there = point(*at);
+                let wave = (at * 0.115 - now * 58.0 + seed).sin();
+                // Whoever stands behind the shield looks out between them.
+                let clear = 0.12 + 0.88 * clear_of(view, there, half);
+                let half = (half * share * (1.0 + 0.07 * wave)).max(view.translation.distance(there) * 0.0011);
+                (there, half, (color * (1.0 + 0.1 * wave)).extend(solid * clear) * Vec4::new(left, left, left, left))
+            };
+            places.iter().map(one).collect()
+        };
+        smoke.bar(&line(1.0, body[0], 0.8), 0.5, view);
+        smoke.bar(&line(0.62, body[1], 0.75), 0.7, view);
+        smoke.bar(&line(0.3, body[2], 0.9), 0.8, view);
+        glow.band(&line(1.9, hot * 0.07, 1.0), 0.0, view);
+        if lands {
+            let end = point(all);
+            glow.spot(end, half * 3.0, view, (hot * 0.45).extend(1.0) * left);
+            glow.spot(end, half * 1.2, view, (hot * 0.5 + 2.0).extend(1.0) * left);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn flow(kind: River, half: f32) -> Flow {
         let (from, to) = (Vec3::Y * 9.0, Vec3::new(0.0, 9.0, -1400.0));
-        Flow { kind, half, from, to, lands: true, age: 1.0, left: 1.0, floor: 0.0, mine: true }
+        Flow { kind, half, from, to, lands: true, parts: None, age: 1.0, left: 1.0, floor: 0.0, mine: true }
     }
 
     #[test]
@@ -227,6 +298,12 @@ mod tests {
                 draw(&flow(kind, 10.0), Vec3::new(4.0, 2.0, 1.0), 3.0, &view, &mut glow, &mut smoke);
                 assert!(glow.sound() && smoke.sound());
                 assert!((50..1_500).contains(&(glow.len() + smoke.len())), "{}", glow.len() + smoke.len());
+                // With a shield in its way.
+                let (mut glow, mut smoke) = (Quads::default(), Quads::default());
+                let parts = Some(Parts { along: 170.0, off: Vec3::X * 3.0, half: 9.0 });
+                draw(&Flow { parts, ..flow(kind, 15.0) }, Vec3::new(4.0, 2.0, 1.0), 3.0, &view, &mut glow, &mut smoke);
+                assert!(glow.sound() && smoke.sound());
+                assert!((50..2_600).contains(&(glow.len() + smoke.len())), "{}", glow.len() + smoke.len());
             }
         }
     }

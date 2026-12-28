@@ -51,11 +51,19 @@ impl World {
         damage = self.sped_up(index, damage);
         let mut struck: Vec<usize> = Vec::new();
         while let Some(target) = next {
-            let to = self.unit(target).middle();
+            let middle = self.unit(target).middle();
+            let shield = self.shield_on(self.side(index), from, middle - from);
+            // Whoever holds that has it all, and it leaps no farther.
+            let to = shield.map_or(middle, |(share, _)| from + (middle - from).scaled(share));
+            let target = shield.map_or(target, |(_, whose)| whose);
             self.tell(index, EventKind::Arced { from, to, lands: true });
             self.sear(target, index, Weapon::Arc, to, damage, impact, Vec2Fp::ZERO);
             if let Some(mech) = self.mechs.get_mut(target) {
                 mech.energy = (mech.energy - tuning.arc_drain).max(Fp::ZERO);
+            }
+            if shield.is_some() {
+                self.fended(target, 0, Weapon::Arc, index, to, middle - from);
+                break;
             }
             struck.push(target);
             from = to;

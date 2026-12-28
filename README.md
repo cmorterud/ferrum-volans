@@ -878,6 +878,12 @@ last fifth of a second before something hits, and it stops all of that for nothi
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
 With the firebrand out the shield is away, and the same button is the blade's; it mends meanwhile, but no faster.
 
+**What a shield stops ends right there**, and splashes over the face of it. It stands six metres in front of its mech, Carapace's wall
+half as far again and wider, so that also catches what would have gone just past (`guard_stands`, `guard_wide`). A beam burns on it for as
+long as it holds, and goes on through from the moment it breaks. Only Groundswell's beam is wider than any shield: it parts and goes round,
+and whoever and whatever is right behind the shield is in its lee. Where things meet a shield is in `shelter.rs`, how that looks in
+`stemmed.rs`.
+
 **Two guns take both hands.** Marlin's rifle winds up for a third of a second and flashes, and then the beam is there at once. Held
 steady it slows the mech to less than half, the view narrows, and whoever it points at sees the line it is about to shoot along.
 Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go, and after a flash its beam burns for 1.8

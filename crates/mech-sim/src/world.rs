@@ -102,6 +102,15 @@ pub enum EventKind {
         id: u32,
         at: Vec3Fp,
     },
+    /// A shield of its has stopped a shot on its way there, or most of it: what it was, whose, where and which way it went. `id` as
+    /// above.
+    Fended {
+        id: u32,
+        weapon: Weapon,
+        by: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
     /// Its shield was raised only a moment before this struck it, and took all of it for nothing. `id` as above.
     Stopped {
         id: u32,

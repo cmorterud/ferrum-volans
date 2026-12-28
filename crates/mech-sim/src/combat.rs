@@ -1143,6 +1143,24 @@ impl World {
 
     /// The first enemy this runs into on its way, and how far along that is.
     fn struck(&self, projectile: &Projectile, way: Vec3Fp, before: &[Vec3Fp]) -> Option<(Fp, usize)> {
+        let body = self.struck_body(projectile, way, before);
+        let shield = self.fends(projectile, way, before);
+        if shield.is_some_and(|(share, _)| body.is_none_or(|(first, _)| share <= first)) { shield } else { body }
+    }
+
+    /// The first shield of an enemy in its way.
+    fn fends(&self, projectile: &Projectile, way: Vec3Fp, before: &[Vec3Fp]) -> Option<(Fp, usize)> {
+        let side = self.side(usize::from(projectile.owner));
+        // Of an edge that is wide it is the middle that counts.
+        let wide = if projectile.weapon == Weapon::Crescent { Fp::ZERO } else { self.half_width(projectile) };
+        let meets = |index: usize| {
+            let moved = self.mechs[index].position - before[index];
+            Some((self.meets_a_shield(index, projectile.position - before[index], way - moved, wide)?, index))
+        };
+        (0..self.mechs.len()).filter(|index| self.side(*index) != side).filter_map(meets).min()
+    }
+
+    fn struck_body(&self, projectile: &Projectile, way: Vec3Fp, before: &[Vec3Fp]) -> Option<(Fp, usize)> {
         if projectile.weapon == Weapon::Crescent {
             return self.carved(projectile, way, before);
         }
@@ -1173,8 +1191,11 @@ impl World {
         if self.shot_parried(victim, projectile, at) {
             return;
         }
-        let Some((damage, impact)) = self.past_the_shields(victim, projectile.id, at, (damage, impact)) else { return };
         let by = usize::from(projectile.owner);
+        if self.has_a_shield_up(victim, at) {
+            self.fended(victim, projectile.id, projectile.weapon, by, at, projectile.velocity);
+        }
+        let Some((damage, impact)) = self.past_the_shields(victim, projectile.id, at, (damage, impact)) else { return };
         let mut part = Part::Torso;
         if let Some(mech) = self.mechs.get_mut(victim) {
             part = part_at(mech, at);

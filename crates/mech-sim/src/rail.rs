@@ -59,12 +59,16 @@ impl World {
         self.kick(index, way, tuning.rail_recoil);
     }
 
-    /// Everybody and everything on the line, up to the ground.
+    /// Everybody and everything on the line, up to the ground or a shield.
     fn pierce(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp) {
         let tuning = self.rigs[index].weapons[slot.mount()];
         let Blow { damage, impact, push, .. } = Weapon::Rail.blow(&tuning);
         let line = way.scaled(tuning.rail_reach);
-        let end = self.arena.floor_touch(from, line).unwrap_or(Fp::ONE);
+        let ground = self.arena.floor_touch(from, line);
+        // It goes through walls, but not through a shield.
+        let shield =
+            self.shield_on(self.side(index), from, line).filter(|(share, _)| ground.is_none_or(|ground| *share < ground));
+        let end = shield.map(|(share, _)| share).or(ground).unwrap_or(Fp::ONE);
         let to = from + line.scaled(end);
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
@@ -78,10 +82,13 @@ impl World {
             }
         }
         let walls = through.iter().filter(|(share, prop)| prop.is_none() && *share > 0).map(|(share, _)| *share).take(MARKS);
-        let ground = (end < Fp::ONE).then_some(end);
+        let ground = ground.filter(|_| shield.is_none() && end < Fp::ONE);
         for share in walls.chain(ground) {
             self.wear_down(index, Weapon::Rail, damage, from + line.scaled(share) + way.scaled(Fp::ONE / 2), way);
             self.tell(index, EventKind::Burst { id, weapon: Weapon::Rail, at: from + line.scaled(share) });
+        }
+        if let Some((_, whose)) = shield {
+            self.fended(whose, id, Weapon::Rail, index, to, way);
         }
         let damage = self.sped_up(index, damage);
         self.pass_line(index, from, line.scaled(end), Weapon::Rail.radius(), damage);
@@ -91,7 +98,8 @@ impl World {
             if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let there = touch(from - unit.position, line, unit.size, Weapon::Rail.radius());
+            let fends = shield.is_some_and(|(_, whose)| whose == victim);
+            let there = if fends { Some(end) } else { touch(from - unit.position, line, unit.size, Weapon::Rail.radius()) };
             let Some(there) = there.filter(|there| *there <= end) else { continue };
             let push = way.flat().normalized().scaled(push);
             self.sear(victim, index, Weapon::Rail, from + line.scaled(there), damage, impact, push);

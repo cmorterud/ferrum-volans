@@ -107,7 +107,7 @@ fn plough(
     *owed -= handfuls as f32 * EVERY;
     cuts.retain(|cut| (0.0..SMOKES).contains(&(now - cut.seen)));
     for beam in &sim.world.beams {
-        let Beam { owner, mount, from, to, .. } = *beam;
+        let Beam { owner, mount, from, to, met, .. } = *beam;
         let Some((kind, half)) = River::of(&sim.world, usize::from(owner), Slot::MOUNTS[usize::from(mount)]) else { continue };
         let (apart, reach, most, goes_up) = sizes(kind);
         let known =
@@ -136,6 +136,9 @@ fn plough(
         let long = from.distance(to).min(FAR).min((now - cut.since) * RUNS);
         let way = (to - from).normalize_or(Vec3::NEG_Z);
         let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+        // Behind a shield that it goes round, only what is to both sides of that burns.
+        let lee = met.map_or(f32::MAX, |met| (vec3(met.at) - from).dot(way));
+        let lee_half = met.map_or(0.0, |met| met.half.to_num::<f32>());
         (cut.from, cut.way, cut.long, cut.half) = (from, way, long, half);
         for (step, mark) in cut.marks.iter_mut().enumerate() {
             let along = FROM + apart * step as f32;
@@ -148,6 +151,18 @@ fn plough(
                 continue;
             }
             *mark = Some(on);
+            if along > lee {
+                for side in [side, -side] {
+                    let on = on + side * (lee_half + half) * 0.55;
+                    let Some(Under { surface, at, .. }) = under(&sim, on, half) else { continue };
+                    if surface != Surface::Water && cut.left > 0 {
+                        cut.left -= 1;
+                        let seed = dust.dice.unit();
+                        scars.add(Scar { at, out: Vec3::Y, way, reach: reach * 0.42, mark: Mark::Beam, seed, born });
+                    }
+                }
+                continue;
+            }
             let Some(Under { surface, at, deep }) = under(&sim, on, half) else { continue };
             if surface == Surface::Water {
                 continue;
@@ -169,7 +184,8 @@ fn plough(
             if along > long {
                 continue;
             }
-            let Some(Under { surface, at, deep }) = under(&sim, from + way * along, half) else { continue };
+            let beside = if along > lee { side * (lee_half + half * 0.5) * dust.dice.spread(1.0).signum() } else { Vec3::ZERO };
+            let Some(Under { surface, at, deep }) = under(&sim, from + way * along + beside, half) else { continue };
             if dust.dice.unit() > 0.35 + deep {
                 continue;
             }

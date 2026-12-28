@@ -29,6 +29,12 @@ impl Mech {
         self.guard().filter(|hand| self.weapons[hand.mount()].left > 0)
     }
 
+    /// The hand whose shield is between it and a place on or outside its body.
+    fn guards_from(&self, at: Vec3Fp) -> Option<Slot> {
+        let out = (at - self.position).flat().normalized();
+        self.guarding().filter(|_| out.dot(forward(self.aim_yaw)) > REACHES)
+    }
+
     /// How much of it is left, from 0 to 1, and 0 for as long as it is gone. `own` is what its rig says of that weapon.
     pub fn guard_left(&self, own: &Tuning) -> Fp {
         let Some(slot) = self.guard().filter(|slot| self.weapons[slot.mount()].wait == 0) else { return Fp::ZERO };
@@ -85,6 +91,11 @@ impl World {
         self.mechs[index].guarding().is_some_and(|hand| hand != slot && self.rigs[index].weapons[hand.mount()].guard_fires == 0)
     }
 
+    /// Whether a shield is up between this mech and a place on or outside its body.
+    pub fn has_a_shield_up(&self, victim: usize, at: Vec3Fp) -> bool {
+        self.mechs.get(victim).is_some_and(|mech| mech.warded(at).is_some() || mech.guards_from(at).is_some())
+    }
+
     /// What of a hit, its damage and its impact, gets past the shields of whoever it strikes, if any of it does.
     pub(crate) fn past_the_shields(
         &mut self,
@@ -97,10 +108,16 @@ impl World {
     }
 
     /// The same for one bite of a beam that comes this way. A wide one meets a shield all over. It counts where it comes from
-    /// then, and not where its middle passes, and some shields wear down slower under it: see `guard_bite`.
-    pub(crate) fn past_a_wide_beam(&mut self, victim: usize, way: Vec3Fp, (damage, impact): (Fp, Fp)) -> Option<(Fp, Fp)> {
+    /// then, and not where its middle passes, unless that is `at` this place on the shield, and some shields wear down slower under it: see `guard_bite`.
+    pub(crate) fn past_a_wide_beam(
+        &mut self,
+        victim: usize,
+        way: Vec3Fp,
+        at: Option<Vec3Fp>,
+        (damage, impact): (Fp, Fp),
+    ) -> Option<(Fp, Fp)> {
         let unit = self.unit(victim);
-        let at = unit.middle() - way.scaled(unit.size.radius);
+        let at = at.unwrap_or(unit.middle() - way.scaled(unit.size.radius));
         if self.swallowed(victim, 0, at, damage) { None } else { self.worn(victim, 0, at, (damage, impact), true) }
     }
 
@@ -110,12 +127,7 @@ impl World {
     }
 
     fn worn(&mut self, victim: usize, id: u32, at: Vec3Fp, (damage, impact): (Fp, Fp), wide: bool) -> Option<(Fp, Fp)> {
-        let Some(slot) = self.mechs.get(victim).and_then(|mech| {
-            let out = (at - mech.position).flat().normalized();
-            mech.guarding().filter(|_| out.dot(forward(mech.aim_yaw)) > REACHES)
-        }) else {
-            return Some((damage, impact));
-        };
+        let Some(slot) = self.mechs.get(victim).and_then(|mech| mech.guards_from(at)) else { return Some((damage, impact)) };
         let own = self.rigs[victim].weapons[slot.mount()];
         let mech = &mut self.mechs[victim];
         if mech.weapons[slot.mount()].windup > 0 {

@@ -45,15 +45,17 @@ impl World {
         let (reach, more) = if sharp { (own.rifle_far, own.rifle_sharp / 100) } else { (own.rifle_reach, Fp::ONE) };
         let (damage, impact) = (mul(damage, more), mul(impact, more));
         let line = way.scaled(reach);
+        let shield = self.shield_on(self.side(index), from, line);
         // What gives way doesn't stop it.
         let wall = loop {
-            let wall = self.first_touch(from, line);
+            let wall = self.first_touch(from, line).filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
             let Some((share, Some(prop))) = wall else { break wall };
             if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
                 break wall;
             }
         };
-        let share = wall.map_or(Fp::ONE, |(share, _)| share);
+        let shield = shield.filter(|_| wall.is_none());
+        let share = wall.map(|(share, _)| share).or(shield.map(|(share, _)| share)).unwrap_or(Fp::ONE);
         let to = from + line.scaled(share);
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
@@ -64,6 +66,9 @@ impl World {
             }
             self.tell(index, EventKind::Burst { id, weapon, at: to });
         }
+        if let Some((_, whose)) = shield {
+            self.fended(whose, id, weapon, index, to, way);
+        }
         let damage = self.sped_up(index, damage);
         self.pass_line(index, from, line.scaled(share), weapon.radius(), damage);
         self.hurt_drones_along(self.side(index), from, line.scaled(share), Fp::ZERO, damage);
@@ -72,7 +77,8 @@ impl World {
             if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let there = touch(from - unit.position, line, unit.size, weapon.radius());
+            let fends = shield.is_some_and(|(_, whose)| whose == victim);
+            let there = if fends { Some(share) } else { touch(from - unit.position, line, unit.size, weapon.radius()) };
             let Some(there) = there.filter(|there| *there <= share) else { continue };
             self.sear(victim, index, weapon, from + line.scaled(there), damage, impact, way.flat().normalized().scaled(push));
         }

@@ -574,6 +574,8 @@ impl Director {
             EventKind::ShotParried { at, .. } => vec![there(Sound::Clash, at).level(0.35).pitch(2.3)],
             EventKind::GuardBroken { .. } => vec![place(Sound::Rend).pitch(1.3), place(Sound::Gutter).level(1.3).pitch(0.8)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
+            // The same shot again.
+            EventKind::Fended { .. } => Vec::new(),
             // Clear as a bell: that was the moment.
             EventKind::Stopped { at, .. } => {
                 vec![there(Sound::Clash, at).level(0.9).pitch(1.7), there(Sound::Swallow, at).level(0.8).pitch(1.4)]

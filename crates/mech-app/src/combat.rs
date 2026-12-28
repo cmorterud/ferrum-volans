@@ -34,6 +34,8 @@ use crate::river::{self, Flow, River};
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
+use crate::stemmed::{self, Contact, Parts};
+use crate::strikes;
 use crate::tempest::{self, Tempest};
 use crate::topple::{self, Lanes};
 use crate::twin;
@@ -47,7 +49,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use mech_art::fx::KeepsRoom;
 use mech_art::mech::Mech as Body;
-use mech_sim::{CoreKind, EventKind, JOINED, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
+use mech_sim::{CoreKind, EventKind, JOINED, Met, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -163,6 +165,8 @@ struct Ray {
     before: Vec3,
     to: Vec3,
     lands: bool,
+    /// A shield that ends it, or that it goes round.
+    met: Option<Met>,
     /// When it started, and when it last burned.
     since: f32,
     seen: f32,
@@ -196,6 +200,21 @@ struct Ripple {
     way: Vec3,
     born: f32,
 }
+
+/// A shot that a shield has stopped: whose shield, from its feet, which way it went, half as wide as what it was, whose, from which
+/// mount, and when.
+struct Stop {
+    owner: usize,
+    at: Vec3,
+    way: Vec3,
+    half: f32,
+    by: usize,
+    mount: usize,
+    born: f32,
+}
+
+/// So many of them at once are enough of a barrage.
+const STOPS: usize = 14;
 
 /// A shot that only just missed the player: where it went by, on its way, and when.
 struct Whip {
@@ -290,6 +309,7 @@ pub struct Combat {
     needles: Vec<Needle>,
     bolts: Vec<Bolt>,
     ripples: Vec<Ripple>,
+    stops: Vec<Stop>,
     whips: Vec<Whip>,
     flares: Vec<Burning>,
     particles: Vec<Particle>,
@@ -591,6 +611,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         combat.needles.clear();
         combat.bolts.clear();
         combat.ripples.clear();
+        combat.stops.clear();
         combat.whips.clear();
         combat.flares.clear();
     }
@@ -627,6 +648,22 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             EventKind::NearMiss { at, way, close } if event.mech == PLAYER => {
                 combat.whips.push(Whip { at: vec3(at), way: vec3(way), close: close.to_num(), born: now });
             }
+            EventKind::Fended { id, weapon, by, at, way } => {
+                let trail = combat.trails.iter().find(|trail| trail.id == id && trail.owner == by);
+                let (mount, might) = trail.map_or((Slot::RightHand.mount(), 1.0), |trail| (trail.mount, trail.might));
+                let half = match weapon {
+                    Weapon::Plasma => plasma::size(world, by, mount) * 1.6,
+                    Weapon::Crescent => 3.0,
+                    Weapon::Rail | Weapon::Rifle | Weapon::Shell | Weapon::Mortar | Weapon::Arc => 1.7,
+                    Weapon::Slug => 2.2,
+                    Weapon::Scatter | Weapon::Rotary | Weapon::Drone | Weapon::Quill | Weapon::Downpour => 0.6,
+                    _ => 1.4,
+                } * might.min(2.0);
+                let at = vec3(at) - vec3(world.unit(event.mech).position);
+                combat.stops.push(Stop { owner: event.mech, at, way: vec3(way), half, by, mount, born: now });
+                let most = combat.stops.len().saturating_sub(STOPS);
+                combat.stops.drain(..most);
+            }
             EventKind::Swallowed { at, .. } | EventKind::Stopped { at, .. } => {
                 let way = (vec3(at) - vec3(world.unit(event.mech).middle())).normalize_or(Vec3::NEG_Z);
                 combat.ripples.push(Ripple { owner: event.mech, way, born: now });
@@ -649,9 +686,10 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         let (slot, strand) = (Slot::MOUNTS[usize::from(beam.mount)], beam.strand);
         let same = |ray: &Ray| (ray.owner, ray.slot, ray.strand) == (owner, slot, strand);
         if let Some(ray) = combat.rays.iter_mut().find(|ray| same(ray) && now - ray.seen < CLOSES / 2.0) {
-            // From one wall to the next it jumps.
-            ray.before = if ray.to.distance(to) < 40.0 { ray.to } else { to };
-            (ray.to, ray.lands, ray.seen) = (to, beam.lands, now);
+            // From one wall to the next it jumps, and from a shield to what is behind that.
+            let same = ray.met.map(|met| met.ends) == beam.met.map(|met| met.ends);
+            ray.before = if same && ray.to.distance(to) < 40.0 { ray.to } else { to };
+            (ray.to, ray.lands, ray.met, ray.seen) = (to, beam.lands, beam.met, now);
         } else {
             let thin = world.mechs[owner].loadout.weapon(slot) == Weapon::Fan;
             let size = match world.mechs[owner].loadout.weapon(slot) {
@@ -671,6 +709,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
                 before: to,
                 to,
                 lands: beam.lands,
+                met: beam.met,
                 since: now,
                 seen: now,
             });
@@ -680,6 +719,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     combat.slugs.retain(|slug| now - slug.born < SLUG_AIR);
     combat.needles.retain(|needle| now - needle.born < needle.lasts());
     combat.bolts.retain(|bolt| now - bolt.born < BOLT);
+    combat.stops.retain(|stop| now - stop.born < stemmed::SHOT);
     combat.ripples.retain(|ripple| now - ripple.born < RIPPLE);
     combat.whips.retain(|whip| now - whip.born < WHIP);
     for flare in &world.flares {
@@ -931,6 +971,7 @@ fn react(
                 }
             }
             EventKind::Hit { .. } if finish.takes(event.mech) => {}
+            EventKind::Hit { weapon, at, .. } if !strikes::by_hand(weapon) && sim.world.has_a_shield_up(event.mech, at) => {}
             EventKind::Hit { id, weapon, at, by, .. } => {
                 let mount = combat.mount_of(id);
                 let colors = sides.of(by, mount);
@@ -1143,8 +1184,21 @@ fn burn_and_smoke(
             let at = muzzle(&sim.world, owner, Slot::MOUNTS[mount], shown.0[owner].position, &look, &guns);
             combat.flash(at, sides.of(owner, mount).hot * 0.25 + 0.3, 9.0e7, 0.05);
             // The detailed look has its own (strikes.rs).
-            if beam.lands && look.shown == Style::Plain && combat.dice() > 0.2 {
+            if beam.lands && beam.met.is_none() && look.shown == Style::Plain && combat.dice() > 0.2 {
                 combat.explode(vec3(beam.to), 0.7, sides.of(owner, mount).hot);
+            }
+            if let Some(met) = beam.met {
+                // Sparks fly off along the shield.
+                let hot = sides.of(owner, mount).hot;
+                let half: f32 = sim.world.swath_of(owner, mount).map_or(2.0, |half| half.to_num());
+                let (at, way) = (vec3(met.at), (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z));
+                for _ in 0..if half > 3.0 { 5 } else { 3 } {
+                    let away = combat.scatter();
+                    let away = (away - way * away.dot(way)).normalize_or(Vec3::Y) - way * (0.3 + 0.2 * combat.dice());
+                    let velocity = away * (70.0 + 35.0 * combat.dice());
+                    let life = 0.45 + 0.2 * combat.dice();
+                    combat.add(spark(at - way + away * half.min(6.0) * 0.4, velocity, life, 0.3, hot * 0.8 + 1.5));
+                }
             }
         }
         // One light for each side's flares, in the middle of them.
@@ -1806,7 +1860,24 @@ pub(crate) fn draw(
             glow.spot(bolt.to, 5.0 * strong, view, Vec4::splat(6.0) * strong);
         }
     }
+    for stop in combat.stops.iter().filter(|stop| stop.owner < shown.0.len()) {
+        let contact = Contact {
+            at: shown.0[stop.owner].position + stop.at,
+            way: stop.way,
+            half: stop.half,
+            wide: 9.0,
+            hot: sides.of(stop.by, stop.mount).hot,
+            shield: shield_light(&sim.world, &sides, stop.owner),
+            left: 1.0,
+            mine: stop.owner == PLAYER,
+        };
+        stemmed::burst(&contact, (now - stop.born).max(0.0), view, &mut glow);
+    }
     for ray in combat.rays.iter().filter(|ray| ray.owner < sim.world.mechs.len()) {
+        if let Some((met, contact)) = stemmed_by(ray, &sim.world, &sides, 1.0 - fixed.overstep_fraction(), now) {
+            stemmed::splash(&contact, now, view, &mut glow);
+            passing.beam(contact.at - contact.way * 3.0, contact.at, view.translation, contact.hot, met * set.blast_light);
+        }
         let from = muzzle(&sim.world, ray.owner, ray.slot, shown.0[ray.owner].position, &look, &guns);
         let draws = if ray.thin { draw_strand } else { draw_ray };
         let hot = sides.of(ray.owner, ray.slot.mount()).hot;
@@ -1826,7 +1897,13 @@ pub(crate) fn draw(
                 half,
                 from,
                 to,
-                lands: ray.lands,
+                // What a shield does with it is drawn below.
+                lands: ray.lands && ray.met.is_none_or(|met| !met.ends),
+                parts: ray.met.filter(|met| !met.ends).map(|met| {
+                    let way = (to - from).normalize_or(Vec3::NEG_Z);
+                    let gap = shown.0[usize::from(met.whose)].position + Vec3::Y * 10.0 - from;
+                    Parts { along: (vec3(met.at) - from).dot(way), off: gap - way * gap.dot(way), half: met.half.to_num() }
+                }),
                 age: now - ray.since,
                 left,
                 floor: ground_under(&sim, from),
@@ -2149,7 +2226,7 @@ fn draw_strand(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &T
         glow.spot(from, 7.0, view, hot.extend(1.0) * left);
         glow.spot(from, 3.0, view, Vec4::splat(6.0) * left);
     }
-    if ray.lands {
+    if ray.lands && ray.met.is_none() {
         glow.spot(to, 5.5, view, (hot * 0.7 + 0.6).extend(1.0) * left);
     }
 }
@@ -2184,6 +2261,33 @@ fn draw_flare(burning: &Burning, heat: f32, now: f32, view: &Transform, glow: &m
     glow.spot(head, 13.0 * flicker, view, hot * 0.14);
     glow.spot(head, 4.2 * flicker, view, hot * 0.9);
     glow.spot(head, 1.7, view, Vec4::splat(9.0) * heat);
+}
+
+/// What the shield of this mech glows with.
+fn shield_light(world: &World, sides: &Sides, index: usize) -> Vec3 {
+    let hand = world.mechs.get(index).and_then(|mech| mech.guard().or(mech.ward()));
+    sides.of(index, hand.unwrap_or(Slot::LeftHand).mount()).hot
+}
+
+/// Where a shield is in the way of a beam, and how strong the light there is.
+fn stemmed_by(ray: &Ray, world: &World, sides: &Sides, behind: f32, now: f32) -> Option<(f32, Contact)> {
+    let met = ray.met?;
+    let whose = usize::from(met.whose);
+    let at = if met.ends { ray.to.lerp(ray.before, behind) } else { vec3(met.at) };
+    let from = vec3(world.mechs[ray.owner].muzzle(ray.slot));
+    let left = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
+    let half = ray.river.map_or(if ray.thin { 0.5 } else { 1.5 * ray.size }, |(_, half)| half);
+    let contact = Contact {
+        at,
+        way: (at - from).normalize_or(Vec3::NEG_Z),
+        half,
+        wide: met.half.to_num(),
+        hot: sides.of(ray.owner, ray.slot.mount()).hot,
+        shield: shield_light(world, sides, whose),
+        left,
+        mine: whose == PLAYER,
+    };
+    Some((if ray.thin { 4.0e6 } else { 3.0e7 * half.min(6.0).sqrt() } * left, contact))
 }
 
 /// A beam: a white middle in a color, with waves running along it and two threads wound round it.
@@ -2230,7 +2334,7 @@ fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Tran
     let flicker = 1.0 + 0.12 * (now * 190.0).sin();
     glow.spot(from, 9.0 * halo * flicker, view, hot.extend(1.0) * left);
     glow.spot(from, 4.6 * halo, view, white.extend(1.0) * left);
-    if ray.lands {
+    if ray.lands && ray.met.is_none() {
         glow.spot(to, 17.0 * wide * flicker, view, (hot * 0.5).extend(1.0) * left);
         glow.spot(to, 7.0 * wide * flicker, view, (white * 0.8).extend(1.0) * left);
     }

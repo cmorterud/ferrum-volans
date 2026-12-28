@@ -231,6 +231,23 @@ fn a_row_gets_up_together() {
 }
 
 #[test]
+fn whoever_takes_all_of_marrows_armor_at_once_has_won_too() {
+    let mut world = freefall(Loadout::default(), Level::Normal);
+    let mut pilot = Pilot::new(3);
+    let last = world.mission.as_ref().unwrap().kind.goals().len() - 1;
+    while world.mission.as_ref().unwrap().goal < last || !world.mechs[1].alive() {
+        let input = pilot.think(&world);
+        world.mechs[0].armor = world.tuning_of(0).armor_max;
+        world.step(&[input, Input::default()]);
+        assert!(world.tick < 60 * 300);
+    }
+    world.beat_rival(1);
+    wait(&mut world, 2, Input::default(), |_| {});
+    assert_eq!(outcome(&world), Some(Outcome::Won));
+    assert_eq!(world.rival(1).unwrap().beaten, 1);
+}
+
+#[test]
 fn the_carrier_goes_whatever_happens_and_comes_down_behind_the_wall() {
     let mut world = freefall(Loadout::default(), Level::Normal);
     let still = Input::default();

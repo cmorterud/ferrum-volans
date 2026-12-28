@@ -582,6 +582,9 @@ impl World {
 
     /// The rival has seen enough and goes, as an ace does who was beaten.
     pub(crate) fn see_the_rival_off(&mut self) {
+        if self.is_leaving(1) {
+            return;
+        }
         if let Some(away) = self.beat(1) {
             let mech = &mut self.mechs[1];
             mech.down_ticks = away;

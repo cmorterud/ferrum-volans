@@ -11,10 +11,14 @@
 //!
 //! Each side begins with some strength, and every loss costs it some. What is destroyed comes back in waves,
 //! from above or in space from behind, until one side has no strength left and has lost.
+//!
+//! What sets the kinds of light mechs apart, and the moment in which each is easy to beat, is in kinds.rs.
+
+mod kinds;
 
 use crate::arena::{Arena, Solid};
 use crate::body;
-use crate::combat::{Weapon, degrees, lead};
+use crate::combat::{degrees, lead};
 use crate::cover::{somebody_near, wide_of};
 use crate::gale;
 use crate::lanes::Ride;
@@ -26,16 +30,29 @@ use crate::mech::{Mech, Mount, forward};
 use crate::props::{Ground, PropState};
 use crate::space;
 use crate::tuning::Tuning;
-use crate::units::{Size, Unit};
+use crate::units::Unit;
 use crate::world::{Checksum, Event, EventKind, World};
+use kinds::{Knack, Wrecked};
 
-/// The one weapon a light mech has.
+/// What a light mech is, by the one weapon it has. New ones go last.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum TroopKind {
     /// A lance: a long glow, and then a slow, heavy bolt. It fights from nearer.
     Lancer,
     /// A few rockets that home, from further back.
     Rocketeer,
+    /// A machine gun with a drum on its back: a long stream that swings slowly after its target, and then a rest.
+    /// The drum blows up with it.
+    Drummer,
+    /// Two large beam guns on its shoulders. It stands still while they glow, and one hit then blows it up.
+    Stoker,
+    /// A machine gun that is always in the air: it circles, and then comes down in a straight line to shoot.
+    /// Its wreck goes on down and bursts.
+    Skate,
+    /// A beam gun, for open space. It darts from side to side, and only stands still to aim.
+    Garfish,
+    /// A beam gun that is much stronger, for open space. It is slow, turns slowly, and has its tanks on its back.
+    Grouper,
 }
 
 /// A light mech.
@@ -52,6 +69,8 @@ pub struct Troop {
     pub armor: Fp,
     /// Destroyed, with this many ticks until it comes back. 0 is alive.
     pub down_ticks: u16,
+    /// Parked, with this many ticks until it is on its feet. Only a mission has any like that.
+    asleep: u16,
     pub gun: Mount,
     /// Whom it is after, by [`World::unit`].
     pub target: Option<u8>,
@@ -62,6 +81,8 @@ pub struct Troop {
     /// The way it goes to get there, round what is in between. Zero is standing still, and on the ground
     /// it is level.
     heading: Vec3Fp,
+    /// What only some kinds need.
+    knack: Knack,
 }
 
 /// Light mechs that act together.
@@ -88,9 +109,9 @@ pub struct Battle {
     pub(crate) first_side: usize,
     /// Where each full mech comes back.
     pub(crate) starts: Vec<(Vec3Fp, u16)>,
-    /// The game's numbers with those of the light mechs' weapons in place of the full mechs'.
-    /// Worked out again at the start of every step.
-    pub(crate) arms: Tuning,
+    /// The game's numbers with those of the light mechs' weapons in place of the full mechs', for each of
+    /// [`TroopKind::ALL`]. Worked out again at the start of every step.
+    arms: Vec<Tuning>,
     /// Every [`SQUAD`] light mechs in a row are one.
     squads: Vec<Squad>,
     /// Ticks until the next light mech may open fire on each unit.
@@ -112,6 +133,8 @@ const DROP: Fp = fp_int(220);
 const DROP_SPEED: Fp = fp_int(75);
 /// How far over or under its start or its post one of a row is, in open space.
 const FLOORS: [i32; 5] = [0, 30, -26, 52, -48];
+/// And how high over the ground the middle one of those is, for what flies over it.
+const OVER_GROUND: Fp = fp_int(70);
 /// How fast a wave comes flying in there.
 const COMES_IN: Fp = fp_int(110);
 /// How much further off they stand from a rocket than from a mech.
@@ -119,62 +142,56 @@ const ROCKET: Fp = fp_int(170);
 /// How far ahead a light mech looks for something in its way.
 const FEELER: Fp = fp_int(28);
 
-impl TroopKind {
-    fn weapon(self) -> Weapon {
-        match self {
-            Self::Lancer => Weapon::Cannon,
-            Self::Rocketeer => Weapon::Missile,
-        }
-    }
-
-    /// How far from its target it likes to stand.
-    fn range(self, tuning: &Tuning) -> Fp {
-        match self {
-            Self::Lancer => tuning.troop_range,
-            Self::Rocketeer => tuning.troop_range * 3 / 2,
-        }
-    }
-}
-
-/// The game's numbers as a light mech's weapon has them.
-fn arms(game: &Tuning) -> Tuning {
-    Tuning {
-        cannon_damage: game.lance_damage,
-        cannon_speed: game.lance_speed,
-        cannon_windup: game.lance_windup,
-        cannon_impact: game.lance_impact,
-        cannon_push: game.lance_push,
-        missile_count: game.rocket_count,
-        missile_damage: game.rocket_damage,
-        missile_speed: game.rocket_speed,
-        missile_impact: game.rocket_impact,
-        missile_gap: Fp::lit("0.1"),
-        ..*game
-    }
-}
+/// Parked, and nobody has woken it yet.
+const SLEEPS: u16 = u16::MAX;
 
 impl Troop {
     pub fn alive(&self) -> bool {
         self.down_ticks == 0
     }
 
-    pub(crate) fn unit(&self) -> Unit {
-        Unit { position: self.position, velocity: self.velocity, side: self.side, size: Size::TROOP, alive: self.alive() }
+    /// Parks it there until it is woken.
+    pub(crate) fn park(&mut self, at: Vec3Fp, yaw: u16) {
+        (self.position, self.post, self.yaw, self.asleep) = (at, at, yaw, SLEEPS);
     }
 
-    /// Whether its lance glows for this unit, and isn't meant to miss.
-    pub(crate) fn aims_lance_at(&self, unit: usize) -> bool {
-        let glows = self.alive() && self.kind == TroopKind::Lancer && self.gun.windup > 0;
+    /// Whether it is parked and nobody has woken it.
+    pub fn sleeps(&self) -> bool {
+        self.asleep == SLEEPS
+    }
+
+    /// How many ticks it still takes to get up. 0 is on its feet.
+    pub fn rises_in(&self) -> u16 {
+        self.asleep
+    }
+
+    pub(crate) fn wake(&mut self, takes: u16) {
+        self.asleep = self.asleep.min(takes);
+    }
+
+    pub(crate) fn unit(&self) -> Unit {
+        Unit { position: self.position, velocity: self.velocity, side: self.side, size: self.kind.size(), alive: self.alive() }
+    }
+
+    /// Whether its gun glows for this unit, and isn't meant to miss.
+    pub(crate) fn aims_bolt_at(&self, unit: usize) -> bool {
+        let glows = self.alive() && self.kind.fires_bolts() && self.gun.windup > 0;
         glows && !self.misses && self.target.map(usize::from) == Some(unit)
     }
 
-    /// Where its shots leave it: the lance's end, or the rack on its back.
+    /// Where its next shot leaves it: the end of its gun, or the rack on its back.
     pub fn muzzle(&self) -> Vec3Fp {
         let ahead = forward(self.yaw);
         let right = Vec2Fp::new(-ahead.z, ahead.x);
         let (side, up, front) = match self.kind {
             TroopKind::Lancer => (Fp::lit("2.4"), Fp::lit("6.4"), fp_int(6)),
             TroopKind::Rocketeer => (Fp::ZERO, Fp::lit("11.5"), Fp::NEG_ONE),
+            TroopKind::Drummer => (Fp::lit("1.5"), fp_int(7), fp_int(6)),
+            // First the right one and then the left.
+            TroopKind::Stoker => (if self.gun.left == 1 { fp_int(-3) } else { fp_int(3) }, Fp::lit("12.8"), fp_int(6)),
+            TroopKind::Skate => (Fp::lit("0.5"), fp_int(6), fp_int(6)),
+            TroopKind::Garfish => (Fp::lit("1.8"), Fp::lit("8.6"), fp_int(11)),
+            TroopKind::Grouper => (Fp::lit("1.1"), Fp::lit("8.4"), fp_int(10)),
         };
         self.position + Vec3Fp::up(up).with_flat(right.scaled(side) + ahead.scaled(front))
     }
@@ -189,7 +206,8 @@ impl Troop {
         let sunk = self.position.y < 0 || self.velocity.y > 0 && self.position.y < OVER;
         let rises = ground.arena.floor < 0 && sunk && !follows;
         self.grounded &= !rises;
-        let flat = self.velocity.flat().approach(self.heading.flat().scaled(tuning.troop_speed), per_tick(tuning.troop_accel));
+        let flat =
+            self.velocity.flat().approach(self.heading.flat().scaled(self.kind.speed(tuning)), per_tick(tuning.troop_accel));
         self.velocity = self.velocity.with_flat(flat);
         if rises {
             self.velocity.y = approach(self.velocity.y, RISE, per_tick(tuning.gravity));
@@ -203,11 +221,10 @@ impl Troop {
         contact.landed
     }
 
-    /// Goes one tick along its heading through open space. It never stands on anything there.
+    /// Goes one tick along its heading through the air or open space. It never stands on anything there.
     fn fly(&mut self, tuning: &Tuning, ground: &mut Ground) {
-        let wants = self.heading.scaled(tuning.space_troop_speed);
-        // A little slower to turn than on its feet.
-        self.velocity = space::toward(self.velocity, wants, per_tick(tuning.troop_accel * 2 / 3));
+        let wants = self.heading.scaled(self.flying_speed(tuning));
+        self.velocity = space::toward(self.velocity, wants, per_tick(self.kind.flying_accel(tuning)));
         body::advance(ground, &mut self.position, &mut self.velocity, false, tuning.step_height);
         ground.arena.keep_clear(ground.size, &mut self.position, &mut self.velocity);
         self.grounded = false;
@@ -300,11 +317,13 @@ impl World {
                 grounded: arena_is_solid,
                 armor: tuning.troop_armor,
                 down_ticks: 0,
+                asleep: 0,
                 gun: Mount::default(),
                 target: None,
                 misses: false,
                 post: at,
                 heading: Vec3Fp::ZERO,
+                knack: Knack::default(),
             }));
         }
         let crowd = world.mechs.len() + troops.len();
@@ -316,7 +335,7 @@ impl World {
             winner: None,
             first_side: sides[0].len(),
             starts,
-            arms: arms(&tuning),
+            arms: TroopKind::ALL.map(|kind| kind.arms(&tuning)).into(),
             squads: (0..light.div_ceil(SQUAD) * 2)
                 .map(|index| Squad { way: if index % 2 == 0 { 1 } else { -1 }, ..Squad::default() })
                 .collect(),
@@ -335,25 +354,33 @@ impl World {
         let Some(mut battle) = self.battle.take() else {
             return;
         };
-        battle.arms = arms(&self.tuning);
+        battle.arms.clear();
+        battle.arms.extend(TroopKind::ALL.map(|kind| kind.arms(&self.tuning)));
         battle.hush.iter_mut().for_each(|wait| *wait = wait.saturating_sub(1));
         let first = self.mechs.len();
         let plans = (0..battle.squads.len()).filter(|squad| (self.tick + *squad as u32 * 7).is_multiple_of(PLAN));
         let flies = self.light_ones_fly();
         let fixed = first + battle.troops.len();
         plans.for_each(|squad| battle.plan(squad, first, &units, &self.tuning, flies, fixed));
-        let mut smashed = Vec::new();
+        let (mut smashed, mut wrecked) = (Vec::new(), Vec::new());
         for index in 0..battle.troops.len() {
             let me = first + index;
             if !battle.troops[index].alive() {
+                wrecked.extend(battle.troops[index].wreck(self, &units, me));
                 battle.come_back(index, self);
+                continue;
+            }
+            if battle.troops[index].asleep > 0 {
+                let troop = &mut battle.troops[index];
+                troop.asleep -= u16::from(!troop.sleeps());
                 continue;
             }
             if self.arrives(me) {
                 continue;
             }
             battle.make_way(index, first, &units);
-            if (self.tick + index as u32).is_multiple_of(LOOK) {
+            let flies = flies || battle.troops[index].kind.flies();
+            if !battle.goes_its_own_way(index, self, &units) && (self.tick + index as u32).is_multiple_of(LOOK) {
                 battle.look_ahead(index, self);
             }
             let troop = &mut battle.troops[index];
@@ -363,7 +390,7 @@ impl World {
                 surge.hop(self.tick, at, velocity, grounded);
             }
             let ride = Ride::begin(&self.arena.lanes, troop.position, &mut troop.velocity);
-            let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::TROOP);
+            let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, troop.kind.size());
             if let Some(breach) = &self.arena.breach {
                 let (at, velocity) = (&mut troop.position, &mut troop.velocity);
                 breach.drag(self.tick, at, velocity, troop.grounded, &mut ground, self.tuning.step_height);
@@ -392,6 +419,7 @@ impl World {
         for (prop, way, by) in smashed {
             self.break_prop(prop, way, by);
         }
+        wrecked.into_iter().for_each(|wrecked: Wrecked| self.wreck_bursts(&wrecked));
     }
 
     /// A full mech that is fast enough goes straight through enemy light ones.
@@ -423,7 +451,7 @@ impl World {
     pub(crate) fn hurt_troop(&mut self, victim: usize, by: usize, damage: Fp, push: Vec2Fp) {
         /// It weighs that much less than a full mech.
         const LIGHTER: Fp = Fp::lit("1.6");
-        let (tick, first) = (self.tick, self.mechs.len());
+        let (tick, first, tuning) = (self.tick, self.mechs.len(), self.tuning);
         let Some(battle) = &mut self.battle else {
             return;
         };
@@ -431,13 +459,14 @@ impl World {
         if !troop.alive() {
             return;
         }
-        troop.armor = (troop.armor - damage).max(Fp::ZERO);
+        troop.armor = (troop.armor - troop.takes(damage, push, &tuning)).max(Fp::ZERO);
         troop.velocity = troop.velocity.with_flat(troop.velocity.flat() + push.scaled(LIGHTER));
         if troop.armor > 0 {
             return;
         }
         // Not the very next wave if that is about to come.
         troop.down_ticks = (WAVE - tick % WAVE + if tick % WAVE > WAVE * 2 / 3 { WAVE } else { 0 }) as u16;
+        troop.falls(by, &tuning);
         troop.gun = Mount::default();
         troop.target = None;
         self.count_kill(victim, by);
@@ -504,16 +533,19 @@ impl Battle {
         let (file, rank) = ((place % 9) as i32 - 4, (place / 9) as i32);
         let at = start.flat() + right.scaled(fp_int(file * 26)) - ahead.scaled(fp_int(40 + rank * 26));
         let troop = &mut self.troops[index];
+        let flies = world.light_ones_fly() || troop.kind.flies();
         troop.position = Vec3Fp::up(start.y + DROP).with_flat(at);
         troop.velocity = Vec3Fp::up(-DROP_SPEED);
-        if world.light_ones_fly() {
+        if flies {
             // Out of the dark behind its side, and not from above.
-            troop.position.y = start.y + fp_int(FLOORS[place % FLOORS.len()]);
+            let over = if world.light_ones_fly() { Fp::ZERO } else { OVER_GROUND };
+            troop.position.y = start.y + over + fp_int(FLOORS[place % FLOORS.len()]);
             troop.velocity = Vec3Fp::ZERO.with_flat(ahead.scaled(COMES_IN));
         }
-        if world.mission.is_some() {
+        // Those of a drop come down in shells of their own.
+        if world.mission.is_some() && world.drop().is_none() {
             // From much further off than in a battle, down to not quite as high.
-            if !world.light_ones_fly() {
+            if !flies {
                 troop.position.y = start.y + DROP / 2;
             }
             if let Some(from) = world.come_flying(first + index, troop.position, yaw, troop.velocity) {
@@ -521,10 +553,12 @@ impl Battle {
             }
         }
         troop.grounded = false;
+        troop.asleep = 0;
         troop.yaw = yaw;
-        troop.armor = world.tuning.troop_armor;
+        troop.armor = troop.kind.armor(&world.tuning);
         troop.post = troop.position;
         troop.heading = Vec3Fp::ZERO;
+        troop.knack = Knack::default();
         world.events.push(Event { mech: first + index, kind: EventKind::Respawned });
     }
 
@@ -607,8 +641,9 @@ impl Battle {
             let far = troop.kind.range(tuning) + if target >= fixed { ROCKET } else { Fp::ZERO };
             let out = turned(back, degrees(fp_int(round)) as u16).scaled(far);
             troop.target = Some(target as u8);
-            let up = if in_space { FLOORS[(place + squad) % FLOORS.len()] + shift / 2 } else { 0 };
-            troop.post = units[target].position + Vec3Fp::up(fp_int(up)).with_flat(out);
+            let up = if in_space || troop.kind.flies() { FLOORS[(place + squad) % FLOORS.len()] + shift / 2 } else { 0 };
+            let over = if troop.kind.flies() && !in_space { OVER_GROUND } else { Fp::ZERO };
+            troop.post = units[target].position + Vec3Fp::up(over + fp_int(up)).with_flat(out);
         }
     }
 
@@ -649,7 +684,7 @@ impl Battle {
         let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
         let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
-        if world.light_ones_fly() {
+        if world.light_ones_fly() || troop.kind.flies() {
             let there = (goal - troop.position).length() < THERE * 2;
             let next = world.arena.way_round(middle, goal);
             let way = world.arena.feel_ahead(&world.props, middle, next, FEELER * 3 / 2, index);
@@ -696,9 +731,10 @@ impl Battle {
             None if troop.heading.flat() != Vec2Fp::ZERO => yaw_of(troop.heading.flat()),
             None => troop.yaw,
         };
-        troop.yaw = turn_toward(troop.yaw, want, turn_per_tick(tuning.troop_turn));
+        troop.yaw = turn_toward(troop.yaw, want, turn_per_tick(troop.kind.turn(&tuning)));
         let Some(target) = target else {
             (troop.gun.windup, troop.gun.left) = (0, 0);
+            troop.knack = Knack::default();
             return;
         };
 
@@ -706,19 +742,25 @@ impl Battle {
         if gun.windup > 0 {
             gun.windup -= 1;
             if gun.windup == 0 {
-                gun.left = if troop.kind == TroopKind::Rocketeer { tuning.rocket_count.to_num() } else { 1 };
-                gun.next = 0;
+                (gun.left, gun.next) = (troop.kind.rounds(&tuning), 0);
             }
+            self.takes_aim(index, world, &units[target]);
         }
+        let troop = &mut self.troops[index];
         if troop.gun.left > 0 {
+            if troop.kind.streams() {
+                self.swings(index, world, &units[target]);
+            }
+            let troop = &mut self.troops[index];
             if troop.gun.next == 0 {
                 self.fire(index, world, target, units);
             }
             return;
         }
         let faces = i32::from(want.wrapping_sub(troop.yaw) as i16).abs() < FACING;
-        let ready = troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || world.light_ones_fly());
-        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 {
+        let ready =
+            troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || troop.kind.flies() || world.light_ones_fly());
+        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 || world.light_falls().is_some() {
             return;
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());
@@ -731,7 +773,8 @@ impl Battle {
             return;
         }
         // A lance has to point at them.
-        if troop.kind == TroopKind::Lancer && !world.arena.space.is_some() && world.too_steep_for_light_ones(to - from) {
+        let stiff = troop.kind != TroopKind::Rocketeer && !troop.kind.flies() && !world.arena.space.is_some();
+        if stiff && world.too_steep_for_light_ones(to - from) {
             troop.gun.wait = 20;
             return;
         }
@@ -741,17 +784,24 @@ impl Battle {
             troop.gun.wait = 20;
             return;
         }
+        if self.enough_at_it(index, target, &tuning) || !self.is_in_place(index, &units[target], &tuning) {
+            self.troops[index].gun.wait = 20;
+            return;
+        }
         // Up to a third more, so that they don't fall into step.
-        let reload = tuning.troop_reload + mul(tuning.troop_reload, Fp::from_bits(i32::from(roll(&mut self.dice)))) / 3;
+        let troop = &mut self.troops[index];
+        let reload = troop.kind.reload(&tuning);
+        let reload = reload + mul(reload, Fp::from_bits(i32::from(roll(&mut self.dice)))) / 3;
         troop.gun.wait = ticks(reload).max(1);
-        troop.gun.windup = ticks(self.arms.cannon_windup).max(1);
+        troop.gun.windup = ticks(troop.kind.windup(&tuning)).max(1);
         troop.misses = spares;
         if !spares {
             world.take_aim(target);
         }
         // They take turns at a full mech, and care less among themselves.
-        self.hush[target] = if world.is_mech(target) { world.turn_of_light_ones(target) } else { ticks(tuning.troop_gap / 3) };
-        if troop.kind == TroopKind::Lancer {
+        let turn = if world.is_mech(target) { world.turn_of_light_ones(target) } else { ticks(tuning.troop_gap / 3) };
+        self.hush[target] = turn * troop.kind.turns();
+        if troop.kind != TroopKind::Rocketeer {
             world.events.push(Event { mech: me, kind: EventKind::CannonWindup });
         }
     }
@@ -765,11 +815,12 @@ impl Battle {
         let middle = troop.unit().middle();
         let from = if world.arena.first_touch_nearby(&world.props, middle, from - middle).is_some() { middle } else { from };
         let mut off = || Fp::from_bits(i32::from(roll(&mut self.dice)) * 2 - 65_536);
-        let wide = mul(world.tuning.troop_spread, Fp::lit("0.01745"));
+        let wide = mul(troop.kind.spread(&world.tuning), Fp::lit("0.01745"));
         let miss = Vec3Fp::new(off(), off() / 2, off()).scaled(wide);
+        let arms = &self.arms[troop.kind as usize];
         match troop.kind {
-            TroopKind::Lancer => {
-                let speed = self.arms.cannon_speed;
+            TroopKind::Lancer | TroopKind::Garfish => {
+                let speed = arms.cannon_speed;
                 let point = lead(from, &units[target], speed);
                 let point = if troop.misses {
                     wide_of(&units[target], point, from, &mut self.dice)
@@ -780,7 +831,7 @@ impl Battle {
                 world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(speed));
             }
             TroopKind::Rocketeer => {
-                troop.gun.next = ticks(self.arms.missile_gap).max(1);
+                troop.gun.next = ticks(arms.missile_gap).max(1);
                 let ahead = forward(troop.yaw);
                 let side = Vec2Fp::new(-ahead.z, ahead.x).scaled(if troop.gun.left.is_multiple_of(2) {
                     Fp::lit("0.35")
@@ -792,6 +843,16 @@ impl Battle {
                 let target = if troop.misses { somebody_near(units, target).unwrap_or(target) } else { target };
                 world.projectiles.last_mut().expect("just launched").target = Some(target as u8);
             }
+            TroopKind::Drummer | TroopKind::Skate => {
+                troop.gun.next = ticks(arms.rotary_gap).max(1);
+                let way = (troop.knack.sight + miss).normalized();
+                world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(arms.rotary_speed));
+            }
+            // Side by side if there are two, so that they are as wide as they look.
+            TroopKind::Stoker | TroopKind::Grouper => {
+                let way = (troop.knack.sight - troop.eye()).normalized();
+                world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(arms.plasma_speed));
+            }
         }
     }
 
@@ -801,8 +862,26 @@ impl Battle {
         // The arms follow from the tuning, and the sides and starts never change.
         let Self { troops, strength, full_strength, winner, first_side: _, starts: _, arms: _, squads, hush, dice } = self;
         for troop in troops {
-            let Troop { side, kind, position, velocity, yaw, grounded, armor, down_ticks, gun, target, misses, post, heading } =
-                troop;
+            let Troop {
+                side,
+                kind,
+                position,
+                velocity,
+                yaw,
+                grounded,
+                armor,
+                down_ticks,
+                asleep,
+                gun,
+                target,
+                misses,
+                post,
+                heading,
+                knack,
+            } = troop;
+            if *asleep > 0 {
+                sum.add(i64::from(*asleep));
+            }
             let Mount { wait, windup, left, next } = gun;
             for value in [yaw, down_ticks, wait, windup, left, next] {
                 sum.add(i64::from(*value));
@@ -816,6 +895,7 @@ impl Battle {
             for place in [position, velocity, post, heading] {
                 sum.vec3(*place);
             }
+            knack.add_to(sum);
         }
         for Squad { target, shift, way } in squads {
             sum.add(target.map_or(-1, i64::from));

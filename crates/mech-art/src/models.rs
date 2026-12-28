@@ -47,6 +47,8 @@ pub struct Models {
     blade: Handle<Gltf>,
     /// What can be fixed to any of these for its looks.
     bolt_ons: Handle<Gltf>,
+    /// The light mechs of a battle, which are no kit's parts: the Rocketeer, the others that walk, and those that fly.
+    light: [Handle<Gltf>; 3],
     /// Those of [`kit::APART`] that somebody has asked for.
     apart: [Option<Handle<Gltf>>; kit::APART.len()],
     colony: Handle<Gltf>,
@@ -184,7 +186,8 @@ impl Models {
 
     /// Goes to another place: lets go of what only the last one needed.
     pub fn go_to(&mut self, own: Own) {
-        for last in &self.place {
+        // Two places can be built from the same file. What was made of that can't be made of it a second time.
+        for last in self.place.iter().filter(|last| !own.models.contains(last)) {
             self.prepared.retain(|file| *file != last.id());
             self.built.retain(|_, (file, _)| *file != last.id());
         }
@@ -208,6 +211,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         apart: default(),
         blade: assets.load(format!("{ROOT}/models/blade.glb")),
         bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
+        light: ["light", "land", "flyers"].map(|file| assets.load(format!("{ROOT}/models/{file}.glb"))),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
@@ -255,8 +259,8 @@ pub fn prepare(
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let files =
-            models.of_mechs().chain([&models.bolt_ons, &models.colony, &models.arena, &models.props]).chain(&models.place);
+        let shared = [&models.bolt_ons, &models.colony, &models.arena, &models.props];
+        let files = models.of_mechs().chain(&models.light).chain(shared).chain(&models.place);
         let ids: Vec<_> = files.map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
         if files.iter().any(Option::is_none) || textures.iter().any(|h| images.get(h).is_none()) || !sky.finish(&mut images) {
@@ -283,7 +287,7 @@ pub fn prepare(
         let mut work = Vec::new();
         for (id, file) in ids.iter().zip(files.into_iter().flatten()) {
             let known = names(file);
-            let mech = models.of_mechs().chain([&models.bolt_ons]).any(|mech| mech.id() == *id);
+            let mech = models.of_mechs().chain([&models.bolt_ons]).chain(&models.light).any(|mech| mech.id() == *id);
             let pivots = if mech { pivots(file, &nodes) } else { HashMap::default() };
             for thing in &file.meshes {
                 let Some(primitives) = gmeshes.get(thing).map(|mesh| &mesh.primitives) else { continue };
@@ -441,9 +445,9 @@ pub struct Workshop<'w> {
     pub meshes: ResMut<'w, Assets<Mesh>>,
     colony: ResMut<'w, Assets<ColonyMaterial>>,
     cloth: ResMut<'w, Assets<ClothMaterial>>,
-    battle: ResMut<'w, Assets<BattleMaterial>>,
+    pub(crate) battle: ResMut<'w, Assets<BattleMaterial>>,
     pub scars: ResMut<'w, Scars>,
-    shadows: ResMut<'w, Shapes>,
+    pub(crate) shadows: ResMut<'w, Shapes>,
 }
 
 impl Workshop<'_> {
@@ -628,6 +632,17 @@ impl Workshop<'_> {
         }
         commands.entity(owner).insert(mech);
         owner
+    }
+
+    /// The pieces of light mechs: the name of each, its mesh, and the name of its material.
+    pub(crate) fn light_pieces(&self) -> Vec<(String, Handle<Mesh>, String)> {
+        let files = self.models.light.iter().map(|file| self.gltfs.get(file).expect("loaded"));
+        let pieces = files.flat_map(|file| &file.named_nodes).filter_map(|(name, node)| {
+            let (_, made) = self.models.built.get(&self.nodes.get(node)?.mesh.as_ref()?.id())?;
+            let (mesh, slot) = made.first()?;
+            Some((name.to_string(), mesh.clone(), slot.clone()))
+        });
+        pieces.collect()
     }
 
     /// Works out all mechs that a fight may need, so that [`Workshop::mech`] only has to put them up then. That is most
@@ -1055,6 +1070,24 @@ impl Workshop<'_> {
             .clone()
     }
 
+    /// A paint of its own that looks the same now, for what is to change without the rest that has it. `whose` says whose it is.
+    pub fn own_paint(&mut self, slot: &str, whose: &str) -> Handle<ColonyMaterial> {
+        let name = format!("{slot} of {whose}");
+        if let Some(made) = self.models.paints.get(&name) {
+            return made.clone();
+        }
+        let paint = self.paint(slot);
+        let twin = self.colony.get(&paint).expect("a paint of ours").clone();
+        let made = self.colony.add(twin);
+        self.models.paints.insert(name, made.clone());
+        made
+    }
+
+    /// The light that a paint gives off.
+    pub fn shines(&self, paint: &Handle<ColonyMaterial>) -> LinearRgba {
+        self.colony.get(paint).map_or(LinearRgba::BLACK, |paint| paint.base.emissive)
+    }
+
     /// The same paint after a fire.
     pub fn scorched(&mut self, paint: &Handle<ColonyMaterial>) -> Handle<ColonyMaterial> {
         let name = format!("scorched {:?}", paint.id());
@@ -1068,6 +1101,14 @@ impl Workshop<'_> {
         let made = self.colony.add(material);
         self.models.paints.insert(name, made.clone());
         made
+    }
+
+    /// The same paint of a lamp or a window once there is no power. The day still shines on it.
+    pub fn unlit(&mut self, paint: &Handle<ColonyMaterial>) -> Handle<ColonyMaterial> {
+        let mut material = self.colony.get(paint).expect("a paint of ours").clone();
+        material.base.emissive = LinearRgba::rgb(0.02, 0.02, 0.022);
+        material.base.base_color = Color::linear_rgb(0.85, 0.9, 0.95);
+        self.colony.add(material)
     }
 
     /// The meshes and materials of something breakable, or of a scrap of it.

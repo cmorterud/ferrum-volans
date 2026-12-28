@@ -790,7 +790,7 @@ mod tests {
         let (mut pilot, mut goals) = (mech_sim::Pilot::new(seed), Vec::new());
         while sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_none()) {
             let mut inputs = vec![pilot.think(&sim.world)];
-            sim.stage.direct(&sim.world, true);
+            sim.stage.direct(&sim.world, None, true);
             sim.world.spared = sim.stage.now().is_some();
             if sim.watching().is_some() || sim.stage.has_hands_off() {
                 let still = |mech: &mech_sim::Mech| mech_sim::Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };

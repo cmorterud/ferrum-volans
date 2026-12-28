@@ -5,6 +5,7 @@
 
 pub(crate) mod bulkhead;
 pub mod candlemas;
+pub mod cantonment;
 pub(crate) mod cape;
 mod drift;
 mod drum;
@@ -14,6 +15,7 @@ mod glacier;
 pub(crate) mod gravamen;
 pub(crate) mod halyard;
 mod headlong;
+pub(crate) mod karman;
 pub(crate) mod outskirts;
 mod refinery;
 mod shipfall;
@@ -23,6 +25,7 @@ pub(crate) mod umbra;
 
 pub(crate) use bulkhead::bulkhead;
 pub(crate) use candlemas::candlemas;
+pub(crate) use cantonment::cantonment;
 pub(crate) use cape::cape;
 pub(crate) use drift::drift;
 pub(crate) use drum::drum;

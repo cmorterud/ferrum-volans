@@ -12,7 +12,7 @@ pub mod view;
 
 use crate::Options;
 use crate::bindings::{Act, Bindings, Key};
-use crate::campaign;
+use crate::campaign::{self, Campaign, MissionWon};
 use crate::controls::Controls;
 use crate::design::{Designs, GARAGE};
 use crate::editor::{self, Editor};
@@ -20,6 +20,7 @@ use crate::hands::{Hands, Held};
 use crate::lesson::Lesson;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
+use crate::mission;
 use crate::record::Record;
 use crate::sim::{Fight, Sim};
 use bevy::ecs::schedule::ScheduleConfigs;
@@ -27,7 +28,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Ace, Level, MissionKind, Place, Target};
+use mech_sim::{Ace, Level, Place, Target};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -45,7 +46,7 @@ pub enum Page {
     Title,
     /// Picks the place and whether an enemy is there.
     Deploy,
-    /// What a mission is, and the way into it.
+    /// The campaign: what each mission is, what was done of it, and the way into it.
     Mission,
     Settings,
     /// Which key does what in a fight.
@@ -54,6 +55,8 @@ pub enum Page {
     Pause,
     /// After a first flight.
     Flown,
+    /// After a mission or a hunt that was won.
+    Won,
     /// The place is being put up.
     Starting,
 }
@@ -63,8 +66,8 @@ pub enum Row {
     /// Learning the moves one at a time (`lesson.rs`).
     FirstFlight,
     Deploy,
-    Missions,
-    /// Which of the missions.
+    Campaign,
+    /// Which of the missions, or of the hunts.
     Mission,
     Hangar,
     Settings,
@@ -83,6 +86,8 @@ pub enum Row {
     SkipMove,
     Restart,
     Leave,
+    /// On to what comes next in the campaign.
+    Next,
     /// Against somebody who fights back, for whoever has just learned how to.
     FirstDuel,
     /// One of [`settings::ALL`].
@@ -126,8 +131,8 @@ impl Page {
     /// learning to fly comes first.
     pub fn rows(self, fight: Fight, flown: bool) -> &'static [Row] {
         match self {
-            Self::Title if flown => &[Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::FirstFlight, Row::Quit],
-            Self::Title => &[Row::FirstFlight, Row::Deploy, Row::Missions, Row::Hangar, Row::Settings, Row::Quit],
+            Self::Title if flown => &[Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::FirstFlight, Row::Quit],
+            Self::Title => &[Row::FirstFlight, Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
             Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
             Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
@@ -143,6 +148,7 @@ impl Page {
             Self::Pause if fight == Fight::Lesson => &[Row::Resume, Row::SkipMove, Row::Restart, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
             Self::Flown => &[Row::FirstDuel, Row::Restart, Row::Leave],
+            Self::Won => &[Row::Next, Row::Restart, Row::Hangar, Row::Leave],
             Self::Starting => &[],
         }
     }
@@ -170,6 +176,8 @@ enum Then {
     Hangar,
     /// Out of the fight and back to the title.
     Title,
+    /// Out of the fight and on to what comes next in the campaign.
+    Next,
     Quit,
 }
 
@@ -192,6 +200,8 @@ pub struct Menu {
     pub rival: Option<Ace>,
     /// What was picked on the other page, while a mission is.
     aside: Option<(Place, Fight)>,
+    /// What the page after a win is about.
+    won: Option<MissionWon>,
     /// Whether it is the first or the second key of a row that is in use, on the page with the keys.
     slot: usize,
     /// The next key that is pressed goes there, and does nothing else in this frame.
@@ -246,6 +256,7 @@ impl Default for Menu {
             target: Target::default(),
             rival: None,
             aside: None,
+            won: None,
             slot: 0,
             asking: false,
             busy: false,
@@ -339,6 +350,7 @@ impl Menu {
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
             Fight::Mission(kind) => Some(kind.ace()),
+            Fight::Hunt(ace) => Some(ace),
             Fight::Practice | Fight::Lesson => None,
             Fight::Roam => Some(record.next()),
         };
@@ -437,17 +449,27 @@ impl Menu {
         }
     }
 
-    /// A mission brings its own place, and the one that was picked is kept for later.
-    fn brief(&mut self, kind: MissionKind) {
+    /// A mission and a hunt bring their own place, and the one that was picked is kept for later.
+    fn brief(&mut self, fight: Fight) {
         self.aside = Some((self.place, self.fight));
-        (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
+        self.pick_mission(fight);
         self.turn_page(Page::Mission);
     }
 
-    fn pick_mission(&mut self, kind: MissionKind) {
-        if self.fight != Fight::Mission(kind) {
-            (self.place, self.fight, self.picked, self.there) = (kind.place(), Fight::Mission(kind), 0.0, 0);
+    fn pick_mission(&mut self, fight: Fight) {
+        if self.fight != fight {
+            let place = fight.place().unwrap_or(self.place);
+            (self.place, self.fight, self.picked, self.there) = (place, fight, 0.0, 0);
             self.cues.push(Sound::Nudge);
+        }
+    }
+
+    /// Into what is picked, unless it is a hunt that isn't open yet.
+    fn go(&mut self, campaign: &Campaign) {
+        if campaign.waits_for(self.fight).is_some() {
+            self.cues.push(Sound::Back);
+        } else {
+            self.darken(Then::Launch);
         }
     }
 
@@ -459,7 +481,8 @@ impl Menu {
 
     /// The place and the kind of fight for the next time, which a mission's never are.
     pub fn picked(&self) -> (Place, Fight) {
-        let own = (Place::ALL.contains(&self.place) && self.fight != Fight::Lesson).then_some((self.place, self.fight));
+        let lasts = self.fight.place().is_none() && self.fight != Fight::Lesson;
+        let own = lasts.then_some((self.place, self.fight));
         self.aside.or(own).unwrap_or_default()
     }
 
@@ -552,8 +575,8 @@ impl Menu {
                 }
             }
             Some(Row::Mission) => {
-                let now = if let Fight::Mission(kind) = self.fight { campaign::number(kind) } else { 0 };
-                let next = (now as i32 + steps).rem_euclid(MissionKind::ALL.len() as i32);
+                let now = campaign::number(self.fight).unwrap_or(0);
+                let next = (now as i32 + steps).rem_euclid(campaign::STOPS as i32);
                 self.pick_mission(campaign::numbered(next as usize));
             }
             // The three stand side by side.
@@ -622,7 +645,8 @@ impl Menu {
             Row::FirstFlight => self.first_flight(),
             Row::FirstDuel => self.first_duel(),
             Row::Deploy => self.turn_page(Page::Deploy),
-            Row::Missions => self.brief(knobs.campaign.next().unwrap_or(campaign::numbered(0))),
+            Row::Campaign => self.brief(knobs.campaign.next().unwrap_or(campaign::numbered(0))),
+            Row::Next => self.darken(Then::Next),
             Row::Settings => self.turn_page(Page::Settings),
             Row::Back => self.back(),
             Row::Hangar => self.darken(Then::Hangar),
@@ -635,7 +659,7 @@ impl Menu {
             }
             Row::Level => self.next_level(1),
             Row::Target => self.next_target(),
-            Row::Go => self.darken(Then::Launch),
+            Row::Go => self.go(&knobs.campaign),
             Row::Resume => self.darken(Then::Play),
             Row::SkipMove => {
                 knobs.sim.skip_move();
@@ -682,7 +706,7 @@ impl Menu {
                 self.cues.push(Sound::Back);
             }
             Some(Page::Pause) => self.darken(Then::Play),
-            Some(Page::Flown) => self.darken(Then::Title),
+            Some(Page::Flown | Page::Won) => self.darken(Then::Title),
             _ => {}
         }
     }
@@ -697,6 +721,7 @@ fn watch(
     loading: Res<Loading>,
     designs: Res<Designs>,
     record: Res<Record>,
+    campaign: Res<Campaign>,
     mut editor: ResMut<Editor>,
     mut controls: ResMut<Controls>,
     mut sim: ResMut<Sim>,
@@ -719,7 +744,11 @@ fn watch(
         // The view is somewhere else at once.
         (menu.veil, menu.opened) = (1.0, 0.0);
         if editor.bypass_change_detection().take_fight() {
-            menu.darken(if menu.home == Page::Title { Then::Launch } else { Then::Play });
+            if menu.home == Page::Title {
+                menu.go(&campaign);
+            } else {
+                menu.darken(Then::Play);
+            }
         }
     }
     if menu.then.is_some() {
@@ -728,18 +757,32 @@ fn watch(
     match menu.page {
         None if !controls.playing => {
             let flown = sim.lesson().is_some_and(Lesson::is_over);
-            menu.home = if flown { Page::Flown } else { Page::Pause };
+            // Not before there was time to see how it ended.
+            let seen = sim.world.mission.is_none() || mission::told(&sim);
+            menu.won = campaign.just_won().filter(|won| seen && won.fight == sim.fight()).cloned();
+            if menu.won.as_ref().is_some_and(|won| won.first) && campaign.is_over() {
+                menu.level = Level::Hard;
+            }
+            menu.home = match &menu.won {
+                _ if flown => Page::Flown,
+                Some(_) => Page::Won,
+                None => Page::Pause,
+            };
             menu.left_at = 0;
             menu.open(menu.home);
-            menu.cues.push(if flown { Sound::Go } else { Sound::Back });
+            menu.cues.push(if menu.home == Page::Pause { Sound::Back } else { Sound::Go });
         }
         // `controls` lets go of the mouse first.
         None if sim.lesson().is_some_and(Lesson::is_over) => controls.end = true,
+        // A mission says how it ended first.
+        None if sim.world.mission.is_none() && campaign.just_won().is_some_and(|won| won.fight == sim.fight()) => {
+            controls.end = true;
+        }
         None if hands.does(&bindings, Act::NextPlace) && sim.lesson().is_some() => {
             sim.skip_move();
             menu.cues.push(Sound::Nudge);
         }
-        None if hands.does(&bindings, Act::NextPlace) && sim.world.mission.is_none() => {
+        None if hands.does(&bindings, Act::NextPlace) && sim.fight().place().is_none() => {
             // On to the next that the same fight fits.
             let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
@@ -759,8 +802,8 @@ fn watch(
         Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings | Page::Keys)
             if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
         {
-            // The guns of a mission are a part of what there is to see.
-            let fight = if menu.page == Some(Page::Mission) { menu.fight } else { Fight::Roam };
+            // The guns of a mission are a part of what there is to see. Whoever is hunted is not.
+            let fight = if let Fight::Mission(_) = menu.fight { menu.fight } else { Fight::Roam };
             *sim = menu.begins(fight, &sim, &designs, &record);
         }
         _ => {}
@@ -772,6 +815,7 @@ fn pass(
     time: Res<Time<Real>>,
     designs: Res<Designs>,
     record: Res<Record>,
+    campaign: Res<Campaign>,
     mut menu: ResMut<Menu>,
     mut editor: ResMut<Editor>,
     mut sim: ResMut<Sim>,
@@ -819,13 +863,20 @@ fn pass(
             menu.play(&mut controls);
         }
         Then::Hangar => editor.bypass_change_detection().ask(),
-        Then::Title => {
+        Then::Title | Then::Next => {
             menu.place = sim.place();
             menu.put_back();
-            *sim = menu.begins(Fight::Roam, &sim, &designs, &record);
             controls.away = false;
             (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
             menu.open(Page::Title);
+            let fight = match (then, campaign.next().or(menu.won.as_ref().map(|won| won.fight))) {
+                (Then::Next, Some(next)) => {
+                    menu.brief(next);
+                    if let Fight::Mission(_) = next { next } else { Fight::Roam }
+                }
+                _ => Fight::Roam,
+            };
+            *sim = menu.begins(fight, &sim, &designs, &record);
         }
         Then::Quit => {
             exit.write(AppExit::Success);
@@ -964,8 +1015,9 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
         match menu.page {
             Some(Page::Title) => menu.turn_page(Page::Deploy),
-            Some(Page::Deploy | Page::Mission) => menu.darken(Then::Launch),
+            Some(Page::Deploy | Page::Mission) => menu.go(&knobs.campaign),
             Some(Page::Flown) => menu.first_duel(),
+            Some(Page::Won) => menu.darken(Then::Next),
             _ if menu.home == Page::Pause => menu.darken(Then::Play),
             _ => {}
         }
@@ -975,12 +1027,12 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::campaign::Campaign;
     use crate::look::Style;
     use crate::resolution::Resolution;
     use crate::view_tuning::ViewTuning;
     use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, North, South, Start};
     use bevy::time::TimeUpdateStrategy;
+    use mech_sim::MissionKind;
     use std::time::Duration;
 
     /// The menu without a window or anything drawn, played with a pad.
@@ -1077,7 +1129,7 @@ mod tests {
     fn a_place_and_no_enemy_are_picked_and_started() {
         let mut play = Play::new();
         assert!(play.controls().idle && play.sim().alone());
-        play.taps([South, DPadRight]);
+        play.taps([Start, DPadRight]);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Deploy), Place::Shipfall));
         assert_eq!(play.sim().place(), Place::Shipfall, "it is there to look at");
         // Down to the enemy, past the battle and the practice range to none, on to the mech and to the start.
@@ -1106,7 +1158,7 @@ mod tests {
         play.app.world_mut().resource_mut::<Look>().wanted = Style::Art;
         play.app.world_mut().resource_mut::<Look>().shown = Style::Art;
         play.app.world_mut().resource_mut::<Menu>().flies = true;
-        play.taps([South, Start]);
+        play.taps([Start, Start]);
         // The place was behind the menu all along, and still there is a way to it.
         assert!(play.menu().is_live() && play.menu().is_bound() && !play.is_on());
         assert_eq!(play.menu().page, Some(Page::Starting));
@@ -1129,7 +1181,7 @@ mod tests {
     #[test]
     fn the_arrows_go_through_every_place_in_order() {
         let mut play = Play::new();
-        play.tap(South);
+        play.tap(Start);
         for place in Place::ALL.into_iter().skip(1).chain([Place::ALL[0]]) {
             play.tap(DPadRight);
             assert_eq!(play.menu().place, place);
@@ -1143,7 +1195,7 @@ mod tests {
         for fight in Fight::ALL {
             let mut play = Play::new();
             play.app.world_mut().resource_mut::<Menu>().fight = fight;
-            play.taps([South, Start]);
+            play.taps([Start, Start]);
             let fitting: Vec<Place> = Place::ALL.into_iter().filter(|place| fight.fits(*place)).collect();
             assert_eq!((play.sim().place(), play.is_on()), (fitting[0], true));
             for place in fitting.iter().skip(1).chain([&fitting[0]]) {
@@ -1164,7 +1216,7 @@ mod tests {
     #[test]
     fn a_fight_has_two_mechs_and_a_pause_leads_back_to_it_and_out_of_it() {
         let mut play = Play::new();
-        play.taps([South, Start]);
+        play.taps([Start, Start]);
         assert!(play.is_on() && !play.sim().alone());
 
         play.controls().playing = false;
@@ -1186,7 +1238,7 @@ mod tests {
     #[test]
     fn the_bots_level_is_picked_before_a_duel_and_changed_in_the_middle_of_it() {
         let mut play = Play::new();
-        play.taps([South, DPadDown]);
+        play.taps([Start, DPadDown]);
         assert_eq!((play.row(), play.menu().level), (Row::Enemy, Level::Normal));
         play.taps([DPadRight; Fight::ALL.len()]);
         assert_eq!(play.row(), Row::Hangar);
@@ -1216,7 +1268,7 @@ mod tests {
     #[test]
     fn a_battle_has_a_level_too() {
         let mut play = Play::new();
-        play.taps([South, DPadDown, DPadRight]);
+        play.taps([Start, DPadDown, DPadRight]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
         play.tap(DPadDown);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Normal));
@@ -1235,7 +1287,7 @@ mod tests {
     #[test]
     fn a_practice_range_has_a_target_that_can_be_told_to_stand_and_works_with_everything_switched_off() {
         let mut play = Play::new();
-        play.taps([South, DPadDown, DPadRight, DPadRight]);
+        play.taps([Start, DPadDown, DPadRight, DPadRight]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::Practice));
         play.tap(DPadDown);
         assert_eq!((play.row(), play.menu().target), (Row::Target, Target::Moves));
@@ -1272,7 +1324,7 @@ mod tests {
     #[test]
     fn an_ace_is_picked_and_fought_and_is_gone_with_the_duel() {
         let mut play = Play::new();
-        play.taps([South, DPadDown, DPadDown, DPadRight]);
+        play.taps([Start, DPadDown, DPadDown, DPadRight]);
         assert_eq!((play.row(), play.menu().rival), (Row::Rival, Some(Ace::Marrow)));
         assert!(play.sim().ace().is_none(), "only their name so far");
         play.tap(South);
@@ -1287,7 +1339,7 @@ mod tests {
 
         play.controls().playing = false;
         play.wait(1);
-        play.taps([DPadUp, South, South, DPadDown]);
+        play.taps([DPadUp, South, Start, DPadDown]);
         assert!(play.sim().ace().is_none() && play.menu().rival == Some(Ace::Marrow), "picked for the next time");
         play.taps([DPadRight, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::BATTLE && play.sim().ace().is_none());
@@ -1296,7 +1348,7 @@ mod tests {
     #[test]
     fn a_battle_is_picked_and_started_and_left_for_free_roam() {
         let mut play = Play::new();
-        play.taps([South, DPadDown, DPadRight, Start]);
+        play.taps([Start, DPadDown, DPadRight, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::BATTLE);
         assert_eq!((play.sim().world.mechs.len(), play.sim().light().len()), (6, 30));
         play.controls().playing = false;
@@ -1308,21 +1360,22 @@ mod tests {
     #[test]
     fn a_mission_is_started_and_left_and_what_was_picked_before_it_is_still_picked() {
         let mut play = Play::new();
-        play.taps([South, DPadRight, East, DPadDown]);
-        assert_eq!(play.row(), Row::Missions);
+        play.taps([Start, DPadRight, East]);
+        assert_eq!(play.row(), Row::Campaign);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Mission), Row::Mission));
-        assert_eq!(play.sim().place(), Place::Cape, "it is there to look at");
+        let first = campaign::ACTS[0][0];
+        assert_eq!(play.sim().place(), first.place(), "it is there to look at");
         // Each of them has rules of its own, and to look at one must not bring them along into the next.
         let rules = play.sim().world.tuning;
-        for _ in MissionKind::ALL {
+        for _ in 0..campaign::STOPS {
             play.tap(DPadRight);
             assert!(play.sim().world.tuning == rules, "{:?}", play.menu().fight);
         }
         // The arrows go through them at once, and what was picked before stays what it was.
         play.tap(DPadRight);
         let next = campaign::numbered(1);
-        assert_eq!((play.menu().place, play.menu().fight), (next.place(), Fight::Mission(next)));
+        assert_eq!((play.menu().place, play.menu().fight), (next.place().unwrap(), next));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().place), (Some(Page::Title), Place::Shipfall));
         assert_eq!(play.menu().picked().0, Place::Shipfall);
@@ -1336,9 +1389,9 @@ mod tests {
         play.taps([South, South]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy), "round from hard");
         play.taps([DPadLeft, South]);
-        assert!(play.is_on() && play.sim().fight() == Fight::Mission(MissionKind::Landfall));
+        assert!(play.is_on() && play.sim().fight() == Fight::Mission(first));
         assert_eq!(play.sim().world.mission.as_ref().unwrap().level, Level::Easy);
-        assert_eq!(play.sim().world.expected().next().unwrap().ace, Ace::Odile, "always the same one");
+        assert_eq!(play.sim().world.expected().next().unwrap().ace, first.ace(), "always the same one");
         play.controls().playing = false;
         play.wait(1);
         play.taps([DPadUp, South]);
@@ -1346,15 +1399,67 @@ mod tests {
         assert!(play.sim().alone() && play.sim().place() == Place::Shipfall);
 
         // Once that is won, the page opens on the one after it.
-        play.app.insert_resource(Campaign::with(MissionKind::Landfall));
-        play.taps([DPadDown, South]);
-        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mission), Fight::Mission(next)));
+        play.app.insert_resource(Campaign::with(campaign::ACTS[0][0]));
+        play.tap(South);
+        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mission), next));
+    }
+
+    #[test]
+    fn a_win_leads_on_through_the_campaign() {
+        let mut play = Play::new();
+        let first = campaign::numbered(0);
+        play.taps([South, Start]);
+        assert!(play.is_on() && play.sim().fight() == first);
+        // It is over, and nothing is said about it yet: that is only a pause.
+        play.app.insert_resource(Campaign::with(campaign::ACTS[0][0]));
+        play.app.world_mut().resource_mut::<Campaign>().tell(first);
+        let end = |play: &mut Play, seconds: u32| {
+            let world = &mut play.app.world_mut().resource_mut::<Sim>().world;
+            let mission = world.mission.as_mut().unwrap();
+            (mission.outcome, mission.ended) = (Some(mech_sim::Outcome::Won), world.tick);
+            world.tick += seconds * 60;
+        };
+        end(&mut play, 0);
+        play.controls().playing = false;
+        play.wait(1);
+        assert_eq!(play.menu().page, Some(Page::Pause));
+        play.tap(East);
+        end(&mut play, 60);
+        play.controls().playing = false;
+        play.wait(1);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Won), Row::Next));
+        play.tap(South);
+        let next = campaign::numbered(1);
+        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mission), next));
+        assert_eq!((play.sim().fight(), play.controls().idle), (next, true));
+        play.tap(East);
+        assert_eq!((play.menu().page, play.menu().picked()), (Some(Page::Title), (Place::default(), Fight::Duel)));
+    }
+
+    #[test]
+    fn a_hunt_opens_with_its_mission_and_is_fought_and_ends_by_itself() {
+        let mut play = Play::new();
+        // To the left of the first there is the last.
+        play.taps([South, DPadLeft]);
+        let hunt = play.menu().fight;
+        assert_eq!(hunt, Fight::Hunt(campaign::HUNTS.last().unwrap().ace));
+        assert!(play.sim().alone() && Some(play.sim().place()) == hunt.place(), "nobody is there to be seen");
+        play.tap(Start);
+        assert_eq!(play.menu().page, Some(Page::Mission), "not open yet");
+        play.app.insert_resource(Campaign::with(MissionKind::Blowout));
+        play.tap(Start);
+        assert!(play.is_on() && play.sim().fight() == hunt && play.sim().ace().is_some());
+        play.app.world_mut().resource_mut::<Campaign>().tell(hunt);
+        play.wait(3);
+        assert_eq!(play.menu().page, Some(Page::Won));
+        play.tap(East);
+        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Title), Fight::Duel));
     }
 
     #[test]
     fn a_first_flight_is_offered_until_there_was_a_fight_and_ends_with_a_way_into_one() {
         let mut play = Play::new();
-        assert_eq!(play.row(), Row::Deploy, "whoever has flown finds it further down");
+        assert_eq!(play.row(), Row::Campaign, "whoever has flown finds it further down");
         play.taps([DPadUp, DPadUp]);
         assert_eq!(play.row(), Row::FirstFlight);
         (play.app.world_mut().resource_mut::<Menu>().flown, play.app.world_mut().resource_mut::<Menu>().row) = (false, 0);

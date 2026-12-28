@@ -27,7 +27,7 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
   is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
-- **Missions** has the [set pieces](#missions): one mech against a place and all that defends it.
+- **Campaign** has the [missions](#missions), one mech against a place and all that defends it, and the [hunts](#hunts).
   A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.
 - **Hangar** is where the mechs are [built](#build-a-mech).
@@ -210,6 +210,15 @@ breathe, and half a second later the blade catches fire.
   way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
   float apart. It also goes through parts of the place that hold against everything else: the bare ribs of the wreck, which
   bring the beam on top of them down as well, the barrels of great turrets and the refinery's burning chimneys. The stump stands for ten seconds, or until a mech walks into it. A fuel tank explodes, so don't.
+- **Launch into a building with it out, and you burst through.** On the afterburner the blade swings by itself at whatever is in
+  the way, a fifth of a second before you get there: it goes across the wall, the building opens along the cut, and you come out
+  on the other side as fast as you went in. A slim one topples away to the side, a wide one slips a few metres and stands there
+  with a hole through it, and what holds up something else stays where it is. Masts, containers and light mechs on the way are cut
+  as well. You are lifted over the edge of a deck. This works on every building of every arena, on the
+  glacier's ice and on the wrecks of the Drift, however they are tilted.
+  Only the waves of the frozen sea hold, which are all of one piece. In missions the city of Aftershock, the yards behind
+  Landfall's wall and the buildings around Liftoff's pad give way; fortress walls, gates and the ships that you are inside of
+  hold. A full mech in front of the building comes first.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
 - **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
   whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
@@ -227,7 +236,7 @@ press in that sixth of a second counts, or it might not come true. Settings, "Fi
 Light mechs are always cut at full speed.
 
 **Quick and heavy strikes** are a trial, for duels that are about which strike it is and not about how many clicks. Settings, "Blade
-strikes", turns them on, in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
+strikes", has them as "Quick and heavy", in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
 
 - **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
   for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
@@ -241,6 +250,24 @@ strikes", turns them on, in the middle of a fight too, and `--heavy` does in a s
 So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
 Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
 `cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
+
+**Lunge and parry** is the other trial in the same setting (`--parry` in a scripted run). Left click lunges, right click parries, and a
+blade that is only out stops nothing any more:
+
+- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares and it can be heard.
+- **Right click just before it lands turns it aside**, if you look roughly that way. There is nothing to aim, and on Normal the last 0.4
+  seconds count. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
+  blade while your lock's brackets beat in white. A lunge into that does three times what one does to somebody whose blade is up. It
+  gives your blade more time, and so does the parry.
+- **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
+  has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
+- **They parry too**, the more surely the more you only click.
+- **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
+  gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
+- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts.
+
+The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
+somebody who only clicks left about 20: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
@@ -337,12 +364,35 @@ It works the other way round just as well. You get out of it in one of two ways:
   stagger. Too early, and that ring is lost and turns grey. So hammering on the key never gets you out, and one good press does.
 - Once you are thrown, a dash after a moment rights you.
 
-Nobody can be grabbed again for four seconds. Two mechs that launch at each other head on still only ram, somebody in the middle of a
-stroke with a blade can't be held, and light mechs are trampled as before. The bots do all of this too, on Easy seldom and on Hard often.
+Nobody can be grabbed again for four seconds. Two mechs that launch at each other head on [lock](#head-on-clash), somebody in the middle
+of a stroke with a blade can't be held, and light mechs are trampled as before. The bots do all of this too, on Easy seldom and on Hard often.
 
 It is in every fight but the blades-only duel, the rocket launch and the station that is cut apart. The numbers are in the section
 `grab` of the [tuning panel](#tune-it): `grab_on` at 0 takes all of it out, and a hit on the afterburner is a ram again. Scripted
 runs leave it out unless they are told `--grab`: `--autotest 60 --grab --arena colony --shots DIR --every 1` shows it.
+
+### Head-on clash
+
+Launch at somebody on the **afterburner** while they launch at you, and neither gives way. The two of you meet, lock in a burst of
+light, and one ring shuts on both. It is one press that decides it:
+
+- **Dash as the ring shuts.** Whoever is nearer to that moment smashes through. The other one takes heavy damage and is sent flying,
+  through whatever stands behind them. The winner pays nothing and flies on.
+- **Only the first press counts**, so hammering on the key is as good as not pressing at all.
+- **A launch that was wound up further** forgives its pilot a little, up to a twentieth of a second. So it also decides it if neither
+  of you presses.
+- **As good as each other**, and it goes off between you: both are blown apart and lose half as much. That never destroys anybody.
+
+Nobody can hurt either of you while you are locked, and the camera goes to your side to show both. Between walls it stays behind
+you. What stands close by takes the shock when it ends, light mechs above all.
+
+It is a game of chicken before that. A dash at the last moment lets them fly past, as with a grab. The bots dare you as well: when you
+wind up a launch at them, they may wind up theirs, on Easy seldom and with poor timing, on Hard often and with a good one. It works with a
+blade in your hand, too, whichever strikes are on.
+
+It is in every fight where mechs can grab each other. Settings, "Head-on clash", turns it off, and they only ram each other then. The
+numbers are in the section `joust` of the [tuning panel](#tune-it). Scripted runs leave it out unless they are told `--joust`:
+`--autotest 60 --joust --arena colony --shots DIR --every 1` shows it.
 
 ### Practice range
 
@@ -389,9 +439,27 @@ There are eight rivals with a name. For a duel, pick one in the row under the fi
 | **Penitent** | Walks straight at you with folded hands and strikes with its fists: go sideways from one, jump when it brings both down. The great sword on its back is sealed. At half its armor the seals burst and it draws, and from then on it comes running, for three blows in a row. The blade flashes before each. Jump over the sweep, step aside from the cleave and the split it tears in the ground. Then it stands with its sword down for two seconds: that is the moment | Black and rust, a coat of iron plates |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
-look at them coming down, which any button cuts short. A beaten ace isn't destroyed. They get away, and come back in the next of
-their three mechs, in your next session too: `garage/record.toml` keeps how often each was beaten. The first of Anneke's is a copy
-of yours. `--beaten 2` with `--ace` shows the third.
+look at them, which any button cuts short, and there is one in a mission when its rival turns up. A beaten ace isn't destroyed. They
+get away, and come back in the next of their three mechs, in your next session too: `garage/record.toml` keeps how often each was
+beaten. The first of Anneke's is a copy of yours. `--beaten 2` with `--ace` shows the third.
+
+**Each comes, changes and leaves in a way of their own.** When half of their armor is gone they stand still for a second, which is
+yours, and then fight in another way:
+
+| | Comes | From half armor on | Leaves |
+| --- | --- | --- | --- |
+| **Marrow** | Low and fast, and skids to a halt before you | Charges in twos, and rests longer after them | Charges once more, over your head |
+| **Odile Tarn** | Far off, through a long lens | Comes close and stays there | Backs away and looks at you all the while |
+| **Hush** | Was there before you were | Hides for half as long | Is gone when the smoke is |
+| **Anneke Twice** | Where you stood a moment ago | Gives every shot back twice | Takes each step twice |
+| **Merrin Gale** | Hangs over you in lightning, and never lands | Stoops within reach for half of the time | Straight up |
+| **Old Patience** | On foot | Shoots first, and walks faster | Turns round and walks away |
+| **Volans** | Slowly, on their feet | Comes to you | Rises without bending a knee |
+| **Penitent** | Falls like a stone | Draws the sword | Seals it again |
+
+`acts_on` at 0 in [F2](#tune-it) leaves all of that out. Scripted runs do unless they are told `--acts`, which also has the rival lose
+half of their armor soon and then the rest: `--ace merrin --acts --autotest 9 --shots DIR --every 6` shows all three. Battles, where
+an ace is one of many, have the ways but not the looks, and Flashover and Breakaway have a story of their own.
 
 The third is a signature mech in their own colors, mostly with other weapons on its shoulders: Marrow comes in the Thumbsplitter,
 Odile in the Hermit, Hush in the Wrecklight, Anneke in the Fiddler, Merrin in the Man-o'-War and Old Patience in the Ammonite.
@@ -429,6 +497,20 @@ On the colony the **buildings** break as well. The ground never does.
   gate or a bridge swings down from its last leg. Whoever is under it takes a heavy hit, and so does whatever stood there.
 - There are at most 60 holes in a fight, and light mechs make none. The section `walls` in [F2](#tune-it) has how much a wall takes
   and how hard a building lands: `wall_armor` and `crush_damage` are the two to begin with.
+
+### Enemies that lose an arm
+
+An enemy mech that is down to 40% of its armor **loses an arm**, and the gun in it. It is the arm that has been hit the most.
+The mech staggers for half a second and fights on with what it has left, a little lighter.
+
+- A weapon that takes both hands stays in the right one, and takes half as long again to load. The left arm goes then,
+  and so it does from a mech that has its [firebrand](#the-firebrand) out. Whoever has lost the right one can't draw it any more.
+- Only one arm goes, and only from a full mech. It never happens to you, nor to whoever fights beside you.
+- Whoever comes back has both arms again.
+
+Settings, "Enemy arms", leaves everybody whole, from that moment on. The numbers are in the section `limb` in [F2](#tune-it), and
+`limb_on` at 0 takes it out. Scripted runs leave it out unless they are told `--limbs`, which has it happen early:
+`--autotest 30 --limbs --shots DIR --every 1` shows it.
 
 ### Bring it down
 
@@ -469,6 +551,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - **Light mechs** walk, never dash, and have one weapon and thin armor. Most have a lance: it glows for a good half
   second, and then fires a bolt that hurts. Every third squad has a rack of four rockets instead. They come on in squads of five,
   spread out in an arc, and take turns to fire, so a crowd of them is a rhythm to dodge and not a wall.
+- **How they go down** depends on how hard they were hit: they topple and burn until they blow up, come apart at once, or
+  their thrusters carry them off in a corkscrew. A hit that doesn't destroy one makes it reel. All of this is only for show.
 - A laser bolt goes on through the light mechs it destroys, a missile barrage shares itself out over a crowd, and an
   afterburner launch goes straight through them.
 - Shots pass through friends, and blasts spare them.
@@ -487,38 +571,72 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
 
+### Enemies that nobody pilots
+
+Six kinds of light mechs only fight on the enemy's side: two legs, two arms, a small head and one weapon, 12 to 15 m tall. Any of them can
+come in tens, so each has a warning to heed and a way to be beaten that is quicker than shooting through its armor.
+
+| | What it does | How it is beaten |
+| --- | --- | --- |
+| **Lancer**, on the ground | Glows, then fires one bolt | Dash on the glow |
+| **Drummer**, on the ground | Plants its feet, spins up and hoses you with a machine gun, then has to let it cool | Cross the stream, strike in the pause. Its drum goes up and takes its neighbors along |
+| **Stoker**, on the ground | Two beam guns on the shoulders load for long and fire together | Any good hit while they glow blows it up |
+| **Skate**, in the air only | Comes down in a straight line with its machine gun running | Shoot it as it dives: the wreck keeps going, and bursts on whoever is below |
+| **Garfish**, in space | Darts about, and stands still only to aim one quick bolt | Wait for it to stand still |
+| **Grouper**, in space | Slow, and slow to turn. One strong bolt after a long warning | Get behind it. Its tanks burst |
+
+No battle has them by itself yet, save the Lancer. `--enemies` puts them on the other side, one of each in turn:
+`--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too.
+
 ## Missions
 
-`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`, `--mission flashover`,
-`--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway` and `--mission umbra`. What to do is at
-the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can
-go on from the last goal, or start over.
+`cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
+`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
+`--mission umbra`, `--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
 emblem of whoever says it. There is nothing to press. A line waits until there is nothing to dodge, and one that is there makes
 way at once if something comes. If you lose and go on, you don't hear it all again. The settings have how large the words are and how loud the radio is.
 
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
-and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
+and on **hard** all of it, and the rival plays on that level. In flashover, breakaway and last-light the level is only how well the rival plays.
 
-The missions stand in the order of the campaign, and the page opens on the first that you haven't won yet. Any of them can be
-flown at any time. Under its name stands the best you have done in it: the highest level you won it on, the shortest time, and
-whether you were **fast** and won **without going down**, so without going on from a goal. The time counts what you flew before
-you went on. All of that is kept in `garage/campaign.toml`.
+The missions stand in the order of the campaign, in three acts, and the page opens on the first that you haven't won yet. Any of
+them can be flown at any time. Each has three marks to earn: for having **won** it, for having been **fast**, and for having won
+it **unbeaten**, so without going on from a goal. The time counts what you flew before you went on. The list beside them has the
+eight pilots who don't stand down, and each is crossed out once the mission is won that is about them.
+
+After a win a page says what it brought, and leads on to the next mission. Once every mission is won you fly on, on hard, until
+all of them are won on that. All of it is kept in `garage/campaign.toml`.
+
+### Hunts
+
+Four of the eight can be hunted after the missions: Hush on the glacier, Old Patience on the frozen sea, Merrin Gale over the
+refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
+once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
+`patience`, `merrin`, `penitent`) starts one right away.
 
 - **landfall**: a fortress on a stormy coast, eleven kilometres of open water away. Tanks feed the afterburner all the way
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
-  side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, break the three
-  generators, and then put out the lamp, which only opens once they are gone.
-- **perigee**: a ship nine kilometres long is falling to Earth. Fly in at its stern and through the hall inside it, past three
-  bulkheads that each leave one gap. Out at the bow four drives are pushing it down. Break them while the hull starts to burn,
-  and it tears apart. Its head falls on alone, two and a half kilometres of armor with the reactor inside. Overtake it on the
-  afterburner: a great cannon waits ahead of it, the same one whatever your mech carries. The only way to the reactor is a shaft
+  side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, which falls shut behind you.
+  Inside, three **dynamos** sit in shells that let hardly anything through. Come close and one gathers a charge: get out of the
+  ring on the ground before it strikes, because it has to open up to cool after that. A blade goes through the shell at any time,
+  and so does the mast beside it if you bring that down on it. With each dynamo a part of the base goes dark, guns and all. Then
+  two braces hold the lighthouse: stand beside one while the lamp fires at you and its own beam burns through it, or use a blade.
+  Nobody sends for more light mechs after that. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
+  falls across its own fortress. All the while warships trade fire with the coast, and trucks flee over the cliff roads.
+- **perigee**: a ship fourteen kilometres long is falling to Earth. Fly in between the two great engines at its stern. They burn
+  by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. Then
+  the ship comes apart, and the only way out is through it: the hull tears open on both sides, burning pieces cross your way, and
+  fire rolls up behind you. At the bow somebody waits who leaves once half of their armor is gone. The ship's head falls on
+  alone, nearly eight kilometres of armor with the reactor inside. Overtake it on the
+  afterburner: a great cannon waits far ahead of it and off to a side, the same one whatever your mech carries. The only way to the reactor is a shaft
   in the middle of the head's face, and the head comes after you. Hold the afterburner, or a dash backwards: with the cannon in
   hand your engines swing round and burn astern, which stays ahead of it and costs nothing. Meanwhile you steer to all
-  sides, and with nothing held you drift back in front of the shaft. The lower it gets, the more of the air burns. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,
+  sides, first in front of the shaft, and with nothing held you drift back there. The lower it gets, the more of the air burns. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,
   and let go once it is full and in the ring. A shot that misses leaves half of the charge.
   The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 - **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
@@ -527,13 +645,18 @@ you went on. All of that is kept in `garage/campaign.toml`.
   or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
   time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
-- **blowout**: a machine as large as a tower block has burst through the end wall of a colony, and the air is rushing out
-  through the hole. It takes everything along: scraps, trucks, trams, the tops of buildings, their mechs and yours. In the air
-  the wind has all of you, on your feet about a third, and behind a building hardly any, and it blows a light mech further than
-  a heavy one, so fly with it to get there fast and use the buildings to get back. **GUST COMING** means that for a few seconds
-  it gets much worse. Look up the wind: what comes down it hits hard, but it can be shot, and it hits them as well. Cut the
-  four cables that hold the machine in the hole, then break the rams that keep the emergency doors open. The narrower the hole,
-  the harder the air pulls. If you are dragged outside, you have a few seconds to get back in.
+  Marrow cuts their own way in through the first gate, and in the middle of the last duel the side of the ship tears off: from
+  then on there is a planet where the wall was, but no way out.
+- **blowout**: a quiet evening in a colony, with the traffic waiting for a tram, until a machine as large as a tower block bursts
+  through the end wall and all the air wants out through the hole. It takes everything along: scraps, cars, trucks, trams, the
+  tops of buildings, their mechs and yours. In the air the wind has all of you, on your feet about a third, and behind a building
+  hardly any, and it blows a light mech further than a heavy one, so fly with it to get there fast and use the buildings to get
+  back. **GUST COMING** means that for a few seconds it gets much worse. Look up the wind: what comes down it hits hard, but it can
+  be shot, and it hits them as well. Four cables hold the machine in the hole. One cut of the blade or one heavy hit is enough for
+  each, and then its loose end whips across the street, which nobody should stand in, least of all their light mechs. Then
+  Penitent, who broke the wall, comes walking up the wind. Halfway through that a tower falls across the avenue: get on its roof
+  and ride it into the rams that keep the emergency doors open, with Penitent up there as well. If you are dragged outside, you
+  have a few seconds to get back in before the doors shut.
 - **liftoff**: a rocket more than a kilometre tall has to get to orbit, and an army comes over the desert for it: first siege guns
   that crawl up to the pad, then a flight of raiders, then a beam from space that burns its way to the rocket for as long as a
   spotter shows it where. Hit any of them while they are about to fire, which does three times the damage. The rocket doesn't wait
@@ -543,13 +666,17 @@ you went on. All of that is kept in `garage/campaign.toml`.
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
   way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 - **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each
-  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them. Every step
-  sends a ring over the ground: be in the air when it gets to you, and never be under a foot. A leg that breaks goes over like a
-  tree, on whatever is beside it. Then the hull comes down on its keel, still crawling. Climb it and break the three locks on its
-  decks. When its lamps blink it is about to heave, and whoever isn't in the air then is thrown off. Drop in through the top. The
-  furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
-  under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
-  the mission is lost.
+  seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them: one full volley
+  does it, or one stroke of the firebrand. Every step sends a ring over the ground: be in the air when it gets to you, and never be
+  under a foot. A leg that breaks goes over like a tree, on whatever is beside it. Then the fortress stops, shuts its joints, and
+  opens its main gun on you. The beam comes down beside you and burns a trench through the town to where you are. A tower holds it up
+  until it falls, a dash across its way leaves it behind, and it can't point under its own hull. At the third leg the hull
+  comes down on its keel, still crawling. Climb it and break the three locks on its decks. When its lamps blink it is about to
+  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch: bring them to half
+  their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
+  comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
+  volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
+  city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.
 - **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. You
   come in at full speed with the firebrand out, and the blade goes into the hull by itself and stays there while you dash or
   burn: it cuts a trench that glows behind you, and puts out the guns beside it. The lit line on the hull shows where it goes:
@@ -566,6 +693,20 @@ you went on. All of that is kept in `garage/campaign.toml`.
   in the Hermit, and its light burns the Hermit too. After that fly down the barrel between two shots, go up through the hatch and
   take the seat. Five living warships are on their way. Hold the trigger until the cannon is full, let go, and draw its light
   across them. It fires once. The one in the middle has to go, the others count for the pride of it.
+- **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to
+  jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
+  way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
+  what it lands on with it. The base is asleep. Its light mechs are parked in rows with their lamps out, so wreck as many as you can
+  before the alarm gets them up. Friends come down behind you once it sounds. Then a carrier starts its engines to get away.
+  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, and leaves once
+  half of their armor is gone.
+- **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
+  further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
+  half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
+  out, for a ring round you or a volley, Volans stands **OPEN**: that is the time to hit it. The fire closes in from all sides, and
+  pushes whoever gets into it back to the middle. At half of its armor the heat burns the guns off both of you, and there is
+  nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
+  one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
 
 ## Where you fight
 
@@ -825,6 +966,7 @@ hold in any other scripted run. With `--topples` it goes from one great tower or
 that has them, and its rival is put where the next one will fall.
 `--hews` has it cut down masts, containers and whatever else its blade goes through, one after another.
 With `--topples` as well it is put before one great tower or bridge after another, and cuts those.
+`--bursts` launches it at one kind of building of the arena after another with its blade out, four seconds for each.
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
@@ -872,10 +1014,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   through its own menu: `cargo run --release -- --tour FOLDER`. The large one stands in while the place is put up, so it has to
   be taken anew when the place or its view changes. They are JPEGs, 1600x900 and 480x270.
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
-  it needs no screen, and with `--hangar` it only shows the pages of the hangar.
+  it needs no screen, and with `--hangar` it only shows the pages of the hangar. With `--campaign` it shows every mission and
+  hunt on the campaign's page, and with `--won blowout` or `--won hunt-hush` it wins that one and shows what comes after.
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
-  can't cope with. Without a graphics card it takes about an hour, best with `--no-window 480x270`.
+  can't cope with. Without a graphics card it takes some hours, best with `--no-window 480x270`; `--flight NAME` beside it
+  leaves only the ways from that fight to all others and back.
 - Life far from the fight is data: `mech-app/src/background/` has it for each arena, and a mission has its own as `background`
   in its `Show`. A `Scene` says from which goal until which it goes on, and has `Traffic` (ships, trucks, trains, columns of
   mechs along a way), `War` (two far-off sides that trade fire) and `Lights` (which go out one after the other when it ends).
@@ -899,6 +1043,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
   a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
   mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
+- Who loses an arm is up to `mech-sim/src/limbs.rs`. `World::take_arm` tears one off whatever holds otherwise, for a mission that needs
+  it, also from an ace who is on the way out. A mech that only appears with one arm has that in `Mech::lost`. `mech-art/src/limbs.rs` cuts the
+  upper arm, throws off what was below, and leaves a stump on the mech. `mech-app/src/limbs.rs` goes between the two.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
@@ -921,10 +1068,19 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   when it shoots. Nobody's manner is the plain bot, to the last bit. For another ace add one to `Ace`, a manner, mechs in
   `designs/aces` and a `Billing` in `mech-app/src/aces.rs`. The tests in `mech-sim/tests/aces.rs` then hold it to what all of
   them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
+  How they come, change and leave is in `mech-sim/src/acts.rs`, the looks at that in `mech-app/src/entrance.rs`, and the dust and
+  lightning in `mech-app/src/flourish.rs`. A mission that shows its rival arrive by itself calls that shot `rival`.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
-  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
+  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each. Skate, Garfish and
+  Grouper never stand on the ground, so `light/flyers.rs` holds them in the air and brings them down.
+- What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
+  part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later, and it stays
+  that when it comes back. A mission lists its own in `foes` of its plan. To balance
+  them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
+  shoot at somebody who stands, moves or dodges. How each looks is in `mech-app/src/light/land.rs` and `flyers.rs`, with the joints
+  of `art/blender/land.py` and `flyers.py`, and in `light/blocks.rs` for the plain look.
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
@@ -933,12 +1089,15 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
-  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also keeps what the player has done, and sends one
-  `MissionWon` each time a mission is won: how it went, whether it was the first time, and which marks are new. Whatever comes of
-  a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
+  place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also has the hunts (`HUNTS`) and which win crosses
+  out whom (`LIST`), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
+  whether it was the first time, and which marks are new. Whatever comes of a win goes by that. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.
+- What the fortress of landfall stands on is in `mech-sim/src/beacon.rs`: the dynamos, whose quarter each one feeds, the braces,
+  the gate. `mech-app/src/beacon.rs` draws how that comes apart, and the lighthouse going over. Nothing the lighthouse does as it falls
+  is known to the simulation but when it breaks, lands and splashes, which the sounds need too.
 - Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
   long it lasts, whether the player flies on, and where the camera is at every second of it. The mission's `Show`
   names it as its `moment`. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
@@ -953,17 +1112,20 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
-  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire of the drives and the sky. `reentry.rs` beside it has what the air does: metal
+  `mech-art/src/places/gravamen.rs`, which moves the sections, the fire of the engines and the sky. `firestorm.rs` beside it is the fire that rolls through the hall. `reentry.rs` beside it has what the air does: metal
   that glows where the wind meets it, flames torn off it, and the fire that streams past the player.
 - The duel of flashover is a mission as well. `mech-sim/src/blaze.rs` has how the halls burn and what comes down when, and
   `fencer.rs` how a bot fights where there is nothing but blades; their numbers are the `[blaze]` part of the tuning.
-  `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is. All of the fire, smoke and embers is one
+  `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is, and has the three moments that the
+  camera shows by itself. What goes on around the two, and how the last hall opens, is in `candlemas/aboard.rs`: the crew, the lifts,
+  the boats and the ship that was with them. Each hall has its own paint (`TONES`) and its own light (`MOODS`). All of the fire, smoke and embers is one
   material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
 - The wind of blowout is in `mech-sim/src/gale.rs`: how hard it pulls where (`flow`), what it does to whoever is in it (`carry`),
-  gusts, wreckage and the doors. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
+  gusts, wreckage, the cables that whip back and the doors. `tower.rs` has the tower that falls and can be ridden. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
   place is `mech-sim/src/places/bulkhead.rs`. `mech-app/src/outrush.rs` tells `mech-art/src/places/bulkhead.rs` what is open, cut
-  and flying. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. To balance it: `cargo test --release -p mech-sim
+  and flying, and has the camera's moments. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. The street life is in
+  `mech-art/src/places/evening.rs`: cars, a tram, windows that go dark and lifeboats, which nobody can touch. To balance it: `cargo test --release -p mech-sim
   --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
 - The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
   the chase and all that comes for it, with the numbers in the `[launch]` part of the tuning. `mech-app/src/abroad.rs` draws the war
@@ -971,12 +1133,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
   `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
-  each heave does; `places/outskirts.rs` has its blocks as seen from the middle of its main deck, and the town. A mech near its
+  each heave does; `maw.rs` beside it has its main gun, and `places/outskirts.rs` its blocks as seen from the middle of its main deck, and the town. A mech near its
   hull moves in the hull's frame, so its decks are like any others. `mech-app/src/ostinato.rs` tells
-  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, and raises its dust and smoke. The blast it ends in is
+  `mech-art/src/places/outskirts.rs` where all of it is between two ticks, raises its dust and smoke, and has the moments that the camera shows by itself; `maw.rs` there draws
+  the gun's beam and what that does to the town. The blast it ends in is
   `mech-art/src/places/fireball.rs`: solid skins with holes and not see-through clouds, so the largest of them covers the screen
   about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
-  `SET="ankle_armor=3000 heave_damage=100"` in front.
+  `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
   another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also
@@ -993,6 +1156,19 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   true ones. `mech-app/src/umbra.rs` tells it all that, and has the sparks, the four shots of the camera and the view from the seat.
   To balance it: `cargo test --release -p mech-sim --test umbra -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="gnomon_rival=30"` in front.
+- The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
+  left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
+  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up one by one. The place is
+  `mech-sim/src/places/cantonment.rs`. `mech-app/src/freefall.rs` tells `mech-art/src/places/cantonment.rs` how high up it is, and
+  has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
+  and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with
+  `ONLY=default` in front for one mech only.
+- The last duel is `mech-sim/src/plunge.rs`: how far down the two are, what each half of it allows, and the moments in which
+  nobody has the stick, where it moves both of them itself. All of the fire is painted on the sky (`shaders/karman.wesl`), so it
+  is always behind the two and costs no more the more of it there is. `mech-art/src/places/karman.rs` has the light, the wreckage
+  and the thin fire round each mech, and `mech-app/src/plunge.rs` the cameras, the slow time, the words and the end. To balance
+  it: `cargo test --release -p mech-sim --test last_light -- --ignored --nocapture how_it_goes`, with `LEVEL=easy` or
+  `SET="plunge_open=70"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

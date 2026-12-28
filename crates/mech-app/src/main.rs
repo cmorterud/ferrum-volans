@@ -17,6 +17,7 @@ mod autotest;
 mod background;
 mod barrage;
 mod battle;
+mod beacon;
 mod bindings;
 
 mod camera;
@@ -34,9 +35,11 @@ mod effects;
 mod entrance;
 mod finish;
 mod firebrand;
+mod flourish;
 mod foresee;
 mod fortress;
 mod frame_stats;
+mod freefall;
 mod gpu_times;
 mod grab;
 mod graphics;
@@ -50,17 +53,20 @@ mod home;
 mod hud;
 mod inbound;
 mod interface;
+mod joust;
 mod lens;
 mod lesson;
 mod letters;
 mod liftoff;
 mod light;
+mod limbs;
 mod lines;
 mod ostinato;
 
 mod cuts;
 mod loading;
 mod look;
+mod maw;
 mod menu;
 mod mission;
 mod nerve;
@@ -72,6 +78,7 @@ mod panel;
 mod passing;
 mod plain_sky;
 mod plasma;
+mod plunge;
 mod practice;
 mod profile;
 mod props;
@@ -137,8 +144,14 @@ pub struct Options {
     pub fights: bool,
     /// With `tour`, shows the way to this fight and how it begins.
     pub flight: Option<(mech_sim::Place, sim::Fight)>,
+    /// Which fight the tour wins, to show what comes after that.
+    pub won: Option<(mech_sim::Place, sim::Fight)>,
+    /// The tour only goes through the campaign's page.
+    pub campaign: bool,
     /// What kind of match it starts with.
     pub fight: sim::Fight,
+    /// What the light mechs of the other side in a battle are, one after another.
+    pub enemies: Vec<mech_sim::TroopKind>,
     /// What there is to practice on, on a practice range.
     pub target: mech_sim::Target,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -164,13 +177,23 @@ pub struct Options {
     pub breaks: bool,
     /// A scripted run in which mechs grab each other, and both are after nothing else. Whoever plays has it anyway.
     pub grab: bool,
+    /// A scripted run in which mechs that are launched at launch as well, and lock head on. Whoever plays has it anyway.
+    pub joust: bool,
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
+    /// Lets every rival come and leave in their own way in a scripted run too.
+    pub acts: bool,
+    /// A scripted run in which mechs lose an arm early on. Whoever plays has a setting for it.
+    pub limbs: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
+    /// Blades of which the right button parries, which is a trial too. Whoever plays has a setting for it.
+    pub parry: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
+    /// The same with the player launched at one building after another with the blade out.
+    pub bursts: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -196,13 +219,14 @@ fn usage() -> String {
     let aces = mech_sim::Ace::ALL.map(mech_sim::Ace::id).join("|");
     let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
+    let kinds = mech_sim::TroopKind::NAMES.join("|");
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--grab] [--topples] [--heavy] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
+       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
     with --shots, --sound also saves what is heard"
     )
 }
@@ -211,6 +235,15 @@ impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
         self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
+    }
+
+    /// The strikes of a blade that somebody asked for.
+    pub fn strikes(&self) -> Option<mech_sim::Strikes> {
+        match (self.parry, self.heavy) {
+            (true, _) => Some(mech_sim::Strikes::Parry),
+            (_, true) => Some(mech_sim::Strikes::Heavy),
+            _ => None,
+        }
     }
 
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
@@ -251,9 +284,14 @@ impl Options {
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
                 "--hews" => options.hews = true,
+                "--bursts" => options.bursts = true,
                 "--grab" => options.grab = true,
+                "--joust" => options.joust = true,
                 "--topples" => options.topples = true,
+                "--acts" => options.acts = true,
+                "--limbs" => options.limbs = true,
                 "--heavy" => options.heavy = true,
+                "--parry" => options.parry = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
                     let target = args.next().and_then(|name| mech_sim::Target::named(&name));
@@ -266,6 +304,15 @@ impl Options {
                     let size = args.next().and_then(|value| sim::Fight::battle_of(&value));
                     options.fight =
                         size.ok_or("--battle-of needs a size for each side, such as 3x15: full mechs and light ones")?;
+                }
+                "--enemies" => {
+                    let names = args.next().unwrap_or_default();
+                    let kinds: Option<Vec<_>> = names.split(',').map(mech_sim::TroopKind::named).collect();
+                    let names = || mech_sim::TroopKind::NAMES.join(", ");
+                    options.enemies = kinds.ok_or_else(|| format!("--enemies needs some of these, with commas: {}", names()))?;
+                    if options.fight == sim::Fight::default() {
+                        options.fight = sim::Fight::BATTLE;
+                    }
                 }
                 "--mission" => {
                     let kind = args.next().and_then(|name| mech_sim::MissionKind::named(&name));
@@ -292,6 +339,16 @@ impl Options {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
                     options.flight =
                         Some(fight.ok_or("--flight needs a mission or an arena, or an arena with -battle after its name")?);
+                }
+                "--campaign" => options.campaign = true,
+                "--won" => {
+                    let fight = args.next().and_then(|name| sim::Fight::at(&name)).filter(|(_, fight)| fight.place().is_some());
+                    options.won = Some(fight.ok_or("--won needs a mission, or a hunt such as hunt-hush")?);
+                }
+                "--hunt" => {
+                    let hunt = args.next().and_then(|name| sim::Fight::at(&format!("hunt-{name}")));
+                    let (place, fight) = hunt.ok_or("--hunt needs one of: hush, patience, merrin, penitent")?;
+                    (options.fight, options.arena) = (fight, place);
                 }
                 "--set" => {
                     let set = args.next().unwrap_or_default();
@@ -447,9 +504,11 @@ fn main() -> AppExit {
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,
-                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin, grab::plugin, topple::plugin),
+                (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
+                (grab::plugin, joust::plugin, topple::plugin, limbs::plugin),
                 (
                     fortress::plugin,
+                    beacon::plugin,
                     mission::plugin,
                     inbound::plugin,
                     descent::plugin,
@@ -458,9 +517,11 @@ fn main() -> AppExit {
                     outrush::plugin,
                     liftoff::plugin,
                     abroad::plugin,
-                    ostinato::plugin,
+                    (ostinato::plugin, maw::plugin),
                     halyard::plugin,
                     umbra::plugin,
+                    freefall::plugin,
+                    plunge::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),
@@ -474,7 +535,16 @@ fn main() -> AppExit {
                 practice::plugin,
                 lesson::plugin,
             ),
-            (hud::plugin, arms::plugin, record::plugin, campaign::plugin, arrival::plugin, aces::plugin, entrance::plugin),
+            (
+                hud::plugin,
+                arms::plugin,
+                record::plugin,
+                campaign::plugin,
+                arrival::plugin,
+                aces::plugin,
+                entrance::plugin,
+                flourish::plugin,
+            ),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             (frame_stats::plugin, report::plugin),
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

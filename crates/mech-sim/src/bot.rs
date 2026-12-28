@@ -1,6 +1,7 @@
 //! Drives a mech the way a person does: it looks at the world, turns its aim no faster than its
 //! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
 
+use crate::acts::Turn;
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
 use crate::duelist::Duelist;
@@ -73,6 +74,9 @@ pub struct Bot {
     /// The ring that it has made up its mind about, and in how many ticks from now it dashes. None is not at all.
     ring: u16,
     strains_in: Option<u16>,
+    /// Whether it answers the launch at it that is being wound up, and ticks until it thinks of that again.
+    answers: Option<bool>,
+    answer_rest: u16,
     /// Ticks that it goes on shooting at what would fall on its target, and until it thinks of that again.
     fells: u16,
     fells_rest: u16,
@@ -115,6 +119,8 @@ impl Bot {
             takes: 0,
             ring: 0,
             strains_in: None,
+            answers: None,
+            answer_rest: 0,
             fells: 0,
             fells_rest: 0,
             mind: Mind::default(),
@@ -179,15 +185,16 @@ impl Bot {
     /// The same, against this unit and no other.
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
         if world.blades_only() {
-            return self.fence(world, me, target);
+            let input = self.fence(world, me, target);
+            return world.keeps_in_the_fall(me, target, input);
         }
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
         let ace = world.rival(me).map(|rival| rival.ace);
-        let mut manner = Manner::of(ace, &world.tuning);
+        let mut manner = Manner::of(ace, world.turn(me) == Turn::Turned, &world.tuning);
         if self.is_busy() {
             // Not coming in at all.
-            manner.comes_in = world.arena.half * 4;
+            manner.comes_in = world.arena.half.min(fp_int(4_000)) * 4;
         }
         let manner = &manner;
         let (moves, fights) = (tuning.bot_moves > 0 && !world.stands_there(me), tuning.bot_fights > 0 && !world.is_harmless(me));
@@ -237,11 +244,14 @@ impl Bot {
         }
         if moves && fights {
             self.duel(world, me, foe, sight, habits, &mut input);
+            self.answer(world, me, foe, habits, &mut input);
         }
         if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
+            let input = world.keeps_in_the_fall(me, foe, input);
             return world.keeps_to_the_dark(me, world.keeps_to_the_wreck(me, input));
         }
+        let input = if moves { world.keeps_to_the_deck(me, input) } else { input };
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
     }
 
@@ -858,6 +868,68 @@ impl Bot {
         }
     }
 
+    /// Winds up a launch of its own at somebody who winds one up at it, and stays on that then.
+    fn answer(&mut self, world: &World, me: usize, foe: usize, habits: &Habits, input: &mut Input) {
+        /// Nearer than this they are on it before it is off, and further off they are elsewhere by then.
+        const NEAR: Fp = fp_int(110);
+        const FAR: Fp = fp_int(480);
+        /// Ticks that it holds a full charge for, if the other one does too. Then it goes first.
+        const PATIENCE: u16 = 40;
+        if !world.jousts() || !world.is_mech(foe) {
+            return;
+        }
+        self.answer_rest = self.answer_rest.saturating_sub(1);
+        let (mech, other) = (&world.mechs[me], &world.mechs[foe]);
+        if mech.burn_ticks > 0 && self.answers == Some(true) {
+            // Nothing gets it off that any more, until they are past each other.
+            let past = (other.position - mech.position).flat().dot(forward(mech.burn_yaw)) < 0;
+            if past || self.lost_ticks > 20 {
+                (self.answers, self.grabs) = (None, false);
+                return;
+            }
+            self.let_go();
+            (self.dodge_in, self.goes_past) = (0, false);
+            *input = Input { yaw: input.yaw, pitch: input.pitch, move_forward: 127, ..Input::default() };
+            return;
+        }
+        if !world.dared_by(me, foe) {
+            self.answers = None;
+            return;
+        }
+        let gap = other.position - mech.position;
+        let far = gap.length();
+        let tuning = &world.tuning_of(me);
+        let could = self.lost_ticks == 0
+            && far > NEAR
+            && far < FAR
+            && gap.y.abs() < 70
+            && mech.energy > tuning.burn_cost
+            && !mech.burnout
+            && mech.stagger_ticks == 0
+            && !mech.coasting
+            && mech.quick_ticks == 0
+            && !mech.winds()
+            && mech.tanks.is_none()
+            && mech.blade.strike.is_none();
+        let goes = match self.answers {
+            Some(goes) => goes,
+            None if self.answer_rest > 0 || mech.burn_ticks > 0 => false,
+            None => could && self.roll(100) < habits.jousts,
+        };
+        self.answers = Some(goes && could);
+        if !goes || !could {
+            return;
+        }
+        self.let_go();
+        self.dodge_in = 0;
+        self.answer_rest = ticks(world.tuning.joust_rest) + self.roll(300);
+        *input = Input { yaw: input.yaw, pitch: input.pitch, ..Input::default() };
+        if other.burn_ticks == 0 && mech.full_ticks < PATIENCE {
+            input.buttons = Buttons::AFTERBURNER;
+        }
+        self.grabs = true;
+    }
+
     /// What it does with somebody in its hands, in somebody's hands, or in the air after that.
     fn grapple(&mut self, world: &World, me: usize, habits: &Habits) -> Input {
         let mech = &world.mechs[me];
@@ -887,6 +959,20 @@ impl Bot {
                 } else if grab.still == 0 {
                     *left -= 1;
                 }
+            }
+            return input;
+        }
+        if let Some(bind) = world.bind(me) {
+            if grab.age == 0 {
+                self.answers = None;
+                let off = self.roll(habits.off * 2 + 1) as i16;
+                let off = if self.roll(100) < 50 { off } else { -off };
+                self.strains_in = Some(bind.whole.saturating_add_signed(off));
+            }
+            // What it presses now counts in the tick to come.
+            if self.strains_in.is_some_and(|at| grab.age + 1 >= at) && !mech.held.has(Buttons::QUICK_BOOST) {
+                self.strains_in = None;
+                input.buttons = Buttons::QUICK_BOOST;
             }
             return input;
         }

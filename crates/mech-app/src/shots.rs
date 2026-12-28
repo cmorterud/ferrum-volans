@@ -6,7 +6,7 @@
 use crate::combat::{POWDER, Paint, Quads, Side, Trail};
 use crate::plasma;
 use bevy::prelude::*;
-use mech_sim::{Projectile, Weapon, World};
+use mech_sim::{Projectile, Slot, Weapon, World};
 
 /// Iron that has just left a barrel.
 const WHITE_HOT: Vec3 = Vec3::new(9.0, 6.8, 4.2);
@@ -63,11 +63,14 @@ pub fn trail_life(weapon: Weapon) -> f32 {
 /// How much larger a shot is than the usual one of its kind, by the damage that it does: one of six great missiles
 /// is no match for one of thirty-two small ones, and has to look it.
 pub fn might(world: &World, owner: usize, mount: usize, weapon: Weapon) -> f32 {
-    if !world.is_mech(owner) {
-        return 1.0;
-    }
-    let (rig, usual) = (world.rig(owner), &world.tuning);
-    let own = &rig.weapons[mount.min(rig.weapons.len() - 1)];
+    let usual = &world.tuning;
+    let own = match world.light_arms(owner) {
+        // Rockets are what they are.
+        Some(_) if weapon == Weapon::Missile => return 1.0,
+        Some(arms) => arms,
+        None if !world.is_mech(owner) => return 1.0,
+        None => &world.rig(owner).weapons[mount.min(Slot::MOUNTS.len() - 1)],
+    };
     let (own, usual) = match weapon {
         Weapon::Missile => (own.missile_damage, usual.missile_damage),
         Weapon::Rocket => (own.volley_damage, usual.volley_damage),

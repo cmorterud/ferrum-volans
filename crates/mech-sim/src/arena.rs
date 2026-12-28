@@ -156,11 +156,15 @@ pub enum Place {
     Halyard,
     /// The far end of the dead fleet, and the cannon that killed it. Only a mission goes there, and everybody flies.
     Umbra,
+    /// A garrison on a plain, asleep, with a carrier on its pad. Only a mission goes there.
+    Cantonment,
+    /// The edge of space over a planet at night, among burning wreckage. Only a mission goes there, and everybody falls.
+    Karman,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 8] = [
+    pub const OF_MISSIONS: [Self; 10] = [
         Self::Cape,
         Self::Gravamen,
         Self::Candlemas,
@@ -169,6 +173,8 @@ impl Place {
         Self::Outskirts,
         Self::Halyard,
         Self::Umbra,
+        Self::Cantonment,
+        Self::Karman,
     ];
 
     /// The places for a duel or a battle, which can be picked by themselves.
@@ -211,6 +217,8 @@ impl Place {
             Self::Outskirts => "outskirts",
             Self::Halyard => "halyard",
             Self::Umbra => "umbra",
+            Self::Cantonment => "cantonment",
+            Self::Karman => "karman",
         }
     }
 
@@ -225,7 +233,7 @@ impl Place {
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
             Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
-            Self::Halyard | Self::Umbra => false,
+            Self::Halyard | Self::Umbra | Self::Cantonment | Self::Karman => false,
         }
     }
 
@@ -235,6 +243,7 @@ impl Place {
             Self::Gravamen => crate::places::gravamen::SECTIONS,
             Self::Spaceport => crate::places::spaceport::SECTIONS,
             Self::Halyard => crate::places::halyard::SECTIONS,
+            Self::Cantonment => crate::places::cantonment::SECTIONS,
             _ => &[],
         }
     }
@@ -259,6 +268,8 @@ impl Place {
             Self::Outskirts => crate::places::outskirts(),
             Self::Halyard => crate::places::halyard::arena(false),
             Self::Umbra => crate::places::umbra::umbra(),
+            Self::Cantonment => crate::places::cantonment(),
+            Self::Karman => crate::places::karman::arena(0),
         }
     }
 }

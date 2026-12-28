@@ -2,15 +2,18 @@
 //! behind: the mech pulls away under power and the camera hauls after it.
 
 use crate::Draw;
+use crate::beacon;
 use crate::commit::Plan;
 use crate::controls::Controls;
 use crate::entrance;
+use crate::freefall;
 use crate::grab;
 use crate::halyard;
 use crate::liftoff;
 use crate::menu;
 use crate::mission;
 use crate::outrush;
+use crate::plunge;
 use crate::rip;
 use crate::roam;
 use crate::scene::Sky;
@@ -58,7 +61,7 @@ const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// How much further off than usual it is when the mech hangs head down under what its blade is in.
 const OFF_A_WALL: f32 = 13.0;
-/// `CLOSE_UP` in a duel of blades between walls, where the wind makes everybody take cover, and on a rocket: whoever has their back to one looks out over their own head.
+/// `CLOSE_UP` in a duel of blades between walls, where the wind makes everybody take cover, on a rocket and under a fortress: whoever has their back to one looks out over their own head.
 const OVER_HEAD: f32 = 27.0;
 /// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
 const KICK_SWING: f32 = 15.0;
@@ -190,6 +193,9 @@ pub fn follow(
         if let EventKind::Blocked { by: PLAYER, .. } | EventKind::GuardBroken { by: PLAYER } = event.kind {
             chase.trauma += 0.4;
         }
+        if let EventKind::Parried { by: PLAYER, .. } = event.kind {
+            chase.trauma += 0.7;
+        }
         if let EventKind::BrokeAway { section } = event.kind {
             let away = vec3(sim.world.sections()[section].at).distance(shown.position);
             chase.trauma += 0.9 * (1.0 - away / 1_600.0).max(0.0).sqrt();
@@ -205,9 +211,13 @@ pub fn follow(
                 }
             }
             EventKind::TornOff { .. } => 0.4,
+            EventKind::TowerFalls => 0.6,
+            EventKind::TowerStrikes { .. } => 1.2,
             _ => 0.0,
         };
         chase.trauma += grab::shakes(event);
+        chase.trauma += beacon::shakes(&sim.world, event, shown.position);
+        chase.trauma += freefall::shakes(&event.kind, shown.position);
         chase.trauma += halyard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);
@@ -240,6 +250,8 @@ pub fn follow(
             EventKind::BladeSwung { .. } => chase.trauma += 0.3,
             EventKind::Clash { .. } => chase.trauma += 0.6,
             EventKind::Blocked { .. } => chase.trauma += 0.45,
+            EventKind::Parried { .. } => chase.trauma += 0.85,
+            EventKind::ShotParried { .. } => chase.trauma += 0.1,
             EventKind::GuardBroken { .. } => chase.trauma += 0.8,
             EventKind::Landed { speed } => {
                 let hard = speed.to_num::<f32>() / 95.0;
@@ -250,7 +262,7 @@ pub fn follow(
             EventKind::Vaulted => chase.trauma += 0.3,
             EventKind::Reversed { .. } => chase.trauma += 0.3,
             EventKind::Afterburner { charge } => chase.trauma += 0.6 + 0.4 * charge.to_num::<f32>(),
-            EventKind::WellTimed => chase.trauma += 0.4,
+            EventKind::WellTimed | EventKind::Shoved => chase.trauma += 0.4,
             EventKind::BurnsAstern => chase.trauma += 0.8,
             EventKind::HitWall { .. } => chase.trauma += 0.9,
             EventKind::Engulfed => chase.trauma += 1.0,
@@ -311,7 +323,7 @@ pub fn follow(
     }
 
     // So do the engines of a rocket, for as long as they burn.
-    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world));
+    chase.trauma = chase.trauma.max(liftoff::shakes(&sim.world)).max(freefall::rumbles(&sim.world));
     // Engines at full power right in front of it, and air that is as hard as a road at this speed.
     chase.trauma = chase.trauma.max(0.26 * sim.world.burns_astern(PLAYER).to_num::<f32>()).max(0.3 * descent.burn().powi(2));
 
@@ -415,7 +427,7 @@ pub fn follow(
         .map(|fall| fall.height().to_num::<f32>());
     let rumble = rumble.max(height.map_or(0.0, |height| 0.27 * ((170.0 - height) / 150.0).clamp(0.0, 1.0)));
     // And air that rushes out through a wall.
-    let rumble = rumble.max(outrush::shakes(&sim.world, shown.position));
+    let rumble = rumble.max(outrush::shakes(&sim.world, shown.position)).max(plunge::shakes(&sim.world));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);
@@ -446,8 +458,10 @@ pub fn follow(
     let head = shown.position + Vec3::Y * OVER_HEAD;
     let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
-    // Out of the wind is right in front of a wall, for whoever looks down it, and on a rocket there is always one near.
-    let tight = sim.world.blades_only() || sim.world.gale().is_some() || sim.world.rocket().is_some();
+    // Out of the wind is right in front of a wall, for whoever looks down it, on a rocket there is always one near, and
+    // under a fortress one looks up from between houses.
+    let world = &sim.world;
+    let tight = world.blades_only() || world.gale().is_some() || world.rocket().is_some() || world.giant.is_some();
     let over = tight && !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {

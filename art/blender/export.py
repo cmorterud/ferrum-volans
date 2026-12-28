@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [bolt_ons]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [cantonment] [bolt_ons] [light] [land] [flyers]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -22,11 +22,14 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "keep", "keep_dark", "keep_pale", "keep_trim",
                                 "grave", "grave_dark", "grave_pale", "grave_trim",
                                 "candle", "candle_dark", "candle_deck", "candle_trim",
+                                "candle_box_a", "candle_box_b", "candle_box_c", "candle_box_d",
                                 "rocket", "rocket_dark", "rocket_band", "site", "site_dark", "site_trim",
                                 "warden", "warden_dark", "warden_band",
                                 "tread", "tread_dark", "tread_pale", "tread_trim",
                                 "yard", "yard_dark", "yard_pale", "yard_trim",
-                                "gnomon", "gnomon_dark", "gnomon_brass")}
+                                "gnomon", "gnomon_dark", "gnomon_brass",
+                                "camp", "camp_dark", "camp_trim", "haul", "haul_dark", "haul_band", "shell", "shell_dark")}
+PAINT |= {i for name, i in kit.SLOT.items() if "@" in name}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
 
@@ -145,7 +148,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "umbra", "bolt_ons",
+        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "umbra", "cantonment", "bolt_ons", "light", "land", "flyers",
     ]
     if "mech" in what:
         import mech
@@ -264,10 +267,30 @@ if __name__ == "__main__":
         reset()
         made = bolt_ons.build_parts()
         export(made, out / "bolt_ons.glb", 1.2, 24, 1.1, groups=[[p] for p in made])
+    if "light" in what:
+        import light_mechs
+        reset()
+        made = light_mechs.build_parts()
+        export(made, out / "light.glb", 1.6, 24, 1.1, groups=light_mechs.seen_together(made))
+    if "land" in what:
+        import land
+        reset()
+        made = land.build_parts()
+        land.joints()
+        export(made, out / "land.glb", 1.6, 24, 1.1, groups=land.seen_together(made))
+    if "flyers" in what:
+        import flyers
+        reset()
+        made = flyers.build_parts()
+        export(made, out / "flyers.glb", 1.6, 24, 1.1, groups=flyers.seen_together(made))
     if "cape" in what:
         import cape
         reset()
         export(cape.build_parts(), out / "cape.glb", 14.0, 12, 0.12, apart=True)
+    if "keep" in what:
+        import keep
+        reset()
+        export(keep.build_parts(), out / "keep.glb", 14.0, 12, 0.12, apart=True)
     if "gravamen" in what:
         import gravamen
         reset()
@@ -277,6 +300,10 @@ if __name__ == "__main__":
         import outskirts
         reset()
         export(ostinato.build_parts() + outskirts.build_parts(), out / "outskirts.glb", 14.0, 12, 0.1, apart=True)
+    if "cantonment" in what:
+        import cantonment
+        reset()
+        export(cantonment.build_parts(), out / "cantonment.glb", 14.0, 12, 0.12, apart=True)
     if "candlemas" in what:
         import candlemas
         reset()

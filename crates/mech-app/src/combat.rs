@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
+use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
@@ -17,10 +18,12 @@ use crate::grab;
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::joust;
 use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::maw::{self, Barrel};
 use crate::passing::Passing;
 use crate::quills;
 use crate::rip::{self, Seams};
@@ -38,7 +41,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use mech_art::mech::Mech as Body;
-use mech_sim::{CoreKind, EventKind, PropKind, Slot, TICKS_PER_SECOND, Weapon, World};
+use mech_sim::{CoreKind, EventKind, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -613,7 +616,10 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             _ => {}
         }
         // Up to where it ended, which is never where a tick left it.
-        if let EventKind::Hit { id, at, .. } | EventKind::Burst { id, at, .. } | EventKind::Swallowed { id, at } = event.kind
+        if let EventKind::Hit { id, at, .. }
+        | EventKind::Burst { id, at, .. }
+        | EventKind::Swallowed { id, at }
+        | EventKind::ShotParried { id, at, .. } = event.kind
             && let Some(trail) = combat.trails.iter_mut().find(|trail| trail.id == id)
         {
             trail.points.push_back((vec3(at), now));
@@ -946,6 +952,9 @@ fn react(
                     let at = shown.0[event.mech].position + Vec3::Y * 6.0;
                     combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
                 }
+            }
+            EventKind::WreckBurst { at, reach } if !detailed => {
+                combat.explode(vec3(at), reach.to_num::<f32>() / 9.0, Vec3::new(3.0, 1.5, 0.6));
             }
             EventKind::Withdrew { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 12.0;
@@ -1416,8 +1425,16 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
-    (lanes, seams): (Res<Lanes>, Res<Seams>),
+    (barrage, barrel, edges, wakes, tempest, lines, plan): (
+        Res<Barrage>,
+        Res<Barrel>,
+        Res<Edges>,
+        Res<Wakes>,
+        Res<Tempest>,
+        Res<Lines>,
+        Res<Plan>,
+    ),
+    (lanes, seams, gaits): (Res<Lanes>, Res<Seams>, Res<light::Gaits>),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
@@ -1491,6 +1508,10 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    if sim.world.jousts() {
+        joust::draw_light(&sim.world, &shown, now, view, &mut glow);
+        joust::draw_ring(&sim.world, &shown, -behind, view, &mut glow);
+    }
     if sim.world.grabs() {
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         grab::draw_ring(&sim.world, middle, -behind, view, &mut glow);
@@ -1626,6 +1647,7 @@ pub(crate) fn draw(
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    maw::draw(&barrel, now, view, &mut glow);
     let swords = guns.iter().filter(|(drawn, _)| look.shown == Style::Art && drawn.present);
     let swords =
         swords.filter(|(drawn, _)| sim.world.mechs.get(drawn.mech).is_some_and(|mech| mech.alive() && greatsword::has_one(mech)));
@@ -1644,18 +1666,41 @@ pub(crate) fn draw(
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));
         if troop.gun.windup > 0 {
-            // Its lance fills for as long as there is to get out of the way.
-            let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            // Its gun fills for as long as there is to get out of the way.
+            let whole = troop.kind.windup(&sim.world.tuning).to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = light::lance_end(&sim, troop, at);
-            glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
-            glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
+            // A heavy one is seen from far off, flashes once its aim stands still, and a machine gun only gets hot.
+            let large = match troop.kind {
+                TroopKind::Stoker | TroopKind::Grouper => {
+                    if troop.flashes() {
+                        3.4
+                    } else {
+                        2.1
+                    }
+                }
+                kind if kind.streams() => 0.45,
+                _ => 1.0,
+            };
+            for end in gaits.gun_ends(index).unwrap_or_else(|| vec![at + Vec3::Y * 6.4]) {
+                glow.spot(end, large * (1.4 + 5.0 * full), view, hot * (0.4 + 0.9 * full));
+                glow.spot(end, large * (0.7 + 1.8 * full), view, Vec4::splat(4.0));
+            }
         }
-        if sim.in_space() {
+        let engines = gaits.engines(index);
+        if !engines.is_empty() {
+            for (seed, (from, way, push)) in engines.iter().enumerate() {
+                let flicker = 1.0 + 0.2 * ((seed as u32 * 17 + unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+                let to = *from + *way * (1.0 + 8.5 * push) * flicker;
+                glow.stripe(to, *from, (0.15, 0.85), (0.1, 0.8), view, (hot * 0.1, hot));
+                glow.spot(*from, 0.8 + 0.9 * push, view, hot * 0.7);
+            }
+        } else if troop.kind == TroopKind::Skate {
+            // Its fans carry it.
+        } else if sim.world.is_flier(troop) {
             // Its thrusters push it along.
             let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
             let going = shown.0[unit].velocity;
-            let speed = (going.length() / sim.world.tuning.space_troop_speed.to_num::<f32>().max(1.0)).min(1.5);
+            let speed = (going.length() / troop.top_speed(&sim.world.tuning, true).to_num::<f32>().max(1.0)).min(1.5);
             let from = at + Vec3::Y * 7.0 + Quat::from_rotation_y(shown.0[unit].body_yaw) * Vec3::Z * 2.6;
             let to = from - going.normalize_or(Vec3::Y) * (2.0 + 9.0 * speed) * flicker;
             glow.stripe(to, from, (0.3, 1.5), (0.1, 0.8), view, (hot * 0.1, hot));
@@ -1670,6 +1715,7 @@ pub(crate) fn draw(
     }
     commit::draw(&plan, shown.player().position, view, &mut glow);
     topple::draw(&sim.world, &lanes, now, view, &mut glow);
+    beacon::draw(&sim.world, fixed.overstep_fraction(), shown.player().position, view, &mut glow);
     lesson::draw(&sim, fixed.overstep_fraction(), view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));

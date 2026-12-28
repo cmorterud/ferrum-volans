@@ -14,6 +14,7 @@ use crate::props_art::is_ice;
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
+use mech_art::limbs::Torn;
 use mech_art::severed::{self, Bench, Chunk, Drawn, Inside, Paint, Piece, Severing};
 use mech_art::slice::Plane;
 use mech_art::surfaces::{ColonyMaterial, FrostMaterial};
@@ -234,7 +235,7 @@ fn land(
     time: Res<Time>,
     sim: Res<Sim>,
     cuts: Query<(), With<Hewing>>,
-    mut chunks: Query<&mut Chunk>,
+    mut chunks: Query<(&mut Chunk, Has<Torn>)>,
     mut last: Local<f32>,
     mut dust: Local<Option<Dust>>,
     mut fx: ResMut<Fx>,
@@ -242,10 +243,10 @@ fn land(
 ) {
     let dust = dust.get_or_insert_with(|| Dust { tint: Vec3::ZERO, dice: Dice(67) });
     dust.tint = if sim.world.arena.ground == Stuff::Ice { Vec3::new(0.62, 0.7, 0.78) } else { Vec3::new(0.46, 0.45, 0.44) };
-    for mut chunk in &mut chunks {
+    for (mut chunk, is_arm) in &mut chunks {
         let Some((at, speed)) = chunk.bypass_change_detection().struck.take() else { continue };
         // Many at once are one crash.
-        if cuts.get(chunk.of).is_err() || time.elapsed_secs() - *last < 0.12 {
+        if !is_arm && cuts.get(chunk.of).is_err() || time.elapsed_secs() - *last < 0.12 {
             continue;
         }
         *last = time.elapsed_secs();

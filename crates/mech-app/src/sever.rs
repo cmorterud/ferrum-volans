@@ -13,11 +13,14 @@ use crate::rehearse::once;
 use crate::sim::{Happened, Shown, Sim};
 use bevy::camera::primitives::Aabb;
 use bevy::ecs::system::SystemParam;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::mech::Mech as Body;
 use mech_art::severed::{self, Bench, Chunk, Drawn, Inside, Insides, Made, Paint, Piece, Severing};
+use mech_art::shadows::Caster;
 use mech_art::slice::Plane;
+use mech_art::surfaces::BattleMaterial;
 
 /// Seconds for which the blade's way is followed before the cut is made along it, and that whatever was cut holds
 /// together after that: for a full mech, and for a light one.
@@ -105,7 +108,8 @@ fn decide(
 /// What a light mech is made of.
 #[derive(SystemParam)]
 struct Troops<'w, 's> {
-    pieces: Query<'w, 's, TroopPiece>,
+    pieces: Query<'w, 's, TroopPiece, Without<Caster>>,
+    shadows: Query<'w, 's, (&'static light::Piece, &'static Mesh3d), With<Caster>>,
 }
 
 type TroopPiece = (
@@ -113,37 +117,32 @@ type TroopPiece = (
     &'static Transform,
     Option<&'static Aabb>,
     &'static Mesh3d,
-    &'static MeshMaterial3d<StandardMaterial>,
+    AnyOf<(&'static MeshMaterial3d<BattleMaterial>, &'static MeshMaterial3d<StandardMaterial>)>,
+    Option<&'static MeshTag>,
 );
 
 impl Troops<'_, '_> {
     fn pieces(&self, troop: usize) -> Vec<Piece> {
         let own: Vec<_> = self.pieces.iter().filter(|(piece, ..)| piece.of() == troop).collect();
-        let place_of = |wanted: light::Part| own.iter().position(|(piece, ..)| piece.part() == wanted);
-        let piece = |(piece, place, bounds, mesh, paint): &(
-            &light::Piece,
-            &Transform,
-            Option<&Aabb>,
-            &Mesh3d,
-            &MeshMaterial3d<StandardMaterial>,
-        )| {
-            let part = piece.part();
-            let solid = part != light::Part::Lamps;
-            Piece {
-                place: **place,
-                parent: match part {
-                    light::Part::Hull => None,
-                    light::Part::Lamps | light::Part::Thigh(_) => place_of(light::Part::Hull),
-                    light::Part::Shin(side) => place_of(light::Part::Thigh(side)),
-                },
+        let pieces = own.iter().filter_map(|&(piece, place, bounds, mesh, paint, tag)| {
+            let paint = match paint {
+                (Some(paint), _) => Paint::Battle(paint.0.clone()),
+                (_, Some(paint)) => Paint::Plain(paint.0.clone()),
+                _ => return None,
+            };
+            // Without the flash of the hit, which would stay on it.
+            let tag = tag.map_or(0, |tag| tag.value & 0xff00_ffff);
+            Some(Piece {
+                place: *place,
+                parent: own.iter().position(|(other, ..)| piece.hangs_from(other)),
                 joint: place.translation,
-                drawn: vec![Drawn { mesh: mesh.0.clone(), paint: Paint::Plain(paint.0.clone()), solid, tag: 0 }],
-                shadow: solid.then(|| mesh.0.clone()),
+                drawn: vec![Drawn { mesh: mesh.0.clone(), paint, solid: !piece.lit, tag }],
+                shadow: self.shadows.iter().find(|(shadow, _)| shadow.is_like(piece)).map(|(_, mesh)| mesh.0.clone()),
                 bounds: bounds.map_or((Vec3::NEG_ONE, Vec3::ONE), |bounds| (bounds.min().into(), bounds.max().into())),
                 soft: false,
-            }
-        };
-        own.iter().map(piece).collect()
+            })
+        });
+        pieces.collect()
     }
 }
 

@@ -3,6 +3,7 @@
 //! mesh that everything else that glows is in.
 
 use crate::Draw;
+use crate::beacon;
 use crate::combat::{Combat, Quads, side};
 use crate::look::art_shows;
 use crate::sim::{PLAYER, Sim, Team, step, vec3};
@@ -16,7 +17,7 @@ use std::f32::consts::TAU;
 
 /// Seconds a beam takes to close once it has burned.
 const CLOSES: f32 = 0.16;
-const LAMP: Vec3 = Vec3::new(5.0, 3.5, 1.7);
+pub const LAMP: Vec3 = Vec3::new(5.0, 3.5, 1.7);
 
 /// The beams as they were one tick ago, to draw between, and those that have just gone out.
 #[derive(Resource, Default)]
@@ -115,7 +116,7 @@ fn hot(lamp: bool) -> Vec3 {
 }
 
 /// Places along a line, close together where it goes by the eye.
-fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
+pub(crate) fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
     const STEPS: [f32; 19] = [
         -9_000.0, -3_600.0, -1_500.0, -640.0, -280.0, -130.0, -62.0, -28.0, -10.0, 0.0, 10.0, 28.0, 62.0, 130.0, 280.0, 640.0,
         1_500.0, 3_600.0, 9_000.0,
@@ -128,7 +129,7 @@ fn along(from: Vec3, to: Vec3, eye: Vec3) -> impl Iterator<Item = Vec3> {
 }
 
 /// A band that is never thinner on the screen than `least`, as a share of how far off it is.
-fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glow: &mut Quads) {
+pub(crate) fn band(line: &[Vec3], half: f32, least: f32, color: Vec4, view: &Transform, glow: &mut Quads) {
     let points: Vec<_> = line
         .iter()
         .map(|at| {
@@ -360,6 +361,7 @@ fn tell_the_sea(
         let share = ((view.translation - beam.from).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
         (beam.from + way * share).distance_squared(view.translation)
     };
+    beams.extend(beacon::mirrored(&sim.world, fixed.overstep_fraction(), weather.player));
     beams.sort_by(|a, b| off(a).total_cmp(&off(b)));
     weather.beams = beams;
 }

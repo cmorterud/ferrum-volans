@@ -621,7 +621,7 @@ fn mission_table() {
 
 /// One go at a mission by the simple pilot, as the game has it: with its own rival, near misses and grabs on.
 fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
-    let on = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, topple_on: Fp::ONE, ..tuning() };
+    let on = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, topple_on: Fp::ONE, joust_on: Fp::ONE, ..tuning() };
     let mut world = World::for_mission(kind, on, Loadout::default(), Loadout::default());
     let ace = kind.ace();
     world.set_rewards(1, Level::Normal);

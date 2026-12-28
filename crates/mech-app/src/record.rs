@@ -68,9 +68,10 @@ impl Record {
         self.save();
     }
 
-    /// An ace got away once more. Whoever did it, they come back in something else.
+    /// An ace got away once more. Whoever did it, they come back in something else. In a mission and a hunt they always
+    /// come in the same mech, and what the fight says of how often they were beaten may be less than is known here.
     fn beat(&mut self, ace: Ace, beaten: u32) {
-        self.aces.insert(ace.id().into(), beaten);
+        self.aces.insert(ace.id().into(), beaten.max(self.beaten(ace) + 1));
         self.save();
     }
 
@@ -128,7 +129,7 @@ fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMu
             let beaten = if fixed { record.beaten(rival.ace) + 1 } else { rival.beaten };
             record.beat(rival.ace, beaten);
         }
-        if beaten && sim.fight() == Fight::Duel && sim.world.is_mech(event.mech) {
+        if beaten && matches!(sim.fight(), Fight::Duel | Fight::Hunt(_)) && sim.world.is_mech(event.mech) {
             record.win();
         }
     }
@@ -184,6 +185,13 @@ mod tests {
         app.update();
         let kept = Record::kept_in(&folder);
         assert_eq!((kept.wins, kept.beaten(Ace::Odile), kept.beaten(Ace::Marrow)), (3, 4, 0));
+
+        // A hunt is always against the last of their mechs, and doesn't make them forget the rest.
+        let hunt = Sim::new(mech_sim::Place::Glacier, Fight::Hunt(Ace::Odile), default(), &[default(); 2]);
+        app.insert_resource(hunt.against(Some(Ace::Odile), 0));
+        app.world_mut().write_message(Happened(Event { mech: 1, kind: EventKind::Withdrew { by: PLAYER } }));
+        app.update();
+        assert_eq!(Record::kept_in(&folder).beaten(Ace::Odile), 5);
 
         // What can't be read is left alone.
         std::fs::write(folder.join(FILE), "wins = \"many\"").unwrap();

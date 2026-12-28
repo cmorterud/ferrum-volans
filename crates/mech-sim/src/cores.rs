@@ -58,8 +58,8 @@ impl Mech {
 
     /// Its own numbers, as it is now: without the armor it has thrown off.
     pub(crate) fn rig(&self, game: &Tuning) -> Rig {
-        let mut rig =
-            if self.core.molted { self.loadout.rig_without(game, game.molt_weight.to_num()) } else { self.loadout.rig(game) };
+        let molted = if self.core.molted { game.molt_weight.to_num() } else { 0 };
+        let mut rig = self.loadout.rig_without(game, molted + self.weighs_less());
         if self.runs(CoreKind::Floodtide) {
             let (body, more) = (&mut rig.body, game.flood_speed / 100);
             let faster = [

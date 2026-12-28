@@ -11,12 +11,13 @@
 //! by catching them.
 
 use crate::blade::{Blade, Strike};
-use crate::math::{Fp, mul, ticks};
+use crate::math::{Fp, Vec2Fp, mul, ticks};
 use crate::mech::{Buttons, Input, Mech};
+use crate::parry::Strikes;
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
-/// What only counts where there are heavy strikes.
+/// What only counts where there are heavy strikes, or parries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Weight {
     /// Whether the strike is a heavy one.
@@ -25,7 +26,19 @@ pub struct Weight {
     pub(crate) loose: bool,
     /// Ticks that a heavy strike has been held for since it was ready to go.
     pub(crate) held: u16,
-    /// Ticks for which the mech has no guard and can't strike, because its own strike was caught.
+    /// Ticks for which a sweep still turns another strike aside.
+    pub(crate) parries: u16,
+    /// Ticks until another one can begin.
+    pub(crate) again: u16,
+    /// That it has met something.
+    pub(crate) met: bool,
+    /// It has no blade to use now because its parry came too early.
+    pub(crate) early_parry: bool,
+    /// Ticks for which another parry is a hurried one.
+    pub(crate) hurries: u16,
+    /// It has no blade to use now because its strike was parried.
+    pub(crate) reels: bool,
+    /// Ticks for which the mech has no guard and can't strike, because its own strike was caught, or its parry met nothing.
     pub bare: u16,
     /// A strike that was asked for a little too early, and the ticks for which that still counts.
     pub(crate) early: Option<(Strike, u16)>,
@@ -76,19 +89,10 @@ impl Mech {
 }
 
 impl World {
-    /// Turns heavy strikes on or off, in the middle of a fight too.
-    pub fn set_heavy(&mut self, on: bool) {
-        self.tuning.heavy_on = if on { Fp::ONE } else { Fp::ZERO };
-        for mech in &mut self.mechs {
-            mech.blade.end_strike();
-            mech.blade.weight = Weight::default();
-        }
-    }
-
     /// Remembers a strike that is asked for before the blade is ready, so that one click is enough.
     pub(crate) fn ask_early(&mut self, index: usize, wants: Option<Strike>) -> Option<Strike> {
         let own = &self.rigs[index].body;
-        if !own.weighs_strikes() {
+        if !own.opens_strikers() {
             return wants;
         }
         let blade = &mut self.mechs[index].blade;
@@ -97,7 +101,8 @@ impl World {
             return None;
         }
         let kept = blade.weight.early.take().filter(|(_, left)| *left > 1).map(|(strike, left)| (strike, left - 1));
-        let early = wants.map(|strike| (strike, ticks(own.heavy_early).max(1))).or(kept);
+        let early =
+            wants.map(|strike| (strike, ticks(if own.parries() { own.parry_early } else { own.heavy_early }).max(1))).or(kept);
         if blade.wait > 0 || blade.weight.bare > 0 {
             blade.weight.early = early;
             return None;
@@ -147,9 +152,16 @@ impl World {
     }
 
     /// The share of a strike's damage that is left against this one.
-    pub(crate) fn eased(&self, victim: usize) -> Fp {
-        let out = self.tuning.weighs_strikes() && self.mechs.get(victim).is_some_and(|mech| mech.blade.lit());
-        if out { self.tuning.heavy_duel / 100 } else { Fp::ONE }
+    pub(crate) fn eased(&self, by: usize, victim: usize, contact: Vec2Fp) -> Fp {
+        if !self.mechs.get(victim).is_some_and(|mech| mech.blade.lit()) {
+            return Fp::ONE;
+        }
+        match self.tuning.strikes() {
+            Strikes::Quick => Fp::ONE,
+            Strikes::Heavy => self.tuning.heavy_duel / 100,
+            // By what came of the last parry.
+            Strikes::Parry => self.parry_share(by, victim, contact),
+        }
     }
 
     /// For how many ticks a bot holds the button down for a heavy strike: until it is ready, at least.

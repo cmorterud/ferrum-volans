@@ -4,10 +4,13 @@
 pub mod black_hole;
 pub mod bulkhead;
 pub mod candlemas;
+pub mod cantonment;
 pub mod cape;
 pub mod drift;
 pub mod drum;
+pub mod evening;
 pub mod fireball;
+mod firestorm;
 pub mod forge;
 pub mod frozen_sea;
 pub mod gates;
@@ -15,6 +18,7 @@ pub mod glacier;
 pub mod gravamen;
 pub mod halyard;
 pub mod headlong;
+pub mod karman;
 pub mod outskirts;
 pub mod reentry;
 pub mod refinery;
@@ -78,6 +82,10 @@ pub enum Place {
     Halyard,
     /// A dead fleet on the night side of a planet, and the cannon that killed it.
     Umbra,
+    /// A garrison on a plain in winter, and all the way down to it from orbit.
+    Cantonment,
+    /// The edge of space over a planet at night, and the fire that two mechs make of its air.
+    Karman,
 }
 
 impl Place {
@@ -95,6 +103,8 @@ impl Place {
             let cannon = assets.load(format!("{}/models/umbra.glb", crate::ROOT));
             return Own { models: fleet.models.into_iter().chain([cannon]).collect(), ..fleet };
         }
+        // What of the fortress is taken apart has a file of its own.
+        let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
@@ -113,9 +123,12 @@ impl Place {
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
+            Self::Cantonment => (Some("cantonment.glb"), &cantonment::PICTURES),
+            // What is left of that ship.
+            Self::Karman => (Some("gravamen.glb"), &karman::PICTURES),
         };
         Own {
-            models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
+            models: models.into_iter().chain(more).map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
             pictures: pictures.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect(),
         }
     }
@@ -141,6 +154,8 @@ impl Place {
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
             Self::Umbra => umbra::sun(),
+            Self::Cantonment => cantonment::sun(),
+            Self::Karman => karman::sun(),
         }
     }
 }
@@ -152,7 +167,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
     if textures.has(&outskirts::PICTURES) {
         outskirts::paint(name, textures)
     } else if textures.has(&halyard::PICTURES) {
-        halyard::paint(name, textures)
+        // The wreckage in the last duel is that of the fortress ship, under the same night.
+        halyard::paint(name, textures).or_else(|| gravamen::paint(name, textures))
     } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
@@ -161,6 +177,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&cantonment::PICTURES) {
+        // Before the next one, whose pictures it has as well.
+        cantonment::paint(name, textures)
     } else if textures.has(&spaceport::PICTURES) {
         // Before the next one, whose picture it has as well.
         spaceport::paint(name, textures)
@@ -348,10 +367,12 @@ pub struct Scenery<'w> {
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
+    fall: ResMut<'w, Assets<karman::FallMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
     dark: ResMut<'w, Assets<umbra::DarkMaterial>>,
     flood: ResMut<'w, Assets<umbra::FloodMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
+    plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
@@ -390,6 +411,8 @@ impl Scenery<'_> {
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
             Place::Umbra => umbra::raise(self, commands, parent, hulks),
+            Place::Cantonment => cantonment::raise(self, commands, parent, arena),
+            Place::Karman => karman::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

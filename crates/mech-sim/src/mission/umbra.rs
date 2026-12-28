@@ -7,6 +7,7 @@ use crate::aces::Ace;
 use crate::arena::Place;
 use crate::gnomon::Gnomon;
 use crate::places::umbra;
+use crate::troops::TroopKind;
 use crate::world::World;
 
 pub(super) const PLAN: Plan = Plan {
@@ -15,6 +16,8 @@ pub(super) const PLAN: Plan = Plan {
     goals: GOALS,
     start: (umbra::START, 0),
     light: 9,
+    // Quick ones, and here and there a slow one that burns well.
+    foes: &[TroopKind::Garfish, TroopKind::Garfish, TroopKind::Grouper, TroopKind::Garfish, TroopKind::Garfish],
     rival: (umbra::RIVAL, 0x8000),
     ace: Ace::Odile,
     // The one with the guns of a battleship.

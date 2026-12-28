@@ -19,13 +19,32 @@ pub struct Arrival {
     speed: Vec3Fp,
     pub began: u32,
     pub takes: u16,
+    /// It comes with its feet down and not lying in the flame of its afterburner.
+    pub upright: bool,
+}
+
+/// What a way in is like, besides where it ends.
+pub(crate) struct Path {
+    /// Where it may begin: see [`WAYS`].
+    pub ways: &'static [[i32; 3]],
+    /// Ticks that it takes at least.
+    pub shortest: i32,
+    /// How fast it is, on average.
+    pub fast: Fp,
+    pub upright: bool,
+}
+
+impl Default for Path {
+    fn default() -> Self {
+        Self { ways: &WAYS, shortest: SHORTEST, fast: FAST, upright: false }
+    }
 }
 
 /// This far from the player nobody sees more of a mech than the light of its engines.
 pub const FAR: Fp = fp_int(700);
 /// Where they come from, from where they are going: how far behind that, to the right of it, and up. The first that
 /// nothing is in the way of.
-const WAYS: [[i32; 3]; 8] =
+pub(crate) const WAYS: [[i32; 3]; 8] =
     [[900, 0, 420], [820, 480, 360], [820, -480, 360], [500, 0, 850], [0, 850, 500], [0, -850, 500], [900, 0, 60], [0, 0, 1_000]];
 /// How fast they go on the way, on average. They are fastest at first, and brake all the way.
 const FAST: Fp = fp_int(370);
@@ -48,9 +67,12 @@ impl Arrival {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { unit, from, to, speed, began, takes } = self;
+        let Self { unit, from, to, speed, began, takes, upright } = self;
         sum.add((*unit as i64) << 48 | i64::from(*began) << 16 | i64::from(*takes));
         [from, to, speed].into_iter().for_each(|value| sum.vec3(*value));
+        if *upright {
+            sum.add(1);
+        }
     }
 }
 
@@ -69,12 +91,18 @@ impl World {
     /// when they are there. `yaw` is the way they face. Says where they begin. Only a mission does this.
     pub(crate) fn come_flying(&mut self, unit: usize, to: Vec3Fp, yaw: u16, speed: Vec3Fp) -> Option<Vec3Fp> {
         self.mission.as_ref()?;
-        let door = if self.gnomon().is_some() { umbra::door(to) } else { self.door(to) };
-        let from = door.or_else(|| self.way_here(to, yaw))?;
-        let takes = ((from - to).length() / FAST * 60).to_num::<i32>().max(SHORTEST) as u16;
-        self.arrivals.retain(|arrival| arrival.unit != unit);
-        self.arrivals.push(Arrival { unit, from, to, speed, began: self.tick, takes });
+        let from = if self.gnomon().is_some() { umbra::door(to) } else { self.door(to) };
+        let from = from.or_else(|| self.through_the_hole(to)).or_else(|| self.way_here(to, yaw, &WAYS))?;
+        self.set_out(unit, from, to, speed, &Path::default());
         Some(from)
+    }
+
+    /// Has somebody begin a way in, and says how many ticks it takes.
+    pub(crate) fn set_out(&mut self, unit: usize, from: Vec3Fp, to: Vec3Fp, speed: Vec3Fp, path: &Path) -> u16 {
+        let takes = ((from - to).length() / path.fast * 60).to_num::<i32>().max(path.shortest) as u16;
+        self.arrivals.retain(|arrival| arrival.unit != unit);
+        self.arrivals.push(Arrival { unit, from, to, speed, began: self.tick, takes, upright: path.upright });
+        takes
     }
 
     /// Has somebody fly on from where they are to where they are to stand, about so fast.
@@ -82,14 +110,15 @@ impl World {
         let from = self.unit(unit).position;
         let takes = ((from - to).length() / fast * 60).to_num::<i32>().max(SHORTEST) as u16;
         self.arrivals.retain(|arrival| arrival.unit != unit);
-        self.arrivals.push(Arrival { unit, from, to, speed: Vec3Fp::ZERO, began: self.tick, takes });
+        self.arrivals.push(Arrival { unit, from, to, speed: Vec3Fp::ZERO, began: self.tick, takes, upright: false });
     }
 
     /// Has a full mech that was just put at its start in the middle of a mission come there from far off.
     pub(crate) fn arrive(&mut self, mech: usize, yaw: u16) {
         /// What it keeps of its speed in open space.
         const KEEPS: Fp = fp_int(60);
-        if self.mission.is_none() || mech == 0 {
+        // A rival with a way of their own is on it already.
+        if self.mission.is_none() || mech == 0 || self.arrives(mech) {
             return;
         }
         // It falls the last of the way, as an ace does everywhere.
@@ -106,7 +135,7 @@ impl World {
     }
 
     /// Where whoever is to be at `to` can come from without being seen before.
-    fn way_here(&self, to: Vec3Fp, yaw: u16) -> Option<Vec3Fp> {
+    pub(crate) fn way_here(&self, to: Vec3Fp, yaw: u16, ways: &[[i32; 3]]) -> Option<Vec3Fp> {
         /// Out of the ground, for whoever stands on it.
         const OFF: Fp = fp_int(10);
         let me = self.mechs[0].middle();
@@ -120,7 +149,8 @@ impl World {
             (inside || !shut_in) && self.first_touch(to + off, *from - to).is_none()
         };
         let ways = |share: i32| {
-            WAYS.map(|[back, side, up]| {
+            ways.iter().map(move |[back, side, up]| {
+                let (back, side, up) = (*back, *side, *up);
                 let flat = ahead.scaled(fp_int(-back)) + right.scaled(fp_int(side));
                 to + Vec3Fp::up(fp_int(up) * share / 4).with_flat(flat.scaled(Fp::from_num(share) / 4))
             })
@@ -154,7 +184,7 @@ impl World {
                 (mech.position, mech.velocity, mech.grounded) = (place, speed, false);
                 // On its afterburner all the way.
                 (mech.burn_yaw, mech.burn_pitch) = (inputs[arrival.unit].yaw, 0);
-                mech.burn_ticks = if there { 0 } else { 3 };
+                mech.burn_ticks = if there || arrival.upright { 0 } else { 3 };
             } else if let Some(troop) = self.battle.as_mut().and_then(|battle| battle.troops.get_mut(arrival.unit - first)) {
                 if !troop.alive() {
                     return false;
@@ -175,7 +205,7 @@ mod tests {
     #[test]
     fn it_begins_far_off_and_ends_where_it_should_as_fast_as_it_should() {
         let (from, to, speed) = (Vec3Fp::ints(200, 900, -1_400), Vec3Fp::ints(20, 120, -600), Vec3Fp::ints(0, -75, 0));
-        let arrival = Arrival { unit: 3, from, to, speed, began: 0, takes: 160 };
+        let arrival = Arrival { unit: 3, from, to, speed, began: 0, takes: 160, upright: false };
         let near = |a: Vec3Fp, b: Vec3Fp, room: i32| (a - b).length() < room;
         assert!(near(arrival.at(0).0, from, 1) && near(arrival.at(160).0, to, 1));
         assert_eq!(arrival.at(160).1, speed);

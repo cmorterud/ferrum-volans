@@ -3,23 +3,25 @@
 
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::cinema::{self, Plays, Shot, View, smooth};
 use crate::combat::Combat;
 use crate::editor::Editor;
 use crate::look::{Look, Style};
 use crate::menu::{self, Menu};
 use crate::scene::Sky;
-use crate::sim::{Happened, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
     loose::{Loose, Thing},
     places::{
         Block,
-        bulkhead::{Flying, Outrush, What},
+        bulkhead::{Cable, Flying, Outrush, What},
     },
 };
 use mech_sim::{
-    EventKind, Fixture, FixtureKind, GAPS, Gale, Outcome, Piece, SHUTS, TICKS_PER_SECOND, WALL_BREAKS, World, WreckKind,
+    Course, EventKind, Fixture, FixtureKind, Frame, GAPS, Gale, LASHES, Lash, Objective, Outcome, Piece, SHUTS, Stretch,
+    TICKS_PER_SECOND, TOWER_FOOT, TOWER_PUSHES, TOWER_TOP, Tower, WALL_BREAKS, World, WreckKind,
 };
 use std::f32::consts::TAU;
 
@@ -45,8 +47,12 @@ struct Air {
     cut: Vec<Option<u32>>,
     last_tick: u32,
     gap: f32,
+    /// How far apart they were when it was won.
+    held: f32,
     blown: f32,
     blasts: Vec<Blast>,
+    /// The tower lay on the air when somebody last looked.
+    floats: bool,
     dust: f32,
     dice: Dice,
 }
@@ -56,8 +62,10 @@ pub fn plugin(app: &mut App) {
         cut: Vec::new(),
         last_tick: 0,
         gap: GAPS[0] as f32,
+        held: GAPS[0] as f32,
         blown: 0.0,
         blasts: Vec::new(),
+        floats: false,
         dust: 0.0,
         dice: Dice(83),
     })
@@ -102,6 +110,68 @@ pub fn closing(sim: Res<Sim>) -> bool {
 
 pub fn is_closing(sim: &Sim) -> bool {
     since_won(&sim.world).is_some_and(|since| since >= TURNS)
+}
+
+/// The moments that the camera shows by itself: the wall goes, somebody walks up the wind from where it was, the tower comes
+/// down across the avenue, and it strikes. The doors come after the end, in [`look_on`].
+pub fn shot(world: &World) -> Option<Shot> {
+    /// How long before the wall breaks the camera is on its way down to the street, in ticks.
+    const AHEAD: u32 = 48;
+    let seconds = |ticks: u32| ticks as f32 / TICKS_PER_SECOND as f32;
+    let (tick, gale, goal) = (world.tick, world.gale()?, world.mission.as_ref()?.goal()?);
+    let me = vec3(world.mechs[PLAYER].position);
+    if (WALL_BREAKS - AHEAD..WALL_BREAKS + 60).contains(&tick) {
+        // Low behind whoever stands in the avenue, so that the wall is as high over them as it is.
+        let there = me.x.abs() < 40.0 && me.y < 60.0 && me.z < 300.0;
+        let side = if me.x > 0.0 { -15.0 } else { 15.0 };
+        let eye =
+            if there { Vec3::new(me.x + side, me.y + 13.0, (me.z + 38.0).max(-430.0)) } else { Vec3::new(-24.0, 9.0, -330.0) };
+        let breaks = seconds(WALL_BREAKS.saturating_sub(tick));
+        let view: View = Box::new(move |_, since| {
+            let past = since - breaks;
+            let shakes = if past < 0.0 { 0.0 } else { 0.35 + 0.65 * (-past * 1.1).exp() };
+            // It is thrown back a little.
+            let back = Vec3::new(0.0, 1.5, 9.0) * smooth(past / 0.5);
+            let at = Vec3::new(0.0, 95.0, WALL).lerp(Vec3::new(0.0, 140.0, WALL), smooth(since / 3.0));
+            cinema::Frame { eye: eye + back, at, lens: 66.0 - 8.0 * smooth(since / 2.0), shakes }
+        });
+        return Some(Shot { name: "wall", lasts: 4.4, blends: [0.7, 0.8], plays: Plays::HandsOff, view });
+    }
+    let rival = world.mechs.get(1).filter(|rival| rival.alive() && !world.arrives(1));
+    if goal.objective == Objective::Breach(Stretch::Face) && rival.is_some() {
+        // They are on their way already, and whoever plays flies on toward them. From up the wind, whichever way they turn, so
+        // that what they came through is behind them.
+        let side = if vec3(world.mechs[1].position).x > 0.0 { Vec3::NEG_X } else { Vec3::X };
+        let view: View = Box::new(move |scenery, since| {
+            let shown = &scenery.shown.0[1];
+            let eye = shown.position + Vec3::Z * (46.0 - 5.0 * since) + side * (13.0 - 3.0 * since) + Vec3::Y * 4.0;
+            cinema::Frame { eye, at: shown.position + Vec3::Y * 14.0, lens: 44.0, shakes: 0.3 }
+        });
+        // It cuts back, because there are houses on the way.
+        return Some(Shot { name: "rival", lasts: 3.0, blends: [0.0, 0.0], plays: Plays::On, view });
+    }
+    match gale.tower.course {
+        Course::Falls(since) if tick < since + 30 => {
+            let view: View = Box::new(|_, since| {
+                // Its roof comes down right in front of whoever stands there.
+                let down = smooth((since - 0.6) / 3.4);
+                let at = Vec3::new(-92.0, 150.0, 225.0).lerp(Vec3::new(-6.0, 46.0, 90.0), down);
+                let shakes = 0.2 + 0.8 * smooth((since - 3.2) / 0.8);
+                cinema::Frame { eye: Vec3::new(30.0, 8.0, -52.0), at, lens: 60.0 + 6.0 * down, shakes }
+            });
+            Some(Shot { name: "tower", lasts: 5.0, blends: [0.0, 0.6], plays: Plays::HandsOff, view })
+        }
+        Course::Sails(_) if gale.tower.left_to_go() < 66 => {
+            let view: View = Box::new(|_, since| {
+                let past = since - 0.55;
+                let shakes = if past < 0.0 { 0.35 } else { 0.3 + 0.7 * (-past * 0.9).exp() };
+                let at = Vec3::new(-6.0, 84.0, -690.0).lerp(Vec3::new(0.0, 100.0, WALL), smooth(since / 0.9));
+                cinema::Frame { eye: Vec3::new(92.0, 30.0 + 4.0 * since, -560.0), at, lens: 62.0, shakes }
+            });
+            Some(Shot { name: "strike", lasts: 3.4, blends: [0.0, 0.7], plays: Plays::HandsOff, view })
+        }
+        _ => None,
+    }
 }
 
 /// The camera stands in the avenue and looks up at the doors as they fall shut, wherever the mech is.
@@ -153,6 +223,38 @@ fn what(kind: WreckKind, id: u32) -> What {
     }
 }
 
+/// Where the loose end of a cable is, so many ticks after it was cut.
+fn cable(foot: mech_sim::Vec3Fp, age: u32, part: f32) -> Cable {
+    if age >= LASHES {
+        return Cable::Gone;
+    }
+    let [before, now] = [age, age + 1].map(|age| vec3(Lash::ends(foot, age)[1]));
+    Cable::Whips(before.lerp(now, part))
+}
+
+/// How far the top of a building leans over, in radians, once the air has pulled at it for so many seconds. The tower
+/// goes a little further with every cable that is cut.
+fn leans(top: usize, blows: f32, cut: usize, strength: f32) -> f32 {
+    let (most, own) = if top == TOWER_TOP { (0.012 + 0.014 * cut as f32, 9.0) } else { (0.05, 5.0 + top as f32) };
+    let sways = 0.15 * (blows * (0.9 + 0.13 * top as f32)).sin() * strength;
+    most * (1.0 - (-blows / own).exp()) * (1.0 + sways)
+}
+
+/// How the tower lies between the last tick and the one before. The model's own up is toward its roof, which is ahead.
+fn lies(tower: &Tower, part: f32) -> Transform {
+    let place = |frame: &Frame| {
+        let [x, y, z] = frame.axes.map(vec3);
+        let turn = Quat::from_mat3(&Mat3::from_cols(x, -z, y)).normalize();
+        Transform::from_translation(vec3(frame.at)).with_rotation(turn)
+    };
+    let [before, now] = tower.frames().map(|frame| place(&frame));
+    Transform {
+        translation: before.translation.lerp(now.translation, part),
+        rotation: before.rotation.slerp(now.rotation, part),
+        scale: Vec3::ONE,
+    }
+}
+
 fn angle(turn: f32) -> f32 {
     turn / 65_536.0 * TAU
 }
@@ -192,10 +294,13 @@ fn tell(
     let falls = SHUTS as f32 / TICKS_PER_SECOND as f32;
     air.gap = match won {
         // They fall shut, faster and faster.
-        Some(since) => GAPS[GAPS.len() - 2] as f32 * (1.0 - (since / falls).min(1.0).powi(2)),
+        Some(since) => air.held * (1.0 - (since / falls).min(1.0).powi(2)),
         None => {
-            let (to, step) = (GAPS[gale.doors] as f32, GRINDS * time.delta_secs());
-            air.gap + (to - air.gap).clamp(-step, step)
+            // Nothing holds them any more once the tower has struck.
+            let grinds = if gale.tower.course == Course::Stands { GRINDS } else { GRINDS * 1.6 };
+            let (to, step) = (GAPS[gale.doors] as f32, grinds * time.delta_secs());
+            air.held = air.gap + (to - air.gap).clamp(-step, step);
+            air.held
         }
     };
     let staged = menu::on_stage(menu, editor);
@@ -206,13 +311,25 @@ fn tell(
         // Behind the menu the fight hasn't begun, and it looks as it will a while after the wall broke.
         now.broke = Some(60.0);
     }
-    now.free = won;
+    now.free = match gale.tower.course {
+        Course::Struck(since) => Some(seconds((since + TOWER_PUSHES) as f32)).filter(|since| *since > 0.0),
+        Course::Gone => Some(60.0),
+        _ => None,
+    };
     now.shut = won.map(|since| since - falls).filter(|since| *since >= 0.0);
     (now.gap, now.strength, now.blown) = (air.gap, strength, air.blown);
-    now.cut = air.cut.iter().map(|cut| cut.map(|cut| seconds(cut as f32))).collect();
+    let feet = of_kind(world, FixtureKind::Anchor).map(|anchor| anchor.position);
+    now.cables =
+        air.cut.iter().zip(feet).map(|(cut, foot)| cut.map_or(Cable::Holds, |cut| cable(foot, tick - cut, part))).collect();
     now.rams = of_kind(world, FixtureKind::Ram).map(Fixture::standing).collect();
-    now.tops = world.parts().filter(|(piece, _)| matches!(piece, Piece::Top(_))).map(|(_, stands)| stands).collect();
+    let blows = now.broke.unwrap_or(0.0).max(0.0);
+    let top = world.parts().filter_map(|(piece, stands)| if let Piece::Top(top) = piece { Some((top, stands)) } else { None });
+    let cut = air.cut.iter().flatten().count();
+    now.tops = top.map(|(top, stands)| stands.then(|| leans(top, blows, cut, strength))).collect();
     now.flying.clear();
+    if gale.tower.goes() {
+        now.flying.push(Flying { what: What::Top(TOWER_TOP), at: lies(&gale.tower, part) });
+    }
     for wreck in &gale.wrecks {
         // What is shown lies between the last tick and the one before.
         let back = if wreck.rests { 0.0 } else { part - 1.0 };
@@ -251,6 +368,23 @@ fn break_up(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happened
                     let off = Vec3::new(dice.spread(0.5), 0.0, dice.spread(0.5)) * size;
                     let at = Vec3::new((top.min.x + top.max.x) / 2.0, top.min.y, (top.min.z + top.max.z) / 2.0) + off;
                     blast(at, dice.range(22.0, 46.0), dice.range(0.0, 0.5), dice.unit() < 0.4);
+                }
+            }
+            // Its foot breaks from the side that lifts off to the one that it goes over.
+            EventKind::TowerFalls => {
+                let foot = vec3(TOWER_FOOT);
+                for index in 0..16 {
+                    let at = foot + Vec3::new(dice.spread(34.0), dice.range(0.0, 14.0), 28.0 - index as f32 * 3.8);
+                    blast(at, dice.range(26.0, 58.0), index as f32 * 0.06, index % 3 == 0);
+                }
+            }
+            EventKind::TowerStrikes { .. } => {
+                blast(Vec3::new(0.0, 90.0, WALL + 30.0), 190.0, 0.0, true);
+                for index in 0..44 {
+                    // It goes on for as long as it takes to push all that out.
+                    let after = index as f32 / 44.0 * 1.5;
+                    let at = Vec3::new(dice.spread(110.0), dice.range(20.0, 230.0), WALL + dice.range(6.0, 60.0));
+                    blast(at, dice.range(36.0, 96.0), after, index % 4 > 0);
                 }
             }
             EventKind::DoorsClose { place } if place + 1 == GAPS.len() => {
@@ -339,13 +473,36 @@ fn raise_dust(time: Res<Time>, look: Res<Look>, sim: Res<Sim>, now: Res<Outrush>
     if look.shown != Style::Art || now.strength < 0.1 {
         return;
     }
-    let Air { dust, dice, .. } = &mut *air;
+    let clock = time.elapsed_secs();
+    let Air { dust, dice, floats, blasts, .. } = &mut *air;
     *dust += time.delta_secs() * now.strength;
     let me = vec3(sim.player().position);
+    let tower = sim.world.tower().filter(|tower| tower.floats());
+    if let Some(tower) = tower
+        && !*floats
+    {
+        // The street under it feels it, all along.
+        for index in 0..18 {
+            let (side, along) = (if index % 2 == 0 { 40.0 } else { -40.0 }, index as f32 * 9.5 - 80.0);
+            let at = vec3(tower.frame.at).with_y(3.0) + Vec3::new(side, 0.0, along);
+            blasts.push(Blast { at, size: dice.range(24.0, 44.0), when: clock + dice.range(0.0, 0.25), burns: false });
+        }
+    }
+    *floats = tower.is_some();
     while *dust > EVERY {
         *dust -= EVERY;
         let mouth = dice.unit() < 0.5;
-        let (at, size) = if mouth {
+        let (at, size) = if let Some(tower) = tower.filter(|_| dice.unit() < 0.45) {
+            // What it was built of goes on coming loose, at its broken foot and along its edges.
+            let side = if dice.unit() < 0.5 { -29.0 } else { 29.0 };
+            let own = if mouth {
+                Vec3::new(dice.spread(28.0), dice.spread(28.0), 92.0)
+            } else {
+                Vec3::new(side, -26.0, dice.spread(80.0))
+            };
+            let [x, y, z] = tower.frame.axes.map(vec3);
+            (vec3(tower.frame.at) + x * own.x + y * own.y + z * own.z, 20.0)
+        } else if mouth {
             let side = if dice.unit() < 0.5 { -1.0 } else { 1.0 };
             (Vec3::new(side * dice.range(60.0, now.gap + 90.0), dice.range(2.0, 60.0), WALL + dice.range(70.0, 190.0)), 30.0)
         } else {

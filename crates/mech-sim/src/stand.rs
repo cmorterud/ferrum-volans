@@ -19,7 +19,6 @@ use crate::mission::{Mission, Objective, Outcome};
 use crate::surge::{Current, Surge};
 use crate::topple::{Fate, Footing};
 use crate::tuning::Tuning;
-use crate::units::Size;
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
 
@@ -469,10 +468,18 @@ impl World {
     pub(crate) fn drill(&self) -> Tuning {
         let Some(stand) = &self.stand else { return self.tuning };
         let (speed, range) = stand.hurry();
+        let tuning = &self.tuning;
+        let troop_speed = tuning.troop_speed * speed / 100;
+        // In a charge whoever carries a drum runs as fast as the rest, and a Stoker doesn't run at all.
+        let charges = stand.part <= Part::Tide;
+        let drum_speed = if charges { troop_speed } else { tuning.drum_speed * speed / 100 };
         Tuning {
-            troop_speed: self.tuning.troop_speed * speed / 100,
-            troop_range: self.tuning.troop_range * range / 100,
-            ..self.tuning
+            troop_speed,
+            troop_range: tuning.troop_range * range / 100,
+            drum_speed,
+            drum_range: tuning.drum_range * range / 100,
+            stoke_speed: if charges { tuning.stoke_speed } else { tuning.stoke_speed * speed / 100 },
+            ..*tuning
         }
     }
 
@@ -636,7 +643,7 @@ impl World {
             for crawler in &stand.crawlers {
                 let frame = crawler.frame();
                 let own = frame.own(troop.position);
-                let room = Size::TROOP.radius;
+                let room = troop.kind.size().radius;
                 let (deep, far) = (fp_int(wide) + room - own.x.abs(), fp_int(long) + room - own.z.abs());
                 if deep <= 0 || far <= 0 {
                     continue;

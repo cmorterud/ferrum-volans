@@ -6,6 +6,7 @@ use super::{Goal, Objective, Outcome, PLAIN, Plan, USUAL};
 use crate::arena::Place;
 use crate::math::Vec3Fp;
 use crate::stand::{self, Part};
+use crate::troops::TroopKind::{self, Drummer, Lancer, Stoker};
 
 pub(super) const PLAN: Plan = Plan {
     name: "rearguard",
@@ -17,6 +18,7 @@ pub(super) const PLAN: Plan = Plan {
     friends: &[(Vec3Fp::ints(0, 0, 700), 0)],
     rival: (Vec3Fp::ints(-70, 0, -1_320), 0x8000),
     more: &[(Vec3Fp::ints(70, 0, -1_320), 0x8000)],
+    foes: FOES,
     fixtures: stand::fixtures,
     begins: |world| world.begin_the_stand(),
     goes_on: |world, next| {
@@ -32,6 +34,19 @@ pub(super) const PLAN: Plan = Plan {
     },
     ..USUAL
 };
+
+/// Rows of nine, and the first of them in front. From the crawlers on there are only the first fifteen of them, and with the
+/// two who break the line five. So whoever is to be met all along is near the front of this.
+const FOES: &[TroopKind] = &[
+    Lancer, Drummer, Lancer, Lancer, Lancer, //
+    Drummer, Lancer, Lancer, Lancer, Drummer, //
+    Lancer, Lancer, Drummer, Lancer, Stoker, //
+    Lancer, Lancer, Drummer, Lancer, Lancer, //
+    Lancer, Lancer, Drummer, Lancer, Lancer, //
+    // The last row is slow, and stays behind the rest.
+    Lancer, Drummer, Stoker, Lancer, Lancer, //
+    Stoker, Lancer, Drummer, Lancer, Stoker,
+];
 
 const GOALS: &[Goal] = &[
     Goal { objective: Objective::Stand(Part::Charge), order: "BREAK THROUGH THEIR LINE", lands: true, mends: false, ..PLAIN },

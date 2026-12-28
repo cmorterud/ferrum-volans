@@ -3,7 +3,7 @@
 
 use mech_sim::{
     Ace, Bot, EventKind, FIRST_GUN, FRIEND, FixtureKind, Fp, HEAVIES, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot,
-    StandPart as Part, Tuning, Vec3Fp, World, fp_int,
+    StandPart as Part, TroopKind, Tuning, Vec3Fp, World, fp_int,
 };
 
 const KIND: MissionKind = MissionKind::Rearguard;
@@ -190,6 +190,25 @@ fn two_armies_run_at_each_other() {
     idle(&mut world, |world| world.tick == 900);
     let after = [0, 1].map(|side| count(&world, side));
     assert!(before[0] + before[1] > after[0] + after[1] + 12, "{before:?} to {after:?}");
+}
+
+/// Those with a drum run with the front row, and those with the heavy guns stay behind it.
+#[test]
+fn stokers_come_behind_the_rest() {
+    let mut world = stand(Loadout::default());
+    let theirs = |world: &World, kind: TroopKind| -> Vec<i32> {
+        let troops = world.battle.as_ref().unwrap().troops.iter();
+        troops.filter(|one| one.side == 1 && one.kind == kind && one.alive()).map(|one| one.position.z.to_num()).collect()
+    };
+    assert_eq!([TroopKind::Drummer, TroopKind::Stoker].map(|kind| theirs(&world, kind).len()), [8, 4]);
+    idle(&mut world, |world| world.tick == 240);
+    let middle = |kind| {
+        let all = theirs(&world, kind);
+        all.iter().sum::<i32>() / all.len() as i32
+    };
+    // They run toward +z.
+    let [lancers, drummers, stokers] = [TroopKind::Lancer, TroopKind::Drummer, TroopKind::Stoker].map(middle);
+    assert!((lancers - drummers).abs() < 50 && stokers < lancers - 80, "{lancers} {drummers} {stokers}");
 }
 
 #[test]

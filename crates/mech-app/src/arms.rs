@@ -99,8 +99,6 @@ fn named(weapon: Weapon, slot: Slot) -> &'static str {
     match (weapon, slot) {
         (Weapon::Greatsword, Slot::RightHand) => "SWEEP",
         (Weapon::Greatsword, _) => "CLEAVE",
-        (Weapon::Twin, Slot::RightHand) => "RIGHT BEAM",
-        (Weapon::Twin, _) => "LEFT BEAM",
         _ => label(weapon).0,
     }
 }

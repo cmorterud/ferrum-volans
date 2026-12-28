@@ -12,7 +12,7 @@ use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::carapace;
-use crate::combat::{Sides, glowing};
+use crate::combat::{Combat, Sides, glowing};
 use crate::cuts;
 use crate::descent;
 use crate::design::{Design, Designs, Paint, SIDES};
@@ -49,6 +49,7 @@ use mech_art::places::reentry::Retros;
 use mech_art::voyage::Piece;
 use mech_art::{
     ArtPlugin,
+    aim::Burn,
     blade::Swing,
     extras::Extras,
     four::{Belt, Ground},
@@ -83,6 +84,12 @@ pub struct Drawn {
     posed: bool,
     /// It has not been destroyed.
     pub present: bool,
+}
+
+impl Drawn {
+    fn new(mech: usize) -> Self {
+        Self { mech, act: Act::default(), spray: Spray::new(7 + mech as u32), posed: false, present: true }
+    }
 }
 
 #[derive(Component)]
@@ -377,13 +384,7 @@ fn surge(fixed: Res<Time<Fixed>>, sim: Res<Sim>, mut commands: Commands) {
 /// Puts together the body of a mech that hasn't had one.
 fn recruit(commands: &mut Commands, root: Entity, workshop: &mut Workshop, made: Made, mech: usize) {
     let body = made.put_up(commands, root, workshop);
-    commands.entity(body).insert(made).insert(Drawn {
-        mech,
-        act: Act::default(),
-        spray: Spray::new(7 + mech as u32),
-        posed: false,
-        present: true,
-    });
+    commands.entity(body).insert(made).insert(Drawn::new(mech));
     let light = PointLight { intensity: 0.0, range: 160.0, radius: 1.0, ..default() };
     commands.spawn((EngineLight(mech), light, Transform::default(), ChildOf(root)));
 }
@@ -973,7 +974,7 @@ impl Act {
 
     /// What it aims at and with what: its body bends to whom it fights for as long as it has them locked, and a gun is all the way up
     /// when it is about to fire.
-    fn take_aim(&mut self, sim: &Sim, index: usize, shown: &ShownMech, seconds: f32) {
+    fn take_aim(&mut self, sim: &Sim, index: usize, shown: &ShownMech, burns: [Option<Burn>; 2], muzzle: Vec3, seconds: f32) {
         /// How far guns are up that have somebody to shoot at but nothing to fire yet, and how much of a bow goes with that.
         const READY: f32 = 0.6;
         const WATCHES: f32 = 0.75;
@@ -1037,7 +1038,13 @@ impl Act {
             d.aims.chest = Some(point(mech_sim::CHEST));
             mark = d.aims.chest;
         }
-        d.great = two.then(|| (point(Slot::RightHand.mount()) - shown.position - Vec3::Y * 9.5).normalize_or(Vec3::NEG_Z));
+        d.great = two.then(|| {
+            // From the end of the barrel and not from the middle of the mech, so that it has nowhere to jump to as a beam comes.
+            let to = point(Slot::RightHand.mount());
+            let way = (to - shown.position - Vec3::Y * 9.5).normalize_or(Vec3::NEG_Z);
+            Burn { way, to: Some(to) }.out_of(muzzle)
+        });
+        d.aims.burns = burns;
         // With nothing to fire it looks at whom it has locked. Laid out for speed it hardly bends, and off balance not at all.
         let fires = mark.is_some();
         let foe = mech.lock_target.filter(|_| locked).map(|target| vec3(sim.world.unit(target.into()).middle()) + late);
@@ -1260,7 +1267,7 @@ fn pose(
     mut owed: ResMut<Owed>,
     mut effects: ResMut<Fx>,
     view: Res<ViewTuning>,
-    (severed, finish): (Res<Severed>, Res<Finish>),
+    (severed, finish, combat): (Res<Severed>, Res<Finish>, Res<Combat>),
     mut bodies: Query<(&mut Drawn, &mut Body)>,
 ) {
     let seconds = time.delta_secs();
@@ -1432,7 +1439,10 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
-        act.take_aim(&sim, *index, shown, seconds);
+        // Where the barrels were a frame ago, moved along with the mech.
+        let guns = [false, true].map(|left| body.gun(left).0 - body.at + shown.position);
+        let burns = combat.burns(&sim.world, *index, guns, 1.0 - fixed.overstep_fraction());
+        act.take_aim(&sim, *index, shown, burns, guns[0], seconds);
         act.grapple(mech, grab::reaches(&sim.world, *index), seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
@@ -1474,6 +1484,7 @@ fn pose(
             && let Some((way, kick)) = great_cannon::held(&sim, fixed.overstep_fraction())
         {
             (act.drive.finisher, act.drive.kick) = (Some(way), kick);
+            act.drive.aims.burns = [great_cannon::burns(&sim), None];
         } else {
             act.drive.finisher = None;
         }
@@ -1791,6 +1802,9 @@ pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>, mut retro
         drawn.spray.engines(body, &mut effects);
     }
 }
+
+#[cfg(test)]
+mod barrels;
 
 #[cfg(test)]
 mod tests {

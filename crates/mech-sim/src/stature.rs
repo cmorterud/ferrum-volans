@@ -123,10 +123,13 @@ impl World {
             Some(slot @ (Slot::RightHand | Slot::LeftHand)) => mech.muzzle(slot),
             _ => mech.middle(),
         };
+        // A beam has a way of its own, which follows the target. What it was aimed at before that no longer counts.
+        let two = mech.loadout.two_handed();
+        let burns = mech.beam.filter(|_| two || matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail));
         let own = &self.rig(index).weapons[mount];
         let tell = tell_of(weapon, own);
         let sights = mech.sights[mount];
-        if tell.is_some() && sights != Vec3Fp::ZERO {
+        if tell.is_some() && sights != Vec3Fp::ZERO && burns.is_none() {
             return sights;
         }
         let target = mech.lock_target.filter(|_| mech.locked).map(|target| self.seems(index, usize::from(target)));
@@ -145,10 +148,10 @@ impl World {
         };
         let to = if weapon == Weapon::Cluster { to + Vec3Fp::up(own.cluster_height) } else { to };
         let gap = to - from;
-        // A burning beam and a stream of rounds have a way of their own, which follows the target.
-        let two = mech.loadout.two_handed();
-        let burns = mech.beam.filter(|_| two || matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail));
+        // So has a stream of rounds.
         let streams = Some(sights).filter(|way| *way != Vec3Fp::ZERO);
+        // A comb of beams begins on one side, and its gun is there by then.
+        let streams = streams.map(|way| if weapon == Weapon::Fan { self.combs(index, mount, way) } else { way });
         let way = burns.or(streams).unwrap_or_else(|| self.bent(index, self.swayed(index, gap.normalized())));
         from + way.scaled(gap.length().max(fp_int(20)))
     }

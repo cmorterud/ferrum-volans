@@ -10,7 +10,7 @@ use crate::harpoon::Line;
 use crate::limbs::Lost;
 use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
-    Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
+    Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward, yaw_of,
 };
 use crate::moving::Moving;
 use crate::nerve::Nerve;
@@ -29,6 +29,8 @@ pub(crate) const PRESS_REMEMBERED: u16 = 8;
 const LEDGE_GRACE: u16 = 7;
 /// Holding the afterburner's button this long after it has cut the engines winds up the next launch.
 const TAP: u16 = 9;
+/// How far a body turns to either side of a beam that comes out of its hands: 40 degrees.
+const ROUND_A_BEAM: i16 = 7_282;
 
 /// The buttons held during a tick. The simulation works out presses from the tick before.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -581,7 +583,31 @@ impl Mech {
         self.aim_yaw = input.yaw;
         self.aim_pitch = input.pitch;
         let speed = if self.gliding { mul(tuning.turn_speed, tuning.glide_turn / 100) } else { tuning.turn_speed };
-        self.body_yaw = turn_toward(self.body_yaw, input.yaw, turn_per_tick(speed));
+        let mut to = input.yaw;
+        if let Some(held) = self.held_by_a_beam() {
+            let off = to.wrapping_sub(held) as i16;
+            to = held.wrapping_add_signed(off.clamp(-ROUND_A_BEAM, ROUND_A_BEAM));
+        }
+        self.body_yaw = turn_toward(self.body_yaw, to, turn_per_tick(speed));
+    }
+
+    /// The way a beam goes out of its hands, or is about to, as a yaw: it can look elsewhere then, but not turn its body away
+    /// from under its gun.
+    fn held_by_a_beam(&self) -> Option<u16> {
+        /// Ticks before a beam comes from which on it counts.
+        const SOON: u16 = 18;
+        /// How far a beam goes ahead with each meter of its own that it has to at least. Nearly straight up or down the least step
+        /// changes its yaw, and a body that turned after that would take its gun along with it, round and round.
+        const STEEP: Fp = Fp::lit("0.6");
+        let burns = self.beam.filter(|_| !self.winds() && self.weapons[Slot::RightHand.mount()].windup <= SOON);
+        let sighted = || {
+            let hands = [Slot::RightHand, Slot::LeftHand].into_iter();
+            let mut hands =
+                hands.filter(|hand| matches!(self.loadout.weapon(*hand), Weapon::Twin | Weapon::Swell | Weapon::Rifle));
+            hands.find_map(|hand| Some(self.sights[hand.mount()]).filter(|at| *at != Vec3Fp::ZERO))
+        };
+        let way = burns.or_else(|| Some((sighted()? - self.middle()).normalized()))?.flat();
+        (way.length() > STEEP).then(|| yaw_of(way))
     }
 
     /// How fast it goes. Up and down only count where it flies.

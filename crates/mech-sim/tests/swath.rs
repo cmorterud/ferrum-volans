@@ -197,3 +197,41 @@ fn a_worn_wall_a_turned_one_and_other_shields_do_not() {
     assert!(on_a_shield("carapace", 0, 0, 0x8000).0 > 2_000.0, "nothing covers its back");
     assert!(on_a_shield("seawall", 0, 0, 0).2);
 }
+
+/// The way that a place lies in from another one, as a yaw.
+fn yaw_to(from: Vec3Fp, to: Vec3Fp) -> u16 {
+    let gap = (to - from).flat();
+    let turns = (-gap.x.to_num::<f64>()).atan2(-gap.z.to_num::<f64>()) / std::f64::consts::TAU;
+    (turns * 65_536.0).round() as i32 as u16
+}
+
+#[test]
+fn a_gun_points_along_its_beam_for_as_long_as_that_burns_and_nobody_turns_away_from_it() {
+    for (name, held) in GUNS {
+        let mut world = range(name, (0, 900), Vec::new(), Vec::new());
+        let (mut burned, mut yaw) = (0, 0u16);
+        for tick in 0..held + 170 {
+            // Whoever looks round while it burns is half a turn ahead of it at once.
+            if world.mechs[0].burns() || burned > 0 {
+                yaw = 0x7000;
+            }
+            let own = Input { yaw, ..press(if tick < held { FIRE } else { NONE }) };
+            world.step(&[own, still()]);
+            let Some(beam) = world.beams.iter().find(|beam| beam.owner == 0).copied() else { continue };
+            burned += 1;
+            let mech = &world.mechs[0];
+            let mount = usize::from(beam.mount);
+            // On its last tick it has gone out by the time anybody could ask.
+            if mech.beam.is_some() {
+                let off =
+                    yaw_to(beam.from, beam.to).wrapping_sub(yaw_to(mech.muzzle(Slot::RightHand), world.points_at(0, mount)));
+                assert!((off as i16).abs() < 120, "{name}: its gun is {off} off its beam, {burned} ticks in");
+            }
+            let round = mech.body_yaw.wrapping_sub(yaw_to(beam.from, beam.to)) as i16;
+            assert!(round.abs() < 0x2000, "{name}: it has turned {round} away from its beam, {burned} ticks in");
+        }
+        assert!(burned > 60, "{name} burned for {burned} ticks");
+        let round = world.mechs[0].body_yaw.wrapping_sub(yaw) as i16;
+        assert!(round.abs() < 0x400, "{name}: once that is over it faces where it looks, but it is {round} off");
+    }
+}

@@ -149,6 +149,11 @@ impl Kit {
         APART.iter().enumerate().filter(move |(_, file)| any(file)).map(|(index, _)| index)
     }
 
+    /// The names of all files that it is made from, the default mech's first.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &'static str> {
+        ["mech", "parts", "great", "trestle", "blade"].into_iter().chain(self.apart().map(|index| APART[index].0))
+    }
+
     /// Whether it holds one of the big guns of the ready-made mechs, which all are called that way.
     pub(crate) fn grips(&self) -> bool {
         self.right_hand.ends_with("_gun")

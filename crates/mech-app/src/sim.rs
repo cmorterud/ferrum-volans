@@ -634,6 +634,21 @@ impl Sim {
     }
 }
 
+#[cfg(test)]
+impl Sim {
+    /// A duel in this world, for a test that flies both of its mechs itself.
+    pub(crate) fn in_world(world: SimWorld) -> Self {
+        let mut sim = Self::new(default(), Fight::Duel, default(), &[default(); 2]);
+        sim.before.clone_from(&world.mechs);
+        Self { world, ..sim }
+    }
+
+    pub(crate) fn fly(&mut self, inputs: &[Input]) {
+        self.before.clone_from(&self.world.mechs);
+        self.world.step(inputs);
+    }
+}
+
 /// Something the simulation did, passed on for effects.
 #[derive(Message, Clone, Copy)]
 pub struct Happened(pub mech_sim::Event);
@@ -790,7 +805,7 @@ pub fn step(
     happened.write_batch(sim.world.events.iter().copied().map(Happened));
 }
 
-fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
+pub(crate) fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Shown>) {
     let part = fixed.overstep_fraction();
     shown.0.clear();
     let full = sim.before.iter().zip(&sim.world.mechs);

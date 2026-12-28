@@ -178,7 +178,9 @@ impl Weapon {
     /// How much more than its damage it does to something this large. It takes a great weapon.
     fn fells(self) -> Fp {
         match self {
-            Self::Shell | Self::Mortar | Self::Beam | Self::Coil | Self::Rail | Self::Greatsword | Self::Hammer => fp_int(3),
+            Self::Shell | Self::Mortar | Self::Beam | Self::Coil | Self::Swell | Self::Rail | Self::Greatsword | Self::Hammer => {
+                fp_int(3)
+            }
             Self::Twin | Self::Cannon | Self::Plasma | Self::Rocket => fp_int(2),
             Self::Missile | Self::Slug => Fp::ONE,
             _ => Fp::ONE / 2,

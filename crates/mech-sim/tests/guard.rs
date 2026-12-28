@@ -183,7 +183,7 @@ fn nobody_shoots_from_behind_it_but_carapace() {
         // What was pulled before the shield went up still goes off.
         play(&mut world, 10, |_, _| [Input::default(), holds(Buttons(buttons.0 & SHIELD.0))]);
         let seen = play(&mut world, 200, |_, _| [Input::default(), holds(buttons)]);
-        seen.iter().any(|(_, kind)| matches!(kind, EventKind::Launched { .. }))
+        seen.iter().any(|(_, kind)| matches!(kind, EventKind::Launched { .. } | EventKind::BeamFired))
     };
     for name in ["seawall", "skipjack", "carapace"] {
         assert!(shot(name, Buttons::RIGHT_HAND), "{name}");

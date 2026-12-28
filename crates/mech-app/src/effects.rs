@@ -469,7 +469,6 @@ fn rumble(
             EventKind::Launched { weapon: Weapon::Shell | Weapon::Scatter | Weapon::Cluster, .. } => (1.0, 0.7, 0.2),
             EventKind::BeamFired | EventKind::Pierced { .. } => (1.0, 1.0, 0.45),
             EventKind::TwinFired { .. } => (0.5, 0.7, 0.14),
-            EventKind::Launched { weapon: Weapon::Swell, .. } => (1.0, 1.0, 0.5),
             EventKind::Needled { sharp, .. } => (if sharp { 0.9 } else { 0.5 }, 0.8, 0.16),
             EventKind::Braced => (0.4, 0.2, 0.1),
             EventKind::Brimming => (0.2, 0.7, 0.12),

@@ -438,12 +438,14 @@ impl Pilot {
                             let wound = u32::from(ticks(world.rig(0).weapons[slot.mount()].coil_wind)) + 6;
                             world.tick % (wound + 12) < wound
                         }
-                        Weapon::Swell => mech.swelling(&world.rig(0)) != Some(Fp::ONE),
-                        // That would keep it from going anywhere.
-                        Weapon::Brace => false,
+                        // It keeps its charge until there is something to let it go at.
+                        Weapon::Swell => !mech.locked || mech.swelling(&world.rig(0)) != Some(Fp::ONE),
+                        // The one would keep it from going anywhere, and nobody shoots from behind the other.
+                        Weapon::Brace | Weapon::Guard => false,
                         _ => world.tick % 40 < 30,
                     };
-                    for slot in Slot::MOUNTS.into_iter().filter(|slot| mech.locked && held(*slot)) {
+                    let charges = |slot: Slot| mech.loadout.weapon(slot) == Weapon::Swell;
+                    for slot in Slot::MOUNTS.into_iter().filter(|slot| (mech.locked || charges(*slot)) && held(*slot)) {
                         input.buttons = input.buttons.with(slot.button());
                     }
                     // Something is in between: it can see over that from higher up.
@@ -767,7 +769,8 @@ impl Pilot {
                 // One pull for each slug.
                 Weapon::Slug => buttons.has(hand.button()) && !mech.held.has(hand.button()),
                 Weapon::Guard => {
-                    let gathers = hand.other_hand().is_some_and(|other| mech.weapons[other.mount()].windup > 0);
+                    let gathers =
+                        hand.other_hand().is_some_and(|other| mech.weapons[other.mount()].windup > 0) || mech.beam.is_some();
                     !self.stubborn && !gathers && threatened(world, 0)
                 }
                 _ => return buttons,

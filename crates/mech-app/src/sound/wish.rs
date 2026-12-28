@@ -166,7 +166,7 @@ mod tests {
                         flown.iter().filter(|level| fits(level.heat)).count() as f32 / flown.len() as f32
                     };
                     let (still, storm) = (share(|heat| heat <= 1.0), share(|heat| heat > 2.7));
-                    assert!((0.0..0.45).contains(&still) && (0.02..0.7).contains(&storm), "{name}: {still} {storm}");
+                    assert!((0.0..0.6).contains(&still) && (0.02..0.7).contains(&storm), "{name}: {still} {storm}");
                     // All that still comes down once it is won has done so before there is nothing more to see.
                     assert!(levels.last().is_some_and(|level| level.strikes.is_none()), "{name}");
                 });

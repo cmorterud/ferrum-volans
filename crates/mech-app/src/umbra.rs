@@ -76,7 +76,7 @@ pub fn points_at(way: Vec3) -> Vec3 {
 }
 
 /// How many ticks it has burned for, and for how many it does.
-fn burns(world: &World) -> Option<(u32, u32)> {
+pub fn burns(world: &World) -> Option<(u32, u32)> {
     let gnomon = world.gnomon()?;
     if let Some(seat) = gnomon.seat.filter(|seat| seat.burning > 0) {
         let whole = (world.tuning.seat_burns * Fp::from_num(TICKS_PER_SECOND)).to_num::<u32>();

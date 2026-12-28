@@ -305,7 +305,9 @@ impl World {
     }
 
     /// Takes something off the rocket's hull, unless the player is still after it and can't do anything about that.
+    /// On an easier level it counts less, as what hits the player does.
     pub(crate) fn hurt_rocket(&mut self, damage: Fp) {
+        let damage = self.counted(damage);
         if let Some(mission) = &mut self.mission
             && mission.outcome.is_none()
             && let Some(launch) = &mut mission.launch

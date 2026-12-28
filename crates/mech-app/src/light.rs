@@ -25,7 +25,7 @@ use mech_art::fx::{Burns, Dice, Fx, Kind, Puff, draw};
 use mech_art::light_mechs::{Models, tag};
 use mech_art::loose::{Loose, Thing};
 use mech_art::models::Workshop;
-use mech_art::surfaces::{LIONFISH, RIVAL};
+use mech_art::surfaces::{LIONFISH, RABBLE, RIVAL};
 use mech_sim::{EventKind, TICKS_PER_SECOND, Troop, TroopKind};
 use std::f32::consts::{PI, TAU};
 
@@ -99,6 +99,12 @@ pub struct Asleep(pub Vec<bool>);
 /// What all of a kind have in common.
 struct Build {
     kind: TroopKind,
+    /// The joint of its gun, and how far ahead of that and to each side the shots leave it.
+    joint: Vec3,
+    reach: f32,
+    apart: f32,
+    /// It is this much larger than its pieces.
+    scale: f32,
     /// The box round each piece, by its least and its greatest corner. A rocketeer has no shield.
     boxes: [Option<(Vec3, Vec3)>; PIECES],
     /// What of each piece sticks out farthest.
@@ -110,15 +116,17 @@ struct Build {
 struct Drawn {
     slot: usize,
     lit: bool,
+    /// Whether it is made of blocks, also where the others have models.
+    plain: bool,
     mesh: Handle<Mesh>,
     shadow: Option<Handle<Mesh>>,
 }
 
 /// What a look draws them with.
 struct Kit {
-    builds: [Build; 2],
+    builds: [Build; KINDS.len()],
     /// By their sides, and then by their kinds.
-    drawn: [[Vec<Drawn>; 2]; 2],
+    drawn: [[Vec<Drawn>; KINDS.len()]; 2],
 }
 
 #[derive(Resource)]
@@ -137,10 +145,15 @@ pub struct Detailed {
 }
 
 fn index(kind: TroopKind) -> usize {
-    usize::from(kind == TroopKind::Rocketeer)
+    kind as usize
 }
 
-const KINDS: [TroopKind; 2] = [TroopKind::Lancer, TroopKind::Rocketeer];
+const KINDS: [TroopKind; TroopKind::ALL.len()] = TroopKind::ALL;
+
+/// Whether there are models of it. The others are blocks in either look for now, and go up in one blast.
+fn has_models(kind: TroopKind) -> bool {
+    matches!(kind, TroopKind::Lancer | TroopKind::Rocketeer)
+}
 
 /// How each is held, carried from frame to frame.
 #[derive(Resource, Default)]
@@ -155,10 +168,12 @@ pub struct Gaits {
 }
 
 impl Gaits {
-    /// The end of a lancer's lance as it is drawn.
-    pub fn lance_end(&self, troop: usize) -> Option<Vec3> {
-        let stance = self.all.get(troop)?.stance?;
-        Some(stance.0[slot::GUN].transform_point(Vec3::NEG_Z * REACH))
+    /// Where the shots of one leave it as it is drawn: the end of its gun, or of both.
+    pub fn gun_ends(&self, troop: usize) -> Option<Vec<Vec3>> {
+        let gait = self.all.get(troop)?;
+        let (gun, [reach, apart]) = (gait.stance?.0[slot::GUN], gait.gun);
+        let end = |side: f32| gun.transform_point(Vec3::new(apart * side, 0.0, -reach));
+        Some(if apart > 0.0 { vec![end(1.0), end(-1.0)] } else { vec![end(0.0)] })
     }
 }
 
@@ -196,6 +211,8 @@ struct Gait {
     blow: Option<Blow>,
     fall: Option<Fall>,
     stance: Option<Stance>,
+    /// The reach of its gun, and how far apart its two are.
+    gun: [f32; 2],
 }
 
 /// How a mech is held, seen from between its feet: x right, y up, and it faces -z.
@@ -234,16 +251,22 @@ impl Pose {
     }
 
     fn at(&self, frame: Transform, build: &Build) -> Stance {
+        if build.scale != 1.0 {
+            // Its bones are as long as everybody's, so all of it grows at once.
+            let Stance(places) = self.reaches(Transform::IDENTITY, build);
+            let frame = frame.with_scale(Vec3::splat(build.scale));
+            return Stance(places.map(|place| frame * place));
+        }
+        self.reaches(frame, build)
+    }
+
+    fn reaches(&self, frame: Transform, build: &Build) -> Stance {
         let hull = frame * self.hull;
         let on_hull = |joint: Vec3| hull.transform_point(joint - HIPS);
         let gun = frame.rotation * self.gun;
-        let lancer = build.kind == TroopKind::Lancer;
         let mut places = [hull; PIECES];
-        places[slot::GUN] = Transform {
-            translation: on_hull(if lancer { LANCE } else { FAN }) + gun * Vec3::Z * self.slide,
-            rotation: gun,
-            scale: Vec3::ONE,
-        };
+        places[slot::GUN] =
+            Transform { translation: on_hull(build.joint) + gun * Vec3::Z * self.slide, rotation: gun, scale: Vec3::ONE };
         places[slot::SHIELD].translation = on_hull(SHIELD);
         for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
             let hip = hull.transform_point(Vec3::X * HIP * side);
@@ -343,7 +366,7 @@ impl Gait {
         let lean = Vec3::new(self.lean.x, 0.0, self.lean.y);
         let tipped = Quat::from_scaled_axis(Vec3::Y.cross(lean)) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
         let sway = Quat::from_rotation_z(self.stride.sin() * 0.06 * run) * Quat::from_rotation_y(self.stride.sin() * 0.07 * run);
-        let lancer = kind == TroopKind::Lancer;
+        let lancer = kind != TroopKind::Rocketeer;
         let back = if lancer { 0.1 } else { 0.2 } * self.kick;
         let hull = Transform {
             translation: Vec3::Y * high + lean * 1.9,
@@ -363,7 +386,10 @@ impl Gait {
             let hop = (self.late * 0.55 * (1.6 * step - 0.6)).min(1.1);
             let wide = HIP + 0.3 - 0.2 * run + 0.35 * low;
             let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (ANKLE + lift.max(hop));
-            let hangs = hull.translation + tipped * Vec3::new(side * 1.7, -3.7 + 0.25 * side, 0.9 + 0.5 * side);
+            // What always flies trails its legs.
+            let trail = if kind.flies() { 1.6 } else { 0.0 };
+            let hangs = Vec3::new(side * 1.7, -3.7 + 0.25 * side + 0.3 * trail, 0.9 + 0.5 * side + trail);
+            let hangs = hull.translation + tipped * hangs;
             let toes = hips * x(-0.3 * lift);
             *foot = (ground.lerp(hangs, self.air), toes.slerp(tipped * x(-0.5), self.air));
         }
@@ -393,9 +419,10 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // In the colors of the full mechs they follow.
     let drawn = [&LIONFISH, &RIVAL].map(|paint| {
         KINDS.map(|kind| {
+            let paint = if paint.armor == RIVAL.armor && !has_models(kind) { &RABBLE } else { paint };
             let pieces = blocks::pieces(kind, paint).into_iter().map(|(slot, lit, plates)| {
                 let mesh = meshes.add(plates.mesh());
-                Drawn { slot, lit, shadow: None, mesh }
+                Drawn { slot, lit, plain: true, shadow: None, mesh }
             });
             pieces.collect()
         })
@@ -423,34 +450,39 @@ pub fn dress(
         return;
     }
     let models = workshop.light_mechs(&mut materials);
-    let mut builds = KINDS.map(|kind| Build { kind, boxes: [None; PIECES], corners: default() });
-    let drawn = KINDS.map(|kind| {
-        let name = if kind == TroopKind::Lancer { "lancer" } else { "rocketeer" };
-        let gun = if kind == TroopKind::Lancer { "lance" } else { "fan" };
-        let [left, right] = [0, 1];
-        let all = [
-            (slot::HULL, false, format!("{name}_hull")),
-            (slot::HULL, true, format!("{name}_eyes")),
-            (slot::GUN, false, format!("{name}_{gun}")),
-            (slot::SHIELD, false, format!("{name}_shield")),
-            (slot::THIGHS + left, false, "thigh_L".into()),
-            (slot::THIGHS + right, false, "thigh_R".into()),
-            (slot::SHINS + left, false, "shin_L".into()),
-            (slot::SHINS + right, false, "shin_R".into()),
-            (slot::FEET + left, false, "foot_L".into()),
-            (slot::FEET + right, false, "foot_R".into()),
-        ];
-        let pieces = all.into_iter().filter_map(|(slot, lit, name)| {
-            let model = models.piece(&name)?;
-            if !lit {
-                builds[index(kind)].boxes[slot] = Some(model.bounds);
-                builds[index(kind)].corners[slot].clone_from(&model.corners);
+    let mut builds = KINDS.map(blocks::build);
+    let drawn = [0, 1].map(|side: usize| {
+        KINDS.map(|kind| {
+            if !has_models(kind) {
+                return kits.blocks.drawn[side][index(kind)].clone();
             }
-            Some(Drawn { slot, lit, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
-        });
-        pieces.collect::<Vec<_>>()
+            let name = if kind == TroopKind::Lancer { "lancer" } else { "rocketeer" };
+            let gun = if kind == TroopKind::Lancer { "lance" } else { "fan" };
+            let [left, right] = [0, 1];
+            let all = [
+                (slot::HULL, false, format!("{name}_hull")),
+                (slot::HULL, true, format!("{name}_eyes")),
+                (slot::GUN, false, format!("{name}_{gun}")),
+                (slot::SHIELD, false, format!("{name}_shield")),
+                (slot::THIGHS + left, false, "thigh_L".into()),
+                (slot::THIGHS + right, false, "thigh_R".into()),
+                (slot::SHINS + left, false, "shin_L".into()),
+                (slot::SHINS + right, false, "shin_R".into()),
+                (slot::FEET + left, false, "foot_L".into()),
+                (slot::FEET + right, false, "foot_R".into()),
+            ];
+            let pieces = all.into_iter().filter_map(|(slot, lit, name)| {
+                let model = models.piece(&name)?;
+                if !lit {
+                    builds[index(kind)].boxes[slot] = Some(model.bounds);
+                    builds[index(kind)].corners[slot].clone_from(&model.corners);
+                }
+                Some(Drawn { slot, lit, plain: false, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
+            });
+            pieces.collect::<Vec<_>>()
+        })
     });
-    let detailed = Detailed { kit: Kit { builds, drawn: [drawn.clone(), drawn] }, models };
+    let detailed = Detailed { kit: Kit { builds, drawn }, models };
     rehearse(&mut commands, &detailed, &kits);
     commands.insert_resource(detailed);
 }
@@ -494,12 +526,13 @@ fn muster(
         let parked = asleep.0.get(of).copied().unwrap_or_default();
         gaits.all.push(Gait { stride: of as f32 * 2.4, asleep: f32::from(u8::from(parked)), ..default() });
         let side = usize::from(troop.side).min(1);
-        for Drawn { slot, lit, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
+        for Drawn { slot, lit, plain, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
             let piece = || (Piece { of, slot: *slot, lit: *lit }, Visibility::Hidden);
             let mesh = Mesh3d(mesh.clone());
             match &detailed {
                 _ if *lit => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.glow[side].clone()), NotShadowCaster)),
-                None => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.metal.clone()))),
+                _ if *plain => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.metal.clone()))),
+                None => {}
                 Some(detailed) => {
                     let paint = MeshMaterial3d(detailed.models.paints[side].clone());
                     commands.spawn((piece(), mesh, paint, MeshTag::new(0), NotShadowCaster));
@@ -524,10 +557,10 @@ fn floor_below(sim: &Sim, at: Vec3) -> f32 {
     under.map(|(_, max)| max.y).fold(sim.world.arena.floor.to_num(), f32::max)
 }
 
-/// How far up a lancer's target is from its lance, in radians.
+/// How far up the target of one is from its gun, in radians.
 fn nod(sim: &Sim, troop: &Troop) -> f32 {
     const MOST: f32 = 0.55;
-    if troop.kind != TroopKind::Lancer {
+    if troop.kind == TroopKind::Rocketeer {
         return 0.0;
     }
     let Some(target) = troop.target else { return 0.0 };
@@ -562,7 +595,7 @@ fn pose(
     let art = look.shown == Style::Art;
     let builds = detailed.filter(|_| look.wanted == Style::Art);
     let builds = builds.as_ref().map_or(&kits.blocks.builds, |detailed| &detailed.kit.builds);
-    let whole: f32 = sim.world.tuning.troop_armor.to_num::<f32>().max(1.0);
+    let whole = |of: usize| sim.light()[of].kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
     let mut dead = Vec::new();
     for Happened(event) in happened.read() {
         let Some(of) = event.mech.checked_sub(first).filter(|of| *of < gaits.len()) else { continue };
@@ -576,7 +609,7 @@ fn pose(
         match event.kind {
             EventKind::Launched { .. } => gait.kick = 1.0,
             EventKind::Hit { damage, by, .. } | EventKind::Blasted { damage, by } => {
-                let (way, power) = (from(by), damage.to_num::<f32>() / whole);
+                let (way, power) = (from(by), damage.to_num::<f32>() / whole(of));
                 gait.hit(Quat::from_rotation_y(-at.body_yaw) * way, power);
                 if gait.blow.is_none_or(|blow| blow.power < power) {
                     gait.blow = Some(Blow { way, power });
@@ -584,6 +617,10 @@ fn pose(
             }
             EventKind::Landed { speed } => gait.squat = (speed.to_num::<f32>() / 22.0).min(1.4),
             EventKind::Destroyed { by } => dead.push((of, by, from(by))),
+            EventKind::WreckBurst { at, reach } if art => {
+                let (at, reach) = (vec3(at), reach.to_num::<f32>());
+                cues.extend([Cue::Blast { at, size: reach / 3.4 }, Cue::Shards { at, velocity: Vec3::ZERO, count: 7 }]);
+            }
             _ => {}
         }
     }
@@ -594,6 +631,14 @@ fn pose(
         let (troop, gait, unit) = (&sim.light()[of], &mut gaits[of], first + of);
         // The plain look has them gone at once, and what a blade went through comes apart elsewhere (sever.rs).
         if !art || ground.severed.just_now(unit) || troop.alive() {
+            continue;
+        }
+        if !has_models(troop.kind) {
+            let at = shown.0[unit].position + Vec3::Y * 6.0;
+            cues.push(Cue::Blast { at, size: if troop.is_falling() { 3.5 } else { 7.0 } });
+            if !troop.is_falling() {
+                cues.push(Cue::Shards { at, velocity: shown.0[unit].velocity * 0.4, count: 6 });
+            }
             continue;
         }
         // Nothing hit it, so somebody ran right through it.
@@ -610,7 +655,6 @@ fn pose(
     // Behind the menu and in the editor there is one mech and nobody else.
     let alone = staged.zip(editor).is_some_and(|(menu, editor)| menu::on_stage(menu, editor));
     let tuning = &sim.world.tuning;
-    let top: f32 = if sim.in_space() { tuning.space_troop_speed } else { tuning.troop_speed }.to_num();
     for (of, (troop, gait)) in sim.light().iter().zip(gaits.iter_mut()).enumerate() {
         gait.blow = None;
         let Some(at) = shown.0.get(first + of).filter(|_| !alone) else {
@@ -618,6 +662,20 @@ fn pose(
             continue;
         };
         let build = &builds[index(troop.kind)];
+        gait.gun = [build.reach, build.apart];
+        if !has_models(troop.kind) && troop.is_falling() {
+            // It goes on until it bursts, over and over if it falls.
+            let age = time.elapsed_secs();
+            let turn = if troop.kind == TroopKind::Skate {
+                Quat::from_euler(EulerRot::YXZ, age * 5.0, age * 3.0, 0.4)
+            } else {
+                Quat::IDENTITY
+            };
+            let facing = Quat::from_rotation_y(at.body_yaw) * turn;
+            gait.stance = Some(gait.pose(troop.kind).at(Transform::from_translation(at.position).with_rotation(facing), build));
+            cues.push(Cue::Smoke { at: at.position + Vec3::Y * 6.0, velocity: at.velocity * 0.2, size: 3.0 });
+            continue;
+        }
         if !troop.alive() {
             // After a fight is won nobody comes back, and what lies about stays.
             let left = sim.world.battle.as_ref().is_none_or(|battle| battle.winner.is_none());
@@ -628,15 +686,15 @@ fn pose(
         }
         if gait.fall.take().is_some() || gait.stance.is_none() {
             // It comes back as good as new.
-            *gait = Gait { stride: gait.stride, asleep: gait.asleep, ..default() };
+            *gait = Gait { stride: gait.stride, asleep: gait.asleep, gun: gait.gun, ..default() };
         }
         let doing = Doing {
             going: Quat::from_rotation_y(-at.body_yaw) * at.velocity,
-            top,
+            top: troop.top_speed(tuning, sim.world.is_flier(troop)).to_num(),
             grounded: troop.grounded,
             winding: troop.gun.windup > 0,
             nod: nod(sim, troop),
-            in_space: sim.in_space(),
+            in_space: sim.world.is_flier(troop),
             parked: ground.asleep.0.get(of).copied().unwrap_or_default(),
         };
         gait.step(&doing, seconds);
@@ -650,7 +708,7 @@ fn pose(
         let Some(stance) = stance else { continue };
         *transform = stance.0[piece.slot];
         if let Some(mut look) = look {
-            let harm = 1.0 - troop.armor.to_num::<f32>() / whole;
+            let harm = 1.0 - troop.armor.to_num::<f32>() / whole(piece.of);
             let now = if troop.alive() { tag(harm * 0.8, gait.flash) } else { tag(falls::CHARRED, 0.0) };
             look.set_if_neq(now);
         }

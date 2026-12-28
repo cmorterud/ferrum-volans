@@ -402,7 +402,7 @@ fn left_of(sim: &Sim, unit: usize) -> f32 {
         return fixture.armor.to_num::<f32>() / fixture.kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
     }
     let (left, full) = match unit.checked_sub(sim.world.mechs.len()) {
-        Some(light) => (sim.light()[light].armor, sim.world.tuning.troop_armor),
+        Some(light) => (sim.light()[light].armor, sim.light()[light].kind.armor(&sim.world.tuning)),
         None => (sim.world.mechs[unit].armor, sim.world.tuning_of(unit).armor_max),
     };
     left.to_num::<f32>() / full.to_num::<f32>().max(1.0)

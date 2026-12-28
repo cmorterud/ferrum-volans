@@ -324,7 +324,7 @@ impl World {
     /// The numbers of the weapon this came from.
     pub(crate) fn maker(&self, projectile: &Projectile) -> &Tuning {
         match (self.rigs.get(usize::from(projectile.owner)), &self.battle) {
-            (None, Some(battle)) => &battle.arms,
+            (None, Some(battle)) => battle.arms_of(usize::from(projectile.owner) - self.mechs.len()),
             _ => &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)],
         }
     }

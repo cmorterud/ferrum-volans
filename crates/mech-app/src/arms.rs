@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_ready_made_mech_has_its_two_buttons_and_its_blade_and_nothing_else() {
-        for (design, left) in [("seawall", "SHIELD"), ("carapace", "SHIELD"), ("cloudburst", "MISSILES"), ("marlin", "")] {
+        for (design, left) in [("seawall", "SHIELD"), ("carapace", "SHIELD"), ("cloudburst", "MISSILES"), ("marlin", "BRACE")] {
             let sim = facing(design);
             let row = SPOTS.map(|spot| entry(&sim, spot, keys()).map_or("", |entry| entry.name));
             assert_eq!(row[1..], [left, "", "FIREBRAND", "", "", ""], "{design}");

@@ -276,6 +276,13 @@ fn the_side_of_the_last_hall_goes_in_the_middle_of_the_duel() {
         let won = world.mission.as_ref().unwrap().outcome == Some(Outcome::Won);
         assert!(seen <= 1 && (seen == 1 || !won), "{seen} times with {seed}");
         torn += seen;
+        // The last cut takes an arm as well, and the other one gets away with what is left.
+        let mut arms = 0;
+        for _ in 0..20 {
+            world.step(&[Input::default(); 2]);
+            arms += world.events.iter().filter(|event| matches!(event.kind, EventKind::LostArm { left: true, .. })).count();
+        }
+        assert_eq!((arms, world.mechs[1].lost.left, world.mechs[1].lost.right), (usize::from(won), won, false), "{seed}");
     }
     assert!(torn >= 9, "in only {torn} of 12");
 }

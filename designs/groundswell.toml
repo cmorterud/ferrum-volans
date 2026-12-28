@@ -1,0 +1,20 @@
+# One cannon, longer than the mech that carries it. Ready-made: every part is its own.
+name = "Groundswell"
+
+[parts]
+head = "groundswell_head"
+torso = "groundswell_torso"
+arms = "groundswell_arms"
+legs = "groundswell_legs"
+engines = "groundswell_engines"
+right_hand = "groundswell_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#4a3a30"
+accent = "#7a3f22"
+bone = "#9c8f7b"
+sensor = "#ffb070"
+flame = "#ff6a1c"
+shots = "#ffb070"
+wear = 0.4

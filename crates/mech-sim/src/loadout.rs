@@ -112,9 +112,9 @@ impl Slot {
         }
     }
 
-    /// Everything that could go here.
+    /// Everything that somebody who builds a mech could put here.
     pub fn choices(self) -> impl Iterator<Item = &'static Item> {
-        ITEMS.iter().filter(move |item| self.takes(item.fits))
+        ITEMS.iter().filter(move |item| self.takes(item.fits) && !item.ready_made)
     }
 
     /// Its place among the weapons, in [`crate::Mech::weapons`] and [`Rig::weapons`].
@@ -150,6 +150,8 @@ pub struct Item {
     pub changes: &'static [Change],
     /// What makes a rotary cannon into the guns inside this torso, if it has some behind its gates.
     pub chest: Option<&'static [Change]>,
+    /// Belongs to one of the ready-made mechs and comes with it. Nobody can pick it for a mech of their own.
+    pub ready_made: bool,
 }
 
 /// One number that an item changes.
@@ -208,6 +210,13 @@ impl Loadout {
         self.get(Slot::RightHand).fits == Fits::BothHands
     }
 
+    /// Whether that weapon is held in both hands at once. Some are a pair: a gun in the right hand, and a shield or
+    /// another gun in the left one.
+    pub fn held_in_both(&self) -> bool {
+        let pair = [Slot::RightHand, Slot::LeftHand].map(|hand| self.weapon(hand));
+        self.two_handed() && !matches!(pair, [_, Weapon::Guard] | [Weapon::Cannon, Weapon::Cannon])
+    }
+
     /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.
     /// A weapon for both hands goes in both, and leaves both: the other hand then gets back what
     /// the default mech holds there. A fitting is only there once: it leaves the other place it was in.
@@ -243,6 +252,11 @@ impl Loadout {
         let item = self.get(slot);
         let fires = if slot == Slot::LeftHand { item.also_fires.or(item.fires) } else { item.fires };
         fires.expect("a slot for a weapon")
+    }
+
+    /// Whether it is one of the ready-made mechs, which are what they are.
+    pub fn is_ready_made(&self) -> bool {
+        self.get(Slot::Torso).ready_made
     }
 
     /// Whether there are guns in its torso.

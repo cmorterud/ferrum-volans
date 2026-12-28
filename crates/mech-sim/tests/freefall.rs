@@ -99,7 +99,8 @@ fn how_it_goes() {
     let only = std::env::var("ONLY").ok();
     for (name, mech) in mechs().into_iter().filter(|(name, _)| only.as_ref().is_none_or(|only| only == name)) {
         for level in Level::ALL {
-            if name != "default" && level != Level::Normal {
+            let asked = std::env::var("LEVEL").map(|asked| asked == level.name());
+            if !asked.unwrap_or(name == "default" || level == Level::Normal) {
                 continue;
             }
             let runs: Vec<_> = std::thread::scope(|scope| {

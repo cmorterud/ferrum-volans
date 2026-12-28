@@ -66,6 +66,14 @@ pub struct Scenery<'w> {
     pub walk: Res<'w, Walk>,
     /// The rocket on its way up.
     pub ascent: Res<'w, Ascent>,
+    fixed: Res<'w, Time<Fixed>>,
+}
+
+impl Scenery<'_> {
+    /// How far this frame is from the last tick to the next.
+    pub fn part(&self) -> f32 {
+        self.fixed.overstep_fraction()
+    }
 }
 
 /// One picture of the camera.
@@ -125,11 +133,12 @@ pub struct Stage {
 
 impl Stage {
     /// Before each tick: ends what is over and begins what is due. Not while time is slow for something else, which would be
-    /// lost: `free` says that nothing is.
-    pub fn direct(&mut self, world: &World, free: bool) {
+    /// lost: `free` says that nothing is. `rival` is a look at a rival on their way in or out, for when the mission has nothing
+    /// to show itself.
+    pub fn direct(&mut self, world: &World, rival: Option<Shot>, free: bool) {
         let commit = &world.mechs[PLAYER].commit;
         let free = free && !commit.poised && !commit.under_way();
-        self.follow(world.tick, mission::moment(world).filter(|_| free));
+        self.follow(world.tick, mission::moment(world).or(rival).filter(|_| free));
     }
 
     fn follow(&mut self, tick: u32, cue: Option<Shot>) {
@@ -141,6 +150,7 @@ impl Stage {
         self.playing = self.playing.take().filter(|playing| seconds(tick - playing.from) < playing.ends());
         if let Some(shot) = cue.filter(|shot| self.playing.is_none() && !self.seen.contains(&shot.name)) {
             debug_assert!(shot.lasts <= LONGEST && shot.blends.iter().sum::<f32>() <= shot.lasts, "{}", shot.name);
+            info!("shows {:?} from tick {tick} on", shot.name);
             self.seen.push(shot.name);
             self.playing = Some(Playing { shot, from: tick, cut: None });
         }
@@ -222,15 +232,14 @@ fn skip(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut sim:
     }
 }
 
-fn show(
+pub fn show(
     scenery: Scenery,
-    fixed: Res<Time<Fixed>>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
     let stage = &scenery.sim.stage;
     let Some(playing) = &stage.playing else { return };
-    let since = seconds(stage.tick - playing.from) + fixed.overstep_fraction() / TICKS_PER_SECOND as f32;
+    let since = seconds(stage.tick - playing.from) + scenery.part() / TICKS_PER_SECOND as f32;
     let share = playing.share(since);
     if share <= 0.0 {
         return;

@@ -132,7 +132,7 @@ impl Mech {
 }
 
 /// The way out of a block that a place beside it is on, and how wide the block is across that.
-fn side(block: &Solid, at: Vec3Fp) -> (Vec2Fp, Fp) {
+pub(crate) fn side(block: &Solid, at: Vec3Fp) -> (Vec2Fp, Fp) {
     let (gap, size) = ((at - block.closest(at)).flat(), block.max - block.min);
     if gap.x.abs() > gap.z.abs() {
         (Vec2Fp::new(gap.x.signum(), Fp::ZERO), size.z)

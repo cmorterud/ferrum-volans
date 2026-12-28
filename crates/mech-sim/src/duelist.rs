@@ -20,9 +20,20 @@ pub(crate) struct Duelist {
     holds: u16,
     /// Ticks until it strikes at the opening that it sees, if it has thought about that one, and whether it will.
     opening: Option<(u16, bool)>,
+    /// Ticks until it parries the lunge that it sees coming, if it has thought about that one, and whether it will.
+    parry: Option<(u16, bool)>,
     /// How much the other one has been striking of late.
     busy: u16,
+    /// How fast strikes and parries of the other one follow each other: a hundred for each, and one less every tick. And
+    /// whether one of them was under way in the last tick.
+    clicks: u16,
+    struck: bool,
 }
+
+/// Clicks, as [`Duelist::clicks`] counts them, of somebody who doesn't wait for anything.
+const KEEPS_CLICKING: u16 = 170;
+/// From so many on it sees something in them.
+const READS_FROM: u16 = 140;
 
 /// Whether anybody near by has drawn on this mech.
 fn faced(world: &World, target: usize) -> bool {
@@ -48,7 +59,7 @@ impl Bot {
                 }
                 // An ace has a way of their own to win, and keeps to it. Only on the station do they answer
                 // a blade with their own.
-                let ace = world.rival(me).is_some() && world.rend().is_none();
+                let ace = world.rival(me).is_some() && world.rend().is_none() && !world.draws_in_the_fall();
                 if ace
                     || self.blade == 0
                     || self.lull > 0
@@ -111,6 +122,11 @@ impl Bot {
             input.move_forward = 127;
             input.move_right /= if far > 60 { 2 } else { 4 };
         }
+        self.watch_the_clicks(world, target);
+        if self.parries_in_time(world, me, habits) {
+            input.buttons = input.buttons.with(Buttons::SHOULDERS);
+            return;
+        }
         if mech.blade.strike.is_some() && self.duelist.holds > 0 {
             self.duelist.holds -= 1;
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
@@ -143,7 +159,7 @@ impl Bot {
         if self.duelist.patience > 0 || self.lull > 0 {
             self.duelist.patience = self.duelist.patience.saturating_sub(1);
             // A guard that broke is too good a chance to think about for long.
-            if !own.weighs_strikes() && world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
+            if !own.opens_strikers() && world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
                 self.duelist.patience = 0;
             }
             return;
@@ -162,10 +178,16 @@ impl Bot {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
+        if own.parries() && self.duelist.clicks > KEEPS_CLICKING && self.roll(100) < habits.sees {
+            // They will be open by themselves soon, after one that met nothing or one that is parried.
+            self.duelist.patience = 20 + self.roll(40);
+            return;
+        }
         let side = world.side(me);
         let near = |unit: &crate::Unit| (unit.middle() - mech.middle()).length() < own.sweep_reach;
         let round = world.units().filter(|(_, unit)| unit.alive && unit.side != side && near(unit)).count();
-        if round >= 2 || (round == 1 && self.roll(100) < 45) {
+        let guesses = own.parries() && round == 0 && far < 90 && self.roll(100) < own.parry_guess.to_num::<u16>();
+        if guesses || round >= 2 || (round == 1 && self.roll(100) < 45) {
             input.buttons = input.buttons.with(Buttons::SHOULDERS);
         } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
@@ -174,7 +196,7 @@ impl Bot {
 
     /// Whether it strikes now because the other one has no guard, or gathers a heavy strike. It takes a person's time to see that.
     fn takes_an_opening(&mut self, world: &World, target: usize, habits: &Habits) -> bool {
-        let blade = world.mechs.get(target).map(|other| &other.blade).filter(|_| world.tuning.weighs_strikes());
+        let blade = world.mechs.get(target).map(|other| &other.blade).filter(|_| world.tuning.opens_strikers());
         let Some(blade) = blade.filter(|blade| blade.is_bare() || blade.gathers()) else {
             self.duelist.opening = None;
             return false;
@@ -186,6 +208,36 @@ impl Bot {
         };
         self.duelist.opening = Some((left.saturating_sub(1), takes));
         takes && left == 0
+    }
+
+    /// Notices whether the other one strikes when there is something to strike at, or only keeps clicking.
+    pub(crate) fn watch_the_clicks(&mut self, world: &World, target: usize) {
+        let strikes = world.mechs.get(target).is_some_and(|other| other.blade.strike.is_some());
+        let begins = strikes && !std::mem::replace(&mut self.duelist.struck, strikes);
+        self.duelist.struck = strikes;
+        self.duelist.clicks = (self.duelist.clicks.saturating_sub(1) + if begins { 100 } else { 0 }).min(300);
+    }
+
+    /// Percent of the lunges that it sees coming that it parries. Whoever only keeps clicking is easy to read.
+    pub(crate) fn parries_how_often(&self, habits: &Habits) -> u16 {
+        let reads = self.duelist.clicks.saturating_sub(READS_FROM) / 2;
+        habits.parries + (reads * 5 / 4).min(100) * (100 - habits.parries) / 100 * habits.reads / 100
+    }
+
+    /// Whether it turns aside now what comes at it. It takes a person's time to see that, too.
+    fn parries_in_time(&mut self, world: &World, me: usize, habits: &Habits) -> bool {
+        let Some(by) = world.blade_after(me).filter(|_| world.tuning.parries()) else {
+            self.duelist.parry = None;
+            return false;
+        };
+        let (left, parries) = match self.duelist.parry {
+            Some(parry) => parry,
+            // Out of the corner of an eye it is harder.
+            None => (9 + self.roll(9), self.roll(100) < self.parries_how_often(habits) && world.faces_unit(me, by)),
+        };
+        self.duelist.parry = Some((left.saturating_sub(1), parries));
+        // A press takes a button that was up, or it would go on with it.
+        parries && left == 0 && world.lunge_is_close(me, by) && world.mechs[me].blade.weight.parries == 0
     }
 
     /// Whether it is on its way round a guard, and waits with its strike for that.

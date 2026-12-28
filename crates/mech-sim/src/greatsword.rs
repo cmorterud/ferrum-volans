@@ -39,7 +39,7 @@ const RESTS: u16 = 26;
 const FAR_END: Fp = Fp::lit("0.4");
 
 /// Ticks that it takes to break the seals and draw.
-const BREAKS: u16 = 84;
+pub(crate) const BREAKS: u16 = 84;
 /// What everybody near gets when they burst: how far, how much, how far toward a stagger and how hard.
 const BURST: (Fp, Fp, Fp, Fp) = (fp_int(110), fp_int(160), fp_int(50), fp_int(230));
 /// What is left of a hit from ahead on its folded arms, and of any while it draws.

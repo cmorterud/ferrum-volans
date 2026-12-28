@@ -7,8 +7,8 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, battle, cover, mission,
-    /// blaze, gale, launch or rend.
+    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, cover, mission,
+    /// blaze, gale, launch, rend, giant, drop or plunge.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -607,6 +607,36 @@ tuning! {
         normal_stops = "25", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_stops = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
+    parry {
+        parry_on = "0", "0" ..= "1" by "1" "", "PARRIES: 1 makes a sweep turn a strike aside that arrives in its first moments, and then a blade guards nothing by itself. 0: a blade that is out catches strikes by itself";
+        parry_time = "0.3", "0.05" ..= "3" by "0.0167" "s", "PARRY: for how long from the press a sweep turns a strike aside, against a hard bot";
+        normal_parry_time = "0.4", "0.05" ..= "3" by "0.0167" "s", "NORMAL: the same";
+        easy_parry_time = "0.7", "0.05" ..= "3" by "0.0167" "s", "EASY: the same";
+        parry_misses = "0.55", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever parries nothing has no blade to use, if there is another one near. A dash still works";
+        parry_calm = "1.5", "0" ..= "10" by "0.05" "s", "PARRY: how long after that another one is still a hurried one";
+        parry_hurried = "35", "0" ..= "100" by "5" "% of the time", "PARRY: how long a hurried one lasts";
+        parry_grazes = "30", "0" ..= "200" by "5" "% of the damage", "EASY AND NORMAL: what is left of a strike at somebody who parried it too early";
+        parry_spam = "100", "0" ..= "300" by "5" "% of the damage", "PARRY: what a strike does to somebody whose hurried one met nothing, or to anybody who parried nothing against a hard bot";
+        parry_opens = "1.1", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever struck reels after it";
+        parry_pays = "160", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
+        parry_shot = "4", "0" ..= "100" by "1" "% of the heat", "PARRY: what stopping a shot takes off the blade. A strike takes off as much as a cut";
+        parry_stop = "0.15", "0" ..= "1" by "0.0167" "s", "PARRY: how long both hang there as the blades meet";
+        parry_warns = "0.35", "0" ..= "3" by "0.0167" "s", "LUNGE: from the click to the mech flying at somebody who has a blade out too, so that it can be seen coming";
+        normal_warns = "0.5", "0" ..= "3" by "0.0167" "s", "NORMAL: the same for a bot";
+        easy_warns = "0.65", "0" ..= "3" by "0.0167" "s", "EASY: the same for a bot";
+        parry_duel = "50", "10" ..= "200" by "5" "% of the damage", "BOTH STRIKES: what is left of it against somebody whose own blade is out";
+        parry_sweeps = "25", "0" ..= "200" by "5" "% of the damage", "SWEEP: what is left of it on top of that, since it is there to parry";
+        parry_early = "0.2", "0" ..= "2" by "0.0167" "s", "BOTH STRIKES: how long a click that comes too early still counts";
+        parry_bot = "55", "0" ..= "100" by "5" "%", "How often a hard bot parries a lunge that it sees coming";
+        normal_parry = "20", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_parry = "15", "0" ..= "100" by "5" "%", "EASY: the same";
+        parry_reads = "100", "0" ..= "100" by "5" "%", "How well a hard bot reads somebody who only keeps clicking: 100 parries all of it";
+        normal_reads = "100", "0" ..= "100" by "5" "%", "NORMAL: the same";
+        easy_reads = "20", "0" ..= "100" by "5" "%", "EASY: the same";
+        parry_rival = "55", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
+        parry_player = "100", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
+        parry_guess = "15", "0" ..= "100" by "5" "%", "How often a bot parries too early, on a guess";
+    }
     props {
         smash_speed = "40", "5" ..= "500" by "5" "m/s", "A mech this fast goes through containers, tanks and masts";
         smash_wall_speed = "150", "5" ..= "500" by "10" "m/s", "And this fast through a low wall";
@@ -639,6 +669,9 @@ tuning! {
         topple_bot = "70", "0" ..= "100" by "5" "%", "LANDMARKS: how often the bot shoots at one that would fall on somebody";
         normal_topples = "40", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_topples = "10", "0" ..= "100" by "5" "%", "EASY: the same";
+    }
+    acts {
+        acts_on = "0", "0" ..= "1" by "1" "", "RIVALS: 1 lets each come and leave in their own way, and fight in another one once half of their armor is gone. 0: they all fall from the sky and fly off";
     }
     ice {
         crust_armor = "300", "1" ..= "5000" by "10" "armor", "THIN ICE: what breaks a plate of it";
@@ -719,6 +752,35 @@ tuning! {
         easy_grabs = "5", "0" ..= "100" by "5" "%", "EASY: how many of the bot's launches are for that";
         easy_escapes = "10", "0" ..= "100" by "5" "%", "EASY: how many rings the bot gets out by";
         grab_shield = "70", "0" ..= "100" by "5" "%", "GRAB: how much of a blast the one it holds keeps off it";
+    }
+    joust {
+        joust_on = "0", "0" ..= "1" by "1" "", "HEAD-ON: 1 locks two that launch at each other, 0 has them only crash. It takes grab_on as well";
+        joust_least = "330", "50" ..= "1200" by "10" "m/s", "HEAD-ON: how fast they have to fly at each other";
+        joust_slack = "4", "0" ..= "20" by "0.5" "m", "HEAD-ON: how far past each other they could fly and still lock";
+        joust_still = "0.1", "0" ..= "0.5" by "0.0167" "s", "WEIGHT: how long nothing moves as they meet";
+        joust_ring = "0.95", "0.3" ..= "3" by "0.05" "s", "LOCK: how long the ring takes to shut";
+        joust_late = "0.2", "0" ..= "1" by "0.0167" "s", "LOCK: how long after that a press still counts";
+        joust_wind = "0.05", "0" ..= "0.5" by "0.0083" "s", "LOCK: how much closer a full charge makes a press than it was, next to a tap";
+        joust_even = "0.0167", "0" ..= "0.5" by "0.0083" "s", "LOCK: as good as each other are two presses that are no further apart than this";
+        joust_damage = "460", "0" ..= "2000" by "10" "armor", "LOCK: damage to whoever is smashed through";
+        joust_draw = "230", "0" ..= "2000" by "10" "armor", "LOCK: damage to both if they are blown apart. It never destroys anybody";
+        joust_throw = "400", "50" ..= "600" by "10" "m/s", "LOCK: how fast the loser flies off. Both go three quarters as fast if there is none";
+        joust_goes_on = "240", "0" ..= "600" by "10" "m/s", "LOCK: how fast the winner goes on";
+        joust_blast = "85", "0" ..= "400" by "5" "m", "LOCK: how far off the shock of it breaks things and throws light mechs";
+        joust_wave = "260", "0" ..= "2000" by "10" "armor", "LOCK: what it does to them close by";
+        joust_bot = "55", "0" ..= "100" by "5" "%", "HEAD-ON: how often the bot answers a launch at it with its own";
+        joust_off = "0.05", "0" ..= "0.5" by "0.0083" "s", "LOCK: how far off the bot's press is, on average";
+        joust_rest = "12", "0" ..= "120" by "1" "s", "HEAD-ON: how long the bot doesn't answer after it did, at least";
+        normal_jousts = "50", "0" ..= "100" by "5" "%", "NORMAL: how often the bot answers a launch at it with its own";
+        normal_off = "0.1", "0" ..= "0.5" by "0.0083" "s", "NORMAL: how far off the bot's press is, on average";
+        easy_jousts = "40", "0" ..= "100" by "5" "%", "EASY: how often the bot answers a launch at it with its own";
+        easy_off = "0.17", "0" ..= "0.5" by "0.0083" "s", "EASY: how far off the bot's press is, on average";
+    }
+    limb {
+        limb_on = "0", "0" ..= "1" by "1" "", "COMING APART: 1 has enemy mechs lose an arm once they are badly hit, 0 leaves that out";
+        limb_at = "40", "0" ..= "100" by "5" "% of the armor", "COMING APART: with this much left";
+        limb_reels = "0.5", "0" ..= "5" by "0.05" "s", "COMING APART: how long whoever loses one staggers";
+        limb_slow = "50", "0" ..= "300" by "10" "% longer", "COMING APART: how much longer a weapon for both hands takes in one";
     }
     practice {
         practice_nerve = "1", "0" ..= "60" by "0.25" "s", "PRACTICE RANGE: how long your nerve takes to fill by itself";
@@ -805,29 +867,32 @@ tuning! {
         lamp_damage = "500", "0" ..= "5000" by "10" "armor", "THE LAMP: damage";
         lamp_armor = "2600", "10" ..= "20000" by "100" "armor", "THE LAMP: what it takes";
         generator_armor = "1500", "10" ..= "20000" by "50" "armor", "GENERATORS: what one takes";
-        drive_armor = "2000", "10" ..= "20000" by "50" "armor", "THE DRIVES: what one takes";
+        drive_armor = "1200", "10" ..= "20000" by "50" "armor", "THE DRIVES: what one takes while it is open";
+        drive_burns = "3.5", "0" ..= "20" by "0.1" "s", "THE DRIVES: how long one burns, and is shut";
+        drive_opens = "3.2", "0.1" ..= "20" by "0.1" "s", "THE DRIVES: and how long it stands open after that";
         plume_damage = "420", "0" ..= "5000" by "10" "armor/s", "THE DRIVES: what their fire does to whoever is in it";
         chunk_damage = "260", "0" ..= "5000" by "10" "armor", "BURNING PIECES: what flying into one costs";
         fall_time = "170", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the drives";
-        head_gains = "112", "0" ..= "300" by "2" "m/s", "THE FALL: how fast its head comes nearer to whoever holds the great cannon";
-        last_fall = "60", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the heart";
+        head_gains = "150", "0" ..= "300" by "2" "m/s", "THE FALL: how fast its head comes nearer to whoever holds the great cannon";
+        last_fall = "100", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the heart";
         shot_charge = "5.5", "0.2" ..= "20" by "0.1" "s", "THE GREAT SHOT: how long it gathers";
         shot_burn = "2.2", "0.2" ..= "10" by "0.1" "s", "THE GREAT SHOT: how long it burns";
         heart_holds = "1.2", "0.1" ..= "10" by "0.1" "s", "THE HEART: how long it stands up to the great shot";
-        giant_speed = "12", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it walks on all of its spars";
-        giant_drags = "5", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it drags itself on, with half of them gone";
-        ankle_armor = "3600", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the joint of a spar takes";
-        lock_armor = "2400", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what a lock of its hatch takes";
-        furnace_armor = "7500", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what its furnace takes";
-        giant_repair = "100", "0" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the player gets back for each joint and each lock";
-        step_damage = "300", "0" ..= "5000" by "10" "armor", "ITS STEPS: what the ring that goes out from one does to whoever is on the ground, close by";
-        step_reach = "150", "10" ..= "1000" by "10" "m", "ITS STEPS: how far that ring goes";
-        step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
-        heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
-        spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
-        giant_fuse = "15", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
         house_armor = "700", "1" ..= "20000" by "50" "armor", "HOUSES: what a low one takes";
         gate_armor = "900", "1" ..= "20000" by "50" "armor", "GATE: what a leaf of it takes. A mech on its afterburner goes through";
+    }
+    keep {
+        dynamo_armor = "420", "10" ..= "20000" by "10" "armor", "DYNAMOS: what one takes with its shell up";
+        dynamo_shell = "12", "0" ..= "100" by "2" "%", "DYNAMOS: how much of a shot gets through the shell";
+        dynamo_hears = "430", "50" ..= "2000" by "10" "m", "DYNAMOS: how near somebody has to be for one to wake";
+        dynamo_gathers = "1.7", "0.2" ..= "20" by "0.1" "s", "DYNAMOS: how long one gathers before it strikes. That is the warning";
+        dynamo_reach = "130", "10" ..= "1000" by "5" "m", "DYNAMOS: how far that reaches, to every side";
+        dynamo_damage = "320", "0" ..= "5000" by "10" "armor", "DYNAMOS: what it does";
+        dynamo_opens = "3.6", "0.2" ..= "30" by "0.1" "s", "DYNAMOS: how long the shell is up after that";
+        dynamo_rests = "1.8", "0" ..= "30" by "0.1" "s", "DYNAMOS: how long it is shut before it gathers again";
+        lamp_rests = "3.5", "0" ..= "60" by "0.5" "s", "THE LAMP: from one beam to the next once it has nothing else left";
+        brace_armor = "900", "10" ..= "20000" by "50" "armor", "BRACES: what the foot of one takes. The lamp's beam burns through one";
+        hinge_armor = "1200", "10" ..= "20000" by "50" "armor", "THE HINGE: what the last thing that holds the lighthouse takes";
     }
     blaze {
         duel_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival";
@@ -855,7 +920,11 @@ tuning! {
         air_out = "7", "0.5" ..= "60" by "0.5" "s", "OUTSIDE: how long the player has to get back in";
         wreck_gap = "0.55", "0.05" ..= "20" by "0.05" "s", "WRECKAGE: from one piece to the next, at least. Up to twice that, and half of it in a gust";
         wreck_damage = "100", "0" ..= "500" by "5" "% of normal", "WRECKAGE: what being struck by it costs";
-        anchor_armor = "1200", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes";
+        tower_damage = "300", "0" ..= "5000" by "10" "armor", "THE TOWER: what being in its way costs";
+        lash_damage = "260", "0" ..= "5000" by "10" "armor", "CABLES: what one does to a full mech when it is cut and whips across the street";
+        breach_rival = "80", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the rival";
+        breach_player = "50", "1" ..= "500" by "5" "% of normal", "THE BREACH: what a hit does to the player";
+        anchor_armor = "260", "10" ..= "20000" by "50" "armor", "CABLES: what the anchor of one takes. One cut of the blade is more";
         ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }
     launch {
@@ -898,6 +967,44 @@ tuning! {
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
         wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
+    }
+    giant {
+        giant_speed = "12", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it walks on all of its spars";
+        giant_drags = "5", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it drags itself on, with half of them gone";
+        ankle_armor = "900", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the joint of a spar takes";
+        lock_armor = "500", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what a lock of its hatch takes";
+        furnace_armor = "2100", "10" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what its furnace takes";
+        maw_burns = "5.5", "1" ..= "30" by "0.5" "s", "ITS MAIN GUN: how long it burns";
+        maw_speed = "92", "10" ..= "400" by "2" "m/s", "ITS MAIN GUN: how fast its beam runs after the player, the first time";
+        maw_damage = "360", "0" ..= "5000" by "10" "armor", "ITS MAIN GUN: what being in the beam costs";
+        giant_repair = "100", "0" ..= "20000" by "50" "armor", "THE WALKING FORTRESS: what the player gets back for each joint and each lock";
+        step_damage = "300", "0" ..= "5000" by "10" "armor", "ITS STEPS: what the ring that goes out from one does to whoever is on the ground, close by";
+        step_reach = "150", "10" ..= "1000" by "10" "m", "ITS STEPS: how far that ring goes";
+        step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
+        heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
+        spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
+        giant_fuse = "17", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
+    }
+    drop {
+        flak_damage = "200", "0" ..= "2000" by "10" "armor", "FLAK: what a burst does to whoever is in it";
+        flak_warning = "2.1", "0.5" ..= "5" by "0.1" "s", "FLAK: how long a burst can be seen coming";
+        shell_reach = "96", "10" ..= "300" by "2" "m", "THE SHELL: how far around it wrecks things when it strikes. A third more if it was left late";
+        wake_gap = "4.2", "0.2" ..= "30" by "0.1" "s", "THE GARRISON: from one light mech that wakes up to the next";
+        lifter_armor = "900", "10" ..= "20000" by "10" "armor", "THE CARRIER: what one of its engines takes";
+        start_time = "50", "5" ..= "600" by "5" "s", "THE CARRIER: how long until it goes, whatever is left of it";
+    }
+    plunge {
+        plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";
+        plunge_shut = "18", "1" ..= "500" by "5" "% of normal", "THE FALL: and at any other time";
+        plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
+        plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
+        plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
+        plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
+        plunge_wears = "150", "0" ..= "500" by "5" "% more", "THE FALL: how much sooner a guard breaks once all of the air burns";
+        plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";
+        plunge_burn = "60", "0" ..= "20000" by "5" "armor/s", "THE FIRE AROUND THEM: what it does to whoever is deep in it";
+        pass_window = "0.7", "0.05" ..= "1.6" by "0.05" "s", "THE LAST PASS: how long before they meet a strike goes in";
+        pass_costs = "260", "0" ..= "5000" by "10" "armor", "THE LAST PASS: what it costs to have missed it. It never ends the player";
     }
 }
 

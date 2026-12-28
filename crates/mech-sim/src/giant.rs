@@ -12,9 +12,11 @@ use crate::arena::{Solid, Touch};
 use crate::fixtures::{Fixture, FixtureKind};
 use crate::hulks::Hulk;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
-use crate::mech;
-use crate::mission::Mission;
+use crate::maw::Maw;
+use crate::mech::{self, Buttons, Input};
+use crate::mission::{Mission, Objective};
 use crate::places::outskirts::{self, ALONG, ANKLE, COLLAR, FURNACE, GATE, HALL, HATCH, HULL, PLATE, SPAR};
+use crate::storm::steer;
 use crate::units::Size;
 use crate::world::{Checksum, EventKind, World};
 
@@ -58,9 +60,14 @@ const BRAKES: Fp = Fp::lit("0.962");
 const SHEETS: [[i32; 2]; 2] = [[0, 12], [23, 100]];
 const SPOKE_RADIUS: Fp = fp_int(4);
 /// Ticks that these burn for, and that they rest, and how long of that they are seen coming.
-const SPOKES_BURN: u16 = 330;
-const SPOKES_REST: u16 = 150;
+const SPOKES_BURN: u16 = 270;
+const SPOKES_REST: u16 = 360;
 const SPOKES_WARN: u16 = 70;
+/// The goals of its mission: its legs, its locks, who guards its hatch, the way in, its furnace and the way out.
+const LOCKS: usize = 1;
+const WAY_IN: usize = 3;
+const HEART: usize = 4;
+const WAY_OUT: usize = 5;
 /// How far from the furnace's middle the plates round it are, at most.
 const CAGE: Fp = fp_int(52);
 
@@ -290,11 +297,15 @@ pub struct Giant {
     /// How far round the plates about its furnace are, and how fast they go: a whole turn is 65,536.
     pub spin: u16,
     pub spins: i32,
+    /// How far they have sunk into the floor, from 0 to 1. They do while its fire is out.
+    pub sunk: Fp,
     /// Ticks into the round of the fire between those plates, and whether it is the high one's turn.
     pub spokes: u16,
     pub high: bool,
     /// Ticks until each full mech can be burnt by one again.
     burnt: Vec<u16>,
+    /// Its main gun.
+    pub maw: Maw,
     /// The way into the hall is open, and then the way out.
     pub hatch: bool,
     pub gate: bool,
@@ -363,9 +374,11 @@ impl Giant {
             heaves_right: true,
             spin: 0,
             spins: 0,
+            sunk: Fp::ZERO,
             spokes: 0,
             high: false,
             burnt: vec![0; mechs],
+            maw: Maw::default(),
             hatch: false,
             gate: false,
             fuse: None,
@@ -592,7 +605,7 @@ impl Giant {
         let hull = self.solids.iter().filter_map(|solid| solid.first_touch(own, way));
         let plates = (0..3).filter_map(|plate| {
             let back = (THIRD * plate).wrapping_add(self.spin).wrapping_neg();
-            PLATE.first_touch(round(own - FURNACE, back), round(way, back))
+            PLATE.first_touch(round(own - FURNACE + Vec3Fp::up(self.sunk * 90), back), round(way, back))
         });
         hull.chain(plates).chain(first).min()
     }
@@ -680,9 +693,11 @@ impl Giant {
             heaves_right,
             spin,
             spins,
+            sunk,
             spokes,
             high,
             burnt,
+            maw,
             hatch,
             gate,
             fuse,
@@ -722,10 +737,12 @@ impl Giant {
         for value in [heave, fuse] {
             sum.add(value.map_or(-1, i64::from));
         }
+        sum.fp(*sunk);
         for value in [*beat, u32::from(*spin), *spins as u32, u32::from(*spokes), *riders] {
             sum.add(i64::from(value));
         }
         burnt.iter().for_each(|ticks| sum.add(i64::from(*ticks)));
+        maw.add_to(sum);
         sum.add(i64::from(*high) << 3 | i64::from(*heaves_right) | i64::from(*hatch) << 1 | i64::from(*gate) << 2);
         sum.add(blown.map_or(-1, i64::from));
     }
@@ -747,9 +764,42 @@ fn lifted(left: u16) -> Fp {
     }
 }
 
+/// The way out from under the deck of the fortress that walks, for whoever fell off it: up beside it, between two of
+/// its spars. Seen from its deck.
+pub(crate) fn from_under(here: Vec3Fp) -> Option<Vec3Fp> {
+    let between = if here.z < 0 { -85 } else { 85 };
+    (here.y < -10 && here.x.abs() < 172 && here.z.abs() < 260)
+        .then(|| Vec3Fp::new(here.x.signum() * 182, fp_int(12), fp_int(between)))
+}
+
 impl World {
     /// The unit that what the fortress does counts as: the other side's.
-    const ITS: usize = 1;
+    pub(crate) const ITS: usize = 1;
+
+    /// Keeps a bot on the main deck while the hatch is what it is about, and off its feet when the hull heaves: it guards the
+    /// hatch, or is after whoever does. `input` is what it wanted to do.
+    pub(crate) fn keeps_to_the_deck(&self, me: usize, input: Input) -> Input {
+        /// The middle of the deck, and how far from that it is at home.
+        const HOME: Vec3Fp = Vec3Fp::ints(0, 14, 128);
+        const NEAR: Vec2Fp = Vec2Fp { x: fp_int(96), z: fp_int(106) };
+        let with = |input: Input, buttons: Buttons| Input { buttons: input.buttons.with(buttons), ..input };
+        let goal = self.mission.as_ref().and_then(|mission| mission.goal());
+        let guards = goal.is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)));
+        let (Some(giant), true) = (&self.giant, guards) else { return input };
+        let mech = &self.mechs[me];
+        let own = giant.frame.own(mech.position);
+        let to = HOME - own;
+        if to.x.abs() < NEAR.x && to.z.abs() < NEAR.z && own.y > -4 {
+            let heaves = giant.heave.is_some_and(|left| left < 26) && giant.carries(me);
+            return if heaves { with(input, Buttons::JUMP) } else { input };
+        }
+        // Back to it, out from under it first and up its side if it has to.
+        let to = from_under(own).map_or(to, |out| out - own);
+        let input = Input { buttons: input.buttons.without(Buttons::AFTERBURNER), ..steer(input, to.flat()) };
+        // Not before its engines are nearly full again, or the heaviest would never get there.
+        let rests = mech.grounded && (mech.energy < self.tuning_of(me).energy_max * 3 / 4 || self.tick.is_multiple_of(4));
+        if to.y > 0 && !rests { with(input, Buttons::JUMP) } else { input }
+    }
 
     /// Moves the fortress a tick on, with all that is on it, before anybody else moves.
     pub(crate) fn walk_on(&mut self) {
@@ -772,10 +822,11 @@ impl World {
                 giant.sways = giant.sways
                     + Vec2Fp::new(Fp::from_num(side_of(index) * 9) / 100, Fp::from_num(1 - (index % 3) as i32) * 4 / 100);
                 giant.rise -= fp_int(9);
+                giant.maw.provoke();
                 told.push(EventKind::SparBroke { spar: index });
             }
         }
-        if goal > 0 && giant.gait == Gait::Walks {
+        if goal >= LOCKS && giant.gait == Gait::Walks {
             giant.gait = Gait::Groans(GROANS);
             told.push(EventKind::Groans);
         }
@@ -790,6 +841,10 @@ impl World {
         giant.settle();
         giant.run_furnace(mission, &self.tuning);
         giant.carry_all(&mut mission.fixtures);
+        // Its joints draw in behind their plates while it fights.
+        for ankle in mission.fixtures.iter_mut().filter(|fixture| fixture.kind == FixtureKind::Ankle) {
+            ankle.shut = giant.maw.is_out();
+        }
         if matches!(giant.gait, Gait::Falls | Gait::Drags) {
             // What hung under it is crushed.
             for (fixture, seat) in mission.fixtures.iter_mut().zip(&giant.seats) {
@@ -801,6 +856,7 @@ impl World {
         for kind in told {
             self.tell(Self::ITS, kind);
         }
+        self.mind_the_maw(&mut giant);
         for spar in landed {
             self.come_down(&mut giant, spar);
         }
@@ -871,7 +927,7 @@ impl World {
     }
 
     /// Breaks whatever is not as strong as its weight, and throws the pieces away from there so fast.
-    fn crush(&mut self, on_it: impl Fn(&Solid) -> bool, at: Vec3Fp, throws: i32) {
+    pub(crate) fn crush(&mut self, on_it: impl Fn(&Solid) -> bool, at: Vec3Fp, throws: i32) {
         for index in 0..self.props.len() {
             let solid = self.arena.props()[index].solid;
             if !self.props[index].broken && on_it(&solid) {
@@ -1035,7 +1091,8 @@ impl World {
 
     fn or_the_giant(&self, first: Option<Touch>, from: Vec3Fp, way: Vec3Fp) -> Option<Touch> {
         let giant = self.giant.as_ref().and_then(|giant| giant.first_touch(from, way));
-        first.into_iter().chain(giant.map(|share| (share, None))).min()
+        let tower = self.tower().and_then(|tower| tower.first_touch(from, way));
+        first.into_iter().chain(giant.into_iter().chain(tower).map(|share| (share, None))).min()
     }
 }
 
@@ -1044,6 +1101,7 @@ impl Giant {
     fn pace(&self, tuning: &crate::Tuning) -> Fp {
         let left = self.whole_spars();
         match self.gait {
+            Gait::Walks if self.maw.is_out() => Fp::ZERO,
             Gait::Walks => tuning.giant_speed * (left + 2) / (SPARS as i32 + 2),
             Gait::Groans(_) | Gait::Falls => Fp::ZERO,
             Gait::Drags => tuning.giant_drags * left / 3,
@@ -1088,7 +1146,7 @@ impl Giant {
             }
         }
         // Only while there is somebody to shake off, and not once it is dying.
-        if !(1..=2).contains(&goal) {
+        if !(LOCKS..=WAY_IN).contains(&goal) {
             self.heave = None;
         }
         if let Some(left) = &mut self.heave {
@@ -1107,11 +1165,11 @@ impl Giant {
                 told.push(EventKind::Heaves);
             }
         }
-        if goal >= 2 && !self.hatch {
+        if goal >= WAY_IN && !self.hatch {
             self.hatch = true;
             self.build();
         }
-        if goal >= 4 && !self.gate {
+        if goal >= WAY_OUT && !self.gate {
             self.gate = true;
             self.build();
         }
@@ -1158,28 +1216,43 @@ impl Giant {
         landed
     }
 
-    /// Turns the plates round the furnace, faster and the other way the more it has taken.
-    fn run_furnace(&mut self, mission: &Mission, tuning: &crate::Tuning) {
-        if mission.goal == 3 {
-            let furnace = mission.fixtures.iter().find(|fixture| fixture.kind == FixtureKind::Furnace);
-            let left = furnace.map_or(Fp::ZERO, |furnace| furnace.armor / furnace.kind.armor(tuning));
-            let degrees = if left > Fp::lit("0.66") {
-                34
-            } else if left > Fp::lit("0.33") {
-                -42
-            } else {
-                52
-            };
-            let wants = degrees * 65_536 / 360 / 60;
-            self.spins += (wants - self.spins).clamp(-3, 3);
-            self.spokes = (self.spokes + 1) % (SPOKES_BURN + SPOKES_REST);
-            // The next one's turn begins with its warning.
-            self.high ^= self.spokes == SPOKES_BURN + SPOKES_REST - SPOKES_WARN;
-        } else {
+    /// The furnace has been struck hard: from here it goes on to the warning of its next fire.
+    pub(crate) fn flare_up(&mut self) {
+        let warns = SPOKES_BURN + SPOKES_REST - SPOKES_WARN;
+        if self.spokes < warns {
+            (self.spokes, self.high) = (warns, !self.high);
+        }
+    }
+
+    /// Burns and rests by turns. While its fire is out the plates round it sink into the floor, and it can be struck.
+    /// While it burns they go round fast, the other way every time, and it is shut.
+    fn run_furnace(&mut self, mission: &mut Mission, tuning: &crate::Tuning) {
+        let furnace = mission.fixtures.iter_mut().find(|fixture| fixture.kind == FixtureKind::Furnace);
+        let Some(furnace) = furnace.filter(|_| mission.goal == HEART) else {
             // It begins with a rest.
             self.spokes = SPOKES_BURN;
-            self.spins = if mission.goal > 3 { 0 } else { 1 };
-        }
+            self.spins = if mission.goal > HEART { 0 } else { 1 };
+            self.sunk = Fp::ZERO;
+            return;
+        };
+        let warns = SPOKES_BURN + SPOKES_REST - SPOKES_WARN;
+        self.spokes = (self.spokes + 1) % (SPOKES_BURN + SPOKES_REST);
+        // The next one's turn begins with its warning.
+        self.high ^= self.spokes == warns;
+        furnace.shut = self.spokes < SPOKES_BURN || self.spokes >= warns;
+        let to = if furnace.shut { Fp::ZERO } else { Fp::ONE };
+        self.sunk = approach(self.sunk, to, Fp::ONE / 40);
+        let left = furnace.armor / furnace.kind.armor(tuning);
+        let fast: i32 = if left > Fp::lit("0.7") {
+            36
+        } else if left > Fp::lit("0.35") {
+            -44
+        } else {
+            54
+        };
+        let degrees = if furnace.shut { fast } else { fast.signum() * 9 };
+        let wants = degrees * 65_536 / 360 / 60;
+        self.spins += (wants - self.spins).clamp(-4, 4);
         self.spin = self.spin.wrapping_add(self.spins as u16);
     }
 }

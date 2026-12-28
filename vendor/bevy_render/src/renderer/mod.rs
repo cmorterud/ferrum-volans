@@ -24,6 +24,8 @@ use bevy_log::info_span;
 use bevy_log::{debug, info, warn};
 use bevy_render::camera::ExtractedCamera;
 use bevy_window::RawHandleWrapperHolder;
+use core::time::Duration;
+use std::collections::VecDeque;
 use wgpu::{
     Adapter, AdapterInfo, Backends, DeviceType, ForceShaderModelToken, Instance, Queue,
     RequestAdapterOptions, Trace,
@@ -87,6 +89,7 @@ pub fn render_system(
         Res<RenderQueue>,
     )>,
     screenshot_state: &mut SystemState<SubmitScreenshotCommandsState>,
+    mut underway: Local<VecDeque<wgpu::SubmissionIndex>>,
 ) {
     #[cfg(feature = "trace")]
     let _span = info_span!("main_render_schedule").entered();
@@ -103,7 +106,7 @@ pub fn render_system(
         crate::view::screenshot::submit_screenshot_commands(world, screenshot_state, &mut encoder);
         crate::gpu_readback::submit_readback_commands(world, &mut encoder);
 
-        render_queue.submit([encoder.finish()]);
+        underway.push_back(render_queue.submit([encoder.finish()]));
     }
 
     {
@@ -135,6 +138,26 @@ pub fn render_system(
     }
 
     crate::view::screenshot::collect_screenshots(world);
+    keep_up(world.resource::<RenderDevice>(), &mut underway);
+}
+
+/// Ferrum volans: how many frames may be underway to the graphics card.
+const MOST_UNDERWAY: usize = 3;
+
+/// Ferrum volans: waits for the graphics card when it is more than [`MOST_UNDERWAY`] frames behind. Described in
+/// `vendor/README.md`.
+fn keep_up(render_device: &RenderDevice, underway: &mut VecDeque<wgpu::SubmissionIndex>) {
+    while underway.len() > MOST_UNDERWAY {
+        let oldest = wgpu::PollType::Wait {
+            submission_index: underway.front().cloned(),
+            timeout: Some(Duration::from_secs(5)),
+        };
+        // A card that is stuck must not take the game down with it. The next frame waits for the same one again.
+        if render_device.poll(oldest).is_err() {
+            break;
+        }
+        underway.pop_front();
+    }
 }
 
 wgpu_wrapper! {

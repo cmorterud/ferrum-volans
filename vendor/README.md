@@ -2,7 +2,7 @@
 
 What is changed in them has "Ferrum volans" in a comment beside it, or is described here.
 
-`bevy_render` is version 0.20.1 as published, with three changes in `src/render_resource/pipeline_cache.rs` and one in `src/combined_bind_group.rs`:
+`bevy_render` is version 0.20.1 as published, with three changes in `src/render_resource/pipeline_cache.rs`, one in `src/combined_bind_group.rs` and one in `src/renderer/mod.rs`:
 
 - On macOS too it prepares what the graphics card draws with on several threads, as it does everywhere else. As
   published it does so one thing after another there, and stops the game meanwhile. On GitHub's M1 the first start after
@@ -20,6 +20,12 @@ Bevy's own (`Battle`, `Scarred`, `Frost`) are "bindless" where the graphics card
 each half of such a material is asked by itself whether there is room. Bevy's half needs 6144 samplers and ours none, DirectX
 12 has 2048, and so the one half was set up without tables and the other with them. Now both have to fit (`both_bindless`). To
 see it on any card, lower `limits.max_binding_array_sampler_elements_per_shader_stage` to 2048 in `renderer/mod.rs`.
+
+The one in `renderer/mod.rs` keeps the game from running ahead of the graphics card (`keep_up`). As published only the window
+holds it back, by not giving out the next picture to draw on. On a Windows machine that nobody looks at it always did, and
+that machine drew more slowly than the game asked it to: frames piled up at 80 MB a second, up to 20 GB, and closing the
+game took minutes, because it waited for all of them. Now it waits once more than three frames are underway. A window that
+does its part holds back at two, so there this changes nothing.
 
 When Bevy is updated, copy its new `bevy_render` here and take the two mentions of `target_os = "macos"` above
 `create_pipeline_task` out again, or drop the first change if Bevy does it by then. Put `NEW_IN_A_FRAME` and

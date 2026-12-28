@@ -200,7 +200,7 @@ impl World {
     pub(crate) fn run_blade(&mut self, index: usize, pressed: bool, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
         let needs_hand = self.needs_its_hand(index);
-        let never_out = self.blades_only();
+        let never_out = self.blades_only() && !self.is_powered_down();
         let endless = self.blades_last();
         self.run_parry(index);
         let mech = &mut self.mechs[index];
@@ -291,7 +291,7 @@ impl World {
         self.tell(index, EventKind::BladeDrawn);
     }
 
-    fn stow_blade(&mut self, index: usize, seconds: Fp, overheated: bool) {
+    pub(crate) fn stow_blade(&mut self, index: usize, seconds: Fp, overheated: bool) {
         let blade = &mut self.mechs[index].blade;
         blade.end_strike();
         blade.leaves = false;
@@ -718,7 +718,9 @@ impl World {
             return if self.mechs[by].blade.weight.heavy { Fp::ONE } else { Fp::ZERO };
         }
         let heat = if strike == Strike::Lunge { tuning.guard_lunge } else { tuning.guard_sweep };
-        mul(heat / 100, Fp::ONE + mul(self.mechs[by].blade.rush, tuning.blade_rush / 100))
+        // In air that burns a blade gets too hot much sooner.
+        let air = self.plunge().map_or(Fp::ZERO, |plunge| mul(plunge.heat, tuning.plunge_wears / 100));
+        mul(mul(heat / 100, Fp::ONE + mul(self.mechs[by].blade.rush, tuning.blade_rush / 100)), Fp::ONE + air)
     }
 
     /// A blade that is up catches a strike from the front. `contact` is the way to where that comes from.

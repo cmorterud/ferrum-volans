@@ -18,6 +18,7 @@ pub mod glacier;
 pub mod gravamen;
 pub mod halyard;
 pub mod headlong;
+pub mod karman;
 pub mod outskirts;
 pub mod reentry;
 pub mod refinery;
@@ -80,6 +81,8 @@ pub enum Place {
     Halyard,
     /// A garrison on a plain in winter, and all the way down to it from orbit.
     Cantonment,
+    /// The edge of space over a planet at night, and the fire that two mechs make of its air.
+    Karman,
 }
 
 impl Place {
@@ -112,6 +115,8 @@ impl Place {
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
             Self::Cantonment => (Some("cantonment.glb"), &cantonment::PICTURES),
+            // What is left of that ship.
+            Self::Karman => (Some("gravamen.glb"), &karman::PICTURES),
         };
         Own {
             models: models.into_iter().chain(more).map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
@@ -140,6 +145,7 @@ impl Place {
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
             Self::Cantonment => cantonment::sun(),
+            Self::Karman => karman::sun(),
         }
     }
 }
@@ -151,7 +157,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
     if textures.has(&outskirts::PICTURES) {
         outskirts::paint(name, textures)
     } else if textures.has(&halyard::PICTURES) {
-        halyard::paint(name, textures)
+        // The wreckage in the last duel is that of the fortress ship, under the same night.
+        halyard::paint(name, textures).or_else(|| gravamen::paint(name, textures))
     } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
@@ -350,6 +357,7 @@ pub struct Scenery<'w> {
     cape: ResMut<'w, Assets<cape::CapeMaterial>>,
     descent: ResMut<'w, Assets<gravamen::DescentMaterial>>,
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
+    fall: ResMut<'w, Assets<karman::FallMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
@@ -391,6 +399,7 @@ impl Scenery<'_> {
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
             Place::Cantonment => cantonment::raise(self, commands, parent, arena),
+            Place::Karman => karman::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

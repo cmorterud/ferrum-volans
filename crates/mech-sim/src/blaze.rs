@@ -183,6 +183,7 @@ impl World {
     /// Whether there is nothing to fight with here but blades, which never go out.
     pub fn blades_only(&self) -> bool {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
+            || self.plunge().is_some_and(crate::Plunge::is_bare)
     }
 
     /// Whether one rival is all that there is to this mission, or what it comes down to for now.
@@ -194,6 +195,7 @@ impl World {
                 .is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
         };
         self.blades_only()
+            || self.plunge().is_some()
             || self.rend().is_some_and(|rend| rend.parted.is_some())
             || self.duels_on_the_cliff()
             || self.giant.is_some() && guarded()

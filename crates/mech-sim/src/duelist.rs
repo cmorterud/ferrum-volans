@@ -59,7 +59,7 @@ impl Bot {
                 }
                 // An ace has a way of their own to win, and keeps to it. Only on the station do they answer
                 // a blade with their own.
-                let ace = world.rival(me).is_some() && world.rend().is_none();
+                let ace = world.rival(me).is_some() && world.rend().is_none() && !world.draws_in_the_fall();
                 if ace
                     || self.blade == 0
                     || self.lull > 0

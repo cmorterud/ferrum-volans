@@ -11,6 +11,7 @@ mod breakaway;
 mod flashover;
 mod freefall;
 mod landfall;
+mod last_light;
 mod liftoff;
 mod perigee;
 
@@ -28,6 +29,7 @@ use crate::level::Level;
 use crate::loadout::Loadout;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
 use crate::places::gravamen;
+use crate::plunge::Plunge;
 use crate::rend::Rend;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
@@ -51,6 +53,8 @@ pub enum MissionKind {
     Breakaway,
     /// Down from orbit in a shell, and into a garrison that is asleep.
     Freefall,
+    /// The last duel, on the way down through the burning air.
+    LastLight,
 }
 
 /// What has to be done.
@@ -84,6 +88,8 @@ pub enum Objective {
     Land,
     /// Wreck so many of those that are parked.
     Wreck(usize),
+    /// Answer the last order.
+    Choose,
 }
 
 /// A time that can be tuned.
@@ -224,13 +230,15 @@ pub struct Mission {
     pub(crate) rend: Option<Rend>,
     /// How the drop from orbit is going, if it begins with one.
     pub(crate) drop: Option<Drop>,
+    /// How far down the last duel is, if it is that.
+    pub(crate) plunge: Option<Plunge>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
 }
 
 impl MissionKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Landfall,
         Self::Perigee,
         Self::Flashover,
@@ -239,6 +247,7 @@ impl MissionKind {
         Self::Aftershock,
         Self::Breakaway,
         Self::Freefall,
+        Self::LastLight,
     ];
 
     fn plan(self) -> &'static Plan {
@@ -251,6 +260,7 @@ impl MissionKind {
             Self::Aftershock => &aftershock::PLAN,
             Self::Breakaway => &breakaway::PLAN,
             Self::Freefall => &freefall::PLAN,
+            Self::LastLight => &last_light::PLAN,
         }
     }
 
@@ -336,6 +346,7 @@ impl Mission {
             launch,
             rend,
             drop,
+            plunge,
             quiet,
             dice,
         } = self;
@@ -368,6 +379,9 @@ impl Mission {
         }
         if let Some(drop) = drop {
             drop.add_to(sum);
+        }
+        if let Some(plunge) = plunge {
+            plunge.add_to(sum);
         }
     }
 }
@@ -409,6 +423,7 @@ impl World {
             launch: None,
             rend: None,
             drop: None,
+            plunge: None,
             quiet: 90,
             dice: 4_241,
         });
@@ -497,6 +512,7 @@ impl World {
             }
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Breach(stretch) => self.is_past(stretch),
+            Objective::Choose => self.has_answered(),
             Objective::Catch => self.rocket().is_some_and(|launch| launch.caught.is_some()),
             Objective::Climb(height) => {
                 self.rocket().is_some_and(|launch| launch.aboard(me.position, height))
@@ -592,6 +608,7 @@ impl World {
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
             Objective::Land | Objective::Wreck(_) => None,
             Objective::Fall => Some((self.mechs[0].position.y - fp_int(crate::drop::OPENS)).max(Fp::ZERO)),
+            Objective::Choose => None,
             Objective::Catch => self.rocket().map(|launch| launch.away(self.mechs[0].position)),
             Objective::Breach(stretch) => self.way_past(stretch),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),

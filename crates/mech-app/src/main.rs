@@ -77,6 +77,7 @@ mod panel;
 mod passing;
 mod plain_sky;
 mod plasma;
+mod plunge;
 mod practice;
 mod profile;
 mod props;
@@ -502,6 +503,7 @@ fn main() -> AppExit {
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
                     freefall::plugin,
+                    plunge::plugin,
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

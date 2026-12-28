@@ -1209,8 +1209,13 @@ impl World {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
-        let duel =
-            if self.blades_only() { Some(self.in_a_duel(victim, by, damage)) } else { self.on_the_station(victim, damage) };
+        let duel = if self.plunge().is_some() {
+            self.in_the_plunge(victim, by, damage)
+        } else if self.blades_only() {
+            Some(self.in_a_duel(victim, by, damage))
+        } else {
+            self.on_the_station(victim, damage)
+        };
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);

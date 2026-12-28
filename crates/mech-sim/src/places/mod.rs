@@ -15,6 +15,7 @@ mod glacier;
 pub(crate) mod gravamen;
 pub(crate) mod halyard;
 mod headlong;
+pub(crate) mod karman;
 pub(crate) mod outskirts;
 mod refinery;
 mod shipfall;

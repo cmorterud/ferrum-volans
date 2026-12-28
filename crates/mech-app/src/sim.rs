@@ -302,11 +302,11 @@ impl Sim {
                 self.opens = true;
             }
             // Always in the same mech, since there is nothing to it but how it moves.
-            Fight::Mission(_) if own.is_some() => {
+            Fight::Mission(kind) if own.is_some() => {
                 self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
                 // Some have their own way to show that.
-                self.opens = mission::moment(&self.world).is_none();
+                self.opens = kind != MissionKind::LastLight && mission::moment(&self.world).is_none();
                 // Before anything is drawn, or the fight would show for a frame first.
                 self.stage.direct(&self.world, None, true);
             }

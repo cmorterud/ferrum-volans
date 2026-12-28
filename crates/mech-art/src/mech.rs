@@ -109,6 +109,8 @@ pub struct Drive {
     /// How far the armor is open and the guns are away, 0 to 1, what the arm with the blade does, and how fast
     /// the mech goes with it, 0 to 1.
     pub bare: f32,
+    /// Its guns are gone for good: they burned off.
+    pub unarmed: bool,
     pub swing: blade::Swing,
     pub fast: f32,
     /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
@@ -2181,7 +2183,7 @@ impl Mech {
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
         let parts = self.nodes.iter().map(|n| {
             let mut place = Transform::from_matrix(Mat4::from(n.world));
-            place.scale *= n.bulk;
+            place.scale *= if self.drive.unarmed && self.is_weapon(n) { Vec3::ZERO } else { n.bulk };
             (n.name.as_str(), n.entity, place)
         });
         let cloak = self.cloak.as_ref().map(|cloak| (CLOAK, cloak.entity, Transform::from_translation(self.at)));
@@ -2228,7 +2230,21 @@ impl Mech {
         (self.drive.damage * share).max(self.hurt[place(part)])
     }
 
+    /// Whether it is a gun or a part of one. What hangs from the shoulders of whoever has a fan of spines is no weapon.
+    fn is_weapon(&self, n: &Node) -> bool {
+        const FANNED: [&str; 3] = [crate::moving::HUB, crate::moving::SPINE, YOKE];
+        const GUNS: [&str; 14] = [
+            "gun", "barrel", "lance", "rotary", "leaf", "fan0", "fan1", "rotor", "rack", "tubes", "drum", "drone", "bolt",
+            "great",
+        ];
+        let any = |names: &[&str]| names.iter().any(|name| n.base.starts_with(name));
+        if self.yoked { any(&FANNED) } else { any(&GUNS) }
+    }
+
     fn is_away(&self, n: &Node) -> bool {
+        if self.drive.unarmed && self.is_weapon(n) {
+            return true;
+        }
         n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5 || n.sent(&self.drive).is_some_and(|jet| jet != Jet::Home)
     }
 

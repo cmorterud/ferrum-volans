@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, battle, cover, mission,
-    /// blaze, gale, launch, rend, giant or drop.
+    /// blaze, gale, launch, rend, giant, drop or plunge.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -977,6 +977,19 @@ tuning! {
         wake_gap = "4.2", "0.2" ..= "30" by "0.1" "s", "THE GARRISON: from one light mech that wakes up to the next";
         lifter_armor = "900", "10" ..= "20000" by "10" "armor", "THE CARRIER: what one of its engines takes";
         start_time = "50", "5" ..= "600" by "5" "s", "THE CARRIER: how long until it goes, whatever is left of it";
+    }
+    plunge {
+        plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";
+        plunge_shut = "18", "1" ..= "500" by "5" "% of normal", "THE FALL: and at any other time";
+        plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
+        plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
+        plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
+        plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
+        plunge_wears = "150", "0" ..= "500" by "5" "% more", "THE FALL: how much sooner a guard breaks once all of the air burns";
+        plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";
+        plunge_burn = "60", "0" ..= "20000" by "5" "armor/s", "THE FIRE AROUND THEM: what it does to whoever is deep in it";
+        pass_window = "0.7", "0.05" ..= "1.6" by "0.05" "s", "THE LAST PASS: how long before they meet a strike goes in";
+        pass_costs = "260", "0" ..= "5000" by "10" "armor", "THE LAST PASS: what it costs to have missed it. It never ends the player";
     }
 }
 

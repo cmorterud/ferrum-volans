@@ -13,6 +13,7 @@ use crate::liftoff;
 use crate::menu;
 use crate::mission;
 use crate::outrush;
+use crate::plunge;
 use crate::rip;
 use crate::roam;
 use crate::scene::Sky;
@@ -425,7 +426,7 @@ pub fn follow(
         .map(|fall| fall.height().to_num::<f32>());
     let rumble = rumble.max(height.map_or(0.0, |height| 0.27 * ((170.0 - height) / 150.0).clamp(0.0, 1.0)));
     // And air that rushes out through a wall.
-    let rumble = rumble.max(outrush::shakes(&sim.world, shown.position));
+    let rumble = rumble.max(outrush::shakes(&sim.world, shown.position)).max(plunge::shakes(&sim.world));
     chase.trauma = (chase.trauma - 1.5 * seconds).clamp(rumble, 1.0);
     let pull = -chase.dip * 130.0 - chase.dip_speed * 16.0;
     chase.dip_speed += pull * seconds.min(0.03);

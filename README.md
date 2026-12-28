@@ -558,8 +558,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
-`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway` and
-`--mission freefall`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
+`--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -567,7 +567,7 @@ emblem of whoever says it. There is nothing to press. A line waits until there i
 way at once if something comes. If you lose and go on, you don't hear it all again. The settings have how large the words are and how loud the radio is.
 
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
-and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
+and on **hard** all of it, and the rival plays on that level. In flashover, breakaway and last-light the level is only how well the rival plays.
 
 The missions stand in the order of the campaign, in three acts, and the page opens on the first that you haven't won yet. Any of
 them can be flown at any time. Each has three marks to earn: for having **won** it, for having been **fast**, and for having won
@@ -660,6 +660,13 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   before the alarm gets them up. Friends come down behind you once it sounds. Then a carrier starts its engines to get away.
   Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, and leaves once
   half of their armor is gone.
+- **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
+  further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
+  half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
+  out, for a ring round you or a volley, Volans stands **OPEN**: that is the time to hit it. The fire closes in from all sides, and
+  pushes whoever gets into it back to the middle. At half of its armor the heat burns the guns off both of you, and there is
+  nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
+  one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
 
 ## Where you fight
 
@@ -1099,6 +1106,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
   and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with
   `ONLY=default` in front for one mech only.
+- The last duel is `mech-sim/src/plunge.rs`: how far down the two are, what each half of it allows, and the moments in which
+  nobody has the stick, where it moves both of them itself. All of the fire is painted on the sky (`shaders/karman.wesl`), so it
+  is always behind the two and costs no more the more of it there is. `mech-art/src/places/karman.rs` has the light, the wreckage
+  and the thin fire round each mech, and `mech-app/src/plunge.rs` the cameras, the slow time, the words and the end. To balance
+  it: `cargo test --release -p mech-sim --test last_light -- --ignored --nocapture how_it_goes`, with `LEVEL=easy` or
+  `SET="plunge_open=70"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`

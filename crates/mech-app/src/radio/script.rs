@@ -260,12 +260,11 @@ pub mod rearguard {
 }
 
 /// Two mechs on their way down through the edge of the air.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod last_light {
     use super::*;
     const VOLANS: Ace = Ace::Volans;
 
-    pub const BEGINS: &[Line] = &[rival(VOLANS, "No armies, and no orders. You may approach.")];
+    pub const BEGINS: &[Line] = &[rival(VOLANS, "No armies, and no orders. At last.")];
     /// The first glow on the armor.
     pub const GLOWS: &[Line] = &[rival(VOLANS, "We are both falling. Either of us could stop.")];
     pub const HURT: &[Line] = &[rival(VOLANS, "You have read that list to its end, I hope.")];

@@ -185,7 +185,8 @@ impl Bot {
     /// The same, against this unit and no other.
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
         if world.blades_only() {
-            return self.fence(world, me, target);
+            let input = self.fence(world, me, target);
+            return world.keeps_in_the_fall(me, target, input);
         }
         // Its own mech's numbers, and the game's for how it plays.
         let tuning = &world.tuning_of(me);
@@ -247,7 +248,7 @@ impl Bot {
         }
         if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
-            return world.keeps_to_the_wreck(me, input);
+            return world.keeps_to_the_wreck(me, world.keeps_in_the_fall(me, foe, input));
         }
         let input = if moves { world.keeps_to_the_deck(me, input) } else { input };
         storm::mind_the_edge(world, mech, tuning.energy_max, input)

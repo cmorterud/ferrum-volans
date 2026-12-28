@@ -631,12 +631,14 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
-  side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, which falls shut behind you.
+  side by side: go between them. The **lighthouse** is the largest gun of all. **Skates** come at you from ahead, two at a time,
+  with their guns running: fly under them, or shoot them as they dive. Fly through the gate, which falls shut behind you.
   Inside, three **dynamos** sit in shells that let hardly anything through. Come close and one gathers a charge: get out of the
   ring on the ground before it strikes, because it has to open up to cool after that. A blade goes through the shell at any time,
   and so does the mast beside it if you bring that down on it. With each dynamo a part of the base goes dark, guns and all. Then
   two braces hold the lighthouse: stand beside one while the lamp fires at you and its own beam burns through it, or use a blade.
-  Nobody sends for more light mechs after that. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
+  A **Stoker** sleeps beside each of them until you come near, and one that is still there when its brace comes down goes with it.
+  Nobody sends for more light mechs after that, and those that are left only look on. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
   falls across its own fortress. All the while warships trade fire with the coast, and trucks flee over the cliff roads.
 - **perigee**: a ship fourteen kilometres long is falling to Earth. Fly in between the two great engines at its stern. They burn
   by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. Then
@@ -1131,7 +1133,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.
 - What the fortress of landfall stands on is in `mech-sim/src/beacon.rs`: the dynamos, whose quarter each one feeds, the braces,
-  the gate. `mech-app/src/beacon.rs` draws how that comes apart, and the lighthouse going over. Nothing the lighthouse does as it falls
+  the gate. Who holds the sea and the base besides its guns, and when each of them comes, is in `beacon/watch.rs`. `mech-app/src/beacon.rs` draws how that comes apart, and the lighthouse going over. Nothing the lighthouse does as it falls
   is known to the simulation but when it breaks, lands and splashes, which the sounds need too.
 - Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
   long it lasts, whether the player flies on, and where the camera is at every second of it. The mission's `Show`

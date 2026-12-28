@@ -100,6 +100,8 @@ impl Pilot {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
+            // The light ones only look on, and so there is one to go for.
+            Objective::Beat(_) if world.duels_on_the_cliff() => self.bot.fight(world, 0, 1),
             Objective::Beat(_) => self.bot.think(world, 0),
             Objective::Stand(part) => self.stand_fast(world, part),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
@@ -119,7 +121,8 @@ impl Pilot {
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
                 let near = near.min_by_key(|(_, fixture)| (fixture.position - mech.position).length());
                 match near {
-                    Some((index, fixture)) if kind == FixtureKind::Hinge && mech.position.y < fixture.position.y => {
+                    // The rock beside it is as good a place to stand as its own ledge, which is a little higher.
+                    Some((index, fixture)) if kind == FixtureKind::Hinge && mech.position.y < fixture.position.y - fp_int(16) => {
                         self.get_onto_the_cliff(world, first + index)
                     }
                     Some((index, fixture)) => {
@@ -138,6 +141,9 @@ impl Pilot {
                         }
                         if world.rocket().is_some() {
                             return self.stay_aboard(world, input);
+                        }
+                        if kind == FixtureKind::Hinge {
+                            return stay_beside(fixture.position, mech.position, input);
                         }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
@@ -352,8 +358,9 @@ impl Pilot {
         if way.length() > 12 {
             input = steer(input, way);
         }
-        // Over the bastion that it stands on, as well.
-        if self.climbs && (near || mech.position.y < 160) && !(mech.grounded && world.tick.is_multiple_of(4)) {
+        // Over the bastion that it stands on, as well, and back over the hinge's own from behind.
+        let behind = mech.position.z < hinge.z;
+        if self.climbs && (near || behind || mech.position.y < 160) && !(mech.grounded && world.tick.is_multiple_of(4)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
         }
         input
@@ -1072,6 +1079,16 @@ impl Pilot {
         }
         cost
     }
+}
+
+/// Stands on the ledge beside the hinge, rather than back away from it and off the cliff.
+fn stay_beside(hinge: Vec3Fp, at: Vec3Fp, mut input: Input) -> Input {
+    let side = if at.x < hinge.x { Fp::NEG_ONE } else { Fp::ONE };
+    let way = hinge.flat() + Vec2Fp::new(side * 70, fp_int(-34)) - at.flat();
+    (input.move_forward, input.move_right) = (0, 0);
+    let moves = [Buttons::JUMP, Buttons::QUICK_BOOST, Buttons::AFTERBURNER];
+    input.buttons = moves.into_iter().fold(input.buttons, Buttons::without);
+    if way.length() > 12 { steer(input, way) } else { input }
 }
 
 /// The way out from under the hoops over the line on the arm's back: on through them to the neck.

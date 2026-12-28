@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, EventKind, Fixture, FixtureKind, Fp, Input, Loadout, MissionKind, Objective, Outcome, Pilot, Place, Tuning,
-    Vec3Fp, World, fp_int,
+    Arena, Bot, EventKind, Fixture, FixtureKind, Fp, Input, Loadout, MissionKind, Objective, Outcome, Pilot, Place, TroopKind,
+    Tuning, Vec3Fp, World, fp_int,
 };
 
 fn landfall() -> World {
@@ -122,8 +122,10 @@ fn nothing_of_the_base_can_be_hurt_before_its_time() {
     let lamp = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Lamp).unwrap();
     assert!(!world.unit(world.first_fixture() + lamp).alive, "nobody can lock on to it");
     assert!(world.fixtures()[lamp].standing());
-    // Nor is anybody of the other side about while it is a run over the water.
-    assert!(world.units().take(world.first_fixture()).skip(1).all(|(_, unit)| !unit.alive));
+    // Nor is anybody of the other side about when the run over the water begins, but for the two who sleep far inside.
+    assert!(!world.mechs[1].alive());
+    let there: Vec<_> = world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.alive()).collect();
+    assert!(there.len() == 2 && there.iter().all(|troop| troop.kind == TroopKind::Stoker && troop.sleeps()));
 }
 
 #[test]

@@ -762,7 +762,7 @@ impl Battle {
         let faces = i32::from(want.wrapping_sub(troop.yaw) as i16).abs() < FACING;
         let ready =
             troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || troop.kind.flies() || world.light_ones_fly());
-        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 || world.light_falls().is_some() {
+        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 || world.light_ones_hold_fire() {
             return;
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());

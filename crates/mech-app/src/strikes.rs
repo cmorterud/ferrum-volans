@@ -188,6 +188,8 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
 fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
         mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade | mech_sim::Weapon::Crescent => Weapon::Beam,
+        // Nothing ever leaves these.
+        mech_sim::Weapon::Bare | mech_sim::Weapon::Guard => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
@@ -544,24 +546,8 @@ fn strike(
                     plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
                 }
             }
-            EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
-            EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) => {
-                let (now, shown) = (fx.now, &shown.0[event.mech]);
-                let at = shown.position + Vec3::Y * 6.0;
-
-                fx.explosion(at, 9.0, dice);
-                for _ in 0..7 {
-                    let away = (dice.ball() + Vec3::Y * 0.5) * dice.range(12.0, 34.0);
-                    loose.throw(
-                        Thing::Shard,
-                        at + dice.ball() * 2.5,
-                        away + shown.velocity * 0.5,
-                        dice.range(0.6, 1.5),
-                        true,
-                        now,
-                    );
-                }
-            }
+            // Light mechs have ways of their own to go down (light/falls.rs).
+            EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) || severed.just_now(event.mech) => {}
             EventKind::Hit { .. } if finish.takes(event.mech) => {}
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };

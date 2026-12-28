@@ -541,13 +541,15 @@ impl World {
             self.near_miss(0, damage, missed, at, way);
         }
         for (victim, gun, at, way, damage) in hits {
+            let hit = (damage, self.tuning.gun_impact);
+            let Some((damage, impact)) = self.past_the_guard(victim, 0, at, hit) else { continue };
             let part = part_at(&self.mechs[victim], at);
             self.mechs[victim].part_damage[part as usize] += damage;
             let id = self.next_id;
             self.next_id = self.next_id.wrapping_add(1);
             self.tell(victim, EventKind::Hit { id, weapon: Weapon::Beam, at, part, damage, by: gun });
             let Blow { push, .. } = Weapon::Beam.blow(&self.tuning);
-            self.hurt(victim, gun, damage, self.tuning.gun_impact, way.flat().normalized().scaled(push * 4));
+            self.hurt(victim, gun, damage, impact, way.flat().normalized().scaled(push * 4));
         }
     }
 

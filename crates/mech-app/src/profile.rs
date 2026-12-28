@@ -624,15 +624,19 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
         }
         Cut::LightMechs => {
             // Whether they show is said anew each frame, so they go where no camera and no light looks.
-            let all: Vec<_> = world.query_filtered::<Entity, With<Piece>>().iter(world).collect();
-            for &piece in &all {
+            let mut pieces = world.query_filtered::<(Entity, Option<&RenderLayers>), With<Piece>>();
+            let all: Vec<_> = pieces.iter(world).map(|(piece, layers)| (piece, layers.cloned())).collect();
+            for &(piece, _) in &all {
                 world.entity_mut(piece).insert(RenderLayers::none());
             }
             undo.push(Box::new(move |world| {
-                for piece in all {
-                    if let Ok(mut piece) = world.get_entity_mut(piece) {
-                        piece.remove::<RenderLayers>();
-                    }
+                for (piece, layers) in all {
+                    let Ok(mut piece) = world.get_entity_mut(piece) else { continue };
+                    // What casts their shadows has a layer of its own.
+                    match layers {
+                        Some(layers) => piece.insert(layers),
+                        None => piece.remove::<RenderLayers>(),
+                    };
                 }
             }));
         }

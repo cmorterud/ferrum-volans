@@ -2,7 +2,7 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::loadout::{By, Fits, Misfit};
-use mech_sim::parts::ITEMS;
+use mech_sim::parts::{BARE, ITEMS};
 use mech_sim::{
     Arena, Bot, Buttons, EventKind, Fp, Input, Item, Loadout, Mech, Slot, Solid, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
@@ -201,8 +201,13 @@ fn every_item_is_sound() {
     ids.dedup();
     assert_eq!(ids.len(), ITEMS.len(), "two items share an id");
     for item in ITEMS {
-        assert!((item.weight > 0 || item.id == "empty") && !item.name.is_empty() && !item.about.is_empty(), "{}", item.id);
-        assert!(Slot::ALL.iter().any(|slot| slot.choices().any(|choice| choice.id == item.id)), "{} fits nowhere", item.id);
+        assert!(
+            (item.weight > 0 || ["empty", BARE].contains(&item.id)) && !item.name.is_empty() && !item.about.is_empty(),
+            "{}",
+            item.id
+        );
+        let picked = Slot::ALL.iter().any(|slot| slot.choices().any(|choice| choice.id == item.id));
+        assert!(picked != item.ready_made && Slot::ALL.iter().any(|slot| slot.takes(item.fits)), "{} fits nowhere", item.id);
         for change in item.changes {
             let (name, group) = (change.param.name, change.param.group);
             assert_ne!(group, "bot", "{}: how a bot plays is not a part of a mech", item.id);
@@ -231,6 +236,8 @@ fn every_item_is_sound() {
                     Weapon::Lure => "lure_",
                     Weapon::Quill => "quill_",
                     Weapon::Greatsword => "sword_",
+                    Weapon::Guard => "guard_",
+                    Weapon::Bare => "nothing",
                     Weapon::Mortar => "mortar_",
                     Weapon::Spear => "reprisal_",
                     Weapon::Cluster | Weapon::Bomblet => "cluster_",

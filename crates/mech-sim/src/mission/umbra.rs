@@ -29,6 +29,7 @@ pub(super) const PLAN: Plan = Plan {
     goes_on: |world, next| world.begins_for_the_cannon(next.objective),
     // The living ships fire first.
     too_late: World::is_outgunned,
+    counts: [55, 85, 115],
     ..USUAL
 };
 

@@ -21,6 +21,7 @@ pub(super) const PLAN: Plan = Plan {
     foes: &[TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer],
     rival: (bulkhead::RIVAL, 0x8000),
     ace: Ace::Penitent,
+    counts: [54, 86, 122],
     fixtures: bulkhead::fixtures,
     begins: |world| {
         let gale = Gale::new(world.first_fixture());

@@ -15,8 +15,8 @@ pub(super) const PLAN: Plan = Plan {
     start: (karman::START, 0),
     rival: (karman::RIVAL, 0x8000),
     ace: Ace::Volans,
-    // Here the level is how well they play, and nothing else.
-    counts: [100, 100],
+    // The hardest there is. On hard the rival plays better, and doesn't hit any harder.
+    counts: [110, 155, 155],
     begins: |world| world.mission.as_mut().expect("just made").plunge = Some(Plunge::new()),
     ..USUAL
 };

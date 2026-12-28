@@ -19,8 +19,8 @@ pub(super) const PLAN: Plan = Plan {
     start: (halyard::START, 0),
     rival: (halyard::RIVAL, 0x8000),
     ace: Ace::Anneke,
-    // Here the level is how well they play, and nothing else.
-    counts: [100, 100],
+    // Here the level is only how well the rival plays: on hard that is enough.
+    counts: [100, 100, 100],
     fixtures: halyard::fixtures,
     begins: |world| {
         let rend = Rend::new(&world.tuning);

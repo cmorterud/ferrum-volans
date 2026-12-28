@@ -22,6 +22,7 @@ pub(super) const PLAN: Plan = Plan {
     foes: &[TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer],
     rival: (cantonment::RIVAL, 0x8000),
     ace: Ace::Marrow,
+    counts: [35, 50, 64],
     fixtures: cantonment::fixtures,
     begins: World::begin_the_drop,
     ends: |world, outcome| {

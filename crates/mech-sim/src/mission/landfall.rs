@@ -18,6 +18,7 @@ pub(super) const PLAN: Plan = Plan {
     foes: LIGHT,
     rival: (cape::RIVAL, 0x8000),
     ace: Ace::Odile,
+    counts: [37, 62, 95],
     // Guns look out over the sea.
     fixtures: || cape::fixtures().into_iter().map(|(kind, at)| (kind, at, 0x8000)).collect(),
     begins: |world| {

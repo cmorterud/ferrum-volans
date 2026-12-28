@@ -1282,6 +1282,7 @@ impl World {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
+        let damage = if victim == 0 { self.counted(damage) } else { damage };
         let duel = if self.plunge().is_some() {
             self.in_the_plunge(victim, by, damage)
         } else if self.is_down_to_blades() {
@@ -1293,7 +1294,6 @@ impl World {
         let duel = duel.or_else(|| self.holds_on(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
-        let damage = if victim == 0 { self.counted(damage) } else { damage };
         let mech = &mut self.mechs[victim];
         if !mech.alive() {
             return;

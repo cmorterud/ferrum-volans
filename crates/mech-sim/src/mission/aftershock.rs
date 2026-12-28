@@ -20,6 +20,7 @@ pub(super) const PLAN: Plan = Plan {
     // It comes down on the deck: `goes_on` says where that is.
     rival: (Vec3Fp::ints(0, 0, -2_300), 0),
     ace: Ace::Patience,
+    counts: [37, 54, 82],
     // Where they are on the fortress. It puts them where it is.
     fixtures: outskirts::fixtures,
     begins: |world| {

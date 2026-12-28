@@ -168,8 +168,10 @@ fn it_goes_the_same_way_every_time() {
 fn a_cable_that_nobody_defends_is_cut() {
     let mut world = stand(Loadout::default());
     let far = Vec3Fp::ints(0, 0, 900);
+    let whole = world.mechs[0].armor;
     while outcome(&world).is_none() {
-        world.mechs[0].position = far;
+        // It is about the cable, so whoever stands there idle mustn't be what ends it.
+        (world.mechs[0].position, world.mechs[0].armor) = (far, whole);
         world.step(&[Input::default(); 4]);
         assert!(world.tick < 60 * 60 * 5, "nothing ever comes of it");
     }

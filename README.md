@@ -628,8 +628,10 @@ What a mission is about is told over the radio while you fly: a line or two at a
 emblem of whoever says it. There is nothing to press. A line waits until there is nothing to dodge, and one that is there makes
 way at once if something comes. If you lose and go on, you don't hear it all again. The settings have how large the words are and how loud the radio is.
 
-How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
-and on **hard** all of it, and the rival plays on that level. In flashover, breakaway and last-light the level is only how well the rival plays.
+How hard it is stands beside Launch, and in the pause. On **easy** what hits you does much less than on **normal**, on **hard** it
+does more, and the rival plays on that level. In breakaway the level is only how well the rival plays. How much of a hit counts on each
+level is `counts` in a mission's `Plan`. It goes up from the first mission to the last, so that the campaign gets harder as it goes on;
+`tests/campaign.rs` measures that.
 
 The missions stand in the order of the campaign, in three acts, and the page opens on the first that you haven't won yet. Any of
 them can be flown at any time. Each has three marks to earn: for having **won** it, for having been **fast**, and for having won
@@ -1324,6 +1326,7 @@ cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how 
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
 cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture   # how often a simple pilot wins each mission on each level
+cargo test --release -p mech-sim --test campaign -- --ignored --nocapture   # how hard, how long and how quiet each mission is, in the mechs that are there by then
 cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
 cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
 cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins

@@ -19,6 +19,7 @@ pub(super) const PLAN: Plan = Plan {
     rival: (Vec3Fp::ints(-70, 0, -1_320), 0x8000),
     more: &[(Vec3Fp::ints(70, 0, -1_320), 0x8000)],
     foes: FOES,
+    counts: [85, 140, 155],
     fixtures: stand::fixtures,
     begins: |world| world.begin_the_stand(),
     goes_on: |world, next| {

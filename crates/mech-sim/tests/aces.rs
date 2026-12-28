@@ -701,20 +701,21 @@ fn level_table() {
 }
 
 #[test]
-fn an_easier_mission_hurts_less_and_in_a_duel_the_level_is_only_how_well_the_rival_plays() {
-    let left = |kind: MissionKind, level: Level| {
+fn an_easier_mission_hurts_less() {
+    let lost = |kind: MissionKind, level: Level| {
         let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
         world.set_mission_level(level);
-        let (whole, mut rival) = (world.mechs[0].armor, Bot::new(5, 0x8000));
-        while world.mechs[0].armor * 10 > whole * 9 {
-            let inputs = [Input::default(), rival.think(&world, 1)];
+        let (whole, mut pilot) = (world.mechs[0].armor, Pilot::new(5));
+        pilot.stubborn = true;
+        let mut lost = Fp::ZERO;
+        // Whole again after every hit, so that it goes the same way on every level.
+        for _ in 0..60 * 25 {
+            let inputs = [pilot.think(&world), Input::default()];
             world.step(&inputs);
+            lost += whole - std::mem::replace(&mut world.mechs[0].armor, whole);
         }
-        world.mechs[0].armor
+        lost
     };
-    let on_every = |kind| Level::ALL.map(|level| left(kind, level));
-    let [easy, normal, hard] = on_every(MissionKind::Landfall);
-    assert!(easy > normal && normal > hard, "{easy} {normal} {hard}");
-    let [easy, normal, hard] = on_every(MissionKind::Flashover);
-    assert!(easy == normal && normal == hard, "{easy} {normal} {hard}");
+    let [easy, normal, hard] = Level::ALL.map(|level| lost(MissionKind::Landfall, level));
+    assert!(easy > 100 && easy < normal && normal < hard, "{easy} {normal} {hard}");
 }

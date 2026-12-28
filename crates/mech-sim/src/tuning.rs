@@ -368,6 +368,15 @@ tuning! {
         ward_speed = "430", "20" ..= "3000" by "10" "m/s", "SHIELD: speed of the wave";
         ward_recoil = "30", "0" ..= "200" by "2" "m/s", "SHIELD: how hard the wave shoves the shooter";
     }
+    guard {
+        guard_most = "900", "50" ..= "10000" by "50" "armor", "GUARD: how much damage it takes on itself before it breaks";
+        guard_through = "30", "0" ..= "100" by "5" "%", "GUARD: how much of each hit gets through it";
+        guard_mends = "6", "0.5" ..= "60" by "0.5" "s", "GUARD: how long it takes to mend from nothing, while it is down";
+        guard_gone = "5", "0.5" ..= "60" by "0.5" "s", "GUARD: how long it is gone once it broke";
+        guard_moment = "0.22", "0" ..= "1" by "0.02" "s", "GUARD: how long after it is raised it takes everything for nothing";
+        guard_again = "0.9", "0" ..= "5" by "0.05" "s", "GUARD: how long it has to be down before there is such a moment again";
+        guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
+    }
     cores {
         core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
         flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry, and the engines give more than they should";

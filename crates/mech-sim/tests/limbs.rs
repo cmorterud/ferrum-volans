@@ -329,3 +329,22 @@ fn table() {
         }
     }
 }
+
+/// Some that take both hands are a gun in the right one and a shield in the left one, and each goes with its arm.
+#[test]
+fn a_pair_of_a_gun_and_a_shield_comes_apart() {
+    let pair = made(&[(Slot::RightHand, "seawall_gun")]);
+    for hand in [Slot::RightHand, Slot::LeftHand] {
+        let mut world = facing(150, on(), pair);
+        world.take_arm(1, hand, Vec3Fp::ZERO);
+        let gun = hand == Slot::LeftHand;
+        assert_eq!(world.mechs[1].lost, Lost { right: !gun, left: gun });
+        let raised = (0..60).any(|_| {
+            world.step(&[still(0), with(Buttons::LEFT_HAND, 0x8000)]);
+            world.mechs[1].guarding().is_some()
+        });
+        assert_eq!(raised, !gun);
+        (0..60).for_each(|_| world.step(&[still(0), still(0x8000)]));
+        assert_eq!(volleys(&mut world)[0] > 0, gun && !raised);
+    }
+}

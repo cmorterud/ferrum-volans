@@ -551,6 +551,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - **Light mechs** walk, never dash, and have one weapon and thin armor. Most have a lance: it glows for a good half
   second, and then fires a bolt that hurts. Every third squad has a rack of four rockets instead. They come on in squads of five,
   spread out in an arc, and take turns to fire, so a crowd of them is a rhythm to dodge and not a wall.
+- **How they go down** depends on how hard they were hit: they topple and burn until they blow up, come apart at once, or
+  their thrusters carry them off in a corkscrew. A hit that doesn't destroy one makes it reel. All of this is only for show.
 - A laser bolt goes on through the light mechs it destroys, a missile barrage shares itself out over a crowd, and an
   afterburner launch goes straight through them.
 - Shots pass through friends, and blasts spare them.
@@ -768,6 +770,30 @@ the path of your file instead of a name.
 
 `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans` and `penitent` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
 and their pieces go on any other mech too.
+
+### The ready-made mechs
+
+`seawall`, `groundswell`, `carapace`, `skipjack`, `cloudburst`, `crosscurrent` and `marlin` come as they are: nothing on them comes
+off, and their parts go on no other mech. In return each does two things that no other can, one on each mouse button, and there is
+nothing on Q. All of them have the firebrand. Until a mech has its own model it wears the default parts and is only there by name,
+as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
+
+| | Left click | Right click | Speed |
+| --- | --- | --- | --- |
+| `seawall` | A beam cannon with a short charge | A shield | average |
+| `groundswell` | A great cannon with a long charge | | 85% |
+| `carapace` | A short, wide beam gun | A shield that stops everything, and it shoots from behind it | 85% |
+| `skipjack` | A quick gun | A small shield | 125% |
+| `cloudburst` | Gatling guns | A barrage of missiles | average |
+| `crosscurrent` | One beam cannon | The other one | average |
+| `marlin` | A long beam cannon | | average |
+
+**A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.
+Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
+last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
+be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+
+`cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
 
 | Slot | Choices, the default first |
 | --- | --- |

@@ -1,0 +1,20 @@
+# Six plates that leave its back and stand before it. Ready-made: every part is its own.
+name = "Carapace"
+
+[parts]
+head = "carapace_head"
+torso = "carapace_torso"
+arms = "carapace_arms"
+legs = "carapace_legs"
+engines = "carapace_engines"
+right_hand = "carapace_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#3c4a4f"
+accent = "#232c31"
+bone = "#8f948c"
+sensor = "#a8dcff"
+flame = "#4aa8ff"
+shots = "#a8dcff"
+wear = 0.4

@@ -217,14 +217,17 @@ fn a_dash_gets_out_of_both() {
 
 #[test]
 fn bots_fire_them_apart_and_together() {
-    let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[crosscurrent(), Loadout::default()]);
-    let mut bots = [Bot::new(5, 0), Bot::new(90, 0x8000)];
     let (mut apart, mut joined) = (0, 0);
-    for _ in 0..60 * 120 {
-        let inputs = [0, 1].map(|index| bots[index].think(&world, index));
-        world.step(&inputs);
-        apart += world.events.iter().filter(|event| matches!(event.kind, EventKind::TwinFired { .. })).count();
-        joined += world.events.iter().filter(|event| event.mech == 0 && event.kind == EventKind::BeamFired).count();
+    // Which it does is up to chance, so not just one fight.
+    for seed in 1..=4 {
+        let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &[crosscurrent(), Loadout::default()]);
+        let mut bots = [Bot::new(seed, 0), Bot::new(90 + seed, 0x8000)];
+        for _ in 0..60 * 120 {
+            let inputs = [0, 1].map(|index| bots[index].think(&world, index));
+            world.step(&inputs);
+            apart += world.events.iter().filter(|event| matches!(event.kind, EventKind::TwinFired { .. })).count();
+            joined += world.events.iter().filter(|event| event.mech == 0 && event.kind == EventKind::BeamFired).count();
+        }
     }
-    assert!(apart > 12 && joined > 3, "{apart} apart and {joined} joined");
+    assert!(apart > 48 && joined > 6, "{apart} apart and {joined} joined");
 }

@@ -616,8 +616,9 @@ mod tests {
     /// What the picture shows follows the simulation through a whole flight, and never jumps on the way.
     #[test]
     fn it_goes_up_without_a_jump_and_the_ship_is_there_in_time() {
+        // One that takes its time. Whoever is on it as it lifts off is done lower down.
         let mut world = World::for_mission(MissionKind::Liftoff, default(), default(), default());
-        let (mut pilot, mut rival) = (Pilot::new(1), Bot::new(51, 0x8000));
+        let (mut pilot, mut rival) = (Pilot::new(4), Bot::new(54, 0x8000));
         let (mut height, mut ship, mut steps) = (0.0_f32, None::<f32>, 0);
         while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 300 {
             let inputs = [pilot.think(&world), rival.think(&world, 1)];

@@ -37,7 +37,7 @@ fn bare_colony() -> World {
     World::new(Arena::new(half, ceiling, solids, spawns), the_old_dash(), 2)
 }
 
-/// With the weaker afterburner of that time.
+/// With the weaker afterburner of that time, and a tank that hardly filled in the air.
 fn the_old_dash() -> Tuning {
     Tuning {
         dash_holds: fp_int(0),
@@ -46,6 +46,7 @@ fn the_old_dash() -> Tuning {
         burn_accel: fp_int(1_500),
         burn_time: Fp::lit("1.3"),
         burn_weakest: fp_int(55),
+        regen_air: fp_int(20),
         ..Tuning::default()
     }
 }
@@ -85,18 +86,19 @@ fn the_old_dash_is_still_there_to_the_last_bit() {
 }
 
 /// Pins the result, so that CI on Linux, macOS and Windows proves they all agree. A change to
-/// how mechs move changes it: put the new number in, once you know why it moved.
+/// how mechs move changes it: put the new number in, once you know why it moved. Last time it was the tank, which
+/// fills in the air since 2026-12-28.
 #[test]
 fn a_minute_of_play_reaches_the_known_checksum() {
     let mut world = colony();
     play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "7aa35c11ab2b0fee");
+    assert_eq!(format!("{:016x}", world.checksum()), "8c3940de15a2d409");
 }
 
 /// The same for everything else: two bots locking on, shooting, dodging and being destroyed.
 #[test]
 fn two_minutes_of_fighting_reach_the_known_checksum() {
-    assert_eq!(fight(colony()), "36239f5994af0ebd");
+    assert_eq!(fight(colony()), "061667d9642a4e6a");
 }
 
 #[test]

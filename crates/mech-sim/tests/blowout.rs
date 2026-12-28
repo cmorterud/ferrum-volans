@@ -89,8 +89,8 @@ fn mechs() -> [(&'static str, Loadout); 5] {
     ]
 }
 
-/// The pilot is no great player, so it doesn't win every time. Whatever somebody has built has to be able to. With most
-/// mechs it loses one in twenty, so what is lost is counted over all of them.
+/// The pilot is no great player, so it doesn't win every time. Whatever somebody has built has to be able to. It hardly
+/// ever loses since the tank fills in the air, so what is lost is counted over all of them.
 #[test]
 fn it_can_be_won_with_any_mech_and_lost() {
     let lost: usize = std::thread::scope(|scope| {
@@ -105,7 +105,7 @@ fn it_can_be_won_with_any_mech_and_lost() {
         });
         runs.map(|run| run.join().unwrap()).iter().sum()
     });
-    assert!(lost >= 5, "lost {lost} of 100");
+    assert!(lost >= 1, "lost {lost} of 100");
 }
 
 #[test]

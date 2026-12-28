@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning, Vec3Fp,
-    World, fp_int,
+    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning,
+    Vec3Fp, Weapon, World, fp_int,
 };
 
 fn liftoff() -> World {
@@ -19,7 +19,13 @@ struct Run {
 }
 
 fn play(seed: u32, mech: Loadout) -> Run {
+    play_at(Level::Hard, seed, mech)
+}
+
+fn play_at(level: Level, seed: u32, mech: Loadout) -> Run {
     let mut world = World::for_mission(MissionKind::Liftoff, Tuning::default(), mech, Loadout::default());
+    world.set_mission_level(level);
+    world.set_level(1, level);
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 11 - 44);
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
     let (mut goals, mut falls) = (Vec::new(), 0);
@@ -63,6 +69,24 @@ fn mechs() -> [(&'static str, Loadout); 5] {
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
     ]
+}
+
+/// The seven that nobody builds. Most have one gun.
+fn ready_made() -> [(&'static str, Loadout); 7] {
+    ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"].map(|name| {
+        let mut loadout = Loadout::default();
+        let parts = [
+            (Slot::Head, "head"),
+            (Slot::Torso, "torso"),
+            (Slot::Arms, "arms"),
+            (Slot::Legs, "legs"),
+            (Slot::Engines, "engines"),
+            (Slot::RightHand, "gun"),
+        ];
+        parts.iter().for_each(|(slot, part)| loadout.set(*slot, &format!("{name}_{part}")).unwrap());
+        loadout.set(Slot::Shoulders, "bare").unwrap();
+        (name, loadout)
+    })
 }
 
 #[test]
@@ -176,6 +200,19 @@ fn every_kind_of_mech_can_win() {
                 let run = won.unwrap_or_else(|| panic!("{name} never wins"));
                 assert_eq!(run.goals.len(), MissionKind::Liftoff.goals().len(), "{name}");
                 assert!(run.world.rocket().unwrap().hull > 0, "{name}");
+            });
+        }
+    });
+}
+
+#[test]
+fn every_ready_made_mech_can_win_on_normal() {
+    std::thread::scope(|scope| {
+        for (name, mech) in ready_made() {
+            scope.spawn(move || {
+                let runs = (1..=8).map(|seed| play_at(Level::Normal, seed, mech));
+                let won = runs.filter(|run| outcome(&run.world) == Some(Outcome::Won)).count();
+                assert!(won >= 5, "{name} wins {won} of 8");
             });
         }
     });
@@ -440,4 +477,29 @@ fn a_fight_with_the_gunships_can_take_long() {
     assert_eq!((goal(&world), outcome(&world)), (6, None));
     assert!(world.fixtures()[ship].position.y < -5_000);
     assert!(nearest < 120, "no nearer than {nearest}: a short gun never reaches them");
+}
+
+/// Skipjack has one slug for each click, and nothing else to shoot with.
+#[test]
+fn one_magazine_of_slugs_breaks_a_cell_of_the_blockade() {
+    let rifle = made_of(&[(Slot::RightHand, "skipjack_gun")]);
+    let mut world = World::for_mission(MissionKind::Liftoff, Tuning::default(), rifle, Loadout::default());
+    let cell = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Generator).unwrap();
+    let mission = world.mission.as_mut().unwrap();
+    mission.goal = 7;
+    let here = mission.fixtures[cell].position;
+    mission.fixtures[cell].shut = false;
+    let (index, mut hits) = (world.first_fixture() + cell, 0);
+    let mut bot = Bot::new(1, 0);
+    while world.fixtures()[cell].standing() {
+        world.mechs[0].position = here + Vec3Fp::ints(0, 0, 120);
+        world.mechs[0].velocity = Vec3Fp::ZERO;
+        let input = bot.fight(&world, 0, index);
+        world.step(&[input, Input::default()]);
+        let hit =
+            |event: &&mech_sim::Event| event.mech == index && matches!(event.kind, EventKind::Hit { weapon: Weapon::Slug, .. });
+        hits += world.events.iter().filter(hit).count();
+        assert!(world.tick < 60 * 60, "{hits} hits, {} left", world.fixtures()[cell].armor);
+    }
+    assert_eq!(hits, 6);
 }

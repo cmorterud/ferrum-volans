@@ -1,6 +1,7 @@
 //! The moment before a heavy shot. The gun glows and follows its target, and then it flashes and its aim stands still,
 //! until the shot goes there. A dash on the glow comes to nothing, and one in the flash gets clear of it.
 
+use crate::beam::AT_ONCE;
 use crate::combat::{Weapon, lead, stray};
 use crate::loadout::{CHEST, Slot};
 use crate::math::{Fp, Vec3Fp, fp_int, radians_per_tick, ticks};
@@ -29,6 +30,7 @@ pub(crate) fn tell_of(weapon: Weapon, own: &Tuning) -> Option<Tell> {
         Weapon::Shell => (own.shell_windup, own.shell_flash, own.shell_reload, own.shell_speed),
         Weapon::Scatter => (own.scatter_windup, own.scatter_flash, own.scatter_reload, own.scatter_speed),
         Weapon::Rocket => (own.volley_windup, own.volley_flash, own.volley_reload, own.volley_speed),
+        Weapon::Twin => (own.twin_windup, own.twin_flash, own.twin_reload, AT_ONCE),
         _ => return None,
     };
     Some(Tell { windup, flash, reload, speed })

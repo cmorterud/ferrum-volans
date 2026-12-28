@@ -489,6 +489,27 @@ tuning! {
         sword_guard = "40", "0" ..= "100" by "5" "%", "GREATSWORD: what gets past the blade of a hit from ahead, from when it is raised until it has struck";
         sword_reload = "1.2", "0.1" ..= "30" by "0.1" "s", "GREATSWORD: from one blow until it can be raised again";
     }
+    twin {
+        twin_windup = "0.45", "0" ..= "3" by "0.05" "s", "TWIN BEAMS: a gun glows this long before it burns, which is the warning";
+        twin_flash = "0.2", "0" ..= "2" by "0.0167" "s", "TWIN BEAMS: how long before that it flashes and holds its aim. This is the time to dodge";
+        twin_burn = "0.35", "0.05" ..= "5" by "0.05" "s", "TWIN BEAMS: how long one gun burns";
+        twin_reload = "1.7", "0.1" ..= "30" by "0.1" "s", "TWIN BEAMS: from one shot of a gun to its next";
+        twin_damage = "58", "0" ..= "1000" by "2" "armor", "TWIN BEAMS: damage of one gun, 12 times a second";
+        twin_impact = "9", "0" ..= "500" by "1" "impact", "TWIN BEAMS: how far each of those goes toward a stagger";
+        twin_push = "7", "0" ..= "200" by "1" "m/s", "TWIN BEAMS: how hard each of those shoves the target";
+        twin_reach = "1200", "50" ..= "2000" by "50" "m", "TWIN BEAMS: how far they reach, alone and joined";
+        twin_recoil = "30", "0" ..= "500" by "5" "m/s2", "TWIN BEAMS: how hard one pushes the shooter back";
+        twin_join_charge = "0.8", "0.1" ..= "5" by "0.05" "s", "BOTH BEAMS: they gather this long before they burn as one, which is the warning";
+        twin_join_burn = "1.1", "0.1" ..= "10" by "0.1" "s", "BOTH BEAMS: how long that burns";
+        twin_join_damage = "84", "0" ..= "1000" by "2" "armor", "BOTH BEAMS: damage, 12 times a second";
+        twin_join_impact = "13", "0" ..= "500" by "1" "impact", "BOTH BEAMS: how far each of those goes toward a stagger";
+        twin_join_push = "8", "0" ..= "200" by "1" "m/s", "BOTH BEAMS: how hard each of those shoves the target";
+        twin_join_size = "5", "0.5" ..= "12" by "0.5" "m", "BOTH BEAMS: half as wide as they are joined";
+        twin_join_turn = "14", "0" ..= "720" by "1" "deg/s", "BOTH BEAMS: how fast they swing to the aim. Lower is easier to dodge";
+        twin_join_recoil = "90", "0" ..= "500" by "5" "m/s2", "BOTH BEAMS: how hard they push the shooter back";
+        twin_brace = "65", "5" ..= "100" by "5" "% of normal", "BOTH BEAMS: how fast the shooter still moves";
+        twin_empty = "2.5", "0.1" ..= "30" by "0.1" "s", "BOTH BEAMS: how long both guns are empty after that";
+    }
     fan {
         fan_windup = "0.6", "0" ..= "3" by "0.05" "s", "FAN: it glows this long before it burns, which is the warning";
         fan_burn = "1.1", "0.1" ..= "10" by "0.1" "s", "FAN: how long it takes to sweep from one side to the other";

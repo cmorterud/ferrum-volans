@@ -200,6 +200,10 @@ pub enum EventKind {
         direction: Vec3Fp,
         reach: Fp,
     },
+    /// The twin beam at `mount` begins to burn. Both together tell of themselves as [`EventKind::BeamFired`].
+    TwinFired {
+        mount: u8,
+    },
     /// The seals on this mech's sword burst, and then it has drawn it.
     SealsBroke,
     SwordDrawn,
@@ -773,6 +777,7 @@ impl World {
             "lure" => carried(Weapon::Lure),
             "quill" => carried(Weapon::Quill),
             "sword" => carried(Weapon::Greatsword),
+            "twin" => carried(Weapon::Twin),
             "salvo" => self.rigs.iter().any(|rig| rig.weapons.iter().any(|own| own.shell_count > 1)),
             "rail" => carried(Weapon::Rail),
             "arc" => carried(Weapon::Arc),

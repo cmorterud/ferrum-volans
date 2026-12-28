@@ -1,0 +1,23 @@
+# A gun for each hand, and a tank on each hip that feeds it. Fired in turn they never stop. Fired together they join into one
+# stream that few get up from, and then both tanks are dry.
+name = "Crosscurrent"
+
+[parts]
+head = "crosscurrent_head"
+torso = "crosscurrent_torso"
+arms = "crosscurrent_arms"
+legs = "crosscurrent_legs"
+engines = "crosscurrent_engines"
+right_hand = "crosscurrent_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#3d3547"
+accent = "#211c29"
+bone = "#a59fa6"
+sensor = "#d9b0ff"
+flame = "#a45cff"
+shots = "#a45cff"
+wear = 0.45
+weather = "dry"
+finish = "satin"

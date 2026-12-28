@@ -77,6 +77,7 @@ mod troops;
 pub mod tuning;
 mod units;
 mod vents;
+mod twin;
 mod ward;
 mod world;
 
@@ -102,6 +103,7 @@ pub use giant::{Frame, Gait, Giant, Ring, SPARS, Spar, WARNS as HEAVE_WARNS};
 pub use grab::{Grab, Grip, Hold, REACH as ARMS};
 pub use great_shot::{GreatShot, NEAR_ENOUGH};
 pub use greatsword::{Reaping, Stage, Stroke, Vow};
+pub use twin::JOINED;
 pub use harpoon::Line;
 pub use heavy::Weight;
 pub use holes::Ruins;

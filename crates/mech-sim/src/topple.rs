@@ -160,7 +160,7 @@ impl Weapon {
     fn fells(self) -> Fp {
         match self {
             Self::Shell | Self::Mortar | Self::Beam | Self::Coil | Self::Rail | Self::Greatsword | Self::Hammer => fp_int(3),
-            Self::Cannon | Self::Plasma | Self::Rocket => fp_int(2),
+            Self::Twin | Self::Cannon | Self::Plasma | Self::Rocket => fp_int(2),
             Self::Missile => Fp::ONE,
             _ => Fp::ONE / 2,
         }

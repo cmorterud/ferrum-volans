@@ -136,6 +136,13 @@ pub static ITEMS: &[Item] = &[
         "A bowed head under an iron hood. It sees what is right before it and nothing else, and no blow makes it look up",
         changes![stagger_limit * "1.15", lock_cone * "0.75", lock_time * "0.95"],
     ),
+    part(
+        Fits::Head,
+        ("crosscurrent_head", "Crosscurrent head"),
+        3,
+        "Two lamps deep under a brow of steel, and a crest that parts the wind",
+        &[],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -250,6 +257,13 @@ pub static ITEMS: &[Item] = &[
         34,
         "Plain plates laid over one another like a coat that is never taken off. It has been hit before",
         changes![armor_max * "1.18", stagger_limit * "1.15", regen_ground * "0.9", energy_max * "0.95"],
+    ),
+    part(
+        Fits::Torso,
+        ("crosscurrent_torso", "Crosscurrent torso"),
+        24,
+        "A keel for a chest. Two currents run through it, one for each hand",
+        &[],
     ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
@@ -372,6 +386,13 @@ pub static ITEMS: &[Item] = &[
             armor_max * "1.03",
             turn_speed * "0.9"
         ],
+    ),
+    part(
+        Fits::Arms,
+        ("crosscurrent_arms", "Crosscurrent arms"),
+        12,
+        "Each carries a cannon out and back as if it weighed nothing, and holds it still while it burns",
+        &[],
     ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
@@ -538,6 +559,13 @@ pub static ITEMS: &[Item] = &[
             climb_speed * "0.88"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("crosscurrent_legs", "Crosscurrent legs"),
+        28,
+        "Long plates over quick joints, and a tank on each hip for the gun on that side",
+        &[],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -653,6 +681,13 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "1.15",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("crosscurrent_engines", "Crosscurrent engines"),
+        18,
+        "One broad engine behind each shoulder. Neither is ever idle",
+        &[],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: a glow, a flash, and one fast, heavy bolt", &[]),
@@ -791,6 +826,14 @@ pub static ITEMS: &[Item] = &[
         22,
         "A slab of a sword as long as its mech. You go along with every blow. One trigger sweeps it level, through everybody before you and \
          beside you: they have to jump. The other brings it down, and the ground splits and runs on ahead: they have to step aside",
+        &[],
+    ),
+    great_weapon(
+        (Weapon::Twin, Weapon::Twin),
+        ("crosscurrent_gun", "Crosscurrent"),
+        15,
+        "A beam cannon in each hand, one for each trigger. Each glows, flashes and burns for a moment. Pull both, and their beams join \
+         into one that is as wide as a mech. After that both are empty for a while",
         &[],
     ),
     weapon(

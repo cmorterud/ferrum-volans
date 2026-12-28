@@ -6,6 +6,7 @@ use crate::loadout::{Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
 use crate::mech::{Mech, Part};
 use crate::tuning::Tuning;
+use crate::twin::{JOINED, joined_blow};
 use crate::units::Size;
 use crate::world::{EventKind, World};
 
@@ -43,7 +44,11 @@ impl Rig {
         const SLIDE: Fp = fp_int(220);
         let mut body = self.body;
         let own = &self.weapons[Slot::RightHand.mount()];
-        let share = if weapon == Weapon::Coil { own.coil_brace } else { own.beam_brace } / 100;
+        let share = match weapon {
+            Weapon::Coil => own.coil_brace,
+            Weapon::Twin => own.twin_brace,
+            _ => own.beam_brace,
+        } / 100;
         for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed, &mut body.dash_speed] {
             *speed = mul(*speed, share);
         }
@@ -61,6 +66,7 @@ impl Mech {
         let whole = match self.loadout.weapon(Slot::RightHand) {
             Weapon::Coil => return Some(self.wound(rig)),
             Weapon::Rail => own.rail_charge,
+            Weapon::Twin => own.twin_join_charge,
             _ => own.beam_charge,
         };
         let left = Fp::from_num(self.weapons[Slot::RightHand.mount()].windup) / i32::from(ticks(whole).max(1));
@@ -133,10 +139,13 @@ impl World {
     pub(crate) fn burn_along(&mut self, index: usize, slot: Slot, strand: u8, from: Vec3Fp, way: Vec3Fp, bites: bool) {
         let tuning = &self.rigs[index].weapons[slot.mount()];
         let weapon = self.mechs[index].loadout.weapon(slot);
-        let Blow { damage, impact, push, .. } = weapon.blow(tuning);
+        let joined = weapon == Weapon::Twin && strand == JOINED;
+        let Blow { damage, impact, push, .. } = if joined { joined_blow(tuning) } else { weapon.blow(tuning) };
+        let radius = if joined { tuning.twin_join_size } else { weapon.radius() };
         let line = way.scaled(match weapon {
             Weapon::Fan => tuning.fan_reach,
             Weapon::Coil => tuning.coil_reach,
+            Weapon::Twin => tuning.twin_reach,
             _ => tuning.beam_reach,
         });
         let wall = loop {
@@ -156,14 +165,14 @@ impl World {
             self.break_wall(index, weapon, damage, to, way);
         }
         let damage = self.sped_up(index, damage);
-        self.pass_line(index, from, line.scaled(share), weapon.radius(), damage);
+        self.pass_line(index, from, line.scaled(share), radius, damage);
         self.hurt_drones_along(self.side(index), from, line.scaled(share), damage);
         for victim in 0..self.crowd() {
             let unit = self.unit(victim);
             if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let there = touch(from - unit.position, line, unit.size, weapon.radius());
+            let there = touch(from - unit.position, line, unit.size, radius);
             let Some(there) = there.filter(|there| *there <= share) else { continue };
             let at = from + line.scaled(there);
             self.sear(victim, index, weapon, at, damage, impact, way.flat().normalized().scaled(push));
@@ -203,8 +212,8 @@ pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
     let here = &world.mechs[me];
     world.mechs.iter().enumerate().filter(|(index, _)| world.side(*index) != world.side(me)).any(|(index, mech)| {
         let Some(way) = mech.beam else { return false };
-        let from = mech.muzzle(Slot::RightHand);
         let weapon = mech.loadout.weapon(Slot::RightHand);
+        let from = if weapon == Weapon::Twin { world.between_twins(index) } else { mech.muzzle(Slot::RightHand) };
         // It may stay wound for as long as it likes.
         if mech.winds() {
             return false;
@@ -212,9 +221,10 @@ pub(crate) fn nearly_on(world: &World, me: usize) -> bool {
         let reach = |own: &Tuning| match weapon {
             Weapon::Rail => own.rail_reach,
             Weapon::Coil => own.coil_reach,
+            Weapon::Twin => own.twin_reach,
             _ => own.beam_reach,
         };
-        let close = if weapon == Weapon::Coil { WIDE } else { CLOSE };
+        let close = if matches!(weapon, Weapon::Coil | Weapon::Twin) { WIDE } else { CLOSE };
         let line = way.scaled(world.rigs.get(index).map_or(Fp::ZERO, |rig| reach(&rig.weapons[0])));
         mech.weapons[Slot::RightHand.mount()].windup <= SOON && touch(from - here.position, line, Size::MECH, close).is_some()
     })

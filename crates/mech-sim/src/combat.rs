@@ -70,6 +70,8 @@ pub enum Weapon {
     Quill,
     /// A sword in both hands, and the split in the ground that runs on from one of its blows: see [`World::wield`].
     Greatsword,
+    /// One of two guns that burn in short bursts, and as one when both are pulled: see [`World::fire_twins`].
+    Twin,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +133,8 @@ impl Weapon {
             | Self::Quill => fp_int(2),
             // Plasma has a number of its own: see [`World::half_width`].
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
+            // Both together are wider: see [`crate::JOINED`].
+            Self::Twin => fp_int(2),
         }
     }
 
@@ -152,7 +156,7 @@ impl Weapon {
             Self::Ward => fp_int(450),
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
-            Self::Beam => fp_int(800),
+            Self::Beam | Self::Twin => fp_int(800),
             Self::Coil => fp_int(1000),
             // As far as a lunge goes.
             Self::Blade => fp_int(130),
@@ -187,6 +191,7 @@ impl Weapon {
             | Self::Hammer
             | Self::Blade
             | Self::Sting
+            | Self::Twin
             | Self::Lure => 0,
             Self::Drone => 60,
             // That is up to its fuse.
@@ -222,6 +227,7 @@ impl Weapon {
             Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
             Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
+            Self::Twin => (tuning.twin_damage, tuning.twin_impact, tuning.twin_push, Fp::ZERO),
             Self::Sting => (tuning.sting_damage, tuning.sting_impact, Fp::ZERO, Fp::ZERO),
             Self::Crescent => (tuning.crescent_damage, tuning.crescent_impact, tuning.crescent_push, Fp::ZERO),
             Self::Harpoon => (tuning.harpoon_damage, tuning.harpoon_impact, Fp::ZERO, Fp::ZERO),
@@ -548,6 +554,11 @@ impl World {
                 Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
                 Weapon::Quill => self.bristle(index, slot, pulled),
                 Weapon::Greatsword => self.wield(index, slot, pulled),
+                // The right one speaks for both.
+                Weapon::Twin if slot == Slot::RightHand => {
+                    self.fire_twins(index, [pulled, input.buttons.has(Slot::LeftHand.button())]);
+                }
+                Weapon::Twin => {}
                 Weapon::Lure => {
                     let reload = self.rigs[index].weapons[slot.mount()].lure_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::send_lamp);
@@ -850,6 +861,7 @@ impl World {
                 | Weapon::Lure
                 | Weapon::Quill
                 | Weapon::Greatsword
+                | Weapon::Twin
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
                 Weapon::Crescent => Some(own.crescent_speed),

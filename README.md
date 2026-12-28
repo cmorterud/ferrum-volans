@@ -1117,6 +1117,9 @@ The scenes are ticks of scripted runs, and a change to the simulation can move t
 trailer was cut. `GAME=here scripts/film/trailer.sh` films with the game you have instead, and then every scene has to be looked at again.
 `scripts/film/plans` says who flies and where the cameras are in each, `trailer.py` which ticks are shown and in what order.
 
+Without a graphics card of your own, run "Film the trailer" by hand in the Actions tab. It films on the rented NVIDIA T4
+(`tools/gpu-runner/README.md`), and the video is the run's `trailer` download, which anyone signed in to GitHub can fetch for two weeks.
+
 ## How it is put together
 
 | Path | What it holds |

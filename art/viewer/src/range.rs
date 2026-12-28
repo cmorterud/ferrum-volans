@@ -144,7 +144,7 @@ pub fn plugin(app: &mut App) {
 
 fn mark(weapon: Weapon) -> Mark {
     match weapon {
-        Weapon::Rotary => Mark::Bullet,
+        Weapon::Rotary | Weapon::Slug => Mark::Bullet,
         Weapon::Shell => Mark::Shell,
         Weapon::Beam | Weapon::Ray => Mark::Beam,
         Weapon::Missile => Mark::Blast,

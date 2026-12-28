@@ -49,7 +49,7 @@ pub struct Walker {
 const LANCER: Walker = Walker {
     name: "lancer",
     bones: Bones { hips: 6.768, hip: 1.044, thigh: 2.808, shin: 2.88, ankle: 1.08 },
-    joint: Vec3::new(2.088, 7.632, -0.288),
+    joint: Vec3::new(2.088, 7.272, -0.288),
     reach: 6.88,
     apart: 0.0,
     extra: None,

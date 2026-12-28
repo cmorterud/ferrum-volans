@@ -458,7 +458,9 @@ impl Wreck {
                 if puffs {
                     for (side, way) in [(-1.0, Vec3::new(-0.8, 0.9, 0.3)), (1.0, Vec3::new(0.5, 0.7, 0.9))] {
                         let (tank, way) = (hull.transform_point(Vec3::new(side * 3.5, 1.4, 0.6)), hull.rotation * way);
-                        cues.extend([1.5, 4.0, 6.5].map(|far| Cue::Fire { at: tank + way * far * grows, size: 1.6 + 0.25 * far }));
+                        cues.extend(
+                            [1.5, 4.0, 6.5].map(|far| Cue::Fire { at: tank + way * far * grows, size: 1.6 + 0.25 * far }),
+                        );
                         cues.push(Cue::Smoke { at: tank + way * 5.0, velocity: way * 20.0, size: 2.6 });
                     }
                     cues.push(Cue::Fire { at: hull.transform_point(Vec3::new(0.0, -1.0, 3.0)), size: 3.2 });

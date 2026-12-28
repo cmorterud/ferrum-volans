@@ -177,7 +177,7 @@ fn muzzle(kind: TroopKind) -> Vec3 {
         TroopKind::Drummer => Vec3::new(1.5, 7.0, -6.0),
         TroopKind::Stoker => Vec3::new(3.0, 12.8, -6.0),
         TroopKind::Skate => Vec3::new(0.5, 6.0, -6.0),
-        TroopKind::Garfish => Vec3::new(1.8, 8.6, -10.0),
+        TroopKind::Garfish => Vec3::new(1.8, 8.6, -11.0),
         TroopKind::Grouper => Vec3::new(1.1, 8.4, -10.0),
         TroopKind::Lancer => Vec3::new(2.4, 6.4, -6.0),
         TroopKind::Rocketeer => FAN.with_z(1.0),

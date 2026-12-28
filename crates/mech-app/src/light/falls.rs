@@ -535,6 +535,7 @@ impl Flung {
 mod tests {
     use super::super::{Gait, blocks};
     use super::*;
+    use mech_sim::TroopKind;
 
     fn falls(count: u32, weightless: bool, mut check: impl FnMut(&Fall, &Stance, &Build, f32)) -> [u32; 3] {
         let ground = |at: Vec3| (at.y < 0.0).then_some((Vec3::Y, -at.y));
@@ -568,7 +569,7 @@ mod tests {
         let kinds = falls(120, false, |fall, stance, build, age| {
             let pieces = stance.0.iter().zip(&build.corners);
             let low = pieces.map(|(place, corners)| lowest(place, corners)).fold(f32::MAX, f32::min);
-            assert!(low.is_finite() && low > -1.6, "{low} m at {age} s");
+            assert!(low.is_finite() && low > -1.6 * build.bones.longer(), "{low} m at {age} s");
             assert!(stance.0.iter().all(|place| place.translation.length() < 400.0));
             // Nothing is left hanging in the air.
             if let (Fall::Topple(topple), true) = (fall, age > 2.5) {

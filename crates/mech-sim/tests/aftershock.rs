@@ -5,7 +5,7 @@ mod common;
 
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, FixtureKind, Fp, Gait, Giant, Input, Level, Loadout, MissionKind, Outcome, Pilot, PropKind,
-    Slot, Solid, Stance, Tuning, Vec3Fp, World, fp_int,
+    Slot, Solid, Stance, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 fn made_of(items: &[(Slot, &str)]) -> Loadout {
@@ -519,6 +519,33 @@ fn a_blade_breaks_a_joint_with_one_stroke() {
         });
     }
     assert!(!world.fixtures()[0].standing() && strokes <= 1, "{strokes}");
+}
+
+#[test]
+fn one_magazine_of_slugs_breaks_a_joint() {
+    let rifle = ready_made().into_iter().find(|mech| mech.0 == "skipjack").unwrap().1;
+    let mut world = guarded(Level::Normal, Tuning::default(), rifle);
+    let mut pilot = Pilot::new(1);
+    // How many hit each of what stands there, until the first joint gives way.
+    let mut hits = std::collections::BTreeMap::new();
+    let broken = loop {
+        let input = pilot.think(&world);
+        let mut fell = None;
+        wait(&mut world, 1, input, |world| {
+            for event in &world.events {
+                match event.kind {
+                    EventKind::Hit { weapon: Weapon::Slug, .. } => *hits.entry(event.mech).or_insert(0) += 1,
+                    EventKind::Destroyed { by: 0 } => fell = Some(event.mech),
+                    _ => {}
+                }
+            }
+        });
+        if world.mission.as_ref().unwrap().left() == Some((3, 2)) {
+            break fell.expect("it has just gone");
+        }
+        assert!(world.tick < 60 * 60);
+    };
+    assert_eq!(hits[&broken], 6);
 }
 
 #[test]

@@ -1135,6 +1135,7 @@ impl World {
         let Blow { damage, impact, push, .. } = self.blow_of(projectile);
         let built = victim >= self.first_fixture();
         let damage = if built { mul(damage, projectile.weapon.on_what_is_built(self.maker(projectile))) } else { damage };
+        let damage = mul(damage, self.cracks(victim, projectile.weapon));
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
         if self.shot_parried(victim, projectile, at) {
             return;

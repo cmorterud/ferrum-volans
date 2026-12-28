@@ -630,6 +630,14 @@ impl World {
         matches!(fixture.kind, FixtureKind::Ankle | FixtureKind::Lock).then_some(fixture.armor)
     }
 
+    /// How many times over this does its damage to a joint, a lock or the furnace of the fortress that walks. One magazine of
+    /// slugs is meant to be enough for a joint, or whoever has a rifle for each click would click there twenty times.
+    pub(crate) fn cracks(&self, victim: usize, weapon: Weapon) -> Fp {
+        let struck = victim.checked_sub(self.first_fixture()).and_then(|index| self.fixtures().get(index));
+        let hard = struck.is_some_and(|one| matches!(one.kind, FixtureKind::Ankle | FixtureKind::Lock | FixtureKind::Furnace));
+        if hard && weapon == Weapon::Slug { Fp::lit("3.4") } else { Fp::ONE }
+    }
+
     /// Damages a gun, a generator or the lamp.
     pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
         let first = self.first_fixture();

@@ -230,6 +230,18 @@ fn slow_average_and_fast_can_be_told_apart() {
 }
 
 #[test]
+fn all_of_them_have_a_bigger_tank_and_skipjack_dashes_for_less() {
+    let own = |made: Loadout| World::with_loadouts(Arena::flat(900), Tuning::default(), &[made]).rig(0).body;
+    let usual = own(Loadout::default());
+    let dashes = |of: &Tuning| of.energy_max / of.quick_cost;
+    for name in NAMES {
+        let own = own(ready_made(name));
+        assert!(own.energy_max * 10 >= usual.energy_max * 13, "{name}");
+        assert!(name == "skipjack" || dashes(&own) < dashes(&self::range("skipjack", |_| ()).rig(1).body), "{name}");
+    }
+}
+
+#[test]
 fn none_of_it_goes_on_another_mech() {
     let own: Vec<_> = ITEMS.iter().filter(|item| item.ready_made).map(|item| item.id).collect();
     assert_eq!(own.len(), NAMES.len() * 6 + 1);

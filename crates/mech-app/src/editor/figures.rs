@@ -575,12 +575,19 @@ fn alternatives(slot: Slot, loadout: &Loadout) -> impl Iterator<Item = Loadout> 
     })
 }
 
+/// What there is to say about these two. The tons of a ready-made mech say nothing: [`super::sums::build`] has what it is.
+fn told(now: &Loadout, then: &Loadout) -> impl Iterator<Item = &'static (Kind, Felt, fn(&Rig, &Loadout) -> f32)> {
+    let ready_made = now.is_ready_made() || then.is_ready_made();
+    BODY.iter().filter(move |((name, ..), ..)| !(ready_made && *name == "Weight"))
+}
+
 /// The whole mech's numbers, as `now` and as `then`. For a slot, only those that something in it can change.
 pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) -> Vec<Figure> {
     let made = |loadout: Loadout| (loadout.rig(game), loadout);
     let every = |slot: Slot| alternatives(slot, now).map(made).collect::<Vec<_>>();
     let here = slot.map(every);
     let others: Vec<_> = Slot::ALL.into_iter().flat_map(every).chain([made(*then)]).collect();
+    let told = told(now, then);
     let (now, then) = (made(*now), made(*then));
     let figure = |&((name, unit, digits, better), felt, read): &(Kind, Felt, fn(&Rig, &Loadout) -> f32)| {
         let read = |(rig, loadout): &(Rig, Loadout)| read(rig, loadout);
@@ -591,13 +598,14 @@ pub fn body(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) ->
         let has = figure.now != 0.0 || figure.then != 0.0;
         here.as_ref().map_or(has, moves).then_some(figure)
     };
-    BODY.iter().filter_map(figure).collect()
+    told.filter_map(figure).collect()
 }
 
 /// All there is to say about the change from one mech to another, and the weapon in one slot of theirs, without the bars.
 pub fn between(slot: Option<Slot>, now: &Loadout, then: &Loadout, game: &Tuning) -> Vec<Figure> {
+    let told = told(now, then);
     let [now, then] = [now, then].map(|loadout| (loadout.rig(game), loadout));
-    let body = BODY.iter().map(|&((name, unit, digits, better), felt, read)| {
+    let body = told.map(|&((name, unit, digits, better), felt, read)| {
         let [now, then] = [&now, &then].map(|(rig, loadout)| read(rig, loadout));
         Figure { name, unit, digits, better, felt, now, then, top: 0.0 }
     });
